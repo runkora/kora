@@ -29,6 +29,9 @@ Kubernetes: `>=1.34.0-0`
 |-----|------|---------|-------------|
 | agents.affinity | object | `{}` |  |
 | agents.authorizationPolicy.enabled | bool | `true` |  |
+| agents.claudeSubscription.cidrs | list | `["160.79.104.0/23","153.61.224.0/22"]` | Anthropic's published inbound ranges for api.anthropic.com, the only addresses the egress gateway may dial. Add 2607:6bc0::/48 on a cluster with IPv6 egress. |
+| agents.claudeSubscription.enabled | bool | `false` | LOCAL DEVELOPMENT ONLY. Claude Code runs use a developer's Claude subscription and reach api.anthropic.com through the kora-claude-egress gateway, bypassing the inference gateway. Never enable it in a shared install. |
+| agents.claudeSubscription.secretName | string | `"kora-claude-subscription"` | Secret in each tenant namespace whose key `token` holds the output of `claude setup-token`. A pod without it uses the gateway. |
 | agents.config.sandboxGitAuthorEmail | string | `""` |  |
 | agents.config.sandboxGitAuthorName | string | `""` |  |
 | agents.config.sandboxImage | string | `""` |  |
