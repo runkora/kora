@@ -621,6 +621,8 @@ export function deliveryStatusTone(status: string): 'healthy' | 'degraded' | 'er
     // notable but not faults; they share the cautionary tone with skipped.
     case 'duplicate':
     case 'missed':
+    // A fire discarded because its trigger was deleted: an admin act, not a fault.
+    case 'cancelled':
       return 'degraded';
     case 'failed':
     case 'denied':

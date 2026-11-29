@@ -1563,6 +1563,22 @@ func TestPostgres_DeriveDeliveryStatus(t *testing.T) {
 		return got.Status
 	}
 
+	t.Run("a cancelled outcome alone is skipped", func(t *testing.T) {
+		id := newDelivery(t, StatusVerified)
+		addRun(t, id, RunStatusCancelled)
+		if got := derived(t, id); got != StatusSkipped {
+			t.Errorf("status = %q, want skipped", got)
+		}
+	})
+	t.Run("a failed outcome still wins over cancelled", func(t *testing.T) {
+		id := newDelivery(t, StatusVerified)
+		addRun(t, id, RunStatusCancelled)
+		addRun(t, id, RunStatusFailed)
+		if got := derived(t, id); got != StatusFailed {
+			t.Errorf("status = %q, want failed", got)
+		}
+	})
+
 	t.Run("one dispatched outcome wins over failures", func(t *testing.T) {
 		id := newDelivery(t, StatusVerified)
 		addRun(t, id, RunStatusFailed)

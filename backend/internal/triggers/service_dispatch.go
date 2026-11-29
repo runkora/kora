@@ -195,13 +195,15 @@ func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, stat
 // 'verified' forever, which reads as still-in-progress.
 func (s *Service) RecordOrphanedPending(ctx context.Context, o OrphanedPending) {
 	reason := "the trigger was deleted while this fire was waiting"
+	status := RunStatusCancelled
 	if o.TriggerExists {
 		reason = "the trigger was disabled while this fire was waiting"
+		status = RunStatusDropped
 	}
 	s.outcomes.record(ctx, &DeliveryRun{
 		TenantID: o.TenantID, DeliveryID: o.DeliveryID,
 		TriggerID: o.TriggerID, TriggerName: o.TriggerName,
-		Status: RunStatusDropped, Error: &reason,
+		Status: status, Error: &reason,
 	})
 }
 
