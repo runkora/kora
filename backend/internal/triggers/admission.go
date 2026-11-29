@@ -323,15 +323,27 @@ func (a *Admission) admitCoalescing(ctx context.Context, t Trigger, pending *Pen
 // not silently vanish: an admin turning a trigger off should be able to see what
 // that cost.
 func (a *Admission) Drain(ctx context.Context, t Trigger, reason string) (int, error) {
+	return a.drain(ctx, t, RunStatusDropped, reason)
+}
+
+// Cancel removes everything waiting for a deleted trigger, recording each as
+// cancelled. A delete is the admin's deliberate act, so the fires are kept in
+// the delivery history but do not count as failures (runkora/kora#1132).
+func (a *Admission) Cancel(ctx context.Context, t Trigger, reason string) (int, error) {
+	return a.drain(ctx, t, RunStatusCancelled, reason)
+}
+
+func (a *Admission) drain(ctx context.Context, t Trigger, status, reason string) (int, error) {
 	pending, err := a.repo.DrainPending(ctx, t.ID)
 	if err != nil {
 		return 0, fmt.Errorf("drain pending: %w", err)
 	}
 	for _, p := range pending {
-		a.recordOutcome(ctx, t, p.DeliveryID, RunStatusDropped, reason)
+		a.recordOutcome(ctx, t, p.DeliveryID, status, reason)
 	}
 	if len(pending) > 0 {
-		a.logger.Info(ctx, "dropped waiting fires",
+		a.logger.Info(ctx, "drained waiting fires",
+			logging.Field{Key: "status", Value: status},
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "count", Value: len(pending)},
 			logging.Field{Key: "reason", Value: reason},

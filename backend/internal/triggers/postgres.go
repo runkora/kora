@@ -1359,7 +1359,8 @@ func (r *postgresRepository) DeriveDeliveryStatus(ctx context.Context, deliveryI
 	// 'filtered' is deliberately not a failure. A trigger that declined an event
 	// via its own match_condition worked exactly as configured, so a delivery
 	// whose only outcomes are filtered is 'skipped' — nothing was ever going to
-	// run — not 'failed'.
+	// run — not 'failed'. 'cancelled' (the trigger was deleted while the fire
+	// waited) is the same: it falls to 'skipped' because it is not listed below.
 	_, err := r.pool.Exec(ctx, `
 		UPDATE trigger_deliveries d
 		SET status = CASE
