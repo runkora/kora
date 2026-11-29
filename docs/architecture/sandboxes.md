@@ -74,11 +74,11 @@ Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: cap
 
 If a sandbox dies mid-run, the agent's next command fails to reach it and `kora-shell` asks the session-manager for a new one. The session-manager provisions a new sandbox through `kora-agents` within these limits:
 
-| Limit | Default |
-| --- | --- |
-| Attempts | 3 |
-| Wait for each sandbox to start | 90 seconds |
-| Total time across attempts | 300 seconds |
+| Limit | Setting | Default |
+| --- | --- | --- |
+| Attempts | `agents.guardrails.sandboxProvisionAttempts` | 3 |
+| Wait before a retry, doubling each time | `agents.guardrails.sandboxProvisionBackoffSecs` | 5 seconds |
+| Total time across attempts, at most 600 | `agents.guardrails.sandboxProvisionBudgetSecs` | 600 seconds |
 
 Everything in the lost sandbox is gone, including installed tools, build caches and, with the sandbox mount, its working folder. The new sandbox starts fresh.
 
