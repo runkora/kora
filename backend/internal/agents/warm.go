@@ -196,32 +196,22 @@ func (p *K8sProvisioner) grow(ctx context.Context, pod *corev1.Pod) error {
 	return p.resize(ctx, pod.Namespace, pod.Name, fullRequests(pod, p.fullRequests()))
 }
 
-// WakePod grows a warm pod and waits until the kubelet applies the full requests. live reports whether
+// WakePod grows a warm pod and waits until the kubelet applies the full requests. warm reports whether
 // placement's pod list showed the pod warm. It covers a cache that has not seen the shrink yet. A Deferred
 // grow deletes the wake-reserve pod on the pod's node once. Before the cache syncs, after a kora-agents
 // start, it reads the pod live and grows it with no wait.
-func (p *K8sProvisioner) WakePod(ctx context.Context, namespace, name string, live bool) error {
+func (p *K8sProvisioner) WakePod(ctx context.Context, namespace, name string, warm bool) error {
 	if !p.workloads.Core().V1().Pods().Informer().HasSynced() {
 		return p.wakeUncached(ctx, namespace, name)
 	}
 	pod, found, err := p.cachedAgentPod(namespace, name)
-	if err != nil {
+	if err != nil || !found {
 		return err
-	}
-	if !found {
-		// A pod bound a moment ago may not be in the cache yet. waitGrown waits for it there.
-		if !live {
-			return nil
-		}
-		if err = p.wakeUncached(ctx, namespace, name); err != nil {
-			return err
-		}
-		return p.waitGrown(ctx, namespace, name)
 	}
 	switch {
 	case podWarm(pod, p.fullRequests()):
 		err = p.resize(ctx, pod.Namespace, pod.Name, fullRequests(pod, p.fullRequests()))
-	case live:
+	case warm:
 		err = p.wakeUncached(ctx, namespace, name)
 	case !resizePending(pod):
 		return nil

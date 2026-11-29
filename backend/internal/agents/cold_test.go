@@ -176,8 +176,8 @@ func TestDeferredSince(t *testing.T) {
 	}
 }
 
-// A run of an agent with no pod binds a pool pod, sends the waking event and starts on the pod once its grow
-// and bound check are done. It records the bind to bound check time, and the wake to first model event time
+// A run of an agent with no pod binds a pool pod, sends the waking event and starts on the pod once its bound
+// check is done. It records the bind to bound check time, and the wake to first model event time
 // once the pod pushes a model event.
 func TestStartClaimed_ColdWake(t *testing.T) {
 	for _, tc := range []struct {
@@ -265,8 +265,9 @@ func TestStartClaimed_ColdWake(t *testing.T) {
 			if !tc.wantWoken {
 				return
 			}
-			if len(waker.warm) != 1 || !waker.warm[0] || len(sm.sessions) != 1 {
-				t.Errorf("grows %v and sessions %d, want one waited grow before one session", waker.warm, len(sm.sessions))
+			// A cold wake waits on no grow.
+			if len(waker.warm) != 1 || waker.warm[0] || len(sm.sessions) != 1 {
+				t.Errorf("grows %v and sessions %d, want one unwaited wake before one session", waker.warm, len(sm.sessions))
 			}
 			for _, ev := range []string{"text_delta", "text_delta"} {
 				if err := f.run.PublishEvent(context.Background(), run.ID, PushedEvent{Type: ev}); err != nil {
@@ -347,15 +348,13 @@ func TestScalerLeavesColdWakesToRunStarts(t *testing.T) {
 	}
 }
 
-// A cold wake whose pod is not in the cache yet waits for its grow there instead of skipping it.
-func TestWakePodWaitsForAnUncachedPod(t *testing.T) {
+// A pod gone from the synced cache is not grown and not waited for.
+func TestWakePodSkipsAnUncachedPod(t *testing.T) {
 	p := cachedProvisioner(t, fake.NewClientset())
-	p.growTimeout = 100 * time.Millisecond
-	if err := p.WakePod(t.Context(), scaleTestNS, "pool-new", true); !errors.Is(err, errGrowTimeout) {
-		t.Errorf("WakePod = %v, want errGrowTimeout after waiting for the pod", err)
-	}
-	if err := p.WakePod(t.Context(), scaleTestNS, "pool-new", false); err != nil {
-		t.Errorf("WakePod of an uncached pod placement did not see warm = %v, want nil", err)
+	for _, warm := range []bool{true, false} {
+		if err := p.WakePod(t.Context(), scaleTestNS, "pool-gone", warm); err != nil {
+			t.Errorf("WakePod(warm=%v) = %v, want nil", warm, err)
+		}
 	}
 }
 
