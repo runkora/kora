@@ -5,6 +5,7 @@ import type { RunWithAttribution } from '@runkora/shared/api';
 import type { AgentTypeRow } from '@runkora/app/(dashboard)/agents/_types';
 import { handedOver } from '../_lib/hand-over';
 import { ChatPage } from './chat-page';
+import { FIELD } from '@runkora/app/(chat)/agents/[slug]/runs/[runId]/_components/run-composer';
 
 const api = vi.hoisted(() => ({
   agents: [] as AgentTypeRow[],
@@ -66,6 +67,21 @@ beforeEach(() => {
 });
 
 describe('ChatPage', () => {
+  // An inline font-size beats the Textarea's `text-base`, and a field under 16px makes iOS Safari
+  // zoom on focus. The run page's reply composer shares FIELD, so FIELD is checked as well.
+  it('leaves the composer font size and line height to the Textarea classes', async () => {
+    render(<ChatPage />);
+    const field = await composer();
+    expect(field.style.fontSize).toBe('');
+    expect(field.style.lineHeight).toBe('');
+    expect(field.className).toContain('text-base');
+  });
+
+  it('shares a composer field style without font size or line height', () => {
+    expect(FIELD).not.toHaveProperty('fontSize');
+    expect(FIELD).not.toHaveProperty('lineHeight');
+  });
+
   it('greets the viewer by first name', async () => {
     render(<ChatPage />);
     expect(

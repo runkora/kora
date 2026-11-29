@@ -436,8 +436,8 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
               aria-hidden="true"
               data-slot="template-field-placeholder"
               className={cn(
-                'pointer-events-none absolute left-3 top-2 text-sm leading-[1.5] text-subtle',
-                code && 'font-mono text-[13px] leading-[21px]',
+                'pointer-events-none absolute left-3 top-2 text-base md:text-sm leading-[1.5] text-subtle',
+                code && 'font-mono text-base md:text-[13px] leading-[21px]',
               )}
             >
               {placeholder}
@@ -476,8 +476,8 @@ export const TemplateField = React.forwardRef<HTMLDivElement, TemplateFieldProps
             }}
             className={cn(
               'w-full whitespace-pre-wrap break-words px-3 py-2',
-              'caret-accent text-sm leading-[1.5] font-normal text-foreground',
-              code && 'font-mono text-[13px] leading-[21px]',
+              'caret-accent text-base md:text-sm leading-[1.5] font-normal text-foreground',
+              code && 'font-mono text-base md:text-[13px] leading-[21px]',
               'focus-visible:outline-none',
               disabled && 'pointer-events-none',
             )}

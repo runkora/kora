@@ -38,6 +38,14 @@ function typeInto(editor: HTMLElement, text: string): void {
 }
 
 describe('TemplateField', () => {
+  it('is at least 16px on phones, so iOS Safari does not zoom on focus', () => {
+    const { container } = render(
+      <TemplateField value="" onChange={vi.fn()} catalog={CATALOG} placeholder="Write a prompt…" />,
+    );
+    expect(editorOf(container).className).toContain('text-base');
+    expect(screen.getByText('Write a prompt…').className).toContain('text-base');
+  });
+
   it('renders literal text and an atomic pill per token', () => {
     const { container } = render(
       <TemplateField

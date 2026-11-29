@@ -140,7 +140,7 @@ function ToolbarSearch({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-8 w-56 rounded-md border border-border bg-surface pl-8 pr-3 text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-1 focus:ring-accent"
+        className="h-8 w-56 rounded-md border border-border bg-surface pl-8 pr-3 text-base md:text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-1 focus:ring-accent"
       />
     </div>
   );

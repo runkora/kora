@@ -50,6 +50,14 @@ export default defineConfig({
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
+      testIgnore: '**/mobile-zoom.spec.ts',
+    },
+    {
+      // iOS Safari zooms on focus when a field computes under 16px. WebKit
+      // does not emulate the zoom, so mobile-zoom.spec.ts guards the font size.
+      name: 'webkit-iphone',
+      use: { ...devices['iPhone 14'] },
+      testMatch: '**/mobile-zoom.spec.ts',
     },
   ],
 

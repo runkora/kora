@@ -20,10 +20,12 @@ export const BOX = {
   background: 'var(--color-surface)',
 } as const;
 
-/** The message field inside the frame: the frame carries the border and padding. */
+/**
+ * The message field inside the frame: the frame carries the border and padding.
+ * No font-size or line-height here: an inline style beats the Textarea's
+ * `text-base md:text-sm leading-[21px]`, and a field under 16px makes iOS Safari zoom on focus.
+ */
 export const FIELD = {
-  fontSize: 14,
-  lineHeight: 1.6,
   width: '100%',
   padding: 0,
   borderRadius: 0,
