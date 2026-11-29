@@ -76,7 +76,7 @@ The spike files are in the orbit scratch folder `scale-to-zero/` (`findings.md`,
     *   **PDB:** The per-agent PDB is removed (D1b).
     *   **Eviction (#1074):** A terminating pod does not count toward the agent's pods. The next scaler pass binds a pool pod for its runs in about 2s.
     *   **Warm tier:** The warm shrink and grow act on a pod by name. A warm pod idle past the cold threshold is deleted.
-    *   **Sizing at 20x:** With 120 to 240 hot pods at 1.25Gi, 100 to 200 warm pods at 0.35Gi and 40 pool pods at 0.35Gi (20 tenants), pods reserve about 200Gi to 384Gi (33 to 63 t3a.large). The warm count uses the 12 hot to 10 warm ratio in the residency design and is an estimate. Per agent the cluster holds a Service, a DestinationRule and an AuthorizationPolicy. Per tenant it holds a pool Deployment, its ServiceAccount and AuthorizationPolicy, and the `agent-identity-exchange` DestinationRule.
+    *   **Sizing at 20x:** With 120 to 240 hot pods at 1.25Gi, 100 to 200 warm pods at 0.35Gi and 40 pool pods at 0.35Gi (20 tenants, superseded by Amendment 2), pods reserve about 200Gi to 384Gi (33 to 63 t3a.large). The warm count uses the 12 hot to 10 warm ratio in the residency design and is an estimate. Per agent the cluster holds a Service, a DestinationRule and an AuthorizationPolicy. Per tenant it holds a pool Deployment, its ServiceAccount and AuthorizationPolicy, and the `agent-identity-exchange` DestinationRule.
     *   **Trade-off:** It is the largest change of the three, and every place that reads `pod_ordinal` or the StatefulSet changes. Per-agent pod patches end (see Consequences).
 
 ### D1b. Disruption Budget
@@ -202,7 +202,7 @@ O3 gives every agent pod one creation path. The bind then serves the cold wake, 
 
 *   The per-agent ServiceAccount carries no access and goes away, and agent pods run as one pool ServiceAccount per tenant. Kora has no per-agent cloud access.
 *   `runs.pod_ordinal` gives way to `runs.pod_name` through an expand-contract migration under [Database Migrations](2026-09-10-database-migrations.md) Decision 5.
-*   The pool adds 40 pods at 0.35Gi at 20x.
+*   The pool adds 40 pods at 0.35Gi at 20x (superseded by Amendment 2).
 
 ---
 
@@ -300,6 +300,7 @@ A t3a.large on-demand node costs $0.095 per hour in ap-southeast-2.
 *   D1, Sizing at 20x: 40 pool pods at 0.35Gi.
 *   D5: W1, and step 3 of the wake path.
 *   Consequences, Neutral: the pool's 40 pods at 0.35Gi at 20x.
+*   Implementation, step 7: the fallback of a Deferred grow to the next pool pod.
 
 ---
 
