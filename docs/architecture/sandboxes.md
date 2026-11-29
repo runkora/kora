@@ -35,7 +35,7 @@ Co-located schedules each sandbox onto the node of its agent runtime pod. Separa
 
 Co-located is the default mode. It fits clusters without shared storage, and agents with small sandboxes that can share a node with their agent runtime pod. It runs on the `ReadWriteOnce` block storage every managed cluster provides, with fast file access and no extra setup. kora also supports fast network storage in separate pool mode, but it takes more work to set up and is not available on every cluster.
 
-`kora-agents` pins each sandbox to the node of its agent runtime pod with a required pod affinity. A sandbox for a full node stays pending until capacity frees on that node. New nodes from a cluster autoscaler cannot run it. When the provisioning budget runs out, the run records `sandbox_lost` with the scheduler's reason.
+`kora-agents` pins each sandbox to the node of its agent runtime pod with a required pod affinity. A sandbox for a full node stays pending until capacity frees on that node. New nodes from a cluster autoscaler cannot run it. When the provisioning budget runs out, the run records `sandbox_lost` with the scheduler's reason. A pod that was placed but never became Ready is reported the same way, with its phase and each container's waiting or terminated reason (IP addresses removed).
 
 ![Sandbox placement: co-located](../diagrams/sandbox-co-located.svg)
 
@@ -84,7 +84,7 @@ Everything in the lost sandbox is gone, including installed tools, build caches 
 
 A sandbox that runs out of memory is replaced at the same size. The agent is told which files were lost and to call `replace_environment` with a larger environment.
 
-When every attempt fails, the run records `sandbox_lost` with the reason. The agent cannot provision another sandbox until a person replies to the run.
+When every attempt fails, the run records `sandbox_lost` with the reason: the scheduler's message for an unplaced pod, or the pod's state (`The sandbox pod did not become ready: ...`) for a pod that never became Ready. The `sandbox_status` failed event carries the same detail. The agent cannot provision another sandbox until a person replies to the run.
 
 ## Related decisions
 

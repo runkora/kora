@@ -31,6 +31,10 @@ import (
 // The error message is the scheduler's reason.
 const ErrCodeSandboxUnschedulable = "sandbox_unschedulable"
 
+// ErrCodeSandboxNotReady marks kora-agents' 503 for a sandbox pod that was placed but never became Ready.
+// The error message is the pod's state: its phase and each container's waiting or terminated reason.
+const ErrCodeSandboxNotReady = "sandbox_not_ready"
+
 const (
 	tracerName    = "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	clientTimeout = 30 * time.Second

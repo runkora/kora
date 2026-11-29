@@ -196,6 +196,7 @@ type failingNotifier struct {
 	runErrors []RunErrorPayload
 	warnings  []GuardrailWarningPayload
 	stops     []string
+	statuses  []SandboxStatusPayload
 }
 
 func (n *failingNotifier) ProvisionSandbox(_ context.Context, _ string, _ string, _ bool) (Sandbox, error) {
@@ -224,6 +225,10 @@ func (n *failingNotifier) Notify(_ context.Context, _ string, ev Event) error {
 		var p GuardrailWarningPayload
 		_ = json.Unmarshal(ev.Payload, &p)
 		n.warnings = append(n.warnings, p)
+	case EventTypeSandboxStatus:
+		var p SandboxStatusPayload
+		_ = json.Unmarshal(ev.Payload, &p)
+		n.statuses = append(n.statuses, p)
 	case EventTypeTurnStopped:
 		var p TurnStoppedPayload
 		_ = json.Unmarshal(ev.Payload, &p)
@@ -681,5 +686,42 @@ func TestUnschedulableReason(t *testing.T) {
 	}
 	if got := unschedulableReason(fmt.Errorf("%w: %s", ErrSandboxUnschedulable, reason)); got != "" {
 		t.Errorf("untyped reason = %q, want empty", got)
+	}
+}
+
+// A pod that never became ready names its state in the failed status event and the sandbox_lost message.
+func TestProvisionSandbox_LostNotReadyCarriesDetail(t *testing.T) {
+	detail := "phase Pending; container istio-proxy waiting: PodInitializing"
+	n := &failingNotifier{failures: 100, failWith: &notReadyError{detail: detail}}
+	reg, _ := newTestRegistry(t, n)
+	setGuardrails(reg, fastGuardrails())
+	hostSession(reg, "run-1")
+	reg.sessions["run-1"].runner = newStubRunner(nil)
+
+	if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); !errors.Is(err, ErrSandboxLost) {
+		t.Fatalf("err = %v, want ErrSandboxLost", err)
+	}
+	if len(n.runErrors) != 1 || !strings.Contains(n.runErrors[0].Message, "The sandbox pod did not become ready: "+detail+".") {
+		t.Fatalf("run errors = %v, want the pod's state", n.runErrors)
+	}
+	if got := reg.sandboxLostMessage("run-1"); !strings.Contains(got, detail) {
+		t.Errorf("lost message = %q, want the pod's state", got)
+	}
+	var found bool
+	for _, st := range n.statuses {
+		if st.Phase == SandboxPhaseFailed && st.Message == "sandbox pod did not become ready: "+detail {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no sandbox_status failed event carried the detail; statuses %v", n.statuses)
+	}
+}
+
+// The unschedulable cause reads as it did before.
+func TestSandboxLostCause_Unschedulable(t *testing.T) {
+	got := sandboxLostCause(&unschedulableError{reason: "x"})
+	if got != "The cluster has no node that can run it: x" {
+		t.Errorf("cause = %q", got)
 	}
 }

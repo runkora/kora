@@ -215,3 +215,121 @@ func TestWaitForPodReady_FailedReportsReason(t *testing.T) {
 		t.Errorf("err = %v, want the failed container and its message", err)
 	}
 }
+
+// A scheduled pod that never becomes Ready reports its state, not a bare deadline.
+func TestWaitForPodReady_NotReadyReportsState(t *testing.T) {
+	t.Run("pending pod with an init container waiting", func(t *testing.T) {
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "sandbox-run-1", Namespace: "ns"},
+			Status: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "istio-init",
+				State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}},
+			}}},
+		}
+		p := podSecurityProvisioner()
+		p.client = fake.NewSimpleClientset(pod)
+		p.cfg.SandboxReadyWait = 10 * time.Millisecond
+
+		_, err := p.waitForPodReady(context.Background(), "sandbox-run-1", "ns")
+		ne, ok := errors.AsType[*notReadyError](err)
+		if !ok || !errors.Is(err, errSandboxNotReady) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want a notReadyError wrapping the deadline", err)
+		}
+		if !strings.Contains(ne.detail, "Pending") || !strings.Contains(ne.detail, "PodInitializing") || !strings.Contains(ne.detail, "istio-init") {
+			t.Errorf("detail = %q, want the phase and the container's waiting reason", ne.detail)
+		}
+	})
+
+	t.Run("running pod with a sidecar not ready", func(t *testing.T) {
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "sandbox-run-1", Namespace: "ns"},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning,
+				Conditions: []corev1.PodCondition{{
+					Type: corev1.PodReady, Status: corev1.ConditionFalse, Reason: "ContainersNotReady",
+					Message: "containers with unready status: [istio-proxy]",
+				}},
+				ContainerStatuses: []corev1.ContainerStatus{{Name: "istio-proxy", Ready: false}},
+			},
+		}
+		p := podSecurityProvisioner()
+		p.client = fake.NewSimpleClientset(pod)
+		p.cfg.SandboxReadyWait = 10 * time.Millisecond
+
+		_, err := p.waitForPodReady(context.Background(), "sandbox-run-1", "ns")
+		ne, ok := errors.AsType[*notReadyError](err)
+		if !ok || !strings.Contains(ne.detail, "Running") || !strings.Contains(ne.detail, "istio-proxy") {
+			t.Fatalf("err = %v, want the Ready condition's message naming istio-proxy", err)
+		}
+	})
+
+	t.Run("unschedulable pod keeps its error", func(t *testing.T) {
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "sandbox-run-1", Namespace: "ns"},
+			Status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+				Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable, Message: "0/3 nodes are available.",
+			}}},
+		}
+		p := podSecurityProvisioner()
+		p.client = fake.NewSimpleClientset(pod)
+		p.cfg.SandboxReadyWait = 10 * time.Millisecond
+
+		_, err := p.waitForPodReady(context.Background(), "sandbox-run-1", "ns")
+		if !errors.Is(err, errSandboxUnschedulable) || errors.Is(err, errSandboxNotReady) {
+			t.Errorf("err = %v, want unschedulableError", err)
+		}
+	})
+}
+
+// The detail holds no address: kubelet messages can name pod and node IPs.
+func TestWaitForPodReady_NotReadyDetailHasNoAddress(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "sandbox-run-1", Namespace: "ns"},
+		Status: corev1.PodStatus{Phase: corev1.PodPending, PodIP: "10.9.9.9",
+			Conditions: []corev1.PodCondition{{
+				Type: corev1.PodReady, Status: corev1.ConditionFalse, Message: "probe failed at fd00::1234 port",
+			}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "sandbox-exec",
+				State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{
+					Reason: "ImagePullBackOff", Message: "dial tcp 10.1.2.3:53: i/o timeout",
+				}},
+			}},
+		},
+	}
+	p := podSecurityProvisioner()
+	p.client = fake.NewSimpleClientset(pod)
+	p.cfg.SandboxReadyWait = 10 * time.Millisecond
+
+	_, err := p.waitForPodReady(context.Background(), "sandbox-run-1", "ns")
+	ne, ok := errors.AsType[*notReadyError](err)
+	if !ok {
+		t.Fatalf("err = %v, want notReadyError", err)
+	}
+	for _, bad := range []string{"10.1.2.3", "10.9.9.9", "fd00::1234", ":53"} {
+		if strings.Contains(ne.detail, bad) {
+			t.Errorf("detail %q holds %q", ne.detail, bad)
+		}
+	}
+	if !strings.Contains(ne.detail, "<ip>") || !strings.Contains(ne.detail, "ImagePullBackOff") {
+		t.Errorf("detail = %q, want <ip> and the reason", ne.detail)
+	}
+}
+
+func TestScrubAddresses(t *testing.T) {
+	for in, want := range map[string]string{
+		"dial tcp 10.1.2.3:53: timeout":     "dial tcp <ip>: timeout",
+		"node 192.168.0.1 and 10.0.0.2":     "node <ip> and <ip>",
+		"dial tcp [fd00::1]:443 refused":    "dial tcp <ip> refused",
+		"peer 2001:db8::8a2e:370:7334 down": "peer <ip> down",
+		"unready status: [istio-proxy]":     "unready status: [istio-proxy]",
+		"image v1.2.3 pulled":               "image v1.2.3 pulled",
+		"started at 12:30:45 today":         "started at 12:30:45 today",
+		"loopback ::1 and fe80::1":          "loopback <ip> and <ip>",
+		"full 2001:db8:0:0:0:0:0:1 here":    "full <ip> here",
+		"no address here":                   "no address here",
+	} {
+		if got := scrubAddresses(in); got != want {
+			t.Errorf("scrubAddresses(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
