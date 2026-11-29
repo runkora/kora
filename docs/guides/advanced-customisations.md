@@ -1,12 +1,12 @@
 # Advanced customisations
 
-In runkora, a fixed set of Kubernetes resources is provisioned for each agent type. Most teams never change them. When your cluster needs something kora does not set, such as a node pool, a storage class or an image pull secret, you can patch those resources without forking kora.
+runkora provisions a fixed set of Kubernetes resources for each agent type. Most teams never change them. When your cluster needs something kora does not set, such as a node pool, a storage class or an image pull secret, you can patch those resources without forking kora.
 
 This guide walks through writing a manifest patch, previewing the result and deploying it. It assumes kora is already installed. See [Deploying runkora](deployment.md) for the install.
 
 ## What you can patch
 
-`kora-agents` applies your patches to the agent Service, the sandbox Pod, and the StatefulSet, workspace PersistentVolumeClaim and ServiceAccount that each tenant's pool of session-manager pods is rendered from. Every agent pod is a pool pod bound to the agent. A StatefulSet patch reaches the pods of every agent in the tenants it selects, and no patch reaches one agent's pods alone. Patches apply to every tenant that shares the `kora-agents` pod.
+`kora-agents` applies your patches to the agent Service, the sandbox Pod, and the StatefulSet, workspace PersistentVolumeClaim and ServiceAccount templates that each tenant's session-manager pool is built from. A StatefulSet patch applies to the pods of every agent in the tenants it selects. Patches apply to every tenant that shares the `kora-agents` pod.
 
 Each patch is one kustomize `patches:` entry with a `target.kind`. Both strategic merge patches and JSON6902 patches work, and the entry accepts the usual selectors.
 
@@ -70,12 +70,7 @@ Set `agents.manifestPatches` in your values and upgrade the release. The chart w
 
 If a patch fails to load, `kora-agents` fails to start and the error names the file. Fix the patch and upgrade again.
 
-## Migrate from environment variable overrides
-
-Older installs set `ORBIT_MANIFEST__<Kind>__<name>__<path>` environment variables on the `kora-agents` pod. These are no longer read, and `kora-agents` ignores them without a warning. Move each override into a patch under `agents.manifestPatches`, then remove the variable.
-
 ## References
 
 - [Manifest patches](../adr/2026-09-15-manifest-patches-configmap.md): why kora uses kustomize patches and which fields stay protected.
 - [First-class workload placement](../adr/2026-09-16-first-class-workload-placement.md): the `agents.workloads` settings that apply before patches.
-- [K8s manifest overrides via environment variables](../adr/2026-06-12-k8s-manifest-overrides-via-env-vars.md): the superseded mechanism.
