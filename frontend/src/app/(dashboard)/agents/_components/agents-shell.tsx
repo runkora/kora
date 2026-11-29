@@ -5,10 +5,10 @@
 import { AgentsProvider } from '../_context/agents-context';
 import { AgentsPage } from './agents-page';
 import type { AgentInsightsResponse, AgentRunStats } from '@runkora/shared/api';
-import type { AgentTypeRow, RunRow } from '../_types';
+import type { AgentListRow, RunRow } from '../_types';
 
 interface AgentsShellProps {
-  initialAgentTypes: AgentTypeRow[];
+  initialAgentTypes: AgentListRow[];
   initialLiveRuns: RunRow[];
   initialRunStats: AgentRunStats | null;
   initialError: string | null;

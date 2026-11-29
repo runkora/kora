@@ -46,6 +46,13 @@ func TestBuildTenantPool(t *testing.T) {
 	if spec.ServiceAccountName != poolName {
 		t.Errorf("service account = %q, want %q", spec.ServiceAccountName, poolName)
 	}
+	// A pool pod starts at the full session-manager requests (docs/adr/2026-11-22-agent-cold-tier.md, Amendment 2).
+	full := p.fullRequests()
+	for _, c := range spec.Containers {
+		if c.Name == sessionManagerContainerName && (c.Resources.Requests.Cpu().Cmp(*full.Cpu()) != 0 || c.Resources.Requests.Memory().Cmp(*full.Memory()) != 0) {
+			t.Errorf("session-manager requests = %v, want the full %v", c.Resources.Requests, full)
+		}
+	}
 	var workspace *corev1.Volume
 	for i := range spec.Volumes {
 		if spec.Volumes[i].Name == "workspaces" {
