@@ -6,7 +6,7 @@ This guide walks through writing a manifest patch, previewing the result and dep
 
 ## What you can patch
 
-`kora-agents` applies your patches to the agent Service, the sandbox Pod and the session-manager pod template that every agent pod in a tenant is built from. Target the pod template with `kind: StatefulSet`, its workspace volume with `kind: PersistentVolumeClaim` and its ServiceAccount with `kind: ServiceAccount`. A pod template patch applies to every agent's pods in the tenants it selects. Patches apply to every tenant that shares the `kora-agents` pod.
+`kora-agents` applies your patches to the agent Service, the sandbox Pod, and the workspace PersistentVolumeClaim and ServiceAccount of each tenant's agent pods. Patches apply to every tenant that shares the `kora-agents` pod.
 
 Each patch is one kustomize `patches:` entry with a `target.kind`. Both strategic merge patches and JSON6902 patches work, and the entry accepts the usual selectors.
 
@@ -16,24 +16,21 @@ Some fields stay platform-owned. A patch that changes a resource's identity, its
 
 Patches are values under `agents.manifestPatches` in your Helm values. Each key is one patch. Keys sort into apply order, so prefix them with a number.
 
-This patch pins agent pods to a node pool:
+This patch adds an image pull secret to the agent pods' ServiceAccount:
 
 ```yaml
 agents:
   manifestPatches:
-    50-nodeselector:
+    50-pull-secret:
       target:
-        kind: StatefulSet
+        kind: ServiceAccount
       patch: |
-        apiVersion: apps/v1
-        kind: StatefulSet
+        apiVersion: v1
+        kind: ServiceAccount
         metadata:
           name: any
-        spec:
-          template:
-            spec:
-              nodeSelector:
-                disktype: ssd
+        imagePullSecrets:
+          - name: registry-credentials
 ```
 
 Settings in `agents.workloads` and `agents.workspace` apply before manifest patches. When both set a field, the patch wins. Prefer those settings when they cover your need, and use a patch for the rest.
