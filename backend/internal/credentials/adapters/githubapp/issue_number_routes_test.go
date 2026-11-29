@@ -35,6 +35,8 @@ func TestClassify_IssueRoutesCarryPullsAlternate(t *testing.T) {
 		{"read one event by ID", http.MethodGet, "/repos/orbital/kora/issues/events/77", "issues:read", []string{"pulls:read"}},
 		{"repository labels", http.MethodPost, "/repos/orbital/kora/labels", "issues:write", []string{"pulls:write"}},
 		{"repository-wide comments", http.MethodGet, "/repos/orbital/kora/issues/comments", "issues:read", []string{"pulls:read"}},
+		{"search issues without a repo term", http.MethodGet, "/search/issues?q=is:open", "issues:read", []string{"pulls:read"}},
+		{"read one comment by ID", http.MethodGet, "/repos/orbital/kora/issues/comments/7", "issues:read", []string{"pulls:read"}},
 
 		// GitHub lists issues alone.
 		{"react on an issue body", http.MethodPost, "/repos/orbital/kora/issues/1054/reactions", "issues:write", nil},
