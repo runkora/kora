@@ -1517,7 +1517,8 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused. `joined` sent the delivery to a run already working;
+   * dropped | paused | cancelled. `cancelled` means the trigger was deleted while
+   * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback.
    *
    * This is the level admission control, auto-pause and the console's

@@ -177,8 +177,7 @@ func TestChartSessionManagerMemory(t *testing.T) {
 			}
 			resources := poolSessionManager(t, objs)
 			want := resource.MustParse(tc.want)
-			// A pool pod starts at the warm request, and the bind grows it to the configured one.
-			if got := file.Workloads.ForSessionManager().Memory; got.Cmp(want) != 0 {
+			if got := resources.Requests[corev1.ResourceMemory]; got.Cmp(want) != 0 {
 				t.Errorf("memory request = %s, want %s", got.String(), tc.want)
 			}
 			if got := resources.Limits[corev1.ResourceMemory]; got.Cmp(want) != 0 {
@@ -228,7 +227,7 @@ func TestChartSessionManagerCPU(t *testing.T) {
 			}
 			resources := poolSessionManager(t, objs)
 			want := resource.MustParse(tc.want)
-			if got := file.Workloads.ForSessionManager().CPU; got.Cmp(want) != 0 {
+			if got := resources.Requests[corev1.ResourceCPU]; got.Cmp(want) != 0 {
 				t.Errorf("cpu request = %s, want %s", got.String(), tc.want)
 			}
 			if got, limit := resources.Limits[corev1.ResourceCPU], resource.MustParse("2"); got.Cmp(limit) != 0 {

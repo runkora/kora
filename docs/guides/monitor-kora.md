@@ -58,6 +58,13 @@ The kora operator has no ServiceMonitor. It serves controller metrics on port 80
 | `kora_inference_gateway_tokens_total` | Tokens of persisted inference usage, by provider model and token type |
 | `kora_inference_gateway_cost_usd_total` | Estimated cost in USD of persisted inference usage, by provider model |
 | `kora_redis_available` | Whether each service can reach Redis |
+| `kora_agents_runs_total` | Runs that reached a terminal state, by state and by whether a person or a trigger started them |
+| `kora_agents_run_duration_seconds` | Time from run creation to its terminal state |
+| `kora_agents_wake_bound_duration_seconds` | Time from the bind of a cold agent's pool pod to its first successful bound check |
+| `kora_agents_wake_first_model_event_duration_seconds` | Time from the start of a cold wake to the run's first model event |
+| `kora_agents_bind_refused_total` | Pool pod binds that the API server refused as forbidden or invalid |
+
+When `kora_agents_bind_refused_total` rises, check the `kora-agent-bind` and `kora-agents-pod-updates` ValidatingAdmissionPolicies.
 
 Policy decisions are not metrics yet. They are in the logs, traces and the console.
 
@@ -87,8 +94,19 @@ The resources platform teams register report whether kora accepted them:
 | `InferenceProvider` | Phase is `Ready` |
 | `Agent`, `Environment`, `PolicyRole`, `Trigger`, `TriggerSource`, `VirtualModel` | `Ready` is true |
 
+## Watch the agent pod pool
+
+List the unbound pool pods and an agent's bound pods:
+
+```sh
+kubectl -n kora-tenant-<tenant> get pods -l runkora.io/pool=true
+kubectl -n kora-tenant-<tenant> get pods -l app=<slug>
+```
+
+A run that stays `pending` until `agents.scheduling.startBudgetSecs` (default 180) fails when no pod is ready or coming up for it. Check that the `session-manager-pool` Deployment has ready pods and that its nodes have room. See [prepare your cluster](prepare-your-cluster.md#size-the-agent-pod-pool).
+
 ## Watch runs
 
-A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost` or `loop_detected` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. kora closes a run that has made no progress for 30 minutes.
+A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost` or `loop_detected` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. A `sandbox_lost` message names the cause when the sandbox pod could not be placed or did not become ready, such as a container stuck in `PodInitializing`. kora closes a run that has made no progress for 30 minutes.
 
 In the console, **Model Gateway** shows requests, spend, latency and error rates, with a log of every model call. **Triggers** shows each delivery and its outcome over the last 24 hours, the last 7 days or all history. **Policy** → **Evaluate** explains why a principal can or cannot reach something.

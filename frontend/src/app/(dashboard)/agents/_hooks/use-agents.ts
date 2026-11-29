@@ -12,13 +12,13 @@ import { useState, useCallback } from 'react';
 import type { AgentRunStats } from '@runkora/shared/api';
 import { fetchAgentTypes, fetchRuns, fetchRunStats } from '../_services/agents-api';
 import { DEFAULT_PERIOD, RUNNING_ROWS } from '../_lib/spend';
-import { LIVE_RUN_STATES } from '../_types';
-import type { AgentTypeRow, RunRow } from '../_types';
+import { LIVE_RUN_STATES, toAgentListRow } from '../_types';
+import type { AgentListRow, RunRow } from '../_types';
 
 export type LoadStatus = 'idle' | 'loading' | 'success' | 'error';
 
 export interface AgentsStateShape {
-  agentTypes: AgentTypeRow[];
+  agentTypes: AgentListRow[];
   /** The newest live runs, at most RUNNING_ROWS; `runStats` counts them all. */
   liveRuns: RunRow[];
   /** Tenant run stats for the default window; null when they could not be read. */
@@ -31,13 +31,13 @@ export interface AgentsStateShape {
 }
 
 export function useAgents(
-  initialAgentTypes: AgentTypeRow[],
+  initialAgentTypes: AgentListRow[],
   initialLiveRuns: RunRow[],
   initialRunStats: AgentRunStats | null,
   initialError: string | null,
   initialRunsError: string | null = null,
 ): AgentsStateShape {
-  const [agentTypes, setAgentTypes] = useState<AgentTypeRow[]>(initialAgentTypes);
+  const [agentTypes, setAgentTypes] = useState<AgentListRow[]>(initialAgentTypes);
   const [liveRuns, setLiveRuns] = useState<RunRow[]>(initialLiveRuns);
   const [runStats, setRunStats] = useState<AgentRunStats | null>(initialRunStats);
   const [status, setStatus] = useState<LoadStatus>(
@@ -57,7 +57,8 @@ export function useAgents(
       return;
     }
 
-    setAgentTypes(typesResult.data);
+    // The list keeps list rows after a refresh too. The run rows still read the full rows.
+    setAgentTypes(typesResult.data.map(toAgentListRow));
 
     const [runsResult, statsResult] = await Promise.all([
       fetchRuns(typesResult.data, { states: LIVE_RUN_STATES, limit: RUNNING_ROWS }),

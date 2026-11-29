@@ -185,6 +185,10 @@ The egress gateway resolves every connection in the caller's tenant that serves 
 2.  **Registration guard and aggregation backstop:** One conflict function in `backend/internal/operator` serves the Connection webhook handler and `ConnectionAggregator.collect`. The chart change sits in `charts/kora/templates/operator/webhook.yaml`, and the handler is wired in `backend/cmd/operator/main.go`.
 3.  **GraphQL and search owners:** The GraphQL walk returns the owners and node ids a document names, `/search` parses its owner qualifiers, and the broker resolves node ids through the lookup and its cache.
 
+## Amendment 1: Actions log host (2026-11-29)
+
+`results-receiver.actions.githubusercontent.com` names no owner (the repository is in the Twirp body), but unlike the signed release-asset host it is credentialed: it is classified `ci:read` and its calls are Twirp POSTs, which the anonymous read fallback never serves. It is therefore not exempt from the ambiguity rule. When the caller holds more than one candidate, `selectConnection` narrows them to those where it holds an unqualified `ci` grant (or a grant naming no category). One candidate is selected. Several are denied as ambiguous, with a message that the host names no repository and the grant must be narrowed to one connection. None leaves today's behavior. A two-part `connection:<verb>` scope covers every connection, so it stays ambiguous: one request carries one token.
+
 ---
 
 ## Related Decisions

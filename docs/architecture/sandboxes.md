@@ -35,7 +35,7 @@ Co-located schedules each sandbox onto the node of its agent runtime pod. Separa
 
 Co-located is the default mode. It fits clusters without shared storage, and agents with small sandboxes that can share a node with their agent runtime pod. It runs on the `ReadWriteOnce` block storage every managed cluster provides, with fast file access and no extra setup. kora also supports fast network storage in separate pool mode, but it takes more work to set up and is not available on every cluster.
 
-`kora-agents` pins each sandbox to the node of its agent runtime pod with a required pod affinity. A sandbox for a full node stays pending until capacity frees on that node. New nodes from a cluster autoscaler cannot run it. When the provisioning budget runs out, the run records `sandbox_lost` with the scheduler's reason.
+`kora-agents` pins each sandbox to the node of its agent runtime pod with a required pod affinity. A sandbox for a full node stays pending until capacity frees on that node. New nodes from a cluster autoscaler cannot run it. When the provisioning budget runs out, the run records `sandbox_lost` with the scheduler's reason. A pod that was placed but never became Ready is reported the same way, with its phase and each container's waiting or terminated reason (IP addresses removed).
 
 ![Sandbox placement: co-located](../diagrams/sandbox-co-located.svg)
 
@@ -66,7 +66,7 @@ A cold sandbox waits for its image to pull and, in a pool that scales to zero, f
 | Image warming | The image to pull | A DaemonSet per tenant and warm image, and disk on every sandbox node |
 | Capacity warming | A node to boot | The idle nodes held open as headroom |
 
-Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image.
+Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
 
 Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: capacity`, kora runs placeholder pods at priority -10. Placeholders reserve a default-size sandbox. Setting `agents.sandboxWarming.resources` to a larger reservation allows you to warm nodes for environments that exceed the default. A new sandbox can preempt a placeholder and start straight away. The evicted placeholder goes pending, and the cluster autoscaler then boots a new node ready for the next sandbox. `agents.sandboxWarming.replicas` sets how many warm nodes you require as headroom.
 
@@ -74,17 +74,17 @@ Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: cap
 
 If a sandbox dies mid-run, the agent's next command fails to reach it and `kora-shell` asks the session-manager for a new one. The session-manager provisions a new sandbox through `kora-agents` within these limits:
 
-| Limit | Default |
-| --- | --- |
-| Attempts | 3 |
-| Wait for each sandbox to start | 90 seconds |
-| Total time across attempts | 300 seconds |
+| Limit | Setting | Default |
+| --- | --- | --- |
+| Attempts | `agents.guardrails.sandboxProvisionAttempts` | 3 |
+| Wait before a retry, doubling each time | `agents.guardrails.sandboxProvisionBackoffSecs` | 5 seconds |
+| Total time across attempts, at most 600 | `agents.guardrails.sandboxProvisionBudgetSecs` | 600 seconds |
 
 Everything in the lost sandbox is gone, including installed tools, build caches and, with the sandbox mount, its working folder. The new sandbox starts fresh.
 
 A sandbox that runs out of memory is replaced at the same size. The agent is told which files were lost and to call `replace_environment` with a larger environment.
 
-When every attempt fails, the run records `sandbox_lost` with the reason. The agent cannot provision another sandbox until a person replies to the run.
+When every attempt fails, the run records `sandbox_lost` with the reason: the scheduler's message for an unplaced pod, or the pod's state (`The sandbox pod did not become ready: ...`) for a pod that never became Ready. The `sandbox_status` failed event carries the same detail. The agent cannot provision another sandbox until a person replies to the run.
 
 ## Related decisions
 

@@ -211,6 +211,10 @@ func (p *ProxyHandler) handleBrokerError(w http.ResponseWriter, r *http.Request,
 	case errors.Is(err, ErrDelegationRunUnattested):
 		apiErr = platformapi.ForbiddenError(platformapi.ErrCodeForbidden, ErrDelegationRunUnattested.Error(), nil)
 	case errors.As(err, &denial):
+		if denial.adapter == credentials.AdapterKubernetesBearer {
+			p.writeKubernetesDenial(w, r, denial, err)
+			return
+		}
 		apiErr = platformapi.ForbiddenError(platformapi.ErrCodeForbidden, denial.Message(p.brand.ProductName()), denial.Details())
 	case errors.Is(err, ErrForbidden):
 		apiErr = platformapi.ForbiddenError(platformapi.ErrCodeForbidden, "egress denied", nil)
@@ -222,6 +226,33 @@ func (p *ProxyHandler) handleBrokerError(w http.ResponseWriter, r *http.Request,
 		apiErr = platformapi.InternalError(platformapi.ErrCodeInternalError, "broker error", nil)
 	}
 	platformapi.ErrorResponse(r.Context(), w, p.logger, apiErr, err)
+}
+
+// kubernetesStatus is the subset of the Kubernetes meta/v1 Status object a
+// client such as kubectl reads. It is declared locally to avoid depending on
+// apimachinery.
+type kubernetesStatus struct {
+	Kind       string         `json:"kind"`
+	APIVersion string         `json:"apiVersion"`
+	Metadata   struct{}       `json:"metadata"`
+	Status     string         `json:"status"`
+	Message    string         `json:"message"`
+	Reason     string         `json:"reason"`
+	Details    map[string]any `json:"details,omitempty"`
+	Code       int            `json:"code"`
+}
+
+// writeKubernetesDenial answers a denied call on a Kubernetes connection with a
+// Status 403, the only error body kubectl renders. Any other body shows as
+// "unknown". Telemetry and logging match platformapi.ErrorResponse.
+func (p *ProxyHandler) writeKubernetesDenial(w http.ResponseWriter, r *http.Request, denial *Denial, err error) {
+	ctx := r.Context()
+	message := denial.Message(p.brand.ProductName())
+	platformapi.RecordError(ctx, p.logger, platformapi.ForbiddenError(platformapi.ErrCodeForbidden, message, nil), err)
+	platformapi.JSON(ctx, w, p.logger, http.StatusForbidden, kubernetesStatus{
+		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: message,
+		Reason: "Forbidden", Details: denial.Details(), Code: http.StatusForbidden,
+	})
 }
 
 // buildUpstreamURL returns the upstream base URL (scheme + host) the forward

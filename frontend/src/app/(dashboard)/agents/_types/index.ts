@@ -144,6 +144,41 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
   };
 }
 
+/** The fields the agents list draws, searches and sorts by. Detail and builder pages read the full row. */
+export type AgentListRow = Pick<
+  AgentTypeRow,
+  | 'id'
+  | 'name'
+  | 'slug'
+  | 'description'
+  | 'framework'
+  | 'frameworkKey'
+  | 'identityMode'
+  | 'state'
+  | 'createdAt'
+  | 'canRun'
+  | 'declared'
+  | 'repository'
+>;
+
+/** Keeps only the list fields, so the server sends no prompts, tools or grants to the list page. */
+export function toAgentListRow(a: AgentTypeRow): AgentListRow {
+  return {
+    id: a.id,
+    name: a.name,
+    slug: a.slug,
+    description: a.description,
+    framework: a.framework,
+    frameworkKey: a.frameworkKey,
+    identityMode: a.identityMode,
+    state: a.state,
+    createdAt: a.createdAt,
+    canRun: a.canRun,
+    declared: a.declared,
+    repository: a.repository,
+  };
+}
+
 // indexAgentTypes builds an id→row lookup so toRunRow is O(1) per run instead of
 // scanning the full agent-type list (O(runs × types)) on every render/refresh.
 export function indexAgentTypes(agentTypes: AgentTypeRow[]): Map<string, AgentTypeRow> {

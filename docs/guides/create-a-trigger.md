@@ -18,15 +18,13 @@ A trigger can only start [autonomous agents](../concepts/identity.md#autonomous-
 
 ## Set up the event
 
-For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. Creating a new source shows its URL and a generated secret once.
-
+For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. Creating a GitHub or Alertmanager source shows its URL and a generated secret once.
 Then narrow which events start a run:
 
-- **Event:** the event type to listen for, such as `issue_comment` on GitHub.
-- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
+- **Event:** the event type to listen for, such as `issue_comment` on GitHub.- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
 - **Senders:** leave this empty to accept events from anyone. Otherwise a sender must be listed by name or hold a role you tick. On GitHub, the roles are owner, member and collaborator.
 
-A platform event trigger listens for one event type in your tenant, such as `agents.run.failed.v1`. Its filters read dotted paths in the event, such as `data.entity.state` or `koraagent`. **Ignore its own runs** is on by default and skips events about runs the trigger started or messaged. No trigger fires on an event five or more steps down a chain of trigger-caused events. Its delivery records the trigger as filtered.
+A platform event trigger listens for one [event type](../reference/events.md) in your tenant, such as `agents.run.failed.v1`, and needs `events:read`. Its filters read dotted paths in the event, such as `data.entity.state` or `koraagent`. **Ignore its own runs** is on by default and skips events about runs the trigger started or messaged. No trigger fires on an event five or more steps down a chain of trigger-caused events. Its delivery records the trigger as filtered. See [events](../concepts/events.md#triggers-and-loops).
 
 A schedule takes a cadence, from every few minutes to monthly, or a cron expression. kora shows the next times it will fire, and can catch up on runs missed while the platform was unavailable. A manual trigger takes the input fields its form asks for.
 
@@ -63,16 +61,16 @@ Route every event to one agent, or let kora choose. When kora chooses, a decisio
 | ------------------------------ | ------------------------------------------------------------- |
 | Max parallel runs              | 4, and 1 for a schedule                                       |
 | When the limit is reached      | Wait in order, or replace the waiting delivery for a schedule |
-| Max queued deliveries          | 32                                                            |
+| Queue size                     | 32                                                            |
 | Suppress duplicates            | On                                                            |
 | Auto-pause on repeated failure | On, after ten failed deliveries in a row                      |
 
-Webhook and chat triggers can also coalesce events. Events with the same key within a window start one run with the newest event. Platform event triggers coalesce the same way through the API or a declared trigger.
+Webhook and chat triggers can also coalesce events. Events with the same key within a window of up to 300 seconds start one run with the newest event. Platform event triggers coalesce the same way through the API or a declared trigger.
 
 ## Review and create
 
-Nothing fires until you review the trigger and choose **Create**.
+Nothing fires until you review the trigger and choose **Create trigger**.
 
 Runs a trigger starts are attributed to the trigger and its source, and close after five minutes idle unless a person messages them. The trigger's **Overview** tab lists its deliveries over the last 24 hours, the last 7 days or all history. A failed, denied or dropped delivery can be replayed.
 
-You can also create triggers through the API with `POST /api/v1/triggers` and `POST /api/v1/trigger-sources`, or with the `triggers_create` and `triggers_sources_create` tools in the kora MCP server.
+You can also create triggers through the API with `POST /api/v1/triggers` and `POST /api/v1/trigger-sources`, or with the `triggers.create` and `triggers.sources.create` tools in the kora MCP server.

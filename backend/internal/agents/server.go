@@ -459,8 +459,12 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 			// also has to arrive as 403 for the caller to tell it apart from a
 			// broken service: kora-triggers retries a refusal while a young
 			// grant propagates, and cannot do so if the refusal reads as 500.
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden,
-				"not permitted to start runs for this agent", nil)
+			msg := "not permitted to start runs for this agent"
+			var denied *runStartDeniedError
+			if errors.As(err, &denied) {
+				msg = denied.Message()
+			}
+			apiErr := api.ForbiddenError(api.ErrCodeForbidden, msg, nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		default:
 			apiErr := api.InternalError(api.ErrCodeInternalError, "failed to start run", nil)
@@ -1126,6 +1130,11 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 		if ue, ok := errors.AsType[*unschedulableError](err); ok {
 			// No node can take the pod yet. The session-manager retries and passes the scheduler's reason on.
 			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxUnschedulable, ue.reason, nil), nil)
+			return
+		}
+		if ne, ok := errors.AsType[*notReadyError](err); ok {
+			// The pod was placed but never became Ready. The session-manager retries and passes the pod's state on.
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxNotReady, ne.detail, nil), nil)
 			return
 		}
 		if errors.Is(err, errSandboxImagePending) {

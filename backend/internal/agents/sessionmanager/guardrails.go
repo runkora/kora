@@ -217,7 +217,7 @@ func (reg *Registry) sandboxLostMessage(runID string) string {
 			attempts = int(n)
 		}
 		if reason, ok := s.lostReason.Load().(string); ok && reason != "" {
-			cause = " The cluster has no node that can run it: " + reason
+			cause = " " + reason
 		}
 		sb, _ := s.sandbox.Load().(Sandbox)
 		folder = sb.Folder != ""
@@ -242,6 +242,26 @@ func (reg *Registry) sandboxLostMessage(runID string) string {
 func unschedulableReason(err error) string {
 	if ue, ok := errors.AsType[*unschedulableError](err); ok {
 		return ue.reason
+	}
+	return ""
+}
+
+// notReadyDetail returns the pod's state from a provision error, or "" when the pod did become ready or was not placed.
+func notReadyDetail(err error) string {
+	if ne, ok := errors.AsType[*notReadyError](err); ok {
+		return ne.detail
+	}
+	return ""
+}
+
+// sandboxLostCause phrases why provisioning ended as a sentence for the sandbox_lost message,
+// or "" when the error names no cause.
+func sandboxLostCause(err error) string {
+	if reason := unschedulableReason(err); reason != "" {
+		return "The cluster has no node that can run it: " + reason
+	}
+	if detail := notReadyDetail(err); detail != "" {
+		return "The sandbox pod did not become ready: " + detail + "."
 	}
 	return ""
 }

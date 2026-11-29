@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	"github.com/runkora/kora/backend/internal/operator/preflight"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -74,6 +75,15 @@ type WarmerPlacement struct {
 	PriorityClassName         string                            `json:"priorityClassName,omitempty"`
 }
 
+// WarmerSidecars names the sidecar images a warmer pulls next to its sandbox image.
+// A sandbox pod on a fresh node then starts without pulling them. An empty field is skipped.
+type WarmerSidecars struct {
+	IdentityProxy string
+	OPA           string
+	// Istio reads the istio-proxy image from the Istio injector. Nil skips it.
+	Istio func(context.Context) (preflight.ProxyImage, error)
+}
+
 // SandboxImageReconciler validates SandboxImages and warms the valid ones that ask for it.
 type SandboxImageReconciler struct {
 	Client   sandboxImageClient
@@ -83,6 +93,7 @@ type SandboxImageReconciler struct {
 	// PullSecrets are the install-wide pull secrets replicated into every tenant namespace.
 	PullSecrets []string
 	Placement   WarmerPlacement
+	Sidecars    WarmerSidecars
 	// Resync is how often each image is read again. New sandboxes pick up a moved tag after the read.
 	Resync time.Duration
 }
@@ -220,7 +231,11 @@ func (r *SandboxImageReconciler) reconcileWarmer(ctx context.Context, img *si.Sa
 		setCondition(img, si.ConditionWarm, metav1.ConditionFalse, reasonWarmDisabled, "spec.warm is false")
 		return r.deleteWarmer(ctx, img)
 	}
-	ds := r.warmerDaemonSet(img)
+	istio, err := r.istioProxyImage(ctx)
+	if err != nil {
+		return err
+	}
+	ds := r.warmerDaemonSet(img, istio)
 	if err := controllerutil.SetControllerReference(img, ds, r.Scheme); err != nil {
 		return fmt.Errorf("own DaemonSet for %q: %w", img.Name, err)
 	}
@@ -274,19 +289,74 @@ func (r *SandboxImageReconciler) deleteWarmer(ctx context.Context, img *si.Sandb
 
 func warmerName(img *si.SandboxImage) string { return "sandbox-image-" + img.Name }
 
-// warmerDaemonSet idles one pod per sandbox node with the pinned image. The pod
-// webhooks recognize its pods by their creator and inject no sidecars
-// (docs/adr/2026-10-03-sandbox-environments.md, Amendment 4).
-func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage) *appsv1.DaemonSet {
+// istioProxyImage returns the istio-proxy image to warm. An Istio without an
+// injector or a proxy image leaves it out. Any other read error is returned.
+func (r *SandboxImageReconciler) istioProxyImage(ctx context.Context) (preflight.ProxyImage, error) {
+	if r.Sidecars.Istio == nil {
+		return preflight.ProxyImage{}, nil
+	}
+	img, err := r.Sidecars.Istio(ctx)
+	if errors.Is(err, preflight.ErrNoInjector) || errors.Is(err, preflight.ErrNoProxyImage) {
+		return preflight.ProxyImage{}, nil
+	}
+	if err != nil {
+		return preflight.ProxyImage{}, fmt.Errorf("read the istio-proxy image: %w", err)
+	}
+	return img, nil
+}
+
+// sidecarWarmers pulls each sidecar image in an init container. Each command
+// exits at once: the pull is all the warmer needs.
+func (r *SandboxImageReconciler) sidecarWarmers(istio string) []corev1.Container {
+	var out []corev1.Container
+	add := func(name, image string, command ...string) {
+		if image == "" {
+			return
+		}
+		out = append(out, corev1.Container{
+			Name:            name,
+			Image:           image,
+			ImagePullPolicy: corev1.PullIfNotPresent,
+			Command:         command,
+			SecurityContext: restrictedContainerSecurityContext(si.SandboxUID),
+			Resources:       warmerResources(),
+		})
+	}
+	add("warm-istio-proxy", istio, "/usr/local/bin/pilot-agent", "version")
+	add("warm-identity-proxy", r.Sidecars.IdentityProxy, "true")
+	add("warm-opa", r.Sidecars.OPA, "/opa", "version")
+	return out
+}
+
+func warmerResources() corev1.ResourceRequirements {
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{
+			corev1.ResourceCPU:    resource.MustParse("10m"),
+			corev1.ResourceMemory: resource.MustParse("16Mi"),
+		},
+		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("32Mi")},
+	}
+}
+
+// warmerDaemonSet idles one pod per sandbox node with the pinned image. Its init
+// containers pull the sidecar images. The pod webhooks recognize its pods by their
+// creator and inject no sidecars (docs/adr/2026-10-03-sandbox-environments.md, Amendment 4).
+func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio preflight.ProxyImage) *appsv1.DaemonSet {
 	labels := map[string]string{
 		"app.kubernetes.io/component":  warmerComponent,
 		"app.kubernetes.io/managed-by": "kora-operator",
 		labelSandboxImage:              img.Name,
 	}
-	// The pod webhook adds the install's pull secrets. The image's own is added here.
+	// The pod webhook adds the install's pull secrets. The image's own and the
+	// ones Istio adds to a sandbox pod for istio-proxy are added here.
 	var pullSecrets []corev1.LocalObjectReference
 	if ref := img.Spec.PullSecretRef; ref != nil {
 		pullSecrets = []corev1.LocalObjectReference{{Name: ref.Name}}
+	}
+	for _, name := range istio.PullSecrets {
+		if !hasPullSecret(pullSecrets, name) {
+			pullSecrets = append(pullSecrets, corev1.LocalObjectReference{Name: name})
+		}
 	}
 	uid := int64(si.SandboxUID)
 	return &appsv1.DaemonSet{
@@ -312,19 +382,14 @@ func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage) *appsv1.D
 						RunAsGroup:     &uid,
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
+					InitContainers: r.sidecarWarmers(istio.Ref),
 					Containers: []corev1.Container{{
 						Name:            "warm",
 						Image:           img.PinnedRef(),
 						ImagePullPolicy: corev1.PullIfNotPresent,
 						Command:         []string{"sleep", "infinity"},
-						SecurityContext: restrictedContainerSecurityContext(si.SandboxUID, true),
-						Resources: corev1.ResourceRequirements{
-							Requests: corev1.ResourceList{
-								corev1.ResourceCPU:    resource.MustParse("10m"),
-								corev1.ResourceMemory: resource.MustParse("16Mi"),
-							},
-							Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("32Mi")},
-						},
+						SecurityContext: restrictedContainerSecurityContext(si.SandboxUID),
+						Resources:       warmerResources(),
 					}},
 				},
 			},

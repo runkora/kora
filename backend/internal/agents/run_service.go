@@ -19,6 +19,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 
@@ -38,7 +39,10 @@ type RunServiceConfig struct {
 	// StaleRunTimeout is how long a run may stay pending, starting or active without a state update
 	// before the background reaper marks it failed. Defaults to 30 minutes if zero.
 	StaleRunTimeout time.Duration
-	// ReaperInterval controls how often the reaper polls. Defaults to 5 minutes if zero.
+	// ActiveSilenceTimeout is how long an active run may record no events before the
+	// reaper fails it with run_stalled. Defaults to 15 minutes if zero.
+	ActiveSilenceTimeout time.Duration
+	// ReaperInterval controls how often the reaper polls. Defaults to 1 minute if zero.
 	// Override in tests to speed up reaper cycles.
 	ReaperInterval time.Duration
 	// StartBudget is how long a run may stay pending with no agent pod Ready or coming up,
@@ -218,6 +222,9 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 		return nil, ErrNotFound
 	}
 	if err = s.authz.checkRun(ctx, *at, "write"); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return nil, &runStartDeniedError{slug: at.Slug, delegated: at.IsDelegated(), deleted: at.IsDeleted()}
+		}
 		return nil, err
 	}
 
@@ -261,7 +268,7 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req
 // derived from the verified platform claims in ctx; request-body values are
 // ignored.
 //
-// Returns ErrForbidden if Authz.checkRun refuses the write: no
+// Returns ErrForbidden (a *runStartDeniedError naming the missing scope) if Authz.checkRun refuses the write: no
 // agents:runs:{slug}:write, no agents:runs:delegated:write for a delegated
 // agent, and no owner access. The handler maps that to 403, not 404 and not 500: a refusal is the
 // caller's answer, and kora-triggers relies on being able to tell it apart
@@ -1356,9 +1363,13 @@ func (s *RunService) StartReaper(ctx context.Context) {
 	if staleDuration <= 0 {
 		staleDuration = 30 * time.Minute
 	}
+	silence := s.cfg.ActiveSilenceTimeout
+	if silence <= 0 {
+		silence = 15 * time.Minute
+	}
 	interval := s.cfg.ReaperInterval
 	if interval <= 0 {
-		interval = 5 * time.Minute
+		interval = time.Minute
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -1368,7 +1379,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.EndStatefulSetRuns(ctx)
-			reaped, err := s.repo.ReapStaleRuns(ctx, staleDuration)
+			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence)
 			if err != nil {
 				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
 				continue
@@ -1397,6 +1408,9 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			// replay observe the terminal state. (A bespoke "run_failed" type was not
 			// handled by the frontend, leaving reaped runs stuck "busy".)
 			for _, run := range reaped {
+				if run.State == RunStateFailed {
+					s.publishReapedError(ctx, run.ID, min(silence, staleDuration))
+				}
 				s.publishReapedState(ctx, run.ID, run.State)
 				// Reaped runs reached a terminal state outside Transition —
 				// tombstone their delegation issuances here too.
@@ -1404,6 +1418,17 @@ func (s *RunService) StartReaper(ctx context.Context) {
 				s.deprovisionSandbox(ctx, &run)
 			}
 		}
+	}
+}
+
+// publishReapedError records the run_error of a run the reaper failed. Every
+// reaped run was silent for at least the silence window.
+func (s *RunService) publishReapedError(ctx context.Context, runID string, silence time.Duration) {
+	msg := fmt.Sprintf("The run recorded no events for at least %d minutes and was ended by the platform.", int(silence.Minutes()))
+	payload, _ := json.Marshal(map[string]string{"code": events.RunErrorStalled, "message": msg})
+	if err := s.PublishEvent(ctx, runID, PushedEvent{Type: "run_error", Payload: payload}); err != nil {
+		s.logger.Warn(ctx, "reaper: failed to record run_error",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 

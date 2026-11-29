@@ -746,11 +746,17 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	return fn(ctx)
 }
 
-func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration time.Duration) (reaped []Run, err error) {
-	cutoff := time.Now().Add(-staleDuration)
+func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration) (reaped []Run, err error) {
+	if activeSilence <= 0 || activeSilence > staleDuration {
+		activeSilence = staleDuration
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range m.runs {
+		cutoff := time.Now().Add(-staleDuration)
+		if r.State == RunStateActive {
+			cutoff = time.Now().Add(-activeSilence)
+		}
 		if r.UpdatedAt.IsZero() || r.UpdatedAt.After(cutoff) {
 			continue
 		}

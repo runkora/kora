@@ -76,7 +76,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.sandboxImages.bundled.python.warm | bool | `false` | Keep kora-python pulled on the nodes that run sandboxes. |
 | agents.sandboxImages.registryMirrors | object | `{}` | Registry hosts the operator reads through another host. Keys are the host in image references. A value given as http://host is read over plain HTTP. Use http:// for a local registry only. |
 | agents.sandboxImages.registryPorts | list | `[]` | Registry ports other than 443 the operator may dial to validate images. |
-| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. |
+| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images. |
 | agents.sandboxStartupSeconds | int | `120` | Seconds a sandbox container (sandbox-exec, identity-proxy, opa) may take to start before its startup probe restarts it. A ceiling for a stuck container, well above a normal start. Probes check every second, so a healthy start is not delayed. |
 | agents.sandboxWarming.affinity | object | `{}` |  |
 | agents.sandboxWarming.mode | string | `"none"` | Warm-start strategy. `none` accepts cold starts. `capacity` runs a low-priority placeholder that holds a node open with the base image cached. Use `capacity` for a pool that scales to zero. |
@@ -105,6 +105,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.scheduling.warmAfterSecs | int | `300` | Seconds after an agent's last run ended before its idle session-manager pods shrink to `agents.workloads.sessionManager.warm`. A run grows the pod back before it starts. 0 keeps every pod at full size and grows any warm pod back. In-place pod resize is on by default from Kubernetes 1.33 and GA in 1.35. |
 | agents.scheduling.workerConcurrency | int | `16` | Runs one kora-agents replica starts at once. |
 | agents.serviceAccount.annotations | object | `{}` |  |
+| agents.silenceTimeoutSecs | int | `900` | Seconds an active run may record no events before the reaper fails it as run_stalled. |
 | agents.tenantConnectionsConfigMapName | string | `"kora-tenant-connections"` |  |
 | agents.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it. |
 | agents.tolerations | list | `[]` |  |
@@ -198,6 +199,7 @@ Kubernetes: `>=1.34.0-0`
 | frontend.ingress.enabled | bool | `false` |  |
 | frontend.ingress.hosts | list | `[]` |  |
 | frontend.ingress.tls | list | `[]` |  |
+| frontend.nodeOptions | string | `"--max-semi-space-size=16"` | NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it. |
 | frontend.nodeSelector | object | `{}` |  |
 | frontend.podAnnotations | object | `{}` |  |
 | frontend.podLabels | object | `{}` |  |

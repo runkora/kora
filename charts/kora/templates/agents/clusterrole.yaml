@@ -32,7 +32,7 @@ rules:
   - apiGroups: [""]
     resources: ["pods"]
     verbs: ["get", "list", "watch", "create", "delete", "patch"]
-  # The scaler shrinks an idle agent's pods in place, and the bind and run start grow them.
+  # The scaler shrinks an idle agent's pods in place, and run start and the scaler grow them.
   - apiGroups: [""]
     resources: ["pods/resize"]
     verbs: ["patch"]

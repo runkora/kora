@@ -36,6 +36,16 @@ func (e *unschedulableError) Error() string { return ErrSandboxUnschedulable.Err
 
 func (e *unschedulableError) Is(target error) bool { return target == ErrSandboxUnschedulable }
 
+// ErrSandboxNotReady means the sandbox pod was placed but never became Ready. Its message carries the pod's state.
+var ErrSandboxNotReady = errors.New("sandbox pod did not become ready")
+
+// notReadyError carries the pod's state as a field, so callers read it without parsing error text.
+type notReadyError struct{ detail string }
+
+func (e *notReadyError) Error() string { return ErrSandboxNotReady.Error() + ": " + e.detail }
+
+func (e *notReadyError) Is(target error) bool { return target == ErrSandboxNotReady }
+
 // Notifier delivers events to kora-agents for live SSE fan-out and run
 // lifecycle callbacks.
 // Implementations are best-effort — errors are logged but never fatal.
@@ -212,6 +222,8 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 				return Sandbox{}, fmt.Errorf("%w: %s", ErrEnvironmentRejected, apiErr.Message)
 			case apiErr.Code == smclient.ErrCodeSandboxUnschedulable:
 				return Sandbox{}, &unschedulableError{reason: apiErr.Message}
+			case apiErr.Code == smclient.ErrCodeSandboxNotReady:
+				return Sandbox{}, &notReadyError{detail: apiErr.Message}
 			}
 		}
 		_ = n.sandboxClient.RecordError(span, errNotifierUnexpectedStatus)
