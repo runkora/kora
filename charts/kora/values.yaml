@@ -755,8 +755,8 @@ agents:
       # so a value above 2 fails kora-agents' startup. Nodes fill on requests, not
       # use: lowering it fits more agents per node.
       cpu: 250m
-      # Requests of a pool pod and of an idle agent's session-manager after `agents.scheduling.warmAfterSecs`.
-      # The limits keep the full size. A bind grows a pool pod to the full requests.
+      # Requests of an idle agent's session-manager after `agents.scheduling.warmAfterSecs`.
+      # The limits keep the full size. A pool pod starts at the full requests.
       warm:
         # -- CPU request of a warm session-manager. At most `cpu`.
         cpu: 25m

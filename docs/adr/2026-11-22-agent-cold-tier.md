@@ -1,6 +1,6 @@
 # Agent Cold Tier
 
-**Status:** Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod)  
+**Status:** Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size)  
 **Date:** 2026-11-22  
 **Deciders:** Justin Wilkin  
 **Technical Story:** An agent idle past a threshold holds no pod. A run wakes it by binding a pre-started per-tenant pool pod.  
@@ -106,7 +106,7 @@ kora-agents will gain `patch` on pods. ValidatingAdmissionPolicies in the chart 
 *   **Other identity labels:** `spiffe.io/service`, `spiffe.io/component`, `runkora.io/role`, `runkora.io/agent-slug` and `runkora.io/run-id` cannot change on an existing tenant pod.
 *   **Pool provenance:** Only the ReplicaSet controller creates a pod with `runkora.io/pool`. The pod must run as the pool ServiceAccount, carry no agent label, and have a controller owner reference to `session-manager-pool-<pod-template-hash>`. No update adds the label to an existing pod. Only kora-agents writes a Deployment with a pool name or a pool pod template, and only the Deployment controller writes a pool ReplicaSet for the `session-manager-pool` Deployment. Before it binds, kora-agents will check the owner ReplicaSet's UID and that its controller is the tenant's pool Deployment (PR 6).
 *   **Subresources:** The rules cover pod subresources such as `pods/status`.
-*   **kora-agents pod updates:** A kora-agents pod update is allowed only on a pool pod in a tenant namespace. It may change only the bind labels (`spiffe.io/agent`, `runkora.io/pool`, `app`, `runkora.io/agent-type`, `runkora.io/agent-config`) and the owner references, and leaves the spec, the annotations and the finalizers unchanged. On a bound pod it may change only `runkora.io/busy` (Amendment 1). The bind's in-place grow (W1) goes through `pods/resize`, on which kora-agents holds `patch`.
+*   **kora-agents pod updates:** A kora-agents pod update is allowed only on a pool pod in a tenant namespace. It may change only the bind labels (`spiffe.io/agent`, `runkora.io/pool`, `app`, `runkora.io/agent-type`, `runkora.io/agent-config`) and the owner references, and leaves the spec, the annotations and the finalizers unchanged. On a bound pod it may change only `runkora.io/busy` (Amendment 1). The bind's in-place grow (W1, superseded by Amendment 2) goes through `pods/resize`, on which kora-agents holds `patch`.
 *   **kora-agents Deployments:** kora-agents writes only the `session-manager-pool` Deployment, and only in a tenant namespace.
 *   **kora-agents deletes:** kora-agents deletes StatefulSets, HPAs, PodDisruptionBudgets and PersistentVolumeClaims only in a tenant namespace. Its only such deletes are of an agent StatefulSet an earlier release created and of that StatefulSet's objects.
 
@@ -141,14 +141,14 @@ The session-manager readiness probe will run at once and every second with a 2s 
 
 At 20x a synchronised fire of 120 runs across 20 tenants binds 40 pool pods at once. The other 80 runs wait for new pool pods and for nodes inside the start budget. A tenant with regular bursts raises `agents.pool.size`.
 
-*   **W1, pool pods at warm size (chosen):** A pool pod starts at the warm session-manager size, and the bind grows it in place to full size. The grow took 0.24s to 0.63s in the spike and runs beside the SVID swap. The grow uses the warm tier's node reserve. The scaler deletes an empty bound pod whose grow stays Deferred past the grow timeout, and the run's next attempt binds the next pool pod. The trade-off is a fallback on full nodes.
-*   **W2, pool pods at full size (rejected):** 40 pool pods would reserve 50Gi with no run.
+*   **W1, pool pods at warm size (rejected, Amendment 2):** A pool pod starts at the warm session-manager size, and the bind grows it in place to full size. The grow took 0.24s to 0.63s in the spike and runs beside the SVID swap. The grow uses the warm tier's node reserve. The scaler deletes an empty bound pod whose grow stays Deferred past the grow timeout, and the run's next attempt binds the next pool pod. The trade-off is a fallback on full nodes.
+*   **W2, pool pods at full size (chosen, Amendment 2):** 40 pool pods reserve 50Gi with no run.
 
 The wake path will be:
 
 1.  The run worker claims the pending run and finds no pod with room for a cold agent.
 2.  Under the agent lock, kora-agents patches one Ready pool pod in one write: it removes `runkora.io/pool`, sets `spiffe.io/agent`, `app`, `runkora.io/agent-type` and `runkora.io/agent-config`, and replaces the ReplicaSet owner reference with an owner reference to the KoraTenant. The pod keeps `pod-template-hash`. A resource version precondition makes two replicas binding the same pod fail one of them.
-3.  kora-agents grows the session-manager through the resize subresource.
+3.  kora-agents grows the session-manager through the resize subresource (superseded by Amendment 2).
 4.  kora-agents emits a "waking agent" run event.
 5.  kora-agents polls `GET /health/bound` through the A1 path every 100ms and then creates the session.
 
@@ -175,7 +175,7 @@ The workspace claim name changes from `workspaces-<pod>` to `<pod>-workspaces`. 
 
 ## Decision
 
-Every agent pod will be a bound pool pod, with the options marked chosen above: O3, no per-agent PDB, A1, I1 with the pool principal and the admission policy, identity-proxy pool mode with the new-connection rule toward kora-identity, policy-service serving pool principals, the collector connection in the pool phase, S1, W1, B1, T1 and P1.
+Every agent pod will be a bound pool pod, with the options marked chosen above: O3, no per-agent PDB, A1, I1 with the pool principal and the admission policy, identity-proxy pool mode with the new-connection rule toward kora-identity, policy-service serving pool principals, the collector connection in the pool phase, S1, W2 (Amendment 2), B1, T1 and P1.
 
 ### Rationale
 
@@ -255,6 +255,54 @@ A bound pod without the label may be evicted by the cluster autoscaler or a node
 
 ---
 
+## Amendment 2 (2026-11-29): Pool Pods at Full Size
+
+**Status:** Accepted
+
+Under W1 a pool pod requests the warm session-manager size of 25m CPU and 128Mi (`agents.workloads.sessionManager.warm`). The scheduler places the pod by that size, and the bind grows it in place to 250m and 1Gi. On prod the kubelet deferred most of these grows on nodes with no room for the full size (e.g. `ResizeDeferred ... OutOfcpu: Node didn't have enough resource: cpu, requested: 300, used: 3785, capacity: 3920`). After the 5s grow timeout kora-agents deleted each of these pods, and the run's next attempt bound the next pool pod into the same shortage.
+
+The kora-agents logs for 30 minutes on 2026-11-29 show:
+
+*   61 pool binds, of which 50 ended in the deletion of a pod with a Deferred grow.
+*   A time from queued to started of p50 21s, p90 99s and a maximum of 177s over 46 runs.
+*   Binds for a cold wake and for the scale-up of a busy agent on this path.
+
+### Considered Options
+
+*   **W1, pool pods at warm size (rejected):** The scheduler places a pool pod by a size below the size a run needs. On prod 50 of 61 binds waited on a Deferred grow and then on a pod deletion.
+*   **W2, pool pods at full size (chosen):** A pool pod starts at the full session-manager requests, and the scheduler places it on a node with room for a run. Each spare pool pod requests 225m CPU and 896Mi more than under W1.
+
+### Decision
+
+Pool pods will start at the full session-manager requests in `agents.workloads.sessionManager`.
+
+*   A bind will not resize the pod. The wake path has no grow step.
+*   A bound pod shrinks to the warm size after `agents.scheduling.warmAfterSecs` and grows on its next run ([Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md), Amendment 3). The wake reserve stays for these grows.
+*   The deletion of an empty pod with a Deferred grow (D5) applies only to a warm agent pod.
+*   `agents.workloads.sessionManager.warm` sets the requests of a warm agent pod only.
+
+### Sizing
+
+A t3a.large on-demand node costs $0.095 per hour in ap-southeast-2.
+
+*   **Today:** 6 to 9 spare pool pods add about 0.9Gi and 225m each, about 1 node and $60 to $90 per month.
+*   **20x:** 40 spare pool pods add 36Gi and 9 cores, about 6 nodes and $410 per month. Pods then reserve about 236Gi to 420Gi (39 to 69 t3a.large).
+*   The wake reserve at 20x holds about 116Gi.
+
+### Consequences
+
+*   **Positive:** A cold wake and a scale-up bind a pod with no resize and no Deferred fallback.
+*   **Negative:** Each spare pool pod reserves about 1.25Gi and 300m with no run.
+
+### Superseded
+
+*   D3, kora-agents pod updates: the bind's in-place grow through `pods/resize`. The warm tier's shrink and grow still use it.
+*   D1, Sizing at 20x: 40 pool pods at 0.35Gi.
+*   D5: W1, and step 3 of the wake path.
+*   Consequences, Neutral: the pool's 40 pods at 0.35Gi at 20x.
+
+---
+
 ## Related Decisions
 
 *   [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md): this ADR supersedes in part the StatefulSet replicas, the surge partition, the per-agent PDB and the floor of 1.
@@ -269,4 +317,4 @@ A bound pod without the label may be evicted by the cluster autoscaler or a node
 
 ---
 
-**Last Updated:** 2026-11-24 (Amendment 1: disruption protection only while a run holds a pod)
+**Last Updated:** 2026-11-29 (Amendment 2: pool pods at full size)
