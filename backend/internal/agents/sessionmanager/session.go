@@ -584,6 +584,9 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 		if reason := unschedulableReason(err); reason != "" {
 			msg = reason
 		}
+		if detail := notReadyDetail(err); detail != "" {
+			msg = "sandbox pod did not become ready: " + detail
+		}
 		reg.sandboxStatus(ctx, runID, SandboxPhaseFailed, started, msg)
 		return "", err
 	}
@@ -742,7 +745,7 @@ func (reg *Registry) provision(ctx context.Context, s *session, environment stri
 	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) {
 		return Sandbox{}, err
 	}
-	if !reg.markSandboxLost(context.WithoutCancel(ctx), s, attempts, unschedulableReason(err), epoch) {
+	if !reg.markSandboxLost(context.WithoutCancel(ctx), s, attempts, sandboxLostCause(err), epoch) {
 		return Sandbox{}, err
 	}
 	return Sandbox{}, fmt.Errorf("%w: %w", ErrSandboxLost, err)

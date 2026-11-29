@@ -214,3 +214,18 @@ func TestReplaceEnvironment_RetriesThenLosesTheSandbox(t *testing.T) {
 		t.Errorf("calls = %d, want %d attempts", n.calls, fastGuardrails().SandboxProvisionAttempts)
 	}
 }
+
+// A 503 marked sandbox_not_ready carries the pod's state.
+func TestHTTPNotifier_SandboxNotReady(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"sandbox_not_ready","message":"phase Pending; container istio-init waiting: PodInitializing "}`))
+	}))
+	defer srv.Close()
+	n := NewHTTPNotifier(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+
+	_, err := n.ProvisionSandbox(context.Background(), "run-1", "", false)
+	if !errors.Is(err, ErrSandboxNotReady) || !strings.Contains(notReadyDetail(err), "PodInitializing") {
+		t.Fatalf("err = %v, detail %q, want ErrSandboxNotReady with the pod's state", err, notReadyDetail(err))
+	}
+}
