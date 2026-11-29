@@ -30,4 +30,8 @@ An unbound pool pod holds the SPIFFE ID `spiffe://<trust-domain>/tenant/<namespa
 
 Binding the pod to an agent sets the `spiffe.io/agent` label, and the `kora-tenant-agent` entry issues the agent's ID, `spiffe://<trust-domain>/tenant/<namespace>/agent/<slug>`. `identity-proxy` exchanges the new SVID for the agent's platform token. Only `kora-agents` can set the label, once, on a pool pod. See [agent execution](agent-execution.md#agent-pod-pool).
 
+## Grading principal
+
+Each tenant has a service principal `grader:<tenant>` that `kora-agents` uses to call the decision model when it grades a run. `kora-agents` asks `identity` for a short-lived service token over `POST /identity/internal/service-token`, authenticated by its mesh identity. `identity` accepts the call only for that tenant's own grading principal. The principal's grant covers `inference:invoke` and the models the tenant's Graders use. See [run grading](agent-execution.md#run-grading).
+
 ADRs: [unified-identity-model](../adr/2026-03-05-unified-identity-model.md), [spiffe-spire-workload-attestation](../adr/2026-03-05-spiffe-spire-workload-attestation.md), [envoy-ext-proc-sidecar-token-injection](../adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [agent-cold-tier](../adr/2026-11-22-agent-cold-tier.md).

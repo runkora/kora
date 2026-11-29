@@ -2,6 +2,8 @@
 
 The event spine records platform events and delivers them to readers and triggers. Producers write each event in the same transaction as the change it describes. The `kora-events` service copies events into an ordered log, serves the log to the console and the API, and streams it to `kora-triggers`. See [events](../concepts/events.md) for what an event is.
 
+![Event spine](../diagrams/event-spine.svg)
+
 ## Recording
 
 A service calls `Publish` from `internal/platform/events` inside the transaction of its change. `Publish` builds the envelope from the caller's platform token and writes it to the `event_outbox` table. A rolled-back change leaves no row.
@@ -38,6 +40,22 @@ For each event, the consumer matches the tenant's event triggers of that type ag
 | Chain depth | Skip an event with `korachaindepth` of 5 or more | `filtered`, reason `chain_depth` |
 
 A run started by an event trigger records the event as its cause, with a chain depth one higher than the event's. Every event about the run carries both. When an agent causes an event through the kora MCP server, the tool gateway passes the run id and the event records it as `koraactingrun`. The consumer then reads that run's chain before the guards run.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as producer
+    participant EV as kora-events
+    participant TR as kora-triggers
+    participant AG as kora-agents
+    P->>P: Publish writes event_outbox in the change's transaction
+    EV->>EV: relay assigns seq and writes the event to events
+    EV-->>TR: event on the internal stream
+    TR->>TR: match the tenant's event triggers on type and fields
+    TR->>TR: loop guards: own runs, chain depth below 5
+    TR->>AG: start the run (chain depth + 1, event as cause)
+```
+
 
 ## Retention
 

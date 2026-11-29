@@ -53,6 +53,22 @@ Two timers count from the end of an agent's last run and release its capacity:
 
 In-place resize needs Kubernetes 1.33 or the `InPlacePodVerticalScaling` feature gate.
 
+The states of an agent's pods:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pool: pool Deployment creates a pod
+    Pool --> Bound: kora-agents binds it, bound check passes
+    Bound --> Warm: warmAfterSecs idle, resized in place
+    Warm --> Bound: next run, pod grows back
+    Warm --> Cold: coldAfterSecs idle, pods deleted
+    Cold --> Bound: next run binds a pool pod, agent_waking
+    Bound --> Rolling: template, framework or model change
+    Rolling --> Bound: new pods bound first, old pods drain
+```
+
+During a roll the scaler binds the new pods before it deletes any old pod. An old pod is deleted once a new pod passes the bound check, and an agent keeps at least one pod. Scale-down is held until the roll ends.
+
 ## Rollouts and eviction
 
 A change to the pod template, or to an agent's framework or model, rolls the agent's pods. The scaler binds new pods first and deletes each old pod once a new pod passes the bound check. An old pod drains its runs for up to `agents.scheduling.drainGracePeriodSecs` (default 3600).
@@ -106,3 +122,29 @@ See [connectivity](connectivity.md) for a detailed walkthrough of the outbound p
 - [Agent cold tier](../adr/2026-11-22-agent-cold-tier.md)
 - [ACP as the single agent harness protocol](../adr/2026-11-07-acp-agent-harness-protocol.md)
 - [JIT credential brokering in the egress gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md)
+
+## Run grading
+
+[Graders](../concepts/graders.md) score every run of an agent when it ends. `kora-agents` queues one grade job per Grader of the run's agent in the transaction that ends the run. Every `kora-agents` replica runs a grading worker that claims due jobs, so a replica restart loses no job.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant AG as kora-agents (run end)
+    participant W as grading worker (kora-agents)
+    participant ID as identity
+    participant IG as inference-gateway
+    participant DB as Postgres
+    participant UI as console
+    AG->>DB: run ends, queue a grade job per Grader
+    W->>DB: claim due jobs
+    W->>ID: mint service token for grader:<tenant>
+    ID-->>W: short-lived token
+    W->>W: build the run snapshot and fit it to the decision model's window
+    W->>IG: System One call with the Grader's questions
+    IG-->>W: answers with probabilities
+    W->>DB: score against thresholds, store the grade and verdict
+    UI->>DB: read the run's grades
+```
+
+The worker calls the decision model as the tenant's grading principal, a service principal `grader:<tenant>` whose grant covers the models the tenant's Graders use. The tenant's budget ceiling bounds its spend. A failed call retries with backoff, and the last failed attempt records the grade as `error`. See [identity](identity.md) for how `kora-agents` obtains the token.
