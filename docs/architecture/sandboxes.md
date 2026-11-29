@@ -66,7 +66,7 @@ A cold sandbox waits for its image to pull and, in a pool that scales to zero, f
 | Image warming | The image to pull | A DaemonSet per tenant and warm image, and disk on every sandbox node |
 | Capacity warming | A node to boot | The idle nodes held open as headroom |
 
-Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image.
+Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
 
 Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: capacity`, kora runs placeholder pods at priority -10. Placeholders reserve a default-size sandbox. Setting `agents.sandboxWarming.resources` to a larger reservation allows you to warm nodes for environments that exceed the default. A new sandbox can preempt a placeholder and start straight away. The evicted placeholder goes pending, and the cluster autoscaler then boots a new node ready for the next sandbox. `agents.sandboxWarming.replicas` sets how many warm nodes you require as headroom.
 
@@ -74,11 +74,11 @@ Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: cap
 
 If a sandbox dies mid-run, the agent's next command fails to reach it and `kora-shell` asks the session-manager for a new one. The session-manager provisions a new sandbox through `kora-agents` within these limits:
 
-| Limit | Default |
-| --- | --- |
-| Attempts | 3 |
-| Wait for each sandbox to start | 90 seconds |
-| Total time across attempts | 300 seconds |
+| Limit | Setting | Default |
+| --- | --- | --- |
+| Attempts | `agents.guardrails.sandboxProvisionAttempts` | 3 |
+| Wait before a retry, doubling each time | `agents.guardrails.sandboxProvisionBackoffSecs` | 5 seconds |
+| Total time across attempts, at most 600 | `agents.guardrails.sandboxProvisionBudgetSecs` | 600 seconds |
 
 Everything in the lost sandbox is gone, including installed tools, build caches and, with the sandbox mount, its working folder. The new sandbox starts fresh.
 

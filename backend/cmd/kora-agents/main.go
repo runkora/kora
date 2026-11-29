@@ -17,6 +17,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents"
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
+	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/runkora/kora/backend/internal/platform/clients/inference"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
@@ -139,6 +140,7 @@ func realMain() error {
 	go routescopes.KeepRegistered(ctx, logger, "kora-agents", initScopeRegistration(logger, selfToken, repo, atSvc))
 	go runSvc.StartReaper(ctx)
 	go atSvc.ApplyAll(ctx, repo)
+	go runSvc.EndStatefulSetRuns(ctx)
 	runSvc.StartScheduler(ctx)
 	go scaler.Start(ctx)
 	go draftSvc.StartReaper(ctx)
@@ -268,6 +270,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			Trigger: cfg.Agents.IdleTimeout.TriggerSecs,
 		},
 		SandboxMount:          cfg.Agents.SandboxMount,
+		ActiveSilenceTimeout:  time.Duration(cfg.Agents.SilenceTimeoutSecs) * time.Second,
 		StartBudget:           time.Duration(cfg.Agents.Scheduling.StartBudgetSecs) * time.Second,
 		ProvisionBudget:       time.Duration(cfg.Agents.Scheduling.ProvisionBudgetSecs) * time.Second,
 		StartPollInterval:     time.Duration(cfg.Agents.Scheduling.PollIntervalSecs) * time.Second,
@@ -285,6 +288,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("initialize run metrics: %w", err)
 	}
 	runSvc.SetMetrics(runMetrics)
+	k8s.SetMetrics(runMetrics)
+	// Set with the warm tier off too, so pods left warm when it was turned off still grow before a run.
+	runSvc.SetPodWaker(k8s)
 	runSvc.SetGradeReader(repo)
 
 	envSvc := agents.NewEnvironmentService(repo, repo, k8s, k8s, atSvc, tenants, agents.EnvironmentServiceConfig{
@@ -297,7 +303,13 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		Retention:      cfg.Drafts.RetentionDuration(),
 	}, logger)
 
-	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
+	// Each replica reads the run changes of every tenant for the run streams open on it.
+	if cfg.Platform.EventsURL == "" {
+		return nil, nil, nil, nil, nil, nil, fmt.Errorf("platform.eventsURL is required")
+	}
+	feed := agents.NewRunFeed(eventsclient.NewClient(cfg.Platform.EventsURL, selfToken, logger), repo, logger)
+	go feed.Start(ctx)
+	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// Read-only connection catalog (GET /api/v1/connections), tenant scoped from
 	// the verified token and gated on platform:connections:read. Reads the same
@@ -367,6 +379,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		StartingRunAllowances: allowances,
 		StartingRunWindow:     time.Duration(cfg.Agents.Scheduling.StartingRunWindowSecs) * time.Second,
 		Concurrency:           cfg.Agents.Scheduling.ScalerConcurrency,
+		WarmAfter:             time.Duration(cfg.Agents.Scheduling.WarmAfterSecs) * time.Second,
+		ColdAfter:             time.Duration(cfg.Agents.Scheduling.ColdAfterSecs) * time.Second,
 	}, logger)
 
 	return server, repo, atSvc, runSvc, draftSvc, scaler, nil

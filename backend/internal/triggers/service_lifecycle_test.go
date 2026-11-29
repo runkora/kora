@@ -887,3 +887,29 @@ func TestUpdateTrigger_EmptyMatchLists(t *testing.T) {
 		t.Fatalf("empty map: %v", err)
 	}
 }
+
+// Fires waiting on a trigger that is deleted are recorded as cancelled, never
+// dropped: a delete is the admin's act and must not read as a failed delivery
+// (runkora/kora#1132).
+func TestDeleteTrigger_PendingFiresAreCancelled(t *testing.T) {
+	_, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	tr := mustTrigger(t, deps.triggers, src.ID, nil, "p")
+	for _, id := range []string{"d-1", "d-2"} {
+		if err := deps.repo.EnqueuePending(context.Background(), &PendingDelivery{
+			ID: "p-" + id, TenantID: testTenant, TriggerID: tr.ID, DeliveryID: id,
+		}); err != nil {
+			t.Fatalf("EnqueuePending: %v", err)
+		}
+	}
+
+	if err := deps.triggers.DeleteTrigger(context.Background(), testTenant, tr.ID); err != nil {
+		t.Fatalf("DeleteTrigger: %v", err)
+	}
+	for _, id := range []string{"d-1", "d-2"} {
+		runs := deps.repo.deliveryRunsFor(id)
+		if len(runs) != 1 || runs[0].Status != RunStatusCancelled {
+			t.Errorf("delivery %s outcomes = %+v, want one cancelled", id, runs)
+		}
+	}
+}

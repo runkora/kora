@@ -144,6 +144,41 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
   };
 }
 
+/** The fields the agents list draws, searches and sorts by. Detail and builder pages read the full row. */
+export type AgentListRow = Pick<
+  AgentTypeRow,
+  | 'id'
+  | 'name'
+  | 'slug'
+  | 'description'
+  | 'framework'
+  | 'frameworkKey'
+  | 'identityMode'
+  | 'state'
+  | 'createdAt'
+  | 'canRun'
+  | 'declared'
+  | 'repository'
+>;
+
+/** Keeps only the list fields, so the server sends no prompts, tools or grants to the list page. */
+export function toAgentListRow(a: AgentTypeRow): AgentListRow {
+  return {
+    id: a.id,
+    name: a.name,
+    slug: a.slug,
+    description: a.description,
+    framework: a.framework,
+    frameworkKey: a.frameworkKey,
+    identityMode: a.identityMode,
+    state: a.state,
+    createdAt: a.createdAt,
+    canRun: a.canRun,
+    declared: a.declared,
+    repository: a.repository,
+  };
+}
+
 // indexAgentTypes builds an id→row lookup so toRunRow is O(1) per run instead of
 // scanning the full agent-type list (O(runs × types)) on every render/refresh.
 export function indexAgentTypes(agentTypes: AgentTypeRow[]): Map<string, AgentTypeRow> {
@@ -192,6 +227,38 @@ export function formatDuration(ms: number | null): string {
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${s % 60}s`;
   return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/** "4m", "3h", "2d" for a span of seconds, or `under` below a minute. */
+function shortSpan(seconds: number, under: string): string {
+  if (seconds < 60) return under;
+  const m = Math.floor(seconds / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+/** "now", "4m", "3h", "2d": how long ago, short enough for a row's right edge. */
+export function shortRelativeTime(iso: string, now = Date.now()): string {
+  return shortSpan(Math.max(0, Math.floor((now - new Date(iso).getTime()) / 1000)), 'now');
+}
+
+/** "45s", "4m", "3h": how long a run has taken, as short as shortRelativeTime. */
+export function shortElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return shortSpan(s, `${s}s`);
+}
+
+/**
+ * A run row's title: the task summary without its full stop, "Waiting to start" before the run
+ * starts, or "No task summary" after. Only the last is not `known`, and rows show it muted.
+ */
+export function runTitle(r: Pick<RunRow, 'summary' | 'state'>): { text: string; known: boolean } {
+  if (r.summary) return { text: r.summary.replace(/\.$/, ''), known: true };
+  if (r.state === 'pending' || r.state === 'starting')
+    return { text: 'Waiting to start', known: true };
+  return { text: 'No task summary', known: false };
 }
 
 /**

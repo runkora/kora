@@ -113,6 +113,32 @@ func TestValidate_ScalerConcurrency(t *testing.T) {
 	}
 }
 
+// A negative idle threshold is refused, and zero turns the warm tier off.
+func TestValidate_WarmAfter(t *testing.T) {
+	cfg := validConfig()
+	cfg.Agents.Scheduling.WarmAfterSecs = -1
+	if err := Validate(cfg); !errors.Is(err, errWarmAfter) {
+		t.Errorf("warmAfterSecs -1: Validate error = %v, want errWarmAfter", err)
+	}
+	cfg.Agents.Scheduling.WarmAfterSecs = 0
+	if err := Validate(cfg); err != nil {
+		t.Errorf("warmAfterSecs 0: Validate error = %v, want none", err)
+	}
+}
+
+// A negative cold threshold is refused, and zero keeps every agent at its floor.
+func TestValidate_ColdAfter(t *testing.T) {
+	cfg := validConfig()
+	cfg.Agents.Scheduling.ColdAfterSecs = -1
+	if err := Validate(cfg); !errors.Is(err, errColdAfter) {
+		t.Errorf("coldAfterSecs -1: Validate error = %v, want errColdAfter", err)
+	}
+	cfg.Agents.Scheduling.ColdAfterSecs = 0
+	if err := Validate(cfg); err != nil {
+		t.Errorf("coldAfterSecs 0: Validate error = %v, want none", err)
+	}
+}
+
 // Every harness needs a positive allowance, or kora-agents does not start.
 func TestValidate_StartingRunAllowance(t *testing.T) {
 	for name, set := range map[string]func(*StartingRunAllowance){
@@ -139,5 +165,15 @@ func TestBaseDefaults_KubernetesClientRate(t *testing.T) {
 	}
 	if cfg.Kubernetes.ClientQPS != 50 || cfg.Kubernetes.ClientBurst != 100 {
 		t.Errorf("client rate = %v qps burst %d, want 50 and 100", cfg.Kubernetes.ClientQPS, cfg.Kubernetes.ClientBurst)
+	}
+}
+
+func TestValidate_PoolSize(t *testing.T) {
+	for size, valid := range map[int32]bool{0: true, 2: true, -1: false} {
+		cfg := validConfig()
+		cfg.Agents.Pool.Size = size
+		if err := Validate(cfg); (err == nil) != valid {
+			t.Errorf("pool size %d: Validate error = %v, want valid %v", size, err, valid)
+		}
 	}
 }

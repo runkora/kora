@@ -6,6 +6,8 @@ runkora installs onto a cluster that already runs Istio and SPIRE, with a Postgr
 
 kora supports Kubernetes 1.34 and later. Installing needs cluster-admin to create the CRDs, cluster roles, admission webhooks and other cluster-scoped resources.
 
+kora-agents resizes an idle agent's session-manager pod in place through the `pods/resize` subresource. In-place pod resize is on by default from Kubernetes 1.33 and GA in 1.35. On a cluster with the `InPlacePodVerticalScaling` feature gate off, set `agents.scheduling.warmAfterSecs: 0` to keep every agent pod at full size.
+
 The CNI must enforce `NetworkPolicy`. The `kora` chart installs a default-deny policy in `kora-system` with rules for the traffic kora needs. Set `networkPolicy.enabled: false` only on a CNI that cannot enforce it.
 
 Pod Security Admission must admit the privileged SPIRE and Istio node components. kora's own namespaces run at the `restricted` level.
@@ -49,6 +51,22 @@ If you already run SPIRE:
 - Run a SPIRE agent and the SPIFFE CSI driver on every node that runs kora, agent or sandbox pods, tainted nodes included.
 - Set kora's `spire.className` to your spire-controller-manager's class name. It defaults to `spire-system-spire`.
 - Set `fallback: true` on any `ClusterSPIFFEID` that matches kora's pods, or exclude kora's namespaces from it.
+- Set the SPIRE server's `experimental.cacheReloadInterval: 1s` and `experimental.eventsBasedCache: true`, and the SPIRE agent's `experimental.syncInterval: 1s`. A cold agent then gets its identity about 2s after kora-agents binds a pool pod to it.
+
+## Size the agent pod pool
+
+Each tenant keeps a pool of unbound session-manager pods, and kora-agents binds a pool pod to an agent when the agent has a run and no pod. These `kora` chart values apply to every tenant:
+
+| Value | Default | What it sets |
+| --- | --- | --- |
+| `agents.pool.size` | `2` | Unbound pods each tenant keeps ready |
+| `agents.scheduling.minReplicas` | `1` | Pods a warm agent keeps |
+| `agents.scheduling.maxReplicas` | `10` | Pods an agent runs at most |
+| `agents.scheduling.warmAfterSecs` | `300` | Seconds after an agent's last run before its pods shrink to `agents.workloads.sessionManager.warm`. `0` keeps pods at full size. |
+| `agents.scheduling.coldAfterSecs` | `1800` | Seconds after an agent's last run before its pods are deleted. `0` keeps every agent at `minReplicas`. |
+| `agents.wakeReserve.enabled` | `true` | Holds room on each session-manager node for warm pods to grow back to full size |
+
+Raise `agents.pool.size` for a tenant that starts many agents at once, such as on a schedule. Plan node capacity for the full `agents.workloads.sessionManager` requests of every pool pod and active agent pod, and the warm requests of every idle agent pod. The wake reserve runs only when `warmAfterSecs` is above `0` and `agents.workloads.sessionManager` pins its nodes with a node selector or a required node affinity.
 
 ## Database and cache
 

@@ -58,6 +58,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.nodeSelector | object | `{}` |  |
 | agents.podAnnotations | object | `{}` |  |
 | agents.podLabels | object | `{}` |  |
+| agents.pool.size | int | `2` | Unbound session-manager pods each tenant keeps ready. kora-agents adds one for each agent with a pending run and no bound pod. |
 | agents.priorityClassName | string | `""` |  |
 | agents.replicas | int | `1` |  |
 | agents.resources.limits.cpu | string | `"500m"` |  |
@@ -75,7 +76,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.sandboxImages.bundled.python.warm | bool | `false` | Keep kora-python pulled on the nodes that run sandboxes. |
 | agents.sandboxImages.registryMirrors | object | `{}` | Registry hosts the operator reads through another host. Keys are the host in image references. A value given as http://host is read over plain HTTP. Use http:// for a local registry only. |
 | agents.sandboxImages.registryPorts | list | `[]` | Registry ports other than 443 the operator may dial to validate images. |
-| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. |
+| agents.sandboxImages.warmBase | bool | `false` | Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage sets its own with spec.warm. Each warm image runs one DaemonSet per tenant. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images. |
 | agents.sandboxStartupSeconds | int | `120` | Seconds a sandbox container (sandbox-exec, identity-proxy, opa) may take to start before its startup probe restarts it. A ceiling for a stuck container, well above a normal start. Probes check every second, so a healthy start is not delayed. |
 | agents.sandboxWarming.affinity | object | `{}` |  |
 | agents.sandboxWarming.mode | string | `"none"` | Warm-start strategy. `none` accepts cold starts. `capacity` runs a low-priority placeholder that holds a node open with the base image cached. Use `capacity` for a pool that scales to zero. |
@@ -87,9 +88,10 @@ Kubernetes: `>=1.34.0-0`
 | agents.sandboxWarming.resources | object | `{}` | Capacity each placeholder reserves, and the size a node is fitted to. Empty reserves one default sandbox pod: `agents.environments.defaultSize`, 1Gi of scratch disk and `operator.injection.sandboxSidecars`. A value here replaces that and must cover a sandbox pod's total requests. |
 | agents.sandboxWarming.tolerations | list | `[]` |  |
 | agents.sandboxWarming.topologySpreadConstraints | list | `[]` |  |
+| agents.scheduling.coldAfterSecs | int | `1800` | Seconds after an agent's last run ended before kora-agents deletes its pods, when it has no pending, starting, active or idle run. A cold agent's next run binds a pool pod. 0 keeps every agent at `minReplicas`. |
 | agents.scheduling.drainGracePeriodSecs | int | `3600` | Seconds a terminating session-manager pod waits for its runs to end before it is stopped. |
 | agents.scheduling.maxReplicas | int | `10` | Session-manager pods each agent runs at most. kora-agents never adds pods past it or the agent's total of concurrent runs. |
-| agents.scheduling.minReplicas | int | `1` | Session-manager pods each agent runs at least. A roll first adds one pod on the new revision. kora-agents adds pods above it as runs need them and removes empty ones. |
+| agents.scheduling.minReplicas | int | `1` | Session-manager pods each warm agent runs at least. An agent cold for `coldAfterSecs` runs none. A roll first binds one pod on the pool's new template. kora-agents binds pods above it as runs need them and removes empty ones. |
 | agents.scheduling.placementWatermark | float | `0.7` | Fraction of a session-manager pod's memory limit its working set must stay below for the pod to take a run. |
 | agents.scheduling.pollIntervalSecs | int | `1` | Seconds between polls for pending runs, and before a run with no free pod is tried again. |
 | agents.scheduling.pressureLimit | float | `0.9` | Fraction of the memory limit at which the session-manager kills its most recently started run. Above placementWatermark. |
@@ -100,12 +102,16 @@ Kubernetes: `>=1.34.0-0`
 | agents.scheduling.startingRunAllowance.codex | string | `"60Mi"` | The same for a Codex run. |
 | agents.scheduling.startingRunAllowance.openCode | string | `"440Mi"` | The same for an OpenCode run. |
 | agents.scheduling.startingRunWindowSecs | int | `30` | Seconds after its pod assignment that a live run still counts at the starting allowance, because its memory grows after it leaves starting. |
+| agents.scheduling.warmAfterSecs | int | `300` | Seconds after an agent's last run ended before its idle session-manager pods shrink to `agents.workloads.sessionManager.warm`. A run grows the pod back before it starts. 0 keeps every pod at full size and grows any warm pod back. In-place pod resize is on by default from Kubernetes 1.33 and GA in 1.35. |
 | agents.scheduling.workerConcurrency | int | `16` | Runs one kora-agents replica starts at once. |
 | agents.serviceAccount.annotations | object | `{}` |  |
+| agents.silenceTimeoutSecs | int | `900` | Seconds an active run may record no events before the reaper fails it as run_stalled. |
 | agents.tenantConnectionsConfigMapName | string | `"kora-tenant-connections"` |  |
 | agents.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it. |
 | agents.tolerations | list | `[]` |  |
 | agents.topologySpreadConstraints | list | `[]` |  |
+| agents.wakeReserve.enabled | bool | `true` | Run the wake-reserve DaemonSet on the session-manager nodes. |
+| agents.wakeReserve.resources | object | `{"cpu":"225m","memory":"896Mi"}` | Capacity each node holds for a grow. The default is one grow: the session-manager's full requests less its warm requests. Resize it when either changes. |
 | agents.workloads.common.podAnnotations | object | `{}` |  |
 | agents.workloads.common.podLabels | object | `{}` |  |
 | agents.workloads.sandbox.affinity | object | `{}` |  |
@@ -124,6 +130,8 @@ Kubernetes: `>=1.34.0-0`
 | agents.workloads.sessionManager.priorityClassName | string | `""` |  |
 | agents.workloads.sessionManager.tolerations | list | `[]` |  |
 | agents.workloads.sessionManager.topologySpreadConstraints | list | `[]` |  |
+| agents.workloads.sessionManager.warm.cpu | string | `"25m"` | CPU request of a warm session-manager. At most `cpu`. |
+| agents.workloads.sessionManager.warm.memory | string | `"128Mi"` | Memory request of a warm session-manager. Below `memory`. |
 | agents.workspace.accessModes[0] | string | `"ReadWriteOnce"` |  |
 | agents.workspace.size | string | `"10Gi"` |  |
 | agents.workspace.storageClassName | string | `""` |  |
@@ -191,6 +199,7 @@ Kubernetes: `>=1.34.0-0`
 | frontend.ingress.enabled | bool | `false` |  |
 | frontend.ingress.hosts | list | `[]` |  |
 | frontend.ingress.tls | list | `[]` |  |
+| frontend.nodeOptions | string | `"--max-semi-space-size=16"` | NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it. |
 | frontend.nodeSelector | object | `{}` |  |
 | frontend.podAnnotations | object | `{}` |  |
 | frontend.podLabels | object | `{}` |  |

@@ -104,6 +104,14 @@ spec:
 - `environments`: the `Environment` resources the agent can use. Mark one as the default.
 - `mcpTools`: the tools the agent can call on each `MCPServer` in the tenant or system namespace.
 - `identityMode`: fixed once the agent exists. To change it, delete and recreate the `Agent`.
+- `framework`: `claude-code` (default), `codex` or `opencode`.
+- `connectivity`: `mode` is `none` (default), `whitelist` or `open`. `hosts` lists the hosts allowed in `whitelist` mode.
+- `scopes`: extra scopes on the agent's grant.
+- `maxConcurrentRuns`: the agent's concurrent run limit. Unset uses the install default.
+- `guardrails`: the loop guard's `repeatedCallWarn`, `repeatedCallPause`, `waitRearmWarn` and `waitRearmPause`. Each pause must be above its warn.
+- `budget`: `limitUSD`, `perRunLimitUSD` and `resetCadence` (`weekly` or `monthly`, `monthly` by default).
+
+The `metadata.name` is a DNS-1035 label of at most 52 characters. `delegated`, `autonomous` and `session-manager-pool` are reserved.
 
 The agent's grant comes from its spec. See [Create an agent](create-an-agent.md) for what each setting does.
 
@@ -153,17 +161,30 @@ For a system with no built-in provider, use `provider: generic`:
 apiVersion: runkora.io/v1alpha1
 kind: TriggerSource
 metadata:
-  name: linear
+  name: tracker
 spec:
   provider: generic
   config:
     verification:
-      { method: hmac_sha256, header: Linear-Signature, encoding: hex }
-    event_type: { path: type }
-  signingSecretRef: { name: linear-webhook, key: secret }
+      { method: hmac_sha256, header: X-Signature, encoding: hex }
+    event_type: { path: event }
+    attribution:
+      links:
+        - label: "#{{ data.number }} {{ data.title }}"
+          url: "https://tracker.example.com/projects/{{ data.project_id }}/issues/{{ data.id }}"
+      actor: { name: Tracker, kind: system }
+      object:
+        label: "#{{ data.number }} {{ data.title }}"
+        url: "https://tracker.example.com/projects/{{ data.project_id }}/issues/{{ data.id }}"
+      verbs:
+        issue.created: created
+        issue.comment.created: commented on
+  signingSecretRef: { name: tracker-webhook, key: secret }
 ```
 
 `verification.method` is `hmac_sha256`, `standard_webhooks` or `bearer`. `header`, `prefix` and `encoding` apply to `hmac_sha256` only, and `event_type` takes a `header` or a `path`.
+
+The optional `attribution` block sets the links and the event summary a run shows. [Create a trigger](create-a-trigger.md#connect-any-other-system) describes its `links`, `actor`, `object` and `verbs` keys.
 
 Recreating a `TriggerSource`, or changing its `provider`, gives it a new webhook path.
 
@@ -218,18 +239,7 @@ spec:
       skipOn: [no-review]
 ```
 
-A question's `type` is `boolean`, `choice` or `scale`. A `boolean` sets `expect`. A `choice` lists `options` and a `scale` lists `levels`, lowest first. Both set `accept`, and can set `skipOn` for answers that mean the question has no subject on the run. A `scale` needs a `skipOn` level. kora adds a `none` option to every `choice`. `threshold` sets the pass and fail band, 0.7 and 0.3 by default, and a question can set its own. `minPassRate` is optional.
-
-A run passes when every question that is not skipped passes. The Grader passes when its last 30 graded runs pass at `minPassRate` or above. A Grader with `minPassRate` and under 15 graded runs reads "not enough runs". A Grader without `minPassRate` reads "no minimum" at any count. A change to `model`, `threshold`, `appliesWhen` or `questions` is a new version, and regrades the last 30 graded runs. A Grader grades runs that end after it is applied.
-
-Anyone who can read an agent's runs can read its grades. A delegated agent's Graders also need `agents:delegated:read`. Their counts include runs other people started. kora-agents serves the grades:
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/v1/runs/{id}/grades` | The run's grade per Grader: the current version's, or the newest version that graded the run. Each grade has its status, verdict, model, input tokens, cost, state cap and answers with their question text. A run that has not ended has none. |
-| `GET /api/v1/agent-types/{id}/graders` | Each Grader of the agent with its passed and graded counts over the current version's last 30 graded runs, its `too_large` count and its status: `passing`, `failing`, `not_enough_runs` or `no_minimum`. Failing Graders come first, then by pass rate, lowest first. Graders with no graded runs come last. |
-| `GET /api/v1/agent-types/{id}/graders/{name}` | The same counts, the version's spec, and per question the failed and uncertain runs of the window. Per question it also lists every answer in spec order: yes and no, a choice's options with `none`, or a scale's levels lowest first. Each answer says whether it passes or skips the question, and counts the window's runs whose stored probabilities make it the most likely answer. A tie goes to the answer first in spec order. A yes or no answer is yes at p 0.5 or above. |
-| `GET /api/v1/runs?grader=&question=&verdict=` | Runs with a grade on the Grader's current version. `verdict` is the run's verdict, or with `question` that question's answer verdict. |
+[Create a Grader](create-a-grader.md) describes the fields, the question types and where to read the grades.
 
 ## Grant access with a role
 

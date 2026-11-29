@@ -37,8 +37,6 @@ spec:
       namespace: kora-system
     scopes: [openid, profile, email, groups]
     emailDomains: [example.com]
-
-  deleteNamespaceOnRemoval: false
 ```
 
 To adopt an existing namespace you can set it explicitly: `spec.namespace`. kora derives `kora-tenant-<name>` if you omit this field. The namespace cannot change once the tenant exists. The operator refuses the system namespace and a namespace another tenant already uses, and holds such a tenant at `Degraded`.
@@ -53,14 +51,14 @@ kubectl create secret generic kora-example-oidc \
   --from-literal=OIDC_CLIENT_SECRET='<oidc client secret>'
 ```
 
-An `KoraTenant` is a declarative resource, applied the way you manage the rest of your cluster. Commit it to your GitOps repository, or `kubectl apply` it for a quick start. To inspect its status:
+A `KoraTenant` is a declarative resource, applied the way you manage the rest of your cluster. Commit it to your GitOps repository, or `kubectl apply` it for a quick start. To inspect its status:
 
 ```bash
 kubectl get koratenant example -w
 kubectl get namespace kora-tenant-example
 ```
 
-Set `deleteNamespaceOnRemoval: true` only when deleting the `KoraTenant` must delete every workload in its namespace.
+Deleting the `KoraTenant` leaves its namespace and workloads in place. Set `active: false` to suspend the tenant and keep its resources.
 
 Set `spec.events.retentionDays` to keep the tenant's events for that many days. A tenant that does not set it uses the chart value `koraEvents.retention.defaultDays` (30 by default).
 

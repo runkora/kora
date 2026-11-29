@@ -25,6 +25,9 @@ import (
 // ErrNotFound is returned when a requested resource does not exist.
 var ErrNotFound = errors.New("not found")
 
+// likeEscaper escapes the LIKE wildcards and the escape character in a search term.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 // ErrConflict is returned when a state transition is invalid (CAS mismatch).
 var ErrConflict = errors.New("conflict")
 
@@ -366,10 +369,10 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		tag, err := r.pool.Exec(ctx, `
 			INSERT INTO runs
-				(id, tenant_id, agent_type_id, state, pod_ordinal, created_by, created_at, updated_at,
+				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
 				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`+conflict,
-			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), -1, run.CreatedBy, now, now,
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`+conflict,
+			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
 		)
@@ -404,7 +407,7 @@ func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, tri
 const selectRun = `SELECT ` + runColumns + ` FROM runs r JOIN agent_types at ON at.id = r.agent_type_id`
 
 const runColumns = `
-	r.id, r.tenant_id, r.agent_type_id, r.state, r.pod_ordinal, r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
+	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.pod_name, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources`
 
 // GetRun returns the run, a terminated one included.
@@ -416,7 +419,7 @@ func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error
 // ListRuns returns up to q.Limit runs in scope, newest first, after q.After.
 // The scope is part of the query, so a page holds only runs the caller may read.
 func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q RunListQuery) ([]Run, error) {
-	query, args := appendScope(selectRun+` WHERE r.tenant_id=$1 AND r.deleted_at IS NULL`, []any{tenantID}, q.Scope)
+	query, args := appendScope(selectRunRow+` WHERE r.tenant_id=$1 AND r.deleted_at IS NULL`, []any{tenantID}, q.Scope)
 	if len(q.States) > 0 {
 		args = append(args, stateStrings(q.States))
 		query += fmt.Sprintf(" AND r.state = ANY($%d)", len(args))
@@ -424,6 +427,25 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 	if q.StartedByTrigger {
 		// Matches scanRun, which reads a run as trigger-started only when trigger_id is non-empty.
 		query += " AND r.trigger_id <> ''"
+	}
+	if q.CreatedByMe {
+		// An empty subject owns no run.
+		args = append(args, q.Scope.Vis.Subject)
+		query += fmt.Sprintf(" AND $%[1]d <> '' AND r.created_by = $%[1]d", len(args))
+	}
+	if len(q.TriggerKinds) > 0 {
+		args = append(args, q.TriggerKinds)
+		kinds := fmt.Sprintf("r.trigger_kind = ANY($%d)", len(args))
+		if slices.Contains(q.TriggerKinds, triggerKindNone) {
+			// No trigger started the run, read the way scanRun reads it.
+			kinds += " OR COALESCE(r.trigger_id, '') = ''"
+		}
+		query += " AND (" + kinds + ")"
+	}
+	if q.Search != "" {
+		// A filter on the tenant walk: no index serves a substring match.
+		args = append(args, "%"+likeEscaper.Replace(q.Search)+"%")
+		query += fmt.Sprintf(` AND (r.summary ILIKE $%[1]d OR at.name ILIKE $%[1]d OR r.trigger_name ILIKE $%[1]d OR up.display_name ILIKE $%[1]d)`, len(args))
 	}
 	query, args = appendGradeFilter(query, args, q.Grade)
 	if !q.CreatedAfter.IsZero() {
@@ -450,7 +472,42 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 
 	var out []Run
 	for rows.Next() {
-		run, err := scanRun(rows)
+		run, err := scanRunRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *run)
+	}
+	return out, rows.Err()
+}
+
+// selectRunRow reads a run as a list row, with the starter's display name from identity's
+// user_profiles, read at query time as the migrations ADR permits.
+const selectRunRow = `SELECT ` + runColumns + `, COALESCE(up.display_name, '')
+	FROM runs r JOIN agent_types at ON at.id = r.agent_type_id
+	LEFT JOIN user_profiles up ON up.id = r.created_by AND up.tenant_id = r.tenant_id`
+
+// scanRunRow scans a selectRunRow row.
+func scanRunRow(s scanner) (*Run, error) {
+	var name string
+	run, err := scanRun(s, &name)
+	if err != nil {
+		return nil, err
+	}
+	run.CreatedByName = name
+	return run, nil
+}
+
+// GetRunRows returns the tenant's runs among ids in the shape of list rows, terminated ones included.
+func (r *PostgresRepository) GetRunRows(ctx context.Context, tenantID string, ids []string) ([]Run, error) {
+	rows, err := r.pool.Query(ctx, selectRunRow+` WHERE r.tenant_id=$1 AND r.id = ANY($2)`, tenantID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("query run rows: %w", err)
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		run, err := scanRunRow(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -498,7 +555,8 @@ func (r *PostgresRepository) SetRunState(ctx context.Context, id string, from, t
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var tag interface{ RowsAffected() int64 }
 		var err error
-		if to == RunStateCompleted || to == RunStateFailed {
+		// Every terminal state stamps completed_at. The scaler's idle clock reads it.
+		if to.Terminal() {
 			tag, err = r.pool.Exec(ctx, `
 				UPDATE runs SET state=$1, completed_at=$2, updated_at=$2
 				WHERE id=$3 AND state=$4 AND deleted_at IS NULL AND state IN (`+podOccupancySQLList()+`)`,
@@ -578,22 +636,46 @@ func (r *PostgresRepository) lastRunError(ctx context.Context, run Run) (string,
 	return code, nil
 }
 
-// AssignPod moves a claimed run to starting on podOrdinal. The claim token stops a
-// worker whose claim went stale from assigning a run that another worker now holds.
-func (r *PostgresRepository) AssignPod(ctx context.Context, runID string, claimedAt time.Time, podOrdinal int) error {
-	now := time.Now().UTC()
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE runs SET state=$1, pod_ordinal=$2, started_at=$3, updated_at=$3
-		WHERE id=$4 AND state=$5 AND claimed_at=$6`,
-		string(RunStateStarting), podOrdinal, now, runID, string(RunStatePending), claimToken(claimedAt),
-	)
+// ListStatefulSetRuns returns the idle runs an earlier release placed on an agent StatefulSet pod.
+func (r *PostgresRepository) ListStatefulSetRuns(ctx context.Context) ([]Run, error) {
+	rows, err := r.pool.Query(ctx, selectRun+` WHERE r.state = 'idle' AND r.pod_name IS NULL AND r.pod_ordinal >= 0`)
 	if err != nil {
-		return fmt.Errorf("assign pod: %w", err)
+		return nil, fmt.Errorf("list runs on agent StatefulSet pods: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrConflict
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *run)
 	}
-	return nil
+	return out, rows.Err()
+}
+
+// AssignPod moves a claimed run to starting on the pod podName. The claim token stops a
+// worker whose claim went stale from assigning a run that another worker now holds.
+func (r *PostgresRepository) AssignPod(ctx context.Context, runID string, claimedAt time.Time, podName string) error {
+	now := time.Now().UTC()
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		tag, err := r.pool.Exec(ctx, `
+			UPDATE runs SET state=$1, pod_name=$2, started_at=$3, updated_at=$3
+			WHERE id=$4 AND state=$5 AND claimed_at=$6`,
+			string(RunStateStarting), podName, now, runID, string(RunStatePending), claimToken(claimedAt),
+		)
+		if err != nil {
+			return fmt.Errorf("assign pod: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrConflict
+		}
+		run, err := r.GetRun(ctx, runID)
+		if err != nil {
+			return err
+		}
+		return events.Publish(ctx, r.pool, runEvent(events.RunPlaced, *run, newRunEntity(*run), "state", "pod_name"))
+	})
 }
 
 // ClaimPendingRuns claims up to limit due pending runs, oldest first, with SKIP LOCKED.
@@ -649,7 +731,7 @@ func (r *PostgresRepository) QueueRun(ctx context.Context, runID string, notBefo
 // Returns ErrConflict when the run is gone, has moved on, or another worker holds it.
 func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE runs SET state = 'pending', pod_ordinal = -1, started_at = NULL,
+		UPDATE runs SET state = 'pending', pod_name = NULL, started_at = NULL,
 		       claimed_at = NULL, not_before = $3, updated_at = $4
 		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
 		id, claimToken(claimedAt), notBefore, time.Now().UTC(),
@@ -718,17 +800,26 @@ func (r *PostgresRepository) ReleaseRunDelivery(ctx context.Context, id string) 
 // SetRunSummary writes the task summary set-once: the first summary for a run
 // wins. A resumed session's first message would otherwise re-summarize and
 // clobber the original task label, so the UPDATE only fires while summary IS
-// NULL. Zero rows affected (already set, or run gone) is not an error — the
-// callback is best-effort and idempotent.
+// NULL. Zero rows affected (already set, or run gone) is not an error, and
+// records no event. The write that sets it records agents.run.summarized.
 func (r *PostgresRepository) SetRunSummary(ctx context.Context, runID, summary string) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE runs SET summary=$1, updated_at=$2 WHERE id=$3 AND summary IS NULL`,
-		summary, time.Now().UTC(), runID,
-	)
-	if err != nil {
-		return fmt.Errorf("set run summary: %w", err)
-	}
-	return nil
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		tag, err := r.pool.Exec(ctx, `
+			UPDATE runs SET summary=$1, updated_at=$2 WHERE id=$3 AND summary IS NULL`,
+			summary, time.Now().UTC(), runID,
+		)
+		if err != nil {
+			return fmt.Errorf("set run summary: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil
+		}
+		run, err := r.GetRun(ctx, runID)
+		if err != nil {
+			return err
+		}
+		return events.Publish(ctx, r.pool, runEvent(events.RunSummarized, *run, newRunEntity(*run), "summary"))
+	})
 }
 
 // SetRunDelegationJTI stamps the delegation issuance minted for a delegated
@@ -864,7 +955,7 @@ func (r *PostgresRepository) endRuns(ctx context.Context, update string, args ..
 // podOccupancySQLList renders the pod-occupying run states as a SQL literal
 // list ('pending','starting',...). The states are inlined rather than bound as
 // a query parameter so the predicate stays textually identical to the partial
-// index idx_runs_active, which the planner needs to match it.
+// index idx_runs_active_pod_name, which the planner needs to match it.
 func podOccupancySQLList() string { return sqlStateList(PodOccupyingRunStates()) }
 
 // liveRunSQLList lists the states counted against an agent's total: the
@@ -889,14 +980,15 @@ func sqlStateList(states []RunState) string {
 // Built at init rather than written as a constant on purpose. Spelling the
 // states out here would restore the hand-maintained list this change exists to
 // remove, and it would be the copy nothing checks: the predicate has to match
-// both OccupiesPod and the idx_runs_active partial index, and only generating
+// both OccupiesPod and the idx_runs_active_pod_name partial index, and only generating
 // it keeps all three in step. Do not fold it back into a literal.
 var activeRunsPerPodQuery = fmt.Sprintf(`
-		SELECT pod_ordinal, COUNT(*) FROM runs
-		WHERE agent_type_id=$1 AND state IN (%s)
-		GROUP BY pod_ordinal`, podOccupancySQLList())
+		SELECT pod_name, COUNT(*) FROM runs
+		WHERE agent_type_id=$1 AND state IN (%s) AND pod_name IS NOT NULL
+		GROUP BY pod_name`, podOccupancySQLList())
 
-func (r *PostgresRepository) ActiveRunsPerPod(ctx context.Context, agentTypeID string) (map[int]int, error) {
+// ActiveRunsPerPod returns an agent's pod-occupying run counts keyed by pod name.
+func (r *PostgresRepository) ActiveRunsPerPod(ctx context.Context, agentTypeID string) (map[string]int, error) {
 	rows, err := r.pool.Query(ctx, activeRunsPerPodQuery, agentTypeID)
 	if err != nil {
 		return nil, fmt.Errorf("query active runs per pod: %w", err)
@@ -904,16 +996,17 @@ func (r *PostgresRepository) ActiveRunsPerPod(ctx context.Context, agentTypeID s
 	return collectPodCounts(rows)
 }
 
-// collectPodCounts reads (pod_ordinal, count) rows into a map.
-func collectPodCounts(rows pgx.Rows) (map[int]int, error) {
+// collectPodCounts reads (pod_name, count) rows into a map.
+func collectPodCounts(rows pgx.Rows) (map[string]int, error) {
 	defer rows.Close()
-	out := make(map[int]int)
+	out := make(map[string]int)
 	for rows.Next() {
-		var ord, count int
-		if err := rows.Scan(&ord, &count); err != nil {
+		var name string
+		var count int
+		if err := rows.Scan(&name, &count); err != nil {
 			return nil, err
 		}
-		out[ord] = count
+		out[name] = count
 	}
 	return out, rows.Err()
 }
@@ -933,18 +1026,32 @@ func (r *PostgresRepository) AgentRunCounts(ctx context.Context, agentTypeID str
 	return c, nil
 }
 
-// StartingRunsPerPod returns an agent's starting run counts keyed by pod ordinal. A live run assigned
+// StartingRunsPerPod returns an agent's starting run counts keyed by pod name. A live run assigned
 // to its pod after assignedSince also counts, because a run's memory grows after it leaves starting.
-func (r *PostgresRepository) StartingRunsPerPod(ctx context.Context, agentTypeID string, assignedSince time.Time) (map[int]int, error) {
+func (r *PostgresRepository) StartingRunsPerPod(ctx context.Context, agentTypeID string, assignedSince time.Time) (map[string]int, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT pod_ordinal, COUNT(*) FROM runs
-		WHERE agent_type_id = $1
+		SELECT pod_name, COUNT(*) FROM runs
+		WHERE agent_type_id = $1 AND pod_name IS NOT NULL
 		AND (state = 'starting' OR (state IN (`+liveRunSQLList()+`) AND started_at > $2))
-		GROUP BY pod_ordinal`, agentTypeID, assignedSince)
+		GROUP BY pod_name`, agentTypeID, assignedSince)
 	if err != nil {
 		return nil, fmt.Errorf("query starting runs per pod: %w", err)
 	}
 	return collectPodCounts(rows)
+}
+
+// LastRunCompletedAt returns the completion time of the agent's latest completed run, zero when it has none.
+// idx_runs_agent_completed serves it.
+func (r *PostgresRepository) LastRunCompletedAt(ctx context.Context, agentTypeID string) (time.Time, error) {
+	var last *time.Time
+	if err := r.pool.QueryRow(ctx, `SELECT max(completed_at) FROM runs WHERE agent_type_id = $1 AND completed_at IS NOT NULL`,
+		agentTypeID).Scan(&last); err != nil {
+		return time.Time{}, fmt.Errorf("read last completed run: %w", err)
+	}
+	if last == nil {
+		return time.Time{}, nil
+	}
+	return *last, nil
 }
 
 // agentLockKey keys the advisory lock that placement and the scaler take on an agent.
@@ -1006,7 +1113,10 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 //   - pending → failed (never queued, or no scheduler took it)
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
-func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration time.Duration) ([]Run, error) {
+func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
+	if activeSilence <= 0 || activeSilence > staleDuration {
+		activeSilence = staleDuration
+	}
 	now := time.Now().UTC()
 	var reaped []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -1020,12 +1130,13 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration ti
 			completed_at = $1,
 			updated_at   = $1
 			WHERE state IN ('active','starting','pending','idle')
-			  AND updated_at < $2
+			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e
-			      WHERE e.run_id = runs.id AND e.created_at >= $2
+			      WHERE e.run_id = runs.id
+			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration))
+			now, now.Add(-staleDuration), now.Add(-activeSilence))
 		return err
 	})
 	if err != nil {
@@ -1217,7 +1328,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy *string
 	var sourcesJSON []byte
 	err := s.Scan(append([]any{
-		&r.ID, &r.TenantID, &r.AgentTypeID, &state, &r.PodOrdinal,
+		&r.ID, &r.TenantID, &r.AgentTypeID, &state, &r.PodName,
 		&r.CreatedBy, &r.StartedAt, &r.CompletedAt, &r.CreatedAt, &r.UpdatedAt,
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,

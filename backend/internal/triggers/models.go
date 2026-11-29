@@ -76,6 +76,7 @@ const (
 	RunStatusSuperseded = "superseded" // replaced by a newer fire under 'replace' overflow
 	RunStatusDropped    = "dropped"    // refused at the ceiling, or evicted from the backlog
 	RunStatusPaused     = "paused"     // the trigger was auto-paused when this fire arrived
+	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
 )
 
 // TenantDeliveryStatuses are the values ?status= accepts on the tenant-wide
@@ -112,6 +113,7 @@ var triggerStatusOf = map[string]string{
 	RunStatusFiltered:   TriggerStatusFiltered,
 	RunStatusUnrouted:   TriggerStatusSkipped,
 	RunStatusPaused:     TriggerStatusSkipped,
+	RunStatusCancelled:  TriggerStatusSkipped,
 	RunStatusSuperseded: TriggerStatusSuperseded,
 	StatusMissed:        TriggerStatusMissed,
 	StatusVerified:      TriggerStatusVerified,
@@ -160,6 +162,7 @@ var TerminalRunStatuses = map[string]bool{
 	RunStatusDropped:    true,
 	RunStatusPaused:     true,
 	RunStatusUnrouted:   true,
+	RunStatusCancelled:  true,
 }
 
 // Target kinds: what a trigger starts. Triggers are the platform's front door
@@ -650,12 +653,15 @@ type CreateSourceRequest struct {
 }
 
 // UpdateSourceRequest is the body for PATCH /api/v1/trigger-sources/{id}.
-// Only the enabled flag is mutable; rotating the secret regenerates it, or for
-// a provider that issues its own secret, stores SigningSecret.
+// The enabled flag and a generic source's attribution block are mutable.
+// Rotating the secret regenerates it, or for a provider that issues its own
+// secret, stores SigningSecret.
 type UpdateSourceRequest struct {
 	Enabled       *bool  `json:"enabled,omitempty"`
 	RotateSecret  bool   `json:"rotate_secret,omitempty"`
 	SigningSecret string `json:"signing_secret,omitempty"`
+	// Attribution replaces a generic source's attribution block. An empty object removes it.
+	Attribution *json.RawMessage `json:"attribution,omitempty"`
 }
 
 // SourceResponse is the API view of a webhook source. The signing secret and the

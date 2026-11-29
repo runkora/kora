@@ -19,6 +19,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 
@@ -38,13 +39,17 @@ type RunServiceConfig struct {
 	// StaleRunTimeout is how long a run may stay pending, starting or active without a state update
 	// before the background reaper marks it failed. Defaults to 30 minutes if zero.
 	StaleRunTimeout time.Duration
-	// ReaperInterval controls how often the reaper polls. Defaults to 5 minutes if zero.
+	// ActiveSilenceTimeout is how long an active run may record no events before the
+	// reaper fails it with run_stalled. Defaults to 15 minutes if zero.
+	ActiveSilenceTimeout time.Duration
+	// ReaperInterval controls how often the reaper polls. Defaults to 1 minute if zero.
 	// Override in tests to speed up reaper cycles.
 	ReaperInterval time.Duration
 	// StartBudget is how long a run may stay pending with no agent pod Ready or coming up,
 	// measured from its created_at or from when its agent last became active,
 	// whichever is later, before the scheduler fails it. A run waiting for a pod that
 	// is not Ready yet, for room on a Ready pod or for its agent's total does not fail.
+	// A Running pod not Ready for longer than StartBudget no longer counts as not Ready yet.
 	// Defaults to 3 minutes.
 	StartBudget time.Duration
 	// ProvisionBudget is how long a run may wait for its agent to finish
@@ -86,12 +91,15 @@ type RunService struct {
 	images     sandboxImageLookup
 	missing    missingProvisioner
 	pods       livePods
+	waker      podWaker // grows a warm pod before its run; nil = no grow
 	queue      runQueue
 	placement  podPlacementStore
 	metrics    *Metrics // run outcome and duration; nil = not recorded
 	budgets    runBudgetReader
 	selfToken  ServiceTokenSource
 	grades     gradeReader
+	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
+	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
 	attempts      sync.WaitGroup
 	schedulerDone chan struct{}
@@ -119,6 +127,9 @@ func (s *RunService) SetDelegationBroker(b *DelegationBroker) { s.delegation = b
 func (s *RunService) SetBudgetReader(r runBudgetReader, selfToken ServiceTokenSource) {
 	s.budgets, s.selfToken = r, selfToken
 }
+
+// SetPodWaker installs the grow of a warm pod before a run starts on it. When unset, runs start on the pod as it is.
+func (s *RunService) SetPodWaker(w podWaker) { s.waker = w }
 
 // SetMetrics installs the instruments that record a run's outcome and duration
 // when it reaches a terminal state. When unset, nothing is recorded.
@@ -211,6 +222,9 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 		return nil, ErrNotFound
 	}
 	if err = s.authz.checkRun(ctx, *at, "write"); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return nil, &runStartDeniedError{slug: at.Slug, delegated: at.IsDelegated(), deleted: at.IsDeleted()}
+		}
 		return nil, err
 	}
 
@@ -254,7 +268,7 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req
 // derived from the verified platform claims in ctx; request-body values are
 // ignored.
 //
-// Returns ErrForbidden if Authz.checkRun refuses the write: no
+// Returns ErrForbidden (a *runStartDeniedError naming the missing scope) if Authz.checkRun refuses the write: no
 // agents:runs:{slug}:write, no agents:runs:delegated:write for a delegated
 // agent, and no owner access. The handler maps that to 403, not 404 and not 500: a refusal is the
 // caller's answer, and kora-triggers relies on being able to tell it apart
@@ -294,7 +308,6 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		TenantID:    req.TenantID,
 		AgentTypeID: req.AgentTypeID,
 		State:       RunStatePending,
-		PodOrdinal:  -1,
 		CreatedBy:   createdBy,
 		// Derived from the agent type (reads join it); carried on the response
 		// so run surfaces know the governance posture without a second lookup.
@@ -591,10 +604,13 @@ func (s *RunService) TerminateRun(ctx context.Context, id string) error {
 	}
 	// A live run placed on a pod may hold a session, whatever state it was read in.
 	// An idle run still holds its session, and a draining pod waits for it.
-	if terminated.State == RunStateTerminated && terminated.PodOrdinal >= 0 {
+	if terminated.State == RunStateTerminated && terminated.PodName != "" {
 		namespace := s.cfg.TenantNamespaceFn(run.TenantID)
-		podURL := sessionmanager.PodURL(at.Slug, terminated.PodOrdinal, namespace)
-		if err = s.sm.CloseSession(ctx, podURL, id); err != nil && !errors.Is(err, sessionmanager.ErrSessionNotFound) {
+		target, err := s.podTarget(ctx, at.Slug, namespace, terminated.PodName)
+		if err == nil {
+			err = s.sm.CloseSession(ctx, target, id)
+		}
+		if err != nil && !errors.Is(err, sessionmanager.ErrSessionNotFound) {
 			// Pod may be gone (agent type deleted, pod crashed); log and proceed with cleanup.
 			s.logger.Warn(ctx, "session-manager unreachable during termination, proceeding with cleanup",
 				logging.Field{Key: "run_id", Value: id},
@@ -764,6 +780,7 @@ func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEv
 	if !replayOnlyEventType(ev.Type) {
 		s.pubsub.Publish(runID, ev)
 	}
+	s.noteFirstModelEvent(ctx, runID, ev)
 	return writeErr
 }
 
@@ -830,16 +847,20 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 
 	namespace := s.cfg.TenantNamespaceFn(run.TenantID)
-	podURL := sessionmanager.PodURL(at.Slug, run.PodOrdinal, namespace)
+	target, err := s.podTarget(ctx, at.Slug, namespace, run.PodName)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
+		return fmt.Errorf("target pod %s: %w", run.PodName, err)
+	}
 	// A person's message makes the turn manual: a trigger run takes the manual idle timeout from here on.
 	// A trigger's message sends zero, which leaves the run's timeout as it is.
 	idleTimeout, fromPerson := 0, false
 	if from == nil {
 		idleTimeout, fromPerson = s.cfg.IdleTimeouts.ForPersonMessage(run.StartedBy), true
 	}
-	if err := s.sm.SendMessage(ctx, podURL, runID, content, idleTimeout, fromPerson); err != nil {
+	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
-		return fmt.Errorf("forward message to pod %d: %w", run.PodOrdinal, err)
+		return fmt.Errorf("forward message to pod %s: %w", run.PodName, err)
 	}
 
 	if from != nil {
@@ -865,6 +886,15 @@ func checkRunAcceptsMessage(ctx context.Context, at *AgentType, run *Run) error 
 	}
 	if run.State != RunStateActive && run.State != RunStateIdle {
 		return fmt.Errorf("%w (state: %s)", ErrRunNotAcceptingMessages, run.State)
+	}
+	return checkRunHasPod(run)
+}
+
+// checkRunHasPod refuses a run with no pod name: an earlier release placed it on an agent StatefulSet pod,
+// and the cutover to pool pods ends it (docs/adr/2026-11-22-agent-cold-tier.md).
+func checkRunHasPod(run *Run) error {
+	if run.PodName == "" {
+		return fmt.Errorf("%w: the run is on no pool pod", ErrRunNotAcceptingMessages)
 	}
 	return nil
 }
@@ -910,15 +940,17 @@ func (s *RunService) appendJoinedSources(ctx context.Context, span trace.Span, r
 // reached the pod but lost its reply may be delivered twice. Session-manager
 // sends are not idempotent, and a duplicated task is far less harmful than a
 // run with no task. Retries stop when ctx ends.
-func (s *RunService) tryInitialMessage(ctx context.Context, podURL, runID, msg string) error {
+func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanager.Pod, run Run) error {
+	runID, msg := run.ID, run.InitialMessage
 	if msg == "" {
 		return nil
 	}
+	from := s.initialSender(ctx, run)
 	var err error
 	backoff := initialMessageBackoff
 	for attempt := 1; attempt <= initialMessageAttempts; attempt++ {
 		// The first message is the run's task, not a person's turn: the timeout set at creation stands.
-		if err = s.sm.SendMessage(ctx, podURL, runID, msg, 0, false); err == nil {
+		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from); err == nil {
 			return nil
 		}
 		if ctx.Err() != nil || attempt == initialMessageAttempts {
@@ -938,6 +970,43 @@ func (s *RunService) tryInitialMessage(ctx context.Context, podURL, runID, msg s
 		backoff *= 2
 	}
 	return err
+}
+
+// messageFrom is the sender the agent is told about: the trigger for a trigger's
+// message, else the person or agent the token names. Both are nil for a platform-internal caller.
+func messageFrom(trigger *StartedByTrigger, sender *MessageSender) *sessionmanager.From {
+	if trigger != nil {
+		return trigger.agentFrom()
+	}
+	return sender.agentFrom()
+}
+
+// initialSender is the sender of a run's first message. The scheduler has no
+// request claims, so it reads what StartRun recorded: the trigger on the run, or
+// the sender of the run's first human_message. Nil when neither exists.
+func (s *RunService) initialSender(ctx context.Context, run Run) *sessionmanager.From {
+	if run.StartedBy != nil {
+		return run.StartedBy.agentFrom()
+	}
+	events, err := s.repo.ListRunEvents(ctx, run.ID, 0)
+	if err != nil {
+		s.logger.Warn(ctx, "could not read the first message's sender; sending it without one",
+			logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return nil
+	}
+	for _, e := range events {
+		if e.EventType != eventHumanMessage {
+			continue
+		}
+		var p humanMessagePayload
+		if json.Unmarshal(e.Payload, &p) != nil {
+			return nil
+		}
+		return p.Sender.agentFrom()
+	}
+	return nil
 }
 
 // Event types for a message sent to a run: a person's, or a trigger's.
@@ -1017,17 +1086,24 @@ func (s *RunService) InterruptRun(ctx context.Context, runID string) error {
 	// Interrupt steers the run (it redirects the agent mid-turn), so it follows
 	// the same starter-only rule as SendMessage. Terminate does not: it follows
 	// the visibility rule in loadRunForAction.
-	if err := checkDelegatedRunSteer(ctx, at, run); err != nil {
+	if err = checkDelegatedRunSteer(ctx, at, run); err != nil {
 		return err
 	}
 	if run.State != RunStateActive {
 		return fmt.Errorf("%w (state: %s)", ErrRunNotAcceptingMessages, run.State)
 	}
+	if err = checkRunHasPod(run); err != nil {
+		return err
+	}
 	namespace := s.cfg.TenantNamespaceFn(run.TenantID)
-	podURL := sessionmanager.PodURL(at.Slug, run.PodOrdinal, namespace)
-	if err := s.sm.InterruptSession(ctx, podURL, runID); err != nil {
+	target, err := s.podTarget(ctx, at.Slug, namespace, run.PodName)
+	if err != nil {
 		observability.RecordFailure(span, err, errSpanInterruptSession)
-		return fmt.Errorf("interrupt session on pod %d: %w", run.PodOrdinal, err)
+		return fmt.Errorf("target pod %s: %w", run.PodName, err)
+	}
+	if err = s.sm.InterruptSession(ctx, target, runID); err != nil {
+		observability.RecordFailure(span, err, errSpanInterruptSession)
+		return fmt.Errorf("interrupt session on pod %s: %w", run.PodName, err)
 	}
 	return nil
 }
@@ -1287,9 +1363,13 @@ func (s *RunService) StartReaper(ctx context.Context) {
 	if staleDuration <= 0 {
 		staleDuration = 30 * time.Minute
 	}
+	silence := s.cfg.ActiveSilenceTimeout
+	if silence <= 0 {
+		silence = 15 * time.Minute
+	}
 	interval := s.cfg.ReaperInterval
 	if interval <= 0 {
-		interval = 5 * time.Minute
+		interval = time.Minute
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -1298,7 +1378,8 @@ func (s *RunService) StartReaper(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			reaped, err := s.repo.ReapStaleRuns(ctx, staleDuration)
+			s.EndStatefulSetRuns(ctx)
+			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence)
 			if err != nil {
 				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
 				continue
@@ -1327,6 +1408,9 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			// replay observe the terminal state. (A bespoke "run_failed" type was not
 			// handled by the frontend, leaving reaped runs stuck "busy".)
 			for _, run := range reaped {
+				if run.State == RunStateFailed {
+					s.publishReapedError(ctx, run.ID, min(silence, staleDuration))
+				}
 				s.publishReapedState(ctx, run.ID, run.State)
 				// Reaped runs reached a terminal state outside Transition —
 				// tombstone their delegation issuances here too.
@@ -1334,6 +1418,17 @@ func (s *RunService) StartReaper(ctx context.Context) {
 				s.deprovisionSandbox(ctx, &run)
 			}
 		}
+	}
+}
+
+// publishReapedError records the run_error of a run the reaper failed. Every
+// reaped run was silent for at least the silence window.
+func (s *RunService) publishReapedError(ctx context.Context, runID string, silence time.Duration) {
+	msg := fmt.Sprintf("The run recorded no events for at least %d minutes and was ended by the platform.", int(silence.Minutes()))
+	payload, _ := json.Marshal(map[string]string{"code": events.RunErrorStalled, "message": msg})
+	if err := s.PublishEvent(ctx, runID, PushedEvent{Type: "run_error", Payload: payload}); err != nil {
+		s.logger.Warn(ctx, "reaper: failed to record run_error",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 

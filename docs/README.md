@@ -9,7 +9,9 @@ Learning about kora.
 - [Runs and sessions](concepts/runs-and-sessions.md): what a run is, how it starts, its states and how to steer it.
 - [Sandboxes](concepts/sandboxes.md): the isolated pods agents provision for compute, and the environments and images behind them.
 - [Identity](concepts/identity.md): agent identity, and the difference between autonomous and delegated agents.
+- [Graders](concepts/graders.md): how kora scores an agent's ended runs against fixed questions, and what the verdicts mean.
 - [Connectivity](concepts/connectivity.md): how agents reach models, MCP servers and external systems without holding credentials.
+- [Events](concepts/events.md): the durable record of what happens in a tenant, and how triggers and agents read it.
 
 ## Guides
 
@@ -23,7 +25,8 @@ Tasks for platform teams running kora.
 - [Register a connection](guides/register-connection.md): give agents access to an external system without holding its credentials.
 - [OAuth clients](guides/oauth-clients.md): configure clients that authenticate users against kora.
 - [Policy and roles](guides/policy-and-roles.md): configure roles, grants and route access.
-- [Declarative resources](guides/declarative-resources.md): define virtual models, environments, agents, triggers and roles as Kubernetes resources in Git.
+- [Create a Grader](guides/create-a-grader.md): score an agent's runs and read the grades.
+- [Declarative resources](guides/declarative-resources.md): define virtual models, environments, agents, triggers, Graders and roles as Kubernetes resources in Git.
 - [Advanced customisations](guides/advanced-customisations.md): patch the Kubernetes resources kora provisions for your agents.
 
 ## Architecture
@@ -38,6 +41,10 @@ The [architecture overview](../ARCHITECTURE.md) explains the platform as a whole
 ### Identity
 
 - [Identity](architecture/identity.md): human and workload identity, OIDC, SPIFFE exchange, sessions and platform tokens.
+
+### Events
+
+- [Event spine](architecture/event-spine.md): how events are recorded, relayed, streamed to readers and fired on by triggers.
 
 ### Policy
 
@@ -55,6 +62,7 @@ The [architecture overview](../ARCHITECTURE.md) explains the platform as a whole
 
 ## Reference
 
+- [Event types](reference/events.md): the event catalog and the attributes every event carries.
 - [Secrets](reference/secrets.md): secret sources, projection and rotation responsibilities.
 - [Telemetry configuration](reference/telemetry.md): the observability settings for logs, traces and exporters.
 

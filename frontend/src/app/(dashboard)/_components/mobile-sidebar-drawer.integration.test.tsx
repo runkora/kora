@@ -18,7 +18,7 @@ import { MobileSidebarDrawer } from './mobile-sidebar-drawer';
 
 vi.mock('next/navigation', () => ({
   usePathname: vi.fn().mockReturnValue('/'),
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
 }));
 
 vi.mock('./permissions-provider', async (importOriginal) => ({
@@ -89,7 +89,7 @@ describe('MobileSidebarDrawer', () => {
     renderDrawer();
     await openDrawer(user);
 
-    await user.click(screen.getByRole('link', { name: /dashboard/i }));
+    await user.click(screen.getByRole('link', { name: 'Runs' }));
     expect(screen.queryByText('Control Plane')).not.toBeInTheDocument();
   });
 });

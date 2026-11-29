@@ -46,6 +46,16 @@ func NoBody(w http.ResponseWriter, status int) {
 //
 // If underlyingErr is provided, it will be logged but NOT exposed to the client for security.
 func ErrorResponse(ctx context.Context, w http.ResponseWriter, logger logging.Logger, apiErr *APIError, underlyingErr error) {
+	RecordError(ctx, logger, apiErr, underlyingErr)
+
+	// Write the APIError as JSON (will only include code, message, details)
+	JSON(ctx, w, logger, apiErr.StatusCode, apiErr)
+}
+
+// RecordError adds the error attributes to the current trace span and logs the
+// error, as ErrorResponse does, without writing a response. Handlers that
+// render errors in their own wire format call it before writing.
+func RecordError(ctx context.Context, logger logging.Logger, apiErr *APIError, underlyingErr error) {
 	span := trace.SpanFromContext(ctx)
 
 	span.SetAttributes(
@@ -76,9 +86,6 @@ func ErrorResponse(ctx context.Context, w http.ResponseWriter, logger logging.Lo
 	} else {
 		logger.Warn(ctx, "Client error", fields...)
 	}
-
-	// Write the APIError as JSON (will only include code, message, details)
-	JSON(ctx, w, logger, apiErr.StatusCode, apiErr)
 }
 
 // DecodeJSON decodes a JSON request body into the destination value.

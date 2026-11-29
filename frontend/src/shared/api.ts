@@ -529,7 +529,8 @@ export interface Run {
   tenant_id: string;
   agent_type_id: string;
   state: RunState;
-  pod_ordinal: number;
+  /** The bound pool pod the run was placed on, empty before placement. */
+  pod_name: string;
   created_by: string;
   started_at: string | null;
   completed_at: string | null;
@@ -573,10 +574,9 @@ export interface Run {
 }
 
 /**
- * A Run as served by the Next.js BFF run routes. `created_by_name` is resolved
- * by the BFF from the identity service (the same enrichment the analytics
- * principals route performs) and is NOT part of the Go response — it is null
- * or absent when the principal is not a tenant user (e.g. a webhook source).
+ * A Run as a list row. `created_by_name` is the starter's display name, from kora-agents or
+ * resolved by the BFF from the identity service. It is null or absent when the principal is not
+ * a tenant user (e.g. a webhook source).
  */
 export interface RunWithAttribution extends Run {
   created_by_name?: string | null;
@@ -691,7 +691,7 @@ export interface AgentRunStats {
  * `next_cursor` is null on the last page.
  */
 export interface RunsPage {
-  runs: Run[];
+  runs: RunWithAttribution[];
   next_cursor: string | null;
 }
 
@@ -699,6 +699,16 @@ export interface RunsPage {
 export interface RunsPageResponse {
   data: RunWithAttribution[];
   next_cursor: string | null;
+}
+
+/**
+ * One `event: run` message of GET /api/v1/runs/stream, its SSE `id` the event spine seq.
+ * `matches` says whether the run passes the stream's filters; `run` is the run's current list row.
+ */
+export interface RunStreamMessage {
+  type: string;
+  matches: boolean;
+  run: RunWithAttribution;
 }
 
 // ── Graders — docs/adr/2026-11-19-graders.md ─────────────────────────────────
@@ -1034,6 +1044,8 @@ export interface WebhookSourceUpdateRequest {
   rotate_secret?: boolean;
   /** Write-only. The first secret of a source that has none, or the new secret with `rotate_secret`. */
   signing_secret?: string;
+  /** A generic source's attribution block. Replaces the stored one; `{}` removes it. */
+  attribution?: Record<string, unknown>;
 }
 
 /** Trigger kind discriminant. */
@@ -1505,7 +1517,8 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused. `joined` sent the delivery to a run already working;
+   * dropped | paused | cancelled. `cancelled` means the trigger was deleted while
+   * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback.
    *
    * This is the level admission control, auto-pause and the console's

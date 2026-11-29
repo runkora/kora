@@ -17,7 +17,7 @@ The [identity model](../concepts/identity.md) you choose here is permanent.
 
 ## Behaviour
 
-Write the system instructions that describe how the agent works, then choose the framework and the model. The framework is the agent harness kora runs: Claude Code, Codex or OpenCode. The model list shows the models your platform team has enabled. kora grants the agent access to the model you pick.
+Write the system instructions that describe how the agent works, then choose the framework and the model. The framework is the agent harness kora runs: Claude Code, Codex or OpenCode. The model list shows the models your platform team has enabled. kora grants the agent access to the model you pick. Changing the framework or the model later rolls the agent's pods, and runs in progress finish on the old pods.
 
 ## Tools and access
 
@@ -44,6 +44,6 @@ Every guardrail is optional. Switch on the ones you want kora to enforce.
 
 ## Review and create
 
-Review the configuration and choose **Create agent**. kora checks that you hold every scope the agent would hold, then provisions the agent's workload. The agent shows as provisioning until its pod is ready, then becomes active and ready to run. Provisioning takes up to a few minutes.
+Review the configuration and choose **Create agent**. kora checks that you hold every scope the agent would hold, then creates the agent. It shows as provisioning while kora sets up its identity and access, then becomes active and ready to run.
 
 You can also create an agent through the API with `POST /api/v1/agent-types`, or with the `agents_create` tool in the kora MCP server.

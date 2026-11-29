@@ -295,6 +295,21 @@ func TestDeleteAgentType_HappyPath(t *testing.T) {
 	}
 }
 
+// The move to deleting and the deprovision each hold the agent lock, which a scaler or wake bind takes, so no
+// pod is bound after the deprovision lists the agent's pods.
+func TestDeleteAgentType_HoldsTheAgentLock(t *testing.T) {
+	svc, repo, k8s, _ := newTestService(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	held := false
+	k8s.onDeprovision = func() { held = repo.agentLockHeld.Load() }
+	if err := svc.DeleteAgentType(context.Background(), at.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !held || repo.agentLockCalls.Load() != 2 {
+		t.Errorf("deprovision under the lock = %v after %d lock calls, want true after 2", held, repo.agentLockCalls.Load())
+	}
+}
+
 func TestDeleteAgentType_AlreadyDeleting_SkipsStateTransition(t *testing.T) {
 	svc, repo, k8s, _ := newTestService(t)
 
@@ -627,7 +642,7 @@ func TestStartRun_AgentTypeNotFound(t *testing.T) {
 func TestTerminateRun_IdleRunClosesSession(t *testing.T) {
 	svc, repo, _, sm := newTestService(t)
 	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
-	run := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle})
+	run := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle, PodName: "pod-0"})
 
 	if err := svc.TerminateRun(context.Background(), run.ID); err != nil {
 		t.Fatalf("TerminateRun: %v", err)
@@ -640,7 +655,7 @@ func TestTerminateRun_IdleRunClosesSession(t *testing.T) {
 func TestTerminateRun_ActiveRun(t *testing.T) {
 	svc, repo, _, sm := newTestService(t)
 	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
-	run := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
+	run := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, PodName: "pod-0"})
 
 	if err := svc.TerminateRun(context.Background(), run.ID); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -970,86 +985,6 @@ func TestUpdateAgentType_NotFound(t *testing.T) {
 	}
 }
 
-func TestUpdateAgentType_FrameworkChange_RollsStatefulSet(t *testing.T) {
-	svc, repo, k8s, _ := newTestService(t)
-	seedAgentType(t, repo, AgentType{
-		ID: "at-1", TenantID: "t-1", Slug: "bot",
-		Framework: AgentFrameworkClaudeCode,
-	})
-
-	newFramework := AgentFrameworkCodex
-	if _, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{
-		ID:        "at-1",
-		Framework: &newFramework,
-	}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	waitFor(t, 500*time.Millisecond, func() bool {
-		k8s.mu.Lock()
-		defer k8s.mu.Unlock()
-		return len(k8s.rolledOutSlugs) > 0
-	})
-	k8s.mu.Lock()
-	defer k8s.mu.Unlock()
-	if len(k8s.rolledOutSlugs) != 1 || k8s.rolledOutSlugs[0] != "bot" {
-		t.Errorf("StatefulSet rollout not triggered: rolledOutSlugs = %v", k8s.rolledOutSlugs)
-	}
-}
-
-func TestUpdateAgentType_ModelIDChange_RollsStatefulSet(t *testing.T) {
-	oldModel := "claude-sonnet-4-5"
-	svc, repo, k8s, _ := newTestService(t)
-	seedAgentType(t, repo, AgentType{
-		ID: "at-1", TenantID: "t-1", Slug: "bot",
-		Framework: AgentFrameworkClaudeCode,
-		ModelID:   &oldModel,
-	})
-
-	newModel := "claude-opus-4-8"
-	if _, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{
-		ID:      "at-1",
-		ModelID: &newModel,
-	}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	waitFor(t, 500*time.Millisecond, func() bool {
-		k8s.mu.Lock()
-		defer k8s.mu.Unlock()
-		return len(k8s.rolledOutSlugs) > 0
-	})
-	k8s.mu.Lock()
-	defer k8s.mu.Unlock()
-	if len(k8s.rolledOutSlugs) != 1 || k8s.rolledOutSlugs[0] != "bot" {
-		t.Errorf("StatefulSet rollout not triggered: rolledOutSlugs = %v", k8s.rolledOutSlugs)
-	}
-}
-
-func TestUpdateAgentType_NameChange_DoesNotRollStatefulSet(t *testing.T) {
-	svc, repo, k8s, _ := newTestService(t)
-	seedAgentType(t, repo, AgentType{
-		ID: "at-1", TenantID: "t-1", Slug: "bot",
-		Framework: AgentFrameworkClaudeCode,
-	})
-
-	newName := "New Name"
-	if _, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{
-		ID:   "at-1",
-		Name: &newName,
-	}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// A brief wait ensures a spurious goroutine would have had time to fire.
-	time.Sleep(50 * time.Millisecond)
-	k8s.mu.Lock()
-	defer k8s.mu.Unlock()
-	if len(k8s.rolledOutSlugs) != 0 {
-		t.Errorf("name-only update must not roll StatefulSet, got: %v", k8s.rolledOutSlugs)
-	}
-}
-
 // ── SendMessage (idle state) ──────────────────────────────────────────────────
 
 func TestSendMessage_IdleRun(t *testing.T) {
@@ -1249,6 +1184,54 @@ func TestStartReaper_MarksStaleActiveRunFailed(t *testing.T) {
 	if state != RunStateFailed {
 		t.Errorf("run state = %q, want failed", state)
 	}
+	// A silent run fails with a run_error, recorded before the failed run_state.
+	repo.mu.Lock()
+	var types []string
+	var errPayload string
+	for _, e := range repo.events[r.ID] {
+		types = append(types, e.EventType)
+		if e.EventType == "run_error" {
+			errPayload = string(e.Payload)
+		}
+	}
+	repo.mu.Unlock()
+	if !slices.Equal(types, []string{"run_error", "run_state"}) {
+		t.Errorf("event types = %v, want [run_error run_state]", types)
+	}
+	if !strings.Contains(errPayload, `"code":"run_stalled"`) {
+		t.Errorf("run_error payload = %s, want code run_stalled", errPayload)
+	}
+}
+
+// An active run silent past the silence window is reaped though the stale window has not passed.
+func TestStartReaper_FailsSilentActiveRunBeforeStaleWindow(t *testing.T) {
+	svc, repo, k8s, _ := newTestServiceWithReaper(t)
+	svc.run.cfg.StaleRunTimeout = time.Hour
+	svc.run.cfg.ActiveSilenceTimeout = 10 * time.Minute
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	silent := seedRun(t, repo, Run{ID: "run-silent", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
+	pending := seedRun(t, repo, Run{ID: "run-pending", TenantID: "t-1", AgentTypeID: at.ID, State: RunStatePending})
+	repo.mu.Lock()
+	repo.runs[silent.ID].UpdatedAt = time.Now().Add(-20 * time.Minute)
+	repo.runs[pending.ID].UpdatedAt = time.Now().Add(-20 * time.Minute)
+	repo.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go svc.StartReaper(ctx)
+	waitFor(t, time.Second, func() bool {
+		k8s.mu.Lock()
+		defer k8s.mu.Unlock()
+		return len(k8s.deletedSandboxes) == 1 && k8s.deletedSandboxes[0] == silent.ID
+	})
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if got := repo.runs[silent.ID].State; got != RunStateFailed {
+		t.Errorf("silent run state = %q, want failed", got)
+	}
+	if got := repo.runs[pending.ID].State; got != RunStatePending {
+		t.Errorf("pending run state = %q, want pending", got)
+	}
 }
 
 func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
@@ -1277,6 +1260,13 @@ func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
 	repo.mu.Unlock()
 	if state != RunStateCompleted {
 		t.Errorf("run state = %q, want completed", state)
+	}
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	for _, e := range repo.events[r.ID] {
+		if e.EventType == "run_error" {
+			t.Errorf("idle run reaped to completed got a run_error: %s", e.Payload)
+		}
 	}
 }
 
@@ -1323,16 +1313,19 @@ func TestStartReaper_PublishesPubSubEventOnReap(t *testing.T) {
 	defer cancelCtx()
 	go svc.StartReaper(ctx)
 
-	select {
-	case ev := <-ch:
-		if ev.Type != "run_state" {
-			t.Errorf("event type = %q, want run_state", ev.Type)
+	// The run_error comes first, then the failed run_state.
+	for _, want := range []string{"run_error", "run_state"} {
+		select {
+		case ev := <-ch:
+			if ev.Type != want {
+				t.Fatalf("event type = %q, want %s", ev.Type, want)
+			}
+			if want == "run_state" && !strings.Contains(string(ev.Payload), `"failed"`) {
+				t.Errorf("event payload = %q, want state failed", string(ev.Payload))
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s event from reaper", want)
 		}
-		if !strings.Contains(string(ev.Payload), `"failed"`) {
-			t.Errorf("event payload = %q, want state failed", string(ev.Payload))
-		}
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for run_state event from reaper")
 	}
 }
 

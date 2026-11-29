@@ -131,6 +131,7 @@ describe('deliveryStatusTone', () => {
     ['dispatched', 'healthy'],
     ['verified', 'degraded'],
     ['skipped', 'degraded'],
+    ['cancelled', 'degraded'],
     ['failed', 'error'],
     ['something-else', 'unknown'],
   ])('maps %s -> %s', (status, tone) => {

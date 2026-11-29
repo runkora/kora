@@ -69,6 +69,7 @@ func TestMiddleware_SessionRoutesRejectUnauthenticated(t *testing.T) {
 		{http.MethodPost, "/session/run-1/tool-results"},
 		{http.MethodPost, "/session/run-1/interrupt"},
 		{http.MethodDelete, "/session/run-1"},
+		{http.MethodGet, "/health/bound"},
 	}
 
 	for _, tc := range paths {
@@ -184,7 +185,7 @@ func TestRequireExpectedCaller(t *testing.T) {
 			ctrl := newAuthController(t, nil)
 
 			var reached bool
-			h := mw.MiddlewareChain(mw.RequireSystemCaller(expectedCaller, ctrl.logger))(okHandler(&reached))
+			h := mw.MiddlewareChain(mw.RequireSystemCaller(ctrl.logger, expectedCaller))(okHandler(&reached))
 
 			req := httptest.NewRequest(http.MethodPost, "/session", http.NoBody)
 			if tc.claims != nil {

@@ -544,3 +544,38 @@ func TestDispatchPending_FailedStartMarksTheSpan(t *testing.T) {
 		t.Errorf("span status = %+v, want error %q", got, errDispatchFailed)
 	}
 }
+
+func TestRecordOrphanedPending_StatusByCause(t *testing.T) {
+	svc, deps := newTestService(t)
+	for _, tc := range []struct {
+		name   string
+		exists bool
+		want   string
+	}{
+		{"deleted trigger is cancelled", false, RunStatusCancelled},
+		{"disabled trigger is dropped", true, RunStatusDropped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := "orphan-" + tc.want
+			svc.RecordOrphanedPending(context.Background(), OrphanedPending{
+				PendingDelivery: PendingDelivery{TenantID: testTenant, DeliveryID: id, TriggerID: "t1"}, TriggerExists: tc.exists,
+			})
+			runs := deps.repo.deliveryRunsFor(id)
+			if len(runs) != 1 || runs[0].Status != tc.want {
+				t.Fatalf("outcomes = %+v, want one %s", runs, tc.want)
+			}
+		})
+	}
+}
+
+func TestCancelledCountsAsSkipped(t *testing.T) {
+	if got := triggerStatusOf[RunStatusCancelled]; got != TriggerStatusSkipped {
+		t.Errorf("trigger status = %q, want skipped", got)
+	}
+	if got := metricOutcomeOf[RunStatusCancelled]; got != metricOutcomeSkipped {
+		t.Errorf("metric outcome = %q, want skipped", got)
+	}
+	if !TerminalRunStatuses[RunStatusCancelled] {
+		t.Error("cancelled should be terminal")
+	}
+}

@@ -19,6 +19,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Trigger Routing](trigger-routing.md) | Approved | [trigger-routing](../adr/2026-10-19-trigger-routing.md) |
 | [Chat Command Triggers](chat-command-triggers.md) | Approved | [chat-command-triggers](../adr/2026-10-20-chat-command-triggers.md) |
 | [Generic Webhook Source](generic-webhook-source.md) | Implemented | [generic-webhook-source](../adr/2026-10-27-generic-webhook-source.md) |
+| [Generic Webhook Attribution](generic-webhook-attribution.md) | Implemented | [generic-webhook-attribution](../adr/2026-11-23-generic-webhook-attribution.md) |
 | [Agent Token Breakdown and Spend Card](agent-token-breakdown-and-spend-card.md) | Approved | [agent-token-breakdown-and-spend-card](../adr/2026-06-23-agent-token-breakdown-and-spend-card.md) |
 | [Credential Broker & Outbound Connections](credential-broker-and-outbound-connections.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
 | [Kubernetes Connection](kubernetes-connection.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
@@ -61,4 +62,6 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Event Spine](event-spine.md) | Approved | [event-spine](../adr/2026-11-06-event-spine.md) |
 | [Run Page](run-page.md) | Approved | [run-page-record](../adr/2026-11-11-run-page-record.md) |
 | [Graders](graders.md) | In Review | [graders](../adr/2026-11-19-graders.md) |
+| [Runs Tab](runs-tab.md) | Approved | [runs-list-live-stream](../adr/2026-11-25-runs-list-live-stream.md) |
+| [Chat Page](chat-page.md) | Approved | [chat-page](../adr/2026-11-26-chat-page.md) |
 

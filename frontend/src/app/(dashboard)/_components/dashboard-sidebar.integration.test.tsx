@@ -19,15 +19,17 @@
  * Security and System groups have been removed (no built features behind them yet).
  */
 import { describe, it, expect, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { DashboardSidebar } from './dashboard-sidebar';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
+const router = vi.hoisted(() => ({ prefetch: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: vi.fn().mockReturnValue('/'),
+  useRouter: () => router,
 }));
 
 vi.mock('./permissions-provider', async (importOriginal) => ({
@@ -64,6 +66,34 @@ function renderSidebar() {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('DashboardSidebar', () => {
+  describe('prefetch', () => {
+    it('prefetches a route on mouse hover or focus, and not on render', () => {
+      router.prefetch.mockClear();
+      renderSidebar();
+      expect(router.prefetch).not.toHaveBeenCalled();
+
+      const link = screen.getAllByTestId('next-link')[0]!;
+      const href = link.getAttribute('href');
+      fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+      fireEvent.focus(link);
+
+      expect(router.prefetch).toHaveBeenCalledTimes(2);
+      for (const [arg] of router.prefetch.mock.calls) expect(arg).toBe(href);
+    });
+
+    it('does nothing on touch, so iOS Safari keeps the tap as a click', () => {
+      router.prefetch.mockClear();
+      renderSidebar();
+
+      const link = screen.getAllByTestId('next-link')[0]!;
+      fireEvent.pointerEnter(link, { pointerType: 'touch' });
+      fireEvent.mouseEnter(link);
+      fireEvent.touchStart(link);
+
+      expect(router.prefetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe('navigation groups', () => {
     it('renders Control Plane and Model Gateway group labels by default', () => {
       renderSidebar();
@@ -189,12 +219,9 @@ describe('DashboardSidebar', () => {
   });
 
   describe('nav link hrefs', () => {
-    it('Dashboard link points to APP_ROUTES.home', () => {
+    it('Runs link points to APP_ROUTES.runs', () => {
       renderSidebar();
-      expect(screen.getByRole('link', { name: /dashboard/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.home,
-      );
+      expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', APP_ROUTES.runs);
     });
 
     it('Models link points to the correct route', () => {
@@ -258,13 +285,10 @@ describe('DashboardSidebar', () => {
       expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
     });
 
-    it('Dashboard link has the correct href when pathname is /', () => {
-      vi.mocked(usePathname).mockReturnValue(APP_ROUTES.home);
+    it('marks Runs as the current page on /runs', () => {
+      vi.mocked(usePathname).mockReturnValue(APP_ROUTES.runs);
       renderSidebar();
-      expect(screen.getByRole('link', { name: /dashboard/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.home,
-      );
+      expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('aria-current', 'page');
     });
   });
 
