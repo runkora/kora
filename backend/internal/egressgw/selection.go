@@ -117,13 +117,11 @@ func (b *Broker) selectConnection(ctx context.Context, claims *token.PlatformCla
 			g := grantsOn(scopes, c.Name)
 			return !g.unqualified[categoryCI] && !g.unqualified[parentCategory]
 		})
-		switch len(withCI) {
-		case 1:
+		if len(withCI) == 1 {
 			return withCI[0], nil
-		default:
-			if len(withCI) > 1 {
-				return nil, unresolved(req.Host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on every connection serving it; narrow the grant to one connection")
-			}
+		}
+		if len(withCI) > 1 {
+			return nil, unresolved(req.Host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on more than one connection serving it; narrow the grant to one connection")
 		}
 	}
 	// A signed release-asset URL carries its own authorization and names no owner.
