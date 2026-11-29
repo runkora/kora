@@ -8,8 +8,6 @@ import (
 	"net/url"
 	"strings"
 
-	"go.opentelemetry.io/otel/trace"
-
 	"github.com/runkora/kora/backend/internal/credentials"
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -246,17 +244,11 @@ type kubernetesStatus struct {
 
 // writeKubernetesDenial answers a denied call on a Kubernetes connection with a
 // Status 403, the only error body kubectl renders. Any other body shows as
-// "unknown". It logs the same fields as platformapi.ErrorResponse.
+// "unknown". Telemetry and logging match platformapi.ErrorResponse.
 func (p *ProxyHandler) writeKubernetesDenial(w http.ResponseWriter, r *http.Request, denial *Denial, err error) {
 	ctx := r.Context()
 	message := denial.Message(p.brand.ProductName())
-	trace.SpanFromContext(ctx).RecordError(err)
-	p.logger.Warn(ctx, "Client error",
-		logging.Field{Key: "status", Value: http.StatusForbidden},
-		logging.Field{Key: "code", Value: platformapi.ErrCodeForbidden},
-		logging.Field{Key: "message", Value: message},
-		logging.Field{Key: "error", Value: err.Error()},
-	)
+	platformapi.RecordError(ctx, p.logger, platformapi.ForbiddenError(platformapi.ErrCodeForbidden, message, nil), err)
 	platformapi.JSON(ctx, w, p.logger, http.StatusForbidden, kubernetesStatus{
 		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: message,
 		Reason: "Forbidden", Details: denial.Details(), Code: http.StatusForbidden,
