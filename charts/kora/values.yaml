@@ -808,6 +808,7 @@ agents:
   sandboxImages:
     # -- Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage
     # sets its own with spec.warm. Each warm image runs one DaemonSet per tenant.
+    # Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
     warmBase: false
     # Sandbox images kora ships and registers in every tenant namespace as
     # kora-go, kora-python and kora-node (docs/adr/2026-10-07-bundled-sandbox-images.md).
