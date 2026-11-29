@@ -45,6 +45,10 @@ stateDiagram-v2
 
 An `idle` run is healthy. Its session stays alive waiting for the next message until the idle timeout completes the run, after 20 minutes for a run a person started and 5 minutes for a run a trigger started. A person who messages a triggered run moves it onto the 20 minute timeout. A `budget_exhausted` run has not failed, but has used all the budget it was given.
 
+## Idle agents
+
+When your agent has been idle for 30 minutes, kora releases its pods. Your agent keeps its configuration, identity and run history. Its next run takes longer to start while kora gives it a new pod, and the run page shows "Waking the agent" until the run starts. Files that earlier runs left in the agent's workspace are removed with the old pod. Your platform team can change the 30 minutes with `agents.scheduling.coldAfterSecs`. See [prepare your cluster](../guides/prepare-your-cluster.md#size-the-agent-pod-pool).
+
 ## Working with a run
 
 | Action | When | Who |
@@ -77,3 +81,4 @@ When a run ends, its [sandbox](sandboxes.md) and anything installed or cached in
 - [Run scheduling](../adr/2026-10-12-run-scheduling.md)
 - [Run sources](../adr/2026-11-07-run-sources.md)
 - [Graders](../adr/2026-11-19-graders.md)
+- [Agent cold tier](../adr/2026-11-22-agent-cold-tier.md)

@@ -53,6 +53,21 @@ If you already run SPIRE:
 - Set `fallback: true` on any `ClusterSPIFFEID` that matches kora's pods, or exclude kora's namespaces from it.
 - Set the SPIRE server's `experimental.cacheReloadInterval: 1s` and `experimental.eventsBasedCache: true`, and the SPIRE agent's `experimental.syncInterval: 1s`. A cold agent then gets its identity about 2s after kora-agents binds a pool pod to it.
 
+## Size the agent pod pool
+
+Each tenant keeps a pool of unbound session-manager pods, and kora-agents binds a pool pod to an agent when the agent has a run and no pod. These `kora` chart values apply to every tenant:
+
+| Value | Default | What it sets |
+| --- | --- | --- |
+| `agents.pool.size` | `2` | Unbound pods each tenant keeps ready |
+| `agents.scheduling.minReplicas` | `1` | Pods a warm agent keeps |
+| `agents.scheduling.maxReplicas` | `10` | Pods an agent runs at most |
+| `agents.scheduling.warmAfterSecs` | `300` | Seconds after an agent's last run before its pods shrink to `agents.workloads.sessionManager.warm`. `0` keeps pods at full size. |
+| `agents.scheduling.coldAfterSecs` | `1800` | Seconds after an agent's last run before its pods are deleted. `0` keeps every agent at `minReplicas`. |
+| `agents.wakeReserve.enabled` | `true` | Holds room on each session-manager node for warm pods to grow back to full size |
+
+Raise `agents.pool.size` for a tenant that starts many agents at once, such as on a schedule. Plan node capacity for the full `agents.workloads.sessionManager` requests of every bound pod and the warm requests of every pool pod and idle agent pod. The wake reserve runs only when `warmAfterSecs` is above `0` and `agents.workloads.sessionManager` pins its nodes with a node selector or a required node affinity.
+
 ## Database and cache
 
 kora supports PostgreSQL 14 and later and Redis 6.2 and later. Both must be reachable from `kora-system`. kora does not provision, back up, patch or replicate either service.
