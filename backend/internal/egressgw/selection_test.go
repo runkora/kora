@@ -239,3 +239,43 @@ func TestAuthorize_UnresolvedRootReadLogsAtDebug(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveConnection_ActionsLogHostSelectsCIHolder(t *testing.T) {
+	both := candidateConns{githubConn(t, "contoso-github", "contoso"), githubConn(t, "fabrikam-github", "fabrikam")}
+	const url = "https://results-receiver.actions.githubusercontent.com/twirp/github.actions.results.api.v1.WorkflowStepLogService/GetStepLogsSignedURL"
+	tests := []struct {
+		name          string
+		scopes        []string
+		want          string
+		wantAmbiguous bool
+		wantMessage   string
+	}{
+		{name: "ci on one selects it", scopes: []string{"connection:contoso-github:ci:read", "connection:fabrikam-github:contents:read"}, want: "contoso-github"},
+		{name: "ci on both is ambiguous with narrowing message", scopes: []string{"connection:contoso-github:ci:read", "connection:fabrikam-github:ci:read"}, wantAmbiguous: true, wantMessage: "narrow the grant to one connection"},
+		{name: "qualified ci on one and unqualified on other selects the other", scopes: []string{"connection:contoso-github:ci:contoso/widgets:read", "connection:fabrikam-github:ci:read"}, want: "fabrikam-github"},
+		{name: "two-part scope is ambiguous with narrowing message", scopes: []string{"connection:read"}, wantAmbiguous: true, wantMessage: "narrow the grant to one connection"},
+		{name: "no ci grant stays ambiguous without the new message", scopes: []string{"connection:contoso-github:contents:read", "connection:fabrikam-github:issues:read"}, wantAmbiguous: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := selectionBroker(&selectionPolicy{scopes: tc.scopes}, both)
+			conn, _, err := b.resolveConnection(context.Background(), acmeClaims, egressRequest(http.MethodPost, url))
+			if tc.want != "" {
+				if err != nil || conn.Name != tc.want {
+					t.Fatalf("resolved %v, err %v, want %s", conn, err, tc.want)
+				}
+				return
+			}
+			var d *Denial
+			if !errors.As(err, &d) || d.Reason != DenialConnectionUnresolved {
+				t.Fatalf("err = %v, want a connection_unresolved denial", err)
+			}
+			if d.ambiguous != tc.wantAmbiguous {
+				t.Errorf("ambiguous = %v, want %v", d.ambiguous, tc.wantAmbiguous)
+			}
+			if has := strings.Contains(d.Unresolved, "narrow the grant to one connection"); has != (tc.wantMessage != "") {
+				t.Errorf("message %q, want narrowing message %v", d.Unresolved, tc.wantMessage != "")
+			}
+		})
+	}
+}
