@@ -149,10 +149,10 @@ func selectActionsLogConnection(host string, candidates, held []*credentials.Con
 		g := grantsOn(scopes, c.Name)
 		return !g.unqualified[categoryCI] && !g.unqualified[parentCategory]
 	})
-	switch {
-	case len(withCI) == 1:
+	if len(withCI) == 1 {
 		return withCI[0], nil
-	case len(withCI) > 1:
+	}
+	if len(withCI) > 1 {
 		return nil, unresolved(host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on more than one connection serving it; narrow the grant to one connection")
 	}
 	return nil, nil
