@@ -92,11 +92,11 @@ Nothing to generate. The test user is `dev@local.runkora.io` with password `pass
 
 | Variable | Where Set | Description |
 |---|---|---|
-| `KORA_TRIGGERS_ENCRYPTION_KEY` | `.env` (local) / `kora-secrets` / secret manager | At-rest key for webhook signing secrets: base64 of exactly 32 bytes (`openssl rand -base64 32`). kora-triggers refuses to start without it, and there is no in-code fallback. `make up` injects it into `kora-secrets`. |
+| `KORA_TRIGGERS_ENCRYPTION_KEY` | `.env` (local) / `kora-secrets` / secret manager | At-rest key for webhook signing secrets: base64 of exactly 32 bytes (`openssl rand -base64 32`). kora-triggers requires it to start. `make up` injects it into `kora-secrets`. |
 
 ### OIDC / Federated Identity
 
-OIDC settings are per tenant, in `spec.oidc` of the `KoraTenant`. No `KORA_OIDC_*` variable configures the issuer or client ID.
+Each tenant sets its OIDC issuer and client in `spec.oidc` on its `KoraTenant`.
 
 | Variable or key | Where Set | Description |
 |---|---|---|
