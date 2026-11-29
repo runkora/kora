@@ -368,7 +368,14 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		Logger:      logger,
 		PullSecrets: install.ImagePullSecrets,
 		Placement:   operator.WarmerPlacement(install.SandboxImages.WarmerPlacement),
-		Resync:      oc.Current.SyncPeriod(),
+		Sidecars: operator.WarmerSidecars{
+			IdentityProxy: install.Injection.IdentityProxyImage,
+			OPA:           install.Injection.OPAImage,
+			Istio: func(ctx context.Context) (preflight.ProxyImage, error) {
+				return preflight.IstioProxyImage(ctx, mgr.GetClient(), install.IstioNamespace, install.IstioRevision)
+			},
+		},
+		Resync: oc.Current.SyncPeriod(),
 	}
 	if err := sandboxImageReconciler.SetupWithManager(mgr); err != nil {
 		return err

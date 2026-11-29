@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/runkora/kora/backend/internal/operator/preflight"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -379,5 +380,81 @@ func TestSandboxImage_RejectedWithRegistryDown(t *testing.T) {
 	}
 	if res.RequeueAfter != registryRetry {
 		t.Errorf("RequeueAfter = %v, want the registry retry", res.RequeueAfter)
+	}
+}
+
+// A warmer pulls each sidecar image in a no-op init container under the sandbox uid.
+func TestSandboxImage_WarmerPullsSidecars(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+	r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+	r.Sidecars = WarmerSidecars{
+		IdentityProxy: "ghcr.io/runkora/kora-identity-proxy:1",
+		OPA:           "docker.io/openpolicyagent/opa:1-envoy-static",
+		Istio: func(context.Context) (preflight.ProxyImage, error) {
+			return preflight.ProxyImage{Ref: "docker.io/istio/proxyv2:1.30.8", PullSecrets: []string{"istio-pull"}}, nil
+		},
+	}
+	reconcileImage(t, r, c, "go")
+
+	ds, ok := warmer(t, c, "go")
+	if !ok {
+		t.Fatal("no warmer DaemonSet")
+	}
+	if ps := ds.Spec.Template.Spec.ImagePullSecrets; len(ps) != 1 || ps[0].Name != "istio-pull" {
+		t.Errorf("pull secrets = %v, want the one Istio adds for istio-proxy", ps)
+	}
+	want := map[string]string{
+		"warm-istio-proxy":    "docker.io/istio/proxyv2:1.30.8",
+		"warm-identity-proxy": "ghcr.io/runkora/kora-identity-proxy:1",
+		"warm-opa":            "docker.io/openpolicyagent/opa:1-envoy-static",
+	}
+	inits := ds.Spec.Template.Spec.InitContainers
+	if len(inits) != len(want) {
+		t.Fatalf("init containers = %d, want %d", len(inits), len(want))
+	}
+	for _, ctr := range inits {
+		if want[ctr.Name] != ctr.Image || ctr.ImagePullPolicy != corev1.PullIfNotPresent || len(ctr.Command) == 0 {
+			t.Errorf("%s pulls %s with %s and command %v, want %s with IfNotPresent and a command", ctr.Name, ctr.Image, ctr.ImagePullPolicy, ctr.Command, want[ctr.Name])
+		}
+		if *ctr.SecurityContext.RunAsUser != si.SandboxUID || !*ctr.SecurityContext.ReadOnlyRootFilesystem {
+			t.Errorf("%s security context = %+v, want the sandbox uid with a read-only root", ctr.Name, ctr.SecurityContext)
+		}
+	}
+}
+
+// An Istio with no injector leaves istio-proxy out and keeps the other sidecars.
+func TestSandboxImage_WarmerWithoutIstioInjector(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+	r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+	r.Sidecars = WarmerSidecars{
+		IdentityProxy: "ghcr.io/runkora/kora-identity-proxy:1",
+		OPA:           "docker.io/openpolicyagent/opa:1-envoy-static",
+		Istio: func(context.Context) (preflight.ProxyImage, error) {
+			return preflight.ProxyImage{}, preflight.ErrNoInjector
+		},
+	}
+	reconcileImage(t, r, c, "go")
+
+	ds, _ := warmer(t, c, "go")
+	var names []string
+	for _, ctr := range ds.Spec.Template.Spec.InitContainers {
+		names = append(names, ctr.Name)
+	}
+	if len(names) != 2 || names[0] != "warm-identity-proxy" || names[1] != "warm-opa" {
+		t.Errorf("init containers = %v, want identity-proxy and opa", names)
+	}
+}
+
+// A failed injector read is returned so the warmer is not rolled without istio-proxy.
+func TestSandboxImage_WarmerIstioReadError(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+	r, _ := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+	r.Sidecars.Istio = func(context.Context) (preflight.ProxyImage, error) {
+		return preflight.ProxyImage{}, errors.New("apiserver unavailable")
+	}
+
+	_, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: testNS, Name: "go"}})
+	if err == nil {
+		t.Error("Reconcile succeeded, want the injector read error")
 	}
 }
