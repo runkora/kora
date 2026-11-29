@@ -14,7 +14,6 @@ var (
 	errSpanBindRefused                    = errors.New("bind refused")
 	errSpanBindPoolPod                    = errors.New("bind pool pod")
 	errSpanCheckPoolProvenance            = errors.New("check pool provenance")
-	errSpanGrowBoundPod                   = errors.New("grow bound pod")
 	errSpanCancelRunsForAgentType         = errors.New("cancel runs for agent type")
 	errSpanCheckSandboxPlacement          = errors.New("check sandbox placement")
 	errSpanCountRunOutcomes               = errors.New("count run outcomes")

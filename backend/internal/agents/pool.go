@@ -35,8 +35,8 @@ var agentOnlyPodLabels = []string{"app", "spiffe.io/agent", agentTypeLabel, agen
 // template with the StatefulSet patches applied. A pool pod keeps the
 // template's workload and patch labels, carries no agent label, owns its
 // workspace claim as a generic ephemeral volume, runs as the pool ServiceAccount
-// and starts at the warm session-manager requests. The bind grows it to full size
-// (docs/adr/2026-11-22-agent-cold-tier.md, W1).
+// and starts at the full session-manager requests. A bind needs no grow
+// (docs/adr/2026-11-22-agent-cold-tier.md, Amendment 2).
 func (p *K8sProvisioner) buildTenantPool(tenantID, namespace string) (appsv1.Deployment, error) {
 	// The stand-in agent's labels let a StatefulSet patch that selects every agent reach the pool.
 	standIn := AgentType{Slug: poolName, TenantID: tenantID}
@@ -54,11 +54,6 @@ func (p *K8sProvisioner) buildTenantPool(tenantID, namespace string) (appsv1.Dep
 	podLabels[poolLabel] = "true"
 	template.Labels = podLabels
 	template.Spec.ServiceAccountName = poolName
-	for i, c := range template.Spec.Containers {
-		if c.Name == sessionManagerContainerName {
-			maps.Copy(template.Spec.Containers[i].Resources.Requests, p.warmRequests(fullRequests(&corev1.Pod{Spec: template.Spec}, p.fullRequests())))
-		}
-	}
 	for _, claim := range ss.Spec.VolumeClaimTemplates {
 		template.Spec.Volumes = append(template.Spec.Volumes, corev1.Volume{
 			Name: claim.Name,

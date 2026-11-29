@@ -533,6 +533,9 @@ frontend:
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}
+  # -- NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage
+  # collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it.
+  nodeOptions: "--max-semi-space-size=16"
   extraEnv: []
   extraVolumes: []
   extraVolumeMounts: []
@@ -755,8 +758,8 @@ agents:
       # so a value above 2 fails kora-agents' startup. Nodes fill on requests, not
       # use: lowering it fits more agents per node.
       cpu: 250m
-      # Requests of a pool pod and of an idle agent's session-manager after `agents.scheduling.warmAfterSecs`.
-      # The limits keep the full size. A bind grows a pool pod to the full requests.
+      # Requests of an idle agent's session-manager after `agents.scheduling.warmAfterSecs`.
+      # The limits keep the full size. A pool pod starts at the full requests.
       warm:
         # -- CPU request of a warm session-manager. At most `cpu`.
         cpu: 25m
@@ -808,6 +811,7 @@ agents:
   sandboxImages:
     # -- Keep kora-base pulled on the nodes that run sandboxes. A SandboxImage
     # sets its own with spec.warm. Each warm image runs one DaemonSet per tenant.
+    # Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
     warmBase: false
     # Sandbox images kora ships and registers in every tenant namespace as
     # kora-go, kora-python and kora-node (docs/adr/2026-10-07-bundled-sandbox-images.md).

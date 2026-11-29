@@ -19,7 +19,7 @@ import { ManagedInGitBadge, PermissionHint, StatusBadge } from '@runkora/compone
 import { fmtUsd } from '@runkora/utils';
 import type { AgentTypeUsage } from '@runkora/shared/api';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import type { AgentTypeRow } from '../_types';
+import type { AgentListRow } from '../_types';
 
 const STATUS: Record<string, 'healthy' | 'degraded' | 'error'> = {
   active: 'healthy',
@@ -33,7 +33,7 @@ const STATUS_LABEL: Partial<Record<string, string>> = {
 };
 
 export interface AgentCardProps {
-  agent: AgentTypeRow;
+  agent: AgentListRow;
   usage: AgentTypeUsage | undefined;
   /** Spend across every agent, so the bar shows this agent's share of it. */
   totalCost: number;
@@ -43,7 +43,7 @@ export interface AgentCardProps {
   period: string;
   /** Shown in place of the usage line while the figures are loading or unavailable. */
   usageNote?: string | undefined;
-  onRun: (agent: AgentTypeRow) => void;
+  onRun: (agent: AgentListRow) => void;
 }
 
 export function AgentCard({
