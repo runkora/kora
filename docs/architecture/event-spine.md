@@ -56,7 +56,6 @@ sequenceDiagram
     TR->>AG: start the run (chain depth + 1, event as cause)
 ```
 
-
 ## Retention
 
 An hourly sweep deletes events and dead-letter rows older than the tenant's retention. A tenant sets it with `spec.events.retentionDays` on its `KoraTenant`, and every other tenant uses `koraEvents.retention.defaultDays`, 30 by default.

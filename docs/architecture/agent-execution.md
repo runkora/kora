@@ -53,7 +53,7 @@ Two timers count from the end of an agent's last run and release its capacity:
 
 In-place resize needs Kubernetes 1.33 or the `InPlacePodVerticalScaling` feature gate.
 
-The states of an agent's pods:
+An agent's pods move through these states:
 
 ```mermaid
 stateDiagram-v2
@@ -67,11 +67,9 @@ stateDiagram-v2
     Rolling --> Bound: new pods bound first, old pods drain
 ```
 
-During a roll the scaler binds the new pods before it deletes any old pod. An old pod is deleted once a new pod passes the bound check, and an agent keeps at least one pod. Scale-down is held until the roll ends.
-
 ## Rollouts and eviction
 
-A change to the pod template, or to an agent's framework or model, rolls the agent's pods. The scaler binds new pods first and deletes each old pod once a new pod passes the bound check. An old pod drains its runs for up to `agents.scheduling.drainGracePeriodSecs` (default 3600).
+A change to the pod template, or to an agent's framework or model, rolls the agent's pods. The scaler binds new pods first and deletes each old pod once a new pod passes the bound check. An old pod drains its runs for up to `agents.scheduling.drainGracePeriodSecs` (default 3600), and scale-down waits until the roll ends.
 
 The operator's `agent-busy` and `sandbox-busy` PodDisruptionBudgets block the eviction of a pod that holds a run. A node drain or the cluster autoscaler can evict an idle agent pod, and the agent's next run binds a pool pod.
 
@@ -112,7 +110,7 @@ See [connectivity](connectivity.md) for a detailed walkthrough of the outbound p
 
 ## Run grading
 
-[Graders](../concepts/graders.md) score every run of an agent when it ends. `kora-agents` queues one grade job per Grader of the run's agent in the transaction that ends the run. Every `kora-agents` replica runs a grading worker that claims due jobs, so a replica restart loses no job.
+[Graders](../concepts/graders.md) score every run of an agent when it ends. `kora-agents` queues one grade job per Grader of the run's agent in the transaction that ends the run. Every `kora-agents` replica runs a grading worker that claims due jobs. A job survives a replica restart.
 
 ```mermaid
 sequenceDiagram
