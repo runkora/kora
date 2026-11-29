@@ -326,3 +326,21 @@ func TestHandleProvisionSandbox_ImageStatus(t *testing.T) {
 		})
 	}
 }
+
+// A sandbox pod that never became ready is a 503 that carries the pod's state.
+func TestHandleProvisionSandbox_NotReadyIs503WithDetail(t *testing.T) {
+	c, repo, k8s, _ := newTestController(t)
+	seedEnvironments(t, repo, k8s)
+	detail := "phase Pending; container istio-init waiting: PodInitializing "
+	k8s.provisionSandboxErr = fmt.Errorf("wait for sandbox pod ready: %w", &notReadyError{detail: detail, err: context.DeadlineExceeded})
+
+	w := httptest.NewRecorder()
+	c.handleProvisionSandbox(w, callbackReq(http.MethodPost, "/internal/runs/run-1/provision-sandbox", `{"environment":"go"}`))
+	var body api.APIError
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusServiceUnavailable || body.Code != sessionmanager.ErrCodeSandboxNotReady || body.Message != detail {
+		t.Errorf("status %d body %s, want 503 %s with the detail", w.Code, w.Body.String(), sessionmanager.ErrCodeSandboxNotReady)
+	}
+}

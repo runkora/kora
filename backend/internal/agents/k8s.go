@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -873,6 +874,14 @@ func (p *K8sProvisioner) waitForPodReady(ctx context.Context, name, namespace st
 		if reason := p.unschedulableReason(ctx, name, namespace); reason != "" {
 			return nil, &unschedulableError{reason: reason, err: err}
 		}
+		if detail := p.notReadyDetail(ctx, name, namespace); detail != "" {
+			p.logger.Warn(ctx, "sandbox pod did not become ready",
+				logging.Field{Key: "pod", Value: name},
+				logging.Field{Key: "namespace", Value: namespace},
+				logging.Field{Key: "detail", Value: detail},
+			)
+			return nil, &notReadyError{detail: detail, err: err}
+		}
 		return nil, err
 	}
 	if ready.Status.PodIP == "" {
@@ -880,6 +889,9 @@ func (p *K8sProvisioner) waitForPodReady(ctx context.Context, name, namespace st
 	}
 	return ready, nil
 }
+
+// noReasonReported is podFailureReason's answer when the pod and its containers name no reason.
+const noReasonReported = "no reason reported"
 
 // podFailureReason summarizes why a pod failed: its status reason and message, the scheduling
 // condition when it was not placed, and each container's waiting or terminated reason.
@@ -904,7 +916,7 @@ func podFailureReason(pod *corev1.Pod) string {
 		}
 	}
 	if len(parts) == 0 {
-		return "no reason reported"
+		return noReasonReported
 	}
 	return strings.Join(parts, "; ")
 }
@@ -942,6 +954,61 @@ func (p *K8sProvisioner) unschedulableReason(ctx context.Context, name, namespac
 	}
 	return ""
 }
+
+// errSandboxNotReady reports a sandbox pod that was placed but did not become Ready before the wait ended.
+var errSandboxNotReady = errors.New("sandbox pod not ready")
+
+// notReadyError carries the pod's state at the end of a ready wait that timed out.
+// The detail holds no IP address: anyone who can read the run reads it.
+type notReadyError struct {
+	detail string
+	err    error
+}
+
+func (e *notReadyError) Error() string {
+	return fmt.Sprintf("%s: %s: %v", errSandboxNotReady, e.detail, e.err)
+}
+
+func (e *notReadyError) Is(target error) bool { return target == errSandboxNotReady }
+
+func (e *notReadyError) Unwrap() error { return e.err }
+
+// notReadyDetail re-reads the pod and summarizes its state, or returns "" when the read fails.
+// The read survives the caller's cancelled context so a timed-out wait can still report why.
+func (p *K8sProvisioner) notReadyDetail(ctx context.Context, name, namespace string) string {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	pod, err := p.client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return ""
+	}
+	return scrubAddresses(podNotReadyDetail(pod))
+}
+
+// podNotReadyDetail is one line: the pod phase, then podFailureReason. When no container reports a
+// reason, the Ready condition's reason and message stand in, which names a running container that is not ready.
+func podNotReadyDetail(pod *corev1.Pod) string {
+	reason := podFailureReason(pod)
+	if reason == noReasonReported {
+		for _, cond := range pod.Status.Conditions {
+			if cond.Type == corev1.PodReady && cond.Status != corev1.ConditionTrue {
+				if r := strings.TrimSpace(cond.Reason + " " + cond.Message); r != "" {
+					reason = "not ready: " + r
+				}
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("phase %s; %s", pod.Status.Phase, reason)
+}
+
+var addressPattern = regexp.MustCompile(
+	`(?i)\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b` + // IPv4, optional port
+		`|\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?` + // bracketed IPv6, optional port
+		`|(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*|::(?:[0-9a-f]{1,4}:?)+`) // bare IPv6
+
+// scrubAddresses replaces every IPv4 and IPv6 literal, with an optional port, by <ip>.
+func scrubAddresses(s string) string { return addressPattern.ReplaceAllString(s, "<ip>") }
 
 // sandboxContainerEnv builds the env block for the sandbox-exec container.
 //

@@ -1128,6 +1128,11 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxUnschedulable, ue.reason, nil), nil)
 			return
 		}
+		if ne, ok := errors.AsType[*notReadyError](err); ok {
+			// The pod was placed but never became Ready. The session-manager retries and passes the pod's state on.
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxNotReady, ne.detail, nil), nil)
+			return
+		}
 		if errors.Is(err, errSandboxImagePending) {
 			// The operator has not read the image yet. The session-manager retries.
 			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, err.Error(), nil), nil)
