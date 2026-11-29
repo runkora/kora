@@ -179,6 +179,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted` · 2026-10-24
+- [Claude Subscription for Local Development](2026-11-12-local-claude-subscription.md) — `Proposed` · 2026-11-12
 
 ### Frontend & Design System
 
@@ -359,6 +360,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-09 | [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) | Accepted (Amended 2026-11-22; StatefulSet replicas, surge partition and per-agent PDB superseded in part 2026-11-23) | — |
 | 2026-11-11 | [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) | Accepted (generic webhook summary superseded in part 2026-11-23) | — |
 | 2026-11-11 | [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) | Accepted | — |
+| 2026-11-12 | [Claude Subscription for Local Development](2026-11-12-local-claude-subscription.md) | Proposed | — |
 | 2026-11-15 | [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) | Accepted | — |
 | 2026-11-19 | [Graders](2026-11-19-graders.md) | Proposed | — |
 | 2026-11-22 | [Agent Cold Tier](2026-11-22-agent-cold-tier.md) | Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod) | — |
