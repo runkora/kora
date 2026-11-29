@@ -103,7 +103,7 @@ kubectl -n kora-tenant-<tenant> get pods -l runkora.io/pool=true
 kubectl -n kora-tenant-<tenant> get pods -l app=<slug>
 ```
 
-A cold agent has no bound pods. A run that stays `pending` until `agents.scheduling.startBudgetSecs` (default 180) fails when no pod is ready or coming up for it. Check that the `session-manager-pool` Deployment has ready pods and that its nodes have room. See [prepare your cluster](prepare-your-cluster.md#size-the-agent-pod-pool).
+A run that stays `pending` until `agents.scheduling.startBudgetSecs` (default 180) fails when no pod is ready or coming up for it. Check that the `session-manager-pool` Deployment has ready pods and that its nodes have room. See [prepare your cluster](prepare-your-cluster.md#size-the-agent-pod-pool).
 
 ## Watch runs
 

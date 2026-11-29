@@ -26,7 +26,7 @@ People and agents share one principal model. A person can [delegate](../concepts
 
 ## Pool identity
 
-An unbound pool pod holds the SPIFFE ID `spiffe://<trust-domain>/tenant/<namespace>/pool/<pod>` from the `kora-tenant-pool` `ClusterSPIFFEID`. A pool ID is not a principal, and `identity` issues no platform token for it. The only thing a pool pod can fetch is its own tenant's policy bundle from `policy-service`.
+An unbound pool pod holds the SPIFFE ID `spiffe://<trust-domain>/tenant/<namespace>/pool/<pod>` from the `kora-tenant-pool` `ClusterSPIFFEID`. A pool pod can only fetch its own tenant's policy bundle from `policy-service`, and gets a platform token once it is bound to an agent.
 
 Binding the pod to an agent sets the `spiffe.io/agent` label, and the `kora-tenant-agent` entry issues the agent's ID, `spiffe://<trust-domain>/tenant/<namespace>/agent/<slug>`. `identity-proxy` exchanges the new SVID for the agent's platform token. Only `kora-agents` can set the label, once, on a pool pod. See [agent execution](agent-execution.md#agent-pod-pool).
 

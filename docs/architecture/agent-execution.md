@@ -69,7 +69,7 @@ The session-manager drives every agent harness through the Agent Client Protocol
 | `codex` | Codex | `codex-acp` |
 | `opencode` | OpenCode | `opencode acp` |
 
-Every profile sends model calls through the inference gateway and gives the harness only the MCP servers the agent holds grants on. Workspace configuration cannot add MCP servers. The runner allows every permission prompt from the harness, and the sandbox, Landlock and policy enforce access. The Claude Code profile removes four built-in tools that call out around the inference gateway and the egress policy: `WebSearch`, `WebFetch`, `PushNotification` and `DesignSync`. It also removes `AskUserQuestion`. A run has no one to answer it.
+Every profile sends model calls through the inference gateway and gives the harness only the MCP servers the agent holds grants on. The runner allows every permission prompt from the harness, and the sandbox, Landlock and policy enforce access. The Claude Code profile removes the built-in tools `WebSearch`, `WebFetch`, `PushNotification`, `DesignSync` and `AskUserQuestion`.
 
 ## Per-run sandbox
 
