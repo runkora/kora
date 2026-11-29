@@ -32,6 +32,7 @@ them through the Backend API.
 - [Connectivity](docs/architecture/connectivity.md): brokered egress and just-in-time credentials.
 - [Inference gateway](docs/architecture/inference-gateway.md): model brokering, routing, budgets, and usage.
 - [Agent execution](docs/architecture/agent-execution.md): pod topology, per-run sandboxing, identity, and egress.
+- [Event spine](docs/architecture/event-spine.md): how events are recorded, relayed, streamed to readers and fired on by triggers.
 
 Diagrams are Excalidraw sources under [`docs/diagrams/`](docs/diagrams). See
 [`tools/diagrams/README.md`](tools/diagrams/README.md) for how they render.

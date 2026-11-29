@@ -53,9 +53,23 @@ Two timers count from the end of an agent's last run and release its capacity:
 
 In-place resize needs Kubernetes 1.33 or the `InPlacePodVerticalScaling` feature gate.
 
+An agent's pods move through these states:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pool: pool Deployment creates a pod
+    Pool --> Bound: kora-agents binds it, bound check passes
+    Bound --> Warm: warmAfterSecs idle, resized in place
+    Warm --> Bound: next run, pod grows back
+    Warm --> Cold: coldAfterSecs idle, pods deleted
+    Cold --> Bound: next run binds a pool pod, agent_waking
+    Bound --> Rolling: template, framework or model change
+    Rolling --> Bound: new pods bound first, old pods drain
+```
+
 ## Rollouts and eviction
 
-A change to the pod template, or to an agent's framework or model, rolls the agent's pods. The scaler binds new pods first and deletes each old pod once a new pod passes the bound check. An old pod drains its runs for up to `agents.scheduling.drainGracePeriodSecs` (default 3600).
+A change to the pod template, or to an agent's framework or model, rolls the agent's pods. The scaler binds new pods first and deletes each old pod once a new pod passes the bound check. An old pod drains its runs for up to `agents.scheduling.drainGracePeriodSecs` (default 3600), and scale-down waits until the roll ends.
 
 The operator's `agent-busy` and `sandbox-busy` PodDisruptionBudgets block the eviction of a pod that holds a run. A node drain or the cluster autoscaler can evict an idle agent pod, and the agent's next run binds a pool pod.
 
@@ -93,6 +107,32 @@ Every request is evaluated in the pod before it makes a network hop to the rest 
 For any external system, the agent must provision a sandbox. The sandbox's egress is forced through Envoy to the `egress-gateway`, which runs the same identity and policy checks and then mints and injects a just-in-time credential for the destination service.
 
 See [connectivity](connectivity.md) for a detailed walkthrough of the outbound path.
+
+## Run grading
+
+[Graders](../concepts/graders.md) score every run of an agent when it ends. `kora-agents` queues one grade job per Grader of the run's agent in the transaction that ends the run. Every `kora-agents` replica runs a grading worker that claims due jobs. A job survives a replica restart.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant AG as kora-agents (run end)
+    participant W as grading worker (kora-agents)
+    participant ID as identity
+    participant IG as inference-gateway
+    participant DB as Postgres
+    participant UI as console
+    AG->>DB: run ends, queue a grade job per Grader
+    W->>DB: claim due jobs
+    W->>ID: mint service token for grader:#lt;tenant#gt;
+    ID-->>W: short-lived token
+    W->>W: build the run snapshot and fit it to the decision model's window
+    W->>IG: System One call with the Grader's questions
+    IG-->>W: answers with probabilities
+    W->>DB: score against thresholds, store the grade and verdict
+    UI->>DB: read the run's grades
+```
+
+The worker calls the decision model as the tenant's grading principal, a service principal `grader:<tenant>` whose grant covers the models the tenant's Graders use. The tenant's budget ceiling bounds its spend. A failed call retries with backoff, and the last failed attempt records the grade as `error`. See [identity](identity.md) for how `kora-agents` obtains the token.
 
 ## Related decisions
 
