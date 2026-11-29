@@ -16,6 +16,36 @@ import (
 // should not leak (see canRead).
 var ErrForbidden = errors.New("forbidden")
 
+// runStartDeniedError is ErrForbidden for a refused run start, carrying what
+// the caller needs to request. It matches ErrForbidden under errors.Is, so
+// every existing check keeps working. It names scopes only: never a tenant,
+// a principal or another grant.
+type runStartDeniedError struct {
+	slug      string
+	delegated bool
+	deleted   bool
+}
+
+func (e *runStartDeniedError) Is(target error) bool { return target == ErrForbidden }
+
+func (e *runStartDeniedError) Unwrap() error { return ErrForbidden }
+
+// Message is the caller-facing text for the 403.
+func (e *runStartDeniedError) Message() string {
+	const base = "not permitted to start runs for this agent: requires the "
+	const parent = "the parent agents:runs:write also covers it"
+	switch {
+	case e.deleted:
+		return base + "agents:runs:write scope (this agent is deleted, so only the tenant-wide scope applies)"
+	case e.delegated:
+		return base + "agents:runs:" + e.slug + ":write or agents:runs:delegated:write scope (" + parent + ")"
+	default:
+		return base + "agents:runs:" + e.slug + ":write scope (" + parent + ")"
+	}
+}
+
+func (e *runStartDeniedError) Error() string { return "forbidden: " + e.Message() }
+
 // ErrIdentityModeWriteForbidden is returned when the principal lacks the
 // mode-qualified agent-type write scope (agents:types:{mode}:write) for the
 // identity mode being created or mutated. Handlers map it to a 403 whose
