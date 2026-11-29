@@ -128,6 +128,8 @@ The GitHub connector will change as follows.
 17.  A request that addresses objects by node ID will be qualified by their repository when every resolved ID belongs to one repository of the connection's owner. An ID that does not resolve, or IDs across several repositories, leave the request unqualified. Ids of users, bots and teams address no repository and do not affect the qualifier.
 18.  Lookup results will be cached by ID for 10 minutes. A caller that holds only repository-qualified grants on a connection resolves IDs with a lookup token restricted to those repositories. This supersedes the rule in the [same-host connection selection ADR](2026-10-15-same-host-connection-selection.md) that such a connection is not used for the lookup.
 
+18a.  A request classified without a qualifier is satisfied only by a grant with no qualifier. A repository-scoped grant never satisfies it. A search query without exactly one `repo:` term of the connection's owner is such a request. An unqualified category grant covers every repository. The test rows `search_issues_no_repo_term` in [`githubapp_test.go`](../../backend/internal/credentials/adapters/githubapp/githubapp_test.go) and `search issues without a repo term` in [`issue_number_routes_test.go`](../../backend/internal/credentials/adapters/githubapp/issue_number_routes_test.go) pin the classification.
+
 ### Denials and fallback
 
 19.  A request the connector does not recognize will be denied as `unclassified`. The denial will state the method and path, and never the query string.
@@ -152,6 +154,7 @@ This decision supersedes the [category-scoped actions ADR](2026-07-22-github-con
 *   A GraphQL field outside the agent's grants fails at GitHub with `Resource not accessible by integration`. The kora denial does not state the missing category.
 *   The audit record of a GraphQL request states the repository and the permissions minted. It does not list the fields selected.
 *   A node-ID or repository-ID request costs a GitHub lookup on a cache miss.
+*   An agent with only repository-scoped grants must name its repository in a search query.
 *   Organization routes need the GitHub App installation to hold the matching organization permission.
 
 ### Neutral
