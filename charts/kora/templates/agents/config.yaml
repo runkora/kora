@@ -51,6 +51,9 @@ kora-agents config files (docs/adr/2026-10-06-rendered-service-config-files.md).
 {{- if or (lt (int $idle.manualSecs) 1) (lt (int $idle.triggerSecs) 1) }}
   {{- fail "agents.idleTimeout: manualSecs and triggerSecs must be at least 1" }}
 {{- end }}
+{{- if lt (int .Values.agents.silenceTimeoutSecs) 1 }}
+  {{- fail "agents.silenceTimeoutSecs must be at least 1" }}
+{{- end }}
 cmd/kora-agents:
   metrics:
     enabled: {{ .Values.global.metrics.enabled }}
@@ -90,6 +93,7 @@ cmd/kora-agents:
     idleTimeout:
       manualSecs: {{ $idle.manualSecs | int }}
       triggerSecs: {{ $idle.triggerSecs | int }}
+    silenceTimeoutSecs: {{ .Values.agents.silenceTimeoutSecs | int }}
     grading:
       windowTokens: {{ $grading.windowTokens | int }}
       concurrency: {{ $grading.concurrency | int }}

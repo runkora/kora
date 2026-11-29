@@ -170,6 +170,7 @@ A trigger's declared inputs are **fixed once it is created**. Everything else ab
 - [x] Each kind gets the default that suits it: webhooks wait, schedules replace, manual fires refuse.
 - [x] Admission control is scoped per trigger: two triggers targeting the same agent each get their own ceiling, independent of each other.
 - [x] Disabling a trigger stops it accepting new fires and discards anything still waiting, recorded as dropped rather than vanishing. Runs already started are left alone — stopping a run is the agent's business, not the trigger's.
+- [x] Deleting a trigger discards anything still waiting, recorded as cancelled: it keeps its place in the delivery history but counts as skipped, not failed, because a delete is the admin's own act.
 - [x] Deleting a trigger does the same, and its delivery history survives it (US-004).
 - [x] The drawer shows how many fires are currently waiting, so a backlog is visible before it becomes a surprise.
 - [x] A run waiting for a reply it will never get does not hold a slot. A triggered run has no person attached to it, so once it has finished its turn it is done as far as the trigger is concerned. Counting it as still running would let a trigger wedge itself permanently after its first few fires, with a ceiling that never frees up and no way for an admin to see why.

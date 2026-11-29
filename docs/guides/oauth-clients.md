@@ -15,6 +15,7 @@ apiVersion: runkora.io/v1alpha1
 kind: OAuthClient
 metadata:
   name: example-app
+  namespace: kora-tenant-example
 spec:
   clientId: example-app
   clientName: Example App

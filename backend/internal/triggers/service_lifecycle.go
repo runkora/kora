@@ -933,11 +933,11 @@ func (s *TriggerService) DeleteTrigger(ctx context.Context, tenantID, id string)
 // deleteTrigger drops the trigger's waiting fires, revokes its grants and deletes the row.
 func (s *TriggerService) deleteTrigger(ctx context.Context, t *Trigger) error {
 	tenantID, id := t.TenantID, t.ID
-	// Anything still waiting has nowhere to go. Record it as dropped rather
+	// Anything still waiting has nowhere to go. Record it as cancelled (not a failure) rather
 	// than letting it vanish: deleting a trigger with a backlog should be
 	// visible in the delivery history, not silent.
 	if s.admission != nil {
-		_, _ = s.admission.Drain(ctx, *t, "the trigger was deleted while this fire was waiting")
+		_, _ = s.admission.Cancel(ctx, *t, "the trigger was deleted while this fire was waiting")
 	}
 	var grantIDs []string
 	for _, gid := range []*string{t.GrantID, t.GrantIDSvc} {

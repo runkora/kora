@@ -109,7 +109,7 @@ func TestPostgres_GradeJobsOnRunEnd(t *testing.T) {
 		"reaped": func(id string) error {
 			_, err := p.r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '2 hours' WHERE id = $1`, id)
 			if err == nil {
-				_, err = p.r.ReapStaleRuns(ctx, time.Hour)
+				_, err = p.r.ReapStaleRuns(ctx, time.Hour, 0)
 			}
 			return err
 		},

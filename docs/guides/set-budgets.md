@@ -31,7 +31,9 @@ Budget changes reach the inference gateway within about 30 seconds.
 | A monthly budget | Resets on the 1st at 00:00 UTC |
 | A run limit | Never resets. Start a new run, or raise the limit. |
 
-Raising a limit lifts the block once the change reaches the gateway.
+Raising a limit lifts the block within the same 30 seconds.
+
+Tenant caps and grant budgets record events on the **Events** page. `inference.budget.threshold_crossed.v1` records once per budget period at 50%, 80% and 100% of the limit, and `inference.budget.exceeded.v1` records when a call is refused.
 
 ## See spend
 
@@ -39,4 +41,4 @@ Raising a limit lifts the block once the change reaches the gateway.
 - **My Usage** shows your own spend against every budget that applies to you.
 - The **Agents** page shows spend by agent and by model, and which agents are closest to their budgets.
 
-You can also manage budgets through the API under `/api/v1/policy`, or with the `budgets_tenant_*` and `policy_grants_set_budget` tools in the kora MCP server.
+You can also manage budgets through the API under `/api/v1/policy`, or with the `budgets.tenant.*` and `policy.grants.set_budget` tools in the kora MCP server.

@@ -11,8 +11,6 @@ kora has two [placement modes](../architecture/sandboxes.md#placement):
 - **Co-located:** the default. Each sandbox runs on the node of its agent runtime pod and shares its `ReadWriteOnce` workspace volume. It needs no setup, and suits small sandboxes.
 - **Separate pool:** sandboxes run on their own node pool and scale independently of agents. It needs a `ReadWriteMany` StorageClass, such as EFS, Filestore or an NFS server.
 
-Choose the placement before you create agents. An agent keeps the workspace volume it was created with. To move an existing agent, migrate its workspace data or recreate it.
-
 ## Move sandboxes to their own node pool
 
 Set the placement of sandboxes in `agents.workloads.sandbox`, and of agent runtime pods in `agents.workloads.sessionManager`. Each takes `nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints` and `priorityClassName`, and applies to every agent in the install.

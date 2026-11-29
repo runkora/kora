@@ -1184,6 +1184,54 @@ func TestStartReaper_MarksStaleActiveRunFailed(t *testing.T) {
 	if state != RunStateFailed {
 		t.Errorf("run state = %q, want failed", state)
 	}
+	// A silent run fails with a run_error, recorded before the failed run_state.
+	repo.mu.Lock()
+	var types []string
+	var errPayload string
+	for _, e := range repo.events[r.ID] {
+		types = append(types, e.EventType)
+		if e.EventType == "run_error" {
+			errPayload = string(e.Payload)
+		}
+	}
+	repo.mu.Unlock()
+	if !slices.Equal(types, []string{"run_error", "run_state"}) {
+		t.Errorf("event types = %v, want [run_error run_state]", types)
+	}
+	if !strings.Contains(errPayload, `"code":"run_stalled"`) {
+		t.Errorf("run_error payload = %s, want code run_stalled", errPayload)
+	}
+}
+
+// An active run silent past the silence window is reaped though the stale window has not passed.
+func TestStartReaper_FailsSilentActiveRunBeforeStaleWindow(t *testing.T) {
+	svc, repo, k8s, _ := newTestServiceWithReaper(t)
+	svc.run.cfg.StaleRunTimeout = time.Hour
+	svc.run.cfg.ActiveSilenceTimeout = 10 * time.Minute
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	silent := seedRun(t, repo, Run{ID: "run-silent", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
+	pending := seedRun(t, repo, Run{ID: "run-pending", TenantID: "t-1", AgentTypeID: at.ID, State: RunStatePending})
+	repo.mu.Lock()
+	repo.runs[silent.ID].UpdatedAt = time.Now().Add(-20 * time.Minute)
+	repo.runs[pending.ID].UpdatedAt = time.Now().Add(-20 * time.Minute)
+	repo.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go svc.StartReaper(ctx)
+	waitFor(t, time.Second, func() bool {
+		k8s.mu.Lock()
+		defer k8s.mu.Unlock()
+		return len(k8s.deletedSandboxes) == 1 && k8s.deletedSandboxes[0] == silent.ID
+	})
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if got := repo.runs[silent.ID].State; got != RunStateFailed {
+		t.Errorf("silent run state = %q, want failed", got)
+	}
+	if got := repo.runs[pending.ID].State; got != RunStatePending {
+		t.Errorf("pending run state = %q, want pending", got)
+	}
 }
 
 func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
@@ -1212,6 +1260,13 @@ func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
 	repo.mu.Unlock()
 	if state != RunStateCompleted {
 		t.Errorf("run state = %q, want completed", state)
+	}
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	for _, e := range repo.events[r.ID] {
+		if e.EventType == "run_error" {
+			t.Errorf("idle run reaped to completed got a run_error: %s", e.Payload)
+		}
 	}
 }
 
@@ -1258,16 +1313,19 @@ func TestStartReaper_PublishesPubSubEventOnReap(t *testing.T) {
 	defer cancelCtx()
 	go svc.StartReaper(ctx)
 
-	select {
-	case ev := <-ch:
-		if ev.Type != "run_state" {
-			t.Errorf("event type = %q, want run_state", ev.Type)
+	// The run_error comes first, then the failed run_state.
+	for _, want := range []string{"run_error", "run_state"} {
+		select {
+		case ev := <-ch:
+			if ev.Type != want {
+				t.Fatalf("event type = %q, want %s", ev.Type, want)
+			}
+			if want == "run_state" && !strings.Contains(string(ev.Payload), `"failed"`) {
+				t.Errorf("event payload = %q, want state failed", string(ev.Payload))
+			}
+		case <-ctx.Done():
+			t.Fatalf("timed out waiting for %s event from reaper", want)
 		}
-		if !strings.Contains(string(ev.Payload), `"failed"`) {
-			t.Errorf("event payload = %q, want state failed", string(ev.Payload))
-		}
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for run_state event from reaper")
 	}
 }
 
