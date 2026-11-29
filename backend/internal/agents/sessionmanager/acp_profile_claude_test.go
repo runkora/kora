@@ -606,6 +606,85 @@ func TestClaudeProfile_InterruptStopsTheAgentsOwnTurn(t *testing.T) {
 	}
 }
 
+// claudeInterruptedResult is the result the adapter can send after it answered
+// a stopped prompt cancelled.
+func claudeInterruptedResult(a *fakeACPAgent) {
+	a.notify(claudeSDKMessageMethod, map[string]any{"sessionId": "sess-1", "message": map[string]any{
+		"type": "result", "subtype": "error_during_execution", "is_error": true, "stop_reason": ""}})
+}
+
+// A stop can answer the prompt cancelled before the adapter sends the turn's
+// result. That late result records no run error and starts no turn.
+func TestClaudeProfile_ResultAfterACancelledPromptEndsNoTurn(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		if a.count("session/prompt") > 1 {
+			a.text("next")
+			a.notify(claudeSDKMessageMethod, map[string]any{"sessionId": "sess-1", "message": map[string]any{"type": "result", "subtype": "success", "stop_reason": "end_turn"}})
+			a.respond(id, map[string]any{"stopReason": "end_turn"})
+			return
+		}
+		a.waitMethod("session/cancel")
+		a.respond(id, map[string]any{"stopReason": "cancelled"})
+		claudeInterruptedResult(a)
+	}
+	r := startACP(t, a, testClaudeProfile(), nil)
+	prompt(t, r, "go")
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	wantTypes(t, eventsUntilStop(t, r), EventTypeTurnStopped, EventTypeMessageStop)
+	noACPEvent(t, r, 100*time.Millisecond)
+	prompt(t, r, "again")
+	wantTypes(t, eventsUntilStop(t, r), EventTypeTextDelta, EventTypeMessageComplete, EventTypeMessageStop)
+}
+
+// A stopped prompt whose result never comes leaves the next prompt's result
+// to that prompt, so its failure is still recorded.
+func TestClaudeProfile_StoppedPromptWithoutResultLeavesTheNextOne(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		if a.count("session/prompt") > 1 {
+			claudeInterruptedResult(a)
+			a.respond(id, map[string]any{"stopReason": "end_turn"})
+			return
+		}
+		a.waitMethod("session/cancel")
+		a.respond(id, map[string]any{"stopReason": "cancelled"})
+	}
+	r := startACP(t, a, testClaudeProfile(), nil)
+	prompt(t, r, "go")
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	wantTypes(t, eventsUntilStop(t, r), EventTypeTurnStopped, EventTypeMessageStop)
+	prompt(t, r, "again")
+	evs := eventsUntilStop(t, r)
+	wantTypes(t, evs, EventTypeRunError, EventTypeMessageStop)
+	if p := payloadOf[RunErrorPayload](t, evs[0]); p.Code != events.RunErrorAgentError {
+		t.Errorf("run_error = %+v", p)
+	}
+}
+
+// Output after a stopped prompt's answer, such as a background subagent's,
+// opens an own turn. The prompt's late result ends that turn stopped.
+func TestClaudeProfile_LateResultEndsTheOwnTurnStopped(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		a.waitMethod("session/cancel")
+		a.respond(id, map[string]any{"stopReason": "cancelled"})
+	}
+	r := startACP(t, a, testClaudeProfile(), nil)
+	prompt(t, r, "go")
+	if err := r.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	wantTypes(t, eventsUntilStop(t, r), EventTypeTurnStopped, EventTypeMessageStop)
+	a.text("Background")
+	claudeInterruptedResult(a)
+	wantTypes(t, eventsUntilStop(t, r), EventTypeTextDelta, EventTypeMessageComplete, EventTypeTurnStopped, EventTypeMessageStop)
+}
+
 func envString(env []acp.EnvVariable) string {
 	parts := make([]string, len(env))
 	for i, e := range env {

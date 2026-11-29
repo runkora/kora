@@ -147,6 +147,12 @@ type acpRunner struct {
 	ownTurn    bool
 	ownStopped bool
 	ownTurns   bool
+	// answered marks the prompt's response handled. turnResult marks a turn end
+	// sent before it. lateResult marks a prompt answered cancelled without one,
+	// which the adapter can still send until the next prompt.
+	answered   bool
+	turnResult bool
+	lateResult bool
 	queue      []string
 	closing    bool
 	gone       bool
@@ -407,20 +413,16 @@ func (r *acpRunner) onSubagent(params json.RawMessage) {
 
 func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 	sig := r.cfg.Profile.AdapterSignal(msg)
-	r.tr.adapterMessage(msg, sig.Retry)
+	endOwn, drop, stop := false, false, acp.StopReasonEndTurn
 	if sig.TurnEnded {
-		r.mu.Lock()
-		open, stop := r.inFlight, acp.StopReasonEndTurn
-		if r.ownStopped {
-			stop = acp.StopReasonCancelled
-		}
-		if !open {
-			r.ownTurn, r.ownStopped = false, false
-		}
-		r.mu.Unlock()
-		if !open {
-			r.tr.endTurn(stop, nil)
-		}
+		endOwn, drop, stop = r.turnEnd()
+	}
+	if drop {
+		return
+	}
+	r.tr.adapterMessage(msg, sig.Retry)
+	if endOwn {
+		r.tr.endTurn(stop, nil)
 	}
 	if sig.InFlightWork != nil {
 		r.inFlightWork.Store(int64(*sig.InFlightWork))
@@ -429,6 +431,27 @@ func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 		default:
 		}
 	}
+}
+
+// turnEnd places a turn end the profile read. It ends an own turn, or is
+// dropped as a cancelled prompt's late turn end, which ends cancelled an own
+// turn opened since the stop.
+func (r *acpRunner) turnEnd() (endOwn, drop bool, stop acp.StopReason) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	open := r.inFlight && !r.answered
+	late := !open && r.lateResult
+	r.turnResult = r.turnResult || open
+	r.lateResult = r.lateResult && !late
+	endOwn = !r.inFlight && (r.ownTurn || !late)
+	stop = acp.StopReasonEndTurn
+	if r.ownStopped || late {
+		stop = acp.StopReasonCancelled
+	}
+	if !r.inFlight {
+		r.ownTurn, r.ownStopped = false, false
+	}
+	return endOwn, late && !endOwn, stop
 }
 
 // onExit runs after the last update of an adapter whose stdout has ended, or
@@ -644,11 +667,15 @@ func (r *acpRunner) runTurns(text string) {
 	for {
 		r.mu.Lock()
 		sid := r.sessionID
+		r.answered, r.turnResult, r.lateResult = false, false, false
 		r.mu.Unlock()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
 			acp.PromptRequest{SessionId: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
 		r.mu.Lock()
 		gone := r.exited()
+		// The SDK has handled every message sent before the response. A turn end seen after it is late.
+		r.answered = true
+		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
 		r.mu.Unlock()
 		if gone {
 			return // the session reports the exit
