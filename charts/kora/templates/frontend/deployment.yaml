@@ -62,6 +62,13 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
+            {{- /* extraEnv's own NODE_OPTIONS wins: an env name may appear once. */}}
+            {{- $extraNames := list }}
+            {{- range .Values.frontend.extraEnv }}{{ $extraNames = append $extraNames .name }}{{ end }}
+            {{- if and .Values.frontend.nodeOptions (not (has "NODE_OPTIONS" $extraNames)) }}
+            - name: NODE_OPTIONS
+              value: {{ .Values.frontend.nodeOptions | quote }}
+            {{- end }}
             {{- include "kora.extraEnv" (dict "root" $ "name" "frontend") | nindent 12 }}
           envFrom:
             - configMapRef:

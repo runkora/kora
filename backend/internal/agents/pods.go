@@ -362,7 +362,7 @@ func (p *K8sProvisioner) DeletePod(ctx context.Context, namespace, name string) 
 	return nil
 }
 
-// BindPod binds a Ready pool pod on the pool's current template to the agent and grows it to full size
+// BindPod binds a Ready pool pod on the pool's current template to the agent
 // (docs/adr/2026-11-22-agent-cold-tier.md, D5). It returns the pod's name. The patch carries the pool pod's
 // resource version, so two replicas cannot bind one pod. A pod another replica bound first is skipped.
 // A bind that places a run passes busy, and the bind patch sets busyLabel.
@@ -409,10 +409,6 @@ func (p *K8sProvisioner) BindPod(ctx context.Context, at AgentType, namespace st
 		case err != nil:
 			observability.RecordFailure(span, err, errSpanBindPoolPod)
 			return "", err
-		}
-		if err = p.grow(ctx, pod); err != nil {
-			observability.RecordFailure(span, err, errSpanGrowBoundPod)
-			return pod.Name, err
 		}
 		return pod.Name, nil
 	}
