@@ -91,7 +91,7 @@ spec:
 - `name`: the header name.
 - `value`: an inline value. Use it for values that are not sensitive.
 - `valueFrom`: a key of a Secret labelled `runkora.io/inference-provider=true`. Set exactly one of `value` and `valueFrom`. The gateway reloads the headers when the Secret changes.
-- At most 20 headers, each named once in any case. A header can replace an SDK default such as `anthropic-version`.
+- At most 20 headers. Header names are case-insensitive and must be unique. A header can replace an SDK default such as `anthropic-version`.
 - These names are rejected, in any case: `authorization`, `x-api-key`, `proxy-authorization`, `host`, `content-length`, `content-type`, `accept`, `transfer-encoding` and `connection`. Credentials come from `apiKeySecretRef`.
 - Header values never appear in the provider status or events.
 - Only `compatible` providers take `headers`.

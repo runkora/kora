@@ -18,12 +18,10 @@ A trigger can only start [autonomous agents](../concepts/identity.md#autonomous-
 
 ## Set up the event
 
-For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. Creating a GitHub or Alertmanager source shows its URL and a generated secret once. For Slack, paste the signing secret from the Slack app's **Basic Information** page.
-
+For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. Creating a GitHub or Alertmanager source shows its URL and a generated secret once.
 Then narrow which events start a run:
 
-- **Event:** the event type to listen for, such as `issue_comment` on GitHub. A chat command listens for a **Mention** or a **Direct message**.
-- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
+- **Event:** the event type to listen for, such as `issue_comment` on GitHub.- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
 - **Senders:** leave this empty to accept events from anyone. Otherwise a sender must be listed by name or hold a role you tick. On GitHub, the roles are owner, member and collaborator.
 
 A platform event trigger listens for one [event type](../reference/events.md) in your tenant, such as `agents.run.failed.v1`, and needs `events:read`. Its filters read dotted paths in the event, such as `data.entity.state` or `koraagent`. **Ignore its own runs** is on by default and skips events about runs the trigger started or messaged. No trigger fires on an event five or more steps down a chain of trigger-caused events. Its delivery records the trigger as filtered. See [events](../concepts/events.md#triggers-and-loops).
