@@ -265,7 +265,7 @@ func TestStartClaimed_ColdWake(t *testing.T) {
 			if !tc.wantWoken {
 				return
 			}
-			// A bound pool pod is at full size, so the wake waits on no grow.
+			// A cold wake waits on no grow.
 			if len(waker.warm) != 1 || waker.warm[0] || len(sm.sessions) != 1 {
 				t.Errorf("grows %v and sessions %d, want one unwaited wake before one session", waker.warm, len(sm.sessions))
 			}

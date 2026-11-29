@@ -49,7 +49,8 @@ func newPoolFixture() poolFixture {
 	return poolFixture{dep: dep, rs: rs}
 }
 
-// pod is a Ready full-size pool pod controlled by the fixture's ReplicaSet, on template, created at the second created.
+// pod is a Ready warm pool pod controlled by the fixture's ReplicaSet, on template, created at the second created.
+// The warm size lets TestBindPod catch a bind that resizes.
 func (f poolFixture) pod(name, template string, created int) *corev1.Pod {
 	yes := true
 	return &corev1.Pod{
@@ -61,7 +62,7 @@ func (f poolFixture) pod(name, template string, created int) *corev1.Pod {
 			OwnerReferences:   []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "ReplicaSet", Name: f.rs.Name, UID: f.rs.UID, Controller: &yes}},
 		},
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: sessionManagerContainerName, Resources: corev1.ResourceRequirements{
-			Requests: smResources("250m", "1Gi").Requests, Limits: smResources("1", "1Gi").Limits,
+			Requests: smResources("25m", "128Mi").Requests, Limits: smResources("1", "1Gi").Limits,
 		}}}},
 		Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.5", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
 	}
@@ -84,7 +85,7 @@ func bindProvisioner(t *testing.T, objs ...runtime.Object) (*K8sProvisioner, *fa
 
 // The bind takes the oldest Ready pool pod on the current template in one patch that carries its resource
 // version, sets the agent labels, drops the pool label and replaces the ReplicaSet owner with the KoraTenant.
-// The pool pod is at full size, so the bind sends no resize.
+// The bind sends no resize, even for a pool pod below full size.
 func TestBindPod(t *testing.T) {
 	f := newPoolFixture()
 	notReadyPod := f.pod("pool-0", testTemplate, 0)
