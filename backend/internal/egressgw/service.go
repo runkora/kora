@@ -650,6 +650,7 @@ func deny(reason DenialReason, req EgressRequest, conn *credentials.Connection, 
 	d := &Denial{
 		Reason: reason, Host: req.Host, Connection: conn.Name, Action: cls.Action, Qualifier: cls.Qualifier,
 		Alternates: cls.Alternates, Method: req.Method, Path: requestPath(req), cause: cause,
+		adapter: conn.Adapter,
 	}
 	var unclassified *credentials.UnclassifiedError
 	if errors.As(cause, &unclassified) {
