@@ -69,23 +69,22 @@ type ProxyImage struct {
 	PullSecrets []string
 }
 
-// IstioProxyImage returns the istio-proxy image the injector of an Istio revision
-// gives a pod. It builds the reference from the values as Istio's ProxyImage does.
+// IstioProxyImage returns the istio-proxy image the injector of an Istio revision gives a pod.
 func IstioProxyImage(ctx context.Context, c client.Reader, namespace, revision string) (ProxyImage, error) {
 	values, _, err := readInjectorValues(ctx, c, namespace, revision)
 	if err != nil {
 		return ProxyImage{}, err
 	}
-	ref, err := proxyImage(values)
+	ref, err := proxyRef(values)
 	if err != nil {
 		return ProxyImage{}, err
 	}
 	return ProxyImage{Ref: ref, PullSecrets: values.Global.ImagePullSecrets}, nil
 }
 
-// proxyImage mirrors Istio's ProxyImage. A proxy.image holding a "/" is a full
+// proxyRef mirrors Istio's ProxyImage. A proxy.image holding a "/" is a full
 // reference. Otherwise the reference is hub/image:tag with the variant suffix.
-func proxyImage(values injectorValues) (string, error) {
+func proxyRef(values injectorValues) (string, error) {
 	g := values.Global
 	if strings.Contains(g.Proxy.Image, "/") {
 		return g.Proxy.Image, nil
@@ -100,7 +99,7 @@ func proxyImage(values injectorValues) (string, error) {
 	return g.Hub + "/" + firstNonEmpty(g.Proxy.Image, "proxyv2") + ":" + variantTag(tag, g.Variant), nil
 }
 
-// variantTag swaps a known variant suffix on tag for variant, as Istio does.
+// variantTag mirrors Istio's updateImageTypeIfPresent. A known variant suffix on tag is replaced by variant.
 func variantTag(tag, variant string) string {
 	if variant == "" {
 		return tag
