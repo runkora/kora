@@ -106,12 +106,6 @@ policyService:
 
 A service with an unknown or mistyped key fails at startup and logs the key. Use a component's `extraEnv` for secrets only.
 
-### Agent pods and events
-
-Each tenant keeps a pool of unbound session-manager pods, and an agent that has been idle for `agents.scheduling.coldAfterSecs` holds no pod. Set `agents.pool.size` and the other pool values to fit your nodes. See [Size the agent pod pool](prepare-your-cluster.md#size-the-agent-pod-pool).
-
-`kora-events` keeps each tenant's events for `koraEvents.retention.defaultDays`, 30 by default. A tenant overrides it with `spec.events.retentionDays`. See [Onboard a tenant](tenants.md).
-
 ### Skill marketplaces
 
 Tenant admins register their own [skill marketplaces](register-skill-marketplace.md) from their namespace. You can set how much of each repository kora reads with `skillsService.limits`. If your mesh runs with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com` for you.

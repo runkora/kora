@@ -19,7 +19,6 @@ Governed agents run inside the control-plane, each run given its own sandbox.
 Inbound work reaches an agent through the Backend API, and its outbound calls are
 captured by in-platform egress brokers that perform token exchange and credential
 injection. Identity and Policy govern both humans and agents.
-The `kora-events` service records platform events and streams them to the console and to triggers.
 The skills service reads each tenant's skill Marketplaces from GitHub and serves
 them through the Backend API.
 
