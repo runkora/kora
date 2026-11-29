@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -358,5 +359,45 @@ func TestAuthorize_CredentialRefusedLogsPrincipal(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("log missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// A denial on a Kubernetes connection is a Status 403, the body kubectl renders
+// instead of "unknown". Other adapters keep the platform body.
+func TestHandleBrokerError_KubernetesStatus(t *testing.T) {
+	p := &ProxyHandler{brand: testBrand, logger: logging.NewLoggerWithOutput(io.Discard)}
+	req := EgressRequest{Host: "kube.example.com", Method: http.MethodGet, URL: &url.URL{Path: "/api/v1/namespaces/default/pods"}}
+	cls := credentials.Classification{Action: "pods:read"}
+	run := func(adapter credentials.AdapterType) *httptest.ResponseRecorder {
+		err := deny(DenialNotGranted, req, &credentials.Connection{Name: "cluster", Adapter: adapter}, cls, nil)
+		rec := httptest.NewRecorder()
+		p.handleBrokerError(rec, httptest.NewRequest(http.MethodGet, "/", nil), err)
+		return rec
+	}
+
+	rec := run(credentials.AdapterKubernetesBearer)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	var st struct {
+		Kind, APIVersion, Status, Message, Reason string
+		Code                                      int
+	}
+	if err := json.NewDecoder(rec.Body).Decode(&st); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if st.Kind != "Status" || st.APIVersion != "v1" || st.Status != "Failure" || st.Reason != "Forbidden" || st.Code != 403 {
+		t.Errorf("not a Forbidden Status: %+v", st)
+	}
+	for _, want := range []string{"GET kube.example.com/api/v1/namespaces/default/pods", "pods:read", "grant connection:cluster:pods:read"} {
+		if !strings.Contains(st.Message, want) {
+			t.Errorf("message %q does not contain %q", st.Message, want)
+		}
+	}
+
+	rec = run(credentials.AdapterGitHubApp)
+	var body denialBody
+	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || body.Code != "forbidden" || body.Details["reason"] != string(DenialNotGranted) {
+		t.Errorf("github denial changed: %v %+v", err, body)
 	}
 }
