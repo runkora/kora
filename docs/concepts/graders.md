@@ -1,6 +1,6 @@
 # Graders
 
-A Grader scores every run of one agent against a fixed set of questions. When a run ends, a decision model reads the run's recorded events and answers each question, and kora turns the answers into a verdict for the run. Across the agent's recent runs, the Grader shows whether the agent is still doing its job.
+A Grader scores every run of one agent against a fixed set of questions. When a run ends, a decision model reads the run and answers each question. The answers give the run a verdict, and the verdicts of recent runs show whether the agent is still doing its job.
 
 Graders are declared as `Grader` resources in Git, next to the agent they score. The console shows their results but cannot create one. See [create a Grader](../guides/create-a-grader.md) to define one.
 
@@ -14,26 +14,26 @@ Each question asks one fact about a run and has one of three types:
 | `choice` | One of a list of options, or `none` | In `accept` |
 | `scale` | One level on an ordered range | In `accept` |
 
-Some questions have no subject on some runs, such as a question about a review's findings on a run that posted no review. A `choice` or `scale` question lists those answers in `skipOn`. A run that gives one of them skips the question, and a skipped question does not count for or against the run.
+A `choice` or `scale` question can skip runs it does not apply to. List the answers that skip it in `skipOn`, such as `no-review` on a question about review findings. A skipped question does not affect the run's verdict.
 
 A Grader can also set `appliesWhen`, a yes or no question that decides whether a run is graded at all.
 
 ## Verdicts
 
-The model answers each question with a probability, p, that the run gave a passing answer. The Grader's threshold turns p into a verdict, 0.7 to pass and 0.3 to fail by default. A question can set its own threshold.
+The model gives each answer a probability. The threshold turns it into a verdict, 0.7 to pass and 0.3 to fail by default, and a question can set its own.
 
-| Verdict | p is |
+| Verdict | When |
 | --- | --- |
-| `pass` | At or above the pass threshold |
-| `fail` | At or below the fail threshold |
-| `uncertain` | Between the two |
-| `skipped` | Not scored. The run gave a `skipOn` answer |
+| `pass` | The probability is at or above the pass threshold |
+| `fail` | The probability is at or below the fail threshold |
+| `uncertain` | The probability is between the two |
+| `skipped` | The run gave a `skipOn` answer |
 
 The run's verdict is the worst of its questions. `fail` beats `uncertain`, and `uncertain` beats `pass`.
 
 ## Grades
 
-A grade is a run's result for one Grader. kora grades every run when it ends, whether it completed, failed, ran out of budget or was terminated. A Grader only grades runs that end after it is applied.
+A grade is a run's result for one Grader. Every run is graded when it ends, however it ends. A Grader only grades runs that end after it is applied.
 
 | Status | Meaning |
 | --- | --- |
@@ -47,7 +47,7 @@ Each grade is a call to the decision model and counts against the tenant's budge
 
 ## Standing
 
-A Grader passes or fails as a whole over its last 30 graded runs. kora compares the share of those runs that passed with the Grader's `minPassRate`. An `uncertain` run counts as graded and not as passed.
+A Grader passes when the share of its last 30 graded runs that passed meets its `minPassRate`. An `uncertain` run counts against it.
 
 | Status | Meaning |
 | --- | --- |
@@ -60,7 +60,7 @@ A change to a Grader's `model`, `threshold`, `appliesWhen` or `questions` makes 
 
 ## Access
 
-Anyone who can read an agent's runs can read its grades. A [delegated](identity.md#delegated-agents) agent's Graders count runs other people started, and reading them also needs `agents:delegated:read`.
+Anyone who can read an agent's runs can read its grades. Graders of a [delegated](identity.md#delegated-agents) agent also need `agents:delegated:read`.
 
 ## Related decisions
 
