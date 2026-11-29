@@ -61,13 +61,28 @@ func (c AgentCollector) external() bool {
 	return !c.inCluster() && c.Host != "" && c.Port != 0 && len(c.CIDRs) > 0
 }
 
-// ensureAgentEgressPolicy reconciles the NetworkPolicy that limits agent pod
-// egress to the platform services, the tenant's sandboxes and the collector.
-func (r *TenantReconciler) ensureAgentEgressPolicy(ctx context.Context, tenant *KoraTenant) error {
-	return r.ensureNetworkPolicy(ctx, tenant, agentEgressPolicy(tenantNamespace(tenant), tenant.Name, r.Collector))
+// AgentEgressGateway is an Istio egress gateway in the system namespace that
+// relays agent pods' TLS to an external Host without decrypting it. Agent pods
+// reach only the gateway's pods (App, on container Port), never the host.
+// Only local development sets one: kora-claude-egress for the Anthropic API in
+// Claude subscription mode (docs/adr/2026-11-12-local-claude-subscription.md).
+// An incomplete one opens nothing.
+type AgentEgressGateway struct {
+	Host string
+	App  string
+	Port int
 }
 
-func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *networkingv1.NetworkPolicy {
+func (g AgentEgressGateway) set() bool { return g.Host != "" && g.App != "" && g.Port != 0 }
+
+// ensureAgentEgressPolicy reconciles the NetworkPolicy that limits agent pod
+// egress to the platform services, the tenant's sandboxes, the collector and
+// the egress gateway, when one is set.
+func (r *TenantReconciler) ensureAgentEgressPolicy(ctx context.Context, tenant *KoraTenant) error {
+	return r.ensureNetworkPolicy(ctx, tenant, agentEgressPolicy(tenantNamespace(tenant), tenant.Name, r.Collector, r.EgressGateway))
+}
+
+func agentEgressPolicy(ns, tenantName string, collector AgentCollector, gw AgentEgressGateway) *networkingv1.NetworkPolicy {
 	egress := []networkingv1.NetworkPolicyEgressRule{
 		{
 			To: namespacePeer("kube-system", map[string]string{"k8s-app": "kube-dns"}),
@@ -102,6 +117,13 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 		}
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: tcpPort(collector.Port)})
 	}
+	if gw.set() {
+		// The gateway's pods only: agent pods get no external address.
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
+			To:    namespacePeer(systemNamespace, map[string]string{"app": gw.App}),
+			Ports: tcpPort(gw.Port),
+		})
+	}
 
 	return &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{Name: agentEgressName, Namespace: ns, Labels: tenantPolicyLabels(tenantName)},
@@ -117,7 +139,7 @@ func agentEgressPolicy(ns, tenantName string, collector AgentCollector) *network
 // pod's Envoy refuse any other host at once, instead of the NetworkPolicy
 // leaving the connection to time out.
 func (r *TenantReconciler) ensureAgentEgressSidecar(ctx context.Context, tenant *KoraTenant) error {
-	return r.ensureSidecar(ctx, agentEgressSidecar(tenantNamespace(tenant), tenant.Name, r.Collector))
+	return r.ensureSidecar(ctx, agentEgressSidecar(tenantNamespace(tenant), tenant.Name, r.Collector, r.EgressGateway))
 }
 
 // ensureSidecar creates the Sidecar, or merge-patches an existing one so config changes reach existing tenants.
@@ -132,8 +154,8 @@ func (r *TenantReconciler) ensureSidecar(ctx context.Context, desired *unstructu
 	return nil
 }
 
-func agentEgressSidecar(ns, tenantName string, collector AgentCollector) *unstructured.Unstructured {
-	hosts := make([]any, 0, len(agentPlatformServices)+2)
+func agentEgressSidecar(ns, tenantName string, collector AgentCollector, gw AgentEgressGateway) *unstructured.Unstructured {
+	hosts := make([]any, 0, len(agentPlatformServices)+4)
 	for _, svc := range agentPlatformServices {
 		hosts = append(hosts, systemServiceHost(svc.app))
 	}
@@ -144,6 +166,11 @@ func agentEgressSidecar(ns, tenantName string, collector AgentCollector) *unstru
 	case collector.external():
 		// The install's ServiceEntry for the collector, in whichever namespace it lives.
 		hosts = append(hosts, "*/"+collector.Host)
+	}
+	if gw.set() {
+		// The install's ServiceEntry and VirtualService for the host, which send
+		// it to the gateway, and the gateway's Service.
+		hosts = append(hosts, systemNamespace+"/"+gw.Host, systemServiceHost(gw.App))
 	}
 	sidecar := tenantSidecar(ns, agentEgressName, tenantName, agentPodLabels, hosts)
 	sidecar.Object["spec"].(map[string]any)["outboundTrafficPolicy"] = map[string]any{"mode": "REGISTRY_ONLY"}

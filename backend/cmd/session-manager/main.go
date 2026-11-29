@@ -117,6 +117,13 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 
 	landlock, isolationErr := checkIsolation(ctx, logger, cfg.Runner.WrapperPath, cfg.Runner.Landlock)
 
+	// Local development only: kora-agents mounts the token when the chart's
+	// agents.claudeSubscription is enabled (docs/adr/2026-11-12-local-claude-subscription.md).
+	claudeOAuthToken := sessionmanager.TakeClaudeSubscriptionToken()
+	if claudeOAuthToken != "" {
+		logger.Warn(ctx, "Claude Code runs use a Claude subscription and bypass the inference gateway: no budgets, usage records or model policy")
+	}
+
 	idleTimeout := time.Duration(cfg.Session.IdleTimeoutSecs) * time.Second
 	registry := sessionmanager.NewRegistry(logger, cfg.Workspaces.BasePath, notifier, idleTimeout, b)
 	memory := sessionmanager.CgroupMemory{Dir: sessionmanager.CgroupDir}
@@ -125,6 +132,7 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		WrapperPath:         cfg.Runner.WrapperPath,
 		ShellPath:           cfg.Runner.ShellPath,
 		ClaudeBare:          cfg.Claude.Bare,
+		ClaudeOAuthToken:    claudeOAuthToken,
 		SelfPort:            cfg.Server.Port,
 		WorkspacesBasePath:  cfg.Workspaces.BasePath,
 		InferenceGatewayURL: cfg.InferenceGateway.URL,

@@ -1,0 +1,261 @@
+{{- if .Values.agents.claudeSubscription.enabled }}
+{{- $ns := include "kora.systemNamespace" . }}
+{{- $host := "api.anthropic.com" }}
+{{- $svc := printf "kora-claude-egress.%s.svc.cluster.local" $ns }}
+{{- /*
+LOCAL DEVELOPMENT ONLY: Claude subscription mode (docs/adr/2026-11-12-local-claude-subscription.md).
+
+kora-claude-egress is an Istio egress gateway that carries Claude Code's calls
+to api.anthropic.com like a VPN. The agent's sidecar wraps Claude Code's own
+TLS session in Istio mTLS and sends it here; the gateway ends only the mTLS
+layer and relays the inner stream unopened (TLS passthrough), so nothing in
+the cluster sees the subscription token. Agent pods reach only this gateway
+(the operator's agent-egress NetworkPolicy and Sidecar); only this pod may
+leave the cluster, and only to Anthropic's ranges on 443.
+
+Ports: the Service's 443 lands on the proxy's 8443, which the operator's
+claudeEgress.port (operator/config.yaml) must match.
+*/}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+    app: kora-claude-egress
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kora-claude-egress
+  template:
+    metadata:
+      labels:
+        app: kora-claude-egress
+        istio: kora-claude-egress
+        sidecar.istio.io/inject: "true"
+        {{- with .Values.istio.revision }}
+        istio.io/rev: {{ . | quote }}
+        {{- end }}
+        # spiffe://<td>/system/claude-egress, from the kora-system-component registration.
+        spiffe.io/component: claude-egress
+      annotations:
+        # Istio replaces the image "auto" container with its gateway proxy.
+        inject.istio.io/templates: gateway
+    spec:
+      serviceAccountName: kora-claude-egress
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: istio-proxy
+          image: auto
+          env:
+            - name: PILOT_CERT_PROVIDER
+              value: spire
+            - name: SPIFFE_ENDPOINT_SOCKET
+              value: unix:///run/secrets/workload-spiffe-uds/socket
+          ports:
+            - name: tls
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            {{- include "kora.spireVolumeMount" . | nindent 12 }}
+      volumes:
+        {{- include "kora.spireVolumes" . | nindent 8 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+    app: kora-claude-egress
+spec:
+  selector:
+    app: kora-claude-egress
+  ports:
+    - name: tls
+      port: 443
+      targetPort: 8443
+---
+# Registers the host with the mesh: agent Sidecars are REGISTRY_ONLY.
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: kora-claude-subscription
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  exportTo: ["*"]
+  hosts: [{{ $host }}]
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports:
+    - number: 443
+      name: tls-443
+      protocol: TLS
+---
+# The gateway accepts Istio mTLS for the host and nothing else.
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  selector:
+    istio: kora-claude-egress
+  servers:
+    - port:
+        number: 443
+        name: tls
+        protocol: TLS
+      hosts: [{{ $host }}]
+      tls:
+        mode: ISTIO_MUTUAL
+---
+# Sidecars reach the gateway over Istio mTLS, naming the host as the SNI.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  exportTo: ["*"]
+  host: {{ $svc }}
+  trafficPolicy:
+    portLevelSettings:
+      - port:
+          number: 443
+        tls:
+          mode: ISTIO_MUTUAL
+          sni: {{ $host }}
+          # SPIRE issues the gateway spiffe://<td>/system/claude-egress, not
+          # Istio's default /ns/<ns>/sa/<sa>, so name it or the handshake fails.
+          subjectAltNames:
+            - "spiffe://{{ include "kora.trustDomain" . }}/system/claude-egress"
+---
+# Agent pods' TLS for the host goes to the gateway; the gateway sends the
+# inner stream on to the host as plain TCP, never opening it.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  exportTo: ["*"]
+  hosts: [{{ $host }}]
+  gateways: [mesh, kora-claude-egress]
+  tls:
+    - match:
+        - gateways: [mesh]
+          port: 443
+          sniHosts: [{{ $host }}]
+          sourceLabels:
+            runkora.io/managed-agent: "true"
+      route:
+        - destination:
+            host: {{ $svc }}
+            port:
+              number: 443
+  tcp:
+    - match:
+        - gateways: [kora-claude-egress]
+          port: 443
+      route:
+        - destination:
+            host: {{ $host }}
+            port:
+              number: 443
+---
+# Only tenant workloads may use the gateway; the NetworkPolicy below narrows
+# that to agent pods. Istio principals allow one wildcard, at an end, so the
+# /agent/ segment of an agent's SPIFFE ID cannot be matched here.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: kora-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      istio: kora-claude-egress
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["{{ .Values.global.trustDomain }}/tenant/*"]
+{{- if .Values.networkPolicy.enabled }}
+---
+# In from agent pods, out to Anthropic's ranges on 443. DNS and istiod come
+# from allow-dns and allow-istiod-xds (platform/netpols.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-claude-egress
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kora-claude-egress
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
+          podSelector:
+            matchLabels:
+              runkora.io/managed-agent: "true"
+      ports:
+        - port: 8443
+          protocol: TCP
+    - ports:
+        - port: 15021
+          protocol: TCP
+  egress:
+    - to:
+        {{- range .Values.agents.claudeSubscription.cidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - port: 443
+          protocol: TCP
+{{- end }}
+{{- end }}

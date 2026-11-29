@@ -57,6 +57,10 @@ type TenantReconciler struct {
 	// Collector is the in-cluster OTLP collector agent pods may export to.
 	Collector AgentCollector
 
+	// EgressGateway is the egress gateway agent pods may reach, for local
+	// development's Claude subscription mode. Unset opens nothing.
+	EgressGateway AgentEgressGateway
+
 	// SandboxBase is registered in every tenant namespace as kora-base.
 	SandboxBase SandboxBase
 

@@ -130,6 +130,12 @@ type K8sProvisionerConfig struct {
 	AuthorizationPolicyEnabled bool
 	// Landlock is the session-manager's KORA_LANDLOCK: enforce or bestEffort.
 	Landlock string
+	// ClaudeSubscriptionSecret names a Secret in the tenant namespace whose key
+	// "token" the session-manager gets as CLAUDE_CODE_OAUTH_TOKEN. The reference
+	// is optional: a pod starts without it and its runs use the gateway. Empty
+	// adds nothing. Local development only.
+	// See docs/adr/2026-11-12-local-claude-subscription.md.
+	ClaudeSubscriptionSecret string
 	// PoolSize is the unbound session-manager pods each tenant keeps ready to bind
 	// (docs/adr/2026-11-22-agent-cold-tier.md).
 	PoolSize int32
@@ -1897,11 +1903,41 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 		},
 	}
 
+	if env, ok := claudeSubscriptionEnv(p.cfg.ClaudeSubscriptionSecret); ok {
+		for i := range ss.Spec.Template.Spec.Containers {
+			if c := &ss.Spec.Template.Spec.Containers[i]; c.Name == sessionManagerContainerName {
+				c.Env = append(c.Env, env)
+			}
+		}
+	}
+
 	sessionManager.applyToPodMeta(&ss.Spec.Template.ObjectMeta)
 	sessionManager.applyToPodSpec(&ss.Spec.Template.Spec)
 	p.cfg.Workspace.applyToClaim(&ss.Spec.VolumeClaimTemplates[0])
 
 	return ss
+}
+
+// claudeSubscriptionKey is the key of the Claude subscription Secret that holds
+// the token `claude setup-token` prints.
+const claudeSubscriptionKey = "token"
+
+// claudeSubscriptionEnv is the session-manager's CLAUDE_CODE_OAUTH_TOKEN from
+// the named Secret. It is optional, so a tenant without the Secret starts its
+// agents in gateway mode. ok is false when no Secret is named.
+// See docs/adr/2026-11-12-local-claude-subscription.md.
+func claudeSubscriptionEnv(secret string) (corev1.EnvVar, bool) {
+	if secret == "" {
+		return corev1.EnvVar{}, false
+	}
+	return corev1.EnvVar{
+		Name: "CLAUDE_CODE_OAUTH_TOKEN",
+		ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: secret},
+			Key:                  claudeSubscriptionKey,
+			Optional:             new(true),
+		}},
+	}, true
 }
 
 // workspacePropagation lets mounts the sandbox-mount node agent makes under the

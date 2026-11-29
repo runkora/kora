@@ -63,7 +63,7 @@ func TestAgentEgressPolicy(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := agentEgressPolicy("kora-tenant-acme", "acme", tc.collector)
+			p := agentEgressPolicy("kora-tenant-acme", "acme", tc.collector, AgentEgressGateway{})
 
 			if p.Spec.PodSelector.MatchLabels["runkora.io/managed-agent"] != "true" {
 				t.Errorf("pod selector = %v, want agent pods", p.Spec.PodSelector.MatchLabels)
@@ -91,7 +91,7 @@ func TestAgentEgressPolicy(t *testing.T) {
 }
 
 func TestAgentEgressSidecar(t *testing.T) {
-	s := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Namespace: "observability", Port: 4317})
+	s := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Namespace: "observability", Port: 4317}, AgentEgressGateway{})
 
 	if s.GetKind() != "Sidecar" || s.GetNamespace() != "kora-tenant-acme" || s.GetName() != agentEgressName {
 		t.Fatalf("object = %s %s/%s", s.GetKind(), s.GetNamespace(), s.GetName())
@@ -117,14 +117,46 @@ func TestAgentEgressSidecar(t *testing.T) {
 		t.Errorf("hosts = %v, want %v", hosts, want)
 	}
 
-	external := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Host: "otel.example.com", Port: 4317, CIDRs: []string{"203.0.113.0/24"}})
+	external := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{Host: "otel.example.com", Port: 4317, CIDRs: []string{"203.0.113.0/24"}}, AgentEgressGateway{})
 	extHosts := external.Object["spec"].(map[string]any)["egress"].([]any)[0].(map[string]any)["hosts"].([]any)
 	if last := extHosts[len(extHosts)-1]; last != "*/otel.example.com" {
 		t.Errorf("external collector host = %v, want */otel.example.com", last)
 	}
 
-	noCollector := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{})
+	noCollector := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{}, AgentEgressGateway{})
 	if n := len(noCollector.Object["spec"].(map[string]any)["egress"].([]any)[0].(map[string]any)["hosts"].([]any)); n != len(agentPlatformServices)+1 {
 		t.Errorf("hosts without a collector = %d, want %d", n, len(agentPlatformServices)+1)
+	}
+}
+
+// An egress gateway opens its pods in the system namespace on their port, and
+// names the host and the gateway's Service in the Sidecar. It opens no external
+// address. An incomplete one opens nothing.
+func TestAgentEgress_EgressGateway(t *testing.T) {
+	gw := AgentEgressGateway{Host: "api.anthropic.com", App: "kora-claude-egress", Port: 8443}
+
+	base := allowedPorts(agentEgressPolicy("kora-tenant-acme", "acme", AgentCollector{}, AgentEgressGateway{}))
+	got := allowedPorts(agentEgressPolicy("kora-tenant-acme", "acme", AgentCollector{}, gw))
+	want := append(slices.Clone(base), systemNamespace+"/app=kora-claude-egress:8443/TCP")
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("allowed =\n%v\nwant\n%v", got, want)
+	}
+
+	hosts := agentEgressSidecar("kora-tenant-acme", "acme", AgentCollector{}, gw).Object["spec"].(map[string]any)["egress"].([]any)[0].(map[string]any)["hosts"].([]any)
+	for _, h := range []any{systemNamespace + "/api.anthropic.com", systemNamespace + "/kora-claude-egress." + systemNamespace + ".svc.cluster.local"} {
+		if !slices.Contains(hosts, h) {
+			t.Errorf("hosts = %v, want %v", hosts, h)
+		}
+	}
+
+	for _, partial := range []AgentEgressGateway{
+		{App: "kora-claude-egress", Port: 8443},
+		{Host: "api.anthropic.com", Port: 8443},
+		{Host: "api.anthropic.com", App: "kora-claude-egress"},
+	} {
+		if got := allowedPorts(agentEgressPolicy("kora-tenant-acme", "acme", AgentCollector{}, partial)); !slices.Equal(got, base) {
+			t.Errorf("%+v opened %v", partial, got)
+		}
 	}
 }

@@ -181,6 +181,12 @@ type Config struct {
 			// Landlock is enforce or bestEffort. enforce keeps agents off a node
 			// whose kernel cannot confine them; the chart sets it from agents.landlock.
 			Landlock string `yaml:"landlock"`
+			// ClaudeSubscriptionSecret names a Secret in each tenant namespace
+			// whose key "token" agent pods mount, optionally, as
+			// CLAUDE_CODE_OAUTH_TOKEN. Empty mounts nothing. Local development
+			// only; the chart sets it from agents.claudeSubscription.
+			// See docs/adr/2026-11-12-local-claude-subscription.md.
+			ClaudeSubscriptionSecret string `yaml:"claudeSubscriptionSecret"`
 		} `yaml:"sessionManager"`
 		// SandboxMount gives each sandbox a working folder on its local disk at
 		// /workspaces/<run>/sandbox, mounted into the session-manager pod by the

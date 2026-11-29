@@ -45,6 +45,12 @@ opaGateway:
 agents:
   # Local VM kernels may lack Landlock. Agents run with what the kernel supports.
   landlock: bestEffort
+  # Claude Code agents use your Claude subscription when CLAUDE_CODE_OAUTH_TOKEN
+  # is in .env: make up writes it into Secret kora-claude-subscription. Without
+  # it, runs use the inference gateway as usual.
+  # See docs/adr/2026-11-12-local-claude-subscription.md.
+  claudeSubscription:
+    enabled: true
   sandboxImages:
     warmBase: true
     # make up does not build the bundled images. Run make redeploy-sandbox-images

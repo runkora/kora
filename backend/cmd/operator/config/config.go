@@ -69,6 +69,17 @@ type Install struct {
 	// out-of-cluster collector's port. Used when CollectorNamespace is empty.
 	CollectorCIDRs []string `yaml:"collectorCIDRs"`
 
+	// ClaudeEgress, when all are set, lets agent pods reach the egress gateway
+	// pods with label app=App on container Port, which relay TLS for Host without
+	// decrypting it. Local development's Claude subscription mode only: the
+	// chart sets it from agents.claudeSubscription and deploys the gateway.
+	// See docs/adr/2026-11-12-local-claude-subscription.md.
+	ClaudeEgress struct {
+		Host string `yaml:"host"`
+		App  string `yaml:"app"`
+		Port int    `yaml:"port"`
+	} `yaml:"claudeEgress"`
+
 	// WebhookCertManager is true when cert-manager issues the webhook certificate
 	// and the operator must not manage it.
 	WebhookCertManager bool `yaml:"webhookCertManager"`

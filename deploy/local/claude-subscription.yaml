@@ -1,0 +1,76 @@
+# LOCAL DEVELOPMENT ONLY. Catalog models for Claude subscription mode.
+# make cluster-claude-subscription applies this file when CLAUDE_CODE_OAUTH_TOKEN is in .env.
+#
+# Claude Code runs on a subscription call Anthropic directly, so they never use
+# this provider. It exists only to give the agent builder Claude models to pick.
+# The session-manager maps claude/opus, claude/sonnet and claude/haiku to the
+# Claude Code aliases opus, sonnet and haiku.
+#
+# The provider has no API key. A call the gateway makes itself (a Codex or
+# OpenCode run, a run summary, the playground) gets 401 from Anthropic. Register
+# a real provider for those.
+# See docs/adr/2026-11-12-local-claude-subscription.md.
+apiVersion: runkora.io/v1alpha1
+kind: InferenceProvider
+metadata:
+  name: claude-subscription
+  namespace: kora-system
+spec:
+  type: compatible
+  displayName: Claude subscription (local)
+  models:
+    - claude-opus-5-5
+    - claude-sonnet-5-5
+    - claude-haiku-5-5
+  compatible:
+    baseURL: https://api.anthropic.com/v1
+    apis:
+      - messages
+---
+apiVersion: runkora.io/v1alpha1
+kind: VirtualModel
+metadata:
+  name: claude-opus
+  namespace: kora-system
+spec:
+  family: claude
+  name: opus
+  displayName: Claude Opus (subscription)
+  description: Runs on your Claude subscription. Local development only.
+  strategy: priority
+  routes:
+    - provider: compatible:claude-subscription
+      modelID: claude-opus-5-5
+      priority: 1
+---
+apiVersion: runkora.io/v1alpha1
+kind: VirtualModel
+metadata:
+  name: claude-sonnet
+  namespace: kora-system
+spec:
+  family: claude
+  name: sonnet
+  displayName: Claude Sonnet (subscription)
+  description: Runs on your Claude subscription. Local development only.
+  strategy: priority
+  routes:
+    - provider: compatible:claude-subscription
+      modelID: claude-sonnet-5-5
+      priority: 1
+---
+apiVersion: runkora.io/v1alpha1
+kind: VirtualModel
+metadata:
+  name: claude-haiku
+  namespace: kora-system
+spec:
+  family: claude
+  name: haiku
+  displayName: Claude Haiku (subscription)
+  description: Runs on your Claude subscription. Local development only.
+  strategy: priority
+  routes:
+    - provider: compatible:claude-subscription
+      modelID: claude-haiku-5-5
+      priority: 1

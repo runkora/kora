@@ -345,6 +345,7 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		SandboxBundled:   bundledSandboxImages(install.SandboxImages.Bundled),
 		ProductName:      b.ProductName(),
 		Collector:        agentCollector(install.CollectorNamespace, install.CollectorCIDRs),
+		EgressGateway:    operator.AgentEgressGateway{Host: install.ClaudeEgress.Host, App: install.ClaudeEgress.App, Port: install.ClaudeEgress.Port},
 		Preflight:        preflightSource{checks},
 	}
 	if err := tenantReconciler.SetupWithManager(mgr); err != nil {

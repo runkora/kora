@@ -773,6 +773,7 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	fi
 	@echo "$(COLOR_YELLOW)Creating tenant secrets...$(COLOR_RESET)"
 	@bash scripts/cluster/create-secrets.sh kora-tenant-example
+	@if [ -n "$$CLAUDE_CODE_OAUTH_TOKEN" ]; then bash scripts/cluster/claude-subscription.sh; fi
 	@echo "$(COLOR_YELLOW)Registering tenant connections...$(COLOR_RESET)"
 	@kubectl get secret kora-local-token -n kora-tenant-example &>/dev/null && kubectl apply -f deploy/local/connections/kubernetes.yaml || echo "  (no kora-local-token; run 'make cluster-k8s-connection' to register the local cluster as a connection)"
 	@if [ -f secrets/kora-github-app.pem ]; then \
@@ -823,6 +824,10 @@ cluster-k8s-connection: ## Register the local k3d cluster as a Kubernetes connec
 .PHONY: cluster-bedrock-creds
 cluster-bedrock-creds: ## Register Bedrock InferenceProviders from your AWS SSO session (AWS_PROFILE and BEDROCK_* in .env)
 	@bash scripts/cluster/refresh-bedrock-creds.sh
+
+.PHONY: cluster-claude-subscription
+cluster-claude-subscription: ## Let local Claude Code agents use your Claude subscription (CLAUDE_CODE_OAUTH_TOKEN in .env, from claude setup-token)
+	@bash scripts/cluster/claude-subscription.sh
 
 # ===========================================
 # Redeploy — single dispatcher for "I changed one service, push it"

@@ -28,6 +28,13 @@ cmd/operator:
     {{- /* The collector agent pods may export to: its in-cluster namespace, or the networkPolicy.externalServices ranges serving its port. */}}
     collectorNamespace: {{ .Values.global.observability.collectorNamespace | toJson }}
     collectorCIDRs: {{ splitList "," (include "kora.collectorCIDRs" .) | compact | toJson }}
+    {{- /* Local development's Claude subscription mode: agent pods may reach the kora-claude-egress gateway (agents/claude-egress.yaml). */}}
+    {{- if .Values.agents.claudeSubscription.enabled }}
+    claudeEgress:
+      host: api.anthropic.com
+      app: kora-claude-egress
+      port: 8443
+    {{- end }}
     {{- /* The tenant-pod sidecars: identityProxy.image and opaGateway.image. */}}
     injection:
       identityProxyImage: {{ include "kora.imageRef" (dict "root" $ "image" .Values.identityProxy.image) | toJson }}

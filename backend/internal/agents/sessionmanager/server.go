@@ -37,6 +37,11 @@ type ControllerConfig struct {
 	ShellPath string
 	// ClaudeBare enables Claude Code's bare mode (required in containers).
 	ClaudeBare bool
+	// ClaudeOAuthToken is the developer's Claude subscription token, from
+	// TakeClaudeSubscriptionToken. When set, Claude Code runs use it and call
+	// Anthropic directly instead of the inference gateway. Local development
+	// only; see docs/adr/2026-11-12-local-claude-subscription.md.
+	ClaudeOAuthToken string
 	// SelfPort is the port this session-manager listens on. kora-runtime-mcp
 	// uses it to call back for provision_sandbox requests.
 	SelfPort int
@@ -408,17 +413,25 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		// the migration's NOT NULL DEFAULT '' value.
 		framework = "claude-code"
 		extraEnv := c.runEnv(req.RunID, runToken)
-		// Run identity travels as a base-URL path prefix: point this subprocess at
-		// {gateway}/run/{run_id} so the gateway can attribute and enforce per-run
-		// budgets. Transparent to the agent runtime; withRunEnv drops the
-		// inherited pod-level value. See docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
-		if base := os.Getenv("ANTHROPIC_BASE_URL"); base != "" {
+		model := req.Model
+		switch base := os.Getenv("ANTHROPIC_BASE_URL"); {
+		case c.cfg.ClaudeOAuthToken != "":
+			// Subscription mode: Claude Code calls Anthropic directly with the
+			// developer's token. No inference URL, so no run summary either: the
+			// gateway has no route for this model.
+			extraEnv = append(extraEnv, claudeOAuthTokenEnv+"="+c.cfg.ClaudeOAuthToken)
+			model = claudeSubscriptionModel(req.Model)
+		case base != "":
+			// Run identity travels as a base-URL path prefix: point this subprocess at
+			// {gateway}/run/{run_id} so the gateway can attribute and enforce per-run
+			// budgets. Transparent to the agent runtime; withRunEnv drops the
+			// inherited pod-level value. See docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
 			inferenceURL = fmt.Sprintf("%s/run/%s", strings.TrimRight(base, "/"), req.RunID)
 			extraEnv = append(extraEnv, "ANTHROPIC_BASE_URL="+inferenceURL)
 		}
 		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
 		profile = &claudeProfile{cfg: ClaudeRunnerConfig{
-			Model:             req.Model,
+			Model:             model,
 			SystemPrompt:      req.SystemPrompt,
 			Bare:              c.cfg.ClaudeBare,
 			SessionManagerURL: fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),

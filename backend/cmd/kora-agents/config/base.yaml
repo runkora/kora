@@ -114,3 +114,7 @@ agents:
     # enforce keeps agents off a node whose kernel lacks Landlock ABI v2.
     # bestEffort runs them with whatever confinement the kernel supports.
     landlock: enforce
+    # Local development only: a tenant-namespace Secret whose "token" agent
+    # pods mount as CLAUDE_CODE_OAUTH_TOKEN. Empty mounts nothing.
+    # See docs/adr/2026-11-12-local-claude-subscription.md.
+    claudeSubscriptionSecret: ""

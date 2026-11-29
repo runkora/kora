@@ -13,7 +13,7 @@ const sandboxMountPort = 20490
 // allowlists, so the port is denied when no rule opens it and every rule names its ports.
 func TestTenantEgressDeniesSandboxMountPort(t *testing.T) {
 	for name, policy := range map[string]*networkingv1.NetworkPolicy{
-		"agent":   agentEgressPolicy("ns", "acme", AgentCollector{Namespace: "observability", Port: 4317}),
+		"agent":   agentEgressPolicy("ns", "acme", AgentCollector{Namespace: "observability", Port: 4317}, AgentEgressGateway{}),
 		"sandbox": sandboxEgressPolicy("ns", "acme"),
 	} {
 		for _, rule := range policy.Spec.Egress {

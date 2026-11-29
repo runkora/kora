@@ -711,6 +711,27 @@ agents:
   # agents with whatever confinement the kernel supports, down to none. Use it
   # only where the node kernel has no Landlock, such as some local VMs.
   landlock: enforce
+  # LOCAL DEVELOPMENT ONLY. Lets Claude Code agents run on a developer's own
+  # Claude subscription. Agent pods mount CLAUDE_CODE_OAUTH_TOKEN from key
+  # `token` of Secret `secretName` in their tenant namespace, if it exists.
+  # Their calls to api.anthropic.com go through kora-claude-egress, an Istio
+  # egress gateway that relays the TLS stream without decrypting it; agent pods
+  # get no external address. A Claude Code run with the token bypasses the
+  # inference gateway: no budgets, usage records, model policy or run summary.
+  # Anthropic's terms do not allow a platform to route its users' requests
+  # through one subscription, so never enable this in a shared install.
+  # See docs/adr/2026-11-12-local-claude-subscription.md.
+  claudeSubscription:
+    # -- LOCAL DEVELOPMENT ONLY. Claude Code runs use a developer's Claude subscription and reach api.anthropic.com through the kora-claude-egress gateway, bypassing the inference gateway. Never enable it in a shared install.
+    enabled: false
+    # -- Secret in each tenant namespace whose key `token` holds the output of `claude setup-token`. A pod without it uses the gateway.
+    secretName: kora-claude-subscription
+    # -- Anthropic's published inbound ranges for api.anthropic.com, the only
+    # addresses the egress gateway may dial. Add 2607:6bc0::/48 on a cluster
+    # with IPv6 egress.
+    cidrs:
+      - 160.79.104.0/23
+      - 153.61.224.0/22
   tenantConnectionsConfigMapName: kora-tenant-connections
   # Kustomize patches applied to the resources kora-agents provisions in
   # tenant namespaces: StatefulSet and PersistentVolumeClaim, the session-manager
