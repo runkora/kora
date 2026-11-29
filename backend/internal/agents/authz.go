@@ -36,7 +36,7 @@ func (e *runStartDeniedError) Message() string {
 	const parent = "the parent agents:runs:write also covers it"
 	switch {
 	case e.deleted:
-		return base + "agents:runs:write scope (this agent is deleted, so only the tenant-wide scope applies)"
+		return base + "agents:runs:write scope"
 	case e.delegated:
 		return base + "agents:runs:" + e.slug + ":write or agents:runs:delegated:write scope (" + parent + ")"
 	default:
