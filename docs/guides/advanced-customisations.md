@@ -6,7 +6,7 @@ This guide walks through writing a manifest patch, previewing the result and dep
 
 ## What you can patch
 
-`kora-agents` applies your patches to the agent Service, the sandbox Pod, and the StatefulSet, workspace PersistentVolumeClaim and ServiceAccount templates that each tenant's session-manager pool is built from. A StatefulSet patch applies to the pods of every agent in the tenants it selects. Patches apply to every tenant that shares the `kora-agents` pod.
+`kora-agents` applies your patches to the agent Service, the sandbox Pod and the session-manager pod template that every agent pod in a tenant is built from. Target the pod template with `kind: StatefulSet`, its workspace volume with `kind: PersistentVolumeClaim` and its ServiceAccount with `kind: ServiceAccount`. A pod template patch applies to every agent's pods in the tenants it selects. Patches apply to every tenant that shares the `kora-agents` pod.
 
 Each patch is one kustomize `patches:` entry with a `target.kind`. Both strategic merge patches and JSON6902 patches work, and the entry accepts the usual selectors.
 
