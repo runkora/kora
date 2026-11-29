@@ -62,7 +62,7 @@ Only kora can add links to a run.
 
 ## Grades
 
-A run of an agent that has [Graders](graders.md) is graded when it ends, whatever state it ends in. Each Grader gives the run a verdict of `pass`, `fail` or `uncertain`, or a status such as `not_applicable` when it does not apply. A run that has not ended has no grade. The run page shows the grades in its rail, and the agent's Runs tab can filter runs by grade.
+A run of an agent that has [Graders](graders.md) is graded when it ends. Each Grader gives the run a verdict of `pass`, `fail` or `uncertain`, or a status such as `not_applicable` when it does not apply. A run that has not ended has no grade. The run page shows the grades in its rail, and the agent's Runs tab can filter runs by grade.
 
 ## When a run ends
 

@@ -231,18 +231,7 @@ spec:
       skipOn: [no-review]
 ```
 
-A question's `type` is `boolean`, `choice` or `scale`. A `boolean` sets `expect`. A `choice` lists `options` and a `scale` lists `levels`, lowest first. Both set `accept`, and can set `skipOn` for answers that mean the question has no subject on the run. A `scale` needs a `skipOn` level. kora adds a `none` option to every `choice`. `threshold` sets the pass and fail band, 0.7 and 0.3 by default, and a question can set its own. `minPassRate` is optional.
-
-A run's verdict is the worst verdict of its questions: `fail` beats `uncertain`, and `uncertain` beats `pass`. The Grader passes when its last 30 graded runs pass at `minPassRate` or above. A Grader with `minPassRate` and under 15 graded runs reads "not enough runs". A Grader without `minPassRate` reads "no minimum" at any count. A change to `model`, `threshold`, `appliesWhen` or `questions` is a new version, and regrades the last 30 graded runs. A Grader grades runs that end after it is applied. See [Graders](../concepts/graders.md) for how verdicts work and [Create a Grader](create-a-grader.md) for a walkthrough.
-
-Anyone who can read an agent's runs can read its grades. A delegated agent's Graders also need `agents:delegated:read`. Their counts include runs other people started. kora-agents serves the grades:
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/v1/runs/{id}/grades` | The run's grade per Grader: the current version's, or the newest version that graded the run. Each grade has its status, verdict, model, input tokens, cost, state cap and answers with their question text. A run that has not ended has none. |
-| `GET /api/v1/agent-types/{id}/graders` | Each Grader of the agent with its passed and graded counts over the current version's last 30 graded runs, its `too_large` count and its status: `passing`, `failing`, `not_enough_runs` or `no_minimum`. Failing Graders come first, then by pass rate, lowest first. Graders with no graded runs come last. |
-| `GET /api/v1/agent-types/{id}/graders/{name}` | The same counts, the version's spec, and per question the failed and uncertain runs of the window. Per question it also lists every answer in spec order: yes and no, a choice's options with `none`, or a scale's levels lowest first. Each answer says whether it passes or skips the question, and counts the window's runs whose stored probabilities make it the most likely answer. A tie goes to the answer first in spec order. A yes or no answer is yes at p 0.5 or above. |
-| `GET /api/v1/runs?grader=&question=&verdict=` | Runs with a grade on the Grader's current version. `verdict` is the run's verdict, or with `question` that question's answer verdict. |
+[Create a Grader](create-a-grader.md) describes the fields, the question types and where to read the grades.
 
 ## Grant access with a role
 
