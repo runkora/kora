@@ -2,7 +2,7 @@
 
 In runkora, a run is a single unit of work performed by an agent. Runs are durable and work in the background. A run can take minutes or hours, preserves its history as a durable log and can be observed by anyone with access while it completes its task. A session is the live agent working on a run. The session only exists while the agent is running, and everything it does is recorded against the run.
 
-Agent runs in kora are started by triggers, from events like a pull request, an alert or a schedule, and can also be started through the API or by a person from the console's chat page. A run started from chat uses the repository, branch and model set on the agent. A new run waits as `pending` until its agent has capacity, then moves through `starting` to `active` once its session is running. Agent runs can queue behind active sessions whilst capacity is freed, with configurable defaults for platform teams to customise this behaviour.
+Agent runs in kora are started by triggers, from events like a pull request, an alert or a schedule, and can also be started through the API or by a person from the console's chat page. A new run waits as `pending` until its agent has capacity, then moves through `starting` to `active` once its session is running. Agent runs can queue behind active sessions whilst capacity is freed, with configurable defaults for platform teams to customise this behaviour.
 
 Every run is completed by an agent harness, such as Claude Code, Codex, or OpenCode. kora starts the run with the agent's model, tools, environments and identity, orchestrating the agent harness for the lifetime of the session.
 
