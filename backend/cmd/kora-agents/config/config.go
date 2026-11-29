@@ -114,6 +114,9 @@ type Config struct {
 			// TriggerSecs applies to a run a trigger started.
 			TriggerSecs int `yaml:"triggerSecs"`
 		} `yaml:"idleTimeout"`
+		// SilenceTimeoutSecs is how long an active run may record no events before the
+		// reaper fails it. Zero takes the service default (15 minutes).
+		SilenceTimeoutSecs int `yaml:"silenceTimeoutSecs"`
 		// Pool is each tenant's unbound session-manager pods (docs/adr/2026-11-22-agent-cold-tier.md).
 		Pool struct {
 			// Size is how many unbound pods each tenant keeps ready.

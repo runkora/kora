@@ -105,6 +105,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.scheduling.warmAfterSecs | int | `300` | Seconds after an agent's last run ended before its idle session-manager pods shrink to `agents.workloads.sessionManager.warm`. A run grows the pod back before it starts. 0 keeps every pod at full size and grows any warm pod back. In-place pod resize is on by default from Kubernetes 1.33 and GA in 1.35. |
 | agents.scheduling.workerConcurrency | int | `16` | Runs one kora-agents replica starts at once. |
 | agents.serviceAccount.annotations | object | `{}` |  |
+| agents.silenceTimeoutSecs | int | `900` | Seconds an active run may record no events before the reaper fails it as run_stalled. |
 | agents.tenantConnectionsConfigMapName | string | `"kora-tenant-connections"` |  |
 | agents.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it. |
 | agents.tolerations | list | `[]` |  |

@@ -93,7 +93,10 @@ type RunRepository interface {
 	//   - failed:    runs transitioned pending|starting|active → failed
 	//   - completed: runs transitioned idle → completed (idle timeout missed
 	//                due to a session-manager restart)
-	ReapStaleRuns(ctx context.Context, staleDuration time.Duration) ([]Run, error)
+	//
+	// An active run is ended after activeSilence with no events instead; zero, or a value
+	// above staleDuration, means staleDuration.
+	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error)
 
 	// ── Events ────────────────────────────────────────────────────────────────
 
