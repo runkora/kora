@@ -533,6 +533,9 @@ frontend:
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}
+  # -- NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage
+  # collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it.
+  nodeOptions: "--max-semi-space-size=16"
   extraEnv: []
   extraVolumes: []
   extraVolumeMounts: []
