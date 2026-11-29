@@ -1005,7 +1005,9 @@ func podNotReadyDetail(pod *corev1.Pod) string {
 var addressPattern = regexp.MustCompile(
 	`(?i)\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b` + // IPv4, optional port
 		`|\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?` + // bracketed IPv6, optional port
-		`|(?:[0-9a-f]{1,4}:){2,7}[0-9a-f]{0,4}(?:::?[0-9a-f]{1,4})*|::(?:[0-9a-f]{1,4}:?)+`) // bare IPv6
+		`|\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b` + // bare IPv6, full form
+		`|\b(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?` + // bare IPv6, compressed
+		`|::[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}`) // bare IPv6, leading ::
 
 // scrubAddresses replaces every IPv4 and IPv6 literal, with an optional port, by <ip>.
 func scrubAddresses(s string) string { return addressPattern.ReplaceAllString(s, "<ip>") }

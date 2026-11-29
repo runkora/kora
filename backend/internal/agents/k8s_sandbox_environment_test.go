@@ -323,6 +323,9 @@ func TestScrubAddresses(t *testing.T) {
 		"peer 2001:db8::8a2e:370:7334 down": "peer <ip> down",
 		"unready status: [istio-proxy]":     "unready status: [istio-proxy]",
 		"image v1.2.3 pulled":               "image v1.2.3 pulled",
+		"started at 12:30:45 today":         "started at 12:30:45 today",
+		"loopback ::1 and fe80::1":          "loopback <ip> and <ip>",
+		"full 2001:db8:0:0:0:0:0:1 here":    "full <ip> here",
 		"no address here":                   "no address here",
 	} {
 		if got := scrubAddresses(in); got != want {
