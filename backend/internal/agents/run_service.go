@@ -222,6 +222,9 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 		return nil, ErrNotFound
 	}
 	if err = s.authz.checkRun(ctx, *at, "write"); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return nil, &runStartDeniedError{slug: at.Slug, delegated: at.IsDelegated(), deleted: at.IsDeleted()}
+		}
 		return nil, err
 	}
 
@@ -265,7 +268,7 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req
 // derived from the verified platform claims in ctx; request-body values are
 // ignored.
 //
-// Returns ErrForbidden if Authz.checkRun refuses the write: no
+// Returns ErrForbidden (a *runStartDeniedError naming the missing scope) if Authz.checkRun refuses the write: no
 // agents:runs:{slug}:write, no agents:runs:delegated:write for a delegated
 // agent, and no owner access. The handler maps that to 403, not 404 and not 500: a refusal is the
 // caller's answer, and kora-triggers relies on being able to tell it apart
