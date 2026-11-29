@@ -319,7 +319,7 @@ func (m *PodMutator) identityProxyContainer(otlpEndpoint string) corev1.Containe
 			{Name: "KORA_SAMPLING_RATE", Value: m.Config.SamplingRate},
 		},
 		Ports:           []corev1.ContainerPort{{Name: "health", ContainerPort: 9090, Protocol: corev1.ProtocolTCP}},
-		SecurityContext: restrictedContainerSecurityContext(1000, true),
+		SecurityContext: restrictedContainerSecurityContext(1000),
 		// Checked every second until the first success, so Ready is not held
 		// back by the readiness period. The budget is the ceiling for a stuck container.
 		StartupProbe: &corev1.Probe{
@@ -375,7 +375,7 @@ func (m *PodMutator) opaContainer() corev1.Container {
 			{Name: "opa-grpc", ContainerPort: 9191, Protocol: corev1.ProtocolTCP},
 			{Name: "opa-diag", ContainerPort: 8282, Protocol: corev1.ProtocolTCP},
 		},
-		SecurityContext: restrictedContainerSecurityContext(opaRunAsUser, true),
+		SecurityContext: restrictedContainerSecurityContext(opaRunAsUser),
 		// Checked every second until bundles load. The liveness probe restarts a
 		// hung opa once this succeeds, so the budget only bounds a stuck start.
 		StartupProbe: &corev1.Probe{
@@ -517,12 +517,12 @@ func hasPullSecret(refs []corev1.LocalObjectReference, name string) bool {
 
 // restrictedContainerSecurityContext satisfies the restricted Pod Security
 // Standard; the pod-level seccomp profile comes from the workload's own spec.
-func restrictedContainerSecurityContext(uid int64, readOnlyRoot bool) *corev1.SecurityContext {
+func restrictedContainerSecurityContext(uid int64) *corev1.SecurityContext {
 	return &corev1.SecurityContext{
 		RunAsNonRoot:             new(true),
 		RunAsUser:                new(uid),
 		AllowPrivilegeEscalation: new(false),
-		ReadOnlyRootFilesystem:   new(readOnlyRoot),
+		ReadOnlyRootFilesystem:   new(true),
 		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 		SeccompProfile:           &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 	}

@@ -50,6 +50,7 @@ func newPoolFixture() poolFixture {
 }
 
 // pod is a Ready warm pool pod controlled by the fixture's ReplicaSet, on template, created at the second created.
+// The warm size lets TestBindPod catch a bind that resizes.
 func (f poolFixture) pod(name, template string, created int) *corev1.Pod {
 	yes := true
 	return &corev1.Pod{
@@ -83,8 +84,8 @@ func bindProvisioner(t *testing.T, objs ...runtime.Object) (*K8sProvisioner, *fa
 }
 
 // The bind takes the oldest Ready pool pod on the current template in one patch that carries its resource
-// version, sets the agent labels, drops the pool label and replaces the ReplicaSet owner with the KoraTenant,
-// then grows the pod.
+// version, sets the agent labels, drops the pool label and replaces the ReplicaSet owner with the KoraTenant.
+// The bind sends no resize, even for a pool pod below full size.
 func TestBindPod(t *testing.T) {
 	f := newPoolFixture()
 	notReadyPod := f.pod("pool-0", testTemplate, 0)
@@ -95,8 +96,8 @@ func TestBindPod(t *testing.T) {
 	if err != nil || name != "pool-a" {
 		t.Fatalf("BindPod = %q, %v; want pool-a", name, err)
 	}
-	if len(patches[""]) != 1 || len(patches["resize"]) != 1 {
-		t.Fatalf("patches = %v, want one bind and one resize", patches)
+	if len(patches[""]) != 1 || len(patches["resize"]) != 0 {
+		t.Fatalf("patches = %v, want one bind and no resize", patches)
 	}
 	var bind struct {
 		Metadata struct {
@@ -129,9 +130,6 @@ func TestBindPod(t *testing.T) {
 	}
 	if len(m.OwnerReferences) != 1 || m.OwnerReferences[0].Kind != koraTenantKind || m.OwnerReferences[0].Name != "acme" {
 		t.Errorf("owners = %+v, want the KoraTenant alone", m.OwnerReferences)
-	}
-	if got := resizeRequests(t, patches["resize"][0][len("pool-a "):]); got.Memory().String() != "1Gi" {
-		t.Errorf("grow requests = %v, want the full 1Gi", got)
 	}
 	bound, err := p.client.CoreV1().Pods(scaleTestNS).Get(t.Context(), "pool-a", metav1.GetOptions{})
 	if err != nil {
@@ -241,8 +239,8 @@ func TestBindPodReturnsARefusedPatch(t *testing.T) {
 	}
 }
 
-// The bind span records a failure with a static description: no pool pod to bind, a provenance read
-// that failed and a grow the API server refused.
+// The bind span records a failure with a static description: no pool pod to bind and a provenance read
+// that failed.
 func TestBindPodSpanStatus(t *testing.T) {
 	at := AgentType{ID: "at-1", Slug: "coder", TenantID: "acme"}
 	for name, tc := range map[string]struct {
@@ -253,15 +251,6 @@ func TestBindPodSpanStatus(t *testing.T) {
 		"provenance read": {want: errSpanCheckPoolProvenance, setup: func(f poolFixture, client *fake.Clientset) []runtime.Object {
 			client.PrependReactor("get", "replicasets", func(k8stesting.Action) (bool, runtime.Object, error) {
 				return true, nil, errors.New("api down")
-			})
-			return nil
-		}},
-		"grow": {want: errSpanGrowBoundPod, setup: func(f poolFixture, client *fake.Clientset) []runtime.Object {
-			client.PrependReactor("patch", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
-				if action.GetSubresource() == "resize" {
-					return true, nil, errors.New("resize unavailable")
-				}
-				return false, nil, nil
 			})
 			return nil
 		}},

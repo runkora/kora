@@ -3,7 +3,6 @@ package preflight
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -137,44 +136,15 @@ type injector struct {
 
 // injectorConfig selects the injector for the configured Istio revision.
 func (r *Runner) injectorConfig(ctx context.Context) (*injector, error) {
-	rev := r.Config.IstioRevision
-	if rev == "" {
-		rev = "default"
+	values, rev, err := readInjectorValues(ctx, r.Client, r.Config.IstioNamespace, r.Config.IstioRevision)
+	if err != nil {
+		return nil, err
 	}
-	list := &corev1.ConfigMapList{}
-	if err := r.Client.List(ctx, list, client.InNamespace(r.Config.IstioNamespace), client.MatchingLabels{"istio.io/rev": rev}); err != nil {
-		return nil, fmt.Errorf("list injector ConfigMaps in %q: %w", r.Config.IstioNamespace, err)
-	}
-	for i := range list.Items {
-		cm := &list.Items[i]
-		if !strings.HasPrefix(cm.Name, "istio-sidecar-injector") {
-			continue
-		}
-		raw, ok := cm.Data["values"]
-		if !ok {
-			continue
-		}
-		var values struct {
-			Global struct {
-				Tag      any    `json:"tag"`
-				Revision string `json:"revision"`
-			} `json:"global"`
-			Pilot struct {
-				CNI struct {
-					Enabled bool `json:"enabled"`
-				} `json:"cni"`
-			} `json:"pilot"`
-		}
-		if err := json.Unmarshal([]byte(raw), &values); err != nil {
-			return nil, fmt.Errorf("parse %s values: %w", cm.Name, err)
-		}
-		return &injector{
-			revision:   firstNonEmpty(values.Global.Revision, rev),
-			version:    fmt.Sprint(values.Global.Tag),
-			cniEnabled: values.Pilot.CNI.Enabled,
-		}, nil
-	}
-	return nil, fmt.Errorf("no istio-sidecar-injector ConfigMap with istio.io/rev=%s in %q; is Istio installed for that revision", rev, r.Config.IstioNamespace)
+	return &injector{
+		revision:   firstNonEmpty(values.Global.Revision, rev),
+		version:    fmt.Sprint(values.Global.Tag),
+		cniEnabled: values.Pilot.CNI.Enabled,
+	}, nil
 }
 
 func (r *Runner) versionSupported(version string) (bool, string) {

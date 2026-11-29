@@ -529,8 +529,9 @@ func (s *Scaler) floor(ctx context.Context, at AgentType, counts AgentRunCounts)
 }
 
 // replaceDeferred deletes each empty pod whose grow the kubelet has held as Deferred for longer than a run
-// waits for a grow. The run that waited on the grow was released, and a later bind takes the next pool pod
-// (docs/adr/2026-11-22-agent-cold-tier.md, W1). It reports whether it deleted a pod.
+// waits for a grow. Only a warm agent pod grows. The run that waited on the grow was released, and a later
+// start takes another of the agent's pods or binds a pool pod (docs/adr/2026-11-22-agent-cold-tier.md, Amendment 2).
+// It reports whether it deleted a pod.
 func (s *Scaler) replaceDeferred(ctx context.Context, at AgentType, namespace string, pods []agentPod, occupied map[string]int) (bool, error) {
 	replaced := false
 	for _, pod := range pods {

@@ -10,12 +10,12 @@ import { createContext, useContext } from 'react';
 import { useAgents } from '../_hooks/use-agents';
 import type { AgentsStateShape } from '../_hooks/use-agents';
 import type { AgentRunStats } from '@runkora/shared/api';
-import type { AgentTypeRow, RunRow } from '../_types';
+import type { AgentListRow, RunRow } from '../_types';
 
 const AgentsContext = createContext<AgentsStateShape | null>(null);
 
 interface AgentsProviderProps {
-  initialAgentTypes: AgentTypeRow[];
+  initialAgentTypes: AgentListRow[];
   initialLiveRuns: RunRow[];
   initialRunStats: AgentRunStats | null;
   initialError: string | null;

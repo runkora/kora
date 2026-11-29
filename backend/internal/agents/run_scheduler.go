@@ -226,13 +226,13 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	)
 }
 
-// growPlaced grows a warm pod to its full requests before it takes the run. A pod a cold wake bound waits
-// for the grow its bind requested.
+// growPlaced grows a warm pod to its full requests before it takes the run. A pod a cold wake bound starts
+// at full size.
 func (s *RunService) growPlaced(ctx context.Context, p placement) error {
 	if s.waker == nil {
 		return nil
 	}
-	return s.waker.WakePod(ctx, p.namespace, p.pod, p.warm || !p.wokeAt.IsZero())
+	return s.waker.WakePod(ctx, p.namespace, p.pod, p.warm)
 }
 
 // boundPlaced is boundTarget for the placed pod. It records the time from a cold wake's bind to the bound check.
