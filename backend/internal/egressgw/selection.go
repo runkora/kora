@@ -109,24 +109,21 @@ func (b *Broker) selectConnection(ctx context.Context, claims *token.PlatformCla
 		conn, err := b.selectByIDs(ctx, claims, req.Host, candidates, held, scoped, scopes, target, ids, lookup)
 		return conn, releaseAssetUnambiguous(req.Host, err)
 	}
-	if len(held) > 1 && isActionsResultsHost(req.Host) {
-		// The host is credentialed (ci:read Twirp POSTs) and names no repository, so
-		// only an unqualified ci grant can satisfy it. Select the one connection
-		// that holds it.
-		withCI := slices.DeleteFunc(slices.Clone(held), func(c *credentials.Connection) bool {
-			g := grantsOn(scopes, c.Name)
-			return !g.unqualified[categoryCI] && !g.unqualified[parentCategory]
-		})
-		if len(withCI) == 1 {
-			return withCI[0], nil
-		}
-		if len(withCI) > 1 {
-			return nil, unresolved(req.Host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on more than one connection serving it; narrow the grant to one connection")
+	return ownerlessConnection(req.Host, candidates, held, scopes, target.Subject)
+}
+
+// ownerlessConnection resolves a request that names no owner and that no held
+// connection or id lookup settled. The Actions log host is credentialed, so it
+// selects the one connection holding an unqualified ci grant. A signed
+// release-asset URL carries its own authorization, so it is unresolved but not
+// ambiguous, and only the anonymous read fallback serves it.
+func ownerlessConnection(host string, candidates, held []*credentials.Connection, scopes []string, subject string) (*credentials.Connection, error) {
+	if len(held) > 1 && isActionsResultsHost(host) {
+		if conn, err := selectActionsLogConnection(host, candidates, held, scopes); conn != nil || err != nil {
+			return conn, err
 		}
 	}
-	// A signed release-asset URL carries its own authorization and names no owner.
-	// It is unresolved but not ambiguous, so only the anonymous read fallback serves it.
-	return nil, unresolved(req.Host, candidates, len(held) > 1 && !isReleaseAssetHost(req.Host), "the "+target.Subject+" names no owner")
+	return nil, unresolved(host, candidates, len(held) > 1 && !isReleaseAssetHost(host), "the "+subject+" names no owner")
 }
 
 // releaseAssetHost serves the signed redirect target of a GitHub release download.
@@ -141,6 +138,24 @@ const categoryCI = "ci"
 
 func isActionsResultsHost(host string) bool {
 	return strings.EqualFold(strings.TrimSuffix(host, "."), actionsResultsHost)
+}
+
+// selectActionsLogConnection narrows the held candidates for the Actions log
+// host to those with an unqualified ci grant. The host is credentialed (ci:read
+// Twirp POSTs) and names no repository, so only such a grant can satisfy it. It
+// returns the one holder, an ambiguous denial for several, or neither for none.
+func selectActionsLogConnection(host string, candidates, held []*credentials.Connection, scopes []string) (*credentials.Connection, error) {
+	withCI := slices.DeleteFunc(slices.Clone(held), func(c *credentials.Connection) bool {
+		g := grantsOn(scopes, c.Name)
+		return !g.unqualified[categoryCI] && !g.unqualified[parentCategory]
+	})
+	switch {
+	case len(withCI) == 1:
+		return withCI[0], nil
+	case len(withCI) > 1:
+		return nil, unresolved(host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on more than one connection serving it; narrow the grant to one connection")
+	}
+	return nil, nil
 }
 
 // releaseAssetUnambiguous keeps a release asset whose repository id selects no
