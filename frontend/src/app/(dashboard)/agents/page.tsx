@@ -7,7 +7,7 @@ import { fetchAgentsFromBFF } from './_services/agents-server';
 import { loadInsights } from './_services/agents-insights-server';
 import { AgentsShell } from './_components/agents-shell';
 import { DEFAULT_PERIOD, RUNNING_ROWS } from './_lib/spend';
-import { LIVE_RUN_STATES } from './_types';
+import { LIVE_RUN_STATES, toAgentListRow } from './_types';
 
 export default async function AgentsPage() {
   const session = await getSession();
@@ -24,7 +24,7 @@ export default async function AgentsPage() {
 
   return (
     <AgentsShell
-      initialAgentTypes={result?.agentTypes.ok ? result.agentTypes.data : []}
+      initialAgentTypes={result?.agentTypes.ok ? result.agentTypes.data.map(toAgentListRow) : []}
       initialLiveRuns={result?.runs.ok ? result.runs.data : []}
       initialRunStats={result?.runStats ?? null}
       initialError={result && !result.agentTypes.ok ? result.agentTypes.message : null}
