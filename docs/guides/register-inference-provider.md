@@ -307,7 +307,7 @@ Provider health shows the model count, the last discovery and any upstream error
 2. Create a virtual model routed to it, on the Catalog page or with `models.virtual.create`.
 3. Grant `inference:<family>:<name>:use`.
 
-To define virtual models in Git, use `VirtualModel` resources as described in [Declarative resources](declarative-resources.md#virtualmodel).
+To define virtual models in Git, use `VirtualModel` resources as described in [Declarative resources](declarative-resources.md#offer-a-model).
 
 ## List models by capability
 
