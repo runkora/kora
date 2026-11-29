@@ -44,9 +44,7 @@ An `idle` run is healthy. Its session stays alive waiting for the next message u
 
 ## Cold agents
 
-An agent that has had no run in progress for a while is cold. A cold agent has no pods, and its configuration, identity and run history stay as they are. Its first run after that binds a pod from the tenant's pool of ready pods. The run stays `starting` while this happens, and the run page shows the activity as "Waking the agent". The wake takes a few seconds, and then the run continues as any other.
-
-A cold agent loses the files that finished runs left in its pod's workspace. A run's own work lives in its [sandbox](sandboxes.md), which is separate from the pod. Platform teams set how long an agent idles before it goes cold. See [prepare your cluster](../guides/prepare-your-cluster.md#size-the-agent-pod-pool).
+An agent with no run for 30 minutes goes cold and holds no pods. It keeps its configuration, identity and run history. Its next run takes longer to start while kora binds it a pod, and the run page shows "Waking the agent". Files that finished runs left in the agent's pod workspace are deleted with the pod. Platform teams change the timer with `agents.scheduling.coldAfterSecs`. See [prepare your cluster](../guides/prepare-your-cluster.md#size-the-agent-pod-pool).
 
 ## Working with a run
 

@@ -55,24 +55,18 @@ If you already run SPIRE:
 
 ## Size the agent pod pool
 
-Each tenant namespace runs a `session-manager-pool` Deployment of unbound session-manager pods. kora-agents binds a pool pod to an agent when the agent has a run and no pod. An agent that has had no run in progress for `agents.scheduling.coldAfterSecs` holds no pod. These `kora` chart values size the pool and the agents' pods:
+Each tenant keeps a pool of unbound session-manager pods, and kora-agents binds a pool pod to an agent when the agent has a run and no pod. These `kora` chart values apply to every tenant:
 
 | Value | Default | What it sets |
 | --- | --- | --- |
-| `agents.pool.size` | `2` | Unbound pods each tenant keeps ready. kora-agents adds one for each agent with a pending run and no bound pod. |
-| `agents.scheduling.minReplicas` | `1` | Pods a warm agent keeps, at least 1. |
-| `agents.scheduling.maxReplicas` | `10` | Pods an agent runs at most. |
-| `agents.scheduling.warmAfterSecs` | `300` | Seconds after an agent's last run before its idle pods shrink to `agents.workloads.sessionManager.warm`. 0 keeps every pod at full size. |
-| `agents.scheduling.coldAfterSecs` | `1800` | Seconds after an agent's last run before kora-agents deletes its pods. A cold agent's next run binds a pool pod. 0 keeps every agent at `agents.scheduling.minReplicas`. |
-| `agents.wakeReserve.enabled` | `true` | Runs the `kora-agent-wake-reserve` DaemonSet, which holds room on each session-manager node for warm pods to grow into. |
+| `agents.pool.size` | `2` | Unbound pods each tenant keeps ready |
+| `agents.scheduling.minReplicas` | `1` | Pods a warm agent keeps |
+| `agents.scheduling.maxReplicas` | `10` | Pods an agent runs at most |
+| `agents.scheduling.warmAfterSecs` | `300` | Seconds after an agent's last run before its pods shrink to `agents.workloads.sessionManager.warm`. `0` keeps pods at full size. |
+| `agents.scheduling.coldAfterSecs` | `1800` | Seconds after an agent's last run before its pods are deleted. `0` keeps every agent at `minReplicas`. |
+| `agents.wakeReserve.enabled` | `true` | Holds room on each session-manager node for warm pods to grow back to full size |
 
-`agents.scheduling.coldAfterSecs` is a chart value and not a field on the `Agent` resource. It applies to every agent in every tenant.
-
-A cold wake binds a ready pool pod, so a pool pod must exist when a run arrives. A tenant that starts many agents at once, such as a cron burst, binds one pool pod for each agent. Runs beyond the ready pool pods wait for the Deployment to add pods and for nodes. They fail after `agents.scheduling.startBudgetSecs` (default 180) only when no pod is ready or coming up. Raise `agents.pool.size` for a tenant with regular bursts.
-
-A pool pod starts at the warm requests, `agents.workloads.sessionManager.warm`, and a bind grows it to the full requests of `agents.workloads.sessionManager`. Plan node capacity for the full requests of every bound pod, and for the warm requests of every pool pod and every idle agent's pod. The wake reserve is one full grow on each pinned node. It runs only with `agents.scheduling.warmAfterSecs` above 0 and a node selector or required node affinity under `agents.workloads.sessionManager`.
-
-A node drain or the cluster autoscaler can evict a bound pod that holds no run. The operator's `agent-busy` PodDisruptionBudget protects a pod while a run holds it, so a drain of a node waits for those runs to end. A pod that is deleted drains for up to `agents.scheduling.drainGracePeriodSecs` (default 3600) before it stops.
+Raise `agents.pool.size` for a tenant that starts many agents at once, such as on a schedule. Plan node capacity for the full `agents.workloads.sessionManager` requests of every bound pod and the warm requests of every pool pod and idle agent pod. The wake reserve runs only when `warmAfterSecs` is above `0` and `agents.workloads.sessionManager` pins its nodes with a node selector or a required node affinity.
 
 ## Database and cache
 
