@@ -119,7 +119,7 @@ The `agent_types.max_concurrent_runs` migration keeps the old per-pod column for
 
 - An agent idle past `agents.scheduling.warmAfterSecs` shrinks its pods in place. In-place pod resize is on by default from Kubernetes 1.33 and GA in 1.35. On a cluster with the `InPlacePodVerticalScaling` feature gate off, set `agents.scheduling.warmAfterSecs: 0`.
 - An agent idle past `agents.scheduling.coldAfterSecs` holds no pod. Its next run binds a pool pod. With the SPIRE sync settings in [Prepare your cluster](prepare-your-cluster.md), the agent gets its identity about 2 seconds after the bind.
-- Each agent keeps one pod at least, down from 2. A pod that holds a run is protected from eviction. An idle pod is not.
+- A warm agent keeps one pod at least, down from 2. A pod that holds a run is protected from eviction. An idle pod is not.
 - The console replaces the Dashboard with a Runs tab, and the start modal with a chat page.
 - Monitor runkora lists the new metrics and the commands to watch the pool. See [Monitor runkora](monitor-kora.md).
 
