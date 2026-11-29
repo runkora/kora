@@ -104,6 +104,14 @@ spec:
 - `environments`: the `Environment` resources the agent can use. Mark one as the default.
 - `mcpTools`: the tools the agent can call on each `MCPServer` in the tenant or system namespace.
 - `identityMode`: fixed once the agent exists. To change it, delete and recreate the `Agent`.
+- `framework`: `claude-code` (default), `codex` or `opencode`.
+- `connectivity`: `mode` is `none` (default), `whitelist` or `open`. `hosts` lists the hosts allowed in `whitelist` mode.
+- `scopes`: extra scopes on the agent's grant.
+- `maxConcurrentRuns`: the agent's concurrent run limit. Unset uses the install default.
+- `guardrails`: the loop guard's `repeatedCallWarn`, `repeatedCallPause`, `waitRearmWarn` and `waitRearmPause`. Each pause must be above its warn.
+- `budget`: `limitUSD`, `perRunLimitUSD` and `resetCadence` (`weekly` or `monthly`, `monthly` by default).
+
+The `metadata.name` is a DNS-1035 label of at most 52 characters. `delegated`, `autonomous` and `session-manager-pool` are reserved.
 
 The agent's grant comes from its spec. See [Create an agent](create-an-agent.md) for what each setting does.
 

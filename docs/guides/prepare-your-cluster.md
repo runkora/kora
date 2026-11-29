@@ -66,7 +66,7 @@ Each tenant keeps a pool of unbound session-manager pods, and kora-agents binds 
 | `agents.scheduling.coldAfterSecs` | `1800` | Seconds after an agent's last run before its pods are deleted. `0` keeps every agent at `minReplicas`. |
 | `agents.wakeReserve.enabled` | `true` | Holds room on each session-manager node for warm pods to grow back to full size |
 
-Raise `agents.pool.size` for a tenant that starts many agents at once, such as on a schedule. Plan node capacity for the full `agents.workloads.sessionManager` requests of every bound pod and the warm requests of every pool pod and idle agent pod. The wake reserve runs only when `warmAfterSecs` is above `0` and `agents.workloads.sessionManager` pins its nodes with a node selector or a required node affinity.
+Raise `agents.pool.size` for a tenant that starts many agents at once, such as on a schedule. Plan node capacity for the full `agents.workloads.sessionManager` requests of every pool pod and active agent pod, and the warm requests of every idle agent pod. The wake reserve runs only when `warmAfterSecs` is above `0` and `agents.workloads.sessionManager` pins its nodes with a node selector or a required node affinity.
 
 ## Database and cache
 

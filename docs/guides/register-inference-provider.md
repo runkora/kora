@@ -91,8 +91,8 @@ spec:
 - `name`: the header name.
 - `value`: an inline value. Use it for values that are not sensitive.
 - `valueFrom`: a key of a Secret labelled `runkora.io/inference-provider=true`. Set exactly one of `value` and `valueFrom`. The gateway reloads the headers when the Secret changes.
-- At most 20 headers. A header can replace an SDK default such as `anthropic-version`.
-- These names are rejected, in any case, and the provider is `Invalid`: `authorization`, `x-api-key`, `proxy-authorization`, `host`, `content-length`, `content-type`, `accept`, `transfer-encoding` and `connection`. Credentials come from `apiKeySecretRef`.
+- At most 20 headers. Header names are case-insensitive and must be unique. A header can replace an SDK default such as `anthropic-version`.
+- These names are rejected, in any case: `authorization`, `x-api-key`, `proxy-authorization`, `host`, `content-length`, `content-type`, `accept`, `transfer-encoding` and `connection`. Credentials come from `apiKeySecretRef`.
 - Header values never appear in the provider status or events.
 - Only `compatible` providers take `headers`.
 
@@ -297,13 +297,13 @@ The cluster rejects a resource outside `kora-system` or without the block for it
 
 Provider health shows the model count, the last discovery and any upstream error. It appears in:
 
-- the dashboard: Catalog, Providers
+- the dashboard: **Catalog**, **Providers**
 - the API: `GET /v1/catalog/providers`
 - the kora MCP tool: `models.providers.status`
 
 ## Offer a model to agents
 
-1. Find the model under Provider Catalog.
+1. Find the model under **Provider Catalog**.
 2. Create a virtual model routed to it, on the Catalog page or with `models.virtual.create`.
 3. Grant `inference:<family>:<name>:use`.
 
