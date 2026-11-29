@@ -77,7 +77,7 @@ kora logs JSON to stdout. A line logged inside a traced request carries the trac
 | `egress denied by policy` | A request through a connection was refused by policy |
 | `scope enforcement: denied` | A request was refused for a missing scope |
 | `tools/call denied` | An MCP tool call was refused |
-| `reaped stale runs` | Runs with no activity for 30 minutes were closed |
+| `reaped stale runs` | Runs silent for 15 minutes, or pending for 30 minutes, were closed |
 | `async provisioning failed` | An agent's workload could not be created |
 
 ## Check health
@@ -107,6 +107,6 @@ A run that stays `pending` until `agents.scheduling.startBudgetSecs` (default 18
 
 ## Watch runs
 
-A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost` or `loop_detected` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. A `sandbox_lost` message names the cause when the sandbox pod could not be placed or did not become ready, such as a container stuck in `PodInitializing`. kora closes a run that has made no progress for 30 minutes.
+A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost`, `loop_detected` or `run_stalled` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. A `sandbox_lost` message names the cause when the sandbox pod could not be placed or did not become ready, such as a container stuck in `PodInitializing`. kora closes an active run that records no events for 15 minutes as `run_stalled`, and a pending run after 30 minutes.
 
 In the console, **Model Gateway** shows requests, spend, latency and error rates, with a log of every model call. **Triggers** shows each delivery and its outcome over the last 24 hours, the last 7 days or all history. **Policy** → **Evaluate** explains why a principal can or cannot reach something.
