@@ -40,11 +40,11 @@ import { RunningNowCard } from './running-now-card';
 import { DEFAULT_PERIOD, PERIOD_OPTIONS, PERIOD_TEXT } from '../_lib/spend';
 import type { Period } from '../_lib/spend';
 import { formatRelativeTime } from '../_types';
-import type { AgentTypeRow } from '../_types';
+import type { AgentListRow } from '../_types';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function agentTypeMatchesSearch(row: AgentTypeRow, q: string): boolean {
+function agentTypeMatchesSearch(row: AgentListRow, q: string): boolean {
   const lower = q.toLowerCase();
   return (
     row.name.toLowerCase().includes(lower) ||
@@ -84,7 +84,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const { drafts, refresh: refreshDrafts } = useDrafts();
 
   const startRun = useCallback(
-    (agent: AgentTypeRow) => router.push(APP_ROUTES.chatWith(agent.slug)),
+    (agent: AgentListRow) => router.push(APP_ROUTES.chatWith(agent.slug)),
     [router],
   );
   const [viewMode, setViewMode] = useState<ViewMode>('cards');
@@ -181,7 +181,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
 
   // ── Table columns ─────────────────────────────────────────────────────────
 
-  const columns = useMemo<DataTableColumn<AgentTypeRow>[]>(
+  const columns = useMemo<DataTableColumn<AgentListRow>[]>(
     () => [
       {
         id: 'name',
