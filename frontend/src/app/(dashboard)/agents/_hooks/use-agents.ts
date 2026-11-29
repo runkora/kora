@@ -12,7 +12,7 @@ import { useState, useCallback } from 'react';
 import type { AgentRunStats } from '@runkora/shared/api';
 import { fetchAgentTypes, fetchRuns, fetchRunStats } from '../_services/agents-api';
 import { DEFAULT_PERIOD, RUNNING_ROWS } from '../_lib/spend';
-import { LIVE_RUN_STATES } from '../_types';
+import { LIVE_RUN_STATES, toAgentListRow } from '../_types';
 import type { AgentListRow, RunRow } from '../_types';
 
 export type LoadStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -57,7 +57,8 @@ export function useAgents(
       return;
     }
 
-    setAgentTypes(typesResult.data);
+    // The list keeps list rows after a refresh too. The run rows still read the full rows.
+    setAgentTypes(typesResult.data.map(toAgentListRow));
 
     const [runsResult, statsResult] = await Promise.all([
       fetchRuns(typesResult.data, { states: LIVE_RUN_STATES, limit: RUNNING_ROWS }),
