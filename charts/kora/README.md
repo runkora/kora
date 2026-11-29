@@ -198,6 +198,7 @@ Kubernetes: `>=1.34.0-0`
 | frontend.ingress.enabled | bool | `false` |  |
 | frontend.ingress.hosts | list | `[]` |  |
 | frontend.ingress.tls | list | `[]` |  |
+| frontend.nodeOptions | string | `"--max-semi-space-size=16"` | NODE_OPTIONS for the frontend server. A larger young generation cuts the garbage collection each page render pays for. Empty sets none. A NODE_OPTIONS in extraEnv replaces it. |
 | frontend.nodeSelector | object | `{}` |  |
 | frontend.podAnnotations | object | `{}` |  |
 | frontend.podLabels | object | `{}` |  |
