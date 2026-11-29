@@ -109,6 +109,23 @@ func (b *Broker) selectConnection(ctx context.Context, claims *token.PlatformCla
 		conn, err := b.selectByIDs(ctx, claims, req.Host, candidates, held, scoped, scopes, target, ids, lookup)
 		return conn, releaseAssetUnambiguous(req.Host, err)
 	}
+	if len(held) > 1 && isActionsResultsHost(req.Host) {
+		// The host is credentialed (ci:read Twirp POSTs) and names no repository, so
+		// only an unqualified ci grant can satisfy it. Select the one connection
+		// that holds it.
+		withCI := slices.DeleteFunc(slices.Clone(held), func(c *credentials.Connection) bool {
+			g := grantsOn(scopes, c.Name)
+			return !g.unqualified[categoryCI] && !g.unqualified[parentCategory]
+		})
+		switch len(withCI) {
+		case 1:
+			return withCI[0], nil
+		default:
+			if len(withCI) > 1 {
+				return nil, unresolved(req.Host, candidates, true, "the Actions log host names no repository and the caller holds a ci grant on every connection serving it; narrow the grant to one connection")
+			}
+		}
+	}
 	// A signed release-asset URL carries its own authorization and names no owner.
 	// It is unresolved but not ambiguous, so only the anonymous read fallback serves it.
 	return nil, unresolved(req.Host, candidates, len(held) > 1 && !isReleaseAssetHost(req.Host), "the "+target.Subject+" names no owner")
@@ -116,6 +133,17 @@ func (b *Broker) selectConnection(ctx context.Context, claims *token.PlatformCla
 
 // releaseAssetHost serves the signed redirect target of a GitHub release download.
 const releaseAssetHost = "release-assets.githubusercontent.com"
+
+// actionsResultsHost serves the Actions log Twirp API. It is credentialed and
+// names no repository.
+const actionsResultsHost = "results-receiver.actions.githubusercontent.com"
+
+// categoryCI is the GitHub ci category, as the githubapp adapter names it.
+const categoryCI = "ci"
+
+func isActionsResultsHost(host string) bool {
+	return strings.EqualFold(strings.TrimSuffix(host, "."), actionsResultsHost)
+}
 
 // releaseAssetUnambiguous keeps a release asset whose repository id selects no
 // connection unambiguous, so the anonymous read fallback can still serve it.
