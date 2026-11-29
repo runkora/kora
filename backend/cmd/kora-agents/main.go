@@ -270,6 +270,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			Trigger: cfg.Agents.IdleTimeout.TriggerSecs,
 		},
 		SandboxMount:          cfg.Agents.SandboxMount,
+		ActiveSilenceTimeout:  time.Duration(cfg.Agents.SilenceTimeoutSecs) * time.Second,
 		StartBudget:           time.Duration(cfg.Agents.Scheduling.StartBudgetSecs) * time.Second,
 		ProvisionBudget:       time.Duration(cfg.Agents.Scheduling.ProvisionBudgetSecs) * time.Second,
 		StartPollInterval:     time.Duration(cfg.Agents.Scheduling.PollIntervalSecs) * time.Second,

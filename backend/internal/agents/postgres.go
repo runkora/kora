@@ -1113,7 +1113,10 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 //   - pending → failed (never queued, or no scheduler took it)
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
-func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration time.Duration) ([]Run, error) {
+func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
+	if activeSilence <= 0 || activeSilence > staleDuration {
+		activeSilence = staleDuration
+	}
 	now := time.Now().UTC()
 	var reaped []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -1127,12 +1130,13 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration ti
 			completed_at = $1,
 			updated_at   = $1
 			WHERE state IN ('active','starting','pending','idle')
-			  AND updated_at < $2
+			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e
-			      WHERE e.run_id = runs.id AND e.created_at >= $2
+			      WHERE e.run_id = runs.id
+			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration))
+			now, now.Add(-staleDuration), now.Add(-activeSilence))
 		return err
 	})
 	if err != nil {

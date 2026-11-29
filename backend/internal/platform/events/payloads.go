@@ -21,6 +21,7 @@ const (
 	RunErrorSubprocessExit  = "subprocess_exit"
 	RunErrorBudgetExhausted = "budget_exhausted"
 	RunErrorStartFailed     = "start_failed"
+	RunErrorStalled         = "run_stalled"
 	// RunErrorUnknown stands for a code outside this list.
 	RunErrorUnknown = "unknown"
 )
@@ -37,7 +38,7 @@ const (
 var enums = map[string][]string{
 	"run_state": {"pending", "starting", "active", "idle", "completing", "completed", "failed", "budget_exhausted", "terminated"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorUnknown},
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
 	"agent_state":           {"provisioning", "active", "deleting", "deleted"},

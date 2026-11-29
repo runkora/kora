@@ -71,6 +71,8 @@ agents:
   idleTimeout:
     manualSecs: 1200
     triggerSecs: 300
+  # Seconds an active run may record no events before it is failed as run_stalled.
+  silenceTimeoutSecs: 900
   # Grading worker. See the chart's agents.grading.
   grading:
     windowTokens: 247000

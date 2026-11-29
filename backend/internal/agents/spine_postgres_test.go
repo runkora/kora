@@ -255,7 +255,7 @@ func TestPostgres_BulkRunUpdatesRecordAnEventPerRun(t *testing.T) {
 	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '1 hour' WHERE id = $1`, reapedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ReapStaleRuns(ctx, time.Minute); err != nil {
+	if _, err := r.ReapStaleRuns(ctx, time.Minute, 0); err != nil {
 		t.Fatal(err)
 	}
 
