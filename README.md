@@ -45,7 +45,7 @@ In kora, an agent factory is a group of agents that are connected, each with a d
 ## Documentation
 
 - [Website](https://runkora.io): What kora is and who it's for.
-- [Concepts](docs/concepts/runs-and-sessions.md): Runs, sandboxes, identity and connectivity.
+- [Concepts](docs/concepts/runs-and-sessions.md): Runs, sandboxes, identity, connectivity, events and Graders.
 - [Architecture](ARCHITECTURE.md): How kora works.
 - [Docs](https://runkora.dev): Comprehensive platform documentation.
 - [Contributing](CONTRIBUTING.md): Start here if you want to contribute.
