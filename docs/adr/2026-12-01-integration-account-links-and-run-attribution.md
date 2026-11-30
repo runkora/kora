@@ -216,7 +216,7 @@ Identity mounts the `kora-integrations` ConfigMap that [Integrations: Contract a
 
 The operator copies the sign-in client secret and the Slack bot token into the Secret `kora-integration-secrets` in the system namespace, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. Only identity mounts it. `RegistryConfig` in `backend/internal/identity/config.go` gains `integrationsPath` and `integrationSecretsPath`. Identity reads the registry again when the file changes and reads a secret from the mount at each use.
 
-The redirect URI is the console's callback route, `https://<console host>/api/integration-links/callback`. The chart renders it into identity's config as `integrationLinks.callbackURL`. An admin registers that URL in the GitHub App and the Slack app.
+The redirect URI is the console's callback route, `/api/integration-links/callback` on the console's public URL. The chart renders it into identity's config as `integrationLinks.callbackURL`. It takes the console's public URL from `frontend.config.nextPublicAppUrl`, and from `https://<frontendHost>` when that value is empty. The chart value `identity.config.integrationLinksCallbackURL` replaces the whole URL. The chart refuses a value that is not an absolute `http` or `https` URL. An admin registers that URL in the GitHub App and the Slack app.
 
 ### 4. Link Flow
 

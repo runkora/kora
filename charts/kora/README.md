@@ -254,6 +254,7 @@ Kubernetes: `>=1.34.0-0`
 | identity.affinity | object | `{}` |  |
 | identity.clientSecretsSecret | string | `"kora-tenant-oidc-secrets"` |  |
 | identity.config.accessTokenTtlMinutes | int | `15` |  |
+| identity.config.integrationLinksCallbackURL | string | `""` | The console route an outside system redirects to after an account link sign-in. Empty builds it from the console's public URL: `frontend.config.nextPublicAppUrl` when set, `https://<frontendHost>` when not. Register the same URL in the GitHub App and the Slack app. |
 | identity.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | identity.extraEnv | list | `[]` |  |
 | identity.extraVolumeMounts | list | `[]` |  |
