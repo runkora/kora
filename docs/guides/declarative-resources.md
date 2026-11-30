@@ -1,6 +1,6 @@
 # Declarative resources
 
-In kora, the models, environments, agents, trigger sources, triggers, Graders and roles a tenant runs can live in a Git repository as Kubernetes resources. The kora operator applies each resource, and the item runs as if you had built it in the console. The console marks declared items as managed in Git and shows no edit controls for them.
+In kora, the models, environments, agents, integrations, trigger sources, triggers, Graders and roles a tenant runs can live in a Git repository as Kubernetes resources. The kora operator applies each resource, and the item runs as if you had built it in the console. The console marks declared items as managed in Git and shows no edit controls for them.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one. The [kora examples repository](https://github.com/runkora/examples) holds complete repositories for one tenant and for several tenants.
 
@@ -19,6 +19,7 @@ commonAnnotations:
 resources:
   - environment.yaml
   - agent.yaml
+  - integration.yaml
   - trigger-source.yaml
   - triggers.yaml
   - role.yaml
@@ -117,20 +118,20 @@ The agent's grant comes from its spec. See [Create an agent](create-an-agent.md)
 
 ## Connect a trigger source
 
-A `TriggerSource` is the webhook endpoint a provider posts events to. Its signing secret comes from a Secret in the same namespace with the label `runkora.io/trigger-source=true`. Keep the value out of Git. Create the Secret with a tool such as External Secrets Operator, and set the label through the tool's template:
+A `TriggerSource` is the webhook endpoint an Alertmanager or any other system posts events to. GitHub and Slack sources come from an `Integration`. See [Connect GitHub and Slack](integrations.md). A `TriggerSource` with the provider `github` or `slack` is refused. Its signing secret comes from a Secret in the same namespace with the label `runkora.io/trigger-source=true`. Keep the value out of Git. Create the Secret with a tool such as External Secrets Operator, and set the label through the tool's template:
 
 ```yaml
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: github-webhook
+  name: alertmanager-webhook
 spec:
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore
     name: aws-secrets-manager
   target:
-    name: github-webhook
+    name: alertmanager-webhook
     template:
       metadata:
         labels:
@@ -138,18 +139,18 @@ spec:
   data:
     - secretKey: secret
       remoteRef:
-        key: example/kora/github-webhook
+        key: example/kora/alertmanager-webhook
 ---
 apiVersion: runkora.io/v1alpha1
 kind: TriggerSource
 metadata:
-  name: github-org
+  name: alerts
 spec:
-  provider: github
-  signingSecretRef: { name: github-webhook, key: secret }
+  provider: alertmanager
+  signingSecretRef: { name: alertmanager-webhook, key: secret }
 ```
 
-Set the provider's webhook URL to the path in `status.webhookPath` on the API host:
+Set the sender's webhook URL to the path in `status.webhookPath` on the API host:
 
 ```bash
 kubectl get triggersources -n kora-tenant-example -o wide
@@ -198,13 +199,15 @@ kind: Trigger
 metadata:
   name: review-on-pr
 spec:
-  source: github-org
+  integration: github-example-org
   eventType: pull_request
   match:
     action: [opened, synchronize]
   agent: code-reviewer
   promptTemplate: "Review {{ pull_request.html_url }}"
 ```
+
+A webhook trigger sets exactly one of `integration` and `source`. `integration` names an `Integration` in the namespace, for GitHub and Slack events. `source` names a `TriggerSource`, such as `source: alerts` with `eventType: alert.firing`.
 
 Set `kind: scheduled` with a `schedule`, `kind: manual` with `manual.inputs`, or `kind: event` with an `eventType` such as `agents.run.failed.v1`, for the other kinds. An event trigger also takes `match`, `matchContains` and `ignoreOwnRuns`. A trigger names one `agent` or a `routing` block of candidate agents. Every agent it starts must be an autonomous `Agent` resource. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
 
@@ -288,7 +291,7 @@ Virtual models have one switch for the platform. Set the `kora` chart value `inf
 ## Check status
 
 ```bash
-kubectl get environments,agents.runkora.io,triggersources,triggers.runkora.io,graders,policyroles -n kora-tenant-example
+kubectl get environments,agents.runkora.io,integrations,triggersources,triggers.runkora.io,graders,policyroles -n kora-tenant-example
 kubectl describe agents.runkora.io code-reviewer -n kora-tenant-example
 ```
 
@@ -308,7 +311,7 @@ A declared resource references declared resources only. An item built in the con
 | ---------------------------------------------------- | ------------------------------------------------------------------------- |
 | Edit a resource                                      | The item changes to match.                                                |
 | Delete a resource                                    | The item is deleted. A deleted agent keeps its runs, sessions and events. |
-| Delete a `TriggerSource`                             | Its triggers stay and stop firing until the source is declared again.     |
+| Delete a `TriggerSource` or an `Integration`         | Its triggers stay and stop firing until it is declared again.             |
 | Delete a `Grader`                                    | Its grades stay. Views no longer show them.                               |
 | Declare a name that a console item holds             | The resource reports `NameConflict`, and the console item stays.          |
 | Edit or delete a declared item in the console or API | The API refuses with HTTP 409 and the code `managed_by_resource`.         |

@@ -18,7 +18,7 @@ A trigger can only start [autonomous agents](../concepts/identity.md#autonomous-
 
 ## Set up the event
 
-For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. Creating a GitHub or Alertmanager source shows its URL and a generated secret once.
+For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. A GitHub or Slack source comes from an [integration](integrations.md) a platform admin declares, and the wizard lists it beside the other sources. Creating an Alertmanager or generic webhook source shows its URL and a generated secret once.
 Then narrow which events start a run:
 
 - **Event:** the event type to listen for, such as `issue_comment` on GitHub.- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
@@ -73,4 +73,4 @@ Nothing fires until you review the trigger and choose **Create trigger**.
 
 Runs a trigger starts are attributed to the trigger and its source, and close after five minutes idle unless a person messages them. The trigger's **Overview** tab lists its deliveries over the last 24 hours, the last 7 days or all history. A failed, denied or dropped delivery can be replayed.
 
-You can also create triggers through the API with `POST /api/v1/triggers` and `POST /api/v1/trigger-sources`, or with the `triggers.create` and `triggers.sources.create` tools in the kora MCP server.
+You can also create triggers through the API with `POST /api/v1/triggers` and `POST /api/v1/trigger-sources`, or with the `triggers.create` and `triggers.sources.create` tools in the kora MCP server. The API and the tool create Alertmanager and generic webhook sources.
