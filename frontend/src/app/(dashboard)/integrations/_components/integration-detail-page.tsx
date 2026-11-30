@@ -12,7 +12,6 @@ import { ACCOUNT_KIND, ProviderLogo } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { useLoad } from '../_hooks/use-load';
-import { useIntegrationPeople } from '../_hooks/use-integration-people';
 import { fetchIntegration } from '../_services/integrations-api';
 import { faultVariant } from '../_types';
 import { IntegrationPeopleTab } from './integration-people-tab';
@@ -33,8 +32,6 @@ function MetaLink({ href, children }: { href: string; children: string }) {
 
 export function IntegrationDetailPage({ name }: { name: string }) {
   const load = useLoad(name, fetchIntegration);
-  // Read beside the integration, not after it.
-  const people = useIntegrationPeople(name);
 
   if (load.status === 'loading') {
     return (
@@ -100,7 +97,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
       {fault !== undefined && <Alert variant={faultVariant(fault)}>{fault.message}</Alert>}
 
       {integration.account_linking.enabled && (
-        <IntegrationPeopleTab provider={integration.provider} people={people} />
+        <IntegrationPeopleTab name={integration.name} provider={integration.provider} />
       )}
     </Stack>
   );

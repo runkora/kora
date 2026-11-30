@@ -141,16 +141,17 @@ describe('IntegrationDetailPage', () => {
     );
   });
 
-  it('shows no people for an integration with account linking off', async () => {
+  it('shows no people and reads no members for an integration with account linking off', async () => {
     const integration = {
       ...GITHUB.integration,
       account_linking: { enabled: false, email_matching: false },
     };
-    serveDetail({ ...GITHUB, integration });
+    const queries = serveDetail({ ...GITHUB, integration });
     renderWithProviders(<IntegrationDetailPage name="github-example-org" />);
 
     expect(await screen.findByRole('heading', { name: 'example-org' })).toBeVisible();
     expect(screen.queryByText('People')).not.toBeInTheDocument();
+    expect(queries).toEqual([]);
   });
 
   it('keeps the header and replaces the table for a reader who cannot see the tenant people', async () => {

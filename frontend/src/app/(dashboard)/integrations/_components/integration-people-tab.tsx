@@ -9,6 +9,7 @@ import { PROVIDER_LABEL } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { relativeTime } from '@runkora/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@runkora/shared/api';
+import { useIntegrationPeople } from '../_hooks/use-integration-people';
 import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
 
 function memberColumns(
@@ -76,11 +77,13 @@ function memberColumns(
 }
 
 interface IntegrationPeopleTabProps {
+  name: string;
   provider: IntegrationProvider;
-  people: IntegrationPeopleState;
 }
 
-export function IntegrationPeopleTab({ provider, people }: IntegrationPeopleTabProps) {
+/** Reads the members itself: a page that does not show the table asks for none. */
+export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabProps) {
+  const people = useIntegrationPeople(name);
   const { filter, setFilter, counts, error } = people;
   const columns = useMemo(
     () => memberColumns(PROVIDER_LABEL[provider], { filter, setFilter }),
