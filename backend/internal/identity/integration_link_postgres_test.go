@@ -299,7 +299,7 @@ func TestPostgres_IntegrationLinks_MembersAndCounts(t *testing.T) {
 		for i, m := range got {
 			ids[i] = m.ID
 		}
-		if len(ids) != len(tc.want) || (tc.filter.Page == 1 && total != len(tc.want)) {
+		if len(ids) != len(tc.want) || (tc.filter.Limit == 20 && total != len(tc.want)) || (tc.filter.Limit == 2 && total != 3) {
 			t.Errorf("%s: ids = %v, total = %d, want %v", tc.name, ids, total, tc.want)
 			continue
 		}

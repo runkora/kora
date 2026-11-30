@@ -33,6 +33,9 @@ var (
 	// ErrWrongOrganization is returned when the person signed in to an outside
 	// account the integration does not connect.
 	ErrWrongOrganization = errors.New("the account belongs to another organization")
+	// ErrPlatformTokenReturned is returned when a declared token endpoint
+	// answers with a token identity signed. It is never sent on.
+	ErrPlatformTokenReturned = errors.New("the token endpoint returned a platform token")
 )
 
 // Link states the API reports.
@@ -91,13 +94,19 @@ type LinkService struct {
 	states       linkStates
 	links        linkStore
 	callbackURL  string
-	logger       logging.Logger
+	// isPlatformToken reports whether identity signed the token.
+	isPlatformToken func(raw string) bool
+	logger          logging.Logger
 }
 
 // NewLinkService returns the link service. callbackURL is the console route
-// the outside system redirects to after a sign-in.
-func NewLinkService(source integrationSource, providers LinkProviders, states linkStates, links linkStore, callbackURL string, logger logging.Logger) *LinkService {
-	return &LinkService{integrations: source, providers: providers, states: states, links: links, callbackURL: callbackURL, logger: logger}
+// the outside system redirects to after a sign-in. isPlatformToken guards
+// against a declared token endpoint that points back at the platform.
+func NewLinkService(source integrationSource, providers LinkProviders, states linkStates, links linkStore, callbackURL string, isPlatformToken func(string) bool, logger logging.Logger) *LinkService {
+	return &LinkService{
+		integrations: source, providers: providers, states: states, links: links,
+		callbackURL: callbackURL, isPlatformToken: isPlatformToken, logger: logger,
+	}
 }
 
 // UserLink is a person's link state in one integration.
@@ -106,7 +115,7 @@ type UserLink struct {
 	Provider            string     `json:"provider"`
 	DisplayName         string     `json:"display_name"`
 	State               string     `json:"state"`
-	ExternalDisplayName string     `json:"external_display_name,omitempty"`
+	ExternalDisplayName *string    `json:"external_display_name,omitempty"`
 	LinkedAt            *time.Time `json:"linked_at,omitempty"`
 }
 
@@ -119,7 +128,7 @@ func userLink(in RegisteredIntegration, row *IntegrationLink) UserLink {
 	if row.Method == LinkMethodEmail {
 		out.State = linkStateEmail
 	}
-	out.ExternalDisplayName, out.LinkedAt = row.ExternalDisplayName, &row.CreatedAt
+	out.ExternalDisplayName, out.LinkedAt = &row.ExternalDisplayName, &row.CreatedAt
 	return out
 }
 
@@ -180,7 +189,7 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 		return "", ErrInvalidReturnTo
 	}
 	authorize, err := url.Parse(in.AccountLinking.AuthorizeURL)
-	if err != nil || authorize.Host == "" || s.callbackURL == "" {
+	if err != nil || authorize.Host == "" || (authorize.Scheme != "https" && authorize.Scheme != "http") || s.callbackURL == "" {
 		return "", ErrLinkingUnavailable
 	}
 	state, err := randomToken(32)
@@ -210,9 +219,19 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 }
 
 // isRelativePath reports whether p is a path on the console and nothing a
-// browser would read as another origin.
+// browser would read as another origin, as given or after it is decoded or
+// normalized.
 func isRelativePath(p string) bool {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n\t") {
+	if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\r\n\t") {
+		return false
+	}
+	lower := strings.ToLower(p)
+	for _, bad := range []string{"//", "%2f", "%5c", "%2e"} {
+		if strings.Contains(lower, bad) {
+			return false
+		}
+	}
+	if strings.Contains(lower+"/", "/./") || strings.Contains(lower+"/", "/../") {
 		return false
 	}
 	u, err := url.Parse(p)
@@ -248,6 +267,9 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 	})
 	if err != nil {
 		return UserLink{}, "", err
+	}
+	if s.isPlatformToken(token.AccessToken) {
+		return UserLink{}, "", ErrPlatformTokenReturned
 	}
 	account, err := provider.Reader.Account(ctx, in.AccountLinking.APIURL, token)
 	if err != nil {
@@ -368,7 +390,11 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 		return ResolvedSender{}, err
 	}
 	if !matched {
-		return unresolved, nil
+		// Another event from the sender may have stored the match first.
+		row, name, err = s.links.ByExternalID(ctx, tenantID, in.ref(), externalUserID)
+		if err != nil || !inUse(in, row) {
+			return unresolved, nil
+		}
 	}
 	return ResolvedSender{UserID: row.UserID, DisplayName: name, Method: row.Method}, nil
 }

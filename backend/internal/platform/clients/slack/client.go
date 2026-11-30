@@ -131,7 +131,9 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		// The body is left unread: an endpoint that echoes the form would put
+		// the client secret in the span and the log.
+		return fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
 	}
 	if err := c.DecodeJSON(span, resp, dest); err != nil {
 		return err

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/storage"
@@ -27,6 +28,8 @@ var (
 	ErrAccountAlreadyLinked = errors.New("the outside account is linked to another user")
 	// ErrLinkNotFound is returned when no link matches.
 	ErrLinkNotFound = errors.New("integration account link not found")
+	// ErrLinkRaced is returned when two links by one user ran at once.
+	ErrLinkRaced = errors.New("another link by the same user is in progress")
 )
 
 // IntegrationLink relates one outside account to one kora user in an integration.
@@ -179,9 +182,14 @@ func (r *PostgresIntegrationLinkRepository) Link(ctx context.Context, l Integrat
 			return err
 		}
 		stored, err = r.insert(ctx, l, "")
-		if isUniqueViolation(err) {
-			// Another user linked the account between the read and the insert.
-			return ErrAccountAlreadyLinked
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if pgErr.ConstraintName == "integration_account_links_pkey" {
+				// Another user linked the account between the read and the insert.
+				return ErrAccountAlreadyLinked
+			}
+			// The same user stored another row at the same moment.
+			return ErrLinkRaced
 		}
 		if err != nil {
 			return fmt.Errorf("insert integration link: %w", err)
@@ -313,26 +321,31 @@ func (r *PostgresIntegrationLinkRepository) ByExternalID(ctx context.Context, te
 // Members returns a page of the tenant's members with their link in the
 // integration, and how many members match the filter.
 func (r *PostgresIntegrationLinkRepository) Members(ctx context.Context, tenantID string, in IntegrationRef, f IntegrationMemberFilter) ([]IntegrationMember, int, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT u.id, u.email, u.display_name, COALESCE(l.external_display_name, ''), COALESCE(l.method, ''),
-		       COALESCE(l.created_at, 'epoch'), COUNT(*) OVER()
+	const from = `
 		FROM   user_profiles u
 		LEFT JOIN integration_account_links l
 		       ON l.tenant_id = u.tenant_id AND l.user_id = u.id AND l.integration = $2 AND l.integration_uid = $3
 		      AND (l.method = 'link' OR $4)
 		WHERE  u.tenant_id = $1
 		  AND  ($5 = '' OR u.email ILIKE '%' || $5 || '%' OR u.display_name ILIKE '%' || $5 || '%')
-		  AND  ($6 = '' OR ($6 = 'linked') = (l.user_id IS NOT NULL))
+		  AND  ($6 = '' OR ($6 = 'linked') = (l.user_id IS NOT NULL))`
+	args := []any{tenantID, in.Name, in.UID, in.EmailMatching, f.Search, f.State}
+
+	var total int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count integration members: %w", err)
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT u.id, u.email, u.display_name, COALESCE(l.external_display_name, ''), COALESCE(l.method, ''),
+		       COALESCE(l.created_at, 'epoch')`+from+`
 		ORDER BY u.display_name ASC, u.id ASC
-		LIMIT $7 OFFSET $8`,
-		tenantID, in.Name, in.UID, in.EmailMatching, f.Search, f.State, f.Limit, (f.Page-1)*f.Limit)
+		LIMIT $7 OFFSET $8`, append(args, f.Limit, (f.Page-1)*f.Limit)...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list integration members: %w", err)
 	}
-	total := 0
 	members, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (IntegrationMember, error) {
 		var m IntegrationMember
-		return m, row.Scan(&m.ID, &m.Email, &m.DisplayName, &m.ExternalDisplayName, &m.Method, &m.LinkedAt, &total)
+		return m, row.Scan(&m.ID, &m.Email, &m.DisplayName, &m.ExternalDisplayName, &m.Method, &m.LinkedAt)
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("read integration members: %w", err)

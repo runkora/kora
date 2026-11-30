@@ -1226,6 +1226,12 @@ func (s *Service) AuthMiddleware(logger logging.Logger) mw.Middleware {
 	})
 }
 
+// IsPlatformToken reports whether raw is a live token this service signed.
+func (s *Service) IsPlatformToken(raw string) bool {
+	_, err := s.parseToken(raw)
+	return err == nil
+}
+
 // parseToken parses and validates an RS256 platform JWT, returning its claims.
 func (s *Service) parseToken(tokenString string) (*PlatformClaims, error) {
 	var claims PlatformClaims

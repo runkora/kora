@@ -100,7 +100,9 @@ func linkError(err error) *api.APIError {
 		return api.ConflictError("account_already_linked", "this account is already linked to another user", nil)
 	case errors.Is(err, ErrWrongOrganization):
 		return api.ConflictError("wrong_organization", "this account does not belong to the integration's organization", nil)
-	case errors.Is(err, integrations.ErrSignInRefused):
+	case errors.Is(err, ErrLinkRaced):
+		return api.ConflictError(api.ErrCodeConflict, "another link is in progress. Try again.", nil)
+	case errors.Is(err, integrations.ErrSignInRefused), errors.Is(err, ErrPlatformTokenReturned):
 		return &api.APIError{Code: "sign_in_failed", Message: "the outside system refused the sign-in", StatusCode: http.StatusBadGateway}
 	case errors.Is(err, ErrLinkingUnavailable), errors.Is(err, ErrIntegrationSecretMissing):
 		return api.ServiceUnavailableError("linking_unavailable", "account linking is not set up for this integration", nil)
@@ -202,7 +204,7 @@ type memberResponse struct {
 	ID                  string     `json:"id"`
 	Email               string     `json:"email"`
 	DisplayName         string     `json:"display_name"`
-	ExternalDisplayName string     `json:"external_display_name,omitempty"`
+	ExternalDisplayName *string    `json:"external_display_name,omitempty"`
 	Method              *string    `json:"method"`
 	LinkedAt            *time.Time `json:"linked_at,omitempty"`
 }
@@ -254,7 +256,7 @@ func (c *LinkController) handleListMembers(w http.ResponseWriter, r *http.Reques
 	for _, m := range page.Members {
 		out := memberResponse{ID: m.ID, Email: m.Email, DisplayName: m.DisplayName}
 		if m.Method != "" {
-			out.ExternalDisplayName, out.Method, out.LinkedAt = m.ExternalDisplayName, &m.Method, &m.LinkedAt
+			out.ExternalDisplayName, out.Method, out.LinkedAt = &m.ExternalDisplayName, &m.Method, &m.LinkedAt
 		}
 		members = append(members, out)
 	}
@@ -319,9 +321,10 @@ func (c *LinkController) handleSweepLinks(w http.ResponseWriter, r *http.Request
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
-	if req.TenantID == "" {
+	// A missing list is refused: an empty one removes every link of the tenant.
+	if req.TenantID == "" || req.Integrations == nil {
 		api.ErrorResponse(ctx, w, c.logger,
-			api.ValidationError(api.ErrCodeMissingField, "tenant_id is required", map[string]any{"field": "tenant_id"}), nil)
+			api.ValidationError(api.ErrCodeMissingField, "tenant_id and integrations are required", nil), nil)
 		return
 	}
 	removed, err := c.links.Sweep(ctx, req.TenantID, req.Integrations)

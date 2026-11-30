@@ -224,7 +224,8 @@ func newLinkHarness() *linkHarness {
 		"slack":  {OAuth: integrations.OAuthConfig{Scopes: []string{"openid", "profile"}, OrganizationParam: "team"}, Reader: h.slack},
 	}
 	h.svc = NewLinkService(h.source, func(p string) (LinkProvider, bool) { v, ok := providers[p]; return v, ok },
-		h.states, h.store, "https://console.example/integrations/callback", logging.NewLoggerWithOutput(io.Discard))
+		h.states, h.store, "https://console.example/integrations/callback",
+		func(raw string) bool { return raw == "token-of-platform" }, logging.NewLoggerWithOutput(io.Discard))
 	return h
 }
 
@@ -289,6 +290,11 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 		{"t1", "github-example-org", "profile", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "javascript:alert(1)", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/profile\r\nSet-Cookie: x", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/.//evil.example", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/x/..//evil.example", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/x/..", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/%2F/evil.example", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/%5cevil.example", ErrInvalidReturnTo},
 	} {
 		if _, err := h.svc.Start(ctx, tc.tenant, "usr-dana", tc.integration, tc.returnTo); !errors.Is(err, tc.want) {
 			t.Errorf("Start(%s, %s, %q) = %v, want %v", tc.tenant, tc.integration, tc.returnTo, err, tc.want)
@@ -316,7 +322,7 @@ func TestLinkService_CompleteLinksTheAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Complete: %v", err)
 	}
-	if link.State != linkStateLinked || link.ExternalDisplayName != "name-583231" || link.Integration != "github-example-org" ||
+	if link.State != linkStateLinked || link.ExternalDisplayName == nil || *link.ExternalDisplayName != "name-583231" || link.Integration != "github-example-org" ||
 		link.Provider != "github" || link.DisplayName != "example-org" || link.LinkedAt == nil || returnTo != "/profile" {
 		t.Errorf("Complete = %+v, %q", link, returnTo)
 	}
@@ -369,6 +375,10 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 			h.slack.refuse = true
 			return "t1", "usr-dana"
 		}, integrations.ErrSignInRefused},
+		{"the token endpoint answers with a platform token", func(h *linkHarness) (string, string) {
+			h.svc.isPlatformToken = func(string) bool { return true }
+			return "t1", "usr-dana"
+		}, ErrPlatformTokenReturned},
 		{"an account of another workspace", func(h *linkHarness) (string, string) {
 			h.slack.organization = "T2"
 			return "t1", "usr-dana"
@@ -515,7 +525,7 @@ func TestLinkService_ListHidesRowsNotInUse(t *testing.T) {
 	if err != nil || len(links) != 2 {
 		t.Fatalf("List = %+v, %v", links, err)
 	}
-	if links[0].State != linkStateNone || links[1].State != linkStateEmail || links[1].ExternalDisplayName != "dana" {
+	if links[0].State != linkStateNone || links[1].State != linkStateEmail || *links[1].ExternalDisplayName != "dana" {
 		t.Errorf("List = %+v, want none for the earlier resource and email for the match", links)
 	}
 	h.source.entries[2].AccountLinking.EmailMatching = false

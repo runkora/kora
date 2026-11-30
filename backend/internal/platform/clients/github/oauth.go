@@ -51,7 +51,9 @@ func (c *Client) ExchangeOAuthCode(ctx context.Context, tokenURL, clientID, clie
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus))
+		// The body is left unread: an endpoint that echoes the form would put
+		// the client secret in the span and the log.
+		return "", statusError(resp, fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode))
 	}
 	var tok oauthTokenResponse
 	if err = c.DecodeJSON(span, resp, &tok); err != nil {

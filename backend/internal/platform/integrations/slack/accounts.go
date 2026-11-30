@@ -40,8 +40,8 @@ func (a *AccountReader) Account(ctx context.Context, apiURL string, token integr
 	if err != nil {
 		return integrations.ExternalAccount{}, fmt.Errorf("%w: %w", integrations.ErrSignInRefused, err)
 	}
-	if user.UserID == "" {
-		return integrations.ExternalAccount{}, fmt.Errorf("%w: slack returned no user id", integrations.ErrSignInRefused)
+	if user.UserID == "" || user.TeamID == "" {
+		return integrations.ExternalAccount{}, fmt.Errorf("%w: slack returned no user id or no team id", integrations.ErrSignInRefused)
 	}
 	return integrations.ExternalAccount{ID: strings.ToUpper(user.UserID), DisplayName: user.Name, Organization: user.TeamID}, nil
 }

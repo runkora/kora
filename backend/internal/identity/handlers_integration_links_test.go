@@ -301,8 +301,14 @@ func TestLinkRoutes_InternalCallers(t *testing.T) {
 	if status != http.StatusOK || body["removed"] != float64(0) || len(a.store.kept) != 1 || a.store.kept[0].UID != "uid-sl" {
 		t.Errorf("sweep = %d %v, kept %+v", status, body, a.store.kept)
 	}
-	if status, _ = a.call(t, component("operator"), http.MethodPost, sweep, `{"integrations":[]}`); status != http.StatusBadRequest {
-		t.Errorf("sweep with no tenant = %d, want 400", status)
+	// A body with no list is refused: it would remove every link of the tenant.
+	for _, body := range []string{`{"integrations":[]}`, `{"tenant_id":"t1"}`, `{"tenant_id":"t1","integrations":null}`} {
+		if status, _ = a.call(t, component("operator"), http.MethodPost, sweep, body); status != http.StatusBadRequest {
+			t.Errorf("sweep with %s = %d, want 400", body, status)
+		}
+	}
+	if status, _ = a.call(t, component("operator"), http.MethodPost, sweep, `{"tenant_id":"t1","integrations":[]}`); status != http.StatusOK {
+		t.Errorf("sweep of a tenant with no integrations = %d, want 200", status)
 	}
 }
 

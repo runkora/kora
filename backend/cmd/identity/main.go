@@ -230,6 +230,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		identity.NewRedisLinkStateStore(redis.Client()),
 		identity.NewPostgresIntegrationLinkRepository(pool),
 		identityCfg.IntegrationLinks.CallbackURL,
+		svc.IsPlatformToken,
 		logger,
 	)
 	return []api.Controller{controller, identity.NewLinkController(controller, links, logger)}, nil
