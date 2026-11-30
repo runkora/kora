@@ -388,7 +388,6 @@ func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // whose namespace it lives in, so applying/deleting one triggers
 // re-aggregation of the mounted gateway config.
 func (r *TenantReconciler) connectionToTenants(ctx context.Context, conn client.Object) []reconcile.Request {
-
 	list := &KoraTenantList{}
 	if err := r.List(ctx, list); err != nil {
 		r.Logger.Error(ctx, "failed to list KoraTenants for connection watch",
