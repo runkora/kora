@@ -210,8 +210,23 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 		config["api_base_url"] != "https://ghe.example.org/api/v3" || config["permissions"].(map[string]any)["contents"] != "write" {
 		t.Errorf("Connection spec = %+v config = %v", conn.Spec, config)
 	}
-	if srv.Spec.Endpoint != "https://mcp.example.org/mcp/" || srv.Spec.DisplayName != "example-org" || srv.Spec.Auth != nil {
-		t.Errorf("MCPServer spec = %+v", srv.Spec)
+	// The credential is minted from the projected Connection, which carries the Integration's name.
+	if srv.Spec.Endpoint != "https://mcp.example.org/mcp/" || srv.Spec.DisplayName != "example-org" ||
+		srv.Spec.Auth == nil || srv.Spec.Auth.Connection != integ.Name || len(srv.Spec.Auth.Headers) != 0 {
+		t.Errorf("MCPServer spec = %+v auth = %+v", srv.Spec, srv.Spec.Auth)
+	}
+	if err := checkAuthConnectionOwner(ctx, f.c, srv); err != nil {
+		t.Errorf("the projected MCPServer fails the same-owner rule: %v", err)
+	}
+
+	// With no declared endpoint the server is GitHub's hosted one.
+	integ.Spec.Endpoints.MCP = ""
+	if err := f.c.Update(ctx, integ); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	if err := f.c.Get(ctx, key, srv); err != nil || srv.Spec.Endpoint != "https://api.githubcopilot.com/mcp/" {
+		t.Errorf("default endpoint = %q, err %v", srv.Spec.Endpoint, err)
 	}
 
 	f.childrenReady(t, integ.Name)

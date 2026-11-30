@@ -8,7 +8,8 @@
 //
 //   - ConfigMap kora-mcp-servers — one data key, servers.json, a JSON array of
 //     registry entries (tenant_id, name, endpoint, transport,
-//     reintrospect_interval_seconds, caller_identity, auth_headers). Non-secret
+//     reintrospect_interval_seconds, caller_identity, auth_headers,
+//     auth_connection). Non-secret
 //     metadata only.
 //   - Secret kora-mcp-server-secrets — the values auth_headers refer to,
 //     copied from Secrets in each MCPServer's namespace (mcpserver_auth.go).
@@ -91,6 +92,13 @@ type mcpServerRegistryEntry struct {
 	CallerIdentity              string `json:"caller_identity"`
 	// AuthHeaders reference values in the kora-mcp-server-secrets Secret.
 	AuthHeaders []mcpAuthHeaderEntry `json:"auth_headers,omitempty"`
+	// AuthConnection names the Connection in the same tenant that the
+	// tool-gateway asks the egress gateway to mint the credential from.
+	AuthConnection string `json:"auth_connection,omitempty"`
+	// IntegrationNamespace is the namespace of the Integration that projects
+	// the server. The tool-gateway holds such a server's endpoint to public
+	// addresses and Services of that namespace.
+	IntegrationNamespace string `json:"integration_namespace,omitempty"`
 
 	namespace string
 	auth      *MCPServerAuth
@@ -216,8 +224,22 @@ func (a *MCPServerAggregator) collect(ctx context.Context, nsToTenant map[string
 		return nil, fmt.Errorf("list MCPServers: %w", err)
 	}
 
-	entries, skipped := buildMCPRegistry(list.Items, nsToTenant)
-	for _, s := range skipped {
+	// The same-owner rule reads the Connection, so it runs before the pure build.
+	servers, refused := make([]MCPServer, 0, len(list.Items)), []mcpServerSkip(nil)
+	for i := range list.Items {
+		srv := &list.Items[i]
+		switch err := checkAuthConnectionOwner(ctx, a.client, srv); {
+		case errors.Is(err, ErrMCPServerConnectionNotOwned):
+			refused = append(refused, mcpServerSkip{srv.Name, srv.Namespace, err.Error()})
+		case err != nil:
+			return nil, fmt.Errorf("MCPServer %s/%s: %w", srv.Namespace, srv.Name, err)
+		default:
+			servers = append(servers, *srv)
+		}
+	}
+
+	entries, skipped := buildMCPRegistry(servers, nsToTenant)
+	for _, s := range append(refused, skipped...) {
 		a.logger.Warn(ctx, "MCPServer excluded from registry",
 			logging.Field{Key: "mcpserver", Value: s.Name},
 			logging.Field{Key: "namespace", Value: s.Namespace},
@@ -258,7 +280,16 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			continue
 		}
 
+		authConnection := ""
+		if srv.Spec.Auth != nil {
+			authConnection = srv.Spec.Auth.Connection
+		}
+		integrationNamespace := ""
+		if integrationOwner(srv) != nil {
+			integrationNamespace = srv.Namespace
+		}
 		entries = append(entries, mcpServerRegistryEntry{
+			IntegrationNamespace:        integrationNamespace,
 			TenantID:                    tenantID,
 			Name:                        srv.Name,
 			DisplayName:                 srv.Spec.DisplayName,
@@ -268,6 +299,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			ReintrospectIntervalSeconds: srv.Spec.ReintrospectIntervalSeconds,
 			CallerIdentity:              effectiveCallerIdentity(srv.Spec.CallerIdentity),
 			AuthHeaders:                 authHeaderEntries(srv),
+			AuthConnection:              authConnection,
 			namespace:                   srv.Namespace,
 			auth:                        srv.Spec.Auth,
 		})
@@ -286,7 +318,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 
 // authHeaderEntries lists srv's credential headers for servers.json.
 func authHeaderEntries(srv *MCPServer) []mcpAuthHeaderEntry {
-	if srv.Spec.Auth == nil {
+	if srv.Spec.Auth == nil || len(srv.Spec.Auth.Headers) == 0 {
 		return nil
 	}
 	out := make([]mcpAuthHeaderEntry, 0, len(srv.Spec.Auth.Headers))

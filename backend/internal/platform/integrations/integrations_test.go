@@ -135,7 +135,7 @@ func TestGitHubChildren(t *testing.T) {
 	if got := d.Credentials.Connection(spec).Config["api_base_url"]; got != "https://ghe.example.org/api/v3" {
 		t.Errorf("api_base_url = %v", got)
 	}
-	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "" || d.Tools.MintsFromConnection() {
+	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "https://api.githubcopilot.com/mcp/" || !d.Tools.MintsFromConnection() {
 		t.Errorf("account %q, default endpoint %q, mints %v", d.Validator.Account(spec), d.Tools.DefaultEndpoint(spec), d.Tools.MintsFromConnection())
 	}
 }

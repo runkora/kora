@@ -138,7 +138,7 @@ func (r *IntegrationReconciler) project(ctx context.Context, integ *Integration)
 	integ.Status.EndpointPins = pins
 
 	want := integ.children(def, spec)
-	for _, ref := range integ.secretRefs(def, spec, want.mcpServer != nil) {
+	for _, ref := range integ.secretRefs(def, spec, want.mcpServer) {
 		if problem, err := r.checkSecret(ctx, integ.Namespace, ref); err != nil || problem != nil {
 			return problem, err
 		}
@@ -414,8 +414,12 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 	}
 	if endpoint := cmp.Or(spec.Endpoints.MCP, def.Tools.DefaultEndpoint(spec)); endpoint != "" {
 		out.mcpServer = &MCPServerSpec{DisplayName: spec.DisplayName, Endpoint: endpoint}
-		if tools != nil && !def.Tools.MintsFromConnection() {
-			out.mcpServer.Auth = tools.Auth
+		switch {
+		case def.Tools.MintsFromConnection() && out.connection != nil:
+			// The projected Connection carries the Integration's name.
+			out.mcpServer.Auth = &MCPServerAuth{Connection: i.Name}
+		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
+			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
 		}
 	}
 	return out
@@ -437,7 +441,8 @@ func integrationMayRead(secret *corev1.Secret) bool {
 }
 
 // secretRefs lists every Secret key the Integration and its children read.
-func (i *Integration) secretRefs(def integrations.Definition, spec integrations.Spec, mcp bool) []integrationSecretRef {
+// mcp is the projected MCPServer, or nil.
+func (i *Integration) secretRefs(def integrations.Definition, spec integrations.Spec, mcp *MCPServerSpec) []integrationSecretRef {
 	var refs []integrationSecretRef
 	if def.Events != nil {
 		ref := def.Events.SigningSecret(spec)
@@ -453,8 +458,8 @@ func (i *Integration) secretRefs(def integrations.Definition, spec integrations.
 	if al := i.Spec.AccountLinking; al != nil {
 		refs = append(refs, integrationSecretRef{what: "Client secret", name: al.ClientSecretRef.Name, key: al.ClientSecretRef.Key})
 	}
-	if tools := i.Spec.Tools; mcp && tools != nil && tools.Auth != nil {
-		for _, h := range tools.Auth.Headers {
+	if mcp != nil && mcp.Auth != nil {
+		for _, h := range mcp.Auth.Headers {
 			refs = append(refs, integrationSecretRef{what: "Tool credential", name: h.SecretRef.Name, key: h.SecretRef.Key})
 		}
 	}

@@ -82,6 +82,13 @@ type connectionRegistryEntry struct {
 	// CACert is the authority the gateway verifies this upstream against,
 	// carried straight from spec.caCert.
 	CACert string `json:"ca_cert,omitempty"`
+
+	// Integration names the Integration that controls the Connection. The
+	// gateway mints a token for the tool-gateway only from such a connection.
+	Integration string `json:"integration,omitempty"`
+	// Namespace is the Connection's namespace. The gateway may reach a Service
+	// there through a declared API base URL.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // ConnectionAggregator reads each active tenant's Connection CRs from its
@@ -197,14 +204,20 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 			}
 			secretData[secretRef] = material
 
+			integration := ""
+			if owner := integrationOwner(conn); owner != nil {
+				integration = owner.Name
+			}
 			entries = append(entries, connectionRegistryEntry{
-				TenantID:  tenantID,
-				Name:      conn.Name,
-				Adapter:   conn.Spec.Adapter,
-				BaseHost:  conn.Spec.BaseHost,
-				SecretRef: secretRef,
-				Config:    rawConfig(conn.Spec.Config),
-				CACert:    conn.Spec.CACert,
+				Integration: integration,
+				Namespace:   ns,
+				TenantID:    tenantID,
+				Name:        conn.Name,
+				Adapter:     conn.Spec.Adapter,
+				BaseHost:    conn.Spec.BaseHost,
+				SecretRef:   secretRef,
+				Config:      rawConfig(conn.Spec.Config),
+				CACert:      conn.Spec.CACert,
 			})
 		}
 	}

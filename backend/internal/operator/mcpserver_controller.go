@@ -97,6 +97,18 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// the aggregator: a valid server must be (re)included, and an invalid one
 	// must be excluded (e.g. it was valid before and the spec just regressed).
 	vErr := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace)
+	// The Connection can be written after its server is first reconciled, and
+	// no watch reports it. A refused server is checked again.
+	var invalid ctrl.Result
+	if vErr == nil {
+		vErr = checkAuthConnectionOwner(ctx, r.Client, srv)
+		switch {
+		case errors.Is(vErr, ErrMCPServerConnectionNotOwned):
+			invalid.RequeueAfter = declaredRetry
+		case vErr != nil:
+			return ctrl.Result{}, vErr
+		}
+	}
 
 	if syncErr := r.Aggregator.Sync(ctx); syncErr != nil {
 		return ctrl.Result{}, syncErr
@@ -108,7 +120,7 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			logging.Field{Key: "namespace", Value: srv.Namespace},
 			logging.Field{Key: "reason", Value: vErr.Error()},
 		)
-		return ctrl.Result{}, r.setStatus(ctx, srv, MCPServerPhaseInvalid,
+		return invalid, r.setStatus(ctx, srv, MCPServerPhaseInvalid,
 			metav1.ConditionFalse, "SpecInvalid", vErr.Error())
 	}
 

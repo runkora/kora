@@ -29,12 +29,20 @@ var (
 	ErrMCPServerAuthWithForward = errors.New("spec.auth cannot be combined with callerIdentity: forward")
 	// ErrMCPServerBadAuthHeader is returned for an invalid spec.auth header.
 	ErrMCPServerBadAuthHeader = errors.New("invalid spec.auth header")
+	// ErrMCPServerAuthBothSources is returned when spec.auth sets headers and a connection.
+	ErrMCPServerAuthBothSources = errors.New("spec.auth takes exactly one of headers and connection")
+	// ErrMCPServerBadAuthConnection is returned for a spec.auth.connection that cannot name a Connection.
+	ErrMCPServerBadAuthConnection = errors.New("spec.auth.connection must be a Connection name")
+	// ErrMCPServerConnectionNotOwned is returned when spec.auth.connection is
+	// set on a server that is not the one an Integration projects beside that
+	// Connection. A hand-written server could send the token to any endpoint.
+	ErrMCPServerConnectionNotOwned = errors.New("spec.auth.connection is accepted only on the MCPServer an Integration projects with that Connection")
 	// ErrMCPCredentialUnavailable is returned when a referenced Secret value
 	// cannot be used. The server stays registered and its calls fail closed.
 	ErrMCPCredentialUnavailable = errors.New("credential unavailable")
 )
 
-// validateMCPServerAuth checks spec.auth. Errors carry header names only.
+// validateMCPServerAuth checks spec.auth: one credential source, well formed.
 func validateMCPServerAuth(spec MCPServerSpec) error {
 	if spec.Auth == nil {
 		return nil
@@ -42,11 +50,25 @@ func validateMCPServerAuth(spec MCPServerSpec) error {
 	if spec.CallerIdentity == CallerIdentityForward {
 		return ErrMCPServerAuthWithForward
 	}
-	if n := len(spec.Auth.Headers); n == 0 || n > platformconns.MaxAPIKeyHeaders {
+	if spec.Auth.Connection != "" {
+		if len(spec.Auth.Headers) > 0 {
+			return ErrMCPServerAuthBothSources
+		}
+		if len(validation.IsDNS1123Label(spec.Auth.Connection)) > 0 {
+			return ErrMCPServerBadAuthConnection
+		}
+		return nil
+	}
+	return validateMCPAuthHeaders(spec.Auth.Headers)
+}
+
+// validateMCPAuthHeaders checks spec.auth.headers. Errors carry header names only.
+func validateMCPAuthHeaders(headers []MCPServerAuthHeader) error {
+	if n := len(headers); n == 0 || n > platformconns.MaxAPIKeyHeaders {
 		return fmt.Errorf("%w: spec.auth.headers must list 1 to %d headers", ErrMCPServerBadAuthHeader, platformconns.MaxAPIKeyHeaders)
 	}
-	seen := make(map[string]bool, len(spec.Auth.Headers))
-	for _, h := range spec.Auth.Headers {
+	seen := make(map[string]bool, len(headers))
+	for _, h := range headers {
 		lower := strings.ToLower(h.Name)
 		switch {
 		case len(h.Name) > platformconns.MaxHeaderNameLength:
@@ -67,6 +89,42 @@ func validateMCPServerAuth(spec MCPServerSpec) error {
 		seen[lower] = true
 	}
 	return nil
+}
+
+// checkAuthConnectionOwner applies the same-owner rule to a server with
+// spec.auth.connection: the server and the Connection are both projected by
+// one Integration.
+func checkAuthConnectionOwner(ctx context.Context, c client.Reader, srv *MCPServer) error {
+	if srv.Spec.Auth == nil || srv.Spec.Auth.Connection == "" {
+		return nil
+	}
+	owner := integrationOwner(srv)
+	if owner == nil {
+		return ErrMCPServerConnectionNotOwned
+	}
+	conn := &Connection{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: srv.Namespace, Name: srv.Spec.Auth.Connection}, conn); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrMCPServerConnectionNotOwned
+		}
+		return fmt.Errorf("get Connection %q: %w", srv.Spec.Auth.Connection, err)
+	}
+	if connOwner := integrationOwner(conn); connOwner == nil || connOwner.UID != owner.UID {
+		return ErrMCPServerConnectionNotOwned
+	}
+	return nil
+}
+
+// integrationOwner returns the Integration that projects obj, or nil. A
+// projected child carries its Integration's name, and the Integration
+// reconciler overwrites the spec of a child with that name. A controller
+// reference on a resource with any other name was written by hand.
+func integrationOwner(obj metav1.Object) *metav1.OwnerReference {
+	owner := metav1.GetControllerOf(obj)
+	if owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() || owner.Name != obj.GetName() {
+		return nil
+	}
+	return owner
 }
 
 // mcpSecretKey is the aggregated Secret's data key for one header. Keying on
