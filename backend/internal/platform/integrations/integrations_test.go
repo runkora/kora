@@ -102,6 +102,10 @@ func TestValidateEndpoints(t *testing.T) {
 		"http://fake.kora-tenant-example.svc:8080",
 		"http://fake.kora-tenant-example.svc.cluster.local/mcp",
 		"https://fake.kora-tenant-example.svc/mcp",
+		"https://GHE.Example.Org:8443/api/v3",
+		"https://ghe.example.org./api/v3",
+		"http://Fake.kora-tenant-example.svc.:8080",
+		"https://xn--bcher-kva.example.org",
 	}
 	refused := []string{
 		"http://ghe.example.org", "ftp://ghe.example.org", "ghe.example.org", "https://user:pw@ghe.example.org",
@@ -112,6 +116,19 @@ func TestValidateEndpoints(t *testing.T) {
 		// Addresses and names that stay inside the cluster or the host.
 		"https://169.254.169.254/latest", "https://10.0.0.1", "https://[::1]:8443", "https://localhost",
 		"https://metadata.google.internal", "https://kubernetes.default.svc", "https://kubernetes", "https://printer.local",
+		// A trailing dot and mixed case do not pass the deny list.
+		"https://localhost.", "https://LOCALHOST", "https://kubernetes.default.svc.", "https://Kubernetes.Default.SVC",
+		"https://kora-identity.kora-system.svc.cluster.local.", "https://Metadata.Google.Internal.",
+		// Numeric hosts a resolver reads as an address.
+		"https://127.1", "https://2130706433", "https://0x7f.0.0.1", "https://017700000001", "https://0x7f000001",
+		"https://example.123", "https://10.0.0.1.", "https://1.1",
+		// IPv6 literals, with and without a zone.
+		"https://[fe80::1%25eth0]", "https://[::ffff:10.0.0.1]", "https://[2606:50c0:8000::154]",
+		// Userinfo, an empty host, and hosts that are not plain DNS labels.
+		"https://ghe.example.org@10.0.0.1", "https://a@ghe.example.org", "https://", "https://:8443", "https:///path",
+		"https://b\u00fccher.example.org", "https://ghe%2eexample.org", "https://ghe_1.example.org", "https://-ghe.example.org",
+		"https://ghe..example.org", "https://.example.org", "https://ghe.example.o",
+		"http://fake.kora-tenant-example.svc.cluster.local.evil.org", "http://fake_1.kora-tenant-example.svc",
 	}
 	for _, u := range accepted {
 		if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{OAuthToken: u}); err != nil {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -179,23 +180,36 @@ func ValidateEndpoints(namespace string, e Endpoints) error {
 // InNamespaceService reports whether host is <service>.<namespace>.svc or
 // <service>.<namespace>.svc.cluster.local.
 func InNamespaceService(host, namespace string) bool {
-	host = strings.TrimSuffix(strings.ToLower(host), ".cluster.local")
+	host = strings.TrimSuffix(normalizeHost(host), ".cluster.local")
 	service, ok := strings.CutSuffix(host, "."+namespace+".svc")
-	return ok && namespace != "" && service != "" && !strings.Contains(service, ".")
+	return ok && namespace != "" && dnsLabel.MatchString(service)
 }
 
-// publicHostName refuses IP literals, localhost and cluster-internal names.
+var (
+	dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	// alphabeticTLD rules out every numeric host form a resolver reads as an address.
+	alphabeticTLD = regexp.MustCompile(`^[a-z]{2,}$`)
+)
+
+// normalizeHost lowercases a host and drops one trailing dot.
+func normalizeHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// publicHostName accepts a dotted DNS name with an alphabetic last label that
+// is not under a cluster-internal suffix. It is the admission layer only: the
+// caller of an endpoint checks the address the name resolves to.
 func publicHostName(host string) bool {
-	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" || !strings.Contains(host, ".") {
+	labels := strings.Split(normalizeHost(host), ".")
+	if len(labels) < 2 || !alphabeticTLD.MatchString(labels[len(labels)-1]) {
 		return false
 	}
-	for _, suffix := range []string{".localhost", ".svc", ".cluster.local", ".internal", ".local"} {
-		if strings.HasSuffix(host, suffix) {
+	for _, label := range labels {
+		if !dnsLabel.MatchString(label) {
 			return false
 		}
 	}
-	return true
+	return !slices.Contains([]string{"localhost", "svc", "local", "internal"}, labels[len(labels)-1])
 }
 
 // PublicAddress reports whether a resolved address is routable outside the

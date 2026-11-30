@@ -490,12 +490,12 @@ The API and the console keep referring to a source by id. The projected source i
 
 `spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional. A value is one of two forms:
 
-*   An `https` URL to a public host name. An IP literal, `localhost`, a single-label name and a name under `.svc`, `.cluster.local`, `.internal` or `.local` are refused.
+*   An `https` URL to a public host name. The host is compared in lower case without a trailing dot. Every label is a DNS label, and the last label is alphabetic with at least two characters. An IP literal in any notation, a single-label name and a name under `.localhost`, `.svc`, `.cluster.local`, `.internal` or `.local` are refused. A URL with user information is refused.
 *   An `http` or `https` URL to a Service in the integration's own namespace. The host is `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`. A Service in any other namespace is refused.
 
 `ValidateEndpoints` in the contract package applies the rule, and a refused value sets `Accepted=False`.
 
-A host name can resolve to an internal address after validation. Each service that calls a declared endpoint checks the address it connects to: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. A caller refuses a loopback, link-local or private address unless the endpoint's host is the in-namespace Service form. `PublicAddress` and `InNamespaceService` in the contract package are the two checks.
+This admission check is the first layer. The control is the address check at connection time, because a public host name can resolve to an internal address. Each service that calls a declared endpoint checks the address it connects to: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. A caller refuses a loopback, link-local or private address unless the endpoint's host is the in-namespace Service form. `PublicAddress` and `InNamespaceService` in the contract package are the two checks.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
