@@ -84,10 +84,9 @@ func (s *SourceService) WebhookPath(sourceID string) string { return s.webhookBa
 // CreateSource registers a webhook source: it provisions a mapped SERVICE
 // principal with a policy grant for the generic run scopes, generates and
 // encrypts a signing secret, and persists the record. The raw secret and webhook
-// path are returned ONCE in the response. A provider that issues its own secret
-// takes it from the request, and the response does not echo it. It may omit the
-// secret on create: the source is stored without one and answers only the
-// provider handshake until an admin sets it.
+// path are returned ONCE in the response. A GitHub or Slack source is refused:
+// it comes from an Integration. An adapter that issues its own secret takes it
+// from the request. No provider the API creates does so today.
 func (s *SourceService) CreateSource(ctx context.Context, tenantID string, req CreateSourceRequest) (*SourceResponse, error) {
 	if !s.tenants.APIAuthoringEnabled(tenantID) {
 		return nil, declarative.ErrAPIAuthoringDisabled
@@ -412,7 +411,8 @@ func (s *SourceService) DeleteSource(ctx context.Context, tenantID, id string) e
 	if err != nil {
 		return err
 	}
-	if !s.tenants.APIAuthoringEnabled(tenantID) {
+	// A standalone GitHub or Slack source can always be deleted: it holds the name an Integration needs.
+	if !s.tenants.APIAuthoringEnabled(tenantID) && !s.registry.standalone(src) {
 		return declarative.ErrAPIAuthoringDisabled
 	}
 	if src.Source == declarative.SourceCRD {

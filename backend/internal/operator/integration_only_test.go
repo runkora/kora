@@ -35,6 +35,7 @@ func TestStandaloneGitHubAndSlackSourcesAreRefused(t *testing.T) {
 	for _, provider := range []string{"github", "slack"} {
 		t.Run(provider, func(t *testing.T) {
 			src := sourceOf("old-"+provider, provider)
+			src.Status.ID, src.Status.WebhookPath = "id-old", "/api/v1/webhooks/id-old"
 			h := newHarness(t, src, hookSecret())
 			triggers := h.clients["triggers"]
 			triggers.declared["acme"] = []declarative.Declared{{Name: src.Name, UID: string(src.UID)}}
@@ -51,6 +52,14 @@ func TestStandaloneGitHubAndSlackSourcesAreRefused(t *testing.T) {
 			}
 			if !slices.Equal(triggers.deleted, []string{"acme/" + src.Name}) {
 				t.Errorf("deleted = %v, want the source's projected row", triggers.deleted)
+			}
+			if src.Status.ID != "" || src.Status.WebhookPath != "" {
+				t.Errorf("status = %+v, want no id and no webhook path once the row is gone", src.Status)
+			}
+			// With the row gone, a later reconcile does not sweep again.
+			h.reconcile(t, declarative.KindTriggerSources, src)
+			if len(triggers.deleted) != 1 {
+				t.Errorf("deleted = %v, want one delete", triggers.deleted)
 			}
 		})
 	}
@@ -102,5 +111,25 @@ func TestSweepDropsOnlyTheStandaloneSourceRow(t *testing.T) {
 	}
 	if !slices.Equal(triggers.deleted, []string{"example/old-github"}) {
 		t.Errorf("deleted = %v, want only the standalone source", triggers.deleted)
+	}
+}
+
+// A delete the triggers service refuses leaves the id on the status, and the next reconcile tries again.
+func TestStandaloneSourceRowIsRetriedUntilRemoved(t *testing.T) {
+	src := sourceOf("old-github", "github")
+	src.Status.ID = "id-old"
+	h := newHarness(t, src, hookSecret())
+	triggers := h.clients["triggers"]
+	triggers.declared["acme"] = []declarative.Declared{{Name: src.Name, UID: string(src.UID)}}
+	triggers.failDel = true
+
+	h.reconcile(t, declarative.KindTriggerSources, src)
+	if src.Status.ID != "id-old" {
+		t.Fatalf("status id = %q, want it kept while the row exists", src.Status.ID)
+	}
+	triggers.failDel = false
+	h.reconcile(t, declarative.KindTriggerSources, src)
+	if src.Status.ID != "" || !slices.Equal(triggers.deleted, []string{"acme/old-github"}) {
+		t.Errorf("status id = %q, deleted = %v, want the row removed on the retry", src.Status.ID, triggers.deleted)
 	}
 }

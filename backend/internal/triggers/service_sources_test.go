@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 func TestCreateSource_Success(t *testing.T) {
@@ -264,5 +266,25 @@ func TestUpdateSource_UnreadableAgentIsForbidden(t *testing.T) {
 
 	if !errors.Is(err, ErrBindForbidden) {
 		t.Fatalf("got %v, want ErrBindForbidden", err)
+	}
+}
+
+// A tenant with API authoring off can still delete a GitHub source the API
+// created, which holds the name an Integration needs. Other sources stay locked.
+func TestDeleteSource_StandaloneInLockedTenant(t *testing.T) {
+	_, deps := newTestService(t)
+	gh := mustSource(t, deps.sources)
+	deps.repo.sources[gh.ID].Source = declarative.SourceAPI
+	am := apiSource(t, deps.sources)
+	deps.sources.tenants = openTenants{locked: map[string]bool{testTenant: true}}
+
+	if err := deps.sources.DeleteSource(context.Background(), testTenant, am.ID); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
+		t.Errorf("alertmanager source: err = %v, want ErrAPIAuthoringDisabled", err)
+	}
+	if err := deps.sources.DeleteSource(context.Background(), testTenant, gh.ID); err != nil {
+		t.Fatalf("standalone github source: %v", err)
+	}
+	if _, ok := deps.repo.sources[gh.ID]; ok {
+		t.Error("the standalone source should be deleted")
 	}
 }
