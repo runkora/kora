@@ -9,11 +9,19 @@ import (
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // ErrOAuthRefused is returned by ExchangeOAuthCode when GitHub answers the
 // exchange with an error, such as a code that expired or was already used.
 var ErrOAuthRefused = errors.New("github refused the oauth code")
+
+// NewSignInClient constructs the client identity links accounts with. Its
+// URLs are declared by an Integration, and the client refuses one that
+// resolves to a private address.
+func NewSignInClient(logger logging.Logger) *Client {
+	return &Client{Base: httpclient.NewForDeclaredEndpoints(tracerName, logger, clientTimeout), baseURL: DefaultBaseURL}
+}
 
 // User is the account behind a user access token.
 type User struct {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -261,6 +262,8 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 		return UserLink{}, "", fmt.Errorf("%w: %w", ErrLinkingUnavailable, err)
 	}
 
+	// The typed clients dial a Service only in the integration's own namespace.
+	ctx = httpclient.WithDeclaredNamespace(ctx, in.Namespace)
 	token, err := provider.Reader.Exchange(ctx, integrations.CodeExchange{
 		TokenURL: in.AccountLinking.TokenURL, ClientID: in.AccountLinking.ClientID, ClientSecret: secret,
 		Code: code, RedirectURI: s.callbackURL,
@@ -381,7 +384,7 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 	if err != nil {
 		return ResolvedSender{}, err
 	}
-	email, displayName, ok, err := matcher.VerifiedEmail(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
+	email, displayName, ok, err := matcher.VerifiedEmail(httpclient.WithDeclaredNamespace(ctx, in.Namespace), in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
 	if err != nil {
 		return ResolvedSender{}, fmt.Errorf("read the sender's verified email: %w", err)
 	}

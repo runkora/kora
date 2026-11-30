@@ -240,7 +240,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 // completes it through a typed client.
 func linkProviders(logger logging.Logger) identity.LinkProviders {
 	readers := map[string]integrations.AccountReader{
-		githubint.Provider: githubint.NewAccountReader(ghclient.NewClient("", logger)),
+		githubint.Provider: githubint.NewAccountReader(ghclient.NewSignInClient(logger)),
 		slackint.Provider:  slackint.NewAccountReader(slackclient.NewClient(logger)),
 	}
 	return func(provider string) (identity.LinkProvider, bool) {

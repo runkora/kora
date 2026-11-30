@@ -36,9 +36,16 @@ type Client struct {
 	*httpclient.Base
 }
 
-// NewClient constructs a Slack client.
+// NewClient constructs a Slack client. Its URLs are declared by an
+// Integration, and the client refuses one that resolves to a private address.
 func NewClient(logger logging.Logger) *Client {
-	return &Client{Base: httpclient.New(tracerName, logger, clientTimeout)}
+	return &Client{Base: httpclient.NewForDeclaredEndpoints(tracerName, logger, clientTimeout)}
+}
+
+// NewClientWith constructs a Slack client on base. Tests use it to reach a
+// local server.
+func NewClientWith(base *httpclient.Base) *Client {
+	return &Client{Base: base}
 }
 
 // result is the envelope every Slack answer carries.

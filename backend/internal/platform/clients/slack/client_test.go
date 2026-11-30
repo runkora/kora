@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -37,7 +39,7 @@ func TestOpenIDToken(t *testing.T) {
 			t.Errorf("request = %s %v", r.Method, r.PostForm)
 		}
 	})
-	client := NewClient(logging.NewLogger())
+	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
 	exchange := func() (string, error) {
 		return client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "401.501", "s3cret", "code-1", "https://console.example/cb")
 	}
@@ -66,7 +68,7 @@ func TestOpenIDUserInfo(t *testing.T) {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 		}
 	})
-	user, err := NewClient(logging.NewLogger()).OpenIDUserInfo(context.Background(), server.URL+"/api/", "xoxp-1")
+	user, err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).OpenIDUserInfo(context.Background(), server.URL+"/api/", "xoxp-1")
 	if err != nil || user.UserID != "U1" || user.TeamID != "T1" || user.Name != "Dana Lee" {
 		t.Errorf("OpenIDUserInfo = %+v, %v", user, err)
 	}
@@ -80,7 +82,7 @@ func TestUsersInfo(t *testing.T) {
 			t.Errorf("request = %s %s, Authorization %q", r.Method, r.URL, r.Header.Get("Authorization"))
 		}
 	})
-	client := NewClient(logging.NewLogger())
+	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
 	user, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1")
 	if err != nil || user.TeamID != "T1" || !user.IsEmailConfirmed || user.Profile.Email != "dana.lee@example.org" || user.Profile.DisplayName != "dana" {
 		t.Errorf("UsersInfo = %+v, %v", user, err)

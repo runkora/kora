@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -19,7 +21,7 @@ func stub(t *testing.T, answers map[string]string) (*AccountReader, string) {
 		_, _ = w.Write([]byte(answers[r.URL.Path]))
 	}))
 	t.Cleanup(server.Close)
-	return NewAccountReader(slackclient.NewClient(logging.NewLogger())), server.URL
+	return NewAccountReader(slackclient.NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))), server.URL
 }
 
 func TestAccountReader_SignIn(t *testing.T) {
