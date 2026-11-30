@@ -387,6 +387,7 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
   "connection": "github-example-org",
   "mcp_server": "github-example-org",
   "webhook_path": "/api/v1/webhooks/0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11",
+  "endpoint_pins": null,
   "ready_since": "2026-12-01T09:30:00Z",
   "fault": null,
   "account_linking": {
@@ -400,7 +401,7 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
 }
 ```
 
-A child the integration does not project is an empty string. `account_linking` is null when the spec has no `accountLinking` block, and when the definition's validation refuses the spec. The operator copies no secret for a refused spec. `namespace` and `name` form the keys of the integration's values in the `kora-integration-secrets` Secret. The registry holds no secret value. An `Integration` that is being deleted has no entry.
+A child the integration does not project is an empty string. `endpoint_pins` maps each Service host in `spec.endpoints` to its verified cluster IP (section 9). `account_linking` is null when the spec has no `accountLinking` block, and when the spec is not accepted. The operator copies no secret for a refused spec. `namespace` and `name` form the keys of the integration's values in the `kora-integration-secrets` Secret. The registry holds no secret value. An `Integration` that is being deleted has no entry.
 
 ### 6. Read API
 
@@ -499,10 +500,17 @@ This admission check is the first layer. A public host name can resolve to an in
 
 *   The check runs in the dialer on the address the socket connects to, after name resolution.
 *   A host outside the integration's namespace must resolve to a global unicast address. Loopback, private, link-local, shared, reserved, documentation and multicast addresses are refused. An IPv4-mapped, NAT64, 6to4 or Teredo address is judged by the IPv4 address it carries.
-*   A Service in the integration's namespace may resolve to a private address. It may not resolve to a loopback, link-local, unspecified or multicast address. An ExternalName Service cannot reach the node or its metadata service.
+*   A Service in the integration's namespace is dialled only at its pinned address. The address may be private. A loopback, link-local, unspecified or multicast address and a cloud metadata address are refused. A host with no pin is refused.
 *   The client follows a redirect only to the same scheme and host, and the dialer checks that connection too. It uses no proxy and opens a connection for each call.
 
 `PublicAddress` and `CheckAddress` in the contract package hold the address rules.
+
+The operator verifies each Service a declared endpoint names before any call reaches it. A person who can write the tenant namespace can create an ExternalName Service, or a Service with hand-written endpoints, that points the name at another namespace.
+
+*   The operator reads the Service and accepts it only when its type is `ClusterIP`, it has a selector and it has a cluster IP. Kubernetes then chooses its endpoints among the pods of the namespace.
+*   Any other Service, and a Service that does not exist, sets `Accepted=False` with reason `Invalid` and a message that names the Service.
+*   The operator writes the verified cluster IP to `status.endpointPins` and to the registry entry as `endpoint_pins`, keyed by host. Callers pass the pins to the helper.
+*   The operator watches Services. A Service that is recreated or changes type loses its pin until the operator verifies it again.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
@@ -530,7 +538,7 @@ The policy is a guard against a hand-written child. Anyone who can write the ten
 
 ### 11. Access
 
-*   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`.
+*   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`. It gains `get`, `list` and `watch` on Services.
 *   `kora-agents` and identity mount the `kora-integrations` ConfigMap and gain no Kubernetes access.
 *   The tool gateway gains a mesh route to the egress gateway's admin listener. It does not mount the connection registry or the connection Secrets.
 

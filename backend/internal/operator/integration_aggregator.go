@@ -33,16 +33,18 @@ const (
 type integrationRegistryEntry struct {
 	TenantID string `json:"tenant_id"`
 	// Namespace and Name form the keys of the integration's values in kora-integration-secrets.
-	Namespace      string                     `json:"namespace"`
-	Name           string                     `json:"name"`
-	UID            string                     `json:"uid"`
-	Provider       string                     `json:"provider"`
-	DisplayName    string                     `json:"display_name"`
-	Repository     string                     `json:"repository"`
-	TriggerSource  string                     `json:"trigger_source"`
-	Connection     string                     `json:"connection"`
-	MCPServer      string                     `json:"mcp_server"`
-	WebhookPath    string                     `json:"webhook_path"`
+	Namespace     string `json:"namespace"`
+	Name          string `json:"name"`
+	UID           string `json:"uid"`
+	Provider      string `json:"provider"`
+	DisplayName   string `json:"display_name"`
+	Repository    string `json:"repository"`
+	TriggerSource string `json:"trigger_source"`
+	Connection    string `json:"connection"`
+	MCPServer     string `json:"mcp_server"`
+	WebhookPath   string `json:"webhook_path"`
+	// EndpointPins is status.endpointPins: the verified address of each in-namespace Service host.
+	EndpointPins   map[string]string          `json:"endpoint_pins"`
 	ReadySince     *metav1.Time               `json:"ready_since"`
 	Fault          *IntegrationFault          `json:"fault"`
 	AccountLinking *integrationAccountLinking `json:"account_linking"`
@@ -102,8 +104,8 @@ func (a *IntegrationAggregator) Sync(ctx context.Context, current *Integration) 
 			continue
 		}
 		entry := integrationEntry(tenantID, integ, def)
-		// A spec the validator refuses publishes no sign-in client: its endpoints are unchecked.
-		if def.Validator.Validate(integ.contractSpec()) != nil {
+		// A refused spec publishes no sign-in client: its endpoints are unchecked.
+		if meta.IsStatusConditionFalse(integ.Status.Conditions, condAccepted) || def.Validator.Validate(integ.contractSpec()) != nil {
 			entry.AccountLinking = nil
 		} else if err = a.collectSecrets(ctx, integ, secrets); err != nil {
 			return err
@@ -156,6 +158,7 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 		Connection:    integ.Status.Children.Connection,
 		MCPServer:     integ.Status.Children.MCPServer,
 		WebhookPath:   integ.Status.WebhookPath,
+		EndpointPins:  integ.Status.EndpointPins,
 		Fault:         integ.Status.Fault,
 	}
 	if ready := meta.FindStatusCondition(integ.Status.Conditions, condReady); ready != nil && ready.Status == metav1.ConditionTrue {

@@ -118,6 +118,13 @@ func githubIntegration() *Integration {
 	return integ
 }
 
+// githubWithServiceEndpoint points the sign-in token endpoint at a Service of the namespace.
+func githubWithServiceEndpoint() *Integration {
+	i := githubIntegration()
+	i.Spec.Endpoints.OAuthToken = "http://fake-provider.kora-tenant-example.svc:8080/token"
+	return i
+}
+
 func slackIntegration() *Integration {
 	ref := func(key string) dv1.SecretKeyRef { return dv1.SecretKeyRef{Name: "slack-engineering", Key: key} }
 	bot := ref("bot-token")
@@ -131,6 +138,14 @@ func slackIntegration() *Integration {
 				ClientID: "4012345678.5012345678", ClientSecretRef: ref("client-secret"), EmailMatching: true,
 			},
 		},
+	}
+}
+
+// integrationService is a ClusterIP Service with a selector, the only kind an endpoint may name.
+func integrationService(name, clusterIP string) *corev1.Service {
+	return &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: integrationNS, Name: name},
+		Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP, ClusterIP: clusterIP, Selector: map[string]string{"app": name}},
 	}
 }
 
@@ -215,7 +230,7 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 // the declared headers once the resource names an endpoint.
 func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	integ := slackIntegration()
-	f := newIntegrationFixture(t, integ, slackSecret())
+	f := newIntegrationFixture(t, integ, slackSecret(), integrationService("slack-mcp", "10.43.0.5"))
 	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
 
 	f.reconcile(t, integ)
@@ -245,6 +260,13 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	}
 	if srv.Spec.DisplayName != "Engineering" || srv.Spec.Auth == nil || srv.Spec.Auth.Headers[0].SecretRef.Key != "bot-token" {
 		t.Errorf("MCPServer spec = %+v", srv.Spec)
+	}
+	// The Service the endpoint names is verified and pinned to its ClusterIP.
+	if pins := integ.Status.EndpointPins; len(pins) != 1 || pins["slack-mcp.kora-tenant-example.svc"] != "10.43.0.5" {
+		t.Errorf("endpoint pins = %v", pins)
+	}
+	if e := f.registry(t)[0]; e.EndpointPins["slack-mcp.kora-tenant-example.svc"] != "10.43.0.5" {
+		t.Errorf("registry pins = %v", e.EndpointPins)
 	}
 
 	off := false
@@ -343,6 +365,43 @@ func TestIntegrationFaults(t *testing.T) {
 			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.endpoints.oauthToken must be an https URL to a public host name, or a Service in namespace kora-tenant-example."},
 		},
 		{
+			name:      "endpoint Service that does not exist",
+			integ:     githubWithServiceEndpoint,
+			objs:      []client.Object{githubSecret()},
+			condition: condAccepted, reason: reasonInvalid,
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "Service fake-provider in spec.endpoints does not exist."},
+		},
+		{
+			name:  "endpoint Service of type ExternalName",
+			integ: githubWithServiceEndpoint,
+			objs: []client.Object{githubSecret(), &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Namespace: integrationNS, Name: "fake-provider"},
+				Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, ExternalName: "kora-identity.kora-system.svc.cluster.local"},
+			}},
+			condition: condAccepted, reason: reasonInvalid,
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "Service fake-provider in spec.endpoints is not of type ClusterIP."},
+		},
+		{
+			name:  "endpoint Service without a selector",
+			integ: githubWithServiceEndpoint,
+			objs: []client.Object{githubSecret(), &corev1.Service{
+				ObjectMeta: metav1.ObjectMeta{Namespace: integrationNS, Name: "fake-provider"},
+				Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeClusterIP, ClusterIP: "10.43.0.7"},
+			}},
+			condition: condAccepted, reason: reasonInvalid,
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "Service fake-provider in spec.endpoints has no selector."},
+		},
+		{
+			name:  "headless endpoint Service",
+			integ: githubWithServiceEndpoint,
+			objs: []client.Object{githubSecret(), func() *corev1.Service {
+				svc := integrationService("fake-provider", corev1.ClusterIPNone)
+				return svc
+			}()},
+			condition: condAccepted, reason: reasonInvalid,
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "Service fake-provider in spec.endpoints has no cluster IP."},
+		},
+		{
 			name: "namespace of no tenant",
 			integ: func() *Integration {
 				i := githubIntegration()
@@ -366,6 +425,9 @@ func TestIntegrationFaults(t *testing.T) {
 			}
 			if integ.Status.Fault == nil || *integ.Status.Fault != tt.fault {
 				t.Errorf("fault = %+v, want %+v", integ.Status.Fault, tt.fault)
+			}
+			if len(integ.Status.EndpointPins) != 0 {
+				t.Errorf("endpoint pins = %v, want none", integ.Status.EndpointPins)
 			}
 			list := &dv1.TriggerSourceList{}
 			if err := f.c.List(context.Background(), list); err != nil || len(list.Items) != 0 {
@@ -655,5 +717,41 @@ func TestIntegrationRegistryOmitsRefusedSignIn(t *testing.T) {
 	}
 	if len(secret.Data) != 0 {
 		t.Errorf("secret keys = %v, want none", secret.Data)
+	}
+}
+
+// A Service that stops being a plain ClusterIP Service loses its pin, and the
+// registry stops publishing the sign-in client that names it.
+func TestIntegrationUnpinsARetypedService(t *testing.T) {
+	integ := githubWithServiceEndpoint()
+	svc := integrationService("fake-provider", "10.43.0.7")
+	f := newIntegrationFixture(t, integ, githubSecret(), svc)
+	ctx := context.Background()
+	f.reconcile(t, integ)
+	if pins := integ.Status.EndpointPins; pins["fake-provider.kora-tenant-example.svc"] != "10.43.0.7" {
+		t.Fatalf("endpoint pins = %v", pins)
+	}
+	if e := f.registry(t)[0]; e.AccountLinking == nil || e.AccountLinking.TokenURL != "http://fake-provider.kora-tenant-example.svc:8080/token" {
+		t.Fatalf("registry entry = %+v", e)
+	}
+
+	svc.Spec.Selector = nil
+	if err := f.c.Update(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	if c := integrationCondition(t, integ, condAccepted); c.Reason != reasonInvalid || c.Message != "Service fake-provider in spec.endpoints has no selector." {
+		t.Errorf("Accepted = %+v", c)
+	}
+	e := f.registry(t)[0]
+	if len(integ.Status.EndpointPins) != 0 || len(e.EndpointPins) != 0 || e.AccountLinking != nil {
+		t.Errorf("pins = %v, registry pins = %v, account linking = %+v", integ.Status.EndpointPins, e.EndpointPins, e.AccountLinking)
+	}
+	secret := &corev1.Secret{}
+	if err := f.c.Get(ctx, client.ObjectKey{Namespace: systemNamespace, Name: integrationSecretsName}, secret); err != nil {
+		t.Fatal(err)
+	}
+	if len(secret.Data) != 0 {
+		t.Errorf("secret keys = %v, want none for a refused spec", secret.Data)
 	}
 }

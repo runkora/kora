@@ -24,12 +24,13 @@ var ErrRedirectRefused = errors.New("declared endpoint redirect refused")
 const maxDeclaredRedirects = 5
 
 // NewForDeclaredEndpoint constructs a Base for calls to an endpoint an
-// Integration in namespace declares. A tenant chooses that endpoint. Every
+// Integration in namespace declares. pins is the registry entry's
+// endpoint_pins. A tenant chooses that endpoint. Every
 // connection is checked with integrations.CheckAddress on the address it
 // resolves to. See NewDeclaredEndpointClient.
-func NewForDeclaredEndpoint(tracerName string, logger logging.Logger, timeout time.Duration, namespace string) *Base {
+func NewForDeclaredEndpoint(tracerName string, logger logging.Logger, timeout time.Duration, namespace string, pins map[string]string) *Base {
 	return &Base{
-		httpClient: NewDeclaredEndpointClient(namespace, timeout),
+		httpClient: NewDeclaredEndpointClient(namespace, pins, timeout),
 		logger:     logger,
 		tracer:     otel.Tracer(tracerName),
 	}
@@ -39,11 +40,11 @@ func NewForDeclaredEndpoint(tracerName string, logger logging.Logger, timeout ti
 // an Integration in namespace declares, for an SDK that takes a client. It
 // uses no proxy, follows no redirect to another host or scheme, and opens a
 // connection per call so that each call is checked.
-func NewDeclaredEndpointClient(namespace string, timeout time.Duration) *http.Client {
+func NewDeclaredEndpointClient(namespace string, pins map[string]string, timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout: timeout,
 		Transport: &http.Transport{
-			DialContext:           DeclaredEndpointDialContext(namespace),
+			DialContext:           DeclaredEndpointDialContext(namespace, pins),
 			DisableKeepAlives:     true,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: timeout,
@@ -56,25 +57,25 @@ func NewDeclaredEndpointClient(namespace string, timeout time.Duration) *http.Cl
 // endpoint an Integration in namespace declares. The check runs in the
 // dialer's Control, on the address the socket connects to. A name that passes
 // admission and resolves to an internal address is refused there.
-func DeclaredEndpointDialContext(namespace string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+func DeclaredEndpointDialContext(namespace string, pins map[string]string) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, fmt.Errorf("split %q: %w", addr, err)
 		}
-		dialer := &net.Dialer{Timeout: 10 * time.Second, Control: declaredEndpointControl(host, namespace)}
+		dialer := &net.Dialer{Timeout: 10 * time.Second, Control: declaredEndpointControl(host, namespace, pins)}
 		return dialer.DialContext(ctx, network, addr)
 	}
 }
 
 // declaredEndpointControl checks the resolved address of one connection to host.
-func declaredEndpointControl(host, namespace string) func(network, address string, _ syscall.RawConn) error {
+func declaredEndpointControl(host, namespace string, pins map[string]string) func(network, address string, _ syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
 		resolved, err := netip.ParseAddrPort(address)
 		if err != nil {
 			return fmt.Errorf("%w: %s", integrations.ErrAddressRefused, address)
 		}
-		return integrations.CheckAddress(host, namespace, resolved.Addr())
+		return integrations.CheckAddress(host, namespace, pins, resolved.Addr())
 	}
 }
 

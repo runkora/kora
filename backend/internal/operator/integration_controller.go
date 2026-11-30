@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -119,10 +120,15 @@ func (r *IntegrationReconciler) project(ctx context.Context, integ *Integration)
 		return notAccepted(reasonInvalid, "Manifest is invalid", fmt.Sprintf("Provider %q is not an integration.", integ.Spec.Provider)), nil
 	}
 	spec := integ.contractSpec()
-	if err := def.Validator.Validate(spec); err != nil {
+	if err = def.Validator.Validate(spec); err != nil {
 		return notAccepted(reasonInvalid, "Manifest is invalid", strings.TrimPrefix(err.Error(), integrations.ErrInvalid.Error()+": ")+"."), nil
 	}
 	spec.DisplayName = cmp.Or(spec.DisplayName, def.Validator.Account(spec))
+	pins, problem, err := r.pinEndpoints(ctx, integ)
+	if err != nil || problem != nil {
+		return problem, err
+	}
+	integ.Status.EndpointPins = pins
 
 	want := integ.children(def, spec)
 	for _, ref := range integ.secretRefs(def, spec, want.mcpServer != nil) {
@@ -186,6 +192,46 @@ func (r *IntegrationReconciler) writeChildren(ctx context.Context, integ *Integr
 		return childNotReady("MCPServer", srv.Name, srv.Status.Conditions), nil
 	}
 	return nil, nil
+}
+
+// pinEndpoints verifies each Service a declared endpoint names and returns
+// its ClusterIP by host. Only a ClusterIP Service with a selector is accepted:
+// Kubernetes chooses its endpoints among the namespace's pods. An ExternalName
+// Service or hand-written endpoints could point the name at another namespace.
+func (r *IntegrationReconciler) pinEndpoints(ctx context.Context, integ *Integration) (map[string]string, *integrationProblem, error) {
+	var pins map[string]string
+	e := integ.Spec.Endpoints
+	for _, raw := range []string{e.API, e.OAuthAuthorize, e.OAuthToken, e.MCP} {
+		u, err := url.Parse(raw)
+		if raw == "" || err != nil || !integrations.InNamespaceService(u.Hostname(), integ.Namespace) {
+			continue
+		}
+		host := integrations.PinKey(u.Hostname())
+		name, _, _ := strings.Cut(host, ".")
+		svc := &corev1.Service{}
+		err = r.Get(ctx, client.ObjectKey{Namespace: integ.Namespace, Name: name}, svc)
+		var reason string
+		switch {
+		case apierrors.IsNotFound(err):
+			reason = "does not exist"
+		case err != nil:
+			return nil, nil, fmt.Errorf("get Service %s/%s: %w", integ.Namespace, name, err)
+		case svc.Spec.Type != corev1.ServiceTypeClusterIP:
+			reason = "is not of type ClusterIP"
+		case len(svc.Spec.Selector) == 0:
+			reason = "has no selector"
+		case svc.Spec.ClusterIP == "" || svc.Spec.ClusterIP == corev1.ClusterIPNone:
+			reason = "has no cluster IP"
+		}
+		if reason != "" {
+			return nil, notAccepted(reasonInvalid, "Manifest is invalid", fmt.Sprintf("Service %s in spec.endpoints %s.", name, reason)), nil
+		}
+		if pins == nil {
+			pins = map[string]string{}
+		}
+		pins[host] = svc.Spec.ClusterIP
+	}
+	return pins, nil, nil
 }
 
 // childNotReady reports a child that exists and is not ready, with the
@@ -308,6 +354,9 @@ func setIntegrationStatus(integ *Integration, problem *integrationProblem) {
 	failed := condFalse(problem.reason, problem.fault.Message)
 	if problem.condition == condProjected {
 		set(condAccepted, condTrue(reasonAccepted, ""))
+	} else {
+		// A refused spec keeps no verified endpoint: callers refuse an unpinned Service.
+		s.EndpointPins = nil
 	}
 	set(problem.condition, failed)
 	set(condReady, failed)
@@ -429,7 +478,7 @@ func (i *Integration) contractSpec() integrations.Spec {
 }
 
 // SetupWithManager reconciles an Integration when it changes, when a child
-// changes, and when a labeled Secret in its namespace changes.
+// changes, and when a labeled Secret or a Service in its namespace changes.
 func (r *IntegrationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		// Status updates reconcile too: the registry is rendered from every Integration's status.
@@ -437,16 +486,18 @@ func (r *IntegrationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&dv1.TriggerSource{}).
 		Owns(&Connection{}).
 		Owns(&MCPServer{}).
-		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.enqueueSecretUsers)).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.enqueueNamespace)).
+		// A Service an endpoint names is verified again when it changes.
+		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.enqueueNamespace)).
 		Complete(r)
 }
 
-// enqueueSecretUsers maps a Secret change to the Integrations in its
+// enqueueNamespace maps a Secret or Service change to the Integrations in its
 // namespace. The cache holds only Secrets labeled for a TriggerSource.
-func (r *IntegrationReconciler) enqueueSecretUsers(ctx context.Context, obj client.Object) []reconcile.Request {
+func (r *IntegrationReconciler) enqueueNamespace(ctx context.Context, obj client.Object) []reconcile.Request {
 	list := &IntegrationList{}
 	if err := r.List(ctx, list, client.InNamespace(obj.GetNamespace())); err != nil {
-		r.Logger.Error(ctx, "list Integrations for a Secret", logging.Field{Key: "error", Value: err.Error()})
+		r.Logger.Error(ctx, "list Integrations of a namespace", logging.Field{Key: "error", Value: err.Error()})
 		return nil
 	}
 	reqs := make([]reconcile.Request, 0, len(list.Items))

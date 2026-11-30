@@ -77,6 +77,10 @@ rules:
   - apiGroups: ["runkora.io"]
     resources: ["triggersources", "connections", "mcpservers"]
     verbs: ["create", "patch", "delete"]
+  # A Service an Integration's endpoint names is verified before any call reaches it.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
   # Status conditions. Connection and OAuthClient have none.
   - apiGroups: ["runkora.io"]
     resources: ["koratenants/status", "mcpservers/status", "sandboximages/status", "skillmarketplaces/status"]

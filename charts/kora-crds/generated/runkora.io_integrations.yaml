@@ -355,6 +355,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              endpointPins:
+                additionalProperties:
+                  type: string
+                description: |-
+                  EndpointPins maps each Service host in spec.endpoints to the ClusterIP
+                  the operator verified. A caller reaches that host at this address only.
+                type: object
               fault:
                 description: Fault is the one problem the console shows. It is unset
                   on a working integration.

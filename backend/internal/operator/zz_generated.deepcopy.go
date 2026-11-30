@@ -310,6 +310,13 @@ func (in *IntegrationSpec) DeepCopy() *IntegrationSpec {
 func (in *IntegrationStatus) DeepCopyInto(out *IntegrationStatus) {
 	*out = *in
 	out.Children = in.Children
+	if in.EndpointPins != nil {
+		in, out := &in.EndpointPins, &out.EndpointPins
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.Fault != nil {
 		in, out := &in.Fault, &out.Fault
 		*out = new(IntegrationFault)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 )
 
 // ErrAddressRefused is returned for a declared endpoint whose host resolves
@@ -90,27 +91,41 @@ func PublicAddress(addr netip.Addr) bool {
 	return globalIPv6.Contains(addr) && !within(addr, nonPublicIPv6)
 }
 
+// metadataServices are the cloud metadata addresses outside the link-local ranges.
+var metadataServices = prefixes("fd00:ec2::254/128", "100.100.100.200/32", "192.0.0.192/32", "168.63.129.16/32")
+
 // nodeLocal reports an address that reaches the node or its metadata
-// service: loopback, link-local, unspecified and multicast.
+// service: loopback, link-local, unspecified, multicast and the metadata addresses.
 func nodeLocal(addr netip.Addr) bool {
-	return addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() || addr.IsMulticast()
+	return addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsUnspecified() || addr.IsMulticast() || within(addr, metadataServices)
 }
 
+// PinKey is the key of a host in an integration's endpoint pins.
+func PinKey(host string) string { return normalizeHost(host) }
+
 // CheckAddress decides whether a call to a declared endpoint may connect to
-// addr, the address host resolved to. A Service in the integration's
-// namespace may resolve to a private address and never to a node-local one.
-// Every other host must resolve to a public address.
-func CheckAddress(host, namespace string, addr netip.Addr) error {
+// addr, the address host resolved to. pins maps each Service host the
+// operator verified to its ClusterIP.
+//
+// A Service in the integration's namespace is reached only at its pinned
+// address, which may be private and is never node-local. A host with no pin
+// is refused. Every other host must resolve to a public address.
+func CheckAddress(host, namespace string, pins map[string]string, addr netip.Addr) error {
 	if !InNamespaceService(host, namespace) {
 		if PublicAddress(addr) {
 			return nil
 		}
 		return fmt.Errorf("%w: %s resolves to %s, which is not a public address", ErrAddressRefused, host, addr)
 	}
-	for _, a := range append(embeddedIPv4(addr), addr) {
-		if !a.IsValid() || nodeLocal(a) {
-			return fmt.Errorf("%w: %s resolves to %s, an address of the node", ErrAddressRefused, host, addr)
-		}
+	pin, err := netip.ParseAddr(pins[PinKey(host)])
+	if err != nil {
+		return fmt.Errorf("%w: Service %s is not verified", ErrAddressRefused, host)
+	}
+	if !addr.IsValid() || addr.Unmap() != pin.Unmap() {
+		return fmt.Errorf("%w: %s resolves to %s, not its verified address %s", ErrAddressRefused, host, addr, pin)
+	}
+	if slices.ContainsFunc(append(embeddedIPv4(addr), addr), nodeLocal) {
+		return fmt.Errorf("%w: %s resolves to %s, an address of the node", ErrAddressRefused, host, addr)
 	}
 	return nil
 }

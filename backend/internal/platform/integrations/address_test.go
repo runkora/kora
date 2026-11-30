@@ -51,6 +51,15 @@ func TestPublicAddress(t *testing.T) {
 
 func TestCheckAddress(t *testing.T) {
 	const ns = "kora-tenant-example"
+	pins := map[string]string{
+		"fake.kora-tenant-example.svc":               "10.43.0.5",
+		"fake.kora-tenant-example.svc.cluster.local": "fd00:43::5",
+		"node.kora-tenant-example.svc":               "127.0.0.1",
+		"meta.kora-tenant-example.svc":               "169.254.169.254",
+		"ec2.kora-tenant-example.svc":                "fd00:ec2::254",
+		"ali.kora-tenant-example.svc":                "100.100.100.200",
+		"bad.kora-tenant-example.svc":                "not-an-address",
+	}
 	tests := []struct {
 		host, addr string
 		allowed    bool
@@ -59,25 +68,29 @@ func TestCheckAddress(t *testing.T) {
 		{"ghe.example.org", "10.43.0.5", false},
 		{"ghe.example.org", "169.254.169.254", false},
 		{"ghe.example.org", "127.0.0.1", false},
-		// A Service of the integration's namespace may be private.
+		// A verified Service of the integration's namespace is reached at its pin, which may be private.
 		{"fake.kora-tenant-example.svc", "10.43.0.5", true},
-		{"fake.kora-tenant-example.svc.cluster.local", "fd00::5", true},
-		{"fake.kora-tenant-example.svc", "140.82.112.3", true},
-		// It still cannot reach the node or the metadata service.
+		{"Fake.kora-tenant-example.svc.", "10.43.0.5", true},
+		{"fake.kora-tenant-example.svc", "::ffff:10.43.0.5", true},
+		{"fake.kora-tenant-example.svc.cluster.local", "fd00:43::5", true},
+		// Any other address is refused: an ExternalName or hand-made endpoints moved the name.
+		{"fake.kora-tenant-example.svc", "10.43.0.9", false},
+		{"fake.kora-tenant-example.svc", "140.82.112.3", false},
 		{"fake.kora-tenant-example.svc", "127.0.0.1", false},
-		{"fake.kora-tenant-example.svc", "::1", false},
 		{"fake.kora-tenant-example.svc", "169.254.169.254", false},
-		{"fake.kora-tenant-example.svc", "fe80::1", false},
-		{"fake.kora-tenant-example.svc", "0.0.0.0", false},
-		{"fake.kora-tenant-example.svc", "224.0.0.1", false},
-		{"fake.kora-tenant-example.svc", "::ffff:169.254.169.254", false},
-		{"fake.kora-tenant-example.svc", "64:ff9b::a9fe:a9fe", false},
-		{"fake.kora-tenant-example.svc", "::ffff:127.0.0.1", false},
+		// A Service the operator has not verified has no pin.
+		{"other.kora-tenant-example.svc", "10.43.0.7", false},
+		{"bad.kora-tenant-example.svc", "10.43.0.7", false},
+		// A pin never admits the node or a metadata service.
+		{"node.kora-tenant-example.svc", "127.0.0.1", false},
+		{"meta.kora-tenant-example.svc", "169.254.169.254", false},
+		{"ec2.kora-tenant-example.svc", "fd00:ec2::254", false},
+		{"ali.kora-tenant-example.svc", "100.100.100.200", false},
 		// Another namespace's Service gets no allowance.
 		{"kora-identity.kora-system.svc", "10.43.0.5", false},
 	}
 	for _, tt := range tests {
-		err := integrations.CheckAddress(tt.host, ns, netip.MustParseAddr(tt.addr))
+		err := integrations.CheckAddress(tt.host, ns, pins, netip.MustParseAddr(tt.addr))
 		if tt.allowed && err != nil {
 			t.Errorf("CheckAddress(%s, %s) = %v, want allowed", tt.host, tt.addr, err)
 		}
@@ -85,7 +98,12 @@ func TestCheckAddress(t *testing.T) {
 			t.Errorf("CheckAddress(%s, %s) = %v, want ErrAddressRefused", tt.host, tt.addr, err)
 		}
 	}
-	if err := integrations.CheckAddress("fake.kora-tenant-example.svc", ns, netip.Addr{}); !errors.Is(err, integrations.ErrAddressRefused) {
+	for _, none := range []map[string]string{nil, {}} {
+		if err := integrations.CheckAddress("fake.kora-tenant-example.svc", ns, none, netip.MustParseAddr("10.43.0.5")); !errors.Is(err, integrations.ErrAddressRefused) {
+			t.Errorf("an in-namespace Service with no pins = %v, want ErrAddressRefused", err)
+		}
+	}
+	if err := integrations.CheckAddress("fake.kora-tenant-example.svc", ns, pins, netip.Addr{}); !errors.Is(err, integrations.ErrAddressRefused) {
 		t.Errorf("the zero address for an in-namespace Service = %v, want ErrAddressRefused", err)
 	}
 }

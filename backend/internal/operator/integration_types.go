@@ -142,6 +142,10 @@ type IntegrationStatus struct {
 	WebhookPath string `json:"webhookPath,omitempty"`
 	// +optional
 	Children IntegrationChildren `json:"children,omitempty"`
+	// EndpointPins maps each Service host in spec.endpoints to the ClusterIP
+	// the operator verified. A caller reaches that host at this address only.
+	// +optional
+	EndpointPins map[string]string `json:"endpointPins,omitempty"`
 	// Fault is the one problem the console shows. It is unset on a working integration.
 	// +optional
 	Fault *IntegrationFault `json:"fault,omitempty"`

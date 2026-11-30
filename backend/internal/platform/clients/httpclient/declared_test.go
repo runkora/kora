@@ -16,6 +16,8 @@ import (
 
 const declaredNS = "kora-tenant-example"
 
+var declaredPins = map[string]string{"fake.kora-tenant-example.svc": "10.43.0.5"}
+
 // The control decides on the resolved address and the host that was dialed.
 func TestDeclaredEndpointControl(t *testing.T) {
 	tests := []struct {
@@ -28,13 +30,15 @@ func TestDeclaredEndpointControl(t *testing.T) {
 		{"ghe.example.org", "169.254.169.254:80", false},
 		{"ghe.example.org", "[::ffff:10.0.0.1]:443", false},
 		{"fake.kora-tenant-example.svc", "10.43.0.5:8080", true},
+		{"fake.kora-tenant-example.svc", "10.43.0.9:8080", false},
 		{"fake.kora-tenant-example.svc", "127.0.0.1:8080", false},
 		{"fake.kora-tenant-example.svc", "169.254.169.254:80", false},
+		{"unverified.kora-tenant-example.svc", "10.43.0.5:8080", false},
 		{"kora-identity.kora-system.svc", "10.43.0.9:80", false},
 		{"ghe.example.org", "not-an-address", false},
 	}
 	for _, tt := range tests {
-		err := declaredEndpointControl(tt.host, declaredNS)("tcp", tt.address, nil)
+		err := declaredEndpointControl(tt.host, declaredNS, declaredPins)("tcp", tt.address, nil)
 		if tt.allowed && err != nil {
 			t.Errorf("%s at %s = %v, want allowed", tt.host, tt.address, err)
 		}
@@ -53,7 +57,7 @@ func TestDeclaredEndpointClientRefusesLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := NewDeclaredEndpointClient(declaredNS, 5*time.Second)
+	client := NewDeclaredEndpointClient(declaredNS, declaredPins, 5*time.Second)
 	// localhost resolves to loopback: the name is checked at connect time, not as text.
 	for _, target := range []string{srv.URL, "http://localhost:" + u.Port()} {
 		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
@@ -72,7 +76,7 @@ func TestDeclaredEndpointClientRefusesLoopback(t *testing.T) {
 		t.Error("the loopback server was reached")
 	}
 
-	base := NewForDeclaredEndpoint("test", logging.NewLoggerWithOutput(io.Discard), 5*time.Second, declaredNS)
+	base := NewForDeclaredEndpoint("test", logging.NewLoggerWithOutput(io.Discard), 5*time.Second, declaredNS, declaredPins)
 	if base.httpClient.CheckRedirect == nil || base.httpClient.Transport.(*http.Transport).Proxy != nil || !base.httpClient.Transport.(*http.Transport).DisableKeepAlives {
 		t.Error("the Base client does not carry the declared endpoint transport")
 	}
