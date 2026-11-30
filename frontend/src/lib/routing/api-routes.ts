@@ -549,8 +549,16 @@ export const ApiRoute = {
     list: (): `${typeof API_BASE}/integrations` => `${API_BASE}/integrations`,
     detail: (name: string): `${typeof API_BASE}/integrations/${string}` =>
       `${API_BASE}/integrations/${encodeURIComponent(name)}`,
-    members: (name: string): `${typeof API_BASE}/integrations/${string}/members` =>
-      `${API_BASE}/integrations/${encodeURIComponent(name)}/members`,
+    /** One page of members. An empty `search` or `state` is left out. */
+    members: (
+      name: string,
+      query: { search: string; state: string; page: number },
+    ): `${typeof API_BASE}/integrations/${string}/members?${string}` => {
+      const qs = new URLSearchParams({ page: String(query.page) });
+      if (query.search) qs.set('search', query.search);
+      if (query.state) qs.set('state', query.state);
+      return `${API_BASE}/integrations/${encodeURIComponent(name)}/members?${qs.toString()}`;
+    },
   },
 
   /**

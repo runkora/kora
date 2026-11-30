@@ -1,13 +1,13 @@
 // Client-side fetch helpers for the /api/integrations BFF routes. Never calls a backend service directly.
 
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
-import type { Integration } from '@runkora/shared/api';
-import type { IntegrationPeople, IntegrationsList, LoadError } from '../_types';
+import type { Integration, IntegrationMembersResponse } from '@runkora/shared/api';
+import type { IntegrationsList, LoadError, MembersQuery } from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: LoadError };
 
 /** Never throws; an aborted request returns an error the caller ignores. */
-async function getData<T>(url: string, signal: AbortSignal): Promise<FetchResult<T>> {
+async function getData<T>(url: string, signal?: AbortSignal): Promise<FetchResult<T>> {
   try {
     const res = await fetch(url, { cache: 'no-store', signal });
     const body = (await res.json().catch(() => ({}))) as { data?: T };
@@ -33,9 +33,11 @@ export function fetchIntegration(
   return getData(ApiRoute.integrations.detail(name), signal);
 }
 
-export function fetchIntegrationPeople(
+/** One page of the People table. */
+export function fetchIntegrationMembers(
   name: string,
-  signal: AbortSignal,
-): Promise<FetchResult<IntegrationPeople>> {
-  return getData(ApiRoute.integrations.members(name), signal);
+  query: MembersQuery,
+  signal?: AbortSignal,
+): Promise<FetchResult<IntegrationMembersResponse>> {
+  return getData(ApiRoute.integrations.members(name, query), signal);
 }

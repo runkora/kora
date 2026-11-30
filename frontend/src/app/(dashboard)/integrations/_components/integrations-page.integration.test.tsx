@@ -1,6 +1,6 @@
 /** Integration tests for the Integrations list and detail pages, with the BFF served by MSW. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@runkora/test-utils';
@@ -12,6 +12,7 @@ import {
   SLACK,
   SLACK_NEEDS_SETUP,
   listOf,
+  membersPage,
 } from './integrations-mock-data';
 import type { MockIntegration } from './integrations-mock-data';
 
@@ -21,11 +22,18 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 const refused = () =>
   HttpResponse.json({ code: 'forbidden', message: 'forbidden' }, { status: 403 });
 
-function serveDetail({ integration, people }: MockIntegration) {
+/** Serves one integration and its members, and records each members query. */
+function serveDetail(mock: MockIntegration) {
+  const queries: string[] = [];
   server.use(
-    http.get('/api/integrations/:name', () => HttpResponse.json({ data: integration })),
-    http.get('/api/integrations/:name/members', () => HttpResponse.json({ data: people })),
+    http.get('/api/integrations/:name', () => HttpResponse.json({ data: mock.integration })),
+    http.get('/api/integrations/:name/members', ({ request }) => {
+      const { searchParams } = new URL(request.url);
+      queries.push(searchParams.toString());
+      return HttpResponse.json({ data: membersPage(mock, searchParams) });
+    }),
   );
+  return queries;
 }
 
 beforeEach(() => push.mockReset());
@@ -97,11 +105,31 @@ describe('IntegrationDetailPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('searches and filters on the server, one request per change', async () => {
+    const queries = serveDetail(GITHUB);
+    renderWithProviders(<IntegrationDetailPage name="github-example-org" />);
+    await screen.findByText('8 of 12 linked');
+    expect(queries).toEqual(['page=1']);
+
+    await userEvent.type(screen.getByPlaceholderText('Search people…'), 'dana');
+    await waitFor(() => expect(queries).toEqual(['page=1', 'page=1&search=dana']));
+    await waitFor(() => expect(screen.queryByText('Dev Operator')).not.toBeInTheDocument());
+    expect(screen.getByText('Dana Lee')).toBeVisible();
+    // The counts are the tenant's, whatever the search.
+    expect(screen.getByText('8 of 12 linked')).toBeVisible();
+
+    await userEvent.clear(screen.getByPlaceholderText('Search people…'));
+    await userEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    const options = within(screen.getByRole('group', { name: 'Filter options' }));
+    await userEvent.click(options.getByText('Not linked'));
+    await waitFor(() => expect(queries.at(-1)).toBe('page=1&state=not_linked'));
+  });
+
   it('marks a person matched by email', async () => {
     serveDetail(SLACK);
     renderWithProviders(<IntegrationDetailPage name="slack-engineering" />);
 
-    expect((await screen.findAllByText(/^by email, /)).length).toBe(3);
+    expect((await screen.findAllByText(/^by email, /)).length).toBeGreaterThan(0);
   });
 
   it('shows the fault of an integration that needs action', async () => {

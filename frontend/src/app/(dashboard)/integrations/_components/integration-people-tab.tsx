@@ -9,17 +9,17 @@ import { PROVIDER_LABEL } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { relativeTime } from '@runkora/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@runkora/shared/api';
-import type { Load } from '../_hooks/use-load';
-import type { IntegrationPeople } from '../_types';
+import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
 
-function memberColumns(label: string): DataTableColumn<IntegrationMember>[] {
+function memberColumns(
+  label: string,
+  people: Pick<IntegrationPeopleState, 'filter' | 'setFilter'>,
+): DataTableColumn<IntegrationMember>[] {
   return [
     {
       id: 'person',
       header: 'Person',
       locked: true,
-      sortable: true,
-      sortAccessor: (m) => m.display_name,
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '11rem',
       cell: (m) => (
@@ -34,14 +34,17 @@ function memberColumns(label: string): DataTableColumn<IntegrationMember>[] {
       locked: true,
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '9rem',
+      // Identity filters by one state: choosing the other option replaces the first.
       filter: {
-        mode: 'client',
+        mode: 'server',
         options: [
           { value: 'linked', label: 'Linked' },
           { value: 'not_linked', label: 'Not linked' },
         ],
-        filterFn: (m, selected) =>
-          selected.size === 0 || selected.has(m.method === null ? 'not_linked' : 'linked'),
+        selected: new Set(people.filter ? [people.filter] : []),
+        onToggle: (value) =>
+          people.setFilter(value === people.filter ? '' : (value as 'linked' | 'not_linked')),
+        onClear: () => people.setFilter(''),
       },
       cell: (m) =>
         m.method === null ? (
@@ -74,57 +77,65 @@ function memberColumns(label: string): DataTableColumn<IntegrationMember>[] {
 
 interface IntegrationPeopleTabProps {
   provider: IntegrationProvider;
-  load: Load<IntegrationPeople>;
+  people: IntegrationPeopleState;
 }
 
-export function IntegrationPeopleTab({ provider, load }: IntegrationPeopleTabProps) {
-  const columns = useMemo(() => memberColumns(PROVIDER_LABEL[provider]), [provider]);
-  const loaded = load.status === 'ready' ? load.data.members : null;
-  // People with an account come first; the sort is stable, so each group keeps the server's order.
-  const members = useMemo(
-    () => [...(loaded ?? [])].sort((a, b) => Number(a.method === null) - Number(b.method === null)),
-    [loaded],
+export function IntegrationPeopleTab({ provider, people }: IntegrationPeopleTabProps) {
+  const { filter, setFilter, counts, error } = people;
+  const columns = useMemo(
+    () => memberColumns(PROVIDER_LABEL[provider], { filter, setFilter }),
+    [provider, filter, setFilter],
   );
 
-  if (load.status === 'loading') return <Skeleton shape="block" width="full" size="xl" />;
-
-  if (load.status === 'error') {
-    const refused = load.error.status === 403;
+  if (error?.status === 403) {
     return (
       <EmptyState
-        icon={refused ? 'lock' : 'triangle-alert'}
-        title={refused ? 'People unavailable' : 'Could not load people'}
-        description={loadErrorMessage(load.error.status, "this tenant's people")}
+        icon="lock"
+        title="People unavailable"
+        description={loadErrorMessage(403, "this tenant's people")}
       />
     );
   }
 
   return (
     <DataTable
-      data={members}
+      data={people.members}
       columns={columns}
       getRowKey={(m) => m.id}
       noun="people"
       columnToggle={false}
-      pagination={{ pageSizeOptions: [10, 20, 50], defaultPageSize: 10 }}
+      pagination={{
+        pageSizeOptions: [10, 20, 50],
+        defaultPageSize: 10,
+        hasMore: people.hasMore,
+        onLoadMore: people.loadMore,
+        loadingMore: people.loadingMore,
+      }}
       toolbarTitle={
         <Stack direction="horizontal" align="baseline" gap="snug">
           <Text size="supporting" weight="emphasis">
             People
           </Text>
-          <Text as="span" size="caption" color="subtle" tabular>
-            {load.data.linked} of {members.length} linked
-          </Text>
+          {counts && (
+            <Text as="span" size="caption" color="subtle" tabular>
+              {counts.linked} of {counts.everyone} linked
+            </Text>
+          )}
         </Stack>
       }
       searchPlaceholder="Search people…"
-      searchFn={(m, q) =>
-        `${m.display_name} ${m.email} ${m.external_display_name ?? ''}`
-          .toLowerCase()
-          .includes(q.toLowerCase())
-      }
+      searchQuery={people.search}
+      onSearchChange={people.setSearch}
       emptyMessage="This tenant has no members."
       filteredEmptyMessage="No one matches your search."
+      error={
+        error && (
+          <Text size="supporting" color="status-error" align="center">
+            {loadErrorMessage(error.status, "this tenant's people")}
+          </Text>
+        )
+      }
+      bodyState={people.loading ? <Skeleton shape="block" width="full" size="xl" /> : undefined}
     />
   );
 }

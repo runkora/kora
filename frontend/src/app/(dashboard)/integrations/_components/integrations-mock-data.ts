@@ -1,12 +1,14 @@
-import type { MockRoutes } from '@runkora/storybook/mock-api';
+import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
 import type {
   Integration,
   IntegrationFault,
   IntegrationLinkCounts,
   IntegrationMember,
+  IntegrationMembersResponse,
   IntegrationProvider,
 } from '@runkora/shared/api';
-import type { IntegrationPeople, IntegrationsList } from '../_types';
+import { MEMBERS_PAGE_SIZE } from '../_types';
+import type { IntegrationsList } from '../_types';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -77,10 +79,10 @@ export interface IntegrationParams {
   triggers?: boolean;
 }
 
-/** An integration as the API returns it, with the people the members route returns for it. */
+/** An integration as the API returns it, with the tenant's members and their link to it. */
 export interface MockIntegration {
   integration: Integration;
-  people: IntegrationPeople;
+  people: { members: IntegrationMember[]; linked: number };
 }
 
 /** One integration and its people, from the few things the stories vary. */
@@ -185,10 +187,33 @@ export function failure(status: number): Response {
   });
 }
 
-/** The BFF routes of one integration's page. */
-export function detailRoutes({ integration, people }: MockIntegration): MockRoutes {
+/** One page of members as identity answers it: searched, filtered, in name order. */
+export function membersPage(
+  { people }: MockIntegration,
+  query: URLSearchParams,
+): IntegrationMembersResponse {
+  const search = (query.get('search') ?? '').toLowerCase();
+  const state = query.get('state');
+  const page = Number(query.get('page') ?? '1');
+  const matches = people.members
+    .filter((m) => `${m.display_name} ${m.email}`.toLowerCase().includes(search))
+    .filter((m) => !state || (state === 'linked') === (m.method !== null))
+    .sort((a, b) => a.display_name.localeCompare(b.display_name));
   return {
-    'GET /api/integrations/:name': { data: integration },
-    'GET /api/integrations/:name/members': { data: people },
+    members: matches.slice((page - 1) * MEMBERS_PAGE_SIZE, page * MEMBERS_PAGE_SIZE),
+    total: matches.length,
+    linked: people.linked,
+    page,
+    limit: MEMBERS_PAGE_SIZE,
+  };
+}
+
+/** The BFF routes of one integration's page. */
+export function detailRoutes(mock: MockIntegration): MockRoutes {
+  return {
+    'GET /api/integrations/:name': { data: mock.integration },
+    'GET /api/integrations/:name/members': ({ url }: MockRequest) => ({
+      data: membersPage(mock, url.searchParams),
+    }),
   };
 }

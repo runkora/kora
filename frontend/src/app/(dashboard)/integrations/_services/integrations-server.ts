@@ -5,15 +5,11 @@ import { ApiError, koraClient } from '@runkora/server/client';
 import type {
   Integration,
   IntegrationLinkCounts,
-  IntegrationMember,
   IntegrationMembersResponse,
   IntegrationsResponse,
 } from '@runkora/shared/api';
-import type { IntegrationsList, IntegrationPeople } from '../_types';
-
-// Identity caps a page of members at this size, as it does for users.
-const MEMBERS_PAGE_LIMIT = 100;
-const MEMBERS_MAX_PAGES = 100;
+import { MEMBERS_PAGE_SIZE } from '../_types';
+import type { IntegrationsList, MembersQuery } from '../_types';
 
 /**
  * The tenant's integrations from kora-agents, with the linked-people counts from
@@ -51,23 +47,24 @@ export async function loadIntegration(accessToken: string, name: string): Promis
 }
 
 /**
- * Every tenant member with their link state for one integration. The People
- * table searches, filters and sorts in the browser, so this reads every page.
+ * One page of the tenant's members with their link state for one integration.
+ * Identity does the search, the filter and the paging.
  */
-export async function loadIntegrationPeople(
+export async function loadIntegrationMembers(
   accessToken: string,
   name: string,
-): Promise<IntegrationPeople> {
-  const members: IntegrationMember[] = [];
-  let linked = 0;
-  for (let page = 1; page <= MEMBERS_MAX_PAGES; page++) {
-    const data = await koraClient.get<IntegrationMembersResponse>(
-      `/identity/integrations/${encodeURIComponent(name)}/members?limit=${MEMBERS_PAGE_LIMIT}&page=${page}`,
-      { Authorization: `Bearer ${accessToken}` },
-    );
-    members.push(...(data?.members ?? []));
-    linked = data?.linked ?? linked;
-    if (!data?.members?.length || members.length >= (data.total ?? 0)) break;
-  }
-  return { members, linked };
+  query: MembersQuery,
+): Promise<IntegrationMembersResponse> {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    limit: String(MEMBERS_PAGE_SIZE),
+  });
+  if (query.search) params.set('search', query.search);
+  if (query.state) params.set('state', query.state);
+  const data = await koraClient.get<IntegrationMembersResponse>(
+    `/identity/integrations/${encodeURIComponent(name)}/members?${params.toString()}`,
+    { Authorization: `Bearer ${accessToken}` },
+  );
+  if (!data) throw new ApiError(502, 'UPSTREAM_ERROR', 'empty members response');
+  return data;
 }

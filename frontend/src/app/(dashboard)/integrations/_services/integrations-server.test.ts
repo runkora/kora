@@ -10,17 +10,10 @@ vi.mock('@runkora/server/client', async () => ({
 }));
 vi.mock('@runkora/server/agents-client', () => ({ agentsClient: () => ({ get: agentsGet }) }));
 
-import { loadIntegration, loadIntegrationPeople, loadIntegrations } from './integrations-server';
+import { loadIntegration, loadIntegrationMembers, loadIntegrations } from './integrations-server';
 
 const GITHUB = { name: 'github-example-org', provider: 'github', display_name: 'example-org' };
 const AUTH = { Authorization: 'Bearer token' };
-
-const member = (i: number) => ({
-  id: `usr_${i}`,
-  email: `person${i}@example.org`,
-  display_name: `Person ${i}`,
-  method: null,
-});
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -72,21 +65,26 @@ describe('loadIntegration', () => {
   });
 });
 
-describe('loadIntegrationPeople', () => {
-  it('reads every page of members', async () => {
-    const first = Array.from({ length: 100 }, (_, i) => member(i));
-    const second = [member(100), member(101)];
-    identityGet
-      .mockResolvedValueOnce({ members: first, total: 102, linked: 7, page: 1, limit: 100 })
-      .mockResolvedValueOnce({ members: second, total: 102, linked: 7, page: 2, limit: 100 });
+describe('loadIntegrationMembers', () => {
+  it('reads one page with the search and the filter', async () => {
+    const page = { members: [], total: 0, linked: 7, page: 2, limit: 50 };
+    identityGet.mockResolvedValue(page);
 
-    const people = await loadIntegrationPeople('token', 'github-example-org');
+    const query = { search: 'dana lee', state: 'linked' as const, page: 2 };
+    expect(await loadIntegrationMembers('token', 'github-example-org', query)).toEqual(page);
+    expect(identityGet).toHaveBeenCalledTimes(1);
+    expect(identityGet).toHaveBeenCalledWith(
+      '/identity/integrations/github-example-org/members?page=2&limit=50&search=dana+lee&state=linked',
+      AUTH,
+    );
+  });
 
-    expect(people.members).toHaveLength(102);
-    expect(people.linked).toBe(7);
-    expect(identityGet).toHaveBeenCalledTimes(2);
-    expect(identityGet).toHaveBeenLastCalledWith(
-      '/identity/integrations/github-example-org/members?limit=100&page=2',
+  it('leaves an empty search and filter out', async () => {
+    identityGet.mockResolvedValue({ members: [], total: 0, linked: 0, page: 1, limit: 50 });
+
+    await loadIntegrationMembers('token', 'github-example-org', { search: '', state: '', page: 1 });
+    expect(identityGet).toHaveBeenCalledWith(
+      '/identity/integrations/github-example-org/members?page=1&limit=50',
       AUTH,
     );
   });
@@ -94,8 +92,8 @@ describe('loadIntegrationPeople', () => {
   it('throws the refusal of a caller who cannot read the tenant people', async () => {
     identityGet.mockRejectedValue(new ApiError(403, 'forbidden', 'forbidden'));
 
-    await expect(loadIntegrationPeople('token', 'github-example-org')).rejects.toMatchObject({
-      status: 403,
-    });
+    await expect(
+      loadIntegrationMembers('token', 'github-example-org', { search: '', state: '', page: 1 }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });
