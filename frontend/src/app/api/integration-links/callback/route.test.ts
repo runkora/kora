@@ -24,11 +24,14 @@ const LINK = {
   return_to: '/profile',
 };
 
+/** The request as the container sees it: its own bind address, with the ingress's host and scheme. */
+function request(query: string, headers: Record<string, string>): NextRequest {
+  return new NextRequest(`http://0.0.0.0:3000/api/integration-links/callback${query}`, { headers });
+}
+
 /** Where the callback sends the browser, as a path with its query. */
 async function landing(query: string): Promise<string> {
-  const res = await GET(
-    new NextRequest(`https://console.test/api/integration-links/callback${query}`),
-  );
+  const res = await GET(request(query, { host: 'console.test', 'x-forwarded-proto': 'https' }));
   expect(res.status).toBe(307);
   const url = new URL(res.headers.get('location') ?? '');
   expect(url.origin).toBe('https://console.test');
@@ -78,5 +81,29 @@ describe('GET /api/integration-links/callback', () => {
       '/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
     );
     expect(completeIntegrationLink).not.toHaveBeenCalled();
+  });
+
+  it('redirects to the host the browser used when nothing forwards a scheme', async () => {
+    completeIntegrationLink.mockResolvedValue(LINK);
+
+    const res = await GET(request('?code=abc&state=xyz', { host: 'kora.localhost:9890' }));
+    expect(res.headers.get('location')).toBe(
+      'http://kora.localhost:9890/profile?linked=github-example-org',
+    );
+  });
+
+  it('prefers the forwarded host and the first forwarded scheme', async () => {
+    vi.mocked(isSessionValid).mockReturnValue(false);
+
+    const res = await GET(
+      request('?code=abc&state=xyz', {
+        host: 'frontend.kora-system.svc:3000',
+        'x-forwarded-host': 'console.test',
+        'x-forwarded-proto': 'https,http',
+      }),
+    );
+    expect(res.headers.get('location')).toBe(
+      'https://console.test/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
+    );
   });
 });

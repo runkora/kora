@@ -15,11 +15,23 @@ import { getSession, isSessionValid } from '@runkora/server/session';
 import { APP_ROUTES, PROFILE_LINK, isSafeRedirectPath } from '@runkora/lib/routing';
 import { completeIntegrationLink } from '../../../(dashboard)/profile/_services/integration-links-server';
 
+/**
+ * The origin the browser used, from the host and scheme the ingress forwards.
+ * In the container `request.url` holds the server's bind address.
+ */
+function publicOrigin(request: NextRequest): string {
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (!host) return request.nextUrl.origin;
+  const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  return `${forwarded || request.nextUrl.protocol.replace(':', '')}://${host}`;
+}
+
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const params = request.nextUrl.searchParams;
+  const origin = publicOrigin(request);
   const profile = (key: string, value: string, path: string = APP_ROUTES.profile) =>
     `${path}?${new URLSearchParams({ [key]: value }).toString()}`;
-  const go = (path: string) => NextResponse.redirect(new URL(path, request.url));
+  const go = (path: string) => NextResponse.redirect(new URL(path, origin));
 
   const session = await getSession();
   if (!isSessionValid(session)) {
