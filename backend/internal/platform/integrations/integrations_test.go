@@ -131,12 +131,16 @@ func TestGitHubChildren(t *testing.T) {
 	if conn.Adapter != "github_app" || conn.BaseHost != "github.com" || conn.Secret != spec.GitHub.PrivateKeyRef || !reflect.DeepEqual(conn.Config, want) {
 		t.Errorf("connection = %+v", conn)
 	}
+	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "https://api.githubcopilot.com/mcp/" || !d.Tools.MintsFromConnection() {
+		t.Errorf("account %q, default endpoint %q, mints %v", d.Validator.Account(spec), d.Tools.DefaultEndpoint(spec), d.Tools.MintsFromConnection())
+	}
 	spec.Endpoints.API = "https://ghe.example.org/api/v3"
 	if got := d.Credentials.Connection(spec).Config["api_base_url"]; got != "https://ghe.example.org/api/v3" {
 		t.Errorf("api_base_url = %v", got)
 	}
-	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "https://api.githubcopilot.com/mcp/" || !d.Tools.MintsFromConnection() {
-		t.Errorf("account %q, default endpoint %q, mints %v", d.Validator.Account(spec), d.Tools.DefaultEndpoint(spec), d.Tools.MintsFromConnection())
+	// A token minted at a declared API is not one for GitHub's hosted server.
+	if got := d.Tools.DefaultEndpoint(spec); got != "" {
+		t.Errorf("default endpoint with a declared API = %q, want none", got)
 	}
 }
 

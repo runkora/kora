@@ -94,8 +94,14 @@ func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec
 }
 
 // DefaultEndpoint is GitHub's hosted MCP server. It takes an installation
-// token minted from the integration's connection.
-func (definition) DefaultEndpoint(integrations.Spec) string { return defaultMCP }
+// token minted from the integration's connection. An integration with its own
+// API endpoint has no default: its token is not one for GitHub's hosted server.
+func (definition) DefaultEndpoint(spec integrations.Spec) string {
+	if spec.Endpoints.API != "" {
+		return ""
+	}
+	return defaultMCP
+}
 
 func (definition) MintsFromConnection() bool { return true }
 

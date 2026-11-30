@@ -1029,7 +1029,7 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 	}
 
 	// Prefixed so Mint never returns a lookup token, which carries no injected header.
-	cacheKey := "lookup|" + a.cacheKey(conn.ID, repos, perms)
+	cacheKey := "lookup|" + c.cacheKey(repos, perms)
 	token := ""
 	if cred, ok := a.cached(cacheKey); ok {
 		token = cred.Token
@@ -1084,7 +1084,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		}
 	}
 
-	cacheKey := a.cacheKey(conn.ID, repos, perms)
+	cacheKey := c.cacheKey(repos, perms)
 	if cred, ok := a.cached(cacheKey); ok {
 		return cred, nil
 	}
@@ -1162,10 +1162,8 @@ func (c *connector) MintStandalone(ctx context.Context) (credentials.Credential,
 	// A request with no permissions gets every permission of the installation.
 	perms := cfg.Permissions
 
-	// Prefixed so the egress path never returns this token for a narrower
-	// request. The App, the installation and the API are in the key: a token
-	// minted before the Integration changed them is not sent to its new endpoint.
-	cacheKey := fmt.Sprintf("standalone|%s|%d|%s|", cfg.AppID, cfg.InstallationID, cfg.APIBaseURL) + a.cacheKey(conn.ID, nil, perms)
+	// Prefixed so the egress path never returns this token for a narrower request.
+	cacheKey := "standalone|" + c.cacheKey(nil, perms)
 	if cred, ok := a.cached(cacheKey); ok {
 		return cred, nil
 	}
@@ -1231,14 +1229,18 @@ func (a *Adapter) store(key string, cred credentials.Credential) {
 // repository/permission set minted, so a narrower request never reuses a
 // broader token. Repository names are quoted, so a comma in a grant's qualifier
 // cannot collide with a list of two.
-func (a *Adapter) cacheKey(connID string, repos []string, perms map[string]string) string {
+//
+// The App, the installation and the API base URL are in the key. The
+// connection's ID survives an edit, and a token minted before the edit must
+// not be injected after it.
+func (c *connector) cacheKey(repos []string, perms map[string]string) string {
 	rs := slices.Sorted(slices.Values(repos))
 	ps := make([]string, 0, len(perms))
 	for k, v := range perms {
 		ps = append(ps, k+"="+v)
 	}
 	slices.Sort(ps)
-	return fmt.Sprintf("%s|%q|%s", connID, rs, strings.Join(ps, ","))
+	return fmt.Sprintf("%s|%q|%d|%q|%q|%s", c.conn.ID, c.cfg.AppID, c.cfg.InstallationID, c.cfg.APIBaseURL, rs, strings.Join(ps, ","))
 }
 
 // signAppJWT signs a GitHub App authentication JWT (RS256) with the App's

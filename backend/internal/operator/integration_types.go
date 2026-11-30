@@ -99,7 +99,8 @@ type IntegrationTools struct {
 	// +optional
 	Enabled *bool `json:"enabled,omitempty"`
 	// Auth is the static credential the tool gateway sends to the MCP server.
-	// Only its headers are read.
+	// It takes headers. The operator sets auth.connection itself.
+	// +kubebuilder:validation:XValidation:rule="!has(self.connection) && has(self.headers)",message="spec.tools.auth takes headers and no connection."
 	// +optional
 	Auth *MCPServerAuth `json:"auth,omitempty"`
 }

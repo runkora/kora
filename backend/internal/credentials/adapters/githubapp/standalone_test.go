@@ -144,3 +144,58 @@ func TestEndpointClientRefusesInternalAddresses(t *testing.T) {
 		t.Errorf("mint through a loopback address: err = %v, calls = %d", err, len(calls))
 	}
 }
+
+// A cached token is not reused after the connection's App, installation or
+// API base URL changes. The connection's ID survives such an edit.
+func TestTokenCacheFollowsTheConnectionConfig(t *testing.T) {
+	var first, second []ghclient.InstallationTokenRequest
+	firstSrv, secondSrv := tokenServer(t, "ghs_first", &first), tokenServer(t, "ghs_second", &second)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(firstSrv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger).
+		WithAPIForBaseURL(func(baseURL, _ string, _ map[string]string) API { return ghclient.NewClient(baseURL, logger) })
+	a.now = func() time.Time { return time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC) }
+	ceiling := map[string]string{"contents": "write"}
+	conn := func(cfg config) credentials.Connection {
+		cfg.Permissions = ceiling
+		return credentials.Connection{
+			ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+			Integration: "github", Namespace: "kora-tenant-example", Config: mustConfig(t, cfg),
+		}
+	}
+	id := credentials.CallerIdentity{Action: "contents:write", Qualifier: "kora"}
+	mint := func(cfg config) string {
+		t.Helper()
+		cred, err := open(t, a, conn(cfg)).Mint(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred.Token
+	}
+
+	base := config{AppID: "1", InstallationID: 42}
+	mint(base)
+	mint(base)
+	if len(first) != 1 {
+		t.Fatalf("an unchanged connection minted %d times, want the cached token", len(first))
+	}
+	for name, edited := range map[string]config{
+		"app id":       {AppID: "2", InstallationID: 42},
+		"installation": {AppID: "1", InstallationID: 43},
+	} {
+		before := len(first)
+		mint(edited)
+		if len(first) != before+1 {
+			t.Errorf("after the %s changed the cached token was reused", name)
+		}
+	}
+	// The token minted at the first API is never returned for the second.
+	if got := mint(config{AppID: "1", InstallationID: 42, APIBaseURL: secondSrv.URL}); got != "ghs_second" || len(second) != 1 {
+		t.Errorf("after api_base_url changed: token %q, calls at the new API %d", got, len(second))
+	}
+
+	// The lookup and standalone tokens share the key.
+	c1, c2 := open(t, a, conn(base)).(*connector), open(t, a, conn(config{AppID: "1", InstallationID: 42, APIBaseURL: secondSrv.URL})).(*connector)
+	if c1.cacheKey(nil, ceiling) == c2.cacheKey(nil, ceiling) {
+		t.Error("the cache key does not hold the API base URL")
+	}
+}

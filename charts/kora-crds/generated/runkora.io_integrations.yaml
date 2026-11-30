@@ -220,7 +220,7 @@ spec:
                   auth:
                     description: |-
                       Auth is the static credential the tool gateway sends to the MCP server.
-                      Only its headers are read.
+                      It takes headers. The operator sets auth.connection itself.
                     properties:
                       connection:
                         description: |-
@@ -272,6 +272,9 @@ spec:
                         minItems: 1
                         type: array
                     type: object
+                    x-kubernetes-validations:
+                    - message: spec.tools.auth takes headers and no connection.
+                      rule: '!has(self.connection) && has(self.headers)'
                   enabled:
                     default: true
                     description: Enabled false projects no MCPServer.
