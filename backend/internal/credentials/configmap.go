@@ -42,6 +42,10 @@ type registryEntry struct {
 	SecretRef string          `json:"secret_ref"`
 	Config    json.RawMessage `json:"config,omitempty"`
 	CACert    string          `json:"ca_cert,omitempty"`
+	// Integration is the Integration that projects the connection, or "".
+	Integration string `json:"integration,omitempty"`
+	// Namespace is the namespace the Connection is declared in.
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // ConfigMapRegistry is the gateway's connection registry: file-backed and
@@ -279,14 +283,16 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 		conns = append(conns, &Connection{
 			// ID is derived (tenant|name) so the github_app adapter's token
 			// cache key, which is conn.ID, stays stable across reloads.
-			ID:        e.TenantID + "|" + e.Name,
-			TenantID:  e.TenantID,
-			Name:      e.Name,
-			Adapter:   AdapterType(e.Adapter),
-			BaseHost:  e.BaseHost,
-			SecretRef: e.SecretRef,
-			Config:    e.Config,
-			CACert:    e.CACert,
+			ID:          e.TenantID + "|" + e.Name,
+			TenantID:    e.TenantID,
+			Name:        e.Name,
+			Adapter:     AdapterType(e.Adapter),
+			BaseHost:    e.BaseHost,
+			SecretRef:   e.SecretRef,
+			Config:      e.Config,
+			CACert:      e.CACert,
+			Integration: e.Integration,
+			Namespace:   e.Namespace,
 		})
 	}
 	return conns, nil

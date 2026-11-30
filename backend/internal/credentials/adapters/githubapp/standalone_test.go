@@ -1,0 +1,145 @@
+package githubapp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/credentials"
+	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+)
+
+// tokenServer plays the installation token endpoint and records each request body.
+func tokenServer(t *testing.T, token string, bodies *[]ghclient.InstallationTokenRequest) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body ghclient.InstallationTokenRequest
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		*bodies = append(*bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "expires_at": "2026-06-06T13:00:00Z"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func standaloneMint(t *testing.T, a *Adapter, conn credentials.Connection) credentials.Credential {
+	t.Helper()
+	minter, ok := open(t, a, conn).(credentials.StandaloneMinter)
+	if !ok {
+		t.Fatal("the github_app connector has no standalone mint")
+	}
+	cred, err := minter.MintStandalone(context.Background())
+	if err != nil {
+		t.Fatalf("MintStandalone: %v", err)
+	}
+	return cred
+}
+
+// The standalone token carries the connection's ceiling across every
+// repository, and the egress path never reuses it.
+func TestMintStandalone(t *testing.T) {
+	var bodies []ghclient.InstallationTokenRequest
+	srv := tokenServer(t, "ghs_standalone", &bodies)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	a.now = func() time.Time { return time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC) }
+	ceiling := map[string]string{"contents": "write", "issues": "read"}
+	conn := credentials.Connection{
+		ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42, Permissions: ceiling}),
+	}
+
+	cred := standaloneMint(t, a, conn)
+	if cred.Token != "ghs_standalone" || cred.Header != "" || cred.ExpiresAt.IsZero() {
+		t.Errorf("credential = %+v", cred)
+	}
+	if len(bodies) != 1 || len(bodies[0].Repositories) != 0 || len(bodies[0].Permissions) != 2 ||
+		bodies[0].Permissions["contents"] != "write" || bodies[0].Permissions["issues"] != "read" {
+		t.Errorf("token request = %+v, want the ceiling and no repository", bodies)
+	}
+	standaloneMint(t, a, conn)
+	if len(bodies) != 1 {
+		t.Errorf("a second mint made %d calls, want the cached token", len(bodies))
+	}
+
+	// A classified mint of the same permissions gets its own token.
+	id := credentials.CallerIdentity{Action: "contents:write", Permissions: map[string]map[string]string{"contents:write": ceiling}}
+	if _, err := open(t, a, conn).Mint(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 2 {
+		t.Errorf("the egress mint reused the standalone token: %d calls", len(bodies))
+	}
+
+	// No ceiling: the request names no permission and GitHub grants the installation's.
+	conn.ID, conn.Config = "example|open", mustConfig(t, config{AppID: "1", InstallationID: 42})
+	standaloneMint(t, a, conn)
+	if last := bodies[len(bodies)-1]; len(last.Permissions) != 0 || len(last.Repositories) != 0 {
+		t.Errorf("token request without a ceiling = %+v", last)
+	}
+}
+
+// A connection with api_base_url mints at that URL. Only an Integration's
+// connection may carry one.
+func TestAPIBaseURL(t *testing.T) {
+	var defaultCalls, overrideCalls []ghclient.InstallationTokenRequest
+	defaultSrv, overrideSrv := tokenServer(t, "ghs_default", &defaultCalls), tokenServer(t, "ghs_override", &overrideCalls)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	var built []string
+	a := New(ghclient.NewClient(defaultSrv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger).
+		WithAPIForBaseURL(func(baseURL, namespace string) API {
+			built = append(built, namespace)
+			return ghclient.NewClient(baseURL, logger)
+		})
+	conn := credentials.Connection{
+		ID: "example|ghe", TenantID: "example", Name: "ghe", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Integration: "ghe", Namespace: "kora-tenant-example",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42, APIBaseURL: overrideSrv.URL}),
+	}
+	if cred := standaloneMint(t, a, conn); cred.Token != "ghs_override" || len(overrideCalls) != 1 || len(defaultCalls) != 0 {
+		t.Errorf("token %q, override calls %d, default calls %d", cred.Token, len(overrideCalls), len(defaultCalls))
+	}
+	// The client is built once per URL and namespace: the namespace decides
+	// which private addresses it may connect to.
+	open(t, a, conn)
+	conn.Namespace = "kora-tenant-other"
+	open(t, a, conn)
+	if len(built) != 2 || built[0] != "kora-tenant-example" || built[1] != "kora-tenant-other" {
+		t.Errorf("clients built for %v, want one per namespace", built)
+	}
+
+	conn.Integration = ""
+	if _, err := a.Open(conn); !errors.Is(err, credentials.ErrInvalidConfig) {
+		t.Errorf("a standalone connection with api_base_url: err = %v, want ErrInvalidConfig", err)
+	}
+}
+
+// The client the egress gateway builds for api_base_url refuses a host that
+// resolves to an internal address. httpclient tests its redirect rule.
+func TestEndpointClientRefusesInternalAddresses(t *testing.T) {
+	var calls []ghclient.InstallationTokenRequest
+	internal := tokenServer(t, "ghs_internal", &calls)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(nil, stubSecrets{pem: testKeyPEM(t)}, logger).
+		WithAPIForBaseURL(func(baseURL, namespace string) API { return ghclient.NewEndpointClient(baseURL, namespace, logger) })
+	conn := credentials.Connection{
+		ID: "example|ghe", TenantID: "example", Name: "ghe", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Integration: "ghe", Namespace: "kora-tenant-example",
+		// A name that answers with loopback, as a rebound public name would.
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42, APIBaseURL: strings.Replace(internal.URL, "127.0.0.1", "localhost", 1)}),
+	}
+	_, err := open(t, a, conn).(credentials.StandaloneMinter).MintStandalone(context.Background())
+	if !errors.Is(err, integrations.ErrAddressRefused) || len(calls) != 0 {
+		t.Errorf("mint through a loopback address: err = %v, calls = %d", err, len(calls))
+	}
+}

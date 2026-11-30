@@ -1,0 +1,137 @@
+package egressgw
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/credentials"
+	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
+)
+
+// MintCaller is the only SYSTEM component the mint endpoint answers.
+const MintCaller = "tool-gateway"
+
+// MintController serves POST /internal/connections/{name}/token. The
+// tool-gateway asks it for the credential an integration's MCP server takes,
+// and the connection's secret stays in this process. See
+// docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
+type MintController struct {
+	connRegistry connLister
+	registry     *AdapterRegistry
+	verifier     *platformtoken.Verifier
+	logger       logging.Logger
+}
+
+// NewMintController constructs the internal mint controller.
+func NewMintController(connRegistry connLister, registry *AdapterRegistry, verifier *platformtoken.Verifier, logger logging.Logger) *MintController {
+	return &MintController{connRegistry: connRegistry, registry: registry, verifier: verifier, logger: logger}
+}
+
+// GroupedBy returns the route group prefix for this controller.
+func (c *MintController) GroupedBy() string { return "" }
+
+// Middleware admits the tool-gateway's own platform token and no other caller.
+func (c *MintController) Middleware() mw.MiddlewareHandler {
+	return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger), mw.RequireSystemCaller(c.logger, MintCaller))
+}
+
+// Boot registers the mint route.
+func (c *MintController) Boot(mux *api.Mux) {
+	mux.Handle("POST /internal/connections/{name}/token", c.handleMint)
+}
+
+type mintRequest struct {
+	TenantID string `json:"tenant_id"`
+}
+
+type mintResponse struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// handleMint returns a token for the whole connection. It serves only a
+// connection an Integration projects: a standalone connection has no MCP
+// server that may hold its credential.
+func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req mintRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	if req.TenantID == "" {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeMissingField, "tenant_id is required", nil), nil)
+		return
+	}
+	name := r.PathValue("name")
+	conns, err := c.connRegistry.ListByTenant(ctx, req.TenantID)
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.InternalError(api.ErrCodeInternalError, "failed to list connections", nil), err)
+		return
+	}
+	var conn *credentials.Connection
+	for _, cn := range conns {
+		if cn != nil && cn.Name == name {
+			conn = cn
+			break
+		}
+	}
+	if conn == nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.NotFoundError(api.ErrCodeResourceNotFound, "connection not found", nil), nil)
+		return
+	}
+	if conn.Integration == "" {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ForbiddenError(api.ErrCodeForbidden, "connection does not belong to an integration", nil), nil)
+		return
+	}
+	minter, err := c.open(conn)
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ConflictError(api.ErrCodeConflict, "connection cannot mint a token for an MCP server", nil), err)
+		return
+	}
+	cred, err := minter.MintStandalone(ctx)
+	if err != nil {
+		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to mint the connection token", nil)
+		if errors.Is(err, credentials.ErrCredentialScopeRejected) {
+			apiErr = api.ConflictError(api.ErrCodeConflict, "the upstream refused the connection's permissions", nil)
+		}
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+	c.logger.Info(ctx, "minted a connection token for the tool-gateway",
+		logging.Field{Key: "tenant_id", Value: conn.TenantID},
+		logging.Field{Key: "connection", Value: conn.Name},
+		logging.Field{Key: "integration", Value: conn.Integration},
+		logging.Field{Key: "expires_at", Value: cred.ExpiresAt.UTC().Format(time.RFC3339)},
+	)
+	w.Header().Set("Cache-Control", "no-store")
+	api.JSON(ctx, w, c.logger, http.StatusOK, mintResponse{Token: cred.Token, ExpiresAt: cred.ExpiresAt})
+}
+
+// errNoStandaloneMint is returned for an adapter that mints only for a classified request.
+var errNoStandaloneMint = errors.New("adapter has no standalone mint")
+
+// open binds the connection's adapter and returns its standalone mint.
+func (c *MintController) open(conn *credentials.Connection) (credentials.StandaloneMinter, error) {
+	adapter, ok := c.registry.Lookup(conn.Adapter)
+	if !ok {
+		return nil, credentials.ErrUnsupportedAdapter
+	}
+	connector, err := adapter.Open(*conn)
+	if err != nil {
+		return nil, err
+	}
+	minter, ok := connector.(credentials.StandaloneMinter)
+	if !ok {
+		return nil, errNoStandaloneMint
+	}
+	return minter, nil
+}

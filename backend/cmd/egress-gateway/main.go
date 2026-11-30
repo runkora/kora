@@ -21,6 +21,11 @@
 //	                              treats it like any service port (no CONNECT
 //	                              filter chains), unlike the CONNECT port.
 //
+//	tool-gateway
+//	  POST /api/v1/internal/connections/{name}/token → egress-gateway :8086
+//	                              mints the token an integration's MCP server
+//	                              takes. Only the tool-gateway may call it.
+//
 // Connections are GitOps CRs (Amendment 3): the operator aggregates each
 // tenant's Connection CRs into the kora-tenant-connections ConfigMap, which
 // the gateway mounts and parses into its in-memory registry (hot-reloaded on
@@ -187,6 +192,8 @@ func realMain() error {
 			mw.LoggingMiddleware(logger),
 		),
 		connectionsReadController,
+		// The tool-gateway's mint endpoint. Its own middleware admits no other caller.
+		egressgw.NewMintController(connRegistry, registry, verifier, logger),
 	)
 
 	// ── CONNECT listener ─────────────────────────────────────────────────────
@@ -342,11 +349,16 @@ func initRedis(ctx context.Context, logger logging.Logger) (*storage.RedisClient
 // is deliberately absent: AdapterRegistry.Register refuses it.
 func newAdapterRegistry(secretResolver credentials.SecretResolver, logger logging.Logger) *egressgw.AdapterRegistry {
 	registry := egressgw.NewAdapterRegistry()
+	// The default client serves a connection with no api_base_url. An
+	// Integration that declares spec.endpoints.api gets a client per base URL,
+	// which checks the address it connects to and follows no redirect.
 	registry.Register(githubapp.New(
 		ghclient.NewClient(ghclient.DefaultBaseURL, logger),
 		secretResolver,
 		logger,
-	))
+	).WithAPIForBaseURL(func(baseURL, namespace string) githubapp.API {
+		return ghclient.NewEndpointClient(baseURL, namespace, logger)
+	}))
 	// Static ServiceAccount bearer token, reusing the same k8sfile secret
 	// resolver instance as githubapp. No minting, no cache.
 	registry.Register(k8sbearer.New(secretResolver, logger))

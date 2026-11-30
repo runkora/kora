@@ -1,0 +1,25 @@
+{{- if .Values.platform.spiffe.enabled }}
+# The mint endpoint returns a credential. The egress gateway refuses it to
+# every caller but the tool-gateway, and the mesh refuses it first. Principals
+# are written without "spiffe://": Istio adds it.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: kora-egress-gateway-mint
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.egressGateway.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kora.egressGateway.selectorLabels" . | nindent 6 }}
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            paths: ["/api/v1/internal/*"]
+      from:
+        - source:
+            notPrincipals:
+              - "{{ include "kora.trustDomain" . }}/system/tool-gateway"
+{{- end }}
