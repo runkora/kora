@@ -189,7 +189,7 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 		return "", ErrInvalidReturnTo
 	}
 	authorize, err := url.Parse(in.AccountLinking.AuthorizeURL)
-	if err != nil || authorize.Host == "" || (authorize.Scheme != "https" && authorize.Scheme != "http") || s.callbackURL == "" {
+	if err != nil || authorize.Host == "" || !strings.HasPrefix(authorize.Scheme, "http") || s.callbackURL == "" {
 		return "", ErrLinkingUnavailable
 	}
 	state, err := randomToken(32)
@@ -366,6 +366,12 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 	if !in.AccountLinking.EmailMatching {
 		return unresolved, nil
 	}
+	return s.matchByEmail(ctx, in, externalUserID)
+}
+
+// matchByEmail reads the sender's confirmed email from the outside system and
+// stores a match with the one tenant member who has it.
+func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (ResolvedSender, error) {
 	provider, _ := s.providers(in.Provider)
 	matcher, ok := provider.Reader.(integrations.EmailMatcher)
 	if !ok {
@@ -383,7 +389,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 		return unresolved, nil
 	}
 	row, name, matched, err := s.links.MatchByEmail(ctx, IntegrationLink{
-		TenantID: tenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
+		TenantID: in.TenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
 		ExternalUserID: externalUserID, ExternalDisplayName: displayName,
 	}, email)
 	if err != nil {
@@ -391,7 +397,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 	}
 	if !matched {
 		// Another event from the sender may have stored the match first.
-		row, name, err = s.links.ByExternalID(ctx, tenantID, in.ref(), externalUserID)
+		row, name, err = s.links.ByExternalID(ctx, in.TenantID, in.ref(), externalUserID)
 		if err != nil || !inUse(in, row) {
 			return unresolved, nil
 		}
