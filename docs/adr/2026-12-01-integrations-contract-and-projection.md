@@ -564,7 +564,7 @@ The policy is a guard against a hand-written child. Anyone who can write the ten
 *   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`. It gains `get`, `list` and `watch` on Services.
 *   `kora-agents` and identity mount the `kora-integrations` ConfigMap and gain no Kubernetes access.
 *   The tool gateway gains a mesh route to the egress gateway's admin listener. Two NetworkPolicies open the admin port between the two workloads only: `allow-tool-gateway-egress-gateway-mint` on the egress gateway and `allow-tool-gateway-mint-egress` on the tool gateway. The tool gateway does not mount the connection registry or the connection Secrets.
-*   The egress gateway has no route to tenant namespaces by default. The chart value `egressGateway.tenantServices.enabled` adds the NetworkPolicy `allow-egress-gateway-tenant-services` (egress to namespaces labelled `runkora.io/role: tenant`, any port) and an Istio `Sidecar` that keeps tenant Services in the gateway's proxy. An install sets it when an `Integration` declares `spec.endpoints.api` as a Service of its own namespace.
+*   The egress gateway has no route to tenant namespaces by default. The chart value `integrations.allowInNamespaceProviderEndpoints` adds the NetworkPolicy `allow-egress-gateway-tenant-services` (egress to namespaces labelled `runkora.io/role: tenant`, any port) and an Istio `Sidecar` that keeps tenant Services in the gateway's proxy.
 
 ### Rationale
 

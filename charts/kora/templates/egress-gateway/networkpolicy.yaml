@@ -77,10 +77,12 @@ spec:
       ports:
         - port: {{ .Values.egressGateway.adminPort }}
           protocol: TCP
-{{- if .Values.egressGateway.tenantServices.enabled }}
+{{- if .Values.integrations.allowInNamespaceProviderEndpoints }}
 ---
-# An Integration can declare its API as a Service of its own tenant namespace.
-# The gateway mints installation tokens there, on a port the tenant chooses.
+# With integrations.allowInNamespaceProviderEndpoints an Integration can
+# declare its API as a Service of its own tenant namespace. The gateway mints
+# installation tokens there, on a port the tenant chooses, and connects only
+# to the address the operator verified.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

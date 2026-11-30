@@ -1156,13 +1156,6 @@ egressGateway:
   # Kubernetes API server conventionally listens on 6443, so a kubernetes
   # Connection needs that port here before the gateway can reach it.
   upstreamPorts: []
-  # Lets the gateway call Services in tenant namespaces. An Integration whose
-  # spec.endpoints.api names a Service of its own namespace needs it: the
-  # gateway mints installation tokens there. Off by default, since this is the
-  # one component that holds credentials for every upstream. The gateway
-  # connects only to the address the operator verified for that Service.
-  tenantServices:
-    enabled: false
   # The Envoy filter that tunnels every sandbox connection into the egress
   # gateway. Independent of networkPolicy.enabled: on a CNI without
   # NetworkPolicy support this is the control that still holds.

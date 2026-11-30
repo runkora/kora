@@ -171,7 +171,6 @@ Kubernetes: `>=1.34.0-0`
 | egressGateway.serviceAccount.annotations | object | `{}` |  |
 | egressGateway.tenantCASecretName | string | `"kora-tenant-cas"` |  |
 | egressGateway.tenantConnectionsConfigMapName | string | `"kora-tenant-connections"` |  |
-| egressGateway.tenantServices.enabled | bool | `false` |  |
 | egressGateway.tolerations | list | `[]` |  |
 | egressGateway.topologySpreadConstraints | list | `[]` |  |
 | egressGateway.transparentEgress.enabled | bool | `true` |  |
