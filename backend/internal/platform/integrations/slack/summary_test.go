@@ -60,7 +60,7 @@ func TestSlackEventSummary(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			want := &agentsclient.RunEventSummary{
-				Actor: agentsclient.RunEventActor{Name: "U1", Kind: "person"}, Verb: tt.wantVerb, Object: thread, Quote: tt.wantQuote,
+				Actor: agentsclient.RunEventActor{Name: "U1", Kind: "person", ExternalID: "U1"}, Verb: tt.wantVerb, Object: thread, Quote: tt.wantQuote,
 			}
 			if got := a.EventSummary(tt.eventType, slackChatDoc(t, tt.payload)); !reflect.DeepEqual(got, want) {
 				t.Errorf("summary = %+v, want %+v", got, want)

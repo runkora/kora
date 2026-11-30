@@ -141,7 +141,7 @@ func githubSummary(doc any, verb string, object agentsclient.RunEventObject, quo
 		kind = actorBot
 	}
 	return &agentsclient.RunEventSummary{
-		Actor:   agentsclient.RunEventActor{Name: login, Kind: kind, URL: integrations.ResolvePath(doc, "sender.html_url")},
+		Actor:   agentsclient.RunEventActor{Name: login, Kind: kind, URL: integrations.ResolvePath(doc, "sender.html_url"), ExternalID: integrations.ResolvePath(doc, "sender.id")},
 		Verb:    verb,
 		Object:  object,
 		Quote:   quote,

@@ -12,7 +12,7 @@ import (
 // Trimmed GitHub webhook payloads. Field names and shapes follow the real deliveries.
 const (
 	ghRepo   = `"repository":{"full_name":"example-org/stats-lib","html_url":"https://github.com/example-org/stats-lib"}`
-	ghSender = `"sender":{"login":"octo-reviewer","type":"User","html_url":"https://github.com/octo-reviewer"}`
+	ghSender = `"sender":{"login":"octo-reviewer","id":583231,"type":"User","html_url":"https://github.com/octo-reviewer"}`
 	ghPR     = `"pull_request":{"number":6,"title":"Mean: handle empty input","html_url":"https://github.com/example-org/stats-lib/pull/6","state":"open","draft":false,"merged":false,"additions":17,"deletions":3,"head":{"ref":"fix/mean-empty"},"base":{"ref":"main"}}`
 )
 
@@ -36,7 +36,7 @@ func prPreview(status *agentsclient.RunEventStatus) *agentsclient.RunEventPrevie
 }
 
 var (
-	reviewer = agentsclient.RunEventActor{Name: "octo-reviewer", Kind: "person", URL: "https://github.com/octo-reviewer"}
+	reviewer = agentsclient.RunEventActor{Name: "octo-reviewer", Kind: "person", URL: "https://github.com/octo-reviewer", ExternalID: "583231"}
 	open     = &agentsclient.RunEventStatus{Label: "Open", Tone: "ok"}
 	pr6      = agentsclient.RunEventObject{Label: "PR #6", URL: "https://github.com/example-org/stats-lib/pull/6"}
 )

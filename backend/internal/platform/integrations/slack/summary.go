@@ -24,7 +24,7 @@ func (a *slackAdapter) EventSummary(eventType string, doc any) *agentsclient.Run
 		object.URL = links[0].URL
 	}
 	return &agentsclient.RunEventSummary{
-		Actor:  agentsclient.RunEventActor{Name: user, Kind: "person"},
+		Actor:  agentsclient.RunEventActor{Name: user, Kind: "person", ExternalID: user},
 		Verb:   verb,
 		Object: object,
 		Quote:  slackQuote(integrations.ResolvePath(doc, "text"), eventType == "mention"),
