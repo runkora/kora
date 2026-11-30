@@ -11,6 +11,9 @@ cmd/identity:
 internal/identity:
   token:
     accessTokenTtlMinutes: {{ .Values.identity.config.accessTokenTtlMinutes | int }}
+  {{- /* The console route an outside system redirects to after an account link sign-in. */}}
+  integrationLinks:
+    callbackURL: {{ printf "https://%s/api/integration-links/callback" (include "kora.frontendHost" .) | toJson }}
 {{ include "kora.observabilityConfigModule" . }}
 {{ include "kora.storageConfigModule" (dict "root" . "redisClient" true) }}
 {{- end }}

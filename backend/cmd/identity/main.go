@@ -236,18 +236,20 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	return []api.Controller{controller, identity.NewLinkController(controller, links, logger)}, nil
 }
 
-// linkProviders returns the account linking of each provider that has it.
+// linkProviders pairs each integration's sign-in with the reader that
+// completes it through a typed client.
 func linkProviders(logger logging.Logger) identity.LinkProviders {
-	providers := map[string]identity.LinkProvider{
-		"github": {OAuth: integrations.OAuthConfig{}, Reader: githubint.NewAccountReader(ghclient.NewClient("", logger))},
-		"slack": {
-			OAuth:  integrations.OAuthConfig{Scopes: []string{"openid", "profile"}, OrganizationParam: "team"},
-			Reader: slackint.NewAccountReader(slackclient.NewClient(logger)),
-		},
+	readers := map[string]integrations.AccountReader{
+		githubint.Provider: githubint.NewAccountReader(ghclient.NewClient("", logger)),
+		slackint.Provider:  slackint.NewAccountReader(slackclient.NewClient(logger)),
 	}
 	return func(provider string) (identity.LinkProvider, bool) {
-		p, ok := providers[provider]
-		return p, ok
+		def, known := integrations.ByProvider(provider)
+		reader, ok := readers[provider]
+		if !known || !ok || def.Accounts == nil {
+			return identity.LinkProvider{}, false
+		}
+		return identity.LinkProvider{OAuth: def.Accounts.OAuth(integrations.Endpoints{}), Reader: reader}, true
 	}
 }
 
