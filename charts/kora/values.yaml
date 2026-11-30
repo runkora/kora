@@ -147,6 +147,14 @@ platform:
   spiffe:
     enabled: true
 
+integrations:
+  # -- Lets an Integration name a Service of its own namespace as its API or
+  # sign-in endpoint (`spec.endpoints.api`, `oauthAuthorize`, `oauthToken`).
+  # For development and test clusters only, where a stand-in provider runs in
+  # the tenant namespace. With it on, the platform sends the integration's
+  # credentials to that Service.
+  allowInNamespaceProviderEndpoints: false
+
 networkPolicy:
   # Enforce default-deny network policies.
   enabled: true

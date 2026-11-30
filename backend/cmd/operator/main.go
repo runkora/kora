@@ -407,6 +407,8 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 		Scheme:   mgr.GetScheme(),
 		Registry: integrationAggregator,
 		Logger:   logger,
+
+		AllowInNamespaceProviderEndpoints: install.AllowInNamespaceProviderEndpoints,
 	}
 	if err := integrationReconciler.SetupWithManager(mgr); err != nil {
 		return err

@@ -44,6 +44,9 @@ const (
 	reasonSecretNotFound = "SecretNotFound"
 	reasonChildNotReady  = "ChildNotReady"
 
+	// inNamespaceProviderEndpointsValue is the chart value behind AllowInNamespaceProviderEndpoints.
+	inNamespaceProviderEndpointsValue = "integrations.allowInNamespaceProviderEndpoints"
+
 	faultInvalidManifest = "invalid_manifest"
 	faultNeedsSetup      = "needs_setup"
 	faultOutOfSync       = "out_of_sync"
@@ -72,6 +75,10 @@ type IntegrationReconciler struct {
 	Scheme   *runtime.Scheme
 	Registry *IntegrationAggregator
 	Logger   logging.Logger
+	// AllowInNamespaceProviderEndpoints accepts a Service of the tenant
+	// namespace as the API or sign-in endpoint. It is for development and
+	// test clusters: the platform would send credentials into the tenant namespace.
+	AllowInNamespaceProviderEndpoints bool
 }
 
 // Reconcile projects one Integration, writes its status and renders the registry.
@@ -201,10 +208,20 @@ func (r *IntegrationReconciler) writeChildren(ctx context.Context, integ *Integr
 func (r *IntegrationReconciler) pinEndpoints(ctx context.Context, integ *Integration) (map[string]string, *integrationProblem, error) {
 	var pins map[string]string
 	e := integ.Spec.Endpoints
-	for _, raw := range []string{e.API, e.OAuthAuthorize, e.OAuthToken, e.MCP} {
-		u, err := url.Parse(raw)
-		if raw == "" || err != nil || !integrations.InNamespaceService(u.Hostname(), integ.Namespace) {
+	for _, f := range []struct {
+		field, raw string
+		// provider marks an endpoint kora calls with the integration's credentials.
+		provider bool
+	}{
+		{"api", e.API, true}, {"oauthAuthorize", e.OAuthAuthorize, true}, {"oauthToken", e.OAuthToken, true}, {"mcp", e.MCP, false},
+	} {
+		u, err := url.Parse(f.raw)
+		if f.raw == "" || err != nil || !integrations.InNamespaceService(u.Hostname(), integ.Namespace) {
 			continue
+		}
+		if f.provider && !r.AllowInNamespaceProviderEndpoints {
+			return nil, notAccepted(reasonInvalid, "Manifest is invalid", fmt.Sprintf(
+				"spec.endpoints.%s names a Service of the namespace. The install allows that only with %s.", f.field, inNamespaceProviderEndpointsValue)), nil
 		}
 		host := integrations.PinKey(u.Hostname())
 		name, _, _ := strings.Cut(host, ".")

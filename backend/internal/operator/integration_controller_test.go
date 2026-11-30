@@ -36,6 +36,7 @@ func newIntegrationFixture(t *testing.T, objs ...client.Object) *integrationFixt
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	return &integrationFixture{c: c, r: &IntegrationReconciler{
 		Client: c, Scheme: c.Scheme(), Registry: NewIntegrationAggregator(c, logger), Logger: logger,
+		AllowInNamespaceProviderEndpoints: true,
 	}}
 }
 
@@ -753,5 +754,49 @@ func TestIntegrationUnpinsARetypedService(t *testing.T) {
 	}
 	if len(secret.Data) != 0 {
 		t.Errorf("secret keys = %v, want none for a refused spec", secret.Data)
+	}
+}
+
+// A default install accepts a Service of the namespace as the MCP endpoint
+// only. The API and sign-in endpoints need the install's setting.
+func TestIntegrationInNamespaceProviderEndpointsNeedTheSetting(t *testing.T) {
+	for _, field := range []string{"api", "oauthAuthorize", "oauthToken"} {
+		t.Run(field, func(t *testing.T) {
+			integ := githubIntegration()
+			const service = "http://fake-provider.kora-tenant-example.svc:8080/x"
+			switch field {
+			case "api":
+				integ.Spec.Endpoints.API = service
+			case "oauthAuthorize":
+				integ.Spec.Endpoints.OAuthAuthorize = service
+			case "oauthToken":
+				integ.Spec.Endpoints.OAuthToken = service
+			}
+			f := newIntegrationFixture(t, integ, githubSecret(), integrationService("fake-provider", "10.43.0.7"))
+			f.r.AllowInNamespaceProviderEndpoints = false
+			f.reconcile(t, integ)
+			want := "spec.endpoints." + field + " names a Service of the namespace. The install allows that only with integrations.allowInNamespaceProviderEndpoints."
+			if c := integrationCondition(t, integ, condAccepted); c.Reason != reasonInvalid || c.Message != want {
+				t.Errorf("Accepted = %+v", c)
+			}
+			if integ.Status.Fault == nil || integ.Status.Fault.Kind != faultInvalidManifest || len(integ.Status.EndpointPins) != 0 {
+				t.Errorf("status = %+v", integ.Status)
+			}
+			if e := f.registry(t)[0]; e.AccountLinking != nil {
+				t.Errorf("the registry publishes the sign-in client: %+v", e.AccountLinking)
+			}
+		})
+	}
+
+	integ := githubIntegration()
+	integ.Spec.Endpoints.MCP = "http://fake-provider.kora-tenant-example.svc:8080/mcp"
+	f := newIntegrationFixture(t, integ, githubSecret(), integrationService("fake-provider", "10.43.0.7"))
+	f.r.AllowInNamespaceProviderEndpoints = false
+	f.reconcile(t, integ)
+	if c := integrationCondition(t, integ, condAccepted); c.Status != metav1.ConditionTrue {
+		t.Errorf("Accepted with an in-namespace MCP endpoint = %+v", c)
+	}
+	if pins := integ.Status.EndpointPins; pins["fake-provider.kora-tenant-example.svc"] != "10.43.0.7" {
+		t.Errorf("endpoint pins = %v", pins)
 	}
 }

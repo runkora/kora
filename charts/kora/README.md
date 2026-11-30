@@ -335,6 +335,7 @@ Kubernetes: `>=1.34.0-0`
 | ingressGateway.volumes[0].csi.driver | string | `"csi.spiffe.io"` |  |
 | ingressGateway.volumes[0].csi.readOnly | bool | `true` |  |
 | ingressGateway.volumes[0].name | string | `"workload-socket"` |  |
+| integrations.allowInNamespaceProviderEndpoints | bool | `false` | Lets an Integration name a Service of its own namespace as its API or sign-in endpoint (`spec.endpoints.api`, `oauthAuthorize`, `oauthToken`). For development and test clusters only, where a stand-in provider runs in the tenant namespace. With it on, the platform sends the integration's credentials to that Service. |
 | istio.namespace | string | `"istio-system"` |  |
 | istio.outboundTrafficPolicy | string | `"ALLOW_ANY"` |  |
 | istio.revision | string | `""` |  |

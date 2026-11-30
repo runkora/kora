@@ -105,11 +105,17 @@ Option A applies to GitHub. Slack's hosted MCP server issues user tokens through
 *   **Option B (rejected):** `spec.source` becomes an object with one of `integration` and `triggerSource`. An object-typed `source` breaks every declared `Trigger`, including those on Alertmanager and generic webhook sources.
 *   **Option C (rejected):** A trigger puts the projected `TriggerSource` name in `spec.source`. The manifest would not say that the trigger depends on an integration, and the trigger would report a missing source when the integration is at fault.
 
+### Decision 8: Which Endpoints May Name a Service in the Tenant Namespace
+
+*   **Option A (chosen):** The MCP endpoint may name a Service in the integration's namespace. The API and sign-in endpoints may name one only when the install sets a chart value that is off by default.
+*   **Option B (rejected):** Every endpoint may name a Service in the namespace. Identity and the egress gateway would send an integration's credentials into a tenant namespace on every install, and both would need a network path there.
+*   **Option C (rejected):** No endpoint may name a Service in the namespace. A tenant could not run its own MCP server for an integration, and a test cluster could not stand in for the outside system.
+
 ---
 
 ## Decision
 
-**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A.
+**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A.
 
 ### Architecture
 
@@ -492,7 +498,7 @@ The API and the console keep referring to a source by id. The projected source i
 `spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional. A value is one of two forms:
 
 *   An `https` URL to a public host name. The host is compared in lower case without a trailing dot. Every label is a DNS label, and the last label is alphabetic with at least two characters. An IP literal in any notation, a single-label name and a name under `.localhost`, `.svc`, `.cluster.local`, `.internal` or `.local` are refused. A URL with user information is refused.
-*   An `http` or `https` URL to a Service in the integration's own namespace. The host is `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`. A Service in any other namespace is refused.
+*   An `http` or `https` URL to a Service in the integration's own namespace. The host is `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`, and a Service in any other namespace is refused. `mcp` always accepts this form, while `api`, `oauthAuthorize` and `oauthToken` accept it only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`.
 
 `ValidateEndpoints` in the contract package applies the rule, and a refused value sets `Accepted=False`.
 
@@ -511,6 +517,10 @@ The operator verifies each Service a declared endpoint names before any call rea
 *   Any other Service, and a Service that does not exist, sets `Accepted=False` with reason `Invalid` and a message that names the Service.
 *   The operator writes the verified cluster IP to `status.endpointPins` and to the registry entry as `endpoint_pins`, keyed by host. Callers pass the pins to the helper.
 *   The operator watches Services. A Service that is recreated or changes type loses its pin until the operator verifies it again.
+
+`integrations.allowInNamespaceProviderEndpoints` is off by default and exists for development and test clusters, where a stand-in provider runs in the tenant namespace. With it off, an in-namespace value for `api`, `oauthAuthorize` or `oauthToken` sets `Accepted=False` with reason `Invalid` and a message that names the setting. Identity and the egress gateway gain a network path into tenant namespaces only when the value is on. A default install sends the integration's credentials to public hosts only.
+
+The MCP endpoint keeps the in-namespace form. The tool gateway already calls a standalone `MCPServer` in a tenant namespace, and an integration's MCP endpoint has the same trust.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
@@ -601,6 +611,8 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   The read API in `kora-agents` reads tables owned by `kora-triggers` and the tool gateway.
 *   An admin without access to the configuration repository cannot connect a system.
 *   The operator gains write access to three resource kinds in tenant namespaces.
+
+*   A person who can write EndpointSlices in the tenant namespace, or recreate a Service under a reused cluster IP, can redirect an integration's in-namespace MCP endpoint. The same holds for a standalone `MCPServer` today. An admission policy on hand-written EndpointSlices in tenant namespaces is the follow-up, and this decision adds no EndpointSlice check.
 
 ### Neutral
 

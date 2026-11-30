@@ -73,6 +73,10 @@ type Install struct {
 	// and the operator must not manage it.
 	WebhookCertManager bool `yaml:"webhookCertManager"`
 
+	// AllowInNamespaceProviderEndpoints lets an Integration name a Service of
+	// its namespace as its API or sign-in endpoint. Off outside development and test clusters.
+	AllowInNamespaceProviderEndpoints bool `yaml:"allowInNamespaceProviderEndpoints"`
+
 	Injection     Injection     `yaml:"injection"`
 	PodSecurity   PodSecurity   `yaml:"podSecurity"`
 	Preflight     Preflight     `yaml:"preflight"`
