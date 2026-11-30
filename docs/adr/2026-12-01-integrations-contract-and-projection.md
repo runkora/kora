@@ -157,7 +157,9 @@ type Spec struct {
 	DisplayName string
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
-	Endpoints   Endpoints
+	// EmailMatching is accountLinking.emailMatching.
+	EmailMatching bool
+	Endpoints     Endpoints
 }
 
 // Endpoints are the declared overrides. An empty field means the default.
@@ -204,12 +206,17 @@ type Tools interface {
 	MintsFromConnection() bool
 }
 
+// Register adds a Definition. Each integration package calls it from init.
+func Register(d Definition)
+
 // All returns every registered Definition. ByProvider returns one.
 func All() []Definition
 func ByProvider(provider string) (Definition, bool)
 ```
 
-`Accounts` is the account linking capability and is defined with account links.
+`Accounts` is the account linking capability. Its `OAuth` method returns the sign-in endpoints and the API URL after the declared overrides, and the operator writes them to the registry file. Account links define the rest of the capability.
+
+A `Validator` refuses `accountLinking.emailMatching` for an integration whose outside system reports no verified email. The Slack validator requires `slack.botTokenRef` with it.
 
 `EventAdapter` is the webhook adapter contract that `backend/internal/triggers/adapter.go` defines today as `SourceAdapter` with its optional interfaces and the `Sender` type. The contract and the GitHub and Slack adapters move to the contract package and the two integration packages. `triggers` builds its adapter registry from `integrations.All()` and its own Alertmanager and generic adapters.
 
@@ -313,20 +320,22 @@ status:
       reason: Ready
 ```
 
+A faulty integration also carries `status.fault` with the `kind`, `reason` and `message` of section 4. A working integration has no `status.fault`.
+
 ### 3. Projection
 
 A new `IntegrationReconciler` in `backend/internal/operator` reconciles each `Integration`:
 
 1.  It resolves the tenant from the namespace as the declared kinds do. An unknown namespace sets `Accepted=False` with reason `UnknownTenant`.
 2.  It looks up the `Definition` for `spec.provider` and calls `Validate`. A refusal sets `Accepted=False` with reason `Invalid` and the error text. The reconciler then stops and leaves the children as they are.
-3.  It checks that each referenced Secret and key exists. A missing one sets `Projected=False` with reason `SecretNotFound` and the Secret name and key.
-4.  It creates or patches the children the definition provides.
+3.  It checks that each referenced Secret and key exists, and that the Secret with the signing secret carries the `TriggerSource` label. A failed check sets `Projected=False` with reason `SecretNotFound` and the Secret name and key. The reconciler then stops and leaves the children as they are.
+4.  It creates or patches the children the definition provides. It deletes an `MCPServer` it owns when the integration no longer projects one.
 5.  It reads each child's status and sets `Projected`, `Ready`, `status.children` and `status.webhookPath`.
 
 The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
-*   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner`, `permissions` and the API base URL.
+*   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
 *   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` is the integration's display name. `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
@@ -336,7 +345,9 @@ Each child:
 *   Carries the labels `app.kubernetes.io/managed-by: kora-operator` and `runkora.io/integration: <name>`.
 *   Carries the `Integration`'s `runkora.io/repository` annotation.
 
-The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets an `Integration` references.
+The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name, and `status.children` stops naming that child. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets that carry the `TriggerSource` label. The operator caches no other Secret. A change to an unlabeled Secret reaches a faulty integration within 30 seconds and a ready one within 5 minutes.
+
+The API server can refuse a child. The Connection webhook refuses a `github_app` connection that shares its owner with another connection on the same host. A refused child sets `Projected=False` with reason `ChildNotReady` and the refusal text.
 
 Deleting an `Integration` deletes its children through Kubernetes garbage collection. The declared sweep then removes the `webhook_sources` row, and the aggregators drop the connection and the MCP server on their next pass. Triggers that referred to the integration report `ResolvedRefs=False`.
 
@@ -357,7 +368,7 @@ The console shows at most one fault per integration. The first matching rule dec
 3.  **`out_of_sync`:** `Projected=False` with reason `NameConflict` or `ChildNotReady`.
 4.  **`failing`:** The integration projects an MCP server, has been `Ready` for longer than 15 minutes, and no row in `mcp_tools` for that server has a `discovered_at` in the last 15 minutes. The tool gateway reports a server as stale after the same interval (`serverFreshWindow` in `backend/internal/toolgateway/catalog_controller.go`).
 
-The operator computes the first three and writes `kind`, `reason` and `message` into the registry entry in section 5. `reason` is a few words for a table cell. `message` is one sentence that states the resource and the cause. `kora-agents` computes `failing` at read time.
+The operator computes the first three and writes `kind`, `reason` and `message` to `status.fault` and to the registry entry in section 5. `reason` is a few words for a table cell. `message` is one sentence that states the resource and the cause. `kora-agents` computes `failing` at read time.
 
 ### 5. Registry File
 
@@ -366,6 +377,7 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
 ```json
 {
   "tenant_id": "example",
+  "namespace": "kora-tenant-example",
   "name": "github-example-org",
   "uid": "5f0b1d2e-3c4a-4b6d-8e9f-0a1b2c3d4e5f",
   "provider": "github",
@@ -388,14 +400,14 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
 }
 ```
 
-A child the integration does not project is an empty string. `account_linking` is null when the spec has no `accountLinking` block. The registry holds no secret value.
+A child the integration does not project is an empty string. `account_linking` is null when the spec has no `accountLinking` block, and when the definition's validation refuses the spec. The operator copies no secret for a refused spec. `namespace` and `name` form the keys of the integration's values in the `kora-integration-secrets` Secret. The registry holds no secret value. An `Integration` that is being deleted has no entry.
 
 ### 6. Read API
 
 `kora-agents` serves two routes under `/api/v1` from a controller in `backend/internal/agents`. Both use `AuthMiddleware` and `ScopeEnforcementMiddleware` as the connection catalog does.
 
 *   `GET /api/v1/integrations` returns `{"integrations": [Integration]}` for the caller's tenant, sorted by name. The list is not paginated.
-*   `GET /api/v1/integrations/{name}` returns one `Integration`. An unknown name returns 404 with code `not_found`.
+*   `GET /api/v1/integrations/{name}` returns one `Integration`. An unknown name returns 404 with code `resource_not_found`.
 
 Both need the new scope `platform:integrations:read` (`ResourceType` `platform`, `PathSegments` `["integrations"]`, `Action` `read`). `kora-agents` declares it in `agentScopes()` and binds it in its route scope table for the `GET` prefix `/api/v1/integrations`. The built-in `kora-viewer` role gains the scope, and no write scope exists.
 
@@ -422,8 +434,8 @@ An `Integration` is:
 }
 ```
 
-*   **`triggers`:** The count of rows in `triggers` whose source is the `webhook_sources` row with the tenant and the name in `trigger_source`.
-*   **`agents`:** The count of live rows in `agent_types` whose `connectors` hold the connection name or whose `mcp_tools` hold a scope of the form `mcp:<mcp_server>:<tool>:use`.
+*   **`triggers`:** The count of rows in `triggers` whose source is the declared `webhook_sources` row with the tenant and the name in `trigger_source`.
+*   **`agents`:** The count of live rows in `agent_types` whose `connectors` hold the connection name or whose `mcp_tools` hold a `use` scope on the MCP server, such as `mcp:<mcp_server>:<tool>:use`.
 *   **`fault`:** Omitted for an integration with no fault. `kind` is `needs_setup`, `invalid_manifest`, `out_of_sync` or `failing`.
 
 The trigger count is a query-time read of tables that `kora-triggers` owns, and the `failing` check reads `mcp_tools`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits query-time reads across services. The counts of people who have linked an account come from identity and need `identity:users:read`. The console hides the people column for a caller without that scope.
@@ -445,7 +457,7 @@ spec:
 
 *   `spec.source` stays a string that holds a `TriggerSource` name in the namespace, and it resolves as it does today.
 *   `spec.integration` is an `Integration` name in the namespace. The operator reads that integration's `status.children.triggerSource` and resolves that `TriggerSource` to its `status.id`.
-*   A webhook trigger sets exactly one of `spec.source` and `spec.integration`. The CEL rule that requires `source` on a webhook trigger accepts either field, and a second rule refuses both together. `integration` applies to webhook triggers only.
+*   A webhook trigger sets exactly one of `spec.source` and `spec.integration`. The CEL rule that requires `source` on a webhook trigger accepts either field, and a second rule refuses both together. `integration` applies to webhook triggers only. A chat command trigger is stored as a webhook trigger on a chat source ([Chat Command Triggers](2026-10-20-chat-command-triggers.md)), and a trigger on a Slack integration sets `kind: webhook` with `spec.integration`.
 *   The trigger reports `ResolvedRefs=False` with reason `RefNotFound` until the integration's trigger source is `Ready`. The message states the integration.
 *   The operator sends `kora-triggers` the resolved source id under `source/<name>` and a spec whose `source` is the resolved `TriggerSource` name with `integration` cleared. The `/internal/declared/triggers` contract stays as it is.
 *   A change to an `Integration` enqueues the triggers in its namespace.

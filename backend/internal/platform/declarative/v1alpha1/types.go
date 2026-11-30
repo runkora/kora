@@ -414,15 +414,16 @@ type Trigger struct {
 	Status Status `json:"status,omitzero"`
 }
 
-// TriggerSpec mirrors the trigger create request. Source, Agent and the
-// routing names are resource names in the same namespace. A nil admission
+// TriggerSpec mirrors the trigger create request. Source, Integration, Agent
+// and the routing names are resource names in the same namespace. A nil admission
 // field takes the platform default. Kind defaults to webhook and Enabled to
 // true in the CRD.
 // +kubebuilder:validation:XValidation:rule="has(self.agent) != has(self.routing)",message="set exactly one of agent and routing."
-// +kubebuilder:validation:XValidation:rule="self.kind != 'webhook' || (has(self.source) && has(self.eventType))",message="a webhook trigger needs source and eventType."
+// +kubebuilder:validation:XValidation:rule="self.kind != 'webhook' || ((has(self.source) || has(self.integration)) && has(self.eventType))",message="a webhook trigger needs eventType and one of source and integration."
+// +kubebuilder:validation:XValidation:rule="!(has(self.source) && has(self.integration))",message="set one of source and integration, not both."
 // +kubebuilder:validation:XValidation:rule="self.kind != 'event' || has(self.eventType)",message="an event trigger needs eventType."
 // +kubebuilder:validation:XValidation:rule="self.kind != 'scheduled' || has(self.schedule)",message="a scheduled trigger needs schedule."
-// +kubebuilder:validation:XValidation:rule="self.kind == 'webhook' || !(has(self.source) || has(self.senderRestriction))",message="source and senderRestriction apply to webhook triggers only."
+// +kubebuilder:validation:XValidation:rule="self.kind == 'webhook' || !(has(self.source) || has(self.integration) || has(self.senderRestriction))",message="source, integration and senderRestriction apply to webhook triggers only."
 // +kubebuilder:validation:XValidation:rule="self.kind in ['webhook', 'event'] || !(has(self.eventType) || has(self.match) || has(self.matchContains) || has(self.coalesce) || has(self.routing))",message="eventType, match, matchContains, coalesce and routing apply to webhook and event triggers only."
 // +kubebuilder:validation:XValidation:rule="self.kind == 'event' || !has(self.ignoreOwnRuns)",message="ignoreOwnRuns applies to event triggers only."
 // +kubebuilder:validation:XValidation:rule="self.kind == 'scheduled' || !has(self.schedule)",message="schedule applies to scheduled triggers only."
@@ -435,6 +436,10 @@ type TriggerSpec struct {
 	// Source is a TriggerSource name in this namespace.
 	// +kubebuilder:validation:MinLength=1
 	Source string `json:"source,omitempty"`
+	// Integration is an Integration name in this namespace. The trigger uses
+	// that integration's trigger source. Set it instead of Source.
+	// +kubebuilder:validation:MinLength=1
+	Integration string `json:"integration,omitempty"`
 	// EventType is the provider event type of a webhook trigger, or the
 	// platform event type of an event trigger.
 	// +kubebuilder:validation:MinLength=1

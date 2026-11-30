@@ -10,4 +10,5 @@ Install the kora chart next, into the namespace kora will run in:
 The CRDs carry helm.sh/resource-policy: keep. Uninstalling this release leaves
 them, and every KoraTenant, Connection, OAuthClient, MCPServer,
 InferenceProvider, SandboxImage, VirtualModel, Environment, Agent,
-TriggerSource, Trigger, PolicyRole, Grader and SkillMarketplace, in place.
+TriggerSource, Trigger, PolicyRole, Grader, SkillMarketplace and Integration,
+in place.

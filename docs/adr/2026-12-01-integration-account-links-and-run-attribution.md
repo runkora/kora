@@ -167,7 +167,9 @@ type EmailMatcher interface {
 type OAuthConfig struct {
 	AuthorizeURL string
 	TokenURL     string
-	Scopes       []string
+	// APIURL is the base URL identity reads the account from.
+	APIURL string
+	Scopes []string
 }
 
 type ExternalAccount struct {

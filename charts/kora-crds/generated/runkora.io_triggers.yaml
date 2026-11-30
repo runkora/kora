@@ -58,8 +58,8 @@ spec:
             type: object
           spec:
             description: |-
-              TriggerSpec mirrors the trigger create request. Source, Agent and the
-              routing names are resource names in the same namespace. A nil admission
+              TriggerSpec mirrors the trigger create request. Source, Integration, Agent
+              and the routing names are resource names in the same namespace. A nil admission
               field takes the platform default. Kind defaults to webhook and Enabled to
               true in the CRD.
             properties:
@@ -102,6 +102,12 @@ spec:
                   IgnoreOwnRuns skips an event about a run this trigger started or
                   messaged. Event triggers only. Unset means true.
                 type: boolean
+              integration:
+                description: |-
+                  Integration is an Integration name in this namespace. The trigger uses
+                  that integration's trigger source. Set it instead of Source.
+                minLength: 1
+                type: string
               kind:
                 default: webhook
                 enum:
@@ -278,14 +284,19 @@ spec:
             x-kubernetes-validations:
             - message: set exactly one of agent and routing.
               rule: has(self.agent) != has(self.routing)
-            - message: a webhook trigger needs source and eventType.
-              rule: self.kind != 'webhook' || (has(self.source) && has(self.eventType))
+            - message: a webhook trigger needs eventType and one of source and integration.
+              rule: self.kind != 'webhook' || ((has(self.source) || has(self.integration))
+                && has(self.eventType))
+            - message: set one of source and integration, not both.
+              rule: '!(has(self.source) && has(self.integration))'
             - message: an event trigger needs eventType.
               rule: self.kind != 'event' || has(self.eventType)
             - message: a scheduled trigger needs schedule.
               rule: self.kind != 'scheduled' || has(self.schedule)
-            - message: source and senderRestriction apply to webhook triggers only.
-              rule: self.kind == 'webhook' || !(has(self.source) || has(self.senderRestriction))
+            - message: source, integration and senderRestriction apply to webhook
+                triggers only.
+              rule: self.kind == 'webhook' || !(has(self.source) || has(self.integration)
+                || has(self.senderRestriction))
             - message: eventType, match, matchContains, coalesce and routing apply
                 to webhook and event triggers only.
               rule: self.kind in ['webhook', 'event'] || !(has(self.eventType) ||
