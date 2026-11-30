@@ -134,6 +134,9 @@ type StartRunRequest struct {
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the first message. Only a SERVICE principal may set it.
 	Event *RunEventSummary `json:"event,omitempty"`
+	// Sender is who caused the delivery that starts the run. Only a trigger
+	// principal may set it, with the trigger it names.
+	Sender *RunSender `json:"sender,omitempty"`
 }
 
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.

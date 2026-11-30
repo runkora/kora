@@ -668,6 +668,22 @@ type StartedByTrigger struct {
 	TriggerName string `json:"trigger_name,omitempty"`
 	TriggerKind string `json:"trigger_kind,omitempty"`
 	DeliveryID  string `json:"delivery_id,omitempty"`
+	// Sender is who caused the delivery, when its source belongs to an integration.
+	Sender *RunSender `json:"sender,omitempty"`
+}
+
+// RunSender is who caused the delivery that started a run: the account in the
+// outside system, and the person it was matched to. It is a record. No
+// authorization, visibility or budget rule reads it
+// (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 8).
+type RunSender struct {
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name,omitempty"`
+	UserID     string `json:"user_id,omitempty"`
+	// UserName is the matched person's display name, read at query time. Never an email, and never set by a request.
+	UserName string `json:"user_name,omitempty"`
+	// Match is link, email or none.
+	Match string `json:"match"`
 }
 
 // ── Sessions ──────────────────────────────────────────────────────────────────

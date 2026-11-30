@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,6 +229,11 @@ func TestParseRunFilters(t *testing.T) {
 			t.Errorf("trigger_kind=%s gave %v, %v", kind, p.TriggerKinds, apiErr)
 		}
 	}
+	for _, user := range []string{"me", "usr-1"} {
+		if p, _, apiErr := parseRunFilters(url.Values{"started_by_user": {user}}); apiErr != nil || p.StartedByUser != user {
+			t.Errorf("started_by_user=%s gave %q, %v", user, p.StartedByUser, apiErr)
+		}
+	}
 }
 
 // A rejected filter is a 400 that names its field.
@@ -245,6 +251,7 @@ func TestHandleListRuns_BadFilterNamesItsField(t *testing.T) {
 		"limit=ten":                          "limit",
 		"cursor=%21%21":                      "cursor",
 		"created_by=user-1":                  "created_by",
+		"started_by_user=" + strings.Repeat("x", 256): "started_by_user",
 	} {
 		w := getRequest(t, c.handleListRuns, query)
 		var body struct {
@@ -502,12 +509,24 @@ func TestMatchesRun_Filters(t *testing.T) {
 	hook := Run{CreatedBy: "trigger:t1", CreatedAt: at, StartedBy: &StartedByTrigger{TriggerID: "t1", TriggerName: "Nightly hook", TriggerKind: "webhook"}}
 	legacy := Run{CreatedBy: "trigger:t2", CreatedAt: at, StartedBy: &StartedByTrigger{TriggerID: "t2", TriggerName: "Old hook"}}
 	asAlice := RunScope{Vis: RunVisibility{Subject: "alice"}}
+	sent := func(userID, match string) Run {
+		return Run{CreatedBy: "trigger-source:s1", CreatedAt: at, StartedBy: &StartedByTrigger{
+			TriggerID: "t1", Sender: &RunSender{ExternalID: "583231", UserID: userID, Match: match},
+		}}
+	}
 	for _, tt := range []struct {
 		name string
 		q    RunListQuery
 		run  Run
 		want bool
 	}{
+		{"started_by_user=me, the caller's event", RunListQuery{Scope: asAlice, StartedByUser: "me"}, sent("alice", "link"), true},
+		{"started_by_user=me, another person's event", RunListQuery{Scope: asAlice, StartedByUser: "me"}, sent("bob", "email"), false},
+		{"started_by_user=me, a run the caller created", RunListQuery{Scope: asAlice, StartedByUser: "me"}, alice, false},
+		{"started_by_user=me, no subject", RunListQuery{StartedByUser: "me"}, sent("", "none"), false},
+		{"started_by_user=id", RunListQuery{Scope: asAlice, StartedByUser: "bob"}, sent("bob", "link"), true},
+		{"started_by_user=id, unmatched sender", RunListQuery{StartedByUser: "bob"}, sent("", "none"), false},
+		{"started_by_user=id, no sender", RunListQuery{StartedByUser: "bob"}, hook, false},
 		{"created_by=me, own run", RunListQuery{Scope: asAlice, CreatedByMe: true}, alice, true},
 		{"created_by=me, another's run", RunListQuery{Scope: asAlice, CreatedByMe: true}, hook, false},
 		{"created_by=me, no subject", RunListQuery{CreatedByMe: true}, Run{CreatedAt: at}, false},

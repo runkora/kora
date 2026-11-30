@@ -447,7 +447,8 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrRunSourcesRefused), errors.Is(err, ErrRunEventRefused):
 			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid):
+		case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid),
+			errors.Is(err, ErrRunSenderInvalid):
 			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		case errors.Is(err, ErrDelegationUnavailable):
@@ -480,8 +481,8 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, status, run)
 }
 
-// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.
-// agent_type_id, state and trigger_kind may repeat; started_by=trigger keeps runs a trigger started.
+// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.
+// agent_type_id, state and trigger_kind may repeat; started_by=trigger keeps runs a trigger started, and started_by_user keeps runs whose sender was matched to that user id, or to the caller for me.
 func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
@@ -104,7 +105,48 @@ func (s *RunService) authorizeAttribution(ctx context.Context, span trace.Span, 
 // the alternative is a trigger id stamped into the minted token's claims, which
 // is the durable fix (see the ADR's Future Work).
 func authorizeTriggerAttribution(ctx context.Context, req StartRunRequest) (*StartedByTrigger, error) {
-	return authorizeTriggerClaim(ctx, req.TriggerID, req.TriggerName, req.TriggerKind, req.DeliveryID)
+	startedBy, err := authorizeTriggerClaim(ctx, req.TriggerID, req.TriggerName, req.TriggerKind, req.DeliveryID)
+	if err != nil || req.Sender == nil {
+		return startedBy, err
+	}
+	// A sender needs a trigger claim that passed. Only a trigger principal holds one.
+	if startedBy == nil {
+		return nil, fmt.Errorf("%w (sender)", ErrTriggerAttributionRefused)
+	}
+	if startedBy.Sender, err = checkedSender(*req.Sender); err != nil {
+		return nil, err
+	}
+	return startedBy, nil
+}
+
+// ErrRunSenderInvalid refuses a sender that is malformed or over its limits.
+var ErrRunSenderInvalid = errors.New("invalid sender")
+
+// maxRunSenderFieldRunes bounds each sender string. It is the limit kora-triggers keeps to.
+const maxRunSenderFieldRunes = 255
+
+// senderMatches are the ways a sender is matched to a person. senderMatchNone records no person.
+var senderMatches = []string{"link", "email", senderMatchNone}
+
+const senderMatchNone = "none"
+
+// checkedSender returns the sender a run stores. A person is named exactly
+// when the match is link or email. The display name is never taken from the request.
+func checkedSender(s RunSender) (*RunSender, error) {
+	for _, v := range []string{s.ExternalID, s.Name, s.UserID} {
+		if utf8.RuneCountInString(v) > maxRunSenderFieldRunes {
+			return nil, fmt.Errorf("%w: a field is over %d characters", ErrRunSenderInvalid, maxRunSenderFieldRunes)
+		}
+	}
+	switch {
+	case s.ExternalID == "":
+		return nil, fmt.Errorf("%w: external_id is required", ErrRunSenderInvalid)
+	case !slices.Contains(senderMatches, s.Match):
+		return nil, fmt.Errorf("%w: match %q", ErrRunSenderInvalid, s.Match)
+	case (s.Match == senderMatchNone) != (s.UserID == ""):
+		return nil, fmt.Errorf("%w: user_id is set exactly when match is link or email", ErrRunSenderInvalid)
+	}
+	return &RunSender{ExternalID: s.ExternalID, Name: s.Name, UserID: s.UserID, Match: s.Match}, nil
 }
 
 // authorizeTriggerClaim applies the rules above to one trigger claim, for a run

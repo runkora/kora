@@ -44,6 +44,9 @@ func newRunEntity(r Run) events.RunPayload {
 	}
 	if r.StartedBy != nil {
 		e.TriggerID, e.DeliveryID = r.StartedBy.TriggerID, r.StartedBy.DeliveryID
+		if s := r.StartedBy.Sender; s != nil {
+			e.StartedByUserID, e.SenderExternalID, e.SenderMatch = s.UserID, s.ExternalID, s.Match
+		}
 	}
 	if r.EnvironmentID != nil {
 		e.EnvironmentID = *r.EnvironmentID
