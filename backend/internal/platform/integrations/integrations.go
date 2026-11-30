@@ -7,6 +7,7 @@ package integrations
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -30,6 +31,7 @@ type Definition struct {
 // Spec is the part of an Integration resource a Definition reads.
 type Spec struct {
 	Name        string
+	Namespace   string
 	DisplayName string
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
@@ -151,9 +153,10 @@ func ByProvider(provider string) (Definition, bool) {
 	return Definition{}, false
 }
 
-// ValidateEndpoints checks each declared override: an absolute https URL, or
-// an http URL whose host is a cluster-local service name.
-func ValidateEndpoints(e Endpoints) error {
+// ValidateEndpoints checks each declared override. An endpoint is an https
+// URL to a public host name, or a URL to a Service in the integration's own
+// namespace. A tenant must not point kora's calls at another namespace.
+func ValidateEndpoints(namespace string, e Endpoints) error {
 	for _, f := range []struct{ field, value string }{
 		{"api", e.API}, {"oauthAuthorize", e.OAuthAuthorize}, {"oauthToken", e.OAuthToken}, {"mcp", e.MCP},
 	} {
@@ -161,18 +164,45 @@ func ValidateEndpoints(e Endpoints) error {
 			continue
 		}
 		u, err := url.Parse(f.value)
-		if err != nil || u.Host == "" || u.User != nil {
-			return fmt.Errorf("%w: spec.endpoints.%s must be an absolute URL", ErrInvalid, f.field)
+		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fmt.Errorf("%w: spec.endpoints.%s must be an absolute http or https URL", ErrInvalid, f.field)
 		}
-		if u.Scheme == "https" || (u.Scheme == "http" && clusterLocal(u.Hostname())) {
+		host := u.Hostname()
+		if InNamespaceService(host, namespace) || (u.Scheme == "https" && publicHostName(host)) {
 			continue
 		}
-		return fmt.Errorf("%w: spec.endpoints.%s must use https, or http to a cluster-local service", ErrInvalid, f.field)
+		return fmt.Errorf("%w: spec.endpoints.%s must be an https URL to a public host name, or a Service in namespace %s", ErrInvalid, f.field, namespace)
 	}
 	return nil
 }
 
-// clusterLocal reports whether host is a Kubernetes service name.
-func clusterLocal(host string) bool {
-	return strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local")
+// InNamespaceService reports whether host is <service>.<namespace>.svc or
+// <service>.<namespace>.svc.cluster.local.
+func InNamespaceService(host, namespace string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".cluster.local")
+	service, ok := strings.CutSuffix(host, "."+namespace+".svc")
+	return ok && namespace != "" && service != "" && !strings.Contains(service, ".")
+}
+
+// publicHostName refuses IP literals, localhost and cluster-internal names.
+func publicHostName(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if _, err := netip.ParseAddr(host); err == nil || host == "localhost" || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, suffix := range []string{".localhost", ".svc", ".cluster.local", ".internal", ".local"} {
+		if strings.HasSuffix(host, suffix) {
+			return false
+		}
+	}
+	return true
+}
+
+// PublicAddress reports whether a resolved address is routable outside the
+// cluster and the host. A service that calls a declared endpoint refuses any
+// other address unless the endpoint's host is an InNamespaceService.
+func PublicAddress(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.IsValid() && !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsUnspecified() &&
+		!addr.IsLinkLocalUnicast() && !addr.IsLinkLocalMulticast() && !addr.IsMulticast()
 }

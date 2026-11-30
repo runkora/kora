@@ -291,7 +291,7 @@ func TestIntegrationFaults(t *testing.T) {
 			},
 			objs:      []client.Object{githubSecret()},
 			condition: condAccepted, reason: reasonInvalid,
-			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.endpoints.api must use https, or http to a cluster-local service."},
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.endpoints.api must be an https URL to a public host name, or a Service in namespace kora-tenant-example."},
 		},
 		{
 			name:      "missing Secret",
@@ -321,6 +321,28 @@ func TestIntegrationFaults(t *testing.T) {
 			fault: IntegrationFault{faultNeedsSetup, "Client secret is missing", "Secret github-example-org has no key client-secret."},
 		},
 		{
+			name: "client secret in a Secret without the label",
+			integ: func() *Integration {
+				i := githubIntegration()
+				i.Spec.AccountLinking.ClientSecretRef = dv1.SecretKeyRef{Name: "registry-pull", Key: ".dockerconfigjson"}
+				return i
+			},
+			objs:      []client.Object{githubSecret(), integrationSecret("registry-pull", false, ".dockerconfigjson")},
+			condition: condProjected, reason: reasonSecretNotFound,
+			fault: IntegrationFault{faultNeedsSetup, "Client secret is missing", "Secret registry-pull has no label runkora.io/trigger-source=true."},
+		},
+		{
+			name: "another namespace's Service as an endpoint",
+			integ: func() *Integration {
+				i := githubIntegration()
+				i.Spec.Endpoints.OAuthToken = "http://kora-identity.kora-system.svc/token"
+				return i
+			},
+			objs:      []client.Object{githubSecret()},
+			condition: condAccepted, reason: reasonInvalid,
+			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.endpoints.oauthToken must be an https URL to a public host name, or a Service in namespace kora-tenant-example."},
+		},
+		{
 			name: "namespace of no tenant",
 			integ: func() *Integration {
 				i := githubIntegration()
@@ -348,6 +370,16 @@ func TestIntegrationFaults(t *testing.T) {
 			list := &dv1.TriggerSourceList{}
 			if err := f.c.List(context.Background(), list); err != nil || len(list.Items) != 0 {
 				t.Errorf("TriggerSources = %d (%v), want none", len(list.Items), err)
+			}
+			// No fault copies a value into the Secret identity mounts.
+			copied := &corev1.Secret{}
+			if err := f.c.Get(context.Background(), client.ObjectKey{Namespace: systemNamespace, Name: integrationSecretsName}, copied); err != nil && !isNotFound(err) {
+				t.Fatal(err)
+			}
+			for key, value := range copied.Data {
+				if string(value) == "value-of-.dockerconfigjson" {
+					t.Errorf("an unlabeled Secret was copied under %s", key)
+				}
 			}
 		})
 	}

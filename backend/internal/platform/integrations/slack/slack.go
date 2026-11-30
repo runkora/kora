@@ -40,7 +40,7 @@ func (definition) Validate(spec integrations.Spec) error {
 	case spec.EmailMatching && sl.BotTokenRef == nil:
 		return fmt.Errorf("%w: spec.accountLinking.emailMatching needs spec.slack.botTokenRef", integrations.ErrInvalid)
 	}
-	return integrations.ValidateEndpoints(spec.Endpoints)
+	return integrations.ValidateEndpoints(spec.Namespace, spec.Endpoints)
 }
 
 func (definition) Account(spec integrations.Spec) string {

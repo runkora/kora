@@ -267,8 +267,8 @@ func (r *IntegrationReconciler) removeOwned(ctx context.Context, integ *Integrat
 	return client.IgnoreNotFound(r.Delete(ctx, obj, client.Preconditions{UID: &uid}))
 }
 
-// checkSecret reports a referenced Secret that is missing, lacks the key or
-// lacks the label a TriggerSource needs.
+// checkSecret reports a referenced Secret that is missing, lacks the label
+// that offers it to the operator, or lacks the key.
 func (r *IntegrationReconciler) checkSecret(ctx context.Context, namespace string, ref integrationSecretRef) (*integrationProblem, error) {
 	secret := &corev1.Secret{}
 	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref.name}, secret)
@@ -278,10 +278,10 @@ func (r *IntegrationReconciler) checkSecret(ctx context.Context, namespace strin
 		message = fmt.Sprintf("Secret %s does not exist.", ref.name)
 	case err != nil:
 		return nil, fmt.Errorf("get Secret %s/%s: %w", namespace, ref.name, err)
+	case !integrationMayRead(secret):
+		message = fmt.Sprintf("Secret %s has no label %s=true.", ref.name, TriggerSourceSecretLabel)
 	case len(secret.Data[ref.key]) == 0:
 		message = fmt.Sprintf("Secret %s has no key %s.", ref.name, ref.key)
-	case ref.signing && secret.Labels[TriggerSourceSecretLabel] != "true":
-		message = fmt.Sprintf("Secret %s has no label %s=true.", ref.name, TriggerSourceSecretLabel)
 	default:
 		return nil, nil
 	}
@@ -360,8 +360,14 @@ type integrationSecretRef struct {
 	// what names the credential in a fault, such as "Signing secret".
 	what      string
 	name, key string
-	// signing marks the Secret a TriggerSource reads, which needs its label.
-	signing bool
+}
+
+// integrationMayRead reports whether a Secret is offered to an Integration.
+// The label is the opt-in a TriggerSource needs. Without it, a person who can
+// declare an Integration could send any Secret of the namespace to an
+// endpoint they choose.
+func integrationMayRead(secret *corev1.Secret) bool {
+	return secret.Labels[TriggerSourceSecretLabel] == "true"
 }
 
 // secretRefs lists every Secret key the Integration and its children read.
@@ -369,7 +375,7 @@ func (i *Integration) secretRefs(def integrations.Definition, spec integrations.
 	var refs []integrationSecretRef
 	if def.Events != nil {
 		ref := def.Events.SigningSecret(spec)
-		refs = append(refs, integrationSecretRef{"Signing secret", ref.Name, ref.Key, true})
+		refs = append(refs, integrationSecretRef{what: "Signing secret", name: ref.Name, key: ref.Key})
 	}
 	if def.Credentials != nil {
 		ref := def.Credentials.Connection(spec).Secret
@@ -394,6 +400,7 @@ func (i *Integration) contractSpec() integrations.Spec {
 	s := i.Spec
 	spec := integrations.Spec{
 		Name:          i.Name,
+		Namespace:     i.Namespace,
 		DisplayName:   s.DisplayName,
 		EmailMatching: s.AccountLinking != nil && s.AccountLinking.EmailMatching,
 		Endpoints: integrations.Endpoints{

@@ -296,7 +296,7 @@ The spec fields are:
 *   **`accountLinking`:** `clientId`, `clientSecretRef` and `emailMatching` (default false). Omitting the block turns account linking off.
 *   **`endpoints`:** The overrides in section 9.
 
-Every Secret reference is a `{name, key}` pair in the integration's namespace. The Secret that holds the webhook signing secret carries the label `runkora.io/trigger-source=true`, as a `TriggerSource` requires today.
+Every Secret reference is a `{name, key}` pair in the integration's namespace. Every Secret an `Integration` references carries the label `runkora.io/trigger-source=true`, the label a `TriggerSource` requires today. The operator reads and copies no Secret without the label. A person who can declare an `Integration` and cannot read Secrets cannot send another Secret of the namespace to an endpoint they choose.
 
 The status is:
 
@@ -328,7 +328,7 @@ A new `IntegrationReconciler` in `backend/internal/operator` reconciles each `In
 
 1.  It resolves the tenant from the namespace as the declared kinds do. An unknown namespace sets `Accepted=False` with reason `UnknownTenant`.
 2.  It looks up the `Definition` for `spec.provider` and calls `Validate`. A refusal sets `Accepted=False` with reason `Invalid` and the error text. The reconciler then stops and leaves the children as they are.
-3.  It checks that each referenced Secret and key exists, and that the Secret with the signing secret carries the `TriggerSource` label. A failed check sets `Projected=False` with reason `SecretNotFound` and the Secret name and key. The reconciler then stops and leaves the children as they are.
+3.  It checks that each referenced Secret exists, carries the `runkora.io/trigger-source=true` label and holds the key. A failed check sets `Projected=False` with reason `SecretNotFound` and the Secret name and key. The reconciler then stops and leaves the children as they are.
 4.  It creates or patches the children the definition provides. It deletes an `MCPServer` it owns when the integration no longer projects one.
 5.  It reads each child's status and sets `Projected`, `Ready`, `status.children` and `status.webhookPath`.
 
@@ -345,7 +345,7 @@ Each child:
 *   Carries the labels `app.kubernetes.io/managed-by: kora-operator` and `runkora.io/integration: <name>`.
 *   Carries the `Integration`'s `runkora.io/repository` annotation.
 
-The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name, and `status.children` stops naming that child. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets that carry the `TriggerSource` label. The operator caches no other Secret. A change to an unlabeled Secret reaches a faulty integration within 30 seconds and a ready one within 5 minutes.
+The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name, and `status.children` stops naming that child. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets that carry the `runkora.io/trigger-source=true` label.
 
 The API server can refuse a child. The Connection webhook refuses a `github_app` connection that shares its owner with another connection on the same host. A refused child sets `Projected=False` with reason `ChildNotReady` and the refusal text.
 
@@ -488,7 +488,14 @@ The API and the console keep referring to a source by id. The projected source i
 
 ### 9. Endpoint Overrides
 
-`spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional and must be an absolute `https` URL, or an `http` URL whose host is a cluster-local service name.
+`spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional. A value is one of two forms:
+
+*   An `https` URL to a public host name. An IP literal, `localhost`, a single-label name and a name under `.svc`, `.cluster.local`, `.internal` or `.local` are refused.
+*   An `http` or `https` URL to a Service in the integration's own namespace. The host is `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`. A Service in any other namespace is refused.
+
+`ValidateEndpoints` in the contract package applies the rule, and a refused value sets `Accepted=False`.
+
+A host name can resolve to an internal address after validation. Each service that calls a declared endpoint checks the address it connects to: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. A caller refuses a loopback, link-local or private address unless the endpoint's host is the in-namespace Service form. `PublicAddress` and `InNamespaceService` in the contract package are the two checks.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.

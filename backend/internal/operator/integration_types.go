@@ -32,7 +32,8 @@ type Integration struct {
 }
 
 // IntegrationSpec declares the outside account and the Secrets that hold its
-// credentials. Every Secret reference names a Secret in this namespace.
+// credentials. Every Secret reference names a Secret in this namespace that
+// carries the label runkora.io/trigger-source=true.
 //
 // +kubebuilder:validation:XValidation:rule="self.provider == oldSelf.provider",message="provider is immutable."
 // +kubebuilder:validation:XValidation:rule="has(self.github) == (self.provider == 'github')",message="set spec.github for the github provider and for no other."
@@ -115,8 +116,8 @@ type IntegrationAccountLinking struct {
 }
 
 // IntegrationEndpoints overrides the outside system's endpoints for
-// self-hosted, enterprise and data-residency installs. Each is an https URL,
-// or an http URL to a cluster-local service.
+// self-hosted, enterprise and data-residency installs. Each is an https URL
+// to a public host name, or a URL to a Service in this namespace.
 //
 // +kubebuilder:object:generate=true
 type IntegrationEndpoints struct {

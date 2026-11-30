@@ -177,7 +177,8 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 
 // collectSecrets copies the sign-in client secret and the Slack bot token
 // under <namespace>.<name>.client-secret and <namespace>.<name>.bot-token. A
-// missing Secret or key is skipped: the Integration reports it as a fault.
+// missing Secret or key, and a Secret without the opt-in label, is skipped:
+// the Integration reports it as a fault.
 func (a *IntegrationAggregator) collectSecrets(ctx context.Context, integ *Integration, out map[string][]byte) error {
 	copyKey := func(suffix, name, key string) error {
 		secret := &corev1.Secret{}
@@ -187,7 +188,7 @@ func (a *IntegrationAggregator) collectSecrets(ctx context.Context, integ *Integ
 			}
 			return fmt.Errorf("get Secret %s/%s: %w", integ.Namespace, name, err)
 		}
-		if v := secret.Data[key]; len(v) > 0 {
+		if v := secret.Data[key]; len(v) > 0 && integrationMayRead(secret) {
 			out[integ.Namespace+"."+integ.Name+"."+suffix] = v
 		}
 		return nil

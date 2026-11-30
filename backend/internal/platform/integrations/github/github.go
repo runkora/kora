@@ -53,7 +53,7 @@ func (definition) Validate(spec integrations.Spec) error {
 			return fmt.Errorf("%w: spec.github.permissions.%s must be read, write or admin", integrations.ErrInvalid, name)
 		}
 	}
-	return integrations.ValidateEndpoints(spec.Endpoints)
+	return integrations.ValidateEndpoints(spec.Namespace, spec.Endpoints)
 }
 
 func (definition) Account(spec integrations.Spec) string {

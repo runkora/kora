@@ -62,7 +62,8 @@ spec:
           spec:
             description: |-
               IntegrationSpec declares the outside account and the Secrets that hold its
-              credentials. Every Secret reference names a Secret in this namespace.
+              credentials. Every Secret reference names a Secret in this namespace that
+              carries the label runkora.io/trigger-source=true.
             properties:
               accountLinking:
                 description: |-
@@ -103,8 +104,8 @@ spec:
               endpoints:
                 description: |-
                   IntegrationEndpoints overrides the outside system's endpoints for
-                  self-hosted, enterprise and data-residency installs. Each is an https URL,
-                  or an http URL to a cluster-local service.
+                  self-hosted, enterprise and data-residency installs. Each is an https URL
+                  to a public host name, or a URL to a Service in this namespace.
                 properties:
                   api:
                     type: string

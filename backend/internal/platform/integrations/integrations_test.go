@@ -2,6 +2,7 @@ package integrations_test
 
 import (
 	"errors"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 
 func githubSpec() integrations.Spec {
 	return integrations.Spec{
-		Name: "github-example-org",
+		Name: "github-example-org", Namespace: "kora-tenant-example",
 		GitHub: &integrations.GitHubSpec{
 			AppID: "123456", InstallationID: 7890123, Owner: "example-org",
 			PrivateKeyRef:    integrations.SecretKeyRef{Name: "gh", Key: "private-key.pem"},
@@ -25,7 +26,7 @@ func githubSpec() integrations.Spec {
 
 func slackSpec() integrations.Spec {
 	return integrations.Spec{
-		Name:  "slack-engineering",
+		Name: "slack-engineering", Namespace: "kora-tenant-example",
 		Slack: &integrations.SlackSpec{TeamID: "T04E8R1LP", SigningSecretRef: integrations.SecretKeyRef{Name: "sl", Key: "signing-secret"}},
 	}
 }
@@ -94,17 +95,48 @@ func TestValidate(t *testing.T) {
 }
 
 func TestValidateEndpoints(t *testing.T) {
-	accepted := []string{"", "https://ghe.example.org/api/v3", "http://fake.kora-tenant-example.svc:8080", "http://fake.kora-tenant-example.svc.cluster.local/mcp"}
-	refused := []string{"http://ghe.example.org", "ftp://ghe.example.org", "ghe.example.org", "https://user:pw@ghe.example.org", "http://svc.example.org.evil"}
+	const ns = "kora-tenant-example"
+	accepted := []string{
+		"",
+		"https://ghe.example.org/api/v3",
+		"http://fake.kora-tenant-example.svc:8080",
+		"http://fake.kora-tenant-example.svc.cluster.local/mcp",
+		"https://fake.kora-tenant-example.svc/mcp",
+	}
+	refused := []string{
+		"http://ghe.example.org", "ftp://ghe.example.org", "ghe.example.org", "https://user:pw@ghe.example.org",
+		// Another namespace's Service, by either scheme.
+		"http://kora-identity.kora-system.svc", "https://kora-identity.kora-system.svc.cluster.local",
+		"http://a.b.kora-tenant-example.svc", "http://kora-tenant-example.svc",
+		"http://fake.kora-tenant-example.svc.evil.example.org",
+		// Addresses and names that stay inside the cluster or the host.
+		"https://169.254.169.254/latest", "https://10.0.0.1", "https://[::1]:8443", "https://localhost",
+		"https://metadata.google.internal", "https://kubernetes.default.svc", "https://kubernetes", "https://printer.local",
+	}
 	for _, u := range accepted {
-		if err := integrations.ValidateEndpoints(integrations.Endpoints{OAuthToken: u}); err != nil {
+		if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{OAuthToken: u}); err != nil {
 			t.Errorf("%q refused: %v", u, err)
 		}
 	}
 	for _, u := range refused {
-		if err := integrations.ValidateEndpoints(integrations.Endpoints{OAuthToken: u}); !errors.Is(err, integrations.ErrInvalid) {
+		if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{OAuthToken: u}); !errors.Is(err, integrations.ErrInvalid) {
 			t.Errorf("%q = %v, want ErrInvalid", u, err)
 		}
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"140.82.112.3": true, "2606:50c0:8000::154": true,
+		"127.0.0.1": false, "10.43.0.1": false, "172.16.0.9": false, "192.168.1.1": false, "169.254.169.254": false,
+		"0.0.0.0": false, "::1": false, "fe80::1": false, "fd00::1": false, "::ffff:10.0.0.1": false, "224.0.0.1": false,
+	} {
+		if got := integrations.PublicAddress(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("PublicAddress(%s) = %v, want %v", addr, got, want)
+		}
+	}
+	if integrations.PublicAddress(netip.Addr{}) {
+		t.Error("the zero address is public")
 	}
 }
 
@@ -139,9 +171,9 @@ func TestOAuthEndpoints(t *testing.T) {
 		t.Errorf("slack defaults = %+v", sl)
 	}
 	over := definition(t, "slack").Accounts.OAuth(integrations.Endpoints{
-		API: "http://fake.kora-system.svc/api", OAuthAuthorize: "https://fake.example.org/authorize", OAuthToken: "http://fake.kora-system.svc/token",
+		API: "http://fake.kora-tenant-example.svc/api", OAuthAuthorize: "https://fake.example.org/authorize", OAuthToken: "http://fake.kora-tenant-example.svc/token",
 	})
-	if over.APIURL != "http://fake.kora-system.svc/api" || over.AuthorizeURL != "https://fake.example.org/authorize" || over.TokenURL != "http://fake.kora-system.svc/token" {
+	if over.APIURL != "http://fake.kora-tenant-example.svc/api" || over.AuthorizeURL != "https://fake.example.org/authorize" || over.TokenURL != "http://fake.kora-tenant-example.svc/token" {
 		t.Errorf("slack overrides = %+v", over)
 	}
 }
