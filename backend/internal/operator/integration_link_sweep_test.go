@@ -32,6 +32,18 @@ func TestIntegrationRegistrySweepsAccountLinks(t *testing.T) {
 		t.Fatalf("swept = %+v, want tenant example keeping %+v", swept, want)
 	}
 
+	// An Integration the registry leaves out for its provider keeps its links.
+	gh.Spec.Provider = "gitlab"
+	if err := f.c.Update(context.Background(), gh); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.r.Registry.Sync(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.registry(t)) != 0 || len(swept["example"]) != 1 || swept["example"][0] != want {
+		t.Errorf("swept for an unknown provider = %+v, want %+v kept", swept, want)
+	}
+
 	// A failed sweep does not fail the reconcile: the next sync sends the list again.
 	fail = errors.New("identity is down")
 	f.reconcile(t, gh)

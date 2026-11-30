@@ -227,17 +227,20 @@ func isRelativePath(p string) bool {
 	if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "\\\r\n\t") {
 		return false
 	}
-	lower := strings.ToLower(p)
+	u, err := url.Parse(p)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return false
+	}
+	// The query and the fragment do not choose the origin.
+	path, _, _ := strings.Cut(p, "?")
+	path, _, _ = strings.Cut(path, "#")
+	path = strings.ToLower(path)
 	for _, bad := range []string{"//", "%2f", "%5c", "%2e"} {
-		if strings.Contains(lower, bad) {
+		if strings.Contains(path, bad) {
 			return false
 		}
 	}
-	if strings.Contains(lower+"/", "/./") || strings.Contains(lower+"/", "/../") {
-		return false
-	}
-	u, err := url.Parse(p)
-	return err == nil && u.Scheme == "" && u.Host == ""
+	return !strings.Contains(path+"/", "/./") && !strings.Contains(path+"/", "/../")
 }
 
 // Complete finishes the sign-in the user started. It takes the state, reads
@@ -283,7 +286,7 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 
 	row, err := s.links.Link(ctx, IntegrationLink{
 		TenantID: tenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
-		ExternalUserID: account.ID, ExternalDisplayName: account.DisplayName, UserID: userID,
+		ExternalUserID: account.ID, ExternalDisplayName: displayName(account.DisplayName), UserID: userID,
 	})
 	if err != nil {
 		return UserLink{}, "", err
@@ -383,28 +386,37 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 	if err != nil {
 		return ResolvedSender{}, err
 	}
-	email, displayName, ok, err := matcher.VerifiedEmail(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
+	email, name, ok, err := matcher.VerifiedEmail(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
 	if err != nil {
 		return ResolvedSender{}, fmt.Errorf("read the sender's verified email: %w", err)
 	}
 	if !ok {
 		return unresolved, nil
 	}
-	row, name, matched, err := s.links.MatchByEmail(ctx, IntegrationLink{
+	row, memberName, matched, err := s.links.MatchByEmail(ctx, IntegrationLink{
 		TenantID: in.TenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
-		ExternalUserID: externalUserID, ExternalDisplayName: displayName,
+		ExternalUserID: externalUserID, ExternalDisplayName: displayName(name),
 	}, email)
 	if err != nil {
 		return ResolvedSender{}, err
 	}
 	if !matched {
 		// Another event from the sender may have stored the match first.
-		row, name, err = s.links.ByExternalID(ctx, in.TenantID, in.ref(), externalUserID)
+		row, memberName, err = s.links.ByExternalID(ctx, in.TenantID, in.ref(), externalUserID)
 		if err != nil || !inUse(in, row) {
 			return unresolved, nil
 		}
 	}
-	return ResolvedSender{UserID: row.UserID, DisplayName: name, Method: row.Method}, nil
+	return ResolvedSender{UserID: row.UserID, DisplayName: memberName, Method: row.Method}, nil
+}
+
+// displayName bounds the account name an outside system reports.
+func displayName(name string) string {
+	const maxRunes = 256
+	if runes := []rune(name); len(runes) > maxRunes {
+		return string(runes[:maxRunes])
+	}
+	return name
 }
 
 // Sweep removes the tenant's links whose integration is not in keep. The

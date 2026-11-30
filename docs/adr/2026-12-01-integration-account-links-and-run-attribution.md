@@ -242,7 +242,7 @@ The redirect URI is the console's callback route, `https://<console host>/api/in
    │◄─ profile ───┤                      │                    │                │
 ```
 
-1.  **Start:** Identity checks that the integration exists in the caller's tenant and supports linking. It stores the state under `kora:integration-link:state:<state>` with a 10 minute expiry. The value holds the tenant, the user id, the integration name and UID, and the return path. An empty `return_to` becomes `/profile`. Identity refuses a `return_to` that is not a relative path, or that holds `//`, a `.` or `..` segment, a backslash or an encoded slash, backslash or dot. The state is 32 random bytes in URL-safe base64 from `randomToken` (`backend/internal/identity/oauth_service.go`), stored and taken as `oauth_code_repository.go` stores a code.
+1.  **Start:** Identity checks that the integration exists in the caller's tenant and supports linking. It stores the state under `kora:integration-link:state:<state>` with a 10 minute expiry. The value holds the tenant, the user id, the integration name and UID, and the return path. An empty `return_to` becomes `/profile`. Identity refuses a `return_to` that is not a relative path. It also refuses one whose path holds `//`, a `.` or `..` segment, a backslash or an encoded slash, backslash or dot. The state is 32 random bytes in URL-safe base64 from `randomToken` (`backend/internal/identity/oauth_service.go`), stored and taken as `oauth_code_repository.go` stores a code.
 2.  **Sign-in:** The authorize URL carries `response_type=code`, the client id, the callback URL, the scopes and the state. A Slack authorize URL also carries `team` with the integration's team id. Identity refuses an authorize URL whose scheme is not `http` or `https`.
 3.  **Callback:** Identity takes the state with `GETDEL`. It refuses the call when the state is missing, when its user or tenant differs from the token's, or when the integration's UID has changed.
 4.  **Exchange:** Identity exchanges the code with the client secret and calls `AccountReader.Account`. It refuses an account whose `Organization` differs from the integration's outside account. For Slack that value is the team id. It refuses a token response that holds a token identity signed, and never sends that token on.
@@ -406,7 +406,7 @@ The query joins `inference_usage.run_id` to `runs.id` and reads `runs.started_by
 
 ### 10. Removal
 
-The operator calls the sweep endpoint for every served tenant each time it renders the registry file: on a change to an `Integration`, on its deletion, on each sync period and at start. A failed call is logged and the next render sends the list again. A deleted integration's rows are removed, and so are the rows of an integration that was deleted and declared again under the same name with a new UID. Deliveries and runs keep the sender values they recorded.
+The operator calls the sweep endpoint for every served tenant each time it renders the registry file: on a change to an `Integration`, on its deletion, on each sync period and at start. A failed call is logged and the next render sends the list again. The list holds every `Integration` in the tenant's namespace that is not being deleted, including one the registry file leaves out. A deleted integration's rows are removed, and so are the rows of an integration that was deleted and declared again under the same name with a new UID. Deliveries and runs keep the sender values they recorded.
 
 ### 11. Events
 

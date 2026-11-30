@@ -141,14 +141,16 @@ func (a *IntegrationAggregator) Sync(ctx context.Context, current *Integration) 
 	}); err != nil {
 		return fmt.Errorf("write %s Secret: %w", integrationSecretsName, err)
 	}
-	a.sweepLinks(ctx, served, entries)
+	a.sweepLinks(ctx, served, items)
 	return nil
 }
 
 // sweepLinks sends each served tenant's integrations to identity. A tenant
-// with none is sent too: its last integration may have just been deleted. A
-// failed call is logged, and the next sync sends the list again.
-func (a *IntegrationAggregator) sweepLinks(ctx context.Context, served map[string]string, entries []integrationRegistryEntry) {
+// with none is sent too: its last integration may have just been deleted. An
+// Integration the registry leaves out for its provider is kept: only a deleted
+// resource loses its links. A failed call is logged, and the next sync sends
+// the list again.
+func (a *IntegrationAggregator) sweepLinks(ctx context.Context, served map[string]string, items []Integration) {
 	if a.SweepLinks == nil {
 		return
 	}
@@ -156,8 +158,11 @@ func (a *IntegrationAggregator) sweepLinks(ctx context.Context, served map[strin
 	for _, tenantID := range served {
 		keep[tenantID] = []identityclient.IntegrationRef{}
 	}
-	for _, e := range entries {
-		keep[e.TenantID] = append(keep[e.TenantID], identityclient.IntegrationRef{Name: e.Name, UID: e.UID})
+	for i := range items {
+		integ := &items[i]
+		if tenantID, ok := served[integ.Namespace]; ok && integ.DeletionTimestamp.IsZero() {
+			keep[tenantID] = append(keep[tenantID], identityclient.IntegrationRef{Name: integ.Name, UID: string(integ.UID)})
+		}
 	}
 	for tenantID, refs := range keep {
 		if err := a.SweepLinks(ctx, tenantID, refs); err != nil {

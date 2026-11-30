@@ -295,6 +295,10 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 		{"t1", "github-example-org", "/x/..", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/%2F/evil.example", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/%5cevil.example", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/a/..?x", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/a/..#x", ErrInvalidReturnTo},
+		{"t1", "github-example-org", "/profile?next=%2Fintegrations&tab=a.b", nil},
+		{"t1", "github-example-org", "/integrations/github-example-org", nil},
 	} {
 		if _, err := h.svc.Start(ctx, tc.tenant, "usr-dana", tc.integration, tc.returnTo); !errors.Is(err, tc.want) {
 			t.Errorf("Start(%s, %s, %q) = %v, want %v", tc.tenant, tc.integration, tc.returnTo, err, tc.want)

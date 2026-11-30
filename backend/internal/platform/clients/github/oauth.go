@@ -24,6 +24,9 @@ func NewSignInClient(logger logging.Logger, namespace string, pins map[string]st
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins), baseURL: DefaultBaseURL}
 }
 
+// maxSignInBody bounds an answer from a sign-in endpoint an Integration declares.
+const maxSignInBody = 1 << 20
+
 // User is the account behind a user access token.
 type User struct {
 	ID    int64  `json:"id"`
@@ -64,6 +67,7 @@ func (c *Client) ExchangeOAuthCode(ctx context.Context, tokenURL, clientID, clie
 		// the client secret in the span and the log.
 		return "", statusError(resp, fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode))
 	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, maxSignInBody)
 	var tok oauthTokenResponse
 	if err = c.DecodeJSON(span, resp, &tok); err != nil {
 		return "", err
@@ -94,8 +98,11 @@ func (c *Client) GetAuthenticatedUser(ctx context.Context, apiURL, accessToken s
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return User{}, statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus))
+		// The body is left unread: an endpoint that echoes the request would
+		// put the access token in the span and the log.
+		return User{}, statusError(resp, fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode))
 	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, maxSignInBody)
 	var user User
 	if err = c.DecodeJSON(span, resp, &user); err != nil {
 		return User{}, err

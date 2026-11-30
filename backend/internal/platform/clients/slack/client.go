@@ -19,6 +19,8 @@ import (
 const (
 	tracerName    = "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	clientTimeout = 10 * time.Second
+	// maxBody bounds an answer from an endpoint an Integration declares.
+	maxBody = 1 << 20
 )
 
 var (
@@ -143,6 +145,7 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 		// the client secret in the span and the log.
 		return fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
 	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, maxBody)
 	if err := c.DecodeJSON(span, resp, dest); err != nil {
 		return err
 	}
