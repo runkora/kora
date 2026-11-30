@@ -41,6 +41,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) — `Accepted` · 2026-04-02
 - [User Profiles Table for Principal Attribution](2026-04-19-user-profiles-table-for-principal-attribution.md) — `Accepted` · 2026-04-19
 - [User App Preferences](2026-05-08-user-app-preferences.md) — `Proposed` · 2026-05-08
+- [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) — `Proposed` · 2026-12-01
 - [Envoy ext_proc Sidecar for Transparent Platform Token Injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md) — `Accepted` · 2026-03-21
 - [OAuth2 Web-Redirect Clients: GitOps Pre-Registration via an OAuthClient CRD](2026-07-28-oauth2-web-redirect-clients.md) — `Accepted` · 2026-07-28
 
@@ -179,6 +180,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted` · 2026-10-24
+- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Proposed` · 2026-12-01
 
 ### Frontend & Design System
 
@@ -366,4 +368,6 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted | — |
+| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Proposed | — |
+| 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Proposed | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

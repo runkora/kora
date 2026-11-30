@@ -131,7 +131,7 @@ None at this time.
 - [ ] A row that is not linked offers an action to link the account.
 - [ ] A row that is matched by email shows the matched name and offers the action to link.
 - [ ] The user links an account by signing in to the outside system.
-- [ ] An account in an outside system links to one kora user in a tenant at a time.
+- [ ] An account in an outside system links to one kora user in an integration at a time.
 - [ ] Only the user can link their own account. An admin cannot link an account for another user.
 - [ ] An admin sees on the integration's page which tenant members have linked an account.
 
