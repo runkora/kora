@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 // A fire that was due while the platform was down previously left nothing at
@@ -300,6 +302,21 @@ func TestRedeliver_Refusals(t *testing.T) {
 			Status: StatusDispatched, ScheduledAt: &at,
 		})
 		if _, err := svc.Redeliver(context.Background(), testTenant, "tick", "user:1", true); !errors.Is(err, ErrNotRedeliverable) {
+			t.Errorf("err = %v, want ErrNotRedeliverable", err)
+		}
+	})
+
+	t.Run("a GitHub source no Integration projects", func(t *testing.T) {
+		svc, deps := newTestService(t)
+		src := mustSource(t, deps.sources)
+		mustTrigger(t, deps.triggers, src.ID, nil, "review")
+		body := prBody("opened", "main")
+		if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+		// The row an API create left behind before GitHub moved to Integrations.
+		deps.repo.sources[src.ID].Source = declarative.SourceAPI
+		if _, err := svc.Redeliver(context.Background(), testTenant, deps.repo.lastDelivery().ID, "user:1", true); !errors.Is(err, ErrNotRedeliverable) {
 			t.Errorf("err = %v, want ErrNotRedeliverable", err)
 		}
 	})
@@ -716,9 +733,8 @@ func TestRedeliver_RefusesAPayloadOlderThanTheCurrentSecret(t *testing.T) {
 	}
 	original := deps.repo.lastDelivery()
 
-	if _, err := deps.sources.UpdateSource(context.Background(), testTenant, src.ID, UpdateSourceRequest{RotateSecret: true}); err != nil {
-		t.Fatalf("rotate: %v", err)
-	}
+	// The Secret an Integration names was rotated, and the operator applied the source again.
+	integrationSource(t, deps.sources, src.Name, ProviderGitHub, "rotated-signing-secret")
 
 	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, "user:1", true); !errors.Is(err, ErrNotRedeliverable) {
 		t.Errorf("replay after rotation = %v, want ErrNotRedeliverable", err)

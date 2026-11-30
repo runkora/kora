@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // Trigger kind identifiers.
@@ -196,7 +197,7 @@ var (
 	// ErrSourceDisabled is returned when a delivery targets a disabled source.
 	ErrSourceDisabled = errors.New("webhook source is disabled")
 	// ErrSignatureInvalid is returned when a delivery fails signature verification.
-	ErrSignatureInvalid = errors.New("webhook signature verification failed")
+	ErrSignatureInvalid = integrations.ErrSignatureInvalid
 	// ErrMissingDeliveryID is returned when a verified delivery carries no
 	// provider delivery id. The id is the sole basis for replay dedup, and it is
 	// not part of the signed payload, so a delivery without one cannot be

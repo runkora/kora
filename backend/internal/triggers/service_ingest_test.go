@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 func TestIngest_SourceNotFound(t *testing.T) {
@@ -19,8 +21,7 @@ func TestIngest_SourceNotFound(t *testing.T) {
 func TestIngest_Disabled(t *testing.T) {
 	svc, deps := newTestService(t)
 	src := mustSource(t, deps.sources)
-	disabled := false
-	_, _ = deps.sources.UpdateSource(context.Background(), testTenant, src.ID, UpdateSourceRequest{Enabled: &disabled})
+	deps.repo.sources[src.ID].Enabled = false
 
 	body := prBody("opened", "main")
 	if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); !errors.Is(err, ErrSourceDisabled) {
@@ -774,5 +775,45 @@ func TestIngest_EnqueuesBeforeAcknowledging(t *testing.T) {
 	// flaky — which is exactly the window a crash used to fall into.
 	if n := len(deps.repo.pendingFor(trig.ID)); n != 1 {
 		t.Errorf("pending rows the instant Ingest returned = %d, want 1: the fire must be durable before the 202", n)
+	}
+}
+
+// A GitHub or Slack source the API created before these providers moved to
+// Integrations takes no deliveries, signed or not. The answer is the one a
+// disabled source gives, and the source records the reason.
+func TestIngest_StandaloneIntegrationProviderSourceIsRefused(t *testing.T) {
+	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
+		t.Run(provider, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src := mustSource(t, deps.sources)
+			stored := deps.repo.sources[src.ID]
+			stored.Provider, stored.Source, stored.ResourceUID = provider, declarative.SourceAPI, ""
+
+			body := prBody("opened", "main")
+			headers := sign(src.Secret, body)
+			if provider == ProviderSlack {
+				headers = slackHeaders(src.Secret, time.Now().Unix(), body)
+			}
+			if _, err := svc.Ingest(context.Background(), src.ID, headers, body); !errors.Is(err, ErrSourceDisabled) {
+				t.Fatalf("err = %v, want ErrSourceDisabled", err)
+			}
+			if len(deps.repo.deliveries) != 0 || stored.AcceptedCount != 0 {
+				t.Errorf("deliveries=%d accepted=%d, want none", len(deps.repo.deliveries), stored.AcceptedCount)
+			}
+			if stored.LastRejectionReason != "source is not part of an Integration" {
+				t.Errorf("reason = %q", stored.LastRejectionReason)
+			}
+		})
+	}
+}
+
+// An Alertmanager source the API created keeps taking deliveries.
+func TestIngest_APIAlertmanagerSourceIsAccepted(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := apiSource(t, deps.sources)
+	body := []byte(`{"status":"firing","groupKey":"g1","alerts":[{"labels":{"alertname":"QueueDepthHigh"},"startsAt":"2026-01-01T00:00:00Z"}]}`)
+	res, err := svc.Ingest(context.Background(), src.ID, http.Header{"Authorization": {"Bearer " + src.Secret}}, body)
+	if err != nil || res.Outcome != IngestAccepted {
+		t.Fatalf("Ingest = (%+v, %v), want accepted", res, err)
 	}
 }

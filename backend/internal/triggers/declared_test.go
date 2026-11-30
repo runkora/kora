@@ -139,7 +139,7 @@ func TestSourceApply_Outcomes(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { mustApply(t, deps.sources, item, declarative.OutcomeInvalid) })
 	}
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "github-org", Provider: ProviderGitHub}); err != nil {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "github-org", Provider: ProviderAlertmanager}); err != nil {
 		t.Fatalf("API create: %v", err)
 	}
 	mustApply(t, deps.sources, sourceItem(t, "uid-1", ProviderGitHub, "s3cret"), declarative.OutcomeNameConflict)

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // Field is one path a trigger can reference, as declared by a provider schema.
@@ -163,7 +165,7 @@ func (b *catalogBuilder) collect(node schemaNode, path []string) {
 	}
 	values, _ := node["enum"].([]any)
 	for _, v := range values {
-		if s := stringValue(v); s != "" && !slices.Contains(f.Enum, s) {
+		if s := integrations.StringValue(v); s != "" && !slices.Contains(f.Enum, s) {
 			f.Enum = append(f.Enum, s)
 		}
 	}

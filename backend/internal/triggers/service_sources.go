@@ -93,6 +93,9 @@ func (s *SourceService) CreateSource(ctx context.Context, tenantID string, req C
 		return nil, declarative.ErrAPIAuthoringDisabled
 	}
 	name := strings.TrimSpace(req.Name)
+	if s.registry.IntegrationOnly(req.Provider) {
+		return nil, fmt.Errorf("%w: a %s source is part of an Integration. Declare an Integration with spec.provider %s", ErrValidation, req.Provider, req.Provider)
+	}
 	if err := s.validateSourceCreate(name, req.Provider, req.Config); err != nil {
 		return nil, err
 	}

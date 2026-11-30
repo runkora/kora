@@ -3,63 +3,33 @@ package triggers
 import (
 	_ "embed"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+	// The integration packages register their definitions, and with them their adapters.
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 )
 
-// SourceAdapter is the per-source plug-in that makes the inbound pipeline generic.
-// Each provider (GitHub, Alertmanager, Slack, and later others) implements it. The
-// pipeline (verify → match → template → dispatch → log) is adapter-agnostic.
-// The fields a trigger can read come from the provider's schema.
-//
-// One adapter per file: see adapter_github.go, adapter_alertmanager.go,
-// adapter_slack.go and adapter_generic.go. To add a new adapter, drop a new adapter_<provider>.go file
-// with the implementation and register it in NewRegistry below.
-type SourceAdapter interface {
-	// Provider returns the adapter's stable identifier (e.g. "github").
-	Provider() string
-	// Verify checks the delivery signature against the source's signing secret.
-	// Returns nil if the signature is valid, ErrSignatureInvalid otherwise.
-	Verify(secret string, headers http.Header, body []byte) error
-	// DeliveryID returns the provider's unique delivery id for redelivery dedup,
-	// or "" if the provider supplies none. Adapters that carry the id in a header
-	// ignore body; adapters that derive the id from payload content (e.g. a
-	// content hash) use it.
-	DeliveryID(headers http.Header, body []byte) string
-	// EventType returns the canonical event type for the delivery.
-	EventType(headers http.Header, body []byte) string
-	// Schema returns the provider's schema in the kora format: event types
-	// mapped to the JSON Schema of their payloads. See BuildCatalog.
-	Schema() []byte
-}
+// SourceAdapter is the per-source plug-in that makes the inbound pipeline
+// generic. The contract lives in the integrations package. The GitHub and
+// Slack adapters come from their integration packages. The Alertmanager and
+// generic adapters are adapter_alertmanager.go and adapter_generic.go.
+type SourceAdapter = integrations.EventAdapter
 
-// senderIdentifier is implemented by adapters whose provider reports who
-// caused an event. The adapter owns its provider's rules: which roles exist,
-// and how ids compare.
-type senderIdentifier interface {
-	// Sender reads the sender from the decoded body. ok is false when the event carries no sender.
-	Sender(eventType string, body any) (s Sender, ok bool)
-	// NormalizeID puts an id in the form Sender returns, for comparison.
-	NormalizeID(id string) string
-	// Roles lists the roles a restriction may name, with their labels.
-	Roles() []SenderRole
-}
-
-// SenderRole is a role a provider reports, with the text the console shows.
-type SenderRole struct {
-	Value       string `json:"value"`
-	Label       string `json:"label"`
-	Description string `json:"description"`
-}
-
-// chatAdapter is implemented by chat platform adapters. A trigger on a chat
-// source reads the document ChatEvent returns, in the shape of schemas/chat.json.
-type chatAdapter interface {
-	// ChatEvent maps a decoded payload to the chat document. ok is true only
-	// when user.id, conversation.id and thread.id are all non-empty.
-	ChatEvent(eventType string, doc any) (event map[string]any, ok bool)
-}
+// The optional interfaces of the contract, under the names this package uses.
+type (
+	senderIdentifier = integrations.SenderIdentifier
+	chatAdapter      = integrations.ChatAdapter
+	issuedSecret     = integrations.IssuedSecret
+	handshaker       = integrations.Handshaker
+	// SenderRole is a role a provider reports, with the text the console shows.
+	SenderRole = integrations.SenderRole
+	// Sender is who caused an event, as the provider reports it.
+	Sender = integrations.Sender
+)
 
 // chatSchema is the catalog every chat adapter shares, so a chat trigger is
 // written once for every platform.
@@ -81,12 +51,6 @@ func categoryOf(a SourceAdapter) string {
 	return CategoryWebhook
 }
 
-// issuedSecret is implemented by adapters whose provider issues the signing
-// secret. Their sources take the secret from the admin at create and rotate.
-type issuedSecret interface {
-	providerIssuesSecret()
-}
-
 // sourceConfigured is implemented by adapters whose behavior comes from the
 // source's config.
 type sourceConfigured interface {
@@ -105,39 +69,41 @@ type suppliedSecretChecker interface {
 	GenerateSecret() (string, error)
 }
 
-// handshaker is implemented by adapters whose provider sends a verification
-// request that expects a reply and is not a delivery.
-type handshaker interface {
-	// Handshake returns the reply for a handshake request. ok is false for a delivery.
-	Handshake(body []byte) (reply map[string]string, ok bool)
-}
-
-// Sender is who caused an event, as the provider reports it. ID and Roles
-// serve the sender restriction. ExternalID is the provider's stable user id,
-// the value an account link is keyed on, and Name is what the console shows.
-type Sender struct {
-	ID         string
-	Roles      []string
-	ExternalID string
-	Name       string
-}
-
 // Registry maps provider id → adapter and its catalog.
 type Registry struct {
 	adapters map[string]SourceAdapter
 	catalogs map[string]*Catalog
+	// integrationOnly holds the providers an Integration provides. Their
+	// sources exist only as an Integration's projected TriggerSource.
+	integrationOnly map[string]bool
 }
 
-// NewRegistry registers every adapter and builds its catalog. A schema that
-// does not build fails startup.
+// NewRegistry registers the adapter of every integration and this package's
+// own adapters, and builds each catalog. A schema that does not build fails startup.
 func NewRegistry() (*Registry, error) {
-	r := &Registry{adapters: make(map[string]SourceAdapter), catalogs: make(map[string]*Catalog)}
-	for _, a := range []SourceAdapter{&githubAdapter{}, &alertmanagerAdapter{}, &slackAdapter{}, &genericAdapter{}} {
+	r := &Registry{adapters: make(map[string]SourceAdapter), catalogs: make(map[string]*Catalog), integrationOnly: make(map[string]bool)}
+	adapters := []SourceAdapter{&alertmanagerAdapter{}, &genericAdapter{}}
+	for _, d := range integrations.All() {
+		if d.Events != nil {
+			adapters = append(adapters, d.Events.Adapter())
+			r.integrationOnly[d.Events.TriggerProvider()] = true
+		}
+	}
+	for _, a := range adapters {
 		if err := r.register(a); err != nil {
 			return nil, err
 		}
 	}
 	return r, nil
+}
+
+// IntegrationOnly reports whether a provider's sources exist only as part of an Integration.
+func (r *Registry) IntegrationOnly(provider string) bool { return r.integrationOnly[provider] }
+
+// standalone reports whether src is a source of such a provider that the API
+// created. It takes no deliveries: only a projected source is part of an Integration.
+func (r *Registry) standalone(src *WebhookSource) bool {
+	return src.Source != declarative.SourceCRD && r.integrationOnly[src.Provider]
 }
 
 // register adds an adapter with its catalog. Chat adapters share the chat

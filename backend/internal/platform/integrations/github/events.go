@@ -1,4 +1,4 @@
-package triggers
+package github
 
 import (
 	"crypto/hmac"
@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 type githubAdapter struct{}
 
-func (a *githubAdapter) Provider() string { return ProviderGitHub }
+func (a *githubAdapter) Provider() string { return Provider }
 
 // Verify implements GitHub's HMAC-SHA256 scheme: the X-Hub-Signature-256 header
 // carries "sha256=<hex>" over the raw request body keyed by the signing secret.
@@ -20,16 +22,16 @@ func (a *githubAdapter) Verify(secret string, headers http.Header, body []byte) 
 	sig := headers.Get("X-Hub-Signature-256")
 	const prefix = "sha256="
 	if !strings.HasPrefix(sig, prefix) {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	want, err := hex.DecodeString(strings.TrimPrefix(sig, prefix))
 	if err != nil {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	if !hmac.Equal(want, mac.Sum(nil)) {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	return nil
 }
@@ -63,20 +65,20 @@ const githubGhostLogin = "ghost"
 
 // Sender reads sender.login as the id and sender.id as the stable user id. The role is the author_association of
 // the first object the sender authored; GitHub reports it for authors only.
-func (a *githubAdapter) Sender(_ string, body any) (Sender, bool) {
-	login := resolvePath(body, "sender.login")
+func (a *githubAdapter) Sender(_ string, body any) (integrations.Sender, bool) {
+	login := integrations.ResolvePath(body, "sender.login")
 	if login == "" {
-		return Sender{}, false
+		return integrations.Sender{}, false
 	}
-	s := Sender{ID: a.NormalizeID(login)}
+	s := integrations.Sender{ID: a.NormalizeID(login)}
 	// The ghost account stands in for every deleted user and is nobody's to link.
 	if s.ID != githubGhostLogin {
-		s.ExternalID, s.Name = resolvePath(body, "sender.id"), login
+		s.ExternalID, s.Name = integrations.ResolvePath(body, "sender.id"), login
 	}
 	for _, obj := range associationObjects {
-		author := resolvePath(body, obj+".user.login")
+		author := integrations.ResolvePath(body, obj+".user.login")
 		if author != "" && a.NormalizeID(author) == s.ID {
-			if association := resolvePath(body, obj+".author_association"); association != "" {
+			if association := integrations.ResolvePath(body, obj+".author_association"); association != "" {
 				s.Roles = []string{association}
 			}
 			break
@@ -89,8 +91,8 @@ func (a *githubAdapter) Sender(_ string, body any) (Sender, bool) {
 func (a *githubAdapter) NormalizeID(login string) string { return strings.ToLower(login) }
 
 // Roles are the repository relationships a restriction may name.
-func (a *githubAdapter) Roles() []SenderRole {
-	return []SenderRole{
+func (a *githubAdapter) Roles() []integrations.SenderRole {
+	return []integrations.SenderRole{
 		{Value: "OWNER", Label: "Owner", Description: "Owns the repository"},
 		{Value: "MEMBER", Label: "Member", Description: "Member of the organization"},
 		{Value: "COLLABORATOR", Label: "Collaborator", Description: "Invited to the repository"},

@@ -256,8 +256,8 @@ func TestUpdateSource_GenericAttribution(t *testing.T) {
 		t.Errorf("config after removal = %+v, want verification and no attribution", cfg)
 	}
 
-	github := mustSource(t, deps.sources)
-	if _, err := deps.sources.UpdateSource(ctx, testTenant, github.ID, UpdateSourceRequest{Attribution: raw(trackerAttribution())}); !errors.Is(err, ErrValidation) {
+	other := apiSource(t, deps.sources)
+	if _, err := deps.sources.UpdateSource(ctx, testTenant, other.ID, UpdateSourceRequest{Attribution: raw(trackerAttribution())}); !errors.Is(err, ErrValidation) {
 		t.Errorf("non-generic source: got %v, want ErrValidation", err)
 	}
 

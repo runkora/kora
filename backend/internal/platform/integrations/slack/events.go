@@ -1,4 +1,4 @@
-package triggers
+package slack
 
 import (
 	"crypto/hmac"
@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // slackSignatureWindow is how far a request timestamp may be from the server
@@ -42,7 +44,7 @@ func parseSlackEnvelope(body []byte) slackEnvelope {
 	return e
 }
 
-func (a *slackAdapter) Provider() string { return ProviderSlack }
+func (a *slackAdapter) Provider() string { return Provider }
 
 // Verify implements Slack's v0 signing scheme: HMAC-SHA256 over
 // "v0:{timestamp}:{body}", compared in constant time with X-Slack-Signature.
@@ -50,21 +52,21 @@ func (a *slackAdapter) Verify(secret string, headers http.Header, body []byte) e
 	ts := headers.Get("X-Slack-Request-Timestamp")
 	sec, err := strconv.ParseInt(ts, 10, 64)
 	if err != nil {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	now := time.Now
 	if a.now != nil {
 		now = a.now
 	}
 	if age := now().Sub(time.Unix(sec, 0)); age > slackSignatureWindow || age < -slackSignatureWindow {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte("v0:" + ts + ":"))
 	mac.Write(body)
 	want := "v0=" + hex.EncodeToString(mac.Sum(nil))
 	if !hmac.Equal([]byte(want), []byte(headers.Get("X-Slack-Signature"))) {
-		return ErrSignatureInvalid
+		return integrations.ErrSignatureInvalid
 	}
 	return nil
 }
@@ -103,26 +105,26 @@ func (a *slackAdapter) EventType(_ http.Header, body []byte) string {
 // Schema is empty: the registry gives a chat adapter the shared chat catalog.
 func (a *slackAdapter) Schema() []byte { return nil }
 
-func (a *slackAdapter) providerIssuesSecret() {}
+func (a *slackAdapter) ProviderIssuesSecret() {}
 
 // slackConversationTypes maps event.channel_type to conversation.type.
 var slackConversationTypes = map[string]string{"channel": "channel", "group": "private", "im": "dm", "mpim": "group"}
 
 // ChatEvent maps a Slack event to the chat document. A top-level message is its own thread. message.id is the event's own ts.
 func (a *slackAdapter) ChatEvent(_ string, doc any) (map[string]any, bool) {
-	user := a.NormalizeID(resolvePath(doc, "event.user"))
-	conversation := resolvePath(doc, "event.channel")
-	thread := resolvePath(doc, "event.thread_ts")
+	user := a.NormalizeID(integrations.ResolvePath(doc, "event.user"))
+	conversation := integrations.ResolvePath(doc, "event.channel")
+	thread := integrations.ResolvePath(doc, "event.thread_ts")
 	if thread == "" {
-		thread = resolvePath(doc, "event.ts")
+		thread = integrations.ResolvePath(doc, "event.ts")
 	}
 	// A thread root carries thread_ts without parent_user_id, so the sender started it.
-	startedBy := a.NormalizeID(resolvePath(doc, "event.parent_user_id"))
+	startedBy := a.NormalizeID(integrations.ResolvePath(doc, "event.parent_user_id"))
 	if startedBy == "" {
 		startedBy = user
 	}
 	// app_mention carries no channel_type; a D channel id is a DM, and C and G ids cannot tell public from private.
-	convType := slackConversationTypes[resolvePath(doc, "event.channel_type")]
+	convType := slackConversationTypes[integrations.ResolvePath(doc, "event.channel_type")]
 	if convType == "" && strings.HasPrefix(conversation, "D") {
 		convType = "dm"
 	}
@@ -130,28 +132,28 @@ func (a *slackAdapter) ChatEvent(_ string, doc any) (map[string]any, bool) {
 		return nil, false
 	}
 	return map[string]any{
-		"text":         resolvePath(doc, "event.text"),
+		"text":         integrations.ResolvePath(doc, "event.text"),
 		"user":         map[string]any{"id": user},
 		"conversation": map[string]any{"id": conversation, "type": convType},
 		"thread":       map[string]any{"id": thread, "started_by": map[string]any{"id": startedBy}},
-		"message":      map[string]any{"id": resolvePath(doc, "event.ts")},
-		"workspace":    map[string]any{"id": resolvePath(doc, "team_id")},
-		"platform":     ProviderSlack,
+		"message":      map[string]any{"id": integrations.ResolvePath(doc, "event.ts")},
+		"workspace":    map[string]any{"id": integrations.ResolvePath(doc, "team_id")},
+		"platform":     Provider,
 	}, true
 }
 
 // Sender reads event.user, the Slack user id. Slack events carry no name.
-func (a *slackAdapter) Sender(_ string, body any) (Sender, bool) {
-	user := resolvePath(body, "event.user")
+func (a *slackAdapter) Sender(_ string, body any) (integrations.Sender, bool) {
+	user := integrations.ResolvePath(body, "event.user")
 	if user == "" {
-		return Sender{}, false
+		return integrations.Sender{}, false
 	}
 	id := a.NormalizeID(user)
-	return Sender{ID: id, ExternalID: id}, true
+	return integrations.Sender{ID: id, ExternalID: id}, true
 }
 
 // NormalizeID uppercases a user id, the form Slack issues them in.
 func (a *slackAdapter) NormalizeID(id string) string { return strings.ToUpper(id) }
 
 // Roles is empty: Slack reports no role a restriction could name.
-func (a *slackAdapter) Roles() []SenderRole { return []SenderRole{} }
+func (a *slackAdapter) Roles() []integrations.SenderRole { return []integrations.SenderRole{} }

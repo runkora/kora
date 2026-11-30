@@ -67,17 +67,21 @@ func ingestFrom(t *testing.T, svc *Service, deps *testDeps, src *SourceResponse,
 	return deps.repo.lastDelivery()
 }
 
+// The registered GitHub and Slack adapters are the integrations' own, and each reads the id an account link is keyed on.
 func TestSender_AdaptersReadTheStableID(t *testing.T) {
-	gh := &githubAdapter{}
-	got, _ := gh.Sender("pull_request", decodeBody(senderBody(583231, "Dana-Lee")))
+	sender := func(provider, eventType string, body []byte) (Sender, bool) {
+		a, _ := mustRegistry().Get(provider)
+		return a.(senderIdentifier).Sender(eventType, decodeBody(body))
+	}
+	got, _ := sender(ProviderGitHub, "pull_request", senderBody(583231, "Dana-Lee"))
 	if got.ExternalID != "583231" || got.Name != "Dana-Lee" || got.ID != "dana-lee" {
 		t.Errorf("github sender = %+v, want external id 583231, name Dana-Lee, id dana-lee", got)
 	}
-	ghost, ok := gh.Sender("pull_request", decodeBody(senderBody(10137, "ghost")))
+	ghost, ok := sender(ProviderGitHub, "pull_request", senderBody(10137, "ghost"))
 	if !ok || ghost.ExternalID != "" || ghost.ID != "ghost" {
 		t.Errorf("ghost sender = %+v, want no external id and the restriction id kept", ghost)
 	}
-	slack, _ := (&slackAdapter{}).Sender("mention", decodeBody([]byte(`{"event":{"user":"u123abc"}}`)))
+	slack, _ := sender(ProviderSlack, "mention", []byte(`{"event":{"user":"u123abc"}}`))
 	if slack.ExternalID != "U123ABC" || slack.Name != "" {
 		t.Errorf("slack sender = %+v, want external id U123ABC and no name", slack)
 	}

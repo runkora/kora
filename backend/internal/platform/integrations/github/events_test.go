@@ -1,14 +1,29 @@
-package triggers
+package github
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
+
+// decodeBody decodes a payload as the trigger pipeline does, with numbers kept as json.Number.
+func decodeBody(body []byte) any {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
+		return nil
+	}
+	return doc
+}
 
 func githubSig(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -29,36 +44,36 @@ func TestGitHubAdapter_Verify(t *testing.T) {
 	})
 
 	t.Run("missing header", func(t *testing.T) {
-		if err := a.Verify(secret, http.Header{}, body); !errors.Is(err, ErrSignatureInvalid) {
-			t.Fatalf("expected ErrSignatureInvalid, got %v", err)
+		if err := a.Verify(secret, http.Header{}, body); !errors.Is(err, integrations.ErrSignatureInvalid) {
+			t.Fatalf("expected integrations.ErrSignatureInvalid, got %v", err)
 		}
 	})
 
 	t.Run("wrong prefix", func(t *testing.T) {
 		h := http.Header{"X-Hub-Signature-256": {"sha1=abc"}}
-		if err := a.Verify(secret, h, body); !errors.Is(err, ErrSignatureInvalid) {
-			t.Fatalf("expected ErrSignatureInvalid, got %v", err)
+		if err := a.Verify(secret, h, body); !errors.Is(err, integrations.ErrSignatureInvalid) {
+			t.Fatalf("expected integrations.ErrSignatureInvalid, got %v", err)
 		}
 	})
 
 	t.Run("bad hex", func(t *testing.T) {
 		h := http.Header{"X-Hub-Signature-256": {"sha256=zzzz"}}
-		if err := a.Verify(secret, h, body); !errors.Is(err, ErrSignatureInvalid) {
-			t.Fatalf("expected ErrSignatureInvalid, got %v", err)
+		if err := a.Verify(secret, h, body); !errors.Is(err, integrations.ErrSignatureInvalid) {
+			t.Fatalf("expected integrations.ErrSignatureInvalid, got %v", err)
 		}
 	})
 
 	t.Run("wrong secret", func(t *testing.T) {
 		h := http.Header{"X-Hub-Signature-256": {githubSig("other", body)}}
-		if err := a.Verify(secret, h, body); !errors.Is(err, ErrSignatureInvalid) {
-			t.Fatalf("expected ErrSignatureInvalid, got %v", err)
+		if err := a.Verify(secret, h, body); !errors.Is(err, integrations.ErrSignatureInvalid) {
+			t.Fatalf("expected integrations.ErrSignatureInvalid, got %v", err)
 		}
 	})
 
 	t.Run("tampered body", func(t *testing.T) {
 		h := http.Header{"X-Hub-Signature-256": {githubSig(secret, body)}}
-		if err := a.Verify(secret, h, []byte(`{"action":"closed"}`)); !errors.Is(err, ErrSignatureInvalid) {
-			t.Fatalf("expected ErrSignatureInvalid for tampered body, got %v", err)
+		if err := a.Verify(secret, h, []byte(`{"action":"closed"}`)); !errors.Is(err, integrations.ErrSignatureInvalid) {
+			t.Fatalf("expected integrations.ErrSignatureInvalid for tampered body, got %v", err)
 		}
 	})
 }
@@ -75,8 +90,8 @@ func TestGitHubAdapter_HeaderExtraction(t *testing.T) {
 	if got := a.DeliveryID(h, nil); got != "abc-123" {
 		t.Errorf("DeliveryID = %q, want abc-123", got)
 	}
-	if a.Provider() != ProviderGitHub {
-		t.Errorf("Provider = %q, want %q", a.Provider(), ProviderGitHub)
+	if a.Provider() != Provider {
+		t.Errorf("Provider = %q, want %q", a.Provider(), Provider)
 	}
 }
 
@@ -132,40 +147,5 @@ func TestGitHubAdapter_Sender(t *testing.T) {
 				t.Errorf("Sender = (%+v, %v), want id %q roles %v ok %v", s, ok, tt.wantID, tt.wantRoles, tt.wantOK)
 			}
 		})
-	}
-}
-
-func TestGitHubAdapter_Schema(t *testing.T) {
-	c, err := BuildCatalog((&githubAdapter{}).Schema())
-	if err != nil {
-		t.Fatalf("BuildCatalog: %v", err)
-	}
-	types := c.EventTypes()
-	for _, want := range []string{"issue_comment", "issues", "pull_request", "pull_request_review", "push", "workflow_run"} {
-		if !slices.Contains(types, want) {
-			t.Errorf("event types are missing %s", want)
-		}
-	}
-	fields := map[string]Field{}
-	for _, f := range c.Fields("issue_comment") {
-		fields[f.Path] = f
-	}
-	if f := fields["comment.body"]; f.Group != "comment" {
-		t.Errorf("comment.body = %+v, want it in the comment group", f)
-	}
-	action := fields["action"]
-	if action.Group != eventGroup {
-		t.Errorf("action group = %q, want %q", action.Group, eventGroup)
-	}
-	for _, want := range []string{"created", "edited", "deleted"} {
-		if !slices.Contains(action.Enum, want) {
-			t.Errorf("action enum %v is missing %q", action.Enum, want)
-		}
-	}
-	if _, ok := fields["comment.reactions.+1"]; ok {
-		t.Error("a key outside the field grammar must be skipped")
-	}
-	if _, ok := fields[metaEventType]; !ok {
-		t.Error("meta fields must be appended")
 	}
 }

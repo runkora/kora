@@ -51,7 +51,7 @@ func TestCreateSource_Success(t *testing.T) {
 
 func TestCreateSource_Validation(t *testing.T) {
 	_, deps := newTestService(t)
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Provider: ProviderGitHub}); !errors.Is(err, ErrValidation) {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Provider: ProviderAlertmanager}); !errors.Is(err, ErrValidation) {
 		t.Errorf("empty name: got %v, want ErrValidation", err)
 	}
 	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "x", Provider: "gitlab"}); !errors.Is(err, ErrUnknownProvider) {
@@ -63,7 +63,7 @@ func TestCreateSource_GrantCleanupOnRepoFailure(t *testing.T) {
 	_, deps := newTestService(t)
 	deps.repo.createSourceErr = errors.New("db down")
 
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "gh", Provider: ProviderGitHub}); err == nil {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager}); err == nil {
 		t.Fatal("expected error when persistence fails")
 	}
 	if deps.policy.deletedCount() != 1 {
@@ -88,7 +88,7 @@ func TestListSources_RedactsSecret(t *testing.T) {
 
 func TestUpdateSource_DisableAndRotate(t *testing.T) {
 	_, deps := newTestService(t)
-	resp := mustSource(t, deps.sources)
+	resp := apiSource(t, deps.sources)
 
 	disabled := false
 	if _, err := deps.sources.UpdateSource(context.Background(), testTenant, resp.ID, UpdateSourceRequest{Enabled: &disabled}); err != nil {
@@ -109,7 +109,7 @@ func TestUpdateSource_DisableAndRotate(t *testing.T) {
 
 func TestDeleteSource_CleansGrants(t *testing.T) {
 	_, deps := newTestService(t)
-	resp := mustSource(t, deps.sources)
+	resp := apiSource(t, deps.sources)
 	mustTrigger(t, deps.triggers, resp.ID, nil, "review")
 
 	if err := deps.sources.DeleteSource(context.Background(), testTenant, resp.ID); err != nil {
@@ -214,7 +214,7 @@ func TestUpdateSource_RunAccess(t *testing.T) {
 		for _, allow := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/allow=%v", tc.name, allow), func(t *testing.T) {
 				_, deps := newTestService(t)
-				src := mustSource(t, deps.sources)
+				src := apiSource(t, deps.sources)
 				if !tc.noTriggers {
 					mustWebhookTrigger(t, deps.triggers, src.ID, "on-source", true)
 				}
@@ -256,7 +256,7 @@ func TestUpdateSource_RunAccess(t *testing.T) {
 // An agent the caller cannot see refuses a rotation as forbidden; the caller named a source, not the agent.
 func TestUpdateSource_UnreadableAgentIsForbidden(t *testing.T) {
 	_, deps := newTestService(t)
-	src := mustSource(t, deps.sources)
+	src := apiSource(t, deps.sources)
 	mustWebhookTrigger(t, deps.triggers, src.ID, "on-source", true)
 	deps.agents.callerStatus = http.StatusNotFound
 

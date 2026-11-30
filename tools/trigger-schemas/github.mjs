@@ -6,7 +6,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 
-const OUTPUT = new URL('../../backend/internal/triggers/schemas/github.json', import.meta.url);
+const OUTPUT = new URL('../../backend/internal/platform/integrations/github/schemas/github.json', import.meta.url);
 
 const COMPONENT_REF = '#/components/schemas/';
 const DEFINITION_REF = '#/definitions/';

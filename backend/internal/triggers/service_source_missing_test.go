@@ -12,7 +12,7 @@ func sourcelessTrigger(t *testing.T, deps *testDeps) *Trigger {
 	t.Helper()
 	src := mustSource(t, deps.sources)
 	tr := mustTrigger(t, deps.triggers, src.ID, nil, "review {{ pr.number }}")
-	if err := deps.sources.DeleteSource(context.Background(), testTenant, src.ID); err != nil {
+	if err := deps.sources.Delete(context.Background(), testTenant, src.Name); err != nil {
 		t.Fatalf("DeleteSource: %v", err)
 	}
 	return tr
@@ -80,7 +80,7 @@ func TestDispatchPending_SourceMissing_Drops(t *testing.T) {
 func TestUpdateTrigger_SourceMissing_DisablesRoutedTrigger(t *testing.T) {
 	_, deps, _, src := routedHarness(t)
 	tr := mustRouted(t, deps, src.ID, nil)
-	if err := deps.sources.DeleteSource(context.Background(), testTenant, src.ID); err != nil {
+	if err := deps.sources.Delete(context.Background(), testTenant, src.Name); err != nil {
 		t.Fatalf("DeleteSource: %v", err)
 	}
 
