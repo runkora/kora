@@ -91,6 +91,10 @@ func clampSummary(e *agentsclient.RunEventSummary) {
 			*s = ""
 		}
 	}
+	// An id that would be cut is dropped: part of an id is another account's.
+	if utf8.RuneCountInString(e.Actor.ExternalID) > agentsclient.MaxEventSummaryStringRunes {
+		e.Actor.ExternalID = ""
+	}
 	if p := e.Preview; p != nil {
 		p.Title = clampRunes(p.Title, agentsclient.MaxEventSummaryStringRunes)
 		p.Facts = p.Facts[:min(len(p.Facts), agentsclient.MaxEventSummaryFacts)]
@@ -235,7 +239,7 @@ func githubSummary(doc any, verb string, object agentsclient.RunEventObject, quo
 		kind = actorBot
 	}
 	return &agentsclient.RunEventSummary{
-		Actor:   agentsclient.RunEventActor{Name: login, Kind: kind, URL: resolvePath(doc, "sender.html_url")},
+		Actor:   agentsclient.RunEventActor{Name: login, Kind: kind, URL: resolvePath(doc, "sender.html_url"), ExternalID: resolvePath(doc, "sender.id")},
 		Verb:    verb,
 		Object:  object,
 		Quote:   quote,
@@ -371,7 +375,7 @@ func (a *slackAdapter) EventSummary(eventType string, doc any) *agentsclient.Run
 		object.URL = links[0].URL
 	}
 	return &agentsclient.RunEventSummary{
-		Actor:  agentsclient.RunEventActor{Name: user, Kind: actorPerson},
+		Actor:  agentsclient.RunEventActor{Name: user, Kind: actorPerson, ExternalID: user},
 		Verb:   verb,
 		Object: object,
 		Quote:  slackQuote(resolvePath(doc, "text"), eventType == "mention"),

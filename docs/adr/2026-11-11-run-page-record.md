@@ -40,7 +40,7 @@ This touches **Who is this agent?** through attribution: the record states which
 
 1.  `run_messages` gains nullable `sender_id`, `sender_type` and `sender_name` columns. `SendMessage` fills them from the request's claims for a message a person or an agent sends. The `human_message` payload gains `sender: {id, type, name}`, where `type` is `USER` or `AGENT`. A run a person starts records the starter as the sender of its first message. `StartRun` records that first message when the run starts, before the run is queued. A trigger message keeps its trigger attribution and has no sender.
 2.  A `RunEventSummary` describes the event behind a trigger message:
-    *   `actor: {name, kind, url?}`, where `kind` is `person`, `bot` or `system`.
+    *   `actor: {name, kind, url?, external_id?}`, where `kind` is `person`, `bot` or `system`.
     *   `verb` and `object: {label, url?}`.
     *   `quote?`: text a person wrote, such as a comment or an issue body.
     *   `preview?: {title, facts[], added?, removed?, status?: {label, tone?}}`, where `tone` is `ok` or `bad`. A status with no tone, such as closed or draft, carries no color.

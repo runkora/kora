@@ -137,6 +137,10 @@ func checkedSender(s RunSender) (*RunSender, error) {
 		if utf8.RuneCountInString(v) > maxRunSenderFieldRunes {
 			return nil, fmt.Errorf("%w: a field is over %d characters", ErrRunSenderInvalid, maxRunSenderFieldRunes)
 		}
+		// Postgres stores neither in a text column.
+		if !utf8.ValidString(v) || strings.ContainsRune(v, 0) {
+			return nil, fmt.Errorf("%w: a field holds a NUL byte or invalid UTF-8", ErrRunSenderInvalid)
+		}
 	}
 	switch {
 	case s.ExternalID == "":

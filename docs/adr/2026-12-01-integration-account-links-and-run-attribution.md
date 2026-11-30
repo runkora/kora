@@ -414,7 +414,7 @@ ALTER TABLE runs
 CREATE INDEX idx_runs_tenant_started_by_user ON runs (tenant_id, started_by_user_id, created_at DESC);
 ```
 
-A run's `started_by` object gains the same `sender` object a delivery carries. Every run read returns it, and `user_name` is read from `user_profiles` for the run's tenant at query time.
+A run's `started_by` object gains the same `sender` object a delivery carries. The `actor` of a `RunEventSummary` gains an optional `external_id`, the same outside user id, for the GitHub and Slack adapters. A reader compares it with `sender.external_id` to tell that a later event came from the run's sender. Every run read returns it, and `user_name` is read from `user_profiles` for the run's tenant at query time.
 
 `GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. `me` is the token subject. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column.
 

@@ -325,6 +325,10 @@ func TestCheckedSender(t *testing.T) {
 		{ExternalID: long, Match: "none"},
 		{ExternalID: "1", Name: long, Match: "none"},
 		{ExternalID: "1", UserID: long, Match: "link"},
+		{ExternalID: "1\x00", Match: "none"},
+		{ExternalID: "1", Name: "dana\x00lee", Match: "none"},
+		{ExternalID: "1", UserID: "usr\x00", Match: "link"},
+		{ExternalID: "1", Name: "\xff\xfe", Match: "none"},
 	}
 	for _, s := range invalid {
 		if _, err := checkedSender(s); !errors.Is(err, ErrRunSenderInvalid) {

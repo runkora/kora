@@ -305,11 +305,13 @@ type RunEventSummary struct {
 	Preview *RunEventPreview `json:"preview,omitempty"`
 }
 
-// RunEventActor is who caused the event.
+// RunEventActor is who caused the event. ExternalID is the actor's stable user
+// id in the outside system, the value a run's sender carries as external_id.
 type RunEventActor struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-	URL  string `json:"url,omitempty"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	URL        string `json:"url,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // RunEventObject is what the event acted on.
