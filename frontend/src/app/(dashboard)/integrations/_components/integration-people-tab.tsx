@@ -23,7 +23,7 @@ function memberColumns(
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '11rem',
       cell: (m) => (
-        <Text size="supporting" weight="emphasis" truncate title={m.email}>
+        <Text size="supporting" weight="emphasis" truncate title={m.display_name}>
           {m.display_name}
         </Text>
       ),
