@@ -79,7 +79,7 @@ func TestNewSignInClient_RefusesPrivateAddresses(t *testing.T) {
 	reached := false
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	defer server.Close()
-	client := NewSignInClient(logging.NewLogger(), "kora-tenant-example")
+	client := NewSignInClient(logging.NewLogger(), "kora-tenant-example", nil)
 
 	if _, err := client.ExchangeOAuthCode(context.Background(), server.URL+"/login/oauth/access_token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
 		t.Errorf("ExchangeOAuthCode to loopback = %v, want ErrAddressRefused", err)

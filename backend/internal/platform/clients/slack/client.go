@@ -37,10 +37,10 @@ type Client struct {
 }
 
 // NewClient constructs a Slack client for the endpoints an Integration in
-// namespace declares. It checks the address of every connection and holds
+// namespace declares. pins are the Integration's verified Service addresses. It checks the address of every connection and holds
 // none, so one is built per call.
-func NewClient(logger logging.Logger, namespace string) *Client {
-	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace)}
+func NewClient(logger logging.Logger, namespace string, pins map[string]string) *Client {
+	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins)}
 }
 
 // NewClientWith constructs a Slack client on base. Tests use it to reach a

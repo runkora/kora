@@ -84,8 +84,9 @@ type LinkProvider struct {
 }
 
 // LinkProviders returns the account linking of a provider that supports it.
-// The reader calls only the endpoints an Integration in namespace may declare.
-type LinkProviders func(provider, namespace string) (LinkProvider, bool)
+// The reader calls only the endpoints an Integration in namespace may declare,
+// and reaches a Service of that namespace only at its pinned address.
+type LinkProviders func(provider, namespace string, pins map[string]string) (LinkProvider, bool)
 
 // LinkService links outside accounts to kora users and resolves a sender to
 // the user behind it. A link is a record: nothing here grants access.
@@ -169,7 +170,7 @@ func (s *LinkService) linkable(tenantID, name string) (RegisteredIntegration, Li
 	if in.AccountLinking == nil {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
-	provider, ok := s.providers(in.Provider, in.Namespace)
+	provider, ok := s.providers(in.Provider, in.Namespace, in.EndpointPins)
 	if !ok {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
@@ -373,7 +374,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 // matchByEmail reads the sender's confirmed email from the outside system and
 // stores a match with the one tenant member who has it.
 func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (ResolvedSender, error) {
-	provider, _ := s.providers(in.Provider, in.Namespace)
+	provider, _ := s.providers(in.Provider, in.Namespace, in.EndpointPins)
 	matcher, ok := provider.Reader.(integrations.EmailMatcher)
 	if !ok {
 		return unresolved, nil

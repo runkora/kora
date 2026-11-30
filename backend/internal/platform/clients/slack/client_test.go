@@ -103,7 +103,7 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	reached := false
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	defer server.Close()
-	client := NewClient(logging.NewLogger(), "kora-tenant-example")
+	client := NewClient(logging.NewLogger(), "kora-tenant-example", nil)
 
 	if _, err := client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
 		t.Errorf("OpenIDToken to loopback = %v, want ErrAddressRefused", err)

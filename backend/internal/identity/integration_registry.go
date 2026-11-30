@@ -21,13 +21,15 @@ var ErrIntegrationSecretMissing = errors.New("integration secret is not mounted"
 
 // RegisteredIntegration is the part of an integrations.json entry identity reads.
 type RegisteredIntegration struct {
-	TenantID       string          `json:"tenant_id"`
-	Namespace      string          `json:"namespace"`
-	Name           string          `json:"name"`
-	UID            string          `json:"uid"`
-	Provider       string          `json:"provider"`
-	DisplayName    string          `json:"display_name"`
-	AccountLinking *AccountLinking `json:"account_linking"`
+	TenantID    string `json:"tenant_id"`
+	Namespace   string `json:"namespace"`
+	Name        string `json:"name"`
+	UID         string `json:"uid"`
+	Provider    string `json:"provider"`
+	DisplayName string `json:"display_name"`
+	// EndpointPins is the verified address of each Service a declared endpoint names.
+	EndpointPins   map[string]string `json:"endpoint_pins"`
+	AccountLinking *AccountLinking   `json:"account_linking"`
 }
 
 // AccountLinking is an integration's sign-in client. A nil block means the

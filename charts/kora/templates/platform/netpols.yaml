@@ -157,6 +157,29 @@ spec:
             matchLabels:
               runkora.io/role: tenant
 ---
+# Identity completes an account link sign-in at the endpoints an Integration
+# declares. A declared endpoint can be a Service in the Integration's own tenant
+# namespace, on any port. Identity dials only the Service address the operator
+# verified and pinned (integrations contract ADR, section 9).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-identity-egress-tenant
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kora-identity
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
+---
 {{- /*
 Ports for the collector egress rule below, taken from every endpoint a pod in
 this namespace can actually dial: the global one, and any component overriding

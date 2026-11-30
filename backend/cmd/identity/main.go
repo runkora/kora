@@ -237,23 +237,23 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 }
 
 // linkProviders pairs each integration's sign-in with a reader that completes
-// it. The reader's client is bound to the integration's namespace.
+// it. The reader's client is bound to the integration's namespace and pins.
 func linkProviders(logger logging.Logger) identity.LinkProviders {
-	readers := map[string]func(namespace string) integrations.AccountReader{
-		githubint.Provider: func(ns string) integrations.AccountReader {
-			return githubint.NewAccountReader(ghclient.NewSignInClient(logger, ns))
+	readers := map[string]func(namespace string, pins map[string]string) integrations.AccountReader{
+		githubint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return githubint.NewAccountReader(ghclient.NewSignInClient(logger, ns, pins))
 		},
-		slackint.Provider: func(ns string) integrations.AccountReader {
-			return slackint.NewAccountReader(slackclient.NewClient(logger, ns))
+		slackint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return slackint.NewAccountReader(slackclient.NewClient(logger, ns, pins))
 		},
 	}
-	return func(provider, namespace string) (identity.LinkProvider, bool) {
+	return func(provider, namespace string, pins map[string]string) (identity.LinkProvider, bool) {
 		def, known := integrations.ByProvider(provider)
 		reader, ok := readers[provider]
 		if !known || !ok || def.Accounts == nil {
 			return identity.LinkProvider{}, false
 		}
-		return identity.LinkProvider{OAuth: def.Accounts.OAuth(integrations.Endpoints{}), Reader: reader(namespace)}, true
+		return identity.LinkProvider{OAuth: def.Accounts.OAuth(integrations.Endpoints{}), Reader: reader(namespace, pins)}, true
 	}
 }
 
