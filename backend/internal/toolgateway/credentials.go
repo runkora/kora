@@ -11,13 +11,16 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 )
 
@@ -50,24 +53,37 @@ type UpstreamCredentials interface {
 	Headers(ctx context.Context, srv Server, caller *Caller) (http.Header, error)
 }
 
+// ConnectionMinter asks the egress gateway for a token minted from a
+// connection. The connection's secret never reaches this process.
+type ConnectionMinter interface {
+	MintConnectionToken(ctx context.Context, tenantID, connection string) (egressgateway.Token, error)
+}
+
 // upstreamCredentials reads static credentials from the mounted Secret on each
-// request. The kubelet swaps the files atomically on rotation.
+// request. The kubelet swaps the files atomically on rotation. It asks minter
+// for a token on each request too: the egress gateway caches it until shortly
+// before it expires, and nothing here outlives the request.
 type upstreamCredentials struct {
 	secretsDir string
+	minter     ConnectionMinter
 }
 
 // NewUpstreamCredentials returns the gateway's credential lookup over the
-// mounted kora-mcp-server-secrets directory.
-func NewUpstreamCredentials(secretsDir string) UpstreamCredentials {
-	return upstreamCredentials{secretsDir: secretsDir}
+// mounted kora-mcp-server-secrets directory and the egress gateway's mint.
+func NewUpstreamCredentials(secretsDir string, minter ConnectionMinter) UpstreamCredentials {
+	return upstreamCredentials{secretsDir: secretsDir, minter: minter}
 }
 
 // Headers sends a server's declared credential whatever the caller. Otherwise
 // it forwards the caller only to a global server flagged callerIdentity:
 // forward. A tenant admin could harvest callers' platform tokens through a
 // server they control. Every server gets the caller's run.
-func (u upstreamCredentials) Headers(_ context.Context, srv Server, caller *Caller) (http.Header, error) {
-	h, err := u.credentialHeaders(srv, caller)
+func (u upstreamCredentials) Headers(ctx context.Context, srv Server, caller *Caller) (http.Header, error) {
+	// Checked before any credential is read or minted for the endpoint.
+	if err := srv.checkEndpoint(ctx); err != nil {
+		return nil, err
+	}
+	h, err := u.credentialHeaders(ctx, srv, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -77,8 +93,42 @@ func (u upstreamCredentials) Headers(_ context.Context, srv Server, caller *Call
 	return h, nil
 }
 
-func (u upstreamCredentials) credentialHeaders(srv Server, caller *Caller) (http.Header, error) {
+// checkEndpoint refuses an endpoint an Integration declares when its host
+// resolves to an address kora must not call. It runs before a credential is
+// fetched. The dial checks the connected address again.
+func (s Server) checkEndpoint(ctx context.Context) error {
+	if s.IntegrationNamespace == "" {
+		return nil
+	}
+	u, err := url.Parse(s.Endpoint)
+	if err != nil {
+		return ErrUpstreamFailed
+	}
+	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", u.Hostname())
+	if err != nil {
+		return fmt.Errorf("%w: resolve endpoint host: %w", ErrUpstreamFailed, err)
+	}
+	for _, addr := range addrs {
+		if err := integrations.CheckAddress(u.Hostname(), s.IntegrationNamespace, addr); err != nil {
+			return fmt.Errorf("%w: %w", ErrUpstreamFailed, err)
+		}
+	}
+	return nil
+}
+
+func (u upstreamCredentials) credentialHeaders(ctx context.Context, srv Server, caller *Caller) (http.Header, error) {
 	h := http.Header{}
+	if srv.AuthConnection != "" {
+		if u.minter == nil || srv.TenantID == "" {
+			return nil, fmt.Errorf("%w: connection %q", ErrCredentialUnavailable, srv.AuthConnection)
+		}
+		tok, err := u.minter.MintConnectionToken(ctx, srv.TenantID, srv.AuthConnection)
+		if err != nil {
+			return nil, fmt.Errorf("%w: connection %q: %w", ErrCredentialUnavailable, srv.AuthConnection, err)
+		}
+		h.Set("Authorization", "Bearer "+tok.Token)
+		return h, nil
+	}
 	if len(srv.AuthHeaders) > 0 {
 		for _, a := range srv.AuthHeaders {
 			v, ok := u.read(a.SecretKey)
@@ -113,8 +163,17 @@ func (u upstreamCredentials) read(key string) (string, bool) {
 
 // upstreamClient adds headers to every request and does not follow redirects.
 // A followed redirect would carry the headers to another host.
-func upstreamClient(timeout time.Duration, headers http.Header) (*http.Client, *headerTransport) {
+func upstreamClient(timeout time.Duration, headers http.Header, srv Server) (*http.Client, *headerTransport) {
 	t := &headerTransport{headers: headers, base: http.DefaultTransport}
+	if srv.IntegrationNamespace != "" {
+		// An Integration declared the endpoint. Each connection is checked on
+		// the address it resolves to, and none is kept for a later call.
+		t.base = &http.Transport{
+			DialContext:         httpclient.DeclaredEndpointDialContext(srv.IntegrationNamespace),
+			DisableKeepAlives:   true,
+			TLSHandshakeTimeout: 10 * time.Second,
+		}
+	}
 	c := httpclient.NewHTTPClient(timeout, httpclient.NewTracingTransport("github.com/runkora/kora/backend/internal/toolgateway", "", t))
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return c, t

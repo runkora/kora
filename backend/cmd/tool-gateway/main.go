@@ -29,6 +29,7 @@ import (
 
 	tgc "github.com/runkora/kora/backend/cmd/tool-gateway/config"
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
+	egressclient "github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/config"
@@ -101,7 +102,11 @@ func realMain() error {
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 	// Both modes build upstream requests from the same credential lookup.
-	creds := toolgateway.NewUpstreamCredentials(tgc.Current.Registry.SecretsDir)
+	// The gateway's own platform token: the publisher registers scopes with it,
+	// and both modes ask the egress gateway for an integration's token with it.
+	selfToken := identityclient.NewClient(tgc.Current.Identity.InternalURL, logger).SelfTokenSource()
+	minter := egressclient.NewClient(tgc.Current.EgressGateway.InternalURL, selfToken, logger)
+	creds := toolgateway.NewUpstreamCredentials(tgc.Current.Registry.SecretsDir, minter)
 	controllers := []platformapi.Controller{toolgateway.NewCatalogController(catalogRepo, registry, verifier, logger)}
 
 	if proxyMode {
@@ -130,7 +135,6 @@ func realMain() error {
 	} else {
 		// ── Publisher: introspection + scope publishing + catalog write ──────
 		introspector := toolgateway.NewIntrospector(creds, tgc.Current.App.Version, logger)
-		selfToken := identityclient.NewClient(tgc.Current.Identity.InternalURL, logger).SelfTokenSource()
 		scopeClient := routescopes.NewClient(tgc.Current.Policy.PolicyServiceInternalURL, selfToken, logger)
 		publisher := toolgateway.NewPublisher(registry, introspector, scopeClient, logger)
 

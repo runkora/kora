@@ -46,6 +46,12 @@ type Config struct {
 		InternalURL string `yaml:"internalURL"`
 	} `yaml:"identity"`
 
+	EgressGateway struct {
+		// InternalURL is the egress gateway's admin listener with its base
+		// path. The gateway asks it for the token an integration's MCP server takes.
+		InternalURL string `yaml:"internalURL"`
+	} `yaml:"egressGateway"`
+
 	Policy struct {
 		// PolicyServiceInternalURL is the base URL for the policy-service
 		// route+scope registration endpoint (the ScopePublisher target).
