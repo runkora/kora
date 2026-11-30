@@ -1,10 +1,6 @@
 /** View types for the Integrations pages. The wire types are in `@runkora/shared/api`. */
 
-import type {
-  Integration,
-  IntegrationFault,
-  IntegrationLinkCounts,
-} from '@runkora/shared/api';
+import type { Integration, IntegrationFault, IntegrationLinkCounts } from '@runkora/shared/api';
 
 /** The list page's data. `linkCounts` is null when the caller cannot read the tenant's people. */
 export interface IntegrationsList {
