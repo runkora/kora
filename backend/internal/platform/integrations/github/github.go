@@ -1,0 +1,107 @@
+// Package github is the GitHub integration: webhook events, a GitHub App
+// connection, an MCP server and account linking.
+package github
+
+import (
+	"cmp"
+	"fmt"
+	"regexp"
+
+	"github.com/runkora/kora/backend/internal/platform/connections"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+)
+
+// Provider is the value of Integration.spec.provider.
+const Provider = "github"
+
+const (
+	defaultAPI       = "https://api.github.com"
+	defaultAuthorize = "https://github.com/login/oauth/authorize"
+	defaultToken     = "https://github.com/login/oauth/access_token"
+)
+
+var (
+	appIDPattern = regexp.MustCompile(`^[0-9]+$`)
+	ownerPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`)
+)
+
+func init() {
+	d := definition{}
+	integrations.Register(integrations.Definition{
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
+	})
+}
+
+type definition struct{}
+
+func (definition) Validate(spec integrations.Spec) error {
+	gh := spec.GitHub
+	switch {
+	case gh == nil:
+		return fmt.Errorf("%w: spec.github is required", integrations.ErrInvalid)
+	case !appIDPattern.MatchString(gh.AppID):
+		return fmt.Errorf("%w: spec.github.appId must be the numeric App ID", integrations.ErrInvalid)
+	case gh.InstallationID <= 0:
+		return fmt.Errorf("%w: spec.github.installationId must be a positive number", integrations.ErrInvalid)
+	case !ownerPattern.MatchString(gh.Owner):
+		return fmt.Errorf("%w: spec.github.owner must be a GitHub organization or user name", integrations.ErrInvalid)
+	case spec.EmailMatching:
+		return fmt.Errorf("%w: spec.accountLinking.emailMatching is not available for GitHub", integrations.ErrInvalid)
+	}
+	for name, level := range gh.Permissions {
+		if level != "read" && level != "write" && level != "admin" {
+			return fmt.Errorf("%w: spec.github.permissions.%s must be read, write or admin", integrations.ErrInvalid, name)
+		}
+	}
+	return integrations.ValidateEndpoints(spec.Endpoints)
+}
+
+func (definition) Account(spec integrations.Spec) string {
+	if spec.GitHub == nil {
+		return ""
+	}
+	return spec.GitHub.Owner
+}
+
+func (definition) TriggerProvider() string { return Provider }
+
+func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRef {
+	return spec.GitHub.WebhookSecretRef
+}
+
+// Connection is the github_app connection a standalone resource declares
+// today. api_base_url is set only for a declared override.
+func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec {
+	gh := spec.GitHub
+	config := map[string]any{
+		"app_id":          gh.AppID,
+		"installation_id": gh.InstallationID,
+		"owner":           gh.Owner,
+	}
+	if len(gh.Permissions) > 0 {
+		config["permissions"] = gh.Permissions
+	}
+	if spec.Endpoints.API != "" {
+		config["api_base_url"] = spec.Endpoints.API
+	}
+	return integrations.ConnectionSpec{
+		Adapter:  connections.AdapterGitHubApp,
+		BaseHost: "github.com",
+		Config:   config,
+		Secret:   gh.PrivateKeyRef,
+	}
+}
+
+// DefaultEndpoint is empty until MCPServer.spec.auth.connection exists: the
+// hosted server accepts only a credential minted from the connection.
+func (definition) DefaultEndpoint(integrations.Spec) string { return "" }
+
+func (definition) MintsFromConnection() bool { return false }
+
+func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
+	return integrations.OAuthConfig{
+		AuthorizeURL: cmp.Or(e.OAuthAuthorize, defaultAuthorize),
+		TokenURL:     cmp.Or(e.OAuthToken, defaultToken),
+		APIURL:       cmp.Or(e.API, defaultAPI),
+	}
+}
