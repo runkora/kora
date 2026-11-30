@@ -6,9 +6,10 @@ Local-only tenant resources applied after the platform installation. Platform se
 
 ```
 deploy/local/
-├── connections/   # Connection resources for the example tenant (Kubernetes, GitHub)
+├── connections/   # Connection resources for the example tenant (Kubernetes)
 ├── declarative/   # One of each declarative resource kind for the example tenant
 ├── fixtures/      # Example tenant workload
+├── integrations/  # Integration resources for the example tenant (GitHub)
 ├── marketplace/   # SkillMarketplace for the example tenant
 ├── observability/ # LGTM stack the platform exports telemetry to
 └── tenants/       # KoraTenant resources
@@ -26,16 +27,16 @@ Add or edit an `KoraTenant` resource in `tenants/`, then apply it:
 kubectl apply -f deploy/local/tenants/example.yaml
 ```
 
-## Connections
+## Connections and Integrations
 
-`make cluster-deploy` applies each connection only when its prerequisite credential is available:
+`make cluster-deploy` applies each resource only when its prerequisite credential is available:
 
-| Connection | Credential |
+| Resource | Credential |
 |---|---|
-| `github.yaml` | GitHub App private key at `secrets/kora-github-app.pem` |
-| `kubernetes.yaml` | A `Secret` named `kora-local-token` in `kora-tenant-example`, holding a bearer token for the target cluster. `scripts/cluster/register-k8s-connection.sh` creates it, along with the ServiceAccount and the connection itself. |
+| `integrations/github.yaml` | GitHub App private key at `secrets/kora-github-app.pem`. The `Integration` projects the `github` trigger source, connection and MCP server. |
+| `connections/kubernetes.yaml` | A `Secret` named `kora-local-token` in `kora-tenant-example`, holding a bearer token for the target cluster. `scripts/cluster/register-k8s-connection.sh` creates it, along with the ServiceAccount and the connection itself. |
 
-A connection without its credential is skipped, not failed.
+A resource without its credential is skipped, not failed.
 
 ## Declarative Resources
 

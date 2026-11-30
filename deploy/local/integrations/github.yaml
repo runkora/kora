@@ -1,16 +1,27 @@
-# Example GitHub App connection for the local example tenant.
-# make cluster-deploy applies this resource when secrets/kora-github-app.pem exists.
+# Example GitHub Integration for the local example tenant. It projects the
+# `github` trigger source, connection and MCP server.
+# make cluster-deploy applies this file when secrets/kora-github-app.pem exists.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-webhook
+  namespace: kora-tenant-example
+  labels:
+    runkora.io/trigger-source: "true"
+# A local placeholder value. Set the GitHub App's webhook secret to the same value to receive its events.
+stringData:
+  webhook-secret: local-only-webhook-secret
+---
 apiVersion: runkora.io/v1alpha1
-kind: Connection
+kind: Integration
 metadata:
   name: github
   namespace: kora-tenant-example
 spec:
-  adapter: github_app
-  baseHost: github.com
-  secretRef: github-app-key
-  secretKey: key.pem
-  config:
-    app_id: "4015347"          # string: your GitHub App's App ID
-    installation_id: 139299720 # number: the installation on your org/repos
-    owner: clear-route         # Restrict repository access to this owner.
+  provider: github
+  github:
+    appId: "4015347"          # string: your GitHub App's App ID
+    installationId: 139299720 # number: the installation on your org/repos
+    owner: clear-route        # Restrict repository access to this owner.
+    privateKeyRef: {name: github-app-key, key: key.pem}
+    webhookSecretRef: {name: github-webhook, key: webhook-secret}
