@@ -187,7 +187,12 @@ function LinkedAccounts({
               </Text>
             )}
             {row.state === 'linked' ? (
-              <Button variant="outline" size="sm" onClick={() => onUnlink(row)}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={accounts.starting !== null}
+                onClick={() => onUnlink(row)}
+              >
                 Unlink
               </Button>
             ) : (

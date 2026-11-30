@@ -16,28 +16,35 @@ import { APP_ROUTES, PROFILE_LINK, isSafeRedirectPath } from '@runkora/lib/routi
 import { completeIntegrationLink } from '../../../(dashboard)/profile/_services/integration-links-server';
 
 /**
- * The origin the browser used, from the host and scheme the ingress forwards.
- * In the container `request.url` holds the server's bind address.
+ * The console's public origin: the configured public URL, else the request's
+ * Host with the request's own scheme. In the container `request.url` holds the
+ * bind address, and a forwarded-host header is the client's to forge.
  */
 function publicOrigin(request: NextRequest): string {
-  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
-  if (!host) return request.nextUrl.origin;
-  const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
-  return `${forwarded || request.nextUrl.protocol.replace(':', '')}://${host}`;
+  const configured = process.env.KORA_APP_URL;
+  if (configured && URL.canParse(configured)) return new URL(configured).origin;
+  const host = request.headers.get('host');
+  return host ? `${request.nextUrl.protocol}//${host}` : request.nextUrl.origin;
 }
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const params = request.nextUrl.searchParams;
   const origin = publicOrigin(request);
-  const profile = (key: string, value: string, path: string = APP_ROUTES.profile) =>
-    `${path}?${new URLSearchParams({ [key]: value }).toString()}`;
-  const go = (path: string) => NextResponse.redirect(new URL(path, origin));
+  // `path` may hold a query of its own, so the key is set on the parsed URL.
+  const profile = (key: string, value: string, path: string = APP_ROUTES.profile) => {
+    const url = new URL(path, origin);
+    url.searchParams.set(key, value);
+    return url;
+  };
+  const go = (url: URL) => NextResponse.redirect(url);
 
   const session = await getSession();
   if (!isSessionValid(session)) {
     // The state has a short life: after signing in again the person starts the link again.
-    const login = new URLSearchParams({ next: profile(PROFILE_LINK.error, 'unauthorized') });
-    return go(`${APP_ROUTES.login}?${login.toString()}`);
+    const next = profile(PROFILE_LINK.error, 'unauthorized');
+    const login = new URL(APP_ROUTES.login, origin);
+    login.searchParams.set('next', `${next.pathname}${next.search}`);
+    return go(login);
   }
 
   const code = params.get('code');

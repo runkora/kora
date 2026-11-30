@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { ApiError } from '@runkora/server/api-error';
 
@@ -24,14 +24,14 @@ const LINK = {
   return_to: '/profile',
 };
 
-/** The request as the container sees it: its own bind address, with the ingress's host and scheme. */
+/** The request as the container sees it: its own bind address, with the headers the ingress passes. */
 function request(query: string, headers: Record<string, string>): NextRequest {
   return new NextRequest(`http://0.0.0.0:3000/api/integration-links/callback${query}`, { headers });
 }
 
-/** Where the callback sends the browser, as a path with its query. */
+/** Where the callback sends the browser, as a path with its query. The public URL is configured. */
 async function landing(query: string): Promise<string> {
-  const res = await GET(request(query, { host: 'console.test', 'x-forwarded-proto': 'https' }));
+  const res = await GET(request(query, { host: 'frontend.kora-system.svc:3000' }));
   expect(res.status).toBe(307);
   const url = new URL(res.headers.get('location') ?? '');
   expect(url.origin).toBe('https://console.test');
@@ -41,7 +41,10 @@ async function landing(query: string): Promise<string> {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(isSessionValid).mockReturnValue(true);
+  vi.stubEnv('KORA_APP_URL', 'https://console.test');
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('GET /api/integration-links/callback', () => {
   it('completes the link with the session token and returns to the profile', async () => {
@@ -83,7 +86,31 @@ describe('GET /api/integration-links/callback', () => {
     expect(completeIntegrationLink).not.toHaveBeenCalled();
   });
 
-  it('redirects to the host the browser used when nothing forwards a scheme', async () => {
+  it('adds the result to a return path that has a query of its own', async () => {
+    completeIntegrationLink.mockResolvedValue({ ...LINK, return_to: '/profile?tab=accounts' });
+
+    expect(await landing('?code=abc&state=xyz')).toBe(
+      '/profile?tab=accounts&linked=github-example-org',
+    );
+  });
+
+  it('redirects to the configured public URL, whatever the Host and forwarded headers say', async () => {
+    completeIntegrationLink.mockResolvedValue(LINK);
+
+    const res = await GET(
+      request('?code=abc&state=xyz', {
+        host: 'other.test',
+        'x-forwarded-host': 'evil.example',
+        'x-forwarded-proto': 'ftp',
+      }),
+    );
+    expect(res.headers.get('location')).toBe(
+      'https://console.test/profile?linked=github-example-org',
+    );
+  });
+
+  it('uses the Host header and the request scheme when no public URL is configured', async () => {
+    vi.stubEnv('KORA_APP_URL', '');
     completeIntegrationLink.mockResolvedValue(LINK);
 
     const res = await GET(request('?code=abc&state=xyz', { host: 'kora.localhost:9890' }));
@@ -92,18 +119,19 @@ describe('GET /api/integration-links/callback', () => {
     );
   });
 
-  it('prefers the forwarded host and the first forwarded scheme', async () => {
+  it('ignores a forged forwarded host when no public URL is configured', async () => {
+    vi.stubEnv('KORA_APP_URL', '');
     vi.mocked(isSessionValid).mockReturnValue(false);
 
     const res = await GET(
       request('?code=abc&state=xyz', {
-        host: 'frontend.kora-system.svc:3000',
-        'x-forwarded-host': 'console.test',
-        'x-forwarded-proto': 'https,http',
+        host: 'kora.localhost:9890',
+        'x-forwarded-host': 'evil.example',
+        'x-forwarded-proto': 'https',
       }),
     );
     expect(res.headers.get('location')).toBe(
-      'https://console.test/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
+      'http://kora.localhost:9890/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
     );
   });
 });

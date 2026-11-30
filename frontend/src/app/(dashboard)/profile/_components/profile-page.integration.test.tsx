@@ -71,6 +71,25 @@ describe('ProfilePage', () => {
       expect(assign).toHaveBeenCalledWith('https://slack.test/authorize?state=s'),
     );
     expect(screen.getByRole('button', { name: 'Waiting for Slack…' })).toBeDisabled();
+    // Nothing else starts while the browser is leaving.
+    expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled();
+  });
+
+  it('does not follow a sign-in address that is not http or https', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    serveLinks(LINKS);
+    server.use(
+      http.post('/api/integrations/slack-engineering/link/start', () =>
+        HttpResponse.json({ data: { authorize_url: 'javascript:alert(1)' } }),
+      ),
+    );
+    renderProfile();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
+
+    expect(await screen.findByText('Could not start the sign-in. Try again.')).toBeVisible();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('says so when the sign-in cannot be started', async () => {

@@ -113,6 +113,7 @@ export const PermissionsUnavailable: Story = {
   args: { explain: EXPLAIN_FAILED },
 };
 
+/** The API keys could not be read: the table shows the failure. */
 export const ApiKeysUnavailable: Story = {
   ...withLinks(LINKS),
   args: { tokens: TOKENS_FAILED },
