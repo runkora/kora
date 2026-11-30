@@ -2,7 +2,6 @@ package integrations_test
 
 import (
 	"errors"
-	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -139,21 +138,6 @@ func TestValidateEndpoints(t *testing.T) {
 		if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{OAuthToken: u}); !errors.Is(err, integrations.ErrInvalid) {
 			t.Errorf("%q = %v, want ErrInvalid", u, err)
 		}
-	}
-}
-
-func TestPublicAddress(t *testing.T) {
-	for addr, want := range map[string]bool{
-		"140.82.112.3": true, "2606:50c0:8000::154": true,
-		"127.0.0.1": false, "10.43.0.1": false, "172.16.0.9": false, "192.168.1.1": false, "169.254.169.254": false,
-		"0.0.0.0": false, "::1": false, "fe80::1": false, "fd00::1": false, "::ffff:10.0.0.1": false, "224.0.0.1": false,
-	} {
-		if got := integrations.PublicAddress(netip.MustParseAddr(addr)); got != want {
-			t.Errorf("PublicAddress(%s) = %v, want %v", addr, got, want)
-		}
-	}
-	if integrations.PublicAddress(netip.Addr{}) {
-		t.Error("the zero address is public")
 	}
 }
 

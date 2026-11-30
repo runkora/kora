@@ -7,7 +7,6 @@ package integrations
 import (
 	"errors"
 	"fmt"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"slices"
@@ -210,13 +209,4 @@ func publicHostName(host string) bool {
 		}
 	}
 	return !slices.Contains([]string{"localhost", "svc", "local", "internal"}, labels[len(labels)-1])
-}
-
-// PublicAddress reports whether a resolved address is routable outside the
-// cluster and the host. A service that calls a declared endpoint refuses any
-// other address unless the endpoint's host is an InNamespaceService.
-func PublicAddress(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	return addr.IsValid() && !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsUnspecified() &&
-		!addr.IsLinkLocalUnicast() && !addr.IsLinkLocalMulticast() && !addr.IsMulticast()
 }

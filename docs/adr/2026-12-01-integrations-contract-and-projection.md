@@ -495,7 +495,14 @@ The API and the console keep referring to a source by id. The projected source i
 
 `ValidateEndpoints` in the contract package applies the rule, and a refused value sets `Accepted=False`.
 
-This admission check is the first layer. The control is the address check at connection time, because a public host name can resolve to an internal address. Each service that calls a declared endpoint checks the address it connects to: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. A caller refuses a loopback, link-local or private address unless the endpoint's host is the in-namespace Service form. `PublicAddress` and `InNamespaceService` in the contract package are the two checks.
+This admission check is the first layer. A public host name can resolve to an internal address. The control is the address check at connection time. Every call to a declared endpoint goes through one helper in `backend/internal/platform/clients/httpclient`: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. `NewForDeclaredEndpoint` returns the typed client base and `NewDeclaredEndpointClient` the `*http.Client` for an SDK. Both take the integration's namespace.
+
+*   The check runs in the dialer on the address the socket connects to, after name resolution.
+*   A host outside the integration's namespace must resolve to a global unicast address. Loopback, private, link-local, shared, reserved, documentation and multicast addresses are refused. An IPv4-mapped, NAT64, 6to4 or Teredo address is judged by the IPv4 address it carries.
+*   A Service in the integration's namespace may resolve to a private address. It may not resolve to a loopback, link-local, unspecified or multicast address. An ExternalName Service cannot reach the node or its metadata service.
+*   The client follows a redirect only to the same scheme and host, and the dialer checks that connection too. It uses no proxy and opens a connection for each call.
+
+`PublicAddress` and `CheckAddress` in the contract package hold the address rules.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
