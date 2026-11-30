@@ -257,6 +257,7 @@ Tier 2 components live at `frontend/src/components/` and are exported from `fron
 | `RUN_STATE_DISPLAY` | Maps each run state to a status dot and a label (`pending` is Queued). Used by `RunStateIcon`. Type: `RunStateDisplay`.                                                                                       |
 | `RunStateIcon`      | A run's state as one icon, labelled with the state for screen readers. Key props: `state: string`. Used by the agents run rows and the Runs page.                                                             |
 | `StarterMark`       | Who started a run as one round mark: a person's initials or the trigger kind's icon, with a "Started by" tooltip. Key props: `row: StarterMarkRun`. Used by the agents run rows and the Runs page.            |
+| `ProviderLogo`      | An integration provider's mark in a tile. Key props: `provider`, `size?`. `PROVIDER_LABEL` and `ACCOUNT_KIND` name the provider and its account. Used by the Integrations pages and the profile.              |
 
 Full documentation (import paths, usage guidance, JSX examples): `frontend/docs/reference/app-components.md`.
 

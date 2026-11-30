@@ -544,6 +544,15 @@ export const ApiRoute = {
       `${API_BASE}/events/stream?${params.toString()}`,
   },
 
+  /** The declared integrations, one integration, and its tenant members with their link state. */
+  integrations: {
+    list: (): `${typeof API_BASE}/integrations` => `${API_BASE}/integrations`,
+    detail: (name: string): `${typeof API_BASE}/integrations/${string}` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}`,
+    members: (name: string): `${typeof API_BASE}/integrations/${string}/members` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}/members`,
+  },
+
   /**
    * `/api/skills`
    *
@@ -610,6 +619,9 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['usage']['GET']>
   | ReturnType<(typeof ApiRoute)['events']['page']>
   | ReturnType<(typeof ApiRoute)['events']['stream']>
+  | ReturnType<(typeof ApiRoute)['integrations']['list']>
+  | ReturnType<(typeof ApiRoute)['integrations']['detail']>
+  | ReturnType<(typeof ApiRoute)['integrations']['members']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>
   | ReturnType<(typeof ApiRoute)['skillFile']['GET']>
   | ReturnType<(typeof ApiRoute)['usageBudget']['GET']>

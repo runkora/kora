@@ -1,8 +1,18 @@
-/** @tier 3: integrations-scoped. The mark of the outside system an integration connects, in a tile. */
+/** @tier 2 — kora-domain-aware: integration providers. Used by: integrations, profile. */
 
 import { Icon, IconTile } from '@runkora/hades';
-import { PROVIDER_LABEL } from '../_types';
-import type { IntegrationProvider } from '../_types';
+import type { IntegrationProvider } from '@runkora/shared/api';
+
+export const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
+  github: 'GitHub',
+  slack: 'Slack',
+};
+
+/** What the connected account is, in the provider's own words. */
+export const ACCOUNT_KIND: Record<IntegrationProvider, string> = {
+  github: 'GitHub organization',
+  slack: 'Slack workspace',
+};
 
 type Size = 'sm' | 'md' | 'lg';
 
@@ -14,13 +24,13 @@ const ICON_SIZE = { sm: 'xs', md: 'sm', lg: 'md' } as const;
 const SLACK_PATH =
   'M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z';
 
-export function ProviderLogo({
-  provider,
-  size = 'md',
-}: {
+export interface ProviderLogoProps {
   provider: IntegrationProvider;
   size?: Size;
-}) {
+}
+
+/** The mark of the outside system an integration connects, in a tile. */
+export function ProviderLogo({ provider, size = 'md' }: ProviderLogoProps) {
   const label = PROVIDER_LABEL[provider];
   return (
     <IconTile size={size}>

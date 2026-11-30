@@ -19,6 +19,7 @@ const SECTIONS: Record<string, SectionHeader> = {
   policy: { title: 'Policy' },
   'model-gateway': { title: 'Model Gateway' },
   'mcp-gateway': { title: 'MCP Servers' },
+  integrations: { title: 'Integrations' },
   chat: { title: 'Chat' },
   skills: { title: 'Skills' },
 };

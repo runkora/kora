@@ -1,22 +1,21 @@
 'use client';
 
-/** @tier 3: integrations-scoped. The tenant's integrations: a fault if one has it, and what uses each. Read-only. */
+/** @tier 3 — integrations-scoped. The tenant's integrations: a fault if one has it, and what uses each. Read-only. */
 
+import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Alert, DataTable, EmptyState, Heading, Stack, Text } from '@runkora/hades';
+import { Alert, DataTable, EmptyState, Heading, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { ACCOUNT_KIND, PROVIDER_LABEL, integrationHref, linkedOf } from '../_types';
-import type { Integration } from '../_types';
-import { faultVariant } from './integration-bits';
-import { ProviderLogo } from './provider-logo';
-
-interface IntegrationsPageProps {
-  rows: Integration[];
-  error: string | null;
-}
+import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
+import { loadErrorMessage } from '@runkora/lib/load-error';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import type { Integration, IntegrationLinkCounts } from '@runkora/shared/api';
+import { useLoad } from '../_hooks/use-load';
+import { fetchIntegrations } from '../_services/integrations-api';
+import { faultVariant } from '../_types';
 
 function integrationMatchesSearch(row: Integration, q: string): boolean {
-  return `${row.name} ${PROVIDER_LABEL[row.provider]} ${row.account}`
+  return `${row.name} ${PROVIDER_LABEL[row.provider]} ${row.display_name}`
     .toLowerCase()
     .includes(q.toLowerCase());
 }
@@ -38,15 +37,15 @@ const COLUMNS: DataTableColumn<Integration>[] = [
     gridWidth: 'minmax(0, 1fr)',
     minWidth: '16rem',
     sortable: true,
-    sortAccessor: (row) => row.account,
+    sortAccessor: (row) => row.display_name,
     cell: (row) => {
       const { fault } = row;
       return (
         <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
           <ProviderLogo provider={row.provider} />
           <Stack gap="tight" grow minWidth="none">
-            <Text size="body" weight="emphasis" truncate title={row.account}>
-              {row.account}
+            <Text size="body" weight="emphasis" truncate title={row.display_name}>
+              {row.display_name}
             </Text>
             {/* A fault takes the place of the kind line: it is the one thing to read on that row. */}
             {fault !== undefined ? (
@@ -86,31 +85,48 @@ const COLUMNS: DataTableColumn<Integration>[] = [
     minWidth: '5rem',
     cell: (row) => <Count value={row.agents} />,
   },
-  {
+];
+
+function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integration> {
+  return {
     id: 'people',
     header: 'People linked',
     locked: true,
     align: 'right',
     gridWidth: '9rem',
     minWidth: '7rem',
-    cell: (row) => (
-      <Text size="supporting" tabular color={linkedOf(row).length === 0 ? 'subtle' : 'foreground'}>
-        {linkedOf(row).length} of {row.members.length}
-      </Text>
-    ),
-  },
-];
+    cell: (row) => {
+      // An integration with account linking off has no people to count.
+      if (!row.account_linking.enabled) return <Count value={0} />;
+      const linked = counts.linked[row.name] ?? 0;
+      return (
+        <Text size="supporting" tabular color={linked === 0 ? 'subtle' : 'foreground'}>
+          {linked} of {counts.members}
+        </Text>
+      );
+    },
+  };
+}
 
-export function IntegrationsPage({ rows, error }: IntegrationsPageProps) {
+export function IntegrationsPage() {
   const router = useRouter();
+  const load = useLoad('', fetchIntegrations);
+  const linkCounts = load.status === 'ready' ? load.data.linkCounts : null;
+  // The people column needs the tenant's people, which not every reader of this page can see.
+  const columns = useMemo(
+    () => (linkCounts === null ? COLUMNS : [...COLUMNS, peopleColumn(linkCounts)]),
+    [linkCounts],
+  );
 
   return (
     <Stack gap="comfortable">
       <Heading variant="title">Integrations</Heading>
 
-      {error !== null ? (
-        <Alert variant="error">{error}</Alert>
-      ) : rows.length === 0 ? (
+      {load.status === 'loading' ? (
+        <Skeleton shape="block" width="full" size="xl" />
+      ) : load.status === 'error' ? (
+        <Alert variant="error">{loadErrorMessage(load.error.status, 'integrations')}</Alert>
+      ) : load.data.integrations.length === 0 ? (
         <EmptyState
           icon="network"
           title="No integrations"
@@ -118,13 +134,15 @@ export function IntegrationsPage({ rows, error }: IntegrationsPageProps) {
         />
       ) : (
         <DataTable
-          data={rows}
-          columns={COLUMNS}
+          data={load.data.integrations}
+          columns={columns}
           getRowKey={(row) => row.name}
           noun="integrations"
           toolbarTitle={
             <Text size="supporting" weight="emphasis">
-              {rows.length === 1 ? '1 integration' : `${rows.length} integrations`}
+              {load.data.integrations.length === 1
+                ? '1 integration'
+                : `${load.data.integrations.length} integrations`}
             </Text>
           }
           searchPlaceholder="Search integrations…"
@@ -132,7 +150,7 @@ export function IntegrationsPage({ rows, error }: IntegrationsPageProps) {
           columnToggle={false}
           emptyMessage="No integrations."
           filteredEmptyMessage="No integrations match your search."
-          onRowClick={(row) => router.push(integrationHref(row.name))}
+          onRowClick={(row) => router.push(APP_ROUTES.integrations.detail(row.name))}
           rowLabel={(row) => `Open ${row.name}`}
         />
       )}

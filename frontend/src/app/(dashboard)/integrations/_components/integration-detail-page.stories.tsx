@@ -1,19 +1,24 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { dashboardPage } from '@runkora/storybook/dashboard-frame';
+import type { MockRoutes } from '@runkora/storybook/mock-api';
 import { IntegrationDetailPage } from './integration-detail-page';
-import { integrationsPage } from './integrations-story-frame';
-import { GITHUB, SLACK, SLACK_NEEDS_SETUP, buildIntegration } from './integrations-mock-data';
-import type { Integration } from '../_types';
+import {
+  GITHUB,
+  SLACK,
+  SLACK_NEEDS_SETUP,
+  buildIntegration,
+  detailRoutes,
+  failure,
+} from './integrations-mock-data';
 
-/** The address and args of a story about one integration. */
-function of(integration: Integration): Pick<Story, 'parameters' | 'args'> {
+/** A story at one integration's address, with the BFF answering from `routes`. */
+function at(name: string, routes: MockRoutes): Story {
   return {
     parameters: {
-      nextjs: {
-        appDirectory: true,
-        navigation: { pathname: `/integrations/${integration.name}` },
-      },
+      nextjs: { appDirectory: true, navigation: { pathname: `/integrations/${name}` } },
     },
-    args: { name: integration.name, integration },
+    args: { name },
+    decorators: [dashboardPage(routes)],
   };
 }
 
@@ -23,42 +28,53 @@ function of(integration: Integration): Pick<Story, 'parameters' | 'args'> {
  * under the header.
  */
 const meta: Meta<typeof IntegrationDetailPage> = {
-  title: 'Pages/Integrations/Detail (proposed)',
+  title: 'Pages/Integrations/Detail',
   component: IntegrationDetailPage,
-  parameters: {
-    layout: 'fullscreen',
-    nextjs: { appDirectory: true, navigation: { pathname: `/integrations/${GITHUB.name}` } },
-  },
-  args: { name: GITHUB.name, integration: GITHUB, error: null },
-  decorators: [integrationsPage()],
+  parameters: { layout: 'fullscreen' },
 };
 
 export default meta;
 type Story = StoryObj<typeof IntegrationDetailPage>;
 
-export const GitHub: Story = {};
+const GITHUB_NAME = GITHUB.integration.name;
+
+export const GitHub: Story = at(GITHUB_NAME, detailRoutes(GITHUB));
 
 /** Slack, with three people matched by email. */
-export const Slack: Story = of(SLACK);
+export const Slack: Story = at(SLACK.integration.name, detailRoutes(SLACK));
 
 /** Nobody has linked an account. */
-export const NobodyLinked: Story = of(
-  buildIntegration({ name: 'github-example-org', provider: 'github', linked: 0 }),
+export const NobodyLinked: Story = at(
+  GITHUB_NAME,
+  detailRoutes(buildIntegration({ name: GITHUB_NAME, provider: 'github', linked: 0 })),
 );
 
 /** The signing secret is missing. */
-export const NeedsSetup: Story = of(SLACK_NEEDS_SETUP);
+export const NeedsSetup: Story = at(
+  SLACK_NEEDS_SETUP.integration.name,
+  detailRoutes(SLACK_NEEDS_SETUP),
+);
 
 /** The declared resource was refused. */
-export const InvalidManifest: Story = of(
-  buildIntegration({ name: 'github-example-org', provider: 'github', fault: 'invalid_manifest' }),
+export const InvalidManifest: Story = at(
+  GITHUB_NAME,
+  detailRoutes(
+    buildIntegration({ name: GITHUB_NAME, provider: 'github', fault: 'invalid_manifest' }),
+  ),
 );
 
 /** The MCP server is unreachable. */
-export const Failing: Story = of(
-  buildIntegration({ name: 'github-example-org', provider: 'github', fault: 'failing' }),
+export const Failing: Story = at(
+  GITHUB_NAME,
+  detailRoutes(buildIntegration({ name: GITHUB_NAME, provider: 'github', fault: 'failing' })),
 );
 
-export const LoadError: Story = {
-  args: { integration: null, error: 'Failed to load the integration (503).' },
-};
+/** A reader without `identity:users:read`: the header, and a note in place of the table. */
+export const NoPermissionToSeePeople: Story = at(GITHUB_NAME, {
+  ...detailRoutes(GITHUB),
+  'GET /api/integrations/:name/members': () => failure(403),
+});
+
+export const LoadError: Story = at(GITHUB_NAME, {
+  'GET /api/integrations/:name': () => failure(503),
+});

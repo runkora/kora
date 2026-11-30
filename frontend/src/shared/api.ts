@@ -1679,3 +1679,68 @@ export interface EventPage {
   events: EventRecord[];
   next_cursor: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Integrations domain  (kora-agents read API, identity account links)
+// ---------------------------------------------------------------------------
+
+export type IntegrationProvider = 'github' | 'slack';
+
+/** Something an admin must act on. An integration that works has none. */
+export interface IntegrationFault {
+  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing';
+  /** A few words for a table cell. */
+  reason: string;
+  /** One sentence that states the resource and the cause. */
+  message: string;
+}
+
+/** One integration as `GET /api/v1/integrations` and `GET /api/v1/integrations/{name}` return it. */
+export interface Integration {
+  name: string;
+  provider: IntegrationProvider;
+  /** The outside account's label, such as a GitHub organization or a Slack workspace. */
+  display_name: string;
+  repository: string;
+  /** The projected child names. A child the integration does not project is an empty string. */
+  trigger_source: string;
+  connection: string;
+  mcp_server: string;
+  webhook_path: string;
+  account_linking: { enabled: boolean; email_matching: boolean };
+  triggers: number;
+  agents: number;
+  fault?: IntegrationFault;
+}
+
+/** GET /api/v1/integrations */
+export interface IntegrationsResponse {
+  integrations: Integration[];
+}
+
+/** GET /api/v1/identity/integration-link-counts: tenant members, and linked people per integration. */
+export interface IntegrationLinkCounts {
+  members: number;
+  linked: Record<string, number>;
+}
+
+/** A tenant member with their link state for one integration. */
+export interface IntegrationMember {
+  id: string;
+  email: string;
+  display_name: string;
+  /** Their name in the outside system, when linked or matched. */
+  external_display_name?: string;
+  /** `link`: they signed in to the outside system. `email`: matched by a verified email. */
+  method: 'link' | 'email' | null;
+  linked_at?: string;
+}
+
+/** GET /api/v1/identity/integrations/{integration}/members */
+export interface IntegrationMembersResponse {
+  members: IntegrationMember[];
+  total: number;
+  linked: number;
+  page: number;
+  limit: number;
+}

@@ -66,6 +66,10 @@ export const APP_ROUTES = {
     chatRun: (slug: string, runId: string) => `${runPath(slug, runId)}?from=chat` as const,
   },
   connections: '/connections',
+  integrations: {
+    list: '/integrations',
+    detail: (name: string) => `/integrations/${encodeURIComponent(name)}` as const,
+  },
   environments: '/environments',
   triggers: '/triggers',
   /** Opens the Triggers page on one trigger's modal. */

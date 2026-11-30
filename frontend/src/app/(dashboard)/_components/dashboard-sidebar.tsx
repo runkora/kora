@@ -23,10 +23,11 @@ import { useSession } from './permissions-provider';
 export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const router = useRouter();
-  // The Skills entry stays active on every skill page.
-  const activePathname = pathname.startsWith(`${APP_ROUTES.skills.root}/`)
-    ? APP_ROUTES.skills.root
-    : pathname;
+  // The Skills and Integrations entries stay active on their detail pages.
+  const activePathname =
+    [APP_ROUTES.skills.root, APP_ROUTES.integrations.list].find((root) =>
+      pathname.startsWith(`${root}/`),
+    ) ?? pathname;
   const { scopes } = useSession();
 
   return (

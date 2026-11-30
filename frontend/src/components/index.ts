@@ -102,3 +102,7 @@ export type { RunStateIconProps } from './run-state-icon';
 /** Who started a run as one round mark: a person's initials or the trigger kind's icon. */
 export { StarterMark, triggerKindIcon } from './starter-mark';
 export type { StarterMarkProps, StarterMarkRun } from './starter-mark';
+
+/** An integration provider's mark in a tile, with the provider's label and account noun. */
+export { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from './provider-logo';
+export type { ProviderLogoProps } from './provider-logo';
