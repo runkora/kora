@@ -167,7 +167,13 @@ function columns(
         const r = resourceOf(e);
         return (
           <Stack gap="tight" minWidth="none">
-            <Text size="supporting" mono truncate title={e.subject}>
+            {/* An account link's subject ends in the outside user id, which is not shown. */}
+            <Text
+              size="supporting"
+              mono
+              truncate
+              title={r.kind === 'Account link' ? r.label : e.subject}
+            >
               {r.label}
             </Text>
             <Text size="caption" color="subtle" truncate>

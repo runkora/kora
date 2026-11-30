@@ -244,6 +244,11 @@ export function resourceOf(e: KoraEvent): { kind: string; label: string } {
   if (collection === 'runs' && rest[1] === 'sandbox')
     return { kind: 'Sandbox', label: shortId(rest[0] ?? '') };
   const kind = RESOURCE_KIND[collection] ?? collection;
+  // The subject ends in the outside user id, which is not shown: the integration and the account's name stand for it.
+  if (collection === 'integration-links') {
+    const account = str(e.data.entity.external_display_name);
+    return { kind, label: [rest[0] ?? '', account].filter(Boolean).join('/') };
+  }
   const name = str(e.data.entity.name);
   return { kind, label: name ?? rest.map(shortId).join('/') };
 }

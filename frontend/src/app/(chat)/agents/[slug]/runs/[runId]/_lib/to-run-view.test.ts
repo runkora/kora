@@ -441,10 +441,43 @@ describe('people', () => {
     ]);
   });
 
-  it("names a sender with no name by the event's person, or by its id", () => {
-    const sender: RunSender = { external_id: '4821', match: 'none' };
-    expect(people(sender, EVENT)[0]?.name).toBe('dev-reviewer');
-    expect(people(sender, null)[0]?.name).toBe('4821');
+  it('names a sender with no name by its provider, never by the outside id', () => {
+    const sender: RunSender = { external_id: 'U04DANA01', match: 'none' };
+    const slack = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender },
+      sources: [
+        { kind: 'trigger', url: 'https://example.slack.com/1', label: 't', provider: 'slack' },
+      ],
+    } as RunWithAttribution;
+    // The Slack event names its person by the same id, and a later one counts as the starter.
+    const turns: Turn[] = [
+      human('h1', 'start', { event: eventBy('U04DANA01') }),
+      joined('h2', 'U04DANA01'),
+    ];
+    const ps = participantsOf(toRunView(hookState({ runState: 'active', turns, run: slack })));
+    expect(ps).toEqual([
+      {
+        id: 'ext:U04DANA01',
+        name: 'Slack user',
+        kind: 'person',
+        detail: 'Started it via Slack, unrecognized · 2 messages',
+        unnamed: true,
+      },
+    ]);
+    expect(people(sender, EVENT)[0]?.name).toBe('GitHub user');
+    const noProvider = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender },
+      sources: [],
+    };
+    expect(
+      participantsOf(
+        toRunView(
+          hookState({ runState: 'active', turns: [human('h1', 'start')], run: noProvider }),
+        ),
+      )[0]?.name,
+    ).toBe('Outside user');
   });
 
   it('names a matched person with no display name by the outside account', () => {
@@ -470,13 +503,41 @@ describe('people', () => {
       },
     ]);
     expect(
-      people({ external_id: 'U04', match: 'none' }, eventBy('U04'), [joined('h2', 'U04')])[0],
+      people({ external_id: 'U04', name: 'dana', match: 'none' }, eventBy('U04'), [
+        joined('h2', 'U04'),
+      ])[0],
     ).toEqual({
       id: 'ext:U04',
-      name: 'U04',
+      name: 'dana',
       kind: 'person',
       detail: 'Started it via GitHub, unrecognized · 2 messages',
     });
+  });
+
+  it("counts a later event that carries the starter's outside id as the starter, whatever its name", () => {
+    const by = (name: string, external_id: string) =>
+      human(`h-${name}`, 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name, kind: 'person', external_id } },
+      });
+    const sender: RunSender = {
+      external_id: '4821',
+      name: 'dana-example',
+      user_id: 'u9',
+      user_name: 'Dana Lee',
+      match: 'link',
+    };
+    const ps = people(sender, EVENT, [by('dana-renamed', '4821'), by('4821', '9377')]);
+    expect(ps).toEqual([
+      {
+        id: 'id:u9',
+        name: 'Dana Lee',
+        kind: 'person',
+        detail: 'Started it via GitHub, linked account · 2 messages',
+      },
+      // Named like the starter's id, and a different account by its own.
+      { id: 'ext:9377', name: '4821', kind: 'person', detail: '1 message · via GitHub' },
+    ]);
   });
 
   it('keeps two outside accounts with the same name as two people', () => {

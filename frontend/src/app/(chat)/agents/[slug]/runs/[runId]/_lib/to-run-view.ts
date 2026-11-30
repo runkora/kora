@@ -4,7 +4,7 @@
  * input, and are read into ACP's shape here so every harness renders the same way.
  */
 import type { IconName } from '@runkora/hades';
-import { PROVIDER_ICON } from '@runkora/components';
+import { PROVIDER_ICON, PROVIDER_NAME } from '@runkora/components';
 import type {
   RunBudgetStop,
   RunEventSummary,
@@ -194,9 +194,11 @@ function messageEntry(
     const name = t.fromTrigger ?? started?.trigger_name ?? 'Trigger';
     // The run records a sender for the delivery that started it, not for one that joined.
     const s = t.fromTrigger ? undefined : started?.sender;
-    const actor = t.event?.actor.kind === 'person' ? t.event.actor.name : undefined;
+    const named = s?.user_name ?? s?.name;
+    // The outside id is not a name. A Slack event names its person by that id, so the event is no source either.
     const sender = s && {
-      name: s.user_name ?? s.name ?? actor ?? s.external_id,
+      name: named ?? (provider ? `${PROVIDER_NAME[provider]} user` : 'Outside user'),
+      ...(named ? {} : { unnamed: true as const }),
       match: s.match,
       key: s.match !== 'none' && s.user_id ? `id:${s.user_id}` : `ext:${s.external_id}`,
       externalId: s.external_id,

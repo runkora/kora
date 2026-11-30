@@ -5,6 +5,7 @@
  */
 import type { IconName } from '@runkora/hades';
 import type { RunSender, RunSource, TriggerKind } from '@runkora/shared/api';
+import { PROVIDER_NAME } from '@runkora/components';
 import { FRAMEWORK_LABELS } from '@runkora/shared/agent-frameworks';
 import type { RunState } from '../_types';
 
@@ -114,7 +115,14 @@ export interface Plan {
 /** Who did what to which object, and a preview of that object, for a trigger's message. */
 export interface TriggerEventSummary {
   /** Who caused it: a person, a bot such as GitHub Actions, or the platform itself. */
-  actor: { name: string; kind: 'person' | 'bot' | 'system'; icon?: IconName; url?: string };
+  actor: {
+    name: string;
+    kind: 'person' | 'bot' | 'system';
+    icon?: IconName;
+    url?: string;
+    /** The account's id in the outside system. Never shown. */
+    external_id?: string;
+  };
   /** "commented on", "opened", "failed on". */
   verb: string;
   object: { label: string; url?: string };
@@ -156,8 +164,10 @@ export type Entry =
           match: RunSender['match'];
           /** The matched user, or the outside account for an unmatched sender. */
           key: string;
-          /** The account's id in the outside system. */
+          /** The account's id in the outside system. Never shown. */
           externalId: string;
+          /** The run records no name for the account; `name` is a phrase for its provider. */
+          unnamed?: true;
         };
       } & TriggerOrigin;
       text: string;
@@ -528,13 +538,9 @@ export interface Participant {
   kind: 'person' | 'agent' | 'trigger';
   /** How they took part: "Started it via Slack", "2 messages", "1 message · by hand". */
   detail: string;
+  /** An outside account with no name to show, drawn with a neutral mark. */
+  unnamed?: true;
 }
-
-const PROVIDER_NAME: Record<string, string> = {
-  github: 'GitHub',
-  slack: 'Slack',
-  alertmanager: 'Alertmanager',
-};
 
 /** How a trigger's sender was matched to a person, as the People list words it. */
 const SENDER_MATCH: Record<RunSender['match'], string> = {
@@ -551,7 +557,14 @@ const SENDER_MATCH: Record<RunSender['match'], string> = {
 export function participantsOf(run: RunView): Participant[] {
   const by = new Map<
     string,
-    { name: string; kind: Participant['kind']; messages: number; started: boolean; via?: string }
+    {
+      name: string;
+      kind: Participant['kind'];
+      messages: number;
+      started: boolean;
+      via?: string;
+      unnamed?: true;
+    }
   >();
   let first = true;
   let starter: Extract<Entry, { type: 'message' }>['author']['sender'];
@@ -573,12 +586,16 @@ export function participantsOf(run: RunView): Participant[] {
     if (sender) starter = sender;
     const outside =
       e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : undefined;
-    // An event names its person and nothing else. It is the starter's only when that is the starter's outside id.
-    const again = outside !== undefined && outside === starter?.externalId ? starter : undefined;
+    // An event is the starter's when it carries the starter's outside id. An event from before
+    // the id was recorded has only a name, which Slack fills with that id.
+    const account = outside !== undefined ? (actor?.external_id ?? outside) : undefined;
+    const again = account !== undefined && account === starter?.externalId ? starter : undefined;
     const id =
       (sender ?? again)?.key ??
       (outside !== undefined
-        ? `actor:${outside}`
+        ? actor?.external_id
+          ? `ext:${actor.external_id}`
+          : `actor:${outside}`
         : e.author.kind === 'trigger'
           ? `trigger:${e.author.name}`
           : e.author.id
@@ -598,6 +615,7 @@ export function participantsOf(run: RunView): Participant[] {
       messages: (prev?.messages ?? 0) + 1,
       started: prev?.started ?? first,
       via: prev?.via ?? (via && sender ? `${via}, ${SENDER_MATCH[sender.match]}` : via),
+      ...(prev?.unnamed || sender?.unnamed ? { unnamed: true } : {}),
     });
     first = false;
   }
@@ -606,7 +624,13 @@ export function participantsOf(run: RunView): Participant[] {
     const parts = p.started
       ? [p.via ? `Started it ${p.via}` : 'Started it', p.messages > 1 ? count : '']
       : [count, p.via ?? ''];
-    return { id, name: p.name, kind: p.kind, detail: parts.filter(Boolean).join(' · ') };
+    return {
+      id,
+      name: p.name,
+      kind: p.kind,
+      detail: parts.filter(Boolean).join(' · '),
+      ...(p.unnamed ? { unnamed: true } : {}),
+    };
   });
 }
 

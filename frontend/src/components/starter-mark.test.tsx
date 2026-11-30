@@ -41,7 +41,9 @@ describe('StarterMark', () => {
     expect(screen.getByLabelText('Started by nightly dependency scan')).toBeInTheDocument();
   });
 
-  const triggered = (sender: { name: string; matched: boolean }): StarterMarkRun => ({
+  const triggered = (
+    sender: NonNullable<NonNullable<StarterMarkRun['startedByTrigger']>['sender']>,
+  ): StarterMarkRun => ({
     createdBy: 'system',
     createdByName: null,
     startedByTrigger: {
@@ -63,6 +65,22 @@ describe('StarterMark', () => {
     // The trigger kind's icon, with no initials.
     expect(mark.querySelector('svg')).not.toBeNull();
     expect(mark).toHaveTextContent(/^$/);
+  });
+
+  it('names an unmatched sender with no name by its provider', () => {
+    renderWithProviders(
+      <StarterMark row={triggered({ name: null, matched: false, provider: 'slack' })} />,
+    );
+    expect(
+      screen.getByRole('img', { name: 'Started by an unrecognized Slack user via pr-review' }),
+    ).toBeInTheDocument();
+  });
+
+  it('names an unmatched sender with no name and no provider as a sender', () => {
+    renderWithProviders(<StarterMark row={triggered({ name: null, matched: false })} />);
+    expect(
+      screen.getByRole('img', { name: 'Started by an unrecognized sender via pr-review' }),
+    ).toBeInTheDocument();
   });
 
   it('names the person when no trigger started the run', () => {

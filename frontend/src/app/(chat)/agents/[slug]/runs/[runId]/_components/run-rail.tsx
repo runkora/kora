@@ -50,8 +50,9 @@ function Label({ children, aside }: { children: React.ReactNode; aside?: string 
 
 // ── People: everyone who started or steered the run ─────────────────────────
 
-/** A participant's mark: a person's avatar, a bot for an agent, a bolt for a trigger. */
+/** A participant's mark: a person's avatar, a plain figure for an account with no name, a bot for an agent, a bolt for a trigger. */
 function Mark({ p }: { p: Participant }) {
+  if (p.unnamed) return <SystemMark icon="user" size={24} />;
   if (p.kind === 'person') return <Avatar name={p.name} size="xs" />;
   return <SystemMark icon={p.kind === 'agent' ? 'bot' : 'zap'} size={24} />;
 }

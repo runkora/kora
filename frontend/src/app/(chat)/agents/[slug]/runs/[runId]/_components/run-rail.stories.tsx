@@ -146,7 +146,7 @@ export const SenderMatchedByEmail: StoryObj = senderStory({
   match: 'email',
 });
 
-/** No person matched: the Slack account's id stands, marked unrecognized. */
+/** No person matched and Slack reported no name: "Slack user", marked unrecognized. */
 export const SenderUnrecognized: StoryObj = senderStory({
   external_id: 'U04ABCD12',
   match: 'none',

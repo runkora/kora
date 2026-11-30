@@ -25,6 +25,13 @@ export const PROVIDER_ICON: Record<NonNullable<RunSource['provider']>, IconName>
   alertmanager: 'prometheus',
 };
 
+/** The name of the system a run source points into. */
+export const PROVIDER_NAME: Record<NonNullable<RunSource['provider']>, string> = {
+  github: 'GitHub',
+  slack: 'Slack',
+  alertmanager: 'Alertmanager',
+};
+
 /** A source's icon: a folder for a repository, a branch, or its provider's mark. */
 export function sourceIcon(source: RunSource): IconName {
   if (source.kind === 'repository') return 'folder';

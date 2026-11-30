@@ -94,8 +94,15 @@ export interface RunRow {
     /** The trigger's kind, null on runs recorded before the kind was. */
     triggerKind: TriggerKind | null;
     deliveryId: string | null;
-    /** Who caused the delivery: the matched person's name, or the outside account's name or id when `matched` is false. */
-    sender: { name: string; matched: boolean } | null;
+    /**
+     * Who caused the delivery: the matched person's name, or the outside account's name when
+     * `matched` is false. A null name is an account that reports none, known by its provider.
+     */
+    sender: {
+      name: string | null;
+      matched: boolean;
+      provider: RunSource['provider'] | null;
+    } | null;
   } | null;
   /** Links to what started the run; empty when none recorded. */
   sources: RunSource[];
@@ -209,9 +216,11 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
           deliveryId: r.started_by.delivery_id ?? null,
           sender: sender
             ? {
-                name: sender.user_name ?? sender.name ?? sender.external_id,
+                // The outside id is not a name and is not shown.
+                name: sender.user_name ?? sender.name ?? null,
                 // A matched person with no display name has nothing to show but the outside account.
                 matched: Boolean(sender.user_name),
+                provider: r.sources?.find((s) => s.kind === 'trigger')?.provider ?? null,
               }
             : null,
         }

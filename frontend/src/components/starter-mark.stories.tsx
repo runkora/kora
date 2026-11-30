@@ -37,7 +37,11 @@ export const Trigger: Story = {
   },
 };
 
-const fromWebhook = (sender: { name: string; matched: boolean }): Story => ({
+const fromWebhook = (sender: {
+  name: string | null;
+  matched: boolean;
+  provider?: 'slack';
+}): Story => ({
   args: {
     row: {
       createdBy: 'trg_pr_review',
@@ -57,3 +61,10 @@ export const MatchedSender: Story = fromWebhook({ name: 'Dana Lee', matched: tru
 
 /** An unmatched sender keeps the trigger's mark; the tooltip names the outside account. */
 export const UnrecognizedSender: Story = fromWebhook({ name: 'dana-example', matched: false });
+
+/** An unmatched Slack sender reports no name; the tooltip names its provider. */
+export const UnrecognizedSenderNoName: Story = fromWebhook({
+  name: null,
+  matched: false,
+  provider: 'slack',
+});

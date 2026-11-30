@@ -83,7 +83,24 @@ describe('event display', () => {
       data: { entity: { integration: 'github-example-org', method: 'link' }, occurred_at: '' },
     });
     expect(eventSummary(e)).toBe('Account link removed');
-    expect(resourceOf(e)).toEqual({ kind: 'Account link', label: 'github-example-org/4821' });
+    // No account name in the payload: the integration alone, never the outside id.
+    expect(resourceOf(e)).toEqual({ kind: 'Account link', label: 'github-example-org' });
+  });
+
+  it("names an account link by its integration and the account's name, never the outside id", () => {
+    const e = event({
+      type: 'identity.integration_link.created.v1',
+      subject: 'integration-links/slack-engineering/U04ENG001',
+      data: {
+        entity: {
+          integration: 'slack-engineering',
+          external_user_id: 'U04ENG001',
+          external_display_name: 'dana',
+        },
+        occurred_at: '',
+      },
+    });
+    expect(resourceOf(e)).toEqual({ kind: 'Account link', label: 'slack-engineering/dana' });
   });
 
   it('reads a run sandbox subject as the sandbox', () => {

@@ -474,7 +474,8 @@ export interface RunSender {
  * Mirrors Go: agents.RunEventSummary (docs/adr/2026-11-11-run-page-record.md).
  */
 export interface RunEventSummary {
-  actor: { name: string; kind: 'person' | 'bot' | 'system'; url?: string };
+  /** `external_id` is the account's id in the outside system, when the source reports one. Never shown. */
+  actor: { name: string; kind: 'person' | 'bot' | 'system'; url?: string; external_id?: string };
   /** "commented on", "opened", "fired". */
   verb: string;
   object: { label: string; url?: string };

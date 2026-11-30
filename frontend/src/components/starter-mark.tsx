@@ -14,7 +14,8 @@ import {
   TooltipTrigger,
   type IconName,
 } from '@runkora/hades';
-import type { TriggerKind } from '@runkora/shared/api';
+import type { RunSource, TriggerKind } from '@runkora/shared/api';
+import { PROVIDER_NAME } from './run-source-chips';
 
 const TRIGGER_KIND_ICON: Record<TriggerKind, IconName> = {
   webhook: 'zap',
@@ -37,7 +38,12 @@ export interface StarterMarkRun {
     triggerName: string | null;
     triggerKind: TriggerKind | null;
     /** Who caused the trigger's delivery, when the run records it. */
-    sender?: { name: string; matched: boolean } | null;
+    sender?: {
+      /** Null for an outside account that reports no name. */
+      name: string | null;
+      matched: boolean;
+      provider?: RunSource['provider'] | null;
+    } | null;
   } | null;
 }
 
@@ -55,8 +61,13 @@ export function StarterMark({ row }: StarterMarkProps) {
   const triggerName = trigger ? (trigger.triggerName ?? trigger.triggerId) : null;
   const person = sender?.matched ? sender.name : null;
   const name = person ?? triggerName ?? row.createdByName ?? row.createdBy;
+  const outside =
+    sender?.name ??
+    (sender?.provider
+      ? `an unrecognized ${PROVIDER_NAME[sender.provider]} user`
+      : 'an unrecognized sender');
   const tooltip =
-    sender && !person ? `Started by ${sender.name} via ${triggerName}` : `Started by ${name}`;
+    sender && !person ? `Started by ${outside} via ${triggerName}` : `Started by ${name}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
