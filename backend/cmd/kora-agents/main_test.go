@@ -160,3 +160,25 @@ func TestConnectionCatalogRouteNeedsConnectionsRead(t *testing.T) {
 		t.Errorf("GET /api/v1/connections resolves to %q (matched %v), want platform:connections:read", got, ok)
 	}
 }
+
+func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
+	for _, path := range []string{"/api/v1/integrations", "/api/v1/integrations/github-example-org"} {
+		got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", path)
+		if !ok || got != "platform:integrations:read" {
+			t.Errorf("GET %s resolves to %q (matched %v), want platform:integrations:read", path, got, ok)
+		}
+	}
+	// Integrations are declared only: no method writes one.
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+		if got, ok := mw.ResolveRequiredScope(agentRoutes(), method, "/api/v1/integrations"); ok {
+			t.Errorf("%s /api/v1/integrations resolves to %q, want no route", method, got)
+		}
+	}
+	declared := false
+	for _, d := range agentScopes(nil) {
+		declared = declared || d.Scope == "platform:integrations:read"
+	}
+	if !declared {
+		t.Error("platform:integrations:read is not declared in agentScopes")
+	}
+}

@@ -29,6 +29,7 @@ var (
 		"triggers:read",
 		"inference:list",
 		"platform:connections:read",
+		"platform:integrations:read",
 		"skills:read",
 	}
 	userScopes = append(slices.Clone(viewerScopes),

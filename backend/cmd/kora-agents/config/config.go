@@ -160,6 +160,9 @@ type Config struct {
 		// ConfigMap. kora-agents reads it to serve the read-only connection
 		// catalog (GET /api/v1/connections). Absent/empty yields an empty catalog.
 		ConnectionRegistryPath string `yaml:"connectionRegistryPath"`
+		// IntegrationRegistryPath is the mounted integrations.json the operator
+		// renders into the kora-integrations ConfigMap. An absent file yields no integrations.
+		IntegrationRegistryPath string `yaml:"integrationRegistryPath"`
 		// ManifestPatchDir is the directory of kustomize patch files applied to
 		// the resources kora-agents provisions. The chart mounts the manifest
 		// patches ConfigMap here. A missing directory means no patches.

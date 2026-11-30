@@ -712,6 +712,8 @@ agents:
   # only where the node kernel has no Landlock, such as some local VMs.
   landlock: enforce
   tenantConnectionsConfigMapName: kora-tenant-connections
+  # -- Operator-owned integration registry ConfigMap; the service reads it to list the tenant's integrations.
+  integrationsConfigMap: kora-integrations
   # Kustomize patches applied to the resources kora-agents provisions in
   # tenant namespaces: StatefulSet and PersistentVolumeClaim, the session-manager
   # pod template and workspace claim that each tenant pool Deployment is
