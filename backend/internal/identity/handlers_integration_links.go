@@ -217,6 +217,12 @@ type membersResponse struct {
 	Limit   int              `json:"limit"`
 }
 
+// Bounds on the member list's page number and search term.
+const (
+	maxMemberPage   = 1_000_000
+	maxMemberSearch = 200
+)
+
 // handleListMembers takes search, state (linked or not_linked), page and limit.
 func (c *LinkController) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -227,6 +233,11 @@ func (c *LinkController) handleListMembers(w http.ResponseWriter, r *http.Reques
 	}
 	q := r.URL.Query()
 	filter := IntegrationMemberFilter{Search: strings.TrimSpace(q.Get("search")), State: q.Get("state"), Page: 1, Limit: defaultUserProfileLimit}
+	if len(filter.Search) > maxMemberSearch {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeInvalidField, "search is too long", map[string]any{"field": "search", "max": maxMemberSearch}), nil)
+		return
+	}
 	if filter.State != "" && filter.State != "linked" && filter.State != "not_linked" {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ValidationError(api.ErrCodeInvalidField, "state must be linked or not_linked", map[string]any{"field": "state"}), nil)
@@ -238,9 +249,11 @@ func (c *LinkController) handleListMembers(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
+		// The bound keeps the row offset, page times limit, far inside an int.
+		if err != nil || n < 1 || n > maxMemberPage {
 			api.ErrorResponse(ctx, w, c.logger,
-				api.ValidationError(api.ErrCodeInvalidField, field+" must be a positive integer", map[string]any{"field": field}), nil)
+				api.ValidationError(api.ErrCodeInvalidField, field+" must be a positive integer of at most "+strconv.Itoa(maxMemberPage),
+					map[string]any{"field": field, "max": maxMemberPage}), nil)
 			return
 		}
 		*dest = n

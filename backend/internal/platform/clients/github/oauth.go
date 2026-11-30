@@ -24,6 +24,9 @@ func NewSignInClient(logger logging.Logger, namespace string, pins map[string]st
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins), baseURL: DefaultBaseURL}
 }
 
+// maxProviderError bounds the error string of a sign-in endpoint in a wrapped error.
+const maxProviderError = 100
+
 // maxSignInBody bounds an answer from a sign-in endpoint an Integration declares.
 const maxSignInBody = 1 << 20
 
@@ -73,7 +76,7 @@ func (c *Client) ExchangeOAuthCode(ctx context.Context, tokenURL, clientID, clie
 		return "", err
 	}
 	if tok.Error != "" {
-		return "", fmt.Errorf("%w: %s", c.RecordError(span, ErrOAuthRefused), tok.Error)
+		return "", fmt.Errorf("%w: %s", c.RecordError(span, ErrOAuthRefused), tok.Error[:min(len(tok.Error), maxProviderError)])
 	}
 	if tok.AccessToken == "" {
 		return "", c.RecordError(span, ErrMissingToken)

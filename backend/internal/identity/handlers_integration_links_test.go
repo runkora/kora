@@ -167,6 +167,9 @@ func TestLinkRoutes_Errors(t *testing.T) {
 		{"members of an unknown integration", http.MethodGet, "/identity/integrations/missing/members", "", nil, http.StatusNotFound, api.ErrCodeResourceNotFound},
 		{"members with an unknown state filter", http.MethodGet, "/identity/integrations/slack-engineering/members?state=email", "", nil, http.StatusBadRequest, api.ErrCodeInvalidField},
 		{"members with a bad page", http.MethodGet, "/identity/integrations/slack-engineering/members?page=0", "", nil, http.StatusBadRequest, api.ErrCodeInvalidField},
+		{"members with a page that overflows the offset", http.MethodGet, "/identity/integrations/slack-engineering/members?page=9223372036854775807&limit=100", "", nil, http.StatusBadRequest, api.ErrCodeInvalidField},
+		{"members with a page over the bound", http.MethodGet, "/identity/integrations/slack-engineering/members?page=1000001", "", nil, http.StatusBadRequest, api.ErrCodeInvalidField},
+		{"members with a long search", http.MethodGet, "/identity/integrations/slack-engineering/members?search=" + strings.Repeat("a", 201), "", nil, http.StatusBadRequest, api.ErrCodeInvalidField},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

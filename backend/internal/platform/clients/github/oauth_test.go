@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -89,5 +90,17 @@ func TestNewSignInClient_RefusesPrivateAddresses(t *testing.T) {
 	}
 	if reached {
 		t.Error("a refused call reached the server")
+	}
+}
+
+// A long error string from a declared endpoint is cut before it is wrapped and logged.
+func TestExchangeOAuthCode_BoundsTheProviderError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"error":"` + strings.Repeat("x", 5000) + `"}`))
+	}))
+	defer server.Close()
+	_, err := NewClient("", logging.NewLogger()).ExchangeOAuthCode(context.Background(), server.URL+"/token", "a", "b", "c", "d")
+	if !errors.Is(err, ErrOAuthRefused) || len(err.Error()) > 200 {
+		t.Errorf("error = %d bytes, %v, want ErrOAuthRefused within 200 bytes", len(err.Error()), errors.Is(err, ErrOAuthRefused))
 	}
 }

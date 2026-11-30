@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -44,6 +45,9 @@ const (
 	linkStateEmail  = "email"
 	linkStateNone   = "none"
 )
+
+// webScheme matches the two schemes a sign-in page may use.
+var webScheme = regexp.MustCompile(`^https?$`)
 
 // defaultLinkReturnTo is where the console sends a person after a link when
 // the start request names no path.
@@ -191,7 +195,7 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 		return "", ErrInvalidReturnTo
 	}
 	authorize, err := url.Parse(in.AccountLinking.AuthorizeURL)
-	if err != nil || authorize.Host == "" || !strings.HasPrefix(authorize.Scheme, "http") || s.callbackURL == "" {
+	if err != nil || authorize.Host == "" || !webScheme.MatchString(authorize.Scheme) || s.callbackURL == "" {
 		return "", ErrLinkingUnavailable
 	}
 	state, err := randomToken(32)

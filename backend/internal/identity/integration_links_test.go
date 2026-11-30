@@ -18,9 +18,14 @@ type fakeLinkStore struct {
 	// emails maps a member's email to their user id and display name.
 	emails map[string][2]string
 	kept   []IntegrationRef
+	// linkErr fails every Link.
+	linkErr error
 }
 
 func (f *fakeLinkStore) Link(_ context.Context, l IntegrationLink) (IntegrationLink, error) {
+	if f.linkErr != nil {
+		return IntegrationLink{}, f.linkErr
+	}
 	l.Method, l.CreatedAt = LinkMethodLink, time.Unix(1700000000, 0)
 	var kept []IntegrationLink
 	for _, row := range f.rows {
@@ -155,6 +160,8 @@ type fakeReader struct {
 	organization string
 	exchanges    []integrations.CodeExchange
 	refuse       bool
+	// accountErr fails every Account.
+	accountErr error
 }
 
 func (f *fakeReader) Exchange(_ context.Context, x integrations.CodeExchange) (integrations.OAuthToken, error) {
@@ -166,6 +173,9 @@ func (f *fakeReader) Exchange(_ context.Context, x integrations.CodeExchange) (i
 }
 
 func (f *fakeReader) Account(_ context.Context, _ string, token integrations.OAuthToken) (integrations.ExternalAccount, error) {
+	if f.accountErr != nil {
+		return integrations.ExternalAccount{}, f.accountErr
+	}
 	id := token.AccessToken[len("token-of-"):]
 	return integrations.ExternalAccount{ID: id, DisplayName: "name-" + id, Organization: f.organization}, nil
 }
@@ -306,6 +316,47 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 	}
 }
 
+var errStoreDown = errors.New("store is down")
+
+// failingStates refuses every state.
+type failingStates struct{}
+
+func (failingStates) Store(context.Context, string, LinkState) error { return errStoreDown }
+
+func (failingStates) Take(context.Context, string) (LinkState, error) {
+	return LinkState{}, errStoreDown
+}
+
+// A link that cannot keep or take its state reaches no outside system.
+func TestLinkService_StateStoreFailures(t *testing.T) {
+	h := newLinkHarness()
+	h.svc.states = failingStates{}
+	ctx := context.Background()
+	if raw, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, errStoreDown) || raw != "" {
+		t.Errorf("Start with the state store down = %q, %v, want no URL and the store's error", raw, err)
+	}
+	if _, _, err := h.svc.Complete(ctx, "t1", "usr-dana", "583231", "state"); !errors.Is(err, errStoreDown) {
+		t.Errorf("Complete with the state store down = %v, want the store's error", err)
+	}
+	if len(h.github.exchanges) != 0 || len(h.store.rows) != 0 {
+		t.Errorf("a link with no state reached the outside system or stored a row")
+	}
+	// A provider this build has no account linking for cannot start a link.
+	h = newLinkHarness()
+	h.source.entries[0].Provider = "gitlab"
+	if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingNotSupported) {
+		t.Errorf("Start for an unknown provider = %v, want ErrLinkingNotSupported", err)
+	}
+	// A sign-in page with another scheme is never handed to the console.
+	for _, scheme := range []string{"httpx", "http+unix", "javascript", "ftp"} {
+		h = newLinkHarness()
+		h.source.entries[0].AccountLinking.AuthorizeURL = scheme + "://github.example/login/oauth/authorize"
+		if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingUnavailable) {
+			t.Errorf("Start with a %s authorize URL = %v, want ErrLinkingUnavailable", scheme, err)
+		}
+	}
+}
+
 func TestLinkService_StartNeedsTheCallbackURL(t *testing.T) {
 	h := newLinkHarness()
 	h.svc.callbackURL = ""
@@ -383,6 +434,18 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 			h.svc.isPlatformToken = func(string) bool { return true }
 			return "t1", "usr-dana"
 		}, ErrPlatformTokenReturned},
+		{"the account read fails", func(h *linkHarness) (string, string) {
+			h.slack.accountErr = integrations.ErrSignInRefused
+			return "t1", "usr-dana"
+		}, integrations.ErrSignInRefused},
+		{"the store fails", func(h *linkHarness) (string, string) {
+			h.store.linkErr = errStoreDown
+			return "t1", "usr-dana"
+		}, errStoreDown},
+		{"the provider has no account linking in this build", func(h *linkHarness) (string, string) {
+			h.source.entries[2].Provider = "gitlab"
+			return "t1", "usr-dana"
+		}, ErrInvalidLinkState},
 		{"an account of another workspace", func(h *linkHarness) (string, string) {
 			h.slack.organization = "T2"
 			return "t1", "usr-dana"

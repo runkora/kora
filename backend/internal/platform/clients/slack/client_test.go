@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,5 +114,14 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	}
 	if reached {
 		t.Error("a refused call reached the server")
+	}
+}
+
+// A long error string from a declared endpoint is cut before it is wrapped and logged.
+func TestCall_BoundsTheProviderError(t *testing.T) {
+	server := slackStub(t, map[string]string{"/api/users.info": `{"ok":false,"error":"` + strings.Repeat("x", 5000) + `"}`}, func(*http.Request) {})
+	_, err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1")
+	if !errors.Is(err, ErrRefused) || len(err.Error()) > 200 {
+		t.Errorf("error = %d bytes, %v, want ErrRefused within 200 bytes", len(err.Error()), errors.Is(err, ErrRefused))
 	}
 }
