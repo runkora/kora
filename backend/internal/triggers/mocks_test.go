@@ -553,6 +553,17 @@ func (m *mockRepository) InsertDelivery(_ context.Context, d *Delivery) (bool, e
 	return true, nil
 }
 
+func (m *mockRepository) SetDeliverySender(_ context.Context, id string, sender DeliverySender) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, d := range m.deliveries {
+		if d.ID == id && d.Sender != nil {
+			d.Sender.UserID, d.Sender.Match = sender.UserID, sender.Match
+		}
+	}
+	return nil
+}
+
 func (m *mockRepository) UpdateDeliveryOutcome(_ context.Context, id, status string, triggerID, runID, errMsg *string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -892,6 +903,7 @@ type startCall struct {
 	chainDepth int
 	sources    []agentsclient.RunSource
 	event      *agentsclient.RunEventSummary
+	sender     *agentsclient.RunSender
 }
 
 type agentsStub struct {
@@ -1099,10 +1111,12 @@ func newAgentsStub() *agentsStub {
 			ChainDepth     int                           `json:"chain_depth"`
 			Sources        []agentsclient.RunSource      `json:"sources"`
 			Event          *agentsclient.RunEventSummary `json:"event"`
+			Sender         *agentsclient.RunSender       `json:"sender"`
 		}
 		_ = json.Unmarshal(body, &req)
 		as.mu.Lock()
 		as.calls = append(as.calls, startCall{
+			sender:         req.Sender,
 			bearer:         r.Header.Get("Authorization"),
 			agentTypeID:    req.AgentTypeID,
 			initialMessage: req.InitialMessage,

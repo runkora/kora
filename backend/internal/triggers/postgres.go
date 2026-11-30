@@ -92,11 +92,12 @@ func (r *postgresRepository) CreateSource(ctx context.Context, s *WebhookSource)
 		_, err := r.pool.Exec(ctx, `
 			INSERT INTO webhook_sources
 				(id, tenant_id, name, provider, principal_id, grant_id, secret_ciphertext, config, enabled, secret_rotated_at,
-				 source, resource_uid, repository)
+				 source, resource_uid, repository, integration)
 			VALUES
-				($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), $10, $11, $12)
+				($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), $10, $11, $12, $13)
 		`, s.ID, s.TenantID, s.Name, s.Provider, s.PrincipalID, s.GrantID, s.SecretCiphertext, configJSON, s.Enabled,
-			cmp.Or(s.Source, declarative.SourceAPI), storage.NullIfZero(s.ResourceUID), storage.NullIfZero(s.Repository))
+			cmp.Or(s.Source, declarative.SourceAPI), storage.NullIfZero(s.ResourceUID), storage.NullIfZero(s.Repository),
+			storage.NullIfZero(s.Integration))
 		if err != nil {
 			return sourceWriteError("create webhook source", err)
 		}
@@ -121,22 +122,22 @@ func sourceWriteError(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-const sourceColumns = `id, tenant_id, name, provider, principal_id, grant_id, secret_ciphertext, config, enabled, created_at, updated_at, rejection_count, last_rejection_at, last_rejection_reason, accepted_count, secret_rotated_at, source, resource_uid, repository`
+const sourceColumns = `id, tenant_id, name, provider, principal_id, grant_id, secret_ciphertext, config, enabled, created_at, updated_at, rejection_count, last_rejection_at, last_rejection_reason, accepted_count, secret_rotated_at, source, resource_uid, repository, integration`
 
 func scanSource(row pgx.Row) (*WebhookSource, error) {
 	var s WebhookSource
 	var configJSON []byte
-	var lastRejectionReason, resourceUID, repository *string
+	var lastRejectionReason, resourceUID, repository, integration *string
 	if err := row.Scan(
 		&s.ID, &s.TenantID, &s.Name, &s.Provider, &s.PrincipalID, &s.GrantID,
 		&s.SecretCiphertext, &configJSON, &s.Enabled, &s.CreatedAt, &s.UpdatedAt,
 		&s.RejectionCount, &s.LastRejectionAt, &lastRejectionReason,
-		&s.AcceptedCount, &s.SecretRotatedAt, &s.Source, &resourceUID, &repository,
+		&s.AcceptedCount, &s.SecretRotatedAt, &s.Source, &resourceUID, &repository, &integration,
 	); err != nil {
 		return nil, err
 	}
 	s.LastRejectionReason = deref(lastRejectionReason)
-	s.ResourceUID, s.Repository = deref(resourceUID), deref(repository)
+	s.ResourceUID, s.Repository, s.Integration = deref(resourceUID), deref(repository), deref(integration)
 	if len(configJSON) > 0 {
 		if err := json.Unmarshal(configJSON, &s.Config); err != nil {
 			return nil, fmt.Errorf("unmarshal source config: %w", err)
@@ -191,12 +192,13 @@ func (r *postgresRepository) UpdateSource(ctx context.Context, s *WebhookSource)
 		}
 		if _, err = r.pool.Exec(ctx, `
 			UPDATE webhook_sources
-			SET    name = $1, secret_ciphertext = $2, grant_id = $3, config = $4, enabled = $5, repository = $8,
+			SET    name = $1, secret_ciphertext = $2, grant_id = $3, config = $4, enabled = $5, repository = $8, integration = $9,
 			       secret_rotated_at = CASE WHEN secret_ciphertext IS DISTINCT FROM $2
 			                                THEN now() ELSE secret_rotated_at END,
 			       updated_at = now()
 			WHERE  id = $6 AND tenant_id = $7
-		`, s.Name, s.SecretCiphertext, s.GrantID, configJSON, s.Enabled, s.ID, s.TenantID, storage.NullIfZero(s.Repository)); err != nil {
+		`, s.Name, s.SecretCiphertext, s.GrantID, configJSON, s.Enabled, s.ID, s.TenantID, storage.NullIfZero(s.Repository),
+			storage.NullIfZero(s.Integration)); err != nil {
 			return sourceWriteError("update webhook source", err)
 		}
 		after, err := r.GetSource(ctx, s.TenantID, s.ID)
@@ -776,9 +778,10 @@ const deliveryInsertColumns = `
 		INSERT INTO trigger_deliveries
 			(id, tenant_id, source_id, trigger_id, trigger_name, kind, provider_delivery_id, event_type,
 			 status, run_id, error, payload_excerpt, fired_by, scheduled_at,
-			 payload, payload_bytes, reason, redelivery_of, event_id)
+			 payload, payload_bytes, reason, redelivery_of, event_id,
+			 sender_external_id, sender_name, sender_user_id, sender_match)
 		VALUES
-			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 		`
 
 // insertDelivery writes a delivery under the given ON CONFLICT clause, which is
@@ -793,14 +796,27 @@ func (r *postgresRepository) insertDelivery(ctx context.Context, d *Delivery, on
 	if d.SourceID != "" {
 		sourceID = &d.SourceID
 	}
+	sender := deref(d.Sender)
 	tag, err := r.pool.Exec(ctx, deliveryInsertColumns+onConflict,
 		d.ID, d.TenantID, sourceID, d.TriggerID, storage.NullIfZero(d.TriggerName), d.Kind, d.ProviderDeliveryID, d.EventType,
 		d.Status, d.RunID, d.Error, d.PayloadExcerpt, storage.NullIfZero(d.FiredBy), d.ScheduledAt,
-		d.Payload, storage.NullIfZero(d.PayloadBytes), d.Reason, d.RedeliveryOf, storage.NullIfZero(d.EventID))
+		d.Payload, storage.NullIfZero(d.PayloadBytes), d.Reason, d.RedeliveryOf, storage.NullIfZero(d.EventID),
+		storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.Match))
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", what, err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// SetDeliverySender records who identity matched a delivery's sender to.
+func (r *postgresRepository) SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE trigger_deliveries SET sender_user_id = $2, sender_match = $3 WHERE id = $1
+	`, id, storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.Match))
+	if err != nil {
+		return fmt.Errorf("set delivery sender: %w", err)
+	}
+	return nil
 }
 
 // InsertDelivery inserts an inbound arrival, deduplicated on the provider's own
@@ -866,21 +882,27 @@ func (r *postgresRepository) UpdateDeliveryOutcome(ctx context.Context, id, stat
 // deliveryColumns is the full read projection for a delivery row.
 const deliveryColumns = `id, tenant_id, source_id, trigger_id, trigger_name, kind, provider_delivery_id, event_type,
 	status, run_id, error, payload_excerpt, fired_by, scheduled_at, received_at,
-	payload, payload_bytes, payload_purged, reason, redelivery_of, event_id`
+	payload, payload_bytes, payload_purged, reason, redelivery_of, event_id` + deliverySenderColumns
 
 // deliveryColumnsNoPayload is deliveryColumns with the payload body left out.
 const deliveryColumnsNoPayload = `id, tenant_id, source_id, trigger_id, trigger_name, kind, provider_delivery_id, event_type,
 	status, run_id, error, payload_excerpt, fired_by, scheduled_at, received_at,
-	NULL::bytea AS payload, payload_bytes, payload_purged, reason, redelivery_of, event_id`
+	NULL::bytea AS payload, payload_bytes, payload_purged, reason, redelivery_of, event_id` + deliverySenderColumns
+
+// deliverySenderColumns reads a delivery's sender (trigger_deliveries as d). The matched
+// person's display name comes from identity's user_profiles, read at query time as the migrations ADR permits.
+const deliverySenderColumns = `, sender_external_id, sender_name, sender_user_id, sender_match,
+	(SELECT up.display_name FROM user_profiles up WHERE up.id = d.sender_user_id AND up.tenant_id = d.tenant_id)`
 
 func scanDelivery(row pgx.Row) (*Delivery, error) {
 	var d Delivery
-	var sourceID, firedBy, triggerName, eventID *string
+	var sourceID, firedBy, triggerName, eventID, senderID, senderName, senderUserID, senderMatch, senderUserName *string
 	var payloadBytes *int
 	if err := row.Scan(
 		&d.ID, &d.TenantID, &sourceID, &d.TriggerID, &triggerName, &d.Kind, &d.ProviderDeliveryID, &d.EventType,
 		&d.Status, &d.RunID, &d.Error, &d.PayloadExcerpt, &firedBy, &d.ScheduledAt, &d.ReceivedAt,
 		&d.Payload, &payloadBytes, &d.PayloadPurged, &d.Reason, &d.RedeliveryOf, &eventID,
+		&senderID, &senderName, &senderUserID, &senderMatch, &senderUserName,
 	); err != nil {
 		return nil, err
 	}
@@ -889,12 +911,18 @@ func scanDelivery(row pgx.Row) (*Delivery, error) {
 	d.FiredBy = deref(firedBy)
 	d.TriggerName = deref(triggerName)
 	d.PayloadBytes = deref(payloadBytes)
+	if senderID != nil {
+		d.Sender = &DeliverySender{
+			ExternalID: *senderID, Name: deref(senderName), UserID: deref(senderUserID),
+			UserName: deref(senderUserName), Match: deref(senderMatch),
+		}
+	}
 	return &d, nil
 }
 
 func (r *postgresRepository) GetDelivery(ctx context.Context, tenantID, id string) (*Delivery, error) {
 	return getOne(ctx, r.pool, "delivery", ErrDeliveryNotFound, scanDelivery,
-		`SELECT `+deliveryColumns+` FROM trigger_deliveries WHERE id = $1 AND tenant_id = $2`, id, tenantID)
+		`SELECT `+deliveryColumns+` FROM trigger_deliveries d WHERE id = $1 AND tenant_id = $2`, id, tenantID)
 }
 
 // GetDeliveryByProviderID resolves the ORIGINAL delivery behind a provider
@@ -903,7 +931,7 @@ func (r *postgresRepository) GetDelivery(ctx context.Context, tenantID, id strin
 func (r *postgresRepository) GetDeliveryByProviderID(ctx context.Context, sourceID, providerDeliveryID string) (*Delivery, error) {
 	return getOne(ctx, r.pool, "delivery by provider id", ErrDeliveryNotFound, scanDelivery, `
 		SELECT `+deliveryColumns+`
-		FROM   trigger_deliveries
+		FROM   trigger_deliveries d
 		WHERE  source_id = $1 AND provider_delivery_id = $2 AND redelivery_of IS NULL
 	`, sourceID, providerDeliveryID)
 }
@@ -1169,7 +1197,11 @@ func (r *postgresRepository) RecordDispatchFailure(ctx context.Context, dr *Deli
 		}
 		// The failure of an event fire joins the event's chain, so the loop guards see it.
 		var envelope []byte
-		if err := r.pool.QueryRow(ctx, `SELECT payload FROM trigger_deliveries WHERE id = $1 AND event_id IS NOT NULL`, dr.DeliveryID).Scan(&envelope); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		var senderUserID, senderExternalID, senderMatch *string
+		if err := r.pool.QueryRow(ctx, `
+			SELECT CASE WHEN event_id IS NOT NULL THEN payload END, sender_user_id, sender_external_id, sender_match
+			FROM   trigger_deliveries WHERE id = $1
+		`, dr.DeliveryID).Scan(&envelope, &senderUserID, &senderExternalID, &senderMatch); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read delivery event: %w", err)
 		}
 		chain := chainOfEnvelope(envelope)
@@ -1183,6 +1215,7 @@ func (r *postgresRepository) RecordDispatchFailure(ctx context.Context, dr *Deli
 			Entity: events.DeliveryPayload{
 				ID: dr.ID, DeliveryID: dr.DeliveryID, TriggerID: dr.TriggerID, TriggerName: dr.TriggerName,
 				Status: dr.Status, Reason: reason,
+				StartedByUserID: deref(senderUserID), SenderExternalID: deref(senderExternalID), SenderMatch: deref(senderMatch),
 			},
 		})
 	})

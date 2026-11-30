@@ -243,6 +243,8 @@ func initController(
 	// binary's SYSTEM identity. One replica consumes at a time.
 	events := eventsclient.NewClient(tc.Current.Events.InternalURL, selfToken, logger)
 	svc.SetRunChains(agentsClient, selfToken)
+	// Identity names the person behind the sender of an integration's delivery.
+	svc.SetSenderLinks(identityClient, selfToken)
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
 	consumer.Start(ctx)
 

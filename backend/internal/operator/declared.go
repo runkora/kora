@@ -160,20 +160,32 @@ func (r *DeclaredReconciler) apply(ctx context.Context, obj client.Object, p pre
 		return declarative.Result{}, fmt.Errorf("encode %s spec: %w", r.kind.kind, err)
 	}
 	res, err := r.kind.client.Apply(ctx, r.kind.kind, declarative.Item{
-		TenantID:   p.tenantID,
-		Namespace:  obj.GetNamespace(),
-		Name:       obj.GetName(),
-		UID:        string(obj.GetUID()),
-		Generation: obj.GetGeneration(),
-		Spec:       spec,
-		Repository: obj.GetAnnotations()[declarative.AnnotationRepository],
-		Refs:       p.refs,
-		Secret:     p.secret,
+		TenantID:    p.tenantID,
+		Namespace:   obj.GetNamespace(),
+		Name:        obj.GetName(),
+		UID:         string(obj.GetUID()),
+		Generation:  obj.GetGeneration(),
+		Spec:        spec,
+		Repository:  obj.GetAnnotations()[declarative.AnnotationRepository],
+		Refs:        p.refs,
+		Secret:      p.secret,
+		Integration: owningIntegration(obj),
 	})
 	if err != nil {
 		return res, fmt.Errorf("apply %s %s/%s: %w", r.kind.kind, obj.GetNamespace(), obj.GetName(), err)
 	}
 	return res, nil
+}
+
+// owningIntegration names the Integration that controls a projected resource,
+// or "" for a resource declared on its own. The owner reference is the proof:
+// a label alone could be written on any resource.
+func owningIntegration(obj client.Object) string {
+	owner := metav1.GetControllerOf(obj)
+	if owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() {
+		return ""
+	}
+	return owner.Name
 }
 
 // setResult writes the service's outcome as conditions and reports whether

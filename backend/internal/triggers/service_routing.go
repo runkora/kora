@@ -173,7 +173,7 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 		d.Outcome, d.FallbackReason = RouteOutcomeNewRun, new(FallbackRunClosed)
 	}
 
-	runID, err := s.startRunAs(ctx, t, tok, choice.agentTypeID, prompt, p.DeliveryID, chain, sourcesFromFields(p.Fields), eventFromFields(p.Fields))
+	runID, err := s.startRunAs(ctx, t, tok, choice.agentTypeID, prompt, p.DeliveryID, chain, sourcesFromFields(p.Fields), eventFromFields(p.Fields), senderFromFields(p.Fields))
 	if err != nil {
 		return d, "", err
 	}

@@ -140,13 +140,14 @@ func (a *slackAdapter) ChatEvent(_ string, doc any) (map[string]any, bool) {
 	}, true
 }
 
-// Sender reads event.user, the Slack user id.
+// Sender reads event.user, the Slack user id. Slack events carry no name.
 func (a *slackAdapter) Sender(_ string, body any) (Sender, bool) {
 	user := resolvePath(body, "event.user")
 	if user == "" {
 		return Sender{}, false
 	}
-	return Sender{ID: a.NormalizeID(user)}, true
+	id := a.NormalizeID(user)
+	return Sender{ID: id, ExternalID: id}, true
 }
 
 // NormalizeID uppercases a user id, the form Slack issues them in.

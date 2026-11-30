@@ -44,6 +44,9 @@ type Metrics struct {
 	purgedPayloads  metric.Int64Counter
 	scannedTriggers metric.Int64Counter
 	tickDuration    metric.Float64Histogram
+	// senderResolutions counts sender lookups by result. A rising failed count
+	// means runs are starting without the person behind them.
+	senderResolutions metric.Int64Counter
 
 	// purgeLastSuccess is the unix time of the last successful purge, published
 	// through an observable gauge. Held as an atomic because the callback runs
@@ -83,6 +86,14 @@ func NewMetrics(meter metric.Meter, repo pendingStatsReader, logger logging.Logg
 		metric.WithUnit("{outcome}"),
 	); err != nil {
 		return nil, fmt.Errorf("create outcomes counter: %w", err)
+	}
+
+	if m.senderResolutions, err = meter.Int64Counter(
+		"kora.triggers.sender_resolutions",
+		metric.WithDescription("Lookups of a delivery's sender in identity, by provider and result (link, email, none or failed)"),
+		metric.WithUnit("{lookup}"),
+	); err != nil {
+		return nil, fmt.Errorf("create sender-resolutions counter: %w", err)
 	}
 
 	if m.chainFailOpens, err = meter.Int64Counter(
@@ -214,6 +225,20 @@ func (m *Metrics) recordChainFailOpen(ctx context.Context) {
 		return
 	}
 	m.chainFailOpens.Add(ctx, 1)
+}
+
+// senderResolutionFailed is the result of a sender lookup identity did not answer.
+const senderResolutionFailed = "failed"
+
+// recordSenderResolution counts one sender lookup. Both labels are bounded enums.
+func (m *Metrics) recordSenderResolution(ctx context.Context, provider, result string) {
+	if m == nil {
+		return
+	}
+	m.senderResolutions.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("provider", metricProvider(provider)),
+		attribute.String("result", result),
+	))
 }
 
 // recordPurge records a completed retention purge: how much it removed, and

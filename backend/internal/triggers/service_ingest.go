@@ -126,6 +126,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		PayloadExcerpt:     truncate(body, payloadExcerptBytes),
 		Payload:            capturePayload(body),
 		PayloadBytes:       len(body),
+		Sender:             deliverySender(*src, adapter, eventType, body),
 	}
 	inserted, err := s.repo.InsertDelivery(ctx, delivery)
 	if err != nil {
@@ -151,7 +152,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// request context so a client that hangs up mid-enqueue cannot abort it, and
 	// bounded by fanOut's own dispatchTimeout.
 	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
-		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body,
+		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body, sender: delivery.Sender,
 	})
 
 	return IngestResult{Outcome: IngestAccepted}, nil
@@ -220,6 +221,8 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		Status:             StatusDuplicate,
 		Reason:             &reason,
 		RedeliveryOf:       &original.ID,
+		// A repeat names who the original named. The sender is not looked up again.
+		Sender: original.Sender,
 	}
 	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
 		s.logger.Error(ctx, "failed to record duplicate delivery",
@@ -244,7 +247,7 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 	// reason as the original fan-out: a 2xx must not precede the enqueue it
 	// promises. Detached from the request context, bounded by dispatchTimeout.
 	s.dispatchDuplicate(context.WithoutCancel(ctx), src, adapter, arrival{
-		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType, body: body,
+		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType, body: body, sender: dup.Sender,
 	})
 }
 
@@ -256,6 +259,8 @@ type arrival struct {
 	body               []byte
 	// truncated marks a stored body cut at maxPayloadBytes; it resolves no delivery fields.
 	truncated bool
+	// sender is who the delivery row names, nil when it names nobody.
+	sender *DeliverySender
 }
 
 // dispatch matches the delivery against the source's triggers and starts a run
@@ -311,6 +316,7 @@ func (s *Service) fanOut(
 		s.recordFailure(ctx, deliveryID, fmt.Sprintf("list triggers: %v", err))
 		return
 	}
+	triggers = listening(triggers, eventType, considers)
 
 	// Two reasons a listening trigger does not fire, and an admin needs to tell
 	// them apart because the fixes differ:
@@ -329,12 +335,6 @@ func (s *Service) fanOut(
 	}
 	var matched []match
 	for _, t := range triggers {
-		if considers != nil && !considers(t) {
-			continue
-		}
-		if t.EventType != eventType {
-			continue
-		}
 		if !senderAllowed(t.SenderRestriction, sender, hasSender) {
 			s.outcomes.insert(ctx, &DeliveryRun{
 				TenantID: src.TenantID, DeliveryID: deliveryID,
@@ -363,6 +363,12 @@ func (s *Service) fanOut(
 		s.outcomes.derive(ctx, deliveryID)
 		return
 	}
+	// Identity is asked only about a delivery that a trigger matched.
+	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != "" {
+		for _, m := range matched {
+			m.fields[metaSender] = sender
+		}
+	}
 
 	// Record an outcome for every matched trigger, then derive the delivery's
 	// summary once. The summary is never written inside this loop: doing so
@@ -381,6 +387,18 @@ func (s *Service) fanOut(
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
 	}
+}
+
+// listening keeps the triggers a delivery is offered to: those that want its
+// event type and that considers admits. A nil considers admits every trigger.
+func listening(triggers []Trigger, eventType string, considers func(Trigger) bool) []Trigger {
+	var out []Trigger
+	for _, t := range triggers {
+		if t.EventType == eventType && (considers == nil || considers(t)) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // identifySender asks the adapter who caused the event, when its provider says.
@@ -505,7 +523,7 @@ func (s *Service) startRunForTriggerWithFields(ctx context.Context, t Trigger, d
 	if err != nil {
 		return "", err
 	}
-	return s.startRunAs(ctx, t, tok, t.AgentTypeID, renderPrompt(t, fields), deliveryID, chainOf(fields), sourcesFromFields(fields), eventFromFields(fields))
+	return s.startRunAs(ctx, t, tok, t.AgentTypeID, renderPrompt(t, fields), deliveryID, chainOf(fields), sourcesFromFields(fields), eventFromFields(fields), senderFromFields(fields))
 }
 
 // triggerToken mints the SERVICE token a trigger's runs, messages and decision
@@ -550,8 +568,9 @@ func (s *Service) triggerToken(ctx context.Context, t Trigger) (string, error) {
 }
 
 // startRunAs starts a run of agentTypeID under tok, attributed to the trigger,
-// the delivery and the event chain.
-func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, prompt, deliveryID string, chain eventChain, sources []agentsclient.RunSource, event *agentsclient.RunEventSummary) (string, error) {
+// the delivery and the event chain. sender is recorded on the run and changes
+// nothing about tok.
+func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, prompt, deliveryID string, chain eventChain, sources []agentsclient.RunSource, event *agentsclient.RunEventSummary, sender *agentsclient.RunSender) (string, error) {
 	req := agentsclient.StartRunRequest{
 		AgentTypeID:    agentTypeID,
 		InitialMessage: prompt,
@@ -566,6 +585,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		ChainDepth:  chain.depth,
 		Sources:     sources,
 		Event:       event,
+		Sender:      sender,
 	}
 
 	var run agentsclient.StartRunResponse

@@ -67,7 +67,7 @@ func (s *SourceService) declaredSource(item declarative.Item) (*WebhookSource, s
 	}
 	want := &WebhookSource{
 		TenantID: item.TenantID, Name: item.Name, Provider: spec.Provider, Enabled: spec.Enabled,
-		Source: declarative.SourceCRD, ResourceUID: item.UID, Repository: item.Repository,
+		Source: declarative.SourceCRD, ResourceUID: item.UID, Repository: item.Repository, Integration: item.Integration,
 	}
 	if spec.Config != nil && len(spec.Config.Raw) > 0 {
 		if err := json.Unmarshal(spec.Config.Raw, &want.Config); err != nil {
@@ -103,7 +103,8 @@ func (s *SourceService) updateDeclaredSource(ctx context.Context, stored, want *
 			return declarative.Result{}, fmt.Errorf("decrypt signing secret: %w", err)
 		}
 	}
-	if current == secret && stored.Enabled == want.Enabled && stored.Repository == want.Repository && reflect.DeepEqual(stored.Config, want.Config) {
+	if current == secret && stored.Enabled == want.Enabled && stored.Repository == want.Repository &&
+		stored.Integration == want.Integration && reflect.DeepEqual(stored.Config, want.Config) {
 		return projected, nil
 	}
 	// Sealing again only when the secret changed keeps secret_rotated_at on the real rotation.
@@ -112,7 +113,7 @@ func (s *SourceService) updateDeclaredSource(ctx context.Context, stored, want *
 			return declarative.Result{}, err
 		}
 	}
-	stored.Enabled, stored.Config, stored.Repository = want.Enabled, want.Config, want.Repository
+	stored.Enabled, stored.Config, stored.Repository, stored.Integration = want.Enabled, want.Config, want.Repository, want.Integration
 	return projected, s.repo.UpdateSource(ctx, stored)
 }
 

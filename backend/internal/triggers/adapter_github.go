@@ -58,7 +58,10 @@ func (a *githubAdapter) Schema() []byte { return githubSchema }
 // the order the sender's association is looked up.
 var associationObjects = []string{"comment", "review", "answer", "discussion", "issue", "pull_request"}
 
-// Sender reads sender.login as the id. The role is the author_association of
+// githubGhostLogin is the placeholder account GitHub reports for a deleted user.
+const githubGhostLogin = "ghost"
+
+// Sender reads sender.login as the id and sender.id as the stable user id. The role is the author_association of
 // the first object the sender authored; GitHub reports it for authors only.
 func (a *githubAdapter) Sender(_ string, body any) (Sender, bool) {
 	login := resolvePath(body, "sender.login")
@@ -66,6 +69,10 @@ func (a *githubAdapter) Sender(_ string, body any) (Sender, bool) {
 		return Sender{}, false
 	}
 	s := Sender{ID: a.NormalizeID(login)}
+	// The ghost account stands in for every deleted user and is nobody's to link.
+	if s.ID != githubGhostLogin {
+		s.ExternalID, s.Name = resolvePath(body, "sender.id"), login
+	}
 	for _, obj := range associationObjects {
 		author := resolvePath(body, obj+".user.login")
 		if author != "" && a.NormalizeID(author) == s.ID {
