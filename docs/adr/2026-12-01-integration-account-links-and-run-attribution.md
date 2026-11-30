@@ -26,7 +26,7 @@ Identity signs people in against the tenant's identity provider and stores one `
 *   **Access:** `Authz.checkRun`, `appendScope`, `appendVisibility` and `readsRun` (`backend/internal/agents/run_page.go`) read the agent, `created_by` and the caller's scopes. A matched person does not gain read access to the run.
 *   **Budget:** A usage row's `principal_id` and `delegator_id` come from the token of the model call, and the budget counters do not read `runs`.
 *   The request field that carries the person is accepted only from a trigger principal. A person or an agent that starts a run cannot set it.
-*   A source resolves senders only when an `Integration` controls its `TriggerSource`. A source created through the API under an integration's name resolves nobody.
+*   A source resolves senders only when an accepted `Integration` projects its `TriggerSource`. The operator takes the proof from the `Integration`. An owner reference or a label on a hand-written `TriggerSource` resolves nobody, and neither does a source created through the API under an integration's name.
 *   Identity discards the outside system's access token after it reads the account. No token for a person's outside account is stored, and no agent receives one.
 *   Only the signed-in person who started a link can complete it.
 *   The sign-in client secret is mounted only in identity. Identity also mounts the Slack bot token for email matching. The tool gateway holds that token only when the admin declares it as the header of a Slack MCP server.
@@ -332,13 +332,20 @@ A person who links replaces their `email` row. A person appears as matched by em
 
 `Sender` gains `ExternalID` and `Name`. The GitHub adapter fills them from `sender.id` and `sender.login`. The Slack adapter fills `ExternalID` from `event.user` and leaves `Name` empty. The sender restriction keeps reading `Sender.ID` and does not change. GitHub's `ghost` placeholder account gets no `ExternalID`, and its deliveries record no sender.
 
-A source row records the integration that owns it. The operator sends the name of the `Integration` that holds the controller owner reference of a `TriggerSource` as `Item.Integration` (`backend/internal/platform/declarative/contract.go`), and `webhook_sources` stores it:
+A source row records the integration that owns it. The operator sends the name of the `Integration` that projects a `TriggerSource` as `Item.Integration` (`backend/internal/platform/declarative/contract.go`), and `webhook_sources` stores it:
 
 ```sql
 ALTER TABLE webhook_sources ADD COLUMN integration TEXT;
 ```
 
-The column is null for a source created through the API and for a `TriggerSource` that no `Integration` controls. The `runkora.io/integration` label alone does not set it.
+The column is null for a source created through the API and for a `TriggerSource` that no `Integration` projects. `owningIntegration` (`backend/internal/operator/declared.go`) sets the name only when all of these hold:
+
+*   The source's controller owner reference is an `Integration` of the namespace, and that `Integration` exists with the reference's UID and is not being deleted.
+*   The `Integration` has a true `Accepted` condition and a valid spec.
+*   The `Integration`'s `status.children.triggerSource` is the source's name.
+*   The source's spec equals the `TriggerSource` spec the `Integration` projects now, including the provider and the signing secret reference.
+
+The owner reference and the `runkora.io/integration` label on the source are not proof. An `Integration` change reconciles the `TriggerSource` resources of its namespace, and a source that no longer passes the check has its column cleared.
 
 `kora-triggers` records and resolves a sender only for a source with an integration:
 

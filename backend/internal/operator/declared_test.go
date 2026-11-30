@@ -370,30 +370,6 @@ func TestTriggerSourceSecret(t *testing.T) {
 	}
 }
 
-// Only an Integration that controls the resource is named as its owner. The
-// label alone, another kind and a non-controller reference name nobody.
-func TestOwningIntegration(t *testing.T) {
-	yes := true
-	ref := func(apiVersion, kind string, controller *bool) []metav1.OwnerReference {
-		return []metav1.OwnerReference{{APIVersion: apiVersion, Kind: kind, Name: "github-example-org", Controller: controller}}
-	}
-	cases := map[string]struct {
-		meta metav1.ObjectMeta
-		want string
-	}{
-		"controlled by an Integration": {metav1.ObjectMeta{OwnerReferences: ref(GroupVersion.String(), "Integration", &yes)}, "github-example-org"},
-		"label only":                   {metav1.ObjectMeta{Labels: map[string]string{IntegrationLabel: "github-example-org"}}, ""},
-		"not the controller":           {metav1.ObjectMeta{OwnerReferences: ref(GroupVersion.String(), "Integration", nil)}, ""},
-		"another kind":                 {metav1.ObjectMeta{OwnerReferences: ref(GroupVersion.String(), "KoraTenant", &yes)}, ""},
-		"another group":                {metav1.ObjectMeta{OwnerReferences: ref("example.org/v1", "Integration", &yes)}, ""},
-	}
-	for name, tc := range cases {
-		if got := owningIntegration(&dv1.TriggerSource{ObjectMeta: tc.meta}); got != tc.want {
-			t.Errorf("%s: owningIntegration = %q, want %q", name, got, tc.want)
-		}
-	}
-}
-
 func TestServiceOutcomes(t *testing.T) {
 	cases := []struct {
 		res            declarative.Result
@@ -607,7 +583,7 @@ func TestAMissingAgentNamedTwiceIsReportedOnce(t *testing.T) {
 func TestNewDeclaredReconcilers_WatchesByKind(t *testing.T) {
 	h := newHarness(t)
 	want := map[string][]string{
-		declarative.KindTriggerSources: {"*v1.Secret"},
+		declarative.KindTriggerSources: {"*v1.Secret", "*operator.Integration"},
 		declarative.KindTriggers:       {"*v1alpha1.Agent", "*v1alpha1.TriggerSource", "*operator.Integration", "*v1alpha1.VirtualModel"},
 		declarative.KindGraders:        {"*v1alpha1.Agent", "*v1alpha1.VirtualModel"},
 	}

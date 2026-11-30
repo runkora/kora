@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	dv1 "github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -159,6 +161,10 @@ func (r *DeclaredReconciler) apply(ctx context.Context, obj client.Object, p pre
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("encode %s spec: %w", r.kind.kind, err)
 	}
+	integration, err := r.owningIntegration(ctx, obj)
+	if err != nil {
+		return declarative.Result{}, err
+	}
 	res, err := r.kind.client.Apply(ctx, r.kind.kind, declarative.Item{
 		TenantID:    p.tenantID,
 		Namespace:   obj.GetNamespace(),
@@ -169,7 +175,7 @@ func (r *DeclaredReconciler) apply(ctx context.Context, obj client.Object, p pre
 		Repository:  obj.GetAnnotations()[declarative.AnnotationRepository],
 		Refs:        p.refs,
 		Secret:      p.secret,
-		Integration: owningIntegration(obj),
+		Integration: integration,
 	})
 	if err != nil {
 		return res, fmt.Errorf("apply %s %s/%s: %w", r.kind.kind, obj.GetNamespace(), obj.GetName(), err)
@@ -177,15 +183,35 @@ func (r *DeclaredReconciler) apply(ctx context.Context, obj client.Object, p pre
 	return res, nil
 }
 
-// owningIntegration names the Integration that controls a projected resource,
-// or "" for a resource declared on its own. The owner reference is the proof:
-// a label alone could be written on any resource.
-func owningIntegration(obj client.Object) string {
+// owningIntegration names the Integration that projects a TriggerSource, or
+// "" for any other resource. The proof is the Integration's own state: it
+// holds the reference's UID, is accepted, lists the source in status.children
+// and projects the source's spec now. An owner reference or a label can be
+// copied onto a hand-written resource, and neither is trusted alone.
+func (r *DeclaredReconciler) owningIntegration(ctx context.Context, obj client.Object) (string, error) {
+	ts, ok := obj.(*dv1.TriggerSource)
 	owner := metav1.GetControllerOf(obj)
-	if owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() {
-		return ""
+	if !ok || owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() {
+		return "", nil
 	}
-	return owner.Name
+	integ := &Integration{}
+	found, err := r.exists(ctx, client.ObjectKey{Namespace: ts.Namespace, Name: owner.Name}, integ)
+	if err != nil || !found {
+		return "", err
+	}
+	def, known := integrations.ByProvider(integ.Spec.Provider)
+	if !known || integ.UID != owner.UID || !integ.DeletionTimestamp.IsZero() ||
+		!meta.IsStatusConditionTrue(integ.Status.Conditions, condAccepted) || integ.Status.Children.TriggerSource != ts.Name {
+		return "", nil
+	}
+	spec := integ.contractSpec()
+	if def.Validator.Validate(spec) != nil {
+		return "", nil
+	}
+	if want := integ.children(def, spec).triggerSource; want == nil || !equality.Semantic.DeepEqual(*want, ts.Spec) {
+		return "", nil
+	}
+	return integ.Name, nil
 }
 
 // setResult writes the service's outcome as conditions and reports whether

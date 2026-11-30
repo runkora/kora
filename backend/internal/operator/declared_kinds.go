@@ -97,7 +97,11 @@ func NewDeclaredReconcilers(c client.Client, reader client.Reader, clients Decla
 	// 30-second requeue.
 	sources, triggers, graders := byKind[declarative.KindTriggerSources], byKind[declarative.KindTriggers], byKind[declarative.KindGraders]
 	// A rotated or deleted signing Secret reaches its TriggerSources at once.
-	sources.kind.watches = []declaredWatch{{obj: &corev1.Secret{}, mapper: sources.enqueueSecretUsers}}
+	// An Integration's status decides which source it owns.
+	sources.kind.watches = []declaredWatch{
+		{obj: &corev1.Secret{}, mapper: sources.enqueueSecretUsers},
+		{obj: &Integration{}, mapper: sources.enqueueNamespace(&dv1.TriggerSourceList{})},
+	}
 	triggers.kind.watches = []declaredWatch{
 		{obj: &dv1.Agent{}, mapper: triggers.enqueueNamespace(&dv1.TriggerList{})},
 		{obj: &dv1.TriggerSource{}, mapper: triggers.enqueueNamespace(&dv1.TriggerList{})},
