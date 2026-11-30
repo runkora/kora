@@ -1,13 +1,14 @@
 /**
- * @tier 3 · triggers-scoped. How each source provider is shown. Which trigger
- * kind lists a provider comes from the category its event types report, never
- * from this list.
+ * @tier 3 · triggers-scoped. How each source provider is shown, and which
+ * providers the wizard creates a source for. GitHub and Slack sources come
+ * from a declared Integration.
  */
 
 import type { IconName } from '@runkora/hades';
 import type { SourceCategory } from '../_types';
 import { GENERIC_PROVIDER } from './generic-source';
-import { SLACK_PROVIDER } from './slack-app-manifest';
+
+export const SLACK_PROVIDER = 'slack';
 
 export const PROVIDERS: { id: string; name: string; description: string; icon: IconName }[] = [
   {
@@ -37,7 +38,10 @@ export const PROVIDERS: { id: string; name: string; description: string; icon: I
   },
 ];
 
-export const PROVIDER_IDS = PROVIDERS.map((p) => p.id);
+/** The providers the wizard creates a source for. */
+export const NEW_SOURCE_PROVIDERS = PROVIDERS.filter(
+  (p) => p.id === 'alertmanager' || p.id === GENERIC_PROVIDER,
+);
 
 /** An example of sender ids, per source category, for the sender restriction field. */
 export const SENDER_ID_EXAMPLE: Record<SourceCategory, string> = {

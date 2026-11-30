@@ -152,19 +152,17 @@ export const catalogRoutes: MockRoutes = {
   'POST /api/triggers': (req: MockRequest) => ({
     data: { id: 'trg_created01', ...(req.body as object) },
   }),
-  // A provider that issues its own secret gets none back; the others get a generated one.
   'POST /api/trigger-sources': (req: MockRequest) => {
     const body = req.body as { name: string; provider: string };
-    const chat = EVENT_TYPES_BY_PROVIDER[body.provider]?.category === 'chat';
     return {
       data: {
         id: 'src_created01',
         name: body.name,
         provider: body.provider,
-        category: chat ? 'chat' : 'webhook',
+        category: 'webhook',
         enabled: true,
         webhook_path: '/api/v1/webhooks/src_created01',
-        ...(chat ? {} : { secret: 'whsec_9f2c41d8e7a0b3' }),
+        secret: 'whsec_9f2c41d8e7a0b3',
       },
     };
   },

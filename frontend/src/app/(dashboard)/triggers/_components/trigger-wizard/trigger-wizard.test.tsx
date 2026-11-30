@@ -34,14 +34,10 @@ const api = vi.hoisted(() => ({
   })),
   fetchEventTypeFields: vi.fn(async () => ({ fields: [], error: null })),
   createSource: vi.fn(),
-  updateSource: vi.fn(),
 }));
 vi.mock('../../_services/triggers-api', () => api);
 const routingOptions = vi.hoisted(() => ({ useRoutingOptions: vi.fn(() => undefined) }));
 vi.mock('./use-routing-options', () => routingOptions);
-
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 import { StaticPermissionsProvider } from '../../../_components/permissions-provider';
 import { TriggerWizard } from './trigger-wizard';
@@ -363,8 +359,8 @@ describe('filters and prompt fields', () => {
     );
     fireEvent.click(screen.getByText('New source'));
     fireEvent.click(screen.getByRole('button', { name: 'Event type' }));
-    expect(await screen.findByText('issue_comment')).toBeTruthy();
-    expect(api.fetchProviderEventTypes).toHaveBeenCalledWith('github');
+    expect(await screen.findByText('alert.firing')).toBeTruthy();
+    expect(api.fetchProviderEventTypes).toHaveBeenCalledWith('alertmanager');
     expect(api.fetchEventTypes).not.toHaveBeenCalled();
     expect(screen.queryByText('custom')).toBeNull();
   });
@@ -377,13 +373,18 @@ describe('webhook kind beside chat sources', () => {
     expect(screen.queryByText('acme slack')).toBeNull();
   });
 
-  it('offers only the providers whose category is webhook', async () => {
+  it('offers Alertmanager and generic webhook for a new source, never GitHub or Slack', () => {
     renderWizard('webhook', []);
     fireEvent.click(screen.getByText('New source'));
-    expect(await screen.findByText('Prometheus Alertmanager')).toBeTruthy();
-    expect(screen.getByText('GitHub')).toBeTruthy();
-    expect(screen.queryByText('Slack')).toBeNull();
-    expect(screen.queryByText('Discord')).toBeNull();
+    expect(screen.getByRole('radio', { name: /Prometheus Alertmanager/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /Generic webhook/ })).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: /GitHub/ })).toBeNull();
+    expect(screen.queryByRole('radio', { name: /Slack/ })).toBeNull();
+  });
+
+  it('still lists a GitHub source that exists', () => {
+    renderWizard('webhook');
+    expect(screen.getByRole('radio', { name: /acme\/widgets/ })).toBeTruthy();
   });
 
   it('shows the role cards from the labels the provider declares', async () => {
@@ -408,23 +409,18 @@ describe('chat command kind', () => {
     expect(screen.queryByText('acme/widgets')).toBeNull();
   });
 
-  it('starts on New source with Slack chosen when there is no chat source', async () => {
+  it('offers no new source, and names the Integration when there is no chat source', () => {
     renderWizard('chat', CONTEXT.sources);
     expect(screen.queryByText('acme/widgets')).toBeNull();
-    expect(screen.getByText('Platform')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: 'Create source' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: /^Slack/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByText('New source')).toBeNull();
+    expect(screen.getByText('Declare a Slack Integration to add a chat source.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('chooses no platform when Slack could not be loaded', async () => {
-    api.fetchProviderEventTypes.mockImplementation(async (provider: string) =>
-      provider === 'slack'
-        ? { eventTypes: null, error: 'unavailable' }
-        : { eventTypes: PROVIDER_EVENT_TYPES[provider], error: null },
-    );
-    renderWizard('chat', []);
-    expect(await screen.findByText(/Could not load Slack/)).toBeTruthy();
-    expect(screen.queryByText('manifest.json')).toBeNull();
+  it('offers no new source beside a chat source', () => {
+    renderWizard('chat', [SLACK]);
+    expect(screen.queryByText('New source')).toBeNull();
+    expect(screen.queryByText('Declare a Slack Integration to add a chat source.')).toBeNull();
   });
 
   it('names a prompt placeholder that is not a chat field before Continue', async () => {
@@ -478,108 +474,12 @@ describe('chat command kind', () => {
     expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('offers Slack, and shows Discord and Microsoft Teams as planned', async () => {
-    renderWizard('chat', []);
-    fireEvent.click(screen.getByText('New source'));
-    const slack = await screen.findByRole('radio', { name: /Slack/ });
-    expect(slack.hasAttribute('disabled')).toBe(false);
-    expect(screen.getByRole('radio', { name: /Discord/ }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByRole('radio', { name: /Microsoft Teams/ }).hasAttribute('disabled')).toBe(
-      true,
-    );
-    expect(screen.queryByText('GitHub')).toBeNull();
-  });
-
-  it('says so when a platform could not be loaded', async () => {
-    api.fetchProviderEventTypes.mockImplementation(async (provider: string) =>
-      provider === 'slack'
-        ? { eventTypes: null, error: 'unavailable' }
-        : { eventTypes: PROVIDER_EVENT_TYPES[provider], error: null },
-    );
-    renderWizard('chat', []);
-    fireEvent.click(screen.getByText('New source'));
-    expect(await screen.findByText(/Could not load Slack/)).toBeTruthy();
-    expect(screen.queryByRole('radio', { name: /^Slack/ })).toBeNull();
-  });
-
-  /** Names the new Slack source and creates it, as the source step asks. */
-  async function createSlackSource() {
-    fireEvent.change(screen.getByLabelText(/Source name/), { target: { value: 'acme-slack' } });
-    fireEvent.click(await screen.findByText('Slack'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create source' }));
-    await screen.findByText('manifest.json');
-  }
-
-  async function saveSigningSecret() {
-    fireEvent.change(screen.getByLabelText(/Signing secret/), { target: { value: ' sig ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save secret' }));
-    await screen.findByText('Signing secret saved.');
-  }
-
   async function chooseEventAndContinue() {
     fireEvent.click(await screen.findByRole('radio', { name: /Direct message/ }));
     const next = screen.getByRole('button', { name: /Continue/ });
     await waitFor(() => expect(next.hasAttribute('disabled')).toBe(false));
     fireEvent.click(next);
   }
-
-  beforeEach(() => {
-    api.createSource.mockResolvedValue({ source: { id: 'src-new' }, error: null });
-    api.updateSource.mockResolvedValue({ source: { id: 'src-new' }, error: null });
-  });
-
-  it('creates the Slack source with no signing secret before it asks for one', async () => {
-    renderWizard('chat', []);
-    fireEvent.click(screen.getByText('New source'));
-    fireEvent.click(await screen.findByText('Slack'));
-    expect(screen.queryByText('manifest.json')).toBeNull();
-    expect(screen.queryByLabelText(/Signing secret/)).toBeNull();
-    expect(document.body.textContent).not.toContain('<issued on create>');
-    expect(api.createSource).not.toHaveBeenCalled();
-
-    await createSlackSource();
-    expect(api.createSource).toHaveBeenCalledWith({ name: 'acme-slack', provider: 'slack' });
-    expect(refresh).toHaveBeenCalled();
-    expect(screen.getByLabelText(/Signing secret/)).toBeTruthy();
-  });
-
-  it('shows the manifest and the request URL of the created source', async () => {
-    renderWizard('chat', []);
-    fireEvent.click(screen.getByText('New source'));
-    await createSlackSource();
-    const url = `https://${CONTEXT.ingestHost}/api/v1/webhooks/src-new`;
-    expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Copy request URL' })).toBeTruthy();
-    expect(screen.getAllByText(url, { exact: false }).length).toBeGreaterThan(0);
-    expect(document.body.textContent).toContain('"request_url"');
-  });
-
-  it('does not continue until the signing secret is saved', async () => {
-    renderWizard('chat', []);
-    fillNameAndPrompt();
-    fireEvent.click(screen.getByText('New source'));
-    await createSlackSource();
-    fireEvent.click(await screen.findByRole('radio', { name: /Direct message/ }));
-    expect(screen.getByText('Save the signing secret from your Slack app.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(true);
-
-    await saveSigningSecret();
-    expect(api.updateSource).toHaveBeenCalledWith('src-new', { signing_secret: 'sig' });
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(false),
-    );
-  });
-
-  it('keeps the wizard on the source step when the source cannot be created', async () => {
-    api.createSource.mockResolvedValue({ source: null, error: 'name already taken' });
-    renderWizard('chat', []);
-    fireEvent.click(screen.getByText('New source'));
-    fireEvent.change(screen.getByLabelText(/Source name/), { target: { value: 'acme-slack' } });
-    fireEvent.click(await screen.findByText('Slack'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create source' }));
-    expect(await screen.findByText('name already taken')).toBeTruthy();
-    expect(screen.queryByText('manifest.json')).toBeNull();
-  });
 
   it('offers the chat events with readable labels', async () => {
     renderWizard('chat', [SLACK]);
@@ -601,52 +501,25 @@ describe('chat command kind', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('creates the trigger on the source the source step created', async () => {
+  it('creates the trigger on the chosen chat source', async () => {
     const onCreate = vi.fn().mockResolvedValue({ ok: true, triggerId: 'trg-1' });
-    renderWizard('chat', [], onCreate);
+    renderWizard('chat', [SLACK], onCreate);
     fillNameAndPrompt();
-    await createSlackSource();
-    await saveSigningSecret();
     await chooseEventAndContinue();
     fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
     expect(screen.getByText('Chat command')).toBeTruthy();
-    expect(screen.getAllByText('Direct message').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
 
     expect(onCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'webhook',
         eventType: 'direct_message',
-        source: { existingId: 'src-new' },
+        source: { existingId: SLACK.id },
       }),
     );
-    expect(api.createSource).toHaveBeenCalledTimes(1);
-  });
-
-  it('reuses the created source when Create is retried', async () => {
-    const onCreate = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, error: 'agent type not found' })
-      .mockResolvedValueOnce({ ok: true, triggerId: 'trg-1' });
-    renderWizard('chat', [], onCreate);
-    fillNameAndPrompt();
-    await createSlackSource();
-    await saveSigningSecret();
-    await chooseEventAndContinue();
-    fireEvent.click(screen.getByRole('radio', { name: 'Coder' }));
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
-
-    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
-    expect(await screen.findByText('agent type not found')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Create trigger/ }));
-
-    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
-    expect(onCreate.mock.calls[0]![0].source).toEqual({ existingId: 'src-new' });
-    expect(onCreate.mock.calls[1]![0].source).toEqual({ existingId: 'src-new' });
-    expect(api.createSource).toHaveBeenCalledTimes(1);
+    expect(api.createSource).not.toHaveBeenCalled();
   });
 });
 

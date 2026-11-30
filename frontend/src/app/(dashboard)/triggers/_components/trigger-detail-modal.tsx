@@ -49,9 +49,8 @@ import { APP_ROUTES } from '@runkora/lib/routing';
 import { consoleKindOf, triggerToggleOpen } from '../_types';
 import type { DeliveryRow, Senders, SourceRow, TriggerCoalesce, TriggerRow } from '../_types';
 import { endpointFor } from '../_lib/endpoints';
-import { SLACK_PROVIDER } from '../_lib/slack-app-manifest';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
-import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
+import { providerName, SENDER_ID_EXAMPLE, SLACK_PROVIDER } from '../_lib/providers';
 import {
   attributionDraftOf,
   attributionFrom,

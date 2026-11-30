@@ -9,12 +9,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import type {
-  SenderRole,
-  SourceCategory,
-  TriggerEventTypes,
-  TriggerField,
-} from '@runkora/shared/api';
+import type { SenderRole, TriggerEventTypes, TriggerField } from '@runkora/shared/api';
 import {
   fetchEventTypes,
   fetchProviderEventTypes,
@@ -103,45 +98,4 @@ export function useSourceCatalog(
     fieldsReady: currentFields !== null && currentFields.error === null,
     error: currentTypes?.error ?? currentFields?.error ?? null,
   };
-}
-
-/** Each provider's category, and the providers whose answer has not arrived or failed. */
-export interface ProviderCategories {
-  categories: Record<string, SourceCategory>;
-  pending: string[];
-  failed: string[];
-}
-
-/**
- * Each provider's category, read from its event types. A provider is absent
- * from `categories` until its answer arrives, and is listed in `failed` when
- * the request fails.
- */
-export function useProviderCategories(providers: readonly string[]): ProviderCategories {
-  const [answers, setAnswers] = useState<Record<string, SourceCategory | null>>({});
-  const key = providers.join(',');
-
-  useEffect(() => {
-    let live = true;
-    for (const provider of key.split(',').filter(Boolean)) {
-      void fetchProviderEventTypes(provider).then(({ eventTypes }) => {
-        if (!live) return;
-        setAnswers((prev) => ({ ...prev, [provider]: eventTypes?.category ?? null }));
-      });
-    }
-    return () => {
-      live = false;
-    };
-  }, [key]);
-
-  const categories: Record<string, SourceCategory> = {};
-  const pending: string[] = [];
-  const failed: string[] = [];
-  for (const provider of providers) {
-    const answer = answers[provider];
-    if (answer === undefined) pending.push(provider);
-    else if (answer === null) failed.push(provider);
-    else categories[provider] = answer;
-  }
-  return { categories, pending, failed };
 }

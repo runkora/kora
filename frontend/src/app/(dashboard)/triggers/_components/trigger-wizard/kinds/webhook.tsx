@@ -1,7 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 /** @tier 3 · triggers-scoped. The webhook and chat command kinds: an external
  * system posts a signed event to a kora endpoint. One module, two registry
@@ -9,9 +8,6 @@ import { useEffect, useState } from 'react';
  * rows, draft, done block. */
 
 import {
-  Alert,
-  Button,
-  CodeBlock,
   CopyButton,
   FormField,
   Grid,
@@ -44,18 +40,20 @@ import { schemaCatalog } from '../field-catalog';
 import { EventFiltersSection } from '../../event-filters-section';
 import { DataBlockPreview } from '../../data-block-preview';
 import { SenderRestrictionEditor } from '../../sender-restriction-editor';
-import { useProviderCategories, useSourceCatalog } from '../../use-source-catalog';
+import { useSourceCatalog } from '../../use-source-catalog';
 import { endpointFor } from '../../../_lib/endpoints';
-import { createSource, updateSource } from '../../../_services/triggers-api';
 import {
   chatConversationKey,
   chatEventLabel,
   firstUnknownChatField,
-  LATER_CHAT_PLATFORMS,
   placeholderKeys,
 } from '../../../_lib/chat';
-import { PROVIDER_IDS, PROVIDERS, providerName, SENDER_ID_EXAMPLE } from '../../../_lib/providers';
-import { SLACK_PROVIDER, slackAppManifest } from '../../../_lib/slack-app-manifest';
+import {
+  NEW_SOURCE_PROVIDERS,
+  providerName,
+  SENDER_ID_EXAMPLE,
+  SLACK_PROVIDER,
+} from '../../../_lib/providers';
 import {
   defaultEventType,
   fixedEventType,
@@ -90,10 +88,6 @@ interface SourceKindCopy {
   nameHint: string;
   sourceLabel: string;
   sourceHelp: (productName: string) => string;
-  newSourceHelp: string;
-  sourceNameHint: string;
-  sourceNamePlaceholder: string;
-  providerLabel: string;
   filtersHelp: string;
   promptPlaceholder: string;
   /** What arrives on the source, in prompt and validation copy. */
@@ -111,10 +105,6 @@ const COPY: Record<SourceCategory, SourceKindCopy> = {
     sourceLabel: 'Webhook source',
     sourceHelp: (productName) =>
       `The ${productName} endpoint your provider posts events to. Triggers listen on a source; several triggers can share one.`,
-    newSourceHelp: 'Register a new origin that posts to this endpoint.',
-    sourceNameHint: 'How this origin appears in the sources list, e.g. example-org/widgets.',
-    sourceNamePlaceholder: 'example-org/widgets',
-    providerLabel: 'Provider',
     filtersHelp: 'Only deliveries matching every filter start a run. Values are alternatives.',
     promptPlaceholder: 'Answer the question in {{ comment.body }} on {{ issue.html_url }}.',
     arrivals: 'deliveries',
@@ -125,10 +115,6 @@ const COPY: Record<SourceCategory, SourceKindCopy> = {
     sourceLabel: 'Chat source',
     sourceHelp: (productName) =>
       `The chat app that sends messages to ${productName}. Triggers listen on a source; several triggers can share one.`,
-    newSourceHelp: 'Connect a chat workspace through a new app.',
-    sourceNameHint: 'How this workspace appears in the sources list, e.g. example-slack.',
-    sourceNamePlaceholder: 'example-slack',
-    providerLabel: 'Platform',
     filtersHelp:
       'Only messages matching every filter start a run. A filter on conversation.id limits it to chosen channels. Values are alternatives.',
     promptPlaceholder:
@@ -176,8 +162,8 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const copy = COPY[category];
   const sources = ownSources(context, category);
   const { productName } = useBrand();
-  const providerCategories = useProviderCategories(PROVIDER_IDS);
-  const providers = PROVIDERS.filter((p) => providerCategories.categories[p.id] === category);
+  // A chat source comes from a declared Integration. The wizard creates none.
+  const createsSources = category === 'webhook';
   const catalog = useSourceCatalog(
     catalogProvider(state, sources),
     state.sourceChoice === NEW_SOURCE ? '' : state.sourceChoice,
@@ -210,21 +196,6 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
       patch({ eventFields: loadedPaths.split('\n'), eventFieldsFailed: false });
     else if (fieldsFailed) patch({ eventFieldsFailed: true });
   }, [category, loadedPaths, fieldsFailed, patch]);
-
-  // With one platform to pick, picking it is not a decision worth asking for.
-  const onlyProvider =
-    providerCategories.pending.length === 0 && providers.length === 1
-      ? providers[0]?.id
-      : undefined;
-  useEffect(() => {
-    if (
-      category === 'chat' &&
-      onlyProvider !== undefined &&
-      state.sourceChoice === NEW_SOURCE &&
-      !state.newSourceProvider
-    )
-      patch({ newSourceProvider: onlyProvider });
-  }, [category, onlyProvider, state.sourceChoice, state.newSourceProvider, patch]);
 
   const eventName = category === 'chat' ? chatEventLabel(state.eventType) : state.eventType;
 
@@ -265,16 +236,23 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 }
               />
             ))}
-            <RadioCard
-              value={NEW_SOURCE}
-              selected={state.sourceChoice === NEW_SOURCE}
-              onSelect={chooseSource}
-              icon="plus"
-              title="New source"
-              description={copy.newSourceHelp}
-            />
+            {createsSources && (
+              <RadioCard
+                value={NEW_SOURCE}
+                selected={state.sourceChoice === NEW_SOURCE}
+                onSelect={chooseSource}
+                icon="plus"
+                title="New source"
+                description="Register a new origin that posts to this endpoint."
+              />
+            )}
           </Grid>
         </RadioGroup>
+        {!createsSources && sources.length === 0 && (
+          <Text size="caption" color="subtle">
+            Declare a Slack Integration to add a chat source.
+          </Text>
+        )}
         {/* A source that does not exist yet has no request URL to show. */}
         {state.sourceChoice !== NEW_SOURCE && state.sourceChoice !== '' && (
           <Text size="micro" mono color="subtle" truncate>
@@ -288,28 +266,26 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           <FormField
             label="Source name"
             id="wizard-source-name"
-            hint={copy.sourceNameHint}
+            hint="How this origin appears in the sources list, e.g. example-org/widgets."
             required
           >
             <Input
               id="wizard-source-name"
               value={state.newSourceName}
               onChange={(e) => patch({ newSourceName: e.target.value })}
-              disabled={state.newSourceCreated !== null}
-              placeholder={copy.sourceNamePlaceholder}
+              placeholder="example-org/widgets"
               maxLength={128}
             />
           </FormField>
           <Stack gap="snug">
-            <SectionLabel>{copy.providerLabel}</SectionLabel>
+            <SectionLabel>Provider</SectionLabel>
             <RadioGroup
               value={state.newSourceProvider}
               onValueChange={chooseProvider}
-              aria-label={copy.providerLabel}
-              disabled={state.newSourceCreated !== null}
+              aria-label="Provider"
             >
-              <Grid cols={category === 'chat' ? 3 : 2} gap="cozy">
-                {providers.map((p) => (
+              <Grid cols={2} gap="cozy">
+                {NEW_SOURCE_PROVIDERS.map((p) => (
                   <RadioCard
                     key={p.id}
                     value={p.id}
@@ -320,39 +296,9 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                     description={p.description}
                   />
                 ))}
-                {/* Planned platforms, disabled like the planned trigger kinds. */}
-                {category === 'chat' &&
-                  LATER_CHAT_PLATFORMS.map((p) => (
-                    <RadioCard
-                      key={p.name}
-                      value={p.name}
-                      selected={false}
-                      disabled
-                      onSelect={() => undefined}
-                      icon={p.icon}
-                      title={p.name}
-                      description="Planned."
-                    />
-                  ))}
               </Grid>
             </RadioGroup>
-            {providerCategories.failed.length > 0 ? (
-              <Text size="caption" color="status-error">
-                Could not load {providerCategories.failed.map(providerName).join(', ')}. Close the
-                wizard and open it again to retry.
-              </Text>
-            ) : (
-              providers.length === 0 &&
-              providerCategories.pending.length > 0 && (
-                <Text size="caption" color="subtle">
-                  Loading…
-                </Text>
-              )
-            )}
           </Stack>
-          {state.newSourceProvider === SLACK_PROVIDER && (
-            <SlackAppSetup state={state} patch={patch} ingestHost={ingestHost} />
-          )}
           {state.newSourceProvider === GENERIC_PROVIDER && (
             <GenericSourceSetup
               draft={state.newSourceGeneric}
@@ -432,20 +378,10 @@ function validateSource(category: SourceCategory) {
       if (s.sourceChoice === NEW_SOURCE) {
         if (!s.newSourceName.trim())
           return { valid: false, hint: 'Name the source you are creating.' };
-        if (!s.newSourceProvider)
-          return {
-            valid: false,
-            hint: category === 'chat' ? 'Choose a platform.' : 'Choose a provider.',
-          };
+        if (!s.newSourceProvider) return { valid: false, hint: 'Choose a provider.' };
         if (s.newSourceProvider === GENERIC_PROVIDER) {
           const hint = genericDraftHint(s.newSourceGeneric, s.newSourceSecret);
           if (hint !== undefined) return { valid: false, hint };
-        }
-        if (s.newSourceProvider === SLACK_PROVIDER) {
-          if (s.newSourceCreated === null)
-            return { valid: false, hint: 'Create the source to get its request URL.' };
-          if (!s.newSourceSecretSaved)
-            return { valid: false, hint: 'Save the signing secret from your Slack app.' };
         }
       } else if (!s.sourceChoice) {
         return { valid: false, hint: `Choose where ${COPY[category].arrivals} come from.` };
@@ -484,155 +420,13 @@ function validateChatFields(s: WizardState) {
   return unknown === undefined ? VALID : { valid: false, hint: unknownFieldHint(unknown) };
 }
 
-/**
- * A new Slack source's setup, in the order Slack needs. The source is created
- * first, with no signing secret, so its request URL exists. The admin sets the
- * URL in Slack, which checks it, and then saves the signing secret Slack issued.
- */
-function SlackAppSetup({
-  state,
-  patch,
-  ingestHost,
-}: {
-  state: WizardState;
-  patch: (next: Partial<WizardState>) => void;
-  ingestHost: string;
-}) {
-  const { productName } = useBrand();
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const created = state.newSourceCreated;
-
-  const create = async () => {
-    setPending(true);
-    setError(null);
-    const name = state.newSourceName.trim();
-    const made = await createSource({ name, provider: SLACK_PROVIDER });
-    setPending(false);
-    if (made.error !== null || made.source === null) {
-      setError(made.error ?? 'Failed to create the source.');
-      return;
-    }
-    // The source exists now; refresh so a wizard closed early leaves it in the
-    // source picker rather than orphaned, where a duplicate could be created.
-    router.refresh();
-    patch({
-      newSourceCreated: { id: made.source.id, name, provider: SLACK_PROVIDER },
-      newSourceSecretSaved: false,
-    });
-  };
-
-  const saveSecret = async () => {
-    if (created === null) return;
-    setPending(true);
-    setError(null);
-    const saved = await updateSource(created.id, { signing_secret: state.newSourceSecret.trim() });
-    setPending(false);
-    if (saved.error !== null) {
-      setError(saved.error);
-      return;
-    }
-    patch({ newSourceSecretSaved: true, newSourceSecret: '' });
-  };
-
-  if (created === null) {
-    return (
-      <Stack gap="cozy">
-        <Stack gap="tight">
-          <SectionLabel>Slack app</SectionLabel>
-          <Text size="caption" color="subtle">
-            Create the source first. Slack needs its request URL to finish setting up events.
-          </Text>
-        </Stack>
-        {error !== null && <Alert variant="error">{error}</Alert>}
-        <Stack direction="horizontal" justify="end">
-          <Button
-            size="xs"
-            disabled={pending || !state.newSourceName.trim()}
-            onClick={() => void create()}
-          >
-            {pending ? 'Creating…' : 'Create source'}
-          </Button>
-        </Stack>
-      </Stack>
-    );
-  }
-
-  const requestUrl = endpointFor(ingestHost, created.id);
-  return (
-    <Stack gap="cozy">
-      <Stack gap="tight">
-        <SectionLabel>Slack app</SectionLabel>
-        <Text size="caption" color="subtle">
-          Create a Slack app from this manifest. Its request URL is already set. For an existing
-          app, set the request URL below under Event Subscriptions instead. Then paste the signing
-          secret from the app&apos;s Basic Information page.
-        </Text>
-      </Stack>
-      <CodeBlock
-        text={JSON.stringify(slackAppManifest(productName, requestUrl), null, 2)}
-        filename="manifest.json"
-        language="json"
-        density="compact"
-      />
-      <FieldRow
-        leading={
-          <Text as="span" size="caption" mono color="subtle">
-            request URL
-          </Text>
-        }
-        actions={<CopyButton value={requestUrl} label="Copy request URL" />}
-      >
-        <Text as="span" size="caption" mono truncate>
-          {requestUrl}
-        </Text>
-      </FieldRow>
-      {state.newSourceSecretSaved ? (
-        <Text size="caption" color="status-healthy">
-          Signing secret saved.
-        </Text>
-      ) : (
-        <Stack gap="snug">
-          <FormField label="Signing secret" id="wizard-source-secret" required>
-            <Input
-              id="wizard-source-secret"
-              type="password"
-              autoComplete="off"
-              mono
-              value={state.newSourceSecret}
-              disabled={pending}
-              onChange={(e) => patch({ newSourceSecret: e.target.value })}
-              placeholder="From Basic Information in your Slack app"
-              maxLength={256}
-            />
-          </FormField>
-          {error !== null && <Alert variant="error">{error}</Alert>}
-          <Stack direction="horizontal" justify="end">
-            <Button
-              size="xs"
-              disabled={pending || !state.newSourceSecret.trim()}
-              onClick={() => void saveSecret()}
-            >
-              {pending ? 'Saving…' : 'Save secret'}
-            </Button>
-          </Stack>
-        </Stack>
-      )}
-    </Stack>
-  );
-}
-
 /** The chat command kind's done block: the request URL the chat app sends events to. */
 function ChatDoneContent({ state, context, endpoint }: DoneContentProps) {
   if (!endpoint) return null;
   const provider = catalogProvider(state, context.sources);
-  const isNew = state.sourceChoice === NEW_SOURCE;
   const note =
     provider === SLACK_PROVIDER
-      ? isNew
-        ? 'This source’s request URL is set up in your Slack app. Install the app and invite the bot to the channels this trigger should hear.'
-        : 'This source’s request URL, set under Event Subscriptions in its Slack app. Invite the bot to the channels this trigger should hear.'
+      ? 'This source’s request URL, set under Event Subscriptions in its Slack app. Invite the bot to the channels this trigger should hear.'
       : `Set this request URL in your ${providerName(provider)} app’s event settings.`;
   return (
     <Stack gap="snug" minWidth="prose" maxWidth="prose">
@@ -775,19 +569,16 @@ function sourceKind(
         source:
           state.sourceChoice !== NEW_SOURCE
             ? { existingId: state.sourceChoice }
-            : state.newSourceCreated !== null
-              ? // The source step already created it.
-                { existingId: state.newSourceCreated.id }
-              : {
-                  newName: state.newSourceName.trim(),
-                  provider: state.newSourceProvider,
-                  ...(state.newSourceProvider === GENERIC_PROVIDER && {
-                    config: genericConfigFrom(state.newSourceGeneric),
-                    ...(pastesSecret(state.newSourceGeneric) && {
-                      signingSecret: state.newSourceSecret.trim(),
-                    }),
+            : {
+                newName: state.newSourceName.trim(),
+                provider: state.newSourceProvider,
+                ...(state.newSourceProvider === GENERIC_PROVIDER && {
+                  config: genericConfigFrom(state.newSourceGeneric),
+                  ...(pastesSecret(state.newSourceGeneric) && {
+                    signingSecret: state.newSourceSecret.trim(),
                   }),
-                },
+                }),
+              },
         eventType: state.eventType.trim(),
         ...(matchCondition ? { matchCondition } : {}),
         ...(matchContains ? { matchContains } : {}),
@@ -819,9 +610,7 @@ export const chatKind: TriggerKindDefinition = {
   title: 'Chat command',
   description: 'Someone mentions the bot in a channel or sends it a direct message.',
   example: 'Slack',
-  defaults: { newSourceProvider: '' },
   ...sourceKind('chat'),
   doneContent: ChatDoneContent,
   coalesceKeyExample: chatConversationKey,
-  newSourceWhenNone: true,
 };

@@ -220,16 +220,8 @@ export interface WizardState {
   sourceChoice: string;
   newSourceName: string;
   newSourceProvider: string;
-  /** The signing secret typed for the created source, until it is saved. */
+  /** The signing secret pasted for a new source. */
   newSourceSecret: string;
-  /**
-   * The new source once the source step has created it. A provider that
-   * issues its own secret, e.g. Slack, creates the source before the secret
-   * exists so its request URL can be set in the provider's app.
-   */
-  newSourceCreated: { id: string; name: string; provider: string } | null;
-  /** Whether the created source holds its signing secret. */
-  newSourceSecretSaved: boolean;
   /** A new generic source's verification and event type settings. */
   newSourceGeneric: GenericSourceDraft;
   eventType: string;
@@ -400,8 +392,6 @@ export interface TriggerKindDefinition {
   doneContent: React.ComponentType<DoneContentProps>;
   /** An example coalesce or join key for the chosen event, in the kind's own fields. */
   coalesceKeyExample?: (eventType: string) => string;
-  /** Starts on a new source when no source of the kind's category exists. */
-  newSourceWhenNone?: boolean;
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * @tier 3 · triggers-scoped. The console's words for the chat command kind:
- * the chat events every chat platform maps to, and the chat platforms that are
- * planned but not built. The events and fields themselves come from the API.
+ * the chat events every chat platform maps to. The events and fields
+ * themselves come from the API.
  */
 
 import type { IconName } from '@runkora/hades';
@@ -45,12 +45,6 @@ export function chatConversationKey(eventType: string): string {
     ? '{{ conversation.id }}'
     : '{{ conversation.id }}:{{ thread.id }}';
 }
-
-/** Chat platforms that are planned. Shown disabled in the platform choice. */
-export const LATER_CHAT_PLATFORMS: { name: string; icon: IconName }[] = [
-  { name: 'Discord', icon: 'send' },
-  { name: 'Microsoft Teams', icon: 'send' },
-];
 
 /** The placeholder syntax the backend reads, so the console names the same keys it does. */
 const PLACEHOLDER = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;

@@ -431,46 +431,21 @@ async function openKind(canvasElement: HTMLElement, kind: RegExp) {
   await userEvent.click(await within(document.body).findByRole('radio', { name: kind }));
 }
 
-/** Names a new Slack source in the chat command wizard and creates it. */
-async function createSlackSource(canvasElement: HTMLElement) {
-  await openKind(canvasElement, /Chat command/);
-  const body = within(document.body);
-  await userEvent.type(await body.findByLabelText(/Trigger name/), 'answer-platform-questions');
-  await userEvent.click(await body.findByText('New source'));
-  await userEvent.type(await body.findByLabelText(/Source name/), 'acme-slack-ops');
-  await userEvent.click(await body.findByRole('radio', { name: /Slack/ }));
-  await userEvent.click(await body.findByRole('button', { name: 'Create source' }));
-  await body.findByText('manifest.json');
-  return body;
-}
-
-/** Pastes the signing secret Slack issued and saves it. */
-async function saveSigningSecret(body: ReturnType<typeof within>) {
-  await userEvent.type(
-    await body.findByLabelText(/Signing secret/),
-    '8f14e45fceea167a5a36dedd4bea2543',
-  );
-  await userEvent.click(await body.findByRole('button', { name: 'Save secret' }));
-  await body.findByText('Signing secret saved.');
-}
-
-/** The chat command source step before the secret: the source exists, with the manifest, the request URL and the secret field. */
+/** The chat command source step: the Slack source its Integration projects, and no new source. */
 export const WizardChatCommand: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {
-    const body = await createSlackSource(canvasElement);
-    await body.findByLabelText(/Signing secret/);
-    (await body.findByText('Slack app')).scrollIntoView({ block: 'start' });
+    await openKind(canvasElement, /Chat command/);
   },
 };
 
-/** The chat command source step after the secret is saved: the wizard can continue. */
-export const WizardChatCommandSecretSaved: Story = {
+/** The chat command source step with no chat source: the Integration is named. */
+export const WizardChatCommandNoSource: Story = {
   decorators: frame,
+  args: { sources: SOURCES.filter((s) => s.provider !== 'slack') },
   play: async ({ canvasElement }) => {
-    const body = await createSlackSource(canvasElement);
-    await saveSigningSecret(body);
-    (await body.findByText('Slack app')).scrollIntoView({ block: 'start' });
+    await openKind(canvasElement, /Chat command/);
+    await within(document.body).findByText('Declare a Slack Integration to add a chat source.');
   },
 };
 
@@ -492,12 +467,13 @@ export const WizardChatEvent: Story = {
   },
 };
 
-/** The done step for a new Slack source, set up before the trigger. */
+/** The done step for a chat command on the existing Slack source. */
 export const WizardChatDone: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {
-    const body = await createSlackSource(canvasElement);
-    await saveSigningSecret(body);
+    await openKind(canvasElement, /Chat command/);
+    const body = within(document.body);
+    await userEvent.type(await body.findByLabelText(/Trigger name/), 'answer-platform-questions');
     await userEvent.click(await body.findByRole('radio', { name: /Mention/ }));
     await userEvent.type(
       await body.findByLabelText('Prompt'),

@@ -28,7 +28,6 @@ import type {
   WizardField,
   WizardState,
 } from './types';
-import { NEW_SOURCE } from './types';
 
 export const VALID: StepValidation = { valid: true };
 
@@ -86,10 +85,8 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
 
     sourceChoice: sources[0]?.id ?? '',
     newSourceName: '',
-    newSourceProvider: 'github',
+    newSourceProvider: 'alertmanager',
     newSourceSecret: '',
-    newSourceCreated: null,
-    newSourceSecretSaved: false,
     newSourceGeneric: EMPTY_GENERIC_DRAFT,
     eventType: '',
     eventFields: null,
@@ -139,7 +136,6 @@ export function initialState(
       ? sources
       : sources.filter((s) => s.category === def.sourceCategory);
   const state = { ...baseState(own), ...def.defaults };
-  if (own.length === 0 && def.newSourceWhenNone) return { ...state, sourceChoice: NEW_SOURCE };
   // A generic source with no event type location gives every delivery one event type.
   const first = own[0];
   const eventType = first === undefined ? undefined : fixedEventType(first.provider, first.config);
