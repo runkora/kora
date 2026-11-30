@@ -559,6 +559,19 @@ export const ApiRoute = {
       if (query.state) qs.set('state', query.state);
       return `${API_BASE}/integrations/${encodeURIComponent(name)}/members?${qs.toString()}`;
     },
+    /** DELETE removes the signed-in person's link. */
+    link: (name: string): `${typeof API_BASE}/integrations/${string}/link` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}/link`,
+    /** POST starts linking and returns the outside system's sign-in URL. */
+    linkStart: (name: string): `${typeof API_BASE}/integrations/${string}/link/start` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}/link/start`,
+  },
+
+  /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */
+  integrationLinks: {
+    list: (): `${typeof API_BASE}/integration-links` => `${API_BASE}/integration-links`,
+    callback: (): `${typeof API_BASE}/integration-links/callback` =>
+      `${API_BASE}/integration-links/callback`,
   },
 
   /**
@@ -630,6 +643,10 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['integrations']['list']>
   | ReturnType<(typeof ApiRoute)['integrations']['detail']>
   | ReturnType<(typeof ApiRoute)['integrations']['members']>
+  | ReturnType<(typeof ApiRoute)['integrations']['link']>
+  | ReturnType<(typeof ApiRoute)['integrations']['linkStart']>
+  | ReturnType<(typeof ApiRoute)['integrationLinks']['list']>
+  | ReturnType<(typeof ApiRoute)['integrationLinks']['callback']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>
   | ReturnType<(typeof ApiRoute)['skillFile']['GET']>
   | ReturnType<(typeof ApiRoute)['usageBudget']['GET']>

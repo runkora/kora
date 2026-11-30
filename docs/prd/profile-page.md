@@ -109,17 +109,17 @@ The sidebar footer displays the user's email and display name alongside a standa
 
 ### High-Level Approach
 
-Replace the standalone logout button in the sidebar footer with a clickable user area that opens a popover menu. Add a new `/profile` route under the dashboard layout that renders a card-based profile page. All data is fetched server-side from existing APIs.
+Replace the standalone logout button in the sidebar footer with a clickable user area that opens a popover menu. Add a new `/profile` route under the dashboard layout. The page shows the person as its header and their linked accounts, permissions and API keys as tables.
 
 ### User Experience
 
 The existing user footer (icon, email, name) becomes clickable. On click, a popover appears above the footer with three menu items: "View Profile", "Settings" (disabled), and "Log out" (separated by a divider).
 
-The profile page displays three cards in a single-column layout:
+The profile page shows the person as the page header: name, email, principal ID (copyable) and tenant. Three tables follow in a single column:
 
-1. **User Identity** — name, email, principal ID (copyable), tenant, OIDC provider
-2. **Roles & Permissions** — OIDC roles, direct grants, and effective scopes with a visual breakdown of where each scope originates
-3. **API Keys** — read-only list of the user's API keys with name, scopes, and expiry
+1. **Linked accounts**: one row for each integration that supports account linking, with the action to link or unlink. The [Integrations PRD](./integrations.md) defines linking.
+2. **Permissions**: one row for each role and each direct grant with its scopes, and the count of effective scopes.
+3. **API keys**: a read-only list of the user's API keys with name, scopes and expiry.
 
 #### User Flow
 
@@ -127,17 +127,17 @@ The profile page displays three cards in a single-column layout:
 2. Popover menu appears with "View Profile", "Settings", and "Log out"
 3. User clicks "View Profile"
 4. Browser navigates to `/profile`
-5. Profile page loads with identity, permissions, and API Keys cards
+5. Profile page loads with the person's header and the linked accounts, permissions and API keys tables
 6. User can click-to-copy their principal ID
-7. User can expand collapsed scope lists to see all effective scopes
 
 ### Key Components
 
 - **Sidebar User Menu**: Replaces the current `SidebarUserFooter`, wraps user info in a `Popover` trigger
-- **Profile Page**: Server Component at `/profile` that fetches data server-side in parallel
-- **User Identity Card**: Displays identity details from session and identity service
-- **Roles & Permissions Card**: Displays permission breakdown from the policy explain endpoint
-- **API Keys Card**: Displays API keys from the identity service
+- **Profile Page**: The page at `/profile`. It fetches the person, their permissions and their API keys server-side in parallel
+- **Profile header**: Displays identity details from the identity service, or from the session when that service is unavailable
+- **Linked accounts table**: Displays the person's link to each integration and links or unlinks an account
+- **Permissions table**: Displays the permission breakdown from the policy explain endpoint
+- **API keys table**: Displays API keys from the identity service
 
 ---
 
@@ -147,10 +147,11 @@ The profile page displays three cards in a single-column layout:
 
 - Sidebar popover menu replacing the standalone logout button
 - Profile page route (`/profile`) within the dashboard layout
-- User identity card with copyable principal ID
-- Roles and permissions breakdown card
-- API keys read-only listing card
-- Server-side PAT listing via existing `listPATsFromIdentity()` helper (no new BFF route needed)
+- Profile header with copyable principal ID
+- Linked accounts table
+- Permissions table
+- API keys read-only table
+- Server-side PAT listing via existing `listPATsFromIdentity()` helper
 
 ### Out of Scope
 

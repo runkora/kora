@@ -27,6 +27,12 @@ export const TRIGGER_LINK = {
   delivery: 'delivery',
 } as const;
 
+/** The profile page query keys that carry the result of an account link sign-in. */
+export const PROFILE_LINK = {
+  linked: 'linked',
+  error: 'link_error',
+} as const;
+
 /** A run's own page. */
 const runPath = (slug: string, runId: string) => `/agents/${slug}/runs/${runId}` as const;
 
@@ -175,6 +181,9 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   // through login.
   '/mcp/authorize',
   '/api/mcp/authorize',
+  // Account link callback: it checks the session itself, and keeps the sign-in's
+  // result out of a login redirect that would drop the query.
+  ApiRoute.integrationLinks.callback(),
 ]);
 
 // ── Redirect safety ───────────────────────────────────────────────────────────

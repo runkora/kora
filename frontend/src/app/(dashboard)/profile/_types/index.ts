@@ -16,3 +16,6 @@ export interface UserProfile {
   email: string;
   display_name: string;
 }
+
+/** The result of a link sign-in that returned to the profile: the integration linked, or a failure code. */
+export type LinkNotice = { linked: string } | { error: string };

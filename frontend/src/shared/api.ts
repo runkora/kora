@@ -1744,3 +1744,33 @@ export interface IntegrationMembersResponse {
   page: number;
   limit: number;
 }
+
+/** `linked`: the person signed in to the outside system. `email`: matched by a verified email. */
+export type IntegrationLinkState = 'linked' | 'email' | 'none';
+
+/** The caller's link state for one integration, as `GET /api/v1/identity/integration-links` returns it. */
+export interface IntegrationLink {
+  integration: string;
+  provider: IntegrationProvider;
+  /** The outside account's label. */
+  display_name: string;
+  state: IntegrationLinkState;
+  /** The person's name in the outside system, when linked or matched. */
+  external_display_name?: string;
+  linked_at?: string;
+}
+
+/** GET /api/v1/identity/integration-links */
+export interface IntegrationLinksResponse {
+  links: IntegrationLink[];
+}
+
+/** POST /api/v1/identity/integration-links/{integration}/start */
+export interface StartIntegrationLinkResponse {
+  authorize_url: string;
+}
+
+/** POST /api/v1/identity/integration-links/callback: the new link, and the console path to return to. */
+export interface IntegrationLinkCallbackResponse extends IntegrationLink {
+  return_to: string;
+}

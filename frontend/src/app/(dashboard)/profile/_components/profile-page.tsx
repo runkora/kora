@@ -1,36 +1,37 @@
 'use client';
 
 /**
- * @tier 3: profile-scoped. The profile page redrawn: the person is the page
- * header, and linked accounts, permissions and API keys are three tables in
- * the same table the list pages use.
+ * @tier 3 — profile-scoped. The signed-in person as the page header, then
+ * linked accounts, permissions and API keys as three tables.
  */
 
-import { Avatar, Button, CopyButton, DataTable, Heading, Icon, Stack, Text } from '@runkora/hades';
+import { useEffect, useState } from 'react';
+import {
+  Alert,
+  Avatar,
+  Button,
+  Callout,
+  ConfirmDialog,
+  CopyButton,
+  DataTable,
+  Heading,
+  Icon,
+  Skeleton,
+  Stack,
+  Text,
+} from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { fmtExpiry, isExpired } from '@runkora/utils';
 import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
-import type { IntegrationProvider } from '@runkora/shared/api';
-import type { PAT, ScopesExplainResponse } from '../_types';
+import { loadErrorMessage } from '@runkora/lib/load-error';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import type { ListPATsResult } from '@runkora/server/services/identity-server';
+import type { IntegrationLink } from '@runkora/shared/api';
+import { fmtExpiry, isExpired } from '@runkora/utils';
+import { usePermissions } from '../../_components/permissions-provider';
+import { useLinkedAccounts } from '../_hooks/use-linked-accounts';
+import type { LinkedAccountsState } from '../_hooks/use-linked-accounts';
+import type { LinkNotice, PAT, ScopesExplainResponse } from '../_types';
 import { ScopeList } from './scope-list';
-
-/**
- * `linked`: the person signed in to the outside system. `email`: no link, and
- * the integration matches them by the email the outside system has verified.
- * `none`: work they start from that system is recorded with no person.
- */
-export type LinkState = 'linked' | 'email' | 'none';
-
-export interface LinkedAccount {
-  /** The integration's resource name. */
-  integration: string;
-  provider: IntegrationProvider;
-  /** The outside account the integration connects, e.g. "example-org". */
-  account: string;
-  state: LinkState;
-  /** The person's name in the outside system, when linked or matched. */
-  handle?: string;
-}
 
 /** Who is signed in: the name as the page title, then the email, the id to copy, and the tenant. */
 function ProfileHeader({
@@ -79,19 +80,59 @@ const Title = ({ children }: { children: React.ReactNode }) => (
   </Text>
 );
 
+/** A table's body when its data could not be loaded. */
+const TableError = ({ children }: { children: React.ReactNode }) => (
+  <Text size="supporting" color="status-error" align="center">
+    {children}
+  </Text>
+);
+
+const LINK_ERRORS: Record<string, string> = {
+  account_already_linked: 'That account is already linked to another person.',
+  invalid_state: 'The sign-in expired. Link the account again.',
+  unauthorized: 'The sign-in expired. Link the account again.',
+  cancelled: 'The sign-in was cancelled.',
+};
+
+/** The result of a sign-in that just came back, or a sign-in that could not start. */
+function LinkNoticeBanner({
+  notice,
+  links,
+  startFailed,
+}: {
+  notice: LinkNotice | null;
+  links: IntegrationLink[] | null;
+  startFailed: boolean;
+}) {
+  if (startFailed) return <Alert variant="error">Could not start the sign-in. Try again.</Alert>;
+  if (notice === null) return null;
+  if ('error' in notice) {
+    return (
+      <Alert variant="error">
+        {LINK_ERRORS[notice.error] ?? 'Could not link the account. Try again.'}
+      </Alert>
+    );
+  }
+  // Said only while the list confirms it: the address alone is not proof of a link.
+  const link = links?.find((l) => l.integration === notice.linked && l.state === 'linked');
+  if (!link) return null;
+  return (
+    <Callout variant="success">
+      <Text size="supporting">
+        {PROVIDER_LABEL[link.provider]} account linked as {link.external_display_name}.
+      </Text>
+    </Callout>
+  );
+}
+
 function LinkedAccounts({
   accounts,
-  pending,
-  onLink,
   onUnlink,
 }: {
-  accounts: LinkedAccount[];
-  /** The integration whose sign-in at the outside system is open. */
-  pending: string | null;
-  onLink: (integration: string) => void;
-  onUnlink: (integration: string) => void;
+  accounts: LinkedAccountsState;
+  onUnlink: (link: IntegrationLink) => void;
 }) {
-  const columns: DataTableColumn<LinkedAccount>[] = [
+  const columns: DataTableColumn<IntegrationLink>[] = [
     {
       id: 'account',
       header: 'Account',
@@ -102,8 +143,8 @@ function LinkedAccounts({
         <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
           <ProviderLogo provider={row.provider} />
           <Stack gap="tight" grow minWidth="none">
-            <Text size="body" weight="emphasis" truncate title={row.account}>
-              {row.account}
+            <Text size="body" weight="emphasis" truncate title={row.display_name}>
+              {row.display_name}
             </Text>
             <Text size="caption" color="muted" truncate>
               {ACCOUNT_KIND[row.provider]}
@@ -117,30 +158,31 @@ function LinkedAccounts({
       header: 'Link',
       locked: true,
       align: 'right',
-      gridWidth: 'minmax(0, 1fr)',
+      // Twice the account's share: "Matched by email as" and the button sit on one line.
+      gridWidth: 'minmax(0, 2fr)',
       minWidth: '14rem',
       cell: (row) => {
-        const waiting = pending === row.integration;
+        const waiting = accounts.starting === row.integration;
         return (
           <Stack direction="horizontal" align="center" justify="end" gap="cozy" grow>
             {row.state !== 'none' && (
               <Text size="supporting" color="muted">
                 {row.state === 'linked' ? 'Linked as ' : 'Matched by email as '}
                 <Text as="span" size="supporting" color="foreground">
-                  {row.handle}
+                  {row.external_display_name}
                 </Text>
               </Text>
             )}
             {row.state === 'linked' ? (
-              <Button variant="outline" size="sm" onClick={() => onUnlink(row.integration)}>
+              <Button variant="outline" size="sm" onClick={() => onUnlink(row)}>
                 Unlink
               </Button>
             ) : (
               <Button
                 variant={row.state === 'none' ? 'default' : 'outline'}
                 size="sm"
-                disabled={waiting}
-                onClick={() => onLink(row.integration)}
+                disabled={accounts.starting !== null}
+                onClick={() => void accounts.link(row.integration)}
               >
                 {!waiting && <Icon name="external-link" size="xs" />}
                 {waiting
@@ -155,7 +197,7 @@ function LinkedAccounts({
   ];
   return (
     <DataTable
-      data={accounts}
+      data={accounts.links ?? []}
       columns={columns}
       getRowKey={(row) => row.integration}
       noun="accounts"
@@ -163,6 +205,16 @@ function LinkedAccounts({
       columnToggle={false}
       toolbarTitle={<Title>Linked accounts</Title>}
       emptyMessage="No integration in this tenant supports account linking."
+      error={
+        accounts.loadError && (
+          <TableError>{loadErrorMessage(accounts.loadError.status, 'linked accounts')}</TableError>
+        )
+      }
+      bodyState={
+        accounts.links === null && !accounts.loadError ? (
+          <Skeleton shape="line" width="full" size="lg" />
+        ) : undefined
+      }
     />
   );
 }
@@ -204,22 +256,26 @@ const PERMISSION_COLUMNS: DataTableColumn<PermissionSource>[] = [
   },
 ];
 
-function Permissions({ explain }: { explain: ScopesExplainResponse }) {
-  const sources: PermissionSource[] = [
-    ...explain.from_roles.map((r) => ({
-      key: `role:${r.role}`,
-      kind: 'Role' as const,
-      name: r.role,
-      scopes: r.scopes,
-    })),
-    ...explain.from_grants.map((g) => ({
-      key: `grant:${g.grant_id}`,
-      kind: 'Grant' as const,
-      name: g.grant_id,
-      scopes: g.scopes,
-    })),
-  ];
-  const count = explain.effective_scopes.length;
+function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
+  // The session's own scopes stand in when the breakdown by role and grant cannot be read.
+  const { scopes: cachedScopes } = usePermissions();
+  const sources: PermissionSource[] = explain.ok
+    ? [
+        ...explain.data.from_roles.map((r) => ({
+          key: `role:${r.role}`,
+          kind: 'Role' as const,
+          name: r.role,
+          scopes: r.scopes,
+        })),
+        ...explain.data.from_grants.map((g) => ({
+          key: `grant:${g.grant_id}`,
+          kind: 'Grant' as const,
+          name: g.grant_id,
+          scopes: g.scopes,
+        })),
+      ]
+    : [];
+  const count = explain.ok ? explain.data.effective_scopes.length : cachedScopes.length;
   return (
     <DataTable
       data={sources}
@@ -227,6 +283,7 @@ function Permissions({ explain }: { explain: ScopesExplainResponse }) {
       getRowKey={(row) => row.key}
       noun="permission sources"
       columnToggle={false}
+      hideHeader={sources.length === 0}
       toolbarTitle={
         <Stack direction="horizontal" align="baseline" gap="snug">
           <Title>Permissions</Title>
@@ -236,6 +293,14 @@ function Permissions({ explain }: { explain: ScopesExplainResponse }) {
         </Stack>
       }
       emptyMessage="No roles or grants. This account has no permissions."
+      error={
+        !explain.ok && (
+          <Stack gap="comfortable">
+            <TableError>{loadErrorMessage(explain.status, 'roles and grants')}</TableError>
+            {cachedScopes.length > 0 && <ScopeList scopes={cachedScopes} />}
+          </Stack>
+        )
+      }
     />
   );
 }
@@ -293,51 +358,92 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
   },
 ];
 
-function ApiKeys({ tokens }: { tokens: PAT[] }) {
+function ApiKeys({ tokens }: { tokens: ListPATsResult }) {
+  const keys = tokens.ok ? tokens.tokens : [];
   return (
     <DataTable
-      data={tokens}
+      data={keys}
       columns={KEY_COLUMNS}
       getRowKey={(pat) => pat.id}
       noun="API keys"
       columnToggle={false}
+      hideHeader={keys.length === 0}
       toolbarTitle={<Title>API keys</Title>}
       emptyMessage="No API keys."
+      error={!tokens.ok && <TableError>{loadErrorMessage(tokens.status, 'API keys')}</TableError>}
     />
   );
 }
 
-export interface ProfilePageProposedProps {
+export interface ProfilePageProps {
+  /** The person, from identity, or from the session when identity is unavailable. */
   name: string;
   email: string;
   principalId: string;
   tenantId: string;
-  accounts: LinkedAccount[];
-  pending?: string | null;
-  onLink: (integration: string) => void;
-  onUnlink: (integration: string) => void;
-  explain: ScopesExplainResponse;
-  tokens: PAT[];
+  explain:
+    { ok: true; data: ScopesExplainResponse } | { ok: false; status: number; message: string };
+  tokens: ListPATsResult;
+  /** The result of a link sign-in that just returned to this page. */
+  notice?: LinkNotice | null;
 }
 
-export function ProfilePageProposed({
+export function ProfilePage({
   name,
   email,
   principalId,
   tenantId,
-  accounts,
-  pending = null,
-  onLink,
-  onUnlink,
   explain,
   tokens,
-}: ProfilePageProposedProps) {
+  notice = null,
+}: ProfilePageProps) {
+  const accounts = useLinkedAccounts();
+  const [unlinking, setUnlinking] = useState<IntegrationLink | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [unlinkFailed, setUnlinkFailed] = useState(false);
+
+  // The notice is shown once: a reload of the page does not repeat it.
+  useEffect(() => {
+    if (notice !== null) window.history.replaceState(null, '', APP_ROUTES.profile);
+  }, [notice]);
+
+  // Opening and closing both clear the failure of an earlier attempt.
+  const openUnlink = (link: IntegrationLink | null) => {
+    setUnlinking(link);
+    setUnlinkFailed(false);
+  };
+  const closeUnlink = () => openUnlink(null);
+  const confirmUnlink = async () => {
+    if (unlinking === null) return;
+    setConfirming(true);
+    const error = await accounts.unlink(unlinking.integration);
+    setConfirming(false);
+    if (error === null) closeUnlink();
+    else setUnlinkFailed(true);
+  };
+
   return (
     <Stack gap="comfortable">
       <ProfileHeader name={name} email={email} principalId={principalId} tenantId={tenantId} />
-      <LinkedAccounts accounts={accounts} pending={pending} onLink={onLink} onUnlink={onUnlink} />
+      <LinkNoticeBanner notice={notice} links={accounts.links} startFailed={accounts.startFailed} />
+      <LinkedAccounts accounts={accounts} onUnlink={openUnlink} />
       <Permissions explain={explain} />
       <ApiKeys tokens={tokens} />
+
+      <ConfirmDialog
+        open={unlinking !== null}
+        onClose={closeUnlink}
+        title={unlinking ? `Unlink ${PROVIDER_LABEL[unlinking.provider]} account` : ''}
+        description={
+          unlinking
+            ? `Events from ${unlinking.external_display_name} in ${unlinking.display_name} will no longer be recorded as yours.`
+            : ''
+        }
+        confirmLabel="Unlink"
+        onConfirm={() => void confirmUnlink()}
+        confirming={confirming}
+        error={unlinkFailed ? 'Could not unlink the account. Try again.' : null}
+      />
     </Stack>
   );
 }
