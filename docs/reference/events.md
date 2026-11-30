@@ -173,6 +173,15 @@ Category `identity.tenant`.
 | --- | --- |
 | `identity.tenant.switched.v1` | A person switched tenant. |
 
+### Integration account links
+
+Category `identity.integration_link`.
+
+| Type | Recorded when |
+| --- | --- |
+| `identity.integration_link.created.v1` | An outside account was linked or matched to a person. |
+| `identity.integration_link.removed.v1` | An outside account's link or match to a person was removed. |
+
 ### Grants
 
 Category `policy.grant`.

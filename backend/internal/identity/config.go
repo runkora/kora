@@ -15,6 +15,15 @@ type Config struct {
 	Token    TokenConfig    `yaml:"token"`
 	OAuth    OAuthConfig    `yaml:"oauth"`
 	Registry RegistryConfig `yaml:"registry"`
+	// IntegrationLinks configures account linking.
+	IntegrationLinks IntegrationLinksConfig `yaml:"integrationLinks"`
+}
+
+// IntegrationLinksConfig configures account linking.
+type IntegrationLinksConfig struct {
+	// CallbackURL is the console route an outside system redirects to after a
+	// sign-in. An admin registers it in the GitHub App and the Slack app.
+	CallbackURL string `yaml:"callbackURL"`
 }
 
 // RegistryConfig locates the operator-rendered files identity reads and
@@ -26,6 +35,11 @@ type RegistryConfig struct {
 	ClientSecretsPath string `yaml:"clientSecretsPath"`
 	// OAuthClientsPath is the pre-registered OAuth clients (kora-tenant-oauth-clients).
 	OAuthClientsPath string `yaml:"oauthClientsPath"`
+	// IntegrationsPath is the integration registry (kora-integrations ConfigMap).
+	IntegrationsPath string `yaml:"integrationsPath"`
+	// IntegrationSecretsPath is the directory that holds the sign-in client
+	// secrets and bot tokens (kora-integration-secrets).
+	IntegrationSecretsPath string `yaml:"integrationSecretsPath"`
 }
 
 // OAuthConfig controls the MCP OAuth authorization-server surface.

@@ -12,9 +12,14 @@ import (
 	ic "github.com/runkora/kora/backend/cmd/identity/config"
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
+	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/config"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+	githubint "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	slackint "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -218,9 +223,31 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		return scopeClient.Register(ctx, identity.ServiceName, identityRoutes(), identityScopes())
 	})
 
-	return []api.Controller{
-		identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger),
-	}, nil
+	controller := identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger)
+	links := identity.NewLinkService(
+		identity.NewIntegrationRegistry(identityCfg.Registry.IntegrationsPath, identityCfg.Registry.IntegrationSecretsPath, logger),
+		linkProviders(logger),
+		identity.NewRedisLinkStateStore(redis.Client()),
+		identity.NewPostgresIntegrationLinkRepository(pool),
+		identityCfg.IntegrationLinks.CallbackURL,
+		logger,
+	)
+	return []api.Controller{controller, identity.NewLinkController(controller, links, logger)}, nil
+}
+
+// linkProviders returns the account linking of each provider that has it.
+func linkProviders(logger logging.Logger) identity.LinkProviders {
+	providers := map[string]identity.LinkProvider{
+		"github": {OAuth: integrations.OAuthConfig{}, Reader: githubint.NewAccountReader(ghclient.NewClient("", logger))},
+		"slack": {
+			OAuth:  integrations.OAuthConfig{Scopes: []string{"openid", "profile"}, OrganizationParam: "team"},
+			Reader: slackint.NewAccountReader(slackclient.NewClient(logger)),
+		},
+	}
+	return func(provider string) (identity.LinkProvider, bool) {
+		p, ok := providers[provider]
+		return p, ok
+	}
 }
 
 // identityScopes returns the scope vocabulary identity owns.
@@ -260,6 +287,14 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/delegation", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "DELETE", RequiredScope: ""},
+		// Account links (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md).
+		// A person reads and changes only their own links. The member list and
+		// the counts read the tenant directory.
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "DELETE", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integrations/", Method: "GET", RequiredScope: identity.UsersReadScope},
+		{PathPrefix: "/api/v1/identity/integration-link-counts", Method: "GET", RequiredScope: identity.UsersReadScope},
 	}
 }
 

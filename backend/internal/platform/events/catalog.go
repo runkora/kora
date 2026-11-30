@@ -64,6 +64,9 @@ const (
 	DelegationIssued Type = "identity.delegation.issued.v1"
 	TenantSwitched   Type = "identity.tenant.switched.v1"
 
+	IntegrationLinkCreated Type = "identity.integration_link.created.v1"
+	IntegrationLinkRemoved Type = "identity.integration_link.removed.v1"
+
 	GrantCreated        Type = "policy.grant.created.v1"
 	GrantUpdated        Type = "policy.grant.updated.v1"
 	GrantDeleted        Type = "policy.grant.deleted.v1"
@@ -137,6 +140,9 @@ var catalog = map[Type]entry{
 	PATUpdated:       {kind[PATPayload](), "A personal access token's scopes changed."},
 	DelegationIssued: {kind[DelegationPayload](), "A person delegated to an agent."},
 	TenantSwitched:   {kind[TenantSwitchPayload](), "A person switched tenant."},
+
+	IntegrationLinkCreated: {kind[IntegrationLinkPayload](), "An outside account was linked or matched to a person."},
+	IntegrationLinkRemoved: {kind[IntegrationLinkPayload](), "An outside account's link or match to a person was removed."},
 
 	GrantCreated:        {kind[GrantPayload](), "A grant was created."},
 	GrantUpdated:        {kind[GrantPayload](), "A grant was changed."},
