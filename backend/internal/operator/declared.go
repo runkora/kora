@@ -125,6 +125,7 @@ func (r *DeclaredReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, fmt.Errorf("patch %s %s status: %w", r.kind.kind, req.NamespacedName, err)
 	}
 	r.sweepMovedRole(ctx, obj)
+	r.sweepStandaloneSource(ctx, obj)
 	if !ready {
 		return ctrl.Result{RequeueAfter: declaredRetry}, nil
 	}
@@ -227,6 +228,18 @@ func setResult(status *dv1.Status, gen int64, res declarative.Result) bool {
 		setConditions(status, gen, condFalse(reasonInvalid, res.Message), resolved, notProjected)
 	}
 	return false
+}
+
+// sweepStandaloneSource sweeps after a standalone GitHub or Slack
+// TriggerSource is refused. The row it projected before the refusal is removed
+// as a deleted resource's row is.
+func (r *DeclaredReconciler) sweepStandaloneSource(ctx context.Context, obj client.Object) {
+	if ts, ok := obj.(*dv1.TriggerSource); !ok || !standaloneSource(ts) {
+		return
+	}
+	if _, err := r.sweepNamespace(ctx, obj.GetNamespace()); err != nil {
+		r.Logger.Warn(ctx, "sweep after refusing a standalone TriggerSource", logging.Field{Key: "error", Value: err.Error()})
+	}
 }
 
 // SetupWithManager registers one controller for the kind. Spec and annotation
@@ -364,6 +377,11 @@ func (r *DeclaredReconciler) heldItems(ctx context.Context) (heldItems, error) {
 		obj := o.(client.Object)
 		tenantID := byNamespace[obj.GetNamespace()]
 		switch v := obj.(type) {
+		case *dv1.TriggerSource:
+			// A refused standalone source holds no row.
+			if standaloneSource(v) {
+				return nil
+			}
 		case *dv1.VirtualModel:
 			tenantID = declarative.PlatformTenant
 		case *dv1.PolicyRole:

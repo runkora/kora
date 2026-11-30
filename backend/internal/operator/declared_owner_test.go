@@ -104,8 +104,12 @@ func TestTriggerSourceApplyCarriesItsIntegration(t *testing.T) {
 	if item := h.clients["triggers"].last(t); item.Name != integ.Name || item.Integration != integ.Name {
 		t.Errorf("projected source applied as %q with integration %q", item.Name, item.Integration)
 	}
+	// A copied reference under another name is no Integration's child. The source is refused.
 	h.reconcile(t, declarative.KindTriggerSources, evil)
-	if item := h.clients["triggers"].last(t); item.Name != "evil" || item.Integration != "" {
-		t.Errorf("hand-written source applied as %q with integration %q, want none", item.Name, item.Integration)
+	if n := len(h.clients["triggers"].applied); n != 1 {
+		t.Errorf("%d items applied, want only the projected source", n)
+	}
+	if c := declaredCondition(t, evil, condAccepted); c.Status != metav1.ConditionFalse || c.Reason != reasonInvalid {
+		t.Errorf("hand-written source Accepted = %+v, want False with reason Invalid", c)
 	}
 }

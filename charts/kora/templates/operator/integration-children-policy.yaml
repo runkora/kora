@@ -1,0 +1,49 @@
+# GitHub and Slack trigger sources and GitHub App connections exist only as the
+# children of an Integration. Admission refuses one that carries no controller
+# reference to an Integration of its own name. The operator also refuses one
+# that got in before this policy existed. The policy guards against a
+# hand-written child and is not a tenant boundary
+# (docs/adr/2026-12-01-integrations-contract-and-projection.md, section 10).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kora-integration-children
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["runkora.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["triggersources", "connections"]
+  variables:
+    - name: owned
+      expression: >-
+        has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o,
+        has(o.controller) && o.controller && o.kind == 'Integration' &&
+        o.apiVersion.startsWith('runkora.io/') && o.name == object.metadata.name)
+    # A resource that is being deleted still takes the update that removes a finalizer.
+    - name: deleting
+      expression: has(object.metadata.deletionTimestamp)
+  validations:
+    - expression: >-
+        request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack']) ||
+        variables.owned || variables.deleting
+      messageExpression: >-
+        'A ' + object.spec.provider + ' TriggerSource is part of an Integration. Declare an Integration with spec.provider ' + object.spec.provider + '.'
+    - expression: >-
+        request.kind.kind != 'Connection' || object.spec.adapter != 'github_app' ||
+        variables.owned || variables.deleting
+      message: A github_app Connection is part of an Integration. Declare an Integration with spec.provider github.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kora-integration-children
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  policyName: kora-integration-children
+  validationActions: ["Deny"]
