@@ -208,7 +208,7 @@ type ExternalAccount struct {
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
 *   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`, and `OrganizationParam` is `team`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` with `users.info`.
 
-The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. The clients identity links accounts with follow no redirect. They check the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
+The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. Identity builds each client for the integration's namespace with `httpclient.NewForDeclaredEndpoint`. The client follows a redirect only to the same host and checks the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
 
 ### 3. How Identity Learns the Sign-In Client
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -94,5 +95,23 @@ func TestUsersInfo(t *testing.T) {
 	answers["/api/users.info"] = `{"ok":false,"error":"missing_scope"}`
 	if _, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1"); !errors.Is(err, ErrRefused) || errors.Is(err, ErrUserNotFound) {
 		t.Errorf("a missing scope = %v, want ErrRefused", err)
+	}
+}
+
+// The client identity uses refuses a declared URL that reaches a private address.
+func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
+	reached := false
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer server.Close()
+	client := NewClient(logging.NewLogger(), "kora-tenant-example")
+
+	if _, err := client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("OpenIDToken to loopback = %v, want ErrAddressRefused", err)
+	}
+	if _, err := client.UsersInfo(context.Background(), server.URL, "xoxb-1", "U1"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("UsersInfo to loopback = %v, want ErrAddressRefused", err)
+	}
+	if reached {
+		t.Error("a refused call reached the server")
 	}
 }

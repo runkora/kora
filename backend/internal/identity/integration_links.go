@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -85,7 +84,8 @@ type LinkProvider struct {
 }
 
 // LinkProviders returns the account linking of a provider that supports it.
-type LinkProviders func(provider string) (LinkProvider, bool)
+// The reader calls only the endpoints an Integration in namespace may declare.
+type LinkProviders func(provider, namespace string) (LinkProvider, bool)
 
 // LinkService links outside accounts to kora users and resolves a sender to
 // the user behind it. A link is a record: nothing here grants access.
@@ -169,7 +169,7 @@ func (s *LinkService) linkable(tenantID, name string) (RegisteredIntegration, Li
 	if in.AccountLinking == nil {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
-	provider, ok := s.providers(in.Provider)
+	provider, ok := s.providers(in.Provider, in.Namespace)
 	if !ok {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
@@ -262,8 +262,6 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 		return UserLink{}, "", fmt.Errorf("%w: %w", ErrLinkingUnavailable, err)
 	}
 
-	// The typed clients dial a Service only in the integration's own namespace.
-	ctx = httpclient.WithDeclaredNamespace(ctx, in.Namespace)
 	token, err := provider.Reader.Exchange(ctx, integrations.CodeExchange{
 		TokenURL: in.AccountLinking.TokenURL, ClientID: in.AccountLinking.ClientID, ClientSecret: secret,
 		Code: code, RedirectURI: s.callbackURL,
@@ -375,7 +373,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 // matchByEmail reads the sender's confirmed email from the outside system and
 // stores a match with the one tenant member who has it.
 func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (ResolvedSender, error) {
-	provider, _ := s.providers(in.Provider)
+	provider, _ := s.providers(in.Provider, in.Namespace)
 	matcher, ok := provider.Reader.(integrations.EmailMatcher)
 	if !ok {
 		return unresolved, nil
@@ -384,7 +382,7 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 	if err != nil {
 		return ResolvedSender{}, err
 	}
-	email, displayName, ok, err := matcher.VerifiedEmail(httpclient.WithDeclaredNamespace(ctx, in.Namespace), in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
+	email, displayName, ok, err := matcher.VerifiedEmail(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
 	if err != nil {
 		return ResolvedSender{}, fmt.Errorf("read the sender's verified email: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -69,5 +70,24 @@ func TestGetAuthenticatedUser(t *testing.T) {
 	status = http.StatusUnauthorized
 	if _, err := client.GetAuthenticatedUser(context.Background(), server.URL+"/api/v3", "ghu_1"); !errors.Is(err, ErrUnauthorized) {
 		t.Errorf("a refused token = %v, want ErrUnauthorized", err)
+	}
+}
+
+// The client identity uses refuses a declared URL that reaches a private
+// address, and a token endpoint that redirects to another host.
+func TestNewSignInClient_RefusesPrivateAddresses(t *testing.T) {
+	reached := false
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer server.Close()
+	client := NewSignInClient(logging.NewLogger(), "kora-tenant-example")
+
+	if _, err := client.ExchangeOAuthCode(context.Background(), server.URL+"/login/oauth/access_token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("ExchangeOAuthCode to loopback = %v, want ErrAddressRefused", err)
+	}
+	if _, err := client.GetAuthenticatedUser(context.Background(), server.URL, "ghu_1"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("GetAuthenticatedUser to loopback = %v, want ErrAddressRefused", err)
+	}
+	if reached {
+		t.Error("a refused call reached the server")
 	}
 }

@@ -223,7 +223,7 @@ func newLinkHarness() *linkHarness {
 		"github": {Reader: h.github},
 		"slack":  {OAuth: integrations.OAuthConfig{Scopes: []string{"openid", "profile"}, OrganizationParam: "team"}, Reader: h.slack},
 	}
-	h.svc = NewLinkService(h.source, func(p string) (LinkProvider, bool) { v, ok := providers[p]; return v, ok },
+	h.svc = NewLinkService(h.source, func(p, _ string) (LinkProvider, bool) { v, ok := providers[p]; return v, ok },
 		h.states, h.store, "https://console.example/integrations/callback",
 		func(raw string) bool { return raw == "token-of-platform" }, logging.NewLoggerWithOutput(io.Discard))
 	return h
