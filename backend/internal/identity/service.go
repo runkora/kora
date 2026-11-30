@@ -672,6 +672,21 @@ func refreshFailureSpan(err error) error {
 
 // ─── SPIFFE exchange ──────────────────────────────────────────────────────────
 
+// ingressGatewayComponent is the /system/{component} name of the public
+// ingress gateway's SVID.
+const ingressGatewayComponent = "ingress-gateway"
+
+// refuseIngressGateway rejects the public gateway's own identity as an
+// XFCC-attested caller. A request that enters through the gateway carries the
+// gateway's SVID in XFCC, so honouring it would let any external caller act as
+// a SYSTEM principal. The gateway is never a legitimate exchange principal.
+func refuseIngressGateway(p *Principal) error {
+	if p.Type == PrincipalTypeSystem && p.DisplayName == ingressGatewayComponent {
+		return ErrIngressGatewayPrincipal
+	}
+	return nil
+}
+
 // ExchangeSVID extracts the caller's SPIFFE identity from the Envoy-injected
 // x-forwarded-client-cert (XFCC) header and issues a platform session token for
 // the attested agent. Agent sessions have no refresh token — their identity
@@ -695,6 +710,11 @@ func (s *Service) ExchangeSVID(ctx context.Context, r *http.Request) (*SessionRe
 		observability.TenantIDKey.String(principal.TenantID),
 		observability.PrincipalIdentitySourceKey.String(string(principal.IdentitySource)),
 	)
+
+	if err := refuseIngressGateway(principal); err != nil {
+		observability.RecordFailure(span, err, errSpanPrincipalExtractionFailed)
+		return nil, err
+	}
 
 	// A slug with no live agent record is refused (docs/adr/2026-03-05-spiffe-spire-workload-attestation.md, step 6).
 	// A pod created with a live agent's slug still gets that agent's identity.
