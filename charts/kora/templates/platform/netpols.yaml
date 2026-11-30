@@ -156,11 +156,13 @@ spec:
         - namespaceSelector:
             matchLabels:
               runkora.io/role: tenant
+{{- if .Values.integrations.allowInNamespaceProviderEndpoints }}
 ---
-# Identity completes an account link sign-in at the endpoints an Integration
-# declares. A declared endpoint can be a Service in the Integration's own tenant
-# namespace, on any port. Identity dials only the Service address the operator
-# verified and pinned (integrations contract ADR, section 9).
+# Rendered only with integrations.allowInNamespaceProviderEndpoints, a
+# development and test setting. An Integration can then declare a sign-in
+# endpoint that is a Service in its own tenant namespace, on any port. Identity
+# dials only the Service address the operator verified and pinned
+# (integrations contract ADR, section 9).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -179,6 +181,7 @@ spec:
         - namespaceSelector:
             matchLabels:
               runkora.io/role: tenant
+{{- end }}
 ---
 {{- /*
 Ports for the collector egress rule below, taken from every endpoint a pod in
