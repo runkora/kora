@@ -678,7 +678,7 @@ const ingressGatewayComponent = "ingress-gateway"
 
 // refuseIngressGateway rejects the public gateway's own identity as an
 // XFCC-attested caller. A request that enters through the gateway carries the
-// gateway's SVID in XFCC, so honouring it would let any external caller act as
+// gateway's SVID in XFCC, so honoring it would let any external caller act as
 // a SYSTEM principal. The gateway is never a legitimate exchange principal.
 func refuseIngressGateway(p *Principal) error {
 	if p.Type == PrincipalTypeSystem && p.DisplayName == ingressGatewayComponent {
@@ -711,7 +711,7 @@ func (s *Service) ExchangeSVID(ctx context.Context, r *http.Request) (*SessionRe
 		observability.PrincipalIdentitySourceKey.String(string(principal.IdentitySource)),
 	)
 
-	if err := refuseIngressGateway(principal); err != nil {
+	if err = refuseIngressGateway(principal); err != nil {
 		observability.RecordFailure(span, err, errSpanPrincipalExtractionFailed)
 		return nil, err
 	}
