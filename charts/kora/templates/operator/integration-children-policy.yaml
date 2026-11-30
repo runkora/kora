@@ -24,18 +24,25 @@ spec:
         has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o,
         has(o.controller) && o.controller && o.kind == 'Integration' &&
         o.apiVersion.startsWith('runkora.io/') && o.name == object.metadata.name)
+    # Deleting an Integration with orphaned children takes the reference off each child.
+    # The operator then refuses the child as a standalone resource.
+    - name: wasOwned
+      expression: >-
+        request.operation == 'UPDATE' && has(oldObject.metadata.ownerReferences) && oldObject.metadata.ownerReferences.exists(o,
+        has(o.controller) && o.controller && o.kind == 'Integration' &&
+        o.apiVersion.startsWith('runkora.io/') && o.name == oldObject.metadata.name)
     # A resource that is being deleted still takes the update that removes a finalizer.
     - name: deleting
       expression: has(object.metadata.deletionTimestamp)
   validations:
     - expression: >-
         request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack']) ||
-        variables.owned || variables.deleting
+        variables.owned || variables.wasOwned || variables.deleting
       messageExpression: >-
         'A ' + object.spec.provider + ' TriggerSource is part of an Integration. Declare an Integration with spec.provider ' + object.spec.provider + '.'
     - expression: >-
         request.kind.kind != 'Connection' || object.spec.adapter != 'github_app' ||
-        variables.owned || variables.deleting
+        variables.owned || variables.wasOwned || variables.deleting
       message: A github_app Connection is part of an Integration. Declare an Integration with spec.provider github.
 ---
 apiVersion: admissionregistration.k8s.io/v1
