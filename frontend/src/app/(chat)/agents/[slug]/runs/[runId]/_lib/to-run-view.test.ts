@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RunEventSummary, RunWithAttribution } from '@runkora/shared/api';
+import type { RunEventSummary, RunSender, RunWithAttribution } from '@runkora/shared/api';
 import type { UseRunReturn } from '../_hooks/use-run';
 import type { HumanTurn, ToolCall, Turn } from '../_types';
 import { triggerEventOf } from '../_components/trigger-event';
-import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
+import { elapsedMs, participantsOf, stepOf, type Entry, type Participant } from './run-view';
 import { stateLabel } from '../_components/run-header';
 import { acpCallOf, entriesOf, toRunView } from './to-run-view';
 
@@ -385,6 +385,82 @@ describe('people', () => {
       { name: 'ci-failed', kind: 'trigger', detail: '1 message · via GitHub' },
       { name: 'Planner', kind: 'agent', detail: '1 message' },
     ]);
+  });
+
+  /** The people of a run the sender started, whose outside account then sent a second event. */
+  const people = (sender: RunSender, event: RunEventSummary | null = EVENT): Participant[] => {
+    const run = { ...TRIGGERED, started_by: { ...TRIGGERED.started_by!, sender } };
+    const turns: Turn[] = [
+      human('h1', 'start', event ? { event } : {}),
+      human('h2', 'again', { fromTrigger: 'review-pr', event: EVENT }),
+    ];
+    return participantsOf(toRunView(hookState({ runState: 'active', turns, run })));
+  };
+  const DANA = { external_id: '4821', name: 'dev-reviewer', user_id: 'u9', user_name: 'Dana Lee' };
+
+  it("names the person a linked sender was matched to, and counts the account's later events as theirs", () => {
+    expect(people({ ...DANA, match: 'link' })).toEqual([
+      {
+        name: 'Dana Lee',
+        kind: 'person',
+        detail: 'Started it via GitHub, linked account · 2 messages',
+      },
+    ]);
+  });
+
+  it('says when the person was matched by email', () => {
+    expect(people({ ...DANA, match: 'email' })[0]?.detail).toBe(
+      'Started it via GitHub, matched by email · 2 messages',
+    );
+  });
+
+  it('names an unmatched sender by its outside name as unrecognized', () => {
+    expect(people({ external_id: '4821', name: 'dev-reviewer', match: 'none' })).toEqual([
+      {
+        name: 'dev-reviewer',
+        kind: 'person',
+        detail: 'Started it via GitHub, unrecognized · 2 messages',
+      },
+    ]);
+  });
+
+  it("names a sender with no name by the event's person, or by its id", () => {
+    const sender: RunSender = { external_id: '4821', match: 'none' };
+    expect(people(sender)[0]?.name).toBe('dev-reviewer');
+    expect(people(sender, null)[0]?.name).toBe('4821');
+  });
+
+  it('names a matched person with no display name by the outside account', () => {
+    expect(
+      people({ external_id: '4821', name: 'dev-reviewer', user_id: 'u9', match: 'link' }),
+    ).toEqual([
+      {
+        name: 'dev-reviewer',
+        kind: 'person',
+        detail: 'Started it via GitHub, linked account · 2 messages',
+      },
+    ]);
+  });
+
+  it('records no sender for a delivery that joined the run', () => {
+    const run = {
+      ...TRIGGERED,
+      started_by: {
+        ...TRIGGERED.started_by!,
+        sender: {
+          external_id: '4821',
+          user_id: 'u9',
+          user_name: 'Dana Lee',
+          match: 'link' as const,
+        },
+      },
+    };
+    const [first, joined] = messages(
+      [human('h1', 'start'), human('h2', 'again', { fromTrigger: 'review-pr' })],
+      run,
+    );
+    expect(first.author.sender).toEqual({ name: 'Dana Lee', match: 'link', outside: ['4821'] });
+    expect(joined.author.sender).toBeUndefined();
   });
 });
 

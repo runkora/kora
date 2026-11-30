@@ -210,6 +210,12 @@ export const RunsNoSources: Story = runsStory('none');
 
 export const RunsEmpty: Story = runsStory('empty');
 
+/**
+ * Runs an integration's events started: a linked sender and one matched by email show as the
+ * person, and unmatched senders keep the trigger's mark.
+ */
+export const RunsSenders: Story = runsStory('senders');
+
 export const Triggers: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   parameters: atQuery({ tab: 'triggers' }),

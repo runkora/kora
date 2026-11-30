@@ -94,6 +94,8 @@ export interface RunRow {
     /** The trigger's kind, null on runs recorded before the kind was. */
     triggerKind: TriggerKind | null;
     deliveryId: string | null;
+    /** Who caused the delivery: the matched person's name, or the outside account's name or id when `matched` is false. */
+    sender: { name: string; matched: boolean } | null;
   } | null;
   /** Links to what started the run; empty when none recorded. */
   sources: RunSource[];
@@ -190,6 +192,7 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
   const startedMs = r.started_at ? new Date(r.started_at).getTime() : null;
   const endMs = r.completed_at ? new Date(r.completed_at).getTime() : null;
   const durationMs = startedMs !== null ? (endMs ?? Date.now()) - startedMs : null;
+  const sender = r.started_by?.sender;
   return {
     id: r.id,
     agentTypeId: r.agent_type_id,
@@ -204,6 +207,13 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
           triggerName: r.started_by.trigger_name ?? null,
           triggerKind: r.started_by.trigger_kind ?? null,
           deliveryId: r.started_by.delivery_id ?? null,
+          sender: sender
+            ? {
+                name: sender.user_name ?? sender.name ?? sender.external_id,
+                // A matched person with no display name has nothing to show but the outside account.
+                matched: Boolean(sender.user_name),
+              }
+            : null,
         }
       : null,
     sources: r.sources ?? [],

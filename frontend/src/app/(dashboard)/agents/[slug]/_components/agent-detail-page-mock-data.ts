@@ -2,6 +2,7 @@ import type {
   AgentOverviewResponse,
   AgentType,
   EffectiveAccess,
+  RunSender,
   RunSource,
   RunWithAttribution,
   Trigger,
@@ -265,7 +266,27 @@ function extraRuns(agent: AgentType): RunWithAttribution[] {
 }
 
 /** The run list a story shows: the default, or one edge case. */
-export type RunsData = 'default' | 'long' | 'many' | 'none' | 'empty';
+export type RunsData = 'default' | 'long' | 'many' | 'none' | 'empty' | 'senders';
+
+/** Senders of an integration's deliveries: linked, matched by email, unmatched, and unmatched with no name. */
+const SENDERS: RunSender[] = [
+  {
+    external_id: '4821',
+    name: 'dana-example',
+    user_id: 'usr_dana',
+    user_name: 'Dana Lee',
+    match: 'link',
+  },
+  {
+    external_id: 'U04ABCD12',
+    name: 'sam',
+    user_id: 'usr_sam',
+    user_name: 'Sam Lee',
+    match: 'email',
+  },
+  { external_id: '9377', name: 'pat-reviewer', match: 'none' },
+  { external_id: 'U07WXYZ34', match: 'none' },
+];
 
 const LONG =
   'Reviewing pull request 412, which moves session storage from the in-process cache to Redis, adds a migration for the existing session rows, and rewrites the refresh token rotation so concurrent refreshes from two tabs settle on one token';
@@ -294,6 +315,16 @@ export function runsFor(agent: AgentType, set: RunsData = 'default'): RunWithAtt
       ALERT,
     ];
     return runs.map((r, i) => (i === 0 ? { ...r, sources: many } : r));
+  }
+  if (set === 'senders') {
+    let next = 0;
+    return runs.map((r) => {
+      const fromIntegration = r.sources?.some(
+        (s) => s.kind === 'trigger' && (s.provider === 'github' || s.provider === 'slack'),
+      );
+      const sender = r.started_by && fromIntegration ? SENDERS[next++] : undefined;
+      return sender ? { ...r, started_by: { ...r.started_by!, sender } } : r;
+    });
   }
   return runs;
 }

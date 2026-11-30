@@ -73,6 +73,19 @@ describe('event display', () => {
     expect(eventSummary(e('out'))).toBe('Switched to another tenant');
   });
 
+  it('lists account link events under Identity and names them', () => {
+    expect(filterParams({ ...NO_FILTERS, tab: 'identity' }).getAll('category')).toContain(
+      'identity.integration_link',
+    );
+    const e = event({
+      type: 'identity.integration_link.removed.v1',
+      subject: 'integration-links/github-example-org/4821',
+      data: { entity: { integration: 'github-example-org', method: 'link' }, occurred_at: '' },
+    });
+    expect(eventSummary(e)).toBe('Account link removed');
+    expect(resourceOf(e)).toEqual({ kind: 'Account link', label: 'github-example-org/4821' });
+  });
+
   it('reads a run sandbox subject as the sandbox', () => {
     const e = event({ subject: 'runs/2b4e8c1d-5f7a-4c2e-9b1d-0e6f3a8c7d21/sandbox' });
     expect(resourceOf(e)).toEqual({ kind: 'Sandbox', label: '2b4e8c1d' });

@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import { Grid, Heading, Stack, TooltipProvider } from '@runkora/hades';
+import type { RunSender } from '@runkora/shared/api';
 import { doneRun, runStory, runningRun, slackRun } from '../_lib/run-page-mock-data';
 import type { MockRun } from '../_lib/run-page-mock-data';
 import { RUN_GRADES } from '../_lib/run-grades-mock-data';
@@ -107,3 +109,45 @@ export const Grades: StoryObj = {
     </Stack>
   ),
 };
+
+/** The Slack session's rail with People open, for the sender its starting delivery recorded. */
+const senderStory = (sender: RunSender): StoryObj => {
+  const run = slackRun(sender);
+  return {
+    decorators: runStory([run]),
+    render: () => (
+      <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+        <RunProvider slug="platform-help" runId={run.body.data.id}>
+          <Rail />
+        </RunProvider>
+      </Stack>
+    ),
+    play: async ({ canvasElement }) => {
+      await userEvent.click(
+        await within(canvasElement).findByRole('button', { name: 'Who took part' }),
+      );
+    },
+  };
+};
+
+/** The sender signed in to link the Slack account: the person started the run. */
+export const SenderLinked: StoryObj = senderStory({
+  external_id: 'U04ABCD12',
+  user_id: 'usr_dana',
+  user_name: 'Dana Lee',
+  match: 'link',
+});
+
+/** The sender's Slack email matched a person. */
+export const SenderMatchedByEmail: StoryObj = senderStory({
+  external_id: 'U04ABCD12',
+  user_id: 'usr_dana',
+  user_name: 'Dana Lee',
+  match: 'email',
+});
+
+/** No person matched: the Slack account's id stands, marked unrecognized. */
+export const SenderUnrecognized: StoryObj = senderStory({
+  external_id: 'U04ABCD12',
+  match: 'none',
+});

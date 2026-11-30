@@ -35,7 +35,13 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'identity',
     label: 'Identity',
-    categories: ['identity.session', 'identity.pat', 'identity.delegation', 'identity.tenant'],
+    categories: [
+      'identity.session',
+      'identity.pat',
+      'identity.delegation',
+      'identity.tenant',
+      'identity.integration_link',
+    ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
   { value: 'declared', label: 'Declared', categories: ['declarative.resource'] },
@@ -126,6 +132,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
+  'identity.integration_link': 'Account link',
 };
 
 /** One short sentence saying what happened, without the principal. */
@@ -222,6 +229,7 @@ const RESOURCE_KIND: Record<string, string> = {
   sessions: 'Session',
   pats: 'Access token',
   delegations: 'Delegation',
+  'integration-links': 'Account link',
   grants: 'Grant',
   roles: 'Role',
   tenant_budgets: 'Tenant budget',

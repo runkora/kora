@@ -192,11 +192,19 @@ function messageEntry(
       provider,
     };
     const name = t.fromTrigger ?? started?.trigger_name ?? 'Trigger';
+    // The run records a sender for the delivery that started it, not for one that joined.
+    const s = t.fromTrigger ? undefined : started?.sender;
+    const actor = t.event?.actor.kind === 'person' ? t.event.actor.name : undefined;
+    const sender = s && {
+      name: s.user_name ?? s.name ?? actor ?? s.external_id,
+      match: s.match,
+      outside: [s.external_id, ...(s.name ? [s.name] : [])],
+    };
     return {
       type: 'message',
       id: t.id,
       time,
-      author: { kind: 'trigger', name, ...origin },
+      author: { kind: 'trigger', name, ...origin, ...(sender ? { sender } : {}) },
       text: t.content,
       ...(t.fromTrigger ? { joined: true } : {}),
       ...(t.event ? { event: eventSummaryOf(t.event, origin) } : {}),

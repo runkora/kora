@@ -36,6 +36,8 @@ export interface StarterMarkRun {
     triggerId: string;
     triggerName: string | null;
     triggerKind: TriggerKind | null;
+    /** Who caused the trigger's delivery, when the run records it. */
+    sender?: { name: string; matched: boolean } | null;
   } | null;
 }
 
@@ -43,19 +45,24 @@ export interface StarterMarkProps {
   row: StarterMarkRun;
 }
 
-/** Who started the run as one round mark: a person's initials or the trigger kind's icon. */
+/**
+ * Who started the run as one round mark: a person's initials or the trigger kind's icon. A
+ * trigger's sender matched to a person shows as that person; an unmatched one is named in the tooltip.
+ */
 export function StarterMark({ row }: StarterMarkProps) {
   const trigger = row.startedByTrigger;
-  const name = trigger
-    ? (trigger.triggerName ?? trigger.triggerId)
-    : (row.createdByName ?? row.createdBy);
-  const tooltip = `Started by ${name}`;
+  const sender = trigger?.sender;
+  const triggerName = trigger ? (trigger.triggerName ?? trigger.triggerId) : null;
+  const person = sender?.matched ? sender.name : null;
+  const name = person ?? triggerName ?? row.createdByName ?? row.createdBy;
+  const tooltip =
+    sender && !person ? `Started by ${sender.name} via ${triggerName}` : `Started by ${name}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         {/* Focusable, so a keyboard user can open the tooltip the mark stands for. */}
         <Stack shrink role="img" aria-label={tooltip} tabIndex={0}>
-          {trigger ? (
+          {trigger && !person ? (
             <Icon
               name={triggerKindIcon(trigger.triggerKind)}
               size="2xs"

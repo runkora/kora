@@ -4,7 +4,7 @@
  * page renders Claude Code, Codex and OpenCode runs the same way. `toRunView` builds it.
  */
 import type { IconName } from '@runkora/hades';
-import type { RunSource, TriggerKind } from '@runkora/shared/api';
+import type { RunSender, RunSource, TriggerKind } from '@runkora/shared/api';
 import { FRAMEWORK_LABELS } from '@runkora/shared/agent-frameworks';
 import type { RunState } from '../_types';
 
@@ -148,6 +148,13 @@ export type Entry =
         kind: 'person' | 'agent' | 'trigger';
         name: string;
         unrecorded?: boolean;
+        /** Who caused the delivery that started the run: the matched person, or the outside account. */
+        sender?: {
+          name: string;
+          match: RunSender['match'];
+          /** The outside account's id and name, which its later events carry. */
+          outside: string[];
+        };
       } & TriggerOrigin;
       text: string;
       /** A trigger_message: a trigger that sent this to a run already working. */
@@ -523,9 +530,17 @@ const PROVIDER_NAME: Record<string, string> = {
   alertmanager: 'Alertmanager',
 };
 
+/** How a trigger's sender was matched to a person, as the People list words it. */
+const SENDER_MATCH: Record<RunSender['match'], string> = {
+  link: 'linked account',
+  email: 'matched by email',
+  none: 'unrecognized',
+};
+
 /**
- * Everyone involved, from the run's messages: people by their recorded sender, people outside
- * the platform by the event a trigger carried (a GitHub login), and triggers with no person behind them.
+ * Everyone involved, from the run's messages: people by their recorded sender, the sender of the
+ * delivery that started the run, people outside the platform by the event a trigger carried
+ * (a GitHub login), and triggers with no person behind them.
  */
 export function participantsOf(run: RunView): Participant[] {
   const by = new Map<
@@ -533,6 +548,7 @@ export function participantsOf(run: RunView): Participant[] {
     { kind: Participant['kind']; messages: number; started: boolean; via?: string }
   >();
   let first = true;
+  let starter: Extract<Entry, { type: 'message' }>['author']['sender'];
   for (const e of run.entries) {
     if (e.type !== 'message') continue;
     // A sender the run never recorded is nobody the rail can name.
@@ -541,14 +557,21 @@ export function participantsOf(run: RunView): Participant[] {
       continue;
     }
     const actor = e.event?.actor;
-    const person = e.author.kind === 'person' || actor?.kind === 'person';
+    const sender = e.author.sender;
+    const person = e.author.kind === 'person' || actor?.kind === 'person' || sender !== undefined;
     const kind: Participant['kind'] = person
       ? 'person'
       : e.author.kind === 'agent'
         ? 'agent'
         : 'trigger';
+    if (sender) starter = sender;
+    const outside =
+      e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : undefined;
+    // A later event from the starting sender's outside account counts as the same person.
     const name =
-      e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : e.author.name;
+      sender?.name ??
+      (outside !== undefined && starter?.outside.includes(outside) ? starter.name : outside) ??
+      e.author.name;
     const prev = by.get(name);
     // How they reached the run: by hand, or through a provider's trigger.
     const via =
@@ -561,7 +584,7 @@ export function participantsOf(run: RunView): Participant[] {
       kind,
       messages: (prev?.messages ?? 0) + 1,
       started: prev?.started ?? first,
-      via: prev?.via ?? via,
+      via: prev?.via ?? (via && sender ? `${via}, ${SENDER_MATCH[sender.match]}` : via),
     });
     first = false;
   }

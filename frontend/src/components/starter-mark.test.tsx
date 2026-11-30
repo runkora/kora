@@ -41,6 +41,30 @@ describe('StarterMark', () => {
     expect(screen.getByLabelText('Started by nightly dependency scan')).toBeInTheDocument();
   });
 
+  const triggered = (sender: { name: string; matched: boolean }): StarterMarkRun => ({
+    createdBy: 'system',
+    createdByName: null,
+    startedByTrigger: {
+      triggerId: 'trg_pr',
+      triggerName: 'pr-review',
+      triggerKind: 'webhook',
+      sender,
+    },
+  });
+
+  it("shows a trigger's matched sender as the person", () => {
+    renderWithProviders(<StarterMark row={triggered({ name: 'Dana Lee', matched: true })} />);
+    expect(screen.getByRole('img', { name: 'Started by Dana Lee' })).toHaveTextContent('DL');
+  });
+
+  it('keeps the trigger mark for an unmatched sender and names the sender beside the trigger', () => {
+    renderWithProviders(<StarterMark row={triggered({ name: 'dana-example', matched: false })} />);
+    const mark = screen.getByRole('img', { name: 'Started by dana-example via pr-review' });
+    // The trigger kind's icon, with no initials.
+    expect(mark.querySelector('svg')).not.toBeNull();
+    expect(mark).toHaveTextContent(/^$/);
+  });
+
   it('names the person when no trigger started the run', () => {
     renderWithProviders(<StarterMark row={row} />);
     expect(screen.getByLabelText('Started by Dana Lee')).toBeInTheDocument();

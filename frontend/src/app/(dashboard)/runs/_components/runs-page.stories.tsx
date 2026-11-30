@@ -7,6 +7,7 @@ import { RUN_CREATED } from '../_lib/runs-feed';
 import { RunsPage } from './runs-page';
 import {
   buildRuns,
+  buildRunsWithSenders,
   failingReloadRoutes,
   failingRunsRoutes,
   liveRunEvents,
@@ -33,6 +34,14 @@ const quiet = mockEventSource([]);
 
 export const Default: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
+};
+
+/**
+ * Runs an integration's events started: a linked sender and one matched by email show as the
+ * person, and two unmatched senders keep the trigger's mark.
+ */
+export const Senders: Story = {
+  decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
 };
 
 /** Two pages of runs, with Newer and Older below the list. */

@@ -455,6 +455,21 @@ export interface RunMessageSender {
 }
 
 /**
+ * The outside account behind the delivery that started a run, and the person it was matched to.
+ * Mirrors Go: agents.RunSender.
+ */
+export interface RunSender {
+  external_id: string;
+  /** The account's name in the outside system. */
+  name?: string;
+  /** Set when `match` is link or email. */
+  user_id?: string;
+  /** The matched person's display name. */
+  user_name?: string;
+  match: 'link' | 'email' | 'none';
+}
+
+/**
  * The event behind a trigger message, as the provider adapter summarized it at ingest.
  * Mirrors Go: agents.RunEventSummary (docs/adr/2026-11-11-run-page-record.md).
  */
@@ -564,6 +579,8 @@ export interface Run {
     trigger_name?: string;
     trigger_kind?: TriggerKind;
     delivery_id?: string;
+    /** Who caused the delivery, when the trigger's source belongs to an integration. */
+    sender?: RunSender;
   };
   /** Links to what started the run and what later deliveries joined to it; empty when none recorded. */
   sources?: RunSource[];
