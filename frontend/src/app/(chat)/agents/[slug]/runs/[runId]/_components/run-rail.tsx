@@ -78,7 +78,7 @@ function PeopleStack({ run }: { run: RunView }) {
               <Stack direction="horizontal">
                 {ps.map((p, i) => (
                   <Stack
-                    key={p.name}
+                    key={p.id}
                     style={{
                       marginLeft: i ? -6 : 0,
                       borderRadius: 999,
@@ -104,7 +104,7 @@ function PeopleStack({ run }: { run: RunView }) {
         <PopoverContent align="start">
           <Stack gap="snug" padding="tight">
             {ps.map((p) => (
-              <Stack key={p.name} direction="horizontal" align="center" gap="snug">
+              <Stack key={p.id} direction="horizontal" align="center" gap="snug">
                 <Mark p={p} />
                 <Stack gap="none" minWidth="none">
                   <Text size="supporting">{p.name}</Text>

@@ -413,7 +413,7 @@ export const slackRun = (sender?: RunSender): MockRun => {
       }),
       e(92, 'tool_result', { tool_use_id: 'l3', content: 'ok' }),
       slack(4_520, 'replied in', 'Only the evaluation agents, not the whole tenant.'),
-      person(7_800, 'Priya Nair', 'Use a role instead of one grant per agent; there are five.'),
+      person(7_800, 'Ana Ruiz', 'Use a role instead of one grant per agent; there are five.'),
       person(11_160, 'Alex Chen', 'Open the pull request against main when ready.'),
       e(11_200, 'tool_use', { id: 'l13', name: 'Bash', input: { command: 'gh pr create --fill' } }),
     ],

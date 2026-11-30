@@ -198,7 +198,8 @@ function messageEntry(
     const sender = s && {
       name: s.user_name ?? s.name ?? actor ?? s.external_id,
       match: s.match,
-      outside: [s.external_id, ...(s.name ? [s.name] : [])],
+      key: s.match !== 'none' && s.user_id ? `id:${s.user_id}` : `ext:${s.external_id}`,
+      externalId: s.external_id,
     };
     return {
       type: 'message',
@@ -211,12 +212,17 @@ function messageEntry(
     };
   }
   const name = t.sender?.name || (first && run?.created_by_name) || '';
+  const principal = t.sender?.id ?? (first ? run?.created_by : undefined);
   return {
     type: 'message',
     id: t.id,
     time,
     author: name
-      ? { kind: t.sender?.type === 'AGENT' ? 'agent' : 'person', name }
+      ? {
+          kind: t.sender?.type === 'AGENT' ? 'agent' : 'person',
+          name,
+          ...(principal ? { id: principal } : {}),
+        }
       : { kind: 'person', name: '', unrecorded: true },
     text: t.content,
     ...(t.delivery === 'failed' ? { error: t.error ?? 'The message was not sent.' } : {}),

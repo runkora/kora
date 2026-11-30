@@ -149,11 +149,15 @@ export type Entry =
         name: string;
         unrecorded?: boolean;
         /** Who caused the delivery that started the run: the matched person, or the outside account. */
+        /** A platform principal's id. */
+        id?: string;
         sender?: {
           name: string;
           match: RunSender['match'];
-          /** The outside account's id and name, which its later events carry. */
-          outside: string[];
+          /** The matched user, or the outside account for an unmatched sender. */
+          key: string;
+          /** The account's id in the outside system. */
+          externalId: string;
         };
       } & TriggerOrigin;
       text: string;
@@ -518,6 +522,8 @@ export function quietSummary(steps: Step[]): string {
 // ── People ───────────────────────────────────────────────────────────────────
 
 export interface Participant {
+  /** One per identity; two participants may share a name. */
+  id: string;
   name: string;
   kind: 'person' | 'agent' | 'trigger';
   /** How they took part: "Started it via Slack", "2 messages", "1 message · by hand". */
@@ -538,14 +544,14 @@ const SENDER_MATCH: Record<RunSender['match'], string> = {
 };
 
 /**
- * Everyone involved, from the run's messages: people by their recorded sender, the sender of the
- * delivery that started the run, people outside the platform by the event a trigger carried
- * (a GitHub login), and triggers with no person behind them.
+ * Everyone involved, from the run's messages, one entry per identity: a platform principal by its
+ * id, the sender of the delivery that started the run by its matched user or its outside account,
+ * a person an event names by that name, and a trigger with no person behind it.
  */
 export function participantsOf(run: RunView): Participant[] {
   const by = new Map<
     string,
-    { kind: Participant['kind']; messages: number; started: boolean; via?: string }
+    { name: string; kind: Participant['kind']; messages: number; started: boolean; via?: string }
   >();
   let first = true;
   let starter: Extract<Entry, { type: 'message' }>['author']['sender'];
@@ -567,12 +573,18 @@ export function participantsOf(run: RunView): Participant[] {
     if (sender) starter = sender;
     const outside =
       e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : undefined;
-    // A later event from the starting sender's outside account counts as the same person.
-    const name =
-      sender?.name ??
-      (outside !== undefined && starter?.outside.includes(outside) ? starter.name : outside) ??
-      e.author.name;
-    const prev = by.get(name);
+    // An event names its person and nothing else. It is the starter's only when that is the starter's outside id.
+    const again = outside !== undefined && outside === starter?.externalId ? starter : undefined;
+    const id =
+      (sender ?? again)?.key ??
+      (outside !== undefined
+        ? `actor:${outside}`
+        : e.author.kind === 'trigger'
+          ? `trigger:${e.author.name}`
+          : e.author.id
+            ? `id:${e.author.id}`
+            : `name:${e.author.name}`);
+    const prev = by.get(id);
     // How they reached the run: by hand, or through a provider's trigger.
     const via =
       e.author.kind !== 'trigger'
@@ -580,20 +592,21 @@ export function participantsOf(run: RunView): Participant[] {
         : e.author.via === 'manual'
           ? 'by hand'
           : `via ${(e.author.provider && PROVIDER_NAME[e.author.provider]) || e.author.name}`;
-    by.set(name, {
-      kind,
+    by.set(id, {
+      name: prev?.name ?? sender?.name ?? outside ?? e.author.name,
+      kind: prev?.kind ?? kind,
       messages: (prev?.messages ?? 0) + 1,
       started: prev?.started ?? first,
       via: prev?.via ?? (via && sender ? `${via}, ${SENDER_MATCH[sender.match]}` : via),
     });
     first = false;
   }
-  return [...by].map(([name, p]) => {
+  return [...by].map(([id, p]) => {
     const count = `${p.messages} ${p.messages === 1 ? 'message' : 'messages'}`;
     const parts = p.started
       ? [p.via ? `Started it ${p.via}` : 'Started it', p.messages > 1 ? count : '']
       : [count, p.via ?? ''];
-    return { name, kind: p.kind, detail: parts.filter(Boolean).join(' · ') };
+    return { id, name: p.name, kind: p.kind, detail: parts.filter(Boolean).join(' · ') };
   });
 }
 
