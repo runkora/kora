@@ -113,7 +113,8 @@ None at this time.
 
 **Acceptance Criteria:**
 
-- [ ] A trigger is its own resource and states the integration as its source (e.g., `source: {integration: github-example-org}`).
+- [ ] A trigger is its own resource and states the integration as its source.
+- [ ] A trigger that is already declared on a source keeps working without a change.
 - [ ] The trigger wizard's source list includes each integration and marks it as an integration.
 - [ ] GitHub and Slack triggers offer the events, fields, filters and sender restrictions they offer today.
 - [ ] Alertmanager and generic webhook sources keep their current setup and need no integration.

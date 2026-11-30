@@ -101,8 +101,9 @@ Option A applies to GitHub. Slack's hosted MCP server issues user tokens through
 
 ### Decision 7: How a Trigger Refers to an Integration
 
-*   **Option A (chosen):** `Trigger.spec.source` becomes an object with exactly one of `integration` and `triggerSource`.
-*   **Option B (rejected):** `spec.source` stays a string that holds the projected `TriggerSource` name. The manifest would not say that the trigger depends on an integration, and the trigger would report a missing source when the integration is at fault.
+*   **Option A (chosen):** `Trigger.spec.source` stays a string with its current meaning, and a new optional string field `spec.integration` holds an `Integration` name. Exactly one of the two is set. Existing declared triggers stay valid, and the manifest states the dependency on the integration.
+*   **Option B (rejected):** `spec.source` becomes an object with one of `integration` and `triggerSource`. An object-typed `source` breaks every declared `Trigger`, including those on Alertmanager and generic webhook sources.
+*   **Option C (rejected):** A trigger puts the projected `TriggerSource` name in `spec.source`. The manifest would not say that the trigger depends on an integration, and the trigger would report a missing source when the integration is at fault.
 
 ---
 
@@ -431,22 +432,22 @@ The console marks a connection, an MCP server and a trigger source as part of an
 
 ### 7. Trigger Source Reference
 
-`Trigger.spec.source` changes from a string to an object:
+`Trigger.spec` gains the optional string field `integration`:
 
 ```yaml
 spec:
   kind: webhook
-  source: { integration: github-example-org }
+  integration: github-example-org
   eventType: pull_request
   agent: code-reviewer
   promptTemplate: Review pull request {{ pull_request.html_url }}.
 ```
 
-*   Exactly one of `source.integration` and `source.triggerSource` is set. A CEL rule enforces it.
-*   `source.triggerSource` is a `TriggerSource` name in the namespace and resolves as `spec.source` does today.
-*   `source.integration` is an `Integration` name in the namespace. The operator reads that integration's `status.children.triggerSource` and resolves that `TriggerSource` to its `status.id`.
+*   `spec.source` stays a string that holds a `TriggerSource` name in the namespace, and it resolves as it does today.
+*   `spec.integration` is an `Integration` name in the namespace. The operator reads that integration's `status.children.triggerSource` and resolves that `TriggerSource` to its `status.id`.
+*   A webhook trigger sets exactly one of `spec.source` and `spec.integration`. The CEL rule that requires `source` on a webhook trigger accepts either field, and a second rule refuses both together. `integration` applies to webhook triggers only.
 *   The trigger reports `ResolvedRefs=False` with reason `RefNotFound` until the integration's trigger source is `Ready`. The message states the integration.
-*   The operator sends `kora-triggers` the resolved source id under `source/<name>` and a spec whose `source` is the `TriggerSource` name. `kora-triggers` decodes that spec into a wire type in `backend/internal/platform/declarative` that keeps `source` a string. The route and the `Item` envelope of `/internal/declared/triggers` stay as they are.
+*   The operator sends `kora-triggers` the resolved source id under `source/<name>` and a spec whose `source` is the resolved `TriggerSource` name with `integration` cleared. The `/internal/declared/triggers` contract stays as it is.
 *   A change to an `Integration` enqueues the triggers in its namespace.
 
 The API and the console keep referring to a source by id. The projected source is an ordinary `webhook_sources` row with `source = 'crd'`.
@@ -518,7 +519,7 @@ Projection into the three existing kinds keeps every enforcement point on the co
 The work ships as one stacked chain of pull requests:
 
 1.  The PRD, this ADR, the account links ADR and the console design in Storybook.
-2.  The contract package with the GitHub and Slack definitions and no `Events.Adapter` yet, the `Integration` CRD, the reconciler and its status, the registry file, the `Trigger.spec.source` object, and the read API in `kora-agents`.
+2.  The contract package with the GitHub and Slack definitions and no `Events.Adapter` yet, the `Integration` CRD, the reconciler and its status, the registry file, the `Trigger.spec.integration` field, and the read API in `kora-agents`.
 3.  Account links in identity.
 4.  Run attribution in `kora-triggers`, `kora-agents` and the inference gateway.
 5.  The Integrations list and detail pages.
@@ -535,7 +536,8 @@ The work ships as one stacked chain of pull requests:
 The local cluster checks use a stand-in provider reached through `spec.endpoints`:
 
 *   A GitHub `Integration` becomes `Ready` and its three children exist with owner references.
-*   A webhook signed with the declared secret starts a run through a `Trigger` whose `source.integration` is the integration.
+*   A webhook signed with the declared secret starts a run through a `Trigger` whose `spec.integration` is the integration.
+*   A declared `Trigger` that sets `spec.source` to a `TriggerSource` name stays `Ready` after the CRD change.
 *   An agent with a `connection:<name>:...` scope reaches the stand-in API with a minted token.
 *   A Slack `Integration` with no `endpoints.mcp` projects no `MCPServer`.
 *   A missing Secret key reports `needs_setup`, an invalid spec reports `invalid_manifest` and keeps the children, and a taken child name reports `out_of_sync`.
@@ -556,7 +558,6 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 
 *   The installation token sent to the hosted MCP server is not narrowed per tool call. The gates are the tool scope `mcp:<server>:<tool>:use` and the connection's `permissions` ceiling. An agent with one GitHub tool scope reaches GitHub with every permission in that ceiling through that tool.
 *   The egress gateway gains an endpoint that returns a credential to another service. Its safety rests on the caller check and the mesh policy.
-*   Every existing `Trigger` manifest must change `source: <name>` to `source: { triggerSource: <name> }`, including triggers on Alertmanager and generic sources.
 *   A Slack integration gives agents no tools until an admin runs a Slack MCP server and declares its endpoint.
 *   A tenant on GitHub Enterprise Server must run its own GitHub MCP server to give agents GitHub tools.
 *   `spec.endpoints.api` moves the calls kora makes. Agent traffic through the connection still matches the adapter's `github.com` host family, and a GitHub Enterprise host is not served to agents.
