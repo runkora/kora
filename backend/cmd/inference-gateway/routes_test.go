@@ -41,6 +41,7 @@ func TestInferenceRoutesUsageScopes(t *testing.T) {
 		{name: "agent insights filter in the service", path: "/v1/usage/agent-insights", scope: ""},
 		{name: "personal analytics", path: "/v1/analytics/me", scope: ""},
 		{name: "tenant analytics", path: "/v1/analytics", scope: "platform:analytics:read"},
+		{name: "started-by analytics", path: "/v1/analytics/started-by", scope: "platform:analytics:read"},
 	}
 
 	for _, tt := range tests {

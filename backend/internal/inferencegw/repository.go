@@ -81,6 +81,10 @@ type InferenceUsageRepository interface {
 	// snapshot. Empty, no error, when there is none: an email is never a name.
 	GetPersonName(ctx context.Context, tenantID, principalID string) (string, error)
 
+	// ListStartedByUsage sums the usage of trigger-started runs per person
+	// whose event started them, since the given instant, highest cost first.
+	ListStartedByUsage(ctx context.Context, tenantID string, since time.Time) ([]StartedByUsage, error)
+
 	// GetMonthlySpendByPrincipal returns per-principal spend aggregates for the
 	// tenant within the calendar month that contains the provided time value.
 	// Principals with no usage in the period are absent from the result.
@@ -875,6 +879,37 @@ func (r *PostgresInferenceUsageRepository) GetPersonName(ctx context.Context, te
 		return "", fmt.Errorf("get person name: %w", err)
 	}
 	return name, nil
+}
+
+// maxStartedByPeople caps the started-by read at the people with the highest cost.
+const maxStartedByPeople = 100
+
+// ListStartedByUsage groups the tenant's usage rows by the person recorded on
+// the row's run. runs, agent_types and user_profiles belong to other services
+// and are read at query time, as the migrations ADR permits. The person is read
+// for display only: principal_id and the budgets it drives are untouched.
+// A delegated agent's runs stay out, as they stay out of other people's run lists.
+// The profile join keeps the read to members of the tenant.
+func (r *PostgresInferenceUsageRepository) ListStartedByUsage(ctx context.Context, tenantID string, since time.Time) ([]StartedByUsage, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT r.started_by_user_id, up.display_name,
+		       COUNT(DISTINCT u.run_id), COUNT(*), COALESCE(SUM(u.total_tokens), 0), COALESCE(SUM(u.estimated_cost_usd), 0) AS cost
+		FROM   inference_usage u
+		JOIN   runs r ON r.id = u.run_id AND r.tenant_id = u.tenant_id
+		JOIN   agent_types at ON at.id = r.agent_type_id AND at.identity_mode IS DISTINCT FROM 'delegated'
+		JOIN   user_profiles up ON up.id = r.started_by_user_id AND up.tenant_id = r.tenant_id
+		WHERE  u.tenant_id = $1 AND u.created_at >= $2
+		GROUP  BY r.started_by_user_id, up.display_name
+		ORDER  BY cost DESC, r.started_by_user_id
+		LIMIT  $3`, tenantID, since, maxStartedByPeople)
+	if err != nil {
+		return nil, fmt.Errorf("started-by usage query: %w", err)
+	}
+	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[StartedByUsage])
+	if err != nil {
+		return nil, fmt.Errorf("started-by usage rows: %w", err)
+	}
+	return people, nil
 }
 
 // GetSpendByPrincipalSince returns "TYPE:id" (policy.BudgetKey.String) → total

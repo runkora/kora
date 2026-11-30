@@ -162,6 +162,35 @@ func (c *Controller) handleAnalyticsPrincipalByID(w http.ResponseWriter, r *http
 	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
 }
 
+// ─── GET /v1/analytics/started-by ────────────────────────────────────────────
+
+// handleAnalyticsStartedBy handles GET /v1/analytics/started-by.
+//
+// Returns the usage of trigger-started runs per person whose event started
+// them, over the days window of GET /v1/analytics/principals. Requires the
+// platform:analytics:read scope through the "/v1/analytics" route prefix.
+func (c *Controller) handleAnalyticsStartedBy(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	ctx, span := tracer.Start(ctx, "inferencegw.Controller.handleAnalyticsStartedBy")
+	defer span.End()
+
+	filter, apiErr, parseErr := parseAnalyticsPrincipalsFilter(r.URL.Query())
+	if apiErr != nil {
+		api.ErrorResponse(ctx, w, c.logger, apiErr, parseErr)
+		return
+	}
+	span.SetAttributes(observability.AnalyticsPrincipalsDaysKey.Int(filter.Days))
+
+	resp, err := c.svc.AnalyticsStartedBy(ctx, filter.Days)
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
+		return
+	}
+
+	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
+}
+
 // ─── shared parameter parsing ─────────────────────────────────────────────────
 
 var validDays = []int{7, 30, 90}

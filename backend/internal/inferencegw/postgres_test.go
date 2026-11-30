@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,5 +215,81 @@ func TestPostgres_GetPersonName(t *testing.T) {
 		if got, err := repo.GetPersonName(ctx, tenant, id); err != nil || got != want {
 			t.Errorf("GetPersonName(%s) = %q, %v; want %q", id, got, err, want)
 		}
+	}
+}
+
+// The started-by read sums the usage of a person's trigger-started runs and
+// names them by display name. It leaves out runs with no matched person, runs
+// of a delegated agent, usage before the window and every other tenant. The
+// person is charged nothing: the usage rows keep the agent as their principal.
+func TestPostgres_ListStartedByUsage(t *testing.T) {
+	repo, pool, tenant := testUsageRepo(t)
+	ctx := context.Background()
+	other := "other-" + tenant
+	tenants := []string{tenant, other}
+	t.Cleanup(func() {
+		for _, table := range []string{"inference_usage", "runs", "agent_types", "user_profiles"} {
+			_, _ = pool.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = ANY($1)`, tenants)
+		}
+	})
+	agent := "spiffe://runkora.test/tenant/t/agent/coder"
+	auto, delegated := uuid.NewString(), uuid.NewString()
+	if _, err := pool.Exec(ctx, `INSERT INTO agent_types (id, tenant_id, name, slug, identity_mode) VALUES
+		($1, $3, 'Coder', 'coder-' || $1, 'autonomous'), ($2, $3, 'Helper', 'helper-' || $2, 'delegated')`, auto, delegated, tenant); err != nil {
+		t.Fatalf("insert agent types: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO user_profiles (id, tenant_id, email, display_name) VALUES
+		('dana', $1, 'dana.lee@example.org', 'Dana Lee'), ('kim', $1, 'kim.wells@example.org', ''), ('dana', $2, 'dana@example.org', 'Dana Elsewhere')`,
+		tenant, other); err != nil {
+		t.Fatalf("insert profiles: %v", err)
+	}
+	// run seeds a run started by person's event with requests usage rows of 100 tokens and $0.50 each.
+	run := func(runTenant, agentType, person string, requests int, age time.Duration) {
+		t.Helper()
+		id := uuid.NewString()
+		if _, err := pool.Exec(ctx, `INSERT INTO runs (id, tenant_id, agent_type_id, created_by, started_by_user_id)
+			VALUES ($1, $2, $3, 'trigger-source:src-1', NULLIF($4, ''))`, id, runTenant, agentType, person); err != nil {
+			t.Fatalf("insert run: %v", err)
+		}
+		for range requests {
+			if _, err := pool.Exec(ctx, `
+				INSERT INTO inference_usage (id, tenant_id, principal_id, principal_type, model_id, status, run_id, total_tokens, estimated_cost_usd, created_at)
+				VALUES ($1, $2, $3, 'AGENT', 'm', 'success', $4, 100, 0.5, $5)`,
+				uuid.NewString(), runTenant, agent, id, time.Now().Add(-age)); err != nil {
+				t.Fatalf("insert usage: %v", err)
+			}
+		}
+	}
+	run(tenant, auto, "dana", 2, time.Hour)
+	run(tenant, auto, "dana", 1, 2*time.Hour)
+	run(tenant, auto, "kim", 1, time.Hour)
+	run(tenant, auto, "", 4, time.Hour)            // an unmatched sender
+	run(tenant, delegated, "dana", 8, time.Hour)   // a delegated agent's run
+	run(tenant, auto, "dana", 16, 40*24*time.Hour) // before the window
+	run(tenant, auto, "dana", 0, time.Hour)        // no usage
+	run(other, auto, "dana", 32, time.Hour)        // another tenant's usage
+
+	got, err := repo.ListStartedByUsage(ctx, tenant, time.Now().AddDate(0, 0, -30))
+	if err != nil {
+		t.Fatalf("ListStartedByUsage: %v", err)
+	}
+	want := []StartedByUsage{
+		{UserID: "dana", DisplayName: "Dana Lee", RunCount: 2, RequestCount: 3, TotalTokens: 300, EstimatedCostUSD: 1.5},
+		{UserID: "kim", DisplayName: "", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("started-by usage = %+v, want %+v", got, want)
+	}
+	if elsewhere, err := repo.ListStartedByUsage(ctx, "nobody-"+tenant, time.Now().AddDate(0, 0, -30)); err != nil || len(elsewhere) != 0 {
+		t.Errorf("another tenant reads %+v, %v", elsewhere, err)
+	}
+
+	// D4 and D14: the match charges nobody. Dana's spend is zero and the agent's is everything in the tenant.
+	since := time.Now().AddDate(0, 0, -30)
+	if spend, err := repo.GetSpendSince(ctx, tenant, "dana", since); err != nil || spend != 0 {
+		t.Errorf("the matched person's spend = %v, %v; want 0", spend, err)
+	}
+	if spend, err := repo.GetSpendSince(ctx, tenant, agent, since); err != nil || spend != 8 {
+		t.Errorf("the agent's spend = %v, %v; want 8", spend, err)
 	}
 }
