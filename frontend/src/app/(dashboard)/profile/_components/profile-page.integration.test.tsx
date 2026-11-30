@@ -84,7 +84,9 @@ describe('ProfilePage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
 
-    expect(await screen.findByText('Could not start the sign-in. Try again.')).toBeVisible();
+    expect(
+      await screen.findByText('This integration does not support account linking.'),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeEnabled();
   });
 
@@ -161,6 +163,31 @@ describe('ProfilePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByText(/Could not unlink/)).not.toBeInTheDocument();
+  });
+
+  it('gives each refusal of the callback its own line', async () => {
+    serveLinks(LINKS);
+    const { rerender } = renderProfile({ notice: { error: 'wrong_organization' } });
+    expect(
+      await screen.findByText('That account does not belong to this integration.'),
+    ).toBeVisible();
+
+    for (const [code, line] of [
+      ['conflict', 'Another link was in progress. Try again.'],
+      ['sign_in_failed', 'The sign-in was refused.'],
+      ['linking_unavailable', 'Account linking is not set up for this integration.'],
+      ['something_new', 'Could not link the account. Try again.'],
+    ]) {
+      rerender(
+        <ProfilePage
+          {...PERSON}
+          explain={{ ok: true, data: EXPLAIN }}
+          tokens={TOKENS_OK}
+          notice={{ error: code }}
+        />,
+      );
+      expect(screen.getByText(line)).toBeVisible();
+    }
   });
 
   it('explains a sign-in that came back refused', async () => {

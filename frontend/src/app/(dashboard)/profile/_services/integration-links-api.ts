@@ -3,9 +3,10 @@
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
 import type { IntegrationLink } from '@runkora/shared/api';
 
-/** A failed call: the HTTP status, and 0 when the server was not reached. */
+/** A failed call: the HTTP status (0 when the server was not reached) and the backend's error code. */
 export interface LinkError {
   status: number;
+  code?: string;
 }
 
 export type LinkResult<T> = { data: T; error: null } | { data: null; error: LinkError };
@@ -14,8 +15,8 @@ export type LinkResult<T> = { data: T; error: null } | { data: null; error: Link
 async function call<T>(url: string, init: RequestInit): Promise<LinkResult<T | null>> {
   try {
     const res = await fetch(url, { cache: 'no-store', ...init });
-    if (!res.ok) return { data: null, error: { status: res.status } };
-    const body = (await res.json().catch(() => ({}))) as { data?: T };
+    const body = (await res.json().catch(() => ({}))) as { data?: T; code?: string };
+    if (!res.ok) return { data: null, error: { status: res.status, code: body.code } };
     return { data: body.data ?? null, error: null };
   } catch {
     return { data: null, error: { status: 0 } };

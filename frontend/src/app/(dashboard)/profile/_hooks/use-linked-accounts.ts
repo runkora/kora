@@ -16,8 +16,8 @@ export interface LinkedAccountsState {
   loadError: LinkError | null;
   /** The integration whose sign-in is being opened. */
   starting: string | null;
-  /** Set when a sign-in could not be started. */
-  startFailed: boolean;
+  /** The error code of a sign-in that could not be started. */
+  startError: string | null;
   /** Sends the browser to the outside system's sign-in page. */
   link(integration: string): Promise<void>;
   /** Removes a link and reloads the list. Resolves to the failure, or null. */
@@ -29,7 +29,7 @@ export function useLinkedAccounts(): LinkedAccountsState {
   const [links, setLinks] = useState<IntegrationLink[] | null>(null);
   const [loadError, setLoadError] = useState<LinkError | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
-  const [startFailed, setStartFailed] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,7 +43,7 @@ export function useLinkedAccounts(): LinkedAccountsState {
 
   const link = useCallback(async (integration: string) => {
     setStarting(integration);
-    setStartFailed(false);
+    setStartError(null);
     const result = await startIntegrationLink(integration);
     if (result.error === null && isSafeUrl(result.data)) {
       // The row stays in its waiting state until the browser leaves the page.
@@ -51,7 +51,7 @@ export function useLinkedAccounts(): LinkedAccountsState {
       return;
     }
     setStarting(null);
-    setStartFailed(true);
+    setStartError(result.error?.code ?? 'failed');
   }, []);
 
   const unlink = useCallback(async (integration: string) => {
@@ -71,5 +71,5 @@ export function useLinkedAccounts(): LinkedAccountsState {
     return null;
   }, []);
 
-  return { links, loadError, starting, startFailed, link, unlink };
+  return { links, loadError, starting, startError, link, unlink };
 }

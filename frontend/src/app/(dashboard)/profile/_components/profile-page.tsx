@@ -87,8 +87,15 @@ const TableError = ({ children }: { children: React.ReactNode }) => (
   </Text>
 );
 
+/** One line for each reason a link did not happen, by the code the backend or the callback gives. */
 const LINK_ERRORS: Record<string, string> = {
   account_already_linked: 'That account is already linked to another person.',
+  wrong_organization: 'That account does not belong to this integration.',
+  conflict: 'Another link was in progress. Try again.',
+  sign_in_failed: 'The sign-in was refused.',
+  linking_unavailable: 'Account linking is not set up for this integration.',
+  linking_not_supported: 'This integration does not support account linking.',
+  forbidden: 'This sign-in was started by another person.',
   invalid_state: 'The sign-in expired. Link the account again.',
   unauthorized: 'The sign-in expired. Link the account again.',
   cancelled: 'The sign-in was cancelled.',
@@ -98,13 +105,19 @@ const LINK_ERRORS: Record<string, string> = {
 function LinkNoticeBanner({
   notice,
   links,
-  startFailed,
+  startError,
 }: {
   notice: LinkNotice | null;
   links: IntegrationLink[] | null;
-  startFailed: boolean;
+  startError: string | null;
 }) {
-  if (startFailed) return <Alert variant="error">Could not start the sign-in. Try again.</Alert>;
+  if (startError !== null) {
+    return (
+      <Alert variant="error">
+        {LINK_ERRORS[startError] ?? 'Could not start the sign-in. Try again.'}
+      </Alert>
+    );
+  }
   if (notice === null) return null;
   if ('error' in notice) {
     return (
@@ -425,7 +438,7 @@ export function ProfilePage({
   return (
     <Stack gap="comfortable">
       <ProfileHeader name={name} email={email} principalId={principalId} tenantId={tenantId} />
-      <LinkNoticeBanner notice={notice} links={accounts.links} startFailed={accounts.startFailed} />
+      <LinkNoticeBanner notice={notice} links={accounts.links} startError={accounts.startError} />
       <LinkedAccounts accounts={accounts} onUnlink={openUnlink} />
       <Permissions explain={explain} />
       <ApiKeys tokens={tokens} />
