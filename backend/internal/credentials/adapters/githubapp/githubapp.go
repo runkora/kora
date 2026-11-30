@@ -111,14 +111,12 @@ type Adapter struct {
 	// newAPI builds the client for a connection's api_base_url, held to the
 	// addresses an Integration in namespace may call. Nil refuses such a
 	// connection.
-	newAPI func(baseURL, namespace string) API
+	newAPI func(baseURL, namespace string, pins map[string]string) API
 
 	mu    sync.Mutex
 	cache map[string]credentials.Credential
 	// instPermsCache is keyed by API base URL and installation id.
 	instPermsCache map[string]cachedInstPerms
-	// apis holds one client per api_base_url.
-	apis map[string]API
 }
 
 // New constructs an Adapter backed by the given GitHub client and secret
@@ -130,34 +128,23 @@ func New(api API, secrets credentials.SecretResolver, logger logging.Logger) *Ad
 		logger:         logger,
 		now:            time.Now,
 		cache:          make(map[string]credentials.Credential),
-		instPermsCache: make(map[string]cachedInstPerms),
-		apis:           make(map[string]API),
-	}
+		instPermsCache: make(map[string]cachedInstPerms)}
 }
 
 // WithAPIForBaseURL sets how the adapter builds the client for a connection
 // that declares api_base_url.
-func (a *Adapter) WithAPIForBaseURL(newAPI func(baseURL, namespace string) API) *Adapter {
+func (a *Adapter) WithAPIForBaseURL(newAPI func(baseURL, namespace string, pins map[string]string) API) *Adapter {
 	a.newAPI = newAPI
 	return a
 }
 
-// apiFor returns the client for a connection's API base URL, built once per
-// URL and namespace. A client that may dial a namespace's Service is never
-// shared with a connection outside that namespace.
-func (a *Adapter) apiFor(baseURL, namespace string) API {
+// apiFor returns the client for a connection's API base URL. The declared
+// endpoint client keeps no connection, so one is built for each Connector.
+func (a *Adapter) apiFor(conn credentials.Connection, baseURL string) API {
 	if baseURL == "" {
 		return a.api
 	}
-	key := namespace + "|" + baseURL
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	api, ok := a.apis[key]
-	if !ok {
-		api = a.newAPI(baseURL, namespace)
-		a.apis[key] = api
-	}
-	return api
+	return a.newAPI(baseURL, conn.Namespace, conn.EndpointPins)
 }
 
 // Type reports the adapter type served.
@@ -195,7 +182,7 @@ func (a *Adapter) Open(conn credentials.Connection) (credentials.Connector, erro
 	if cfg.APIBaseURL != "" && (conn.Integration == "" || a.newAPI == nil) {
 		return nil, fmt.Errorf("%w: github_app api_base_url is set only by an Integration", credentials.ErrInvalidConfig)
 	}
-	return &connector{adapter: a, conn: conn, cfg: cfg, api: a.apiFor(cfg.APIBaseURL, conn.Namespace)}, nil
+	return &connector{adapter: a, conn: conn, cfg: cfg, api: a.apiFor(conn, cfg.APIBaseURL)}, nil
 }
 
 // connector is the adapter bound to one connection. It holds the decoded
@@ -1175,8 +1162,10 @@ func (c *connector) MintStandalone(ctx context.Context) (credentials.Credential,
 	// A request with no permissions gets every permission of the installation.
 	perms := cfg.Permissions
 
-	// Prefixed so the egress path never returns this token for a narrower request.
-	cacheKey := "standalone|" + a.cacheKey(conn.ID, nil, perms)
+	// Prefixed so the egress path never returns this token for a narrower
+	// request. The App, the installation and the API are in the key: a token
+	// minted before the Integration changed them is not sent to its new endpoint.
+	cacheKey := fmt.Sprintf("standalone|%s|%d|%s|", cfg.AppID, cfg.InstallationID, cfg.APIBaseURL) + a.cacheKey(conn.ID, nil, perms)
 	if cred, ok := a.cached(cacheKey); ok {
 		return cred, nil
 	}

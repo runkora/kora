@@ -1,7 +1,6 @@
 package toolgateway
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
-	"github.com/runkora/kora/backend/internal/platform/logging"
 	mcpkit "github.com/runkora/kora/backend/internal/platform/mcp"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 )
@@ -62,7 +60,11 @@ func mintedUpstream(t *testing.T) (endpoint string, requests *atomic.Int32) {
 func TestUpstreamCredentials_MintedFromConnection(t *testing.T) {
 	minter := &fakeMinter{}
 	creds := NewUpstreamCredentials("", minter)
-	srv := Server{TenantID: "example", Name: "github-example-org", AuthConnection: "github-example-org"}
+	// A public address literal: the endpoint check passes without a lookup.
+	srv := Server{
+		TenantID: "example", Name: "github-example-org", AuthConnection: "github-example-org",
+		IntegrationNamespace: "kora-tenant-example", Endpoint: "https://8.8.8.8/mcp",
+	}
 
 	// Introspection has no caller. A caller's own token is never sent.
 	for _, caller := range []*Caller{nil, {Bearer: "agent-token", Delegation: "delegation", RunID: "run-1"}} {
@@ -80,7 +82,7 @@ func TestUpstreamCredentials_MintedFromConnection(t *testing.T) {
 		t.Errorf("a refused mint: err = %v, want ErrCredentialUnavailable", err)
 	}
 	// A global server has no tenant to mint for, and a gateway with no minter fails closed.
-	global := Server{Name: "github", AuthConnection: "github"}
+	global := Server{Name: "github", AuthConnection: "github", IntegrationNamespace: "kora-system", Endpoint: srv.Endpoint}
 	if _, err := creds.Headers(context.Background(), global, nil); !errors.Is(err, ErrCredentialUnavailable) {
 		t.Errorf("a global server: err = %v, want ErrCredentialUnavailable", err)
 	}
@@ -89,56 +91,22 @@ func TestUpstreamCredentials_MintedFromConnection(t *testing.T) {
 	}
 }
 
-// Introspection and tools/call both reach the upstream with the minted token,
-// and the token is in no log line.
-func TestMintedCredentialReachesUpstream(t *testing.T) {
-	endpoint, requests := mintedUpstream(t)
-	var logs bytes.Buffer
-	logger := logging.NewLoggerWithOutput(&logs)
-	creds := NewUpstreamCredentials("", &fakeMinter{})
-	srv := Server{TenantID: "example", Name: "github-example-org", Endpoint: endpoint, AuthConnection: "github-example-org"}
-
-	i := NewIntrospector(creds, "test", logger)
-	i.Sync(context.Background(), []Server{srv}, true)
-	if s := i.Snapshot()[0]; s.State != StateOK || len(s.Tools) != 1 || s.Tools[0].Name != "list_issues" {
-		t.Fatalf("introspection: %+v", s)
-	}
-	if _, err := NewProxy(creds, "test", logger).CallTool(context.Background(), srv, "list_issues", nil, &Caller{Bearer: "agent-token"}); err != nil {
-		t.Fatalf("CallTool: %v", err)
-	}
-
-	// A failed mint reaches no upstream.
-	before := requests.Load()
-	failing := NewUpstreamCredentials("", &fakeMinter{err: errors.New("refused")})
-	if _, err := NewProxy(failing, "test", logger).CallTool(context.Background(), srv, "list_issues", nil, nil); !errors.Is(err, ErrCredentialUnavailable) {
-		t.Errorf("CallTool with a failed mint: err = %v", err)
-	}
-	if requests.Load() != before {
-		t.Error("the upstream was called without a credential")
-	}
-	if strings.Contains(logs.String(), mintedToken) {
-		t.Errorf("the token is in the logs: %s", logs.String())
-	}
-}
-
-// An endpoint an Integration declares outside its namespace gets no token and
-// no call when its host resolves to an address that is not public.
-func TestIntegrationEndpointHeldToPublicAddresses(t *testing.T) {
+// A server gets no token and no call when an Integration declared its endpoint
+// and the host resolves to an address kora must not call, or when no
+// Integration projects it at all.
+func TestMintRefusedForUncheckedEndpoints(t *testing.T) {
 	endpoint, requests := mintedUpstream(t)
 	minter := &fakeMinter{}
-	creds := NewUpstreamCredentials("", minter)
+	proxy := NewProxy(NewUpstreamCredentials("", minter), "test", testLogger())
 	srv := Server{
 		TenantID: "example", Name: "github-example-org", AuthConnection: "github-example-org",
 		IntegrationNamespace: "kora-tenant-example",
 		// A name that resolves to loopback, as a rebound public name would.
 		Endpoint: strings.Replace(endpoint, "127.0.0.1", "localhost", 1),
 	}
-	_, err := NewProxy(creds, "test", testLogger()).CallTool(context.Background(), srv, "list_issues", nil, nil)
+	_, err := proxy.CallTool(context.Background(), srv, "list_issues", nil, nil)
 	if !errors.Is(err, ErrUpstreamFailed) || !errors.Is(err, integrations.ErrAddressRefused) {
-		t.Errorf("CallTool = %v, want a refused private address", err)
-	}
-	if len(minter.calls) != 0 || requests.Load() != 0 {
-		t.Errorf("mints = %v, upstream requests = %d, want none", minter.calls, requests.Load())
+		t.Errorf("CallTool = %v, want a refused address", err)
 	}
 
 	// The dial refuses the address even when the name resolved to a public one a moment before.
@@ -152,15 +120,22 @@ func TestIntegrationEndpointHeldToPublicAddresses(t *testing.T) {
 		_ = resp.Body.Close()
 	}
 	if !errors.Is(err, integrations.ErrAddressRefused) {
-		t.Errorf("dial to a private address: err = %v", err)
-	}
-	if requests.Load() != 0 {
-		t.Error("the upstream was reached")
+		t.Errorf("dial to a loopback address: err = %v", err)
 	}
 
-	// A hand-declared server keeps today's behaviour and reaches the same address.
-	standalone := Server{TenantID: "example", Name: "mine", Endpoint: endpoint, AuthConnection: "github-example-org"}
-	if _, err := NewProxy(creds, "test", testLogger()).CallTool(context.Background(), standalone, "list_issues", nil, nil); err != nil {
-		t.Errorf("a server no Integration projects: %v", err)
+	// A hand-declared server that names a connection is never minted for.
+	handWritten := Server{TenantID: "example", Name: "mine", Endpoint: endpoint, AuthConnection: "github-example-org"}
+	if _, err := proxy.CallTool(context.Background(), handWritten, "list_issues", nil, nil); !errors.Is(err, ErrCredentialUnavailable) {
+		t.Errorf("a server no Integration projects: err = %v, want ErrCredentialUnavailable", err)
+	}
+
+	// A refused mint reaches no upstream.
+	srv.Endpoint = "https://8.8.8.8/mcp"
+	failing := NewProxy(NewUpstreamCredentials("", &fakeMinter{err: errors.New("refused")}), "test", testLogger())
+	if _, err := failing.CallTool(context.Background(), srv, "list_issues", nil, nil); !errors.Is(err, ErrCredentialUnavailable) {
+		t.Errorf("CallTool with a failed mint: err = %v", err)
+	}
+	if len(minter.calls) != 0 || requests.Load() != 0 {
+		t.Errorf("mints = %v, upstream requests = %d, want none", minter.calls, requests.Load())
 	}
 }

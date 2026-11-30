@@ -61,9 +61,12 @@ type Connection struct {
 	// empty for a standalone connection.
 	Integration string `json:"integration,omitempty"`
 	// Namespace is the Kubernetes namespace the connection is declared in.
-	Namespace string    `json:"namespace,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Namespace string `json:"namespace,omitempty"`
+	// EndpointPins maps each in-namespace Service host the connection's
+	// Integration declares to its verified address.
+	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 // CallerIdentity is the verified identity of the agent whose run is making the

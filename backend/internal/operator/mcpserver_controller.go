@@ -28,7 +28,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -97,15 +99,9 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// the aggregator: a valid server must be (re)included, and an invalid one
 	// must be excluded (e.g. it was valid before and the spec just regressed).
 	vErr := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace)
-	// The Connection can be written after its server is first reconciled, and
-	// no watch reports it. A refused server is checked again.
-	var invalid ctrl.Result
 	if vErr == nil {
 		vErr = checkAuthConnectionOwner(ctx, r.Client, srv)
-		switch {
-		case errors.Is(vErr, ErrMCPServerConnectionNotOwned):
-			invalid.RequeueAfter = declaredRetry
-		case vErr != nil:
+		if vErr != nil && !errors.Is(vErr, ErrMCPServerConnectionNotOwned) {
 			return ctrl.Result{}, vErr
 		}
 	}
@@ -120,7 +116,7 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			logging.Field{Key: "namespace", Value: srv.Namespace},
 			logging.Field{Key: "reason", Value: vErr.Error()},
 		)
-		return invalid, r.setStatus(ctx, srv, MCPServerPhaseInvalid,
+		return ctrl.Result{}, r.setStatus(ctx, srv, MCPServerPhaseInvalid,
 			metav1.ConditionFalse, "SpecInvalid", vErr.Error())
 	}
 
@@ -263,7 +259,16 @@ func (r *MCPServerReconciler) setStatus(
 
 // SetupWithManager registers the controller with the controller-runtime Manager.
 func (r *MCPServerReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// The same-owner rule reads the Integration and the Connection that share
+	// the server's name, and the registry entry carries the Integration's
+	// verified endpoint addresses from its status.
+	sameName := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		return []reconcile.Request{{NamespacedName: client.ObjectKeyFromObject(obj)}}
+	})
+	specChanged := builder.WithPredicates(predicate.GenerationChangedPredicate{})
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&MCPServer{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		For(&MCPServer{}, specChanged).
+		Watches(&Integration{}, sameName).
+		Watches(&Connection{}, sameName, specChanged).
 		Complete(r)
 }

@@ -109,7 +109,7 @@ func (s Server) checkEndpoint(ctx context.Context) error {
 		return fmt.Errorf("%w: resolve endpoint host: %w", ErrUpstreamFailed, err)
 	}
 	for _, addr := range addrs {
-		if err := integrations.CheckAddress(u.Hostname(), s.IntegrationNamespace, addr); err != nil {
+		if err := integrations.CheckAddress(u.Hostname(), s.IntegrationNamespace, s.EndpointPins, addr); err != nil {
 			return fmt.Errorf("%w: %w", ErrUpstreamFailed, err)
 		}
 	}
@@ -119,7 +119,9 @@ func (s Server) checkEndpoint(ctx context.Context) error {
 func (u upstreamCredentials) credentialHeaders(ctx context.Context, srv Server, caller *Caller) (http.Header, error) {
 	h := http.Header{}
 	if srv.AuthConnection != "" {
-		if u.minter == nil || srv.TenantID == "" {
+		// Only a server an Integration projects is minted for, and its
+		// endpoint is then held to the addresses that Integration may call.
+		if u.minter == nil || srv.TenantID == "" || srv.IntegrationNamespace == "" {
 			return nil, fmt.Errorf("%w: connection %q", ErrCredentialUnavailable, srv.AuthConnection)
 		}
 		tok, err := u.minter.MintConnectionToken(ctx, srv.TenantID, srv.AuthConnection)
@@ -169,7 +171,7 @@ func upstreamClient(timeout time.Duration, headers http.Header, srv Server) (*ht
 		// An Integration declared the endpoint. Each connection is checked on
 		// the address it resolves to, and none is kept for a later call.
 		t.base = &http.Transport{
-			DialContext:         httpclient.DeclaredEndpointDialContext(srv.IntegrationNamespace),
+			DialContext:         httpclient.DeclaredEndpointDialContext(srv.IntegrationNamespace, srv.EndpointPins),
 			DisableKeepAlives:   true,
 			TLSHandshakeTimeout: 10 * time.Second,
 		}

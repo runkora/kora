@@ -99,6 +99,9 @@ type mcpServerRegistryEntry struct {
 	// the server. The tool-gateway holds such a server's endpoint to public
 	// addresses and Services of that namespace.
 	IntegrationNamespace string `json:"integration_namespace,omitempty"`
+	// EndpointPins is that Integration's status.endpointPins: the verified
+	// address of each in-namespace Service host it declares.
+	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
 
 	namespace string
 	auth      *MCPServerAuth
@@ -245,6 +248,21 @@ func (a *MCPServerAggregator) collect(ctx context.Context, nsToTenant map[string
 			logging.Field{Key: "namespace", Value: s.Namespace},
 			logging.Field{Key: "reason", Value: s.Reason},
 		)
+	}
+	// An Integration's server is dialed only at the addresses the Integration verified.
+	for i := range entries {
+		e := &entries[i]
+		if e.IntegrationNamespace == "" {
+			continue
+		}
+		integ := &Integration{}
+		if err := a.client.Get(ctx, client.ObjectKey{Namespace: e.namespace, Name: e.Name}, integ); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, fmt.Errorf("get Integration %s/%s: %w", e.namespace, e.Name, err)
+		}
+		e.EndpointPins = integ.Status.EndpointPins
 	}
 	return entries, nil
 }

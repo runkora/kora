@@ -356,8 +356,8 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 		ghclient.NewClient(ghclient.DefaultBaseURL, logger),
 		secretResolver,
 		logger,
-	).WithAPIForBaseURL(func(baseURL, namespace string) githubapp.API {
-		return ghclient.NewEndpointClient(baseURL, namespace, logger)
+	).WithAPIForBaseURL(func(baseURL, namespace string, pins map[string]string) githubapp.API {
+		return ghclient.NewEndpointClient(baseURL, namespace, pins, logger)
 	}))
 	// Static ServiceAccount bearer token, reusing the same k8sfile secret
 	// resolver instance as githubapp. No minting, no cache.

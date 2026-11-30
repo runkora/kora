@@ -483,13 +483,15 @@ The API and the console keep referring to a source by id. The projected source i
 
 **Registration.** `MCPServer.spec.auth` gains the field `connection`, a reference by name to a `Connection` beside the server. Exactly one of `auth.headers` and `auth.connection` is set, and the operator marks a server that sets both or neither `Invalid`. The projection reads only the headers of `Integration.spec.tools.auth`.
 
-The operator accepts `auth.connection` only on the pair an `Integration` projects (the same-owner rule):
+The operator accepts `auth.connection` only on the pair an `Integration` projects now (the same-owner rule):
 
-*   The `MCPServer` and the `Connection` each carry a controller owner reference with the UID of one `Integration`.
-*   Each carries that `Integration`'s name. The `Integration` reconciler overwrites the spec of the child with its name, and a controller reference copied onto a resource with another name does not pass.
-*   The `MCPServer` reconciler marks any other server `Invalid` with reason `SpecInvalid`, and the aggregator leaves it out of `servers.json`. The reconciler checks a refused server again every 30 seconds. Its `Connection` can be written after it.
+*   The `MCPServer` and the `Connection` each carry a controller owner reference with the UID of one `Integration`, and each carries that `Integration`'s name. A controller reference copied onto a resource with another name does not pass.
+*   The `Integration` exists, is not being deleted and passes its definition's validation.
+*   The server's `endpoint` and `auth.connection` equal the values the `Integration` projects, and the connection's `adapter`, `baseHost`, `secretRef`, `secretKey` and `config` equal the projected ones. An edit made to a child while its `Integration` is at fault does not pass.
+*   The `MCPServer` reconciler marks any other server `Invalid` with reason `SpecInvalid`, and the aggregator leaves it out of `servers.json`. The reconciler watches the `Integration` and the `Connection` that share the server's name.
+*   An `Integration` whose spec becomes invalid loses its minted credential until the spec is valid again. Its children stay.
 
-For an accepted server the aggregator writes the connection name to the `servers.json` entry as `auth_connection`. For every server an `Integration` projects it writes the namespace as `integration_namespace`. The connection aggregator writes the projecting `Integration`'s name to the `connections.json` entry as `integration`, and the connection's namespace as `namespace`.
+For an accepted server the aggregator writes the connection name to the `servers.json` entry as `auth_connection`. For every server an `Integration` projects it writes the namespace as `integration_namespace` and the `Integration`'s `status.endpointPins` as `endpoint_pins`. The connection aggregator writes three fields to the `connections.json` entry of a connection that passes the rule: the `Integration`'s name as `integration`, its namespace as `namespace` and its pins as `endpoint_pins`.
 
 **Mint endpoint.** The egress gateway serves `POST /internal/connections/{name}/token` on its admin listener under the base path `/api/v1`, beside `GET /connections`:
 
@@ -497,10 +499,10 @@ For an accepted server the aggregator writes the connection name to the `servers
 *   The response is `{"token": "ghs_...", "expires_at": "2026-12-01T10:30:00Z"}` with `Cache-Control: no-store`.
 *   The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "tool-gateway")`. The AuthorizationPolicy `kora-egress-gateway-mint` denies `/api/v1/internal/*` to every principal except `<trustDomain>/system/tool-gateway`, and the edge does not route it.
 *   It answers 404 for a connection the tenant does not have, 403 for a connection whose registry entry has no `integration`, and 409 for a connection whose adapter cannot mint a standalone token or whose upstream refuses the declared permissions.
-*   The GitHub App adapter gains a mint with no classified action. It asks for the connection's `permissions` ceiling across the installation's repositories. A connection with no ceiling sends no permission list, and GitHub then grants the installation's permissions. It caches the token until one minute before expiry under its own cache key prefix, and the egress path never returns that token.
+*   The GitHub App adapter gains a mint with no classified action. It asks for the connection's `permissions` ceiling across the installation's repositories. A connection with no ceiling sends no permission list, and GitHub then grants the installation's permissions. It caches the token until one minute before expiry under its own cache key prefix, and the egress path never returns that token. The key holds the App id, the installation id and the API base URL.
 *   The gateway logs the tenant, the connection, the integration and the expiry of each mint, and never the token.
 
-**Client.** The tool gateway calls the endpoint through a new typed client, `backend/internal/platform/clients/egressgateway/client.go`, with its own system token from `SelfTokenSource`. `UpstreamCredentials` gains a third branch: a server with `auth_connection` gets `Authorization: Bearer <token>` from the client. The branch works with a nil caller for introspection. The tool gateway asks for the token on each upstream session and keeps no copy. The egress gateway's cache is the only one.
+**Client.** The tool gateway calls the endpoint through a new typed client, `backend/internal/platform/clients/egressgateway/client.go`, with its own system token from `SelfTokenSource`. `UpstreamCredentials` gains a third branch: a server with `auth_connection` and `integration_namespace` gets `Authorization: Bearer <token>` from the client. A server with `auth_connection` and no `integration_namespace` gets no token and no call. The branch works with a nil caller for introspection. The tool gateway asks for the token on each upstream session and keeps no copy. The egress gateway's cache is the only one.
 
 ### 9. Endpoint Overrides
 
@@ -536,9 +538,9 @@ The MCP endpoint keeps the in-namespace form. The tool gateway already calls a s
 *   **`oauthToken`:** The token endpoint that identity calls to exchange the sign-in code. Defaults: `https://github.com/login/oauth/access_token` and `https://slack.com/api/openid.connect.token`.
 *   **`mcp`:** The MCP server endpoint.
 
-The adapter config key for the override is `api_base_url`. The GitHub App adapter builds one GitHub client for each pair of `api_base_url` and connection namespace, through `NewForDeclaredEndpoint`. The single client built with `ghclient.DefaultBaseURL` in `newAdapterRegistry` (`backend/cmd/egress-gateway/main.go`) becomes the default for a connection with no `api_base_url`. The adapter refuses `api_base_url` on a connection whose registry entry has no `integration`. Only the `Integration` validates the URL.
+The adapter config key for the override is `api_base_url`. The GitHub App adapter builds a GitHub client for that URL through `NewForDeclaredEndpoint`, with the namespace and the pins of the connection's registry entry. The single client built with `ghclient.DefaultBaseURL` in `newAdapterRegistry` (`backend/cmd/egress-gateway/main.go`) becomes the default for a connection with no `api_base_url`. The adapter refuses `api_base_url` on a connection whose registry entry has no `integration`. Only the `Integration` validates the URL.
 
-The tool gateway applies the address check to a server whose `servers.json` entry carries `integration_namespace`. It resolves the endpoint host and checks every address before it reads or mints a credential, and its dialer checks the connected address again. A server with no `integration_namespace` is a hand-declared `MCPServer` and is dialed as before.
+The tool gateway applies the address check to a server whose `servers.json` entry carries `integration_namespace`, with that entry's `endpoint_pins`. It resolves the endpoint host and checks every address before it reads or mints a credential, and its dialer checks the connected address again. A server with no `integration_namespace` is a hand-declared `MCPServer` and is dialed as before.
 
 The MCP server aggregator creates a ServiceEntry for the external host of every registered `MCPServer` endpoint (see `backend/internal/operator/mcpserver_serviceentry.go`). The default and the declared MCP endpoint are both registered `MCPServer` endpoints. On a `REGISTRY_ONLY` mesh an install adds its own ServiceEntry for a declared `api`, `oauthAuthorize` or `oauthToken` host.
 
@@ -562,6 +564,7 @@ The policy is a guard against a hand-written child. Anyone who can write the ten
 *   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`. It gains `get`, `list` and `watch` on Services.
 *   `kora-agents` and identity mount the `kora-integrations` ConfigMap and gain no Kubernetes access.
 *   The tool gateway gains a mesh route to the egress gateway's admin listener. Two NetworkPolicies open the admin port between the two workloads only: `allow-tool-gateway-egress-gateway-mint` on the egress gateway and `allow-tool-gateway-mint-egress` on the tool gateway. The tool gateway does not mount the connection registry or the connection Secrets.
+*   The egress gateway has no route to tenant namespaces by default. The chart value `egressGateway.tenantServices.enabled` adds the NetworkPolicy `allow-egress-gateway-tenant-services` (egress to namespaces labelled `runkora.io/role: tenant`, any port) and an Istio `Sidecar` that keeps tenant Services in the gateway's proxy. An install sets it when an `Integration` declares `spec.endpoints.api` as a Service of its own namespace.
 
 ### Rationale
 

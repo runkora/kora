@@ -5,9 +5,12 @@ package operator
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -17,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	platformconns "github.com/runkora/kora/backend/internal/platform/connections"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // aggregatedMCPServerSecretsName is the kora-system Secret holding every
@@ -92,14 +96,19 @@ func validateMCPAuthHeaders(headers []MCPServerAuthHeader) error {
 }
 
 // checkAuthConnectionOwner applies the same-owner rule to a server with
-// spec.auth.connection: the server and the Connection are both projected by
-// one Integration.
+// spec.auth.connection: the server and the Connection are the pair one
+// Integration projects now. An owner reference alone can be copied, and an
+// edit can outlive a faulty Integration, so the specs are compared too.
 func checkAuthConnectionOwner(ctx context.Context, c client.Reader, srv *MCPServer) error {
 	if srv.Spec.Auth == nil || srv.Spec.Auth.Connection == "" {
 		return nil
 	}
-	owner := integrationOwner(srv)
-	if owner == nil {
+	_, want, err := projection(ctx, c, srv)
+	if err != nil {
+		return err
+	}
+	if want == nil || want.mcpServer == nil || want.mcpServer.Auth == nil ||
+		want.mcpServer.Auth.Connection != srv.Spec.Auth.Connection || want.mcpServer.Endpoint != srv.Spec.Endpoint {
 		return ErrMCPServerConnectionNotOwned
 	}
 	conn := &Connection{}
@@ -109,16 +118,62 @@ func checkAuthConnectionOwner(ctx context.Context, c client.Reader, srv *MCPServ
 		}
 		return fmt.Errorf("get Connection %q: %w", srv.Spec.Auth.Connection, err)
 	}
-	if connOwner := integrationOwner(conn); connOwner == nil || connOwner.UID != owner.UID {
-		return ErrMCPServerConnectionNotOwned
+	if integ, err := projectedConnection(ctx, c, conn); err != nil || integ == nil {
+		return cmp.Or(err, ErrMCPServerConnectionNotOwned)
 	}
 	return nil
 }
 
-// integrationOwner returns the Integration that projects obj, or nil. A
-// projected child carries its Integration's name, and the Integration
-// reconciler overwrites the spec of a child with that name. A controller
-// reference on a resource with any other name was written by hand.
+// projectedConnection returns the Integration that projects conn with its
+// current spec, or nil. Only such a connection is minted from for an MCP
+// server, and only it may carry api_base_url.
+func projectedConnection(ctx context.Context, c client.Reader, conn *Connection) (*Integration, error) {
+	integ, want, err := projection(ctx, c, conn)
+	if err != nil || want == nil || want.connection == nil {
+		return nil, err
+	}
+	w, have := want.connection, conn.Spec
+	var wantConfig, haveConfig any
+	if json.Unmarshal(w.Config.Raw, &wantConfig) != nil || json.Unmarshal(rawConfig(have.Config), &haveConfig) != nil {
+		return nil, nil
+	}
+	if w.Adapter != have.Adapter || w.BaseHost != have.BaseHost || w.SecretRef != have.SecretRef ||
+		w.SecretKey != have.SecretKey || !reflect.DeepEqual(wantConfig, haveConfig) {
+		return nil, nil
+	}
+	return integ, nil
+}
+
+// projection returns the Integration controlling obj and the children it
+// projects now. Both are nil when obj is not a child under the Integration's
+// name, or when the Integration is gone, being deleted or invalid.
+func projection(ctx context.Context, c client.Reader, obj client.Object) (*Integration, *integrationChildren, error) {
+	owner := integrationOwner(obj)
+	if owner == nil {
+		return nil, nil, nil
+	}
+	integ := &Integration{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: obj.GetNamespace(), Name: owner.Name}, integ); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, fmt.Errorf("get Integration %q: %w", owner.Name, err)
+	}
+	def, ok := integrations.ByProvider(integ.Spec.Provider)
+	if integ.UID != owner.UID || !integ.DeletionTimestamp.IsZero() || !ok {
+		return nil, nil, nil
+	}
+	spec := integ.contractSpec()
+	if def.Validator.Validate(spec) != nil {
+		return nil, nil, nil
+	}
+	spec.DisplayName = cmp.Or(spec.DisplayName, def.Validator.Account(spec))
+	want := integ.children(def, spec)
+	return integ, &want, nil
+}
+
+// integrationOwner returns the controller reference of a child that carries
+// its Integration's name, or nil. A projected child always carries that name.
 func integrationOwner(obj metav1.Object) *metav1.OwnerReference {
 	owner := metav1.GetControllerOf(obj)
 	if owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() || owner.Name != obj.GetName() {

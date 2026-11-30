@@ -97,7 +97,7 @@ func TestAPIBaseURL(t *testing.T) {
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	var built []string
 	a := New(ghclient.NewClient(defaultSrv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger).
-		WithAPIForBaseURL(func(baseURL, namespace string) API {
+		WithAPIForBaseURL(func(baseURL, namespace string, _ map[string]string) API {
 			built = append(built, namespace)
 			return ghclient.NewClient(baseURL, logger)
 		})
@@ -109,13 +109,12 @@ func TestAPIBaseURL(t *testing.T) {
 	if cred := standaloneMint(t, a, conn); cred.Token != "ghs_override" || len(overrideCalls) != 1 || len(defaultCalls) != 0 {
 		t.Errorf("token %q, override calls %d, default calls %d", cred.Token, len(overrideCalls), len(defaultCalls))
 	}
-	// The client is built once per URL and namespace: the namespace decides
-	// which private addresses it may connect to.
-	open(t, a, conn)
+	// Each Connector gets a client for its own namespace, which decides the
+	// private addresses it may connect to.
 	conn.Namespace = "kora-tenant-other"
 	open(t, a, conn)
 	if len(built) != 2 || built[0] != "kora-tenant-example" || built[1] != "kora-tenant-other" {
-		t.Errorf("clients built for %v, want one per namespace", built)
+		t.Errorf("clients built for %v, want one per connector with its namespace", built)
 	}
 
 	conn.Integration = ""
@@ -131,7 +130,9 @@ func TestEndpointClientRefusesInternalAddresses(t *testing.T) {
 	internal := tokenServer(t, "ghs_internal", &calls)
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	a := New(nil, stubSecrets{pem: testKeyPEM(t)}, logger).
-		WithAPIForBaseURL(func(baseURL, namespace string) API { return ghclient.NewEndpointClient(baseURL, namespace, logger) })
+		WithAPIForBaseURL(func(baseURL, namespace string, pins map[string]string) API {
+			return ghclient.NewEndpointClient(baseURL, namespace, pins, logger)
+		})
 	conn := credentials.Connection{
 		ID: "example|ghe", TenantID: "example", Name: "ghe", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
 		Integration: "ghe", Namespace: "kora-tenant-example",

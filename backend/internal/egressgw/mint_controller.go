@@ -106,7 +106,7 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return
 	}
-	c.logger.Info(ctx, "minted a connection token for the tool-gateway",
+	c.logger.Info(ctx, "returned a connection token to the tool-gateway",
 		logging.Field{Key: "tenant_id", Value: conn.TenantID},
 		logging.Field{Key: "connection", Value: conn.Name},
 		logging.Field{Key: "integration", Value: conn.Integration},

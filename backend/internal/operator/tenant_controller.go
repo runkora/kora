@@ -366,6 +366,13 @@ func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			&Connection{},
 			handler.EnqueueRequestsFromMapFunc(r.connectionToTenants),
 		).
+		// The registry entry of a projected Connection carries its
+		// Integration's name and verified endpoint addresses, read from the
+		// Integration's spec and status.
+		Watches(
+			&Integration{},
+			handler.EnqueueRequestsFromMapFunc(r.connectionToTenants),
+		).
 		// An OAuthClient CR change must re-aggregate the kora-system
 		// oauth-clients ConfigMap the identity service mounts. The OAuthClient
 		// lives in a tenant namespace, so map it to the owning KoraTenant's
@@ -377,14 +384,10 @@ func (r *TenantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r)
 }
 
-// connectionToTenants maps a Connection event to the KoraTenant whose
-// namespace the Connection lives in, so applying/deleting a Connection triggers
+// connectionToTenants maps a Connection or Integration event to the KoraTenant
+// whose namespace it lives in, so applying/deleting one triggers
 // re-aggregation of the mounted gateway config.
-func (r *TenantReconciler) connectionToTenants(ctx context.Context, obj client.Object) []reconcile.Request {
-	conn, ok := obj.(*Connection)
-	if !ok {
-		return nil
-	}
+func (r *TenantReconciler) connectionToTenants(ctx context.Context, conn client.Object) []reconcile.Request {
 
 	list := &KoraTenantList{}
 	if err := r.List(ctx, list); err != nil {
@@ -397,7 +400,7 @@ func (r *TenantReconciler) connectionToTenants(ctx context.Context, obj client.O
 	var reqs []reconcile.Request
 	for i := range list.Items {
 		t := &list.Items[i]
-		if tenantNamespace(t) == conn.Namespace {
+		if tenantNamespace(t) == conn.GetNamespace() {
 			reqs = append(reqs, reconcile.Request{
 				NamespacedName: client.ObjectKey{Name: t.Name},
 			})

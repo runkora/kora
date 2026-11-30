@@ -145,11 +145,11 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 }
 
 // NewEndpointClient is NewClient for an Integration's declared API base URL.
-// namespace is the Integration's. Each connection is checked on the address
-// it resolves to, and a redirect to another host is refused.
-func NewEndpointClient(baseURL, namespace string, logger logging.Logger) *Client {
+// namespace and pins are the Integration's. Each connection is checked on the
+// address it resolves to, and a redirect to another host is refused.
+func NewEndpointClient(baseURL, namespace string, pins map[string]string, logger logging.Logger) *Client {
 	return &Client{
-		Base:    httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace),
+		Base:    httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins),
 		baseURL: strings.TrimRight(baseURL, "/"),
 	}
 }
