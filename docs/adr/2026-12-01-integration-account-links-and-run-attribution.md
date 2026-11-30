@@ -345,7 +345,7 @@ The column is null for a source created through the API and for a `TriggerSource
 *   The `Integration`'s `status.children.triggerSource` is the source's name.
 *   The source's spec equals the `TriggerSource` spec the `Integration` projects now, including the provider and the signing secret reference.
 
-The owner reference and the `runkora.io/integration` label on the source are not proof. An `Integration` change reconciles the `TriggerSource` resources of its namespace, and a source that no longer passes the check has its column cleared.
+The owner reference and the `runkora.io/integration` label on the source are not proof. An `Integration` change reconciles the `TriggerSource` resources of its namespace, and the next apply of a source that no longer passes the check clears its column. A source that the operator cannot apply, such as one whose signing Secret is missing, keeps its stored row until it applies again. Write access to `Integration` resources, to their status and to the Secrets they reference is the boundary of this check.
 
 `kora-triggers` records and resolves a sender only for a source with an integration:
 
