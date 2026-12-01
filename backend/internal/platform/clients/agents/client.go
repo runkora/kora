@@ -248,6 +248,8 @@ type RunSender struct {
 	UserID     string `json:"user_id,omitempty"`
 	// Match is link, email or none.
 	Match string `json:"match"`
+	// Provider is the provider of the source's integration, such as github or slack.
+	Provider string `json:"provider,omitempty"`
 }
 
 // MaxRunSenderFieldRunes bounds each RunSender string. kora-agents refuses a
@@ -514,6 +516,9 @@ type SendRunMessageRequest struct {
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the message.
 	Event *RunEventSummary `json:"event,omitempty"`
+	// Sender is who caused the delivery that sends the message. kora-agents
+	// accepts it only from a trigger principal that names its trigger.
+	Sender *RunSender `json:"sender,omitempty"`
 }
 
 // SendRunMessage delivers a message to an active or idle run, authenticating

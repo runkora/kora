@@ -159,6 +159,9 @@ type SendMessageRequest struct {
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the message. Only a SERVICE principal may set it.
 	Event *RunEventSummary `json:"event,omitempty"`
+	// Sender is who caused the delivery that sent the message. Only a trigger
+	// principal with an accepted trigger_id may set it, and it grants nothing.
+	Sender *RunSender `json:"sender,omitempty"`
 }
 
 // EffectiveAccessPreviewRequest is a draft connectivity config resolved without

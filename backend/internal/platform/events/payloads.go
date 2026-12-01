@@ -86,6 +86,11 @@ type RunPayload struct {
 	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person the sender of the delivery that started the run was matched to."`
 	SenderExternalID string            `json:"sender_external_id,omitempty" doc:"That sender's user id in the outside system."`
 	SenderMatch      string            `json:"sender_match,omitempty" doc:"How that sender was matched to a person." enum:"sender_match"`
+	// The message_sender fields are set only on agents.run.message_received, for the sender of the delivery that sent the message.
+	MessageSenderExternalID string `json:"message_sender_external_id,omitempty" doc:"The user id in the outside system of who caused the delivery that sent the message."`
+	MessageSenderUserID     string `json:"message_sender_user_id,omitempty" doc:"The person that sender was matched to."`
+	MessageSenderMatch      string `json:"message_sender_match,omitempty" doc:"How that sender was matched to a person." enum:"sender_match"`
+	MessageSenderProvider   string `json:"message_sender_provider,omitempty" doc:"The provider of the integration the delivery arrived through."`
 }
 
 // GuardrailFinding is a loop guard warning.

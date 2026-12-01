@@ -339,6 +339,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	broker := agents.NewDelegationBroker(idClient, selfToken, cfg.Platform.TrustDomain, logger)
 	runSvc.SetDelegationBroker(broker)
 	atSvc.SetDelegationBroker(broker)
+	runSvc.SetPersonNames(repo)
 
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)

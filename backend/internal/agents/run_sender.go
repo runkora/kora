@@ -50,5 +50,18 @@ func (t *StartedByTrigger) agentFrom() *sessionmanager.From {
 	if t == nil {
 		return nil
 	}
-	return &sessionmanager.From{Kind: "trigger", ID: t.TriggerID, Name: t.TriggerName, DeliveryID: t.DeliveryID}
+	return &sessionmanager.From{Kind: "trigger", ID: t.TriggerID, Name: t.TriggerName, DeliveryID: t.DeliveryID, Sender: t.Sender.agentFrom()}
+}
+
+// agentFrom is the delivery's sender as the agent reads it: the matched person's
+// display name, or the outside account's name and provider. No id and no email.
+func (s *RunSender) agentFrom() *sessionmanager.FromSender {
+	if s == nil {
+		return nil
+	}
+	from := &sessionmanager.FromSender{Account: s.Name, Provider: s.Provider, Match: s.Match}
+	if s.Match != senderMatchNone {
+		from.Name = s.UserName
+	}
+	return from
 }

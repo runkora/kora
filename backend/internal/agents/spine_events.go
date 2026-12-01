@@ -238,6 +238,10 @@ func messageEvent(r Run, from *StartedByTrigger) events.Event {
 	entity := newRunEntity(r)
 	if from != nil {
 		entity.SenderTriggerID = from.TriggerID
+		if s := from.Sender; s != nil {
+			entity.MessageSenderExternalID, entity.MessageSenderUserID = s.ExternalID, s.UserID
+			entity.MessageSenderMatch, entity.MessageSenderProvider = s.Match, s.Provider
+		}
 	}
 	return runEvent(events.RunMessageReceived, r, entity)
 }

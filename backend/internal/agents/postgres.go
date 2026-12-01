@@ -374,12 +374,13 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 			INSERT INTO runs
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
 				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources,
-				 started_by_user_id, sender_external_id, sender_name, sender_match)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`+conflict,
+				 started_by_user_id, sender_external_id, sender_name, sender_match, sender_provider)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`+conflict,
 			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
 			storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.Match),
+			storage.NullIfZero(sender.Provider),
 		)
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
@@ -415,7 +416,7 @@ const selectRun = `SELECT ` + runColumns + ` FROM runs r JOIN agent_types at ON 
 const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.pod_name, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
-	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match,
+	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider,
 	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id)`
 
 // GetRun returns the run, a terminated one included.
@@ -492,6 +493,20 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 		out = append(out, *run)
 	}
 	return out, rows.Err()
+}
+
+// PersonName returns a person's display name in identity's user_profiles, "" when
+// they have none or no row. The migrations ADR permits the read at query time.
+func (r *PostgresRepository) PersonName(ctx context.Context, tenantID, userID string) (string, error) {
+	var name *string
+	err := r.pool.QueryRow(ctx, `SELECT display_name FROM user_profiles WHERE id = $1 AND tenant_id = $2`, userID, tenantID).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read person name: %w", err)
+	}
+	return storage.Deref(name), nil
 }
 
 // selectRunRow reads a run as a list row, with the starter's display name from identity's
@@ -1339,7 +1354,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 	var r Run
 	var state, identityMode string
 	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy *string
-	var senderUserID, senderExternalID, senderName, senderMatch, senderUserName *string
+	var senderUserID, senderExternalID, senderName, senderMatch, senderProvider, senderUserName *string
 	var sourcesJSON []byte
 	err := s.Scan(append([]any{
 		&r.ID, &r.TenantID, &r.AgentTypeID, &state, &r.PodName,
@@ -1347,7 +1362,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
-		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderUserName,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &senderUserName,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1380,6 +1395,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 			r.StartedBy.Sender = &RunSender{
 				ExternalID: *senderExternalID, Name: storage.Deref(senderName), UserID: storage.Deref(senderUserID),
 				UserName: identityclient.ShownPersonName(storage.Deref(senderUserName), storage.Deref(senderUserID)), Match: storage.Deref(senderMatch),
+				Provider: storage.Deref(senderProvider),
 			}
 		}
 	}

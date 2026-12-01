@@ -666,7 +666,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
 		}
-		if errors.Is(err, ErrInvalidChain) || errors.Is(err, ErrRunSourcesInvalid) || errors.Is(err, ErrRunEventInvalid) {
+		if errors.Is(err, ErrInvalidChain) || errors.Is(err, ErrRunSourcesInvalid) || errors.Is(err, ErrRunEventInvalid) || errors.Is(err, ErrRunSenderInvalid) {
 			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
