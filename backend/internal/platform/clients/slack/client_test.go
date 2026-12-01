@@ -30,8 +30,8 @@ func slackStub(t *testing.T, answers map[string]string, check func(r *http.Reque
 	return server
 }
 
-func TestOpenIDToken(t *testing.T) {
-	answers := map[string]string{"/api/openid.connect.token": `{"ok":true,"access_token":"xoxp-1","id_token":"ey"}`}
+func TestOAuthV2Access(t *testing.T) {
+	answers := map[string]string{"/api/oauth.v2.access": `{"ok":true,"access_token":"xoxb-bot","team":{"id":"T1"},"authed_user":{"id":"U1","access_token":"xoxp-1"}}`}
 	server := slackStub(t, answers, func(r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			t.Fatal(err)
@@ -42,14 +42,14 @@ func TestOpenIDToken(t *testing.T) {
 		}
 	})
 	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
-	exchange := func() (string, error) {
-		return client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "401.501", "s3cret", "code-1", "https://console.example/cb")
+	exchange := func() (UserGrant, error) {
+		return client.OAuthV2Access(context.Background(), server.URL+"/api/oauth.v2.access", "401.501", "s3cret", "code-1", "https://console.example/cb")
 	}
-	if tok, err := exchange(); err != nil || tok != "xoxp-1" {
-		t.Errorf("OpenIDToken = %q, %v", tok, err)
+	if grant, err := exchange(); err != nil || grant != (UserGrant{AccessToken: "xoxp-1", UserID: "U1", TeamID: "T1"}) {
+		t.Errorf("OAuthV2Access = %+v, %v", grant, err)
 	}
 	// Slack refuses with status 200 and ok false.
-	answers["/api/openid.connect.token"] = `{"ok":false,"error":"invalid_code"}`
+	answers["/api/oauth.v2.access"] = `{"ok":false,"error":"invalid_code"}`
 	if _, err := exchange(); !errors.Is(err, ErrRefused) {
 		t.Errorf("a refused code = %v, want ErrRefused", err)
 	}
@@ -62,8 +62,8 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	defer server.Close()
 	client := NewClient(logging.NewLogger(), "kora-tenant-example", nil)
 
-	if _, err := client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
-		t.Errorf("OpenIDToken to loopback = %v, want ErrAddressRefused", err)
+	if _, err := client.OAuthV2Access(context.Background(), server.URL+"/api/oauth.v2.access", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("OAuthV2Access to loopback = %v, want ErrAddressRefused", err)
 	}
 	if reached {
 		t.Error("a refused call reached the server")

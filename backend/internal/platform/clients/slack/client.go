@@ -1,6 +1,6 @@
-// Package slack provides a typed HTTP client for the Slack Web API, limited to
-// the calls account linking needs: the Sign in with Slack code exchange, the
-// signed-in account and one user's profile.
+// Package slack provides a typed HTTP client for the Slack Web API: the OAuth
+// v2 code exchange and user reads account linking needs, and the messaging,
+// reaction and listing calls of kora's Slack MCP server.
 package slack
 
 import (
@@ -45,6 +45,12 @@ func NewClient(logger logging.Logger, namespace string, pins map[string]string) 
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins)}
 }
 
+// NewWebClient constructs a Slack client for slack.com through the default
+// transport. kora's Slack MCP server uses it.
+func NewWebClient(logger logging.Logger) *Client {
+	return &Client{Base: httpclient.New(tracerName, logger, clientTimeout)}
+}
+
 // NewClientWith constructs a Slack client on base. Tests use it to reach a
 // local server.
 func NewClientWith(base *httpclient.Base) *Client {
@@ -57,15 +63,7 @@ type result struct {
 	Error string `json:"error"`
 }
 
-// SignedInUser is the account behind a Sign in with Slack token.
-type SignedInUser struct {
-	result
-	UserID string `json:"https://slack.com/user_id"`
-	TeamID string `json:"https://slack.com/team_id"`
-	Name   string `json:"name"`
-}
-
-// User is one workspace member as users.info reports it.
+// User is one workspace member as users.info and users.list report it.
 type User struct {
 	ID               string `json:"id"`
 	TeamID           string `json:"team_id"`
@@ -77,42 +75,49 @@ type User struct {
 	Profile          struct {
 		Email       string `json:"email"`
 		DisplayName string `json:"display_name"`
+		Title       string `json:"title"`
 	} `json:"profile"`
 }
 
-// OpenIDToken redeems a Sign in with Slack code at tokenURL (openid.connect.token)
-// and returns the access token.
-func (c *Client) OpenIDToken(ctx context.Context, tokenURL, clientID, clientSecret, code, redirectURI string) (string, error) {
+// UserGrant is the user token oauth.v2.access returns, with the person and
+// workspace it was granted for.
+type UserGrant struct {
+	AccessToken string
+	UserID      string
+	TeamID      string
+}
+
+// OAuthV2Access redeems an OAuth v2 code at tokenURL (oauth.v2.access) and
+// returns the user token under authed_user.
+func (c *Client) OAuthV2Access(ctx context.Context, tokenURL, clientID, clientSecret, code, redirectURI string) (UserGrant, error) {
 	u, err := url.Parse(tokenURL)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%w: %q is not an absolute URL", httpclient.ErrBuildRequest, tokenURL)
+		return UserGrant{}, fmt.Errorf("%w: %q is not an absolute URL", httpclient.ErrBuildRequest, tokenURL)
 	}
 	form := url.Values{"client_id": {clientID}, "client_secret": {clientSecret}, "code": {code}, "redirect_uri": {redirectURI}}
 	var out struct {
 		result
-		AccessToken string `json:"access_token"`
+		AuthedUser struct {
+			ID          string `json:"id"`
+			AccessToken string `json:"access_token"`
+		} `json:"authed_user"`
+		Team struct {
+			ID string `json:"id"`
+		} `json:"team"`
 	}
 	if err := c.call(ctx, http.MethodPost, u.Scheme+"://"+u.Host, u.Path, "", form, &out, &out.result); err != nil {
-		return "", err
+		return UserGrant{}, err
 	}
-	return out.AccessToken, nil
+	return UserGrant{AccessToken: out.AuthedUser.AccessToken, UserID: out.AuthedUser.ID, TeamID: out.Team.ID}, nil
 }
 
-// OpenIDUserInfo reads the signed-in account (openid.connect.userInfo) with the
-// token OpenIDToken returned.
-func (c *Client) OpenIDUserInfo(ctx context.Context, apiURL, accessToken string) (SignedInUser, error) {
-	var out SignedInUser
-	err := c.call(ctx, http.MethodGet, strings.TrimRight(apiURL, "/"), "/openid.connect.userInfo", accessToken, nil, &out, &out.result)
-	return out, err
-}
-
-// UsersInfo reads one user (users.info) with the workspace's bot token.
-func (c *Client) UsersInfo(ctx context.Context, apiURL, botToken, userID string) (User, error) {
+// UsersInfo reads one user (users.info) with a bot or user token.
+func (c *Client) UsersInfo(ctx context.Context, apiURL, token, userID string) (User, error) {
 	var out struct {
 		result
 		User User `json:"user"`
 	}
-	err := c.call(ctx, http.MethodGet, strings.TrimRight(apiURL, "/"), "/users.info", botToken, url.Values{"user": {userID}}, &out, &out.result)
+	err := c.call(ctx, http.MethodGet, strings.TrimRight(apiURL, "/"), "/users.info", token, url.Values{"user": {userID}}, &out, &out.result)
 	if err != nil && out.Error == "user_not_found" {
 		return User{}, fmt.Errorf("%w: %w", ErrUserNotFound, err)
 	}

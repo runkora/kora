@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -219,7 +220,7 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	q.Set("redirect_uri", s.callbackURL)
 	q.Set("state", state)
 	if len(cfg.Scopes) > 0 {
-		q.Set("scope", strings.Join(cfg.Scopes, " "))
+		q.Set(cmp.Or(cfg.ScopeParam, "scope"), strings.Join(cfg.Scopes, " "))
 	}
 	if cfg.OrganizationParam != "" && in.AccountLinking.ExternalAccount != "" {
 		q.Set(cfg.OrganizationParam, in.AccountLinking.ExternalAccount)

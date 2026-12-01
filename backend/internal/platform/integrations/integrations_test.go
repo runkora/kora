@@ -147,8 +147,8 @@ func TestGitHubChildren(t *testing.T) {
 
 func TestOAuthEndpoints(t *testing.T) {
 	sl := definition(t, "slack").Accounts.OAuth(integrations.Endpoints{})
-	if sl.AuthorizeURL != "https://slack.com/openid/connect/authorize" || sl.TokenURL != "https://slack.com/api/openid.connect.token" || sl.APIURL != "https://slack.com/api" ||
-		!reflect.DeepEqual(sl.Scopes, []string{"openid", "profile"}) {
+	if sl.AuthorizeURL != "https://slack.com/oauth/v2/authorize" || sl.TokenURL != "https://slack.com/api/oauth.v2.access" || sl.APIURL != "https://slack.com/api" ||
+		!reflect.DeepEqual(sl.Scopes, []string{"users:read"}) || sl.ScopeParam != "user_scope" {
 		t.Errorf("slack defaults = %+v", sl)
 	}
 	over := definition(t, "slack").Accounts.OAuth(integrations.Endpoints{

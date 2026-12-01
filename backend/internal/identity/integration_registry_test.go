@@ -14,7 +14,7 @@ import (
 const registryJSON = `[
   {"tenant_id":"t1","namespace":"kora-tenant-t1","name":"slack-engineering","uid":"uid-sl","provider":"slack","display_name":"Engineering",
    "account_linking":{"client_id":"401.501","email_matching":true,"external_account":"T1",
-     "authorize_url":"https://slack.com/openid/connect/authorize","token_url":"https://slack.com/api/openid.connect.token","api_url":"https://slack.com/api"}},
+     "authorize_url":"https://slack.com/oauth/v2/authorize","token_url":"https://slack.com/api/oauth.v2.access","api_url":"https://slack.com/api"}},
   {"tenant_id":"t1","namespace":"kora-tenant-t1","name":"github-example-org","uid":"uid-gh","provider":"github","display_name":"example-org","account_linking":null},
   {"tenant_id":"t2","namespace":"kora-tenant-t2","name":"slack-engineering","uid":"uid-other","provider":"slack","account_linking":{"client_id":"x"}}
 ]`

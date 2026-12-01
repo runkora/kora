@@ -477,7 +477,7 @@ func TestIntegrationRegistry(t *testing.T) {
 	s := entries[1]
 	if s.DisplayName != "Engineering" || s.ReadySince != nil || s.Fault == nil || s.Fault.Kind != faultNeedsSetup || s.Fault.Reason != "Client secret is missing" ||
 		s.AccountLinking == nil || !s.AccountLinking.EmailMatching || s.AccountLinking.ExternalAccount != "T04E8R1LP" ||
-		s.AccountLinking.TokenURL != "https://slack.com/api/openid.connect.token" || s.AccountLinking.APIURL != "https://slack.com/api" {
+		s.AccountLinking.TokenURL != "https://slack.com/api/oauth.v2.access" || s.AccountLinking.APIURL != "https://slack.com/api" {
 		t.Errorf("slack entry = %+v linking = %+v", s, s.AccountLinking)
 	}
 
