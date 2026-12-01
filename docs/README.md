@@ -27,7 +27,7 @@ Tasks for platform teams running kora.
 - [OAuth clients](guides/oauth-clients.md): configure clients that authenticate users against kora.
 - [Policy and roles](guides/policy-and-roles.md): configure roles, grants and route access.
 - [Create a Grader](guides/create-a-grader.md): score an agent's runs and read the grades.
-- [Declarative resources](guides/declarative-resources.md): define virtual models, environments, agents, triggers, Graders and roles as Kubernetes resources in Git.
+- [Declarative resources](guides/declarative-resources.md): define virtual models, environments, agents, integrations, trigger sources, triggers, Graders and roles as Kubernetes resources in Git.
 - [Advanced customisations](guides/advanced-customisations.md): patch the Kubernetes resources kora provisions for your agents.
 
 ## Architecture
