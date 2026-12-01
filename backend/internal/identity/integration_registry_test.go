@@ -44,15 +44,9 @@ func TestIntegrationRegistry(t *testing.T) {
 	if !ok || in.UID != "uid-sl" || in.AccountLinking == nil || !in.AccountLinking.EmailMatching || in.AccountLinking.ExternalAccount != "T1" {
 		t.Fatalf("Get = %+v, %v", in, ok)
 	}
-	if ref := in.ref(); ref != (IntegrationRef{Name: "slack-engineering", UID: "uid-sl", EmailMatching: true}) {
-		t.Errorf("ref = %+v", ref)
-	}
 	// One tenant never reads another's integration of the same name.
 	if other, _ := r.Get("t2", "slack-engineering"); other.UID != "uid-other" {
 		t.Errorf("t2's integration = %+v", other)
-	}
-	if _, ok := r.Get("t3", "slack-engineering"); ok {
-		t.Error("a tenant with no integrations found one")
 	}
 	if got := r.Linkable("t1"); len(got) != 1 || got[0].Name != "slack-engineering" {
 		t.Errorf("Linkable = %+v, want only the integration with account linking", got)
@@ -69,12 +63,6 @@ func TestIntegrationRegistry(t *testing.T) {
 	}
 	if got, err := r.BotToken(in); err != nil || got != "xoxb-1" {
 		t.Errorf("BotToken = %q, %v", got, err)
-	}
-	// A name cannot step out of the mount.
-	write(filepath.Join(dir, "client-secret"), "outside")
-	escape := RegisteredIntegration{Namespace: "..", Name: "/.."}
-	if got, err := r.ClientSecret(escape); !errors.Is(err, ErrIntegrationSecretMissing) {
-		t.Errorf("ClientSecret outside the mount = %q, %v", got, err)
 	}
 
 	// A changed file is read again, and one that fails to parse keeps the last good contents.

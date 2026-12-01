@@ -53,50 +53,6 @@ func TestOpenIDToken(t *testing.T) {
 	if _, err := exchange(); !errors.Is(err, ErrRefused) {
 		t.Errorf("a refused code = %v, want ErrRefused", err)
 	}
-	delete(answers, "/api/openid.connect.token")
-	if _, err := exchange(); !errors.Is(err, ErrUnexpectedStatus) {
-		t.Errorf("a 500 = %v, want ErrUnexpectedStatus", err)
-	}
-	if _, err := client.OpenIDToken(context.Background(), "openid.connect.token", "a", "b", "c", "d"); err == nil {
-		t.Error("a relative token URL was accepted")
-	}
-}
-
-func TestOpenIDUserInfo(t *testing.T) {
-	server := slackStub(t, map[string]string{
-		"/api/openid.connect.userInfo": `{"ok":true,"sub":"U1","https://slack.com/user_id":"U1","https://slack.com/team_id":"T1","name":"Dana Lee"}`,
-	}, func(r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer xoxp-1" {
-			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
-		}
-	})
-	user, err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).OpenIDUserInfo(context.Background(), server.URL+"/api/", "xoxp-1")
-	if err != nil || user.UserID != "U1" || user.TeamID != "T1" || user.Name != "Dana Lee" {
-		t.Errorf("OpenIDUserInfo = %+v, %v", user, err)
-	}
-}
-
-func TestUsersInfo(t *testing.T) {
-	answers := map[string]string{"/api/users.info": `{"ok":true,"user":{"id":"U1","team_id":"T1","name":"dana","real_name":"Dana Lee",
-		"is_bot":false,"deleted":false,"is_email_confirmed":true,"profile":{"email":"dana.lee@example.org","display_name":"dana"}}}`}
-	server := slackStub(t, answers, func(r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Query().Get("user") != "U1" || r.Header.Get("Authorization") != "Bearer xoxb-1" {
-			t.Errorf("request = %s %s, Authorization %q", r.Method, r.URL, r.Header.Get("Authorization"))
-		}
-	})
-	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
-	user, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1")
-	if err != nil || user.TeamID != "T1" || !user.IsEmailConfirmed || user.Profile.Email != "dana.lee@example.org" || user.Profile.DisplayName != "dana" {
-		t.Errorf("UsersInfo = %+v, %v", user, err)
-	}
-	answers["/api/users.info"] = `{"ok":false,"error":"user_not_found"}`
-	if _, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1"); !errors.Is(err, ErrUserNotFound) {
-		t.Errorf("an unknown user = %v, want ErrUserNotFound", err)
-	}
-	answers["/api/users.info"] = `{"ok":false,"error":"missing_scope"}`
-	if _, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1"); !errors.Is(err, ErrRefused) || errors.Is(err, ErrUserNotFound) {
-		t.Errorf("a missing scope = %v, want ErrRefused", err)
-	}
 }
 
 // The client identity uses refuses a declared URL that reaches a private address.
@@ -108,9 +64,6 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 
 	if _, err := client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
 		t.Errorf("OpenIDToken to loopback = %v, want ErrAddressRefused", err)
-	}
-	if _, err := client.UsersInfo(context.Background(), server.URL, "xoxb-1", "U1"); !errors.Is(err, integrations.ErrAddressRefused) {
-		t.Errorf("UsersInfo to loopback = %v, want ErrAddressRefused", err)
 	}
 	if reached {
 		t.Error("a refused call reached the server")

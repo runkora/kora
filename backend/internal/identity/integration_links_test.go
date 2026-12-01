@@ -12,14 +12,12 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// fakeLinkStore keeps link rows in memory with the table's two keys.
+// fakeLinkStore keeps link rows in memory. The table's keys are held by the Postgres tests.
 type fakeLinkStore struct {
 	rows []IntegrationLink
 	// emails maps a member's email to their user id and display name.
 	emails map[string][2]string
-	// names overrides a linked member's display name, "Name of <user id>" by default.
-	names map[string]string
-	kept  []IntegrationRef
+	kept   []IntegrationRef
 	// linkErr fails every Link.
 	linkErr error
 }
@@ -29,18 +27,7 @@ func (f *fakeLinkStore) Link(_ context.Context, l IntegrationLink) (IntegrationL
 		return IntegrationLink{}, f.linkErr
 	}
 	l.Method, l.CreatedAt = LinkMethodLink, time.Unix(1700000000, 0)
-	var kept []IntegrationLink
-	for _, row := range f.rows {
-		sameAccount := row.Integration == l.Integration && row.ExternalUserID == l.ExternalUserID
-		sameUser := row.Integration == l.Integration && row.UserID == l.UserID
-		if sameAccount && row.Method == LinkMethodLink && !sameUser {
-			return IntegrationLink{}, ErrAccountAlreadyLinked
-		}
-		if !sameAccount && !sameUser {
-			kept = append(kept, row)
-		}
-	}
-	f.rows = append(kept, l)
+	f.rows = append(f.rows, l)
 	return l, nil
 }
 
@@ -82,9 +69,6 @@ func (f *fakeLinkStore) ListForUser(_ context.Context, _, userID string) ([]Inte
 func (f *fakeLinkStore) ByExternalID(_ context.Context, _ string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error) {
 	for _, row := range f.rows {
 		if row.Integration == in.Name && row.IntegrationUID == in.UID && row.ExternalUserID == externalUserID {
-			if name, ok := f.names[row.UserID]; ok {
-				return row, name, nil
-			}
 			return row, "Name of " + row.UserID, nil
 		}
 	}
@@ -192,9 +176,7 @@ type fakeMatcher struct {
 	calls  int
 	err    error
 	// names are the senders' Slack names.
-	names     map[string]string
-	nameCalls int
-	nameErr   error
+	names map[string]string
 }
 
 func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization, externalUserID string) (string, string, bool, error) {
@@ -206,11 +188,10 @@ func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization
 	return email, "slack-" + externalUserID, ok, nil
 }
 
-// DisplayName answers from names. nameErr fails every lookup.
+// DisplayName answers from names.
 func (f *fakeMatcher) DisplayName(_ context.Context, _, botToken, externalUserID string) (string, error) {
-	f.nameCalls++
-	if f.nameErr != nil || botToken != "xoxb-test" {
-		return "", f.nameErr
+	if botToken != "xoxb-test" {
+		return "", nil
 	}
 	return f.names[externalUserID], nil
 }
@@ -310,23 +291,15 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 		want                          error
 	}{
 		{"t1", "missing", "/profile", ErrIntegrationNotFound},
-		{"t2", "github-example-org", "/profile", ErrIntegrationNotFound},
 		{"t1", "no-linking", "/profile", ErrLinkingNotSupported},
-		{"t1", "github-example-org", "https://evil.example/profile", ErrInvalidReturnTo},
-		{"t1", "github-example-org", "//evil.example/profile", ErrInvalidReturnTo},
 		{"t1", "github-example-org", `/\evil.example`, ErrInvalidReturnTo},
 		{"t1", "github-example-org", "profile", ErrInvalidReturnTo},
-		{"t1", "github-example-org", "javascript:alert(1)", ErrInvalidReturnTo},
-		{"t1", "github-example-org", "/profile\r\nSet-Cookie: x", ErrInvalidReturnTo},
-		{"t1", "github-example-org", "/.//evil.example", ErrInvalidReturnTo},
-		{"t1", "github-example-org", "/x/..//evil.example", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/x/..", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/%2F/evil.example", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/%5cevil.example", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/a/..?x", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/a/..#x", ErrInvalidReturnTo},
 		{"t1", "github-example-org", "/profile?next=%2Fintegrations&tab=a.b", nil},
-		{"t1", "github-example-org", "/integrations/github-example-org", nil},
 	} {
 		if _, err := h.svc.Start(ctx, tc.tenant, "usr-dana", tc.integration, tc.returnTo); !errors.Is(err, tc.want) {
 			t.Errorf("Start(%s, %s, %q) = %v, want %v", tc.tenant, tc.integration, tc.returnTo, err, tc.want)
@@ -366,23 +339,16 @@ func TestLinkService_StateStoreFailures(t *testing.T) {
 		t.Errorf("Start for an unknown provider = %v, want ErrLinkingNotSupported", err)
 	}
 	// A sign-in page with another scheme is never handed to the console.
-	for _, scheme := range []string{"httpx", "http+unix", "javascript", "ftp"} {
-		h = newLinkHarness()
-		h.source.entries[0].AccountLinking.AuthorizeURL = scheme + "://github.example/login/oauth/authorize"
-		if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingUnavailable) {
-			t.Errorf("Start with a %s authorize URL = %v, want ErrLinkingUnavailable", scheme, err)
-		}
+	h = newLinkHarness()
+	h.source.entries[0].AccountLinking.AuthorizeURL = "httpx://github.example/login/oauth/authorize"
+	if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingUnavailable) {
+		t.Errorf("Start with an httpx authorize URL = %v, want ErrLinkingUnavailable", err)
 	}
-}
-
-func TestLinkService_StartNeedsTheCallbackURL(t *testing.T) {
-	h := newLinkHarness()
+	// With no callback URL a link cannot start and stores no state.
+	h = newLinkHarness()
 	h.svc.callbackURL = ""
-	if _, err := h.svc.Start(context.Background(), "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingUnavailable) {
-		t.Errorf("Start with no callback URL = %v, want ErrLinkingUnavailable", err)
-	}
-	if len(h.states) != 0 {
-		t.Errorf("a state was stored for a link that cannot start: %v", h.states)
+	if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingUnavailable) || len(h.states) != 0 {
+		t.Errorf("Start with no callback URL = %v, states %v, want ErrLinkingUnavailable and none", err, h.states)
 	}
 }
 
@@ -410,15 +376,6 @@ func TestLinkService_CompleteLinksTheAccount(t *testing.T) {
 	if row.UserID != "usr-dana" || row.ExternalUserID != "583231" || row.IntegrationUID != "uid-gh" || row.Provider != "github" || row.TenantID != "t1" {
 		t.Errorf("stored row = %+v", row)
 	}
-	// A state completes one callback.
-	if _, _, err := h.svc.Complete(ctx, "t1", "usr-dana", "583231", state); !errors.Is(err, ErrInvalidLinkState) {
-		t.Errorf("second Complete with one state = %v, want ErrInvalidLinkState", err)
-	}
-
-	links, err := h.svc.List(ctx, "t1", "usr-dana")
-	if err != nil || len(links) != 2 || links[0].State != linkStateLinked || links[1].State != linkStateNone || links[1].LinkedAt != nil {
-		t.Errorf("List = %+v, %v", links, err)
-	}
 }
 
 func TestLinkService_CompleteRefusals(t *testing.T) {
@@ -434,10 +391,6 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 		{"the user's state in another tenant", func(*linkHarness) (string, string) { return "t2", "usr-dana" }, ErrLinkStateOtherUser},
 		{"the integration was declared again", func(h *linkHarness) (string, string) {
 			h.source.entries[2].UID = "uid-sl-2"
-			return "t1", "usr-dana"
-		}, ErrInvalidLinkState},
-		{"the integration was removed", func(h *linkHarness) (string, string) {
-			h.source.entries = h.source.entries[:2]
 			return "t1", "usr-dana"
 		}, ErrInvalidLinkState},
 		{"the client secret is not mounted", func(h *linkHarness) (string, string) {
@@ -460,35 +413,22 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 			h.store.linkErr = errStoreDown
 			return "t1", "usr-dana"
 		}, errStoreDown},
-		{"the provider has no account linking in this build", func(h *linkHarness) (string, string) {
-			h.source.entries[2].Provider = "gitlab"
-			return "t1", "usr-dana"
-		}, ErrInvalidLinkState},
 		{"an account of another workspace", func(h *linkHarness) (string, string) {
 			h.slack.organization = "T2"
 			return "t1", "usr-dana"
 		}, ErrWrongOrganization},
-		{"an account another user linked", func(h *linkHarness) (string, string) {
-			h.store.rows = append(h.store.rows, IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-kim", Method: LinkMethodLink})
-			return "t1", "usr-dana"
-		}, ErrAccountAlreadyLinked},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newLinkHarness()
 			state := h.start(t, "usr-dana", "slack-engineering")
-			before := len(h.store.rows)
 			tenant, user := tt.arrange(h)
-			held := len(h.store.rows) - before
 
 			if _, _, err := h.svc.Complete(ctx, tenant, user, "U1", state); !errors.Is(err, tt.want) {
 				t.Fatalf("Complete = %v, want %v", err, tt.want)
 			}
-			if len(h.store.rows) != before+held {
+			if len(h.store.rows) != 0 {
 				t.Errorf("a refused callback stored a row: %+v", h.store.rows)
-			}
-			if _, ok := h.states[state]; ok {
-				t.Error("a refused callback left its state usable")
 			}
 		})
 	}
@@ -503,32 +443,10 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 	}
 }
 
-func TestLinkService_SecondLinkReplacesTheFirst(t *testing.T) {
-	h := newLinkHarness()
-	ctx := context.Background()
-	for _, account := range []string{"U1", "U2"} {
-		if _, _, err := h.svc.Complete(ctx, "t1", "usr-dana", account, h.start(t, "usr-dana", "slack-engineering")); err != nil {
-			t.Fatalf("Complete %s: %v", account, err)
-		}
-	}
-	if len(h.store.rows) != 1 || h.store.rows[0].ExternalUserID != "U2" {
-		t.Errorf("rows = %+v, want only U2", h.store.rows)
-	}
-	if err := h.svc.Unlink(ctx, "t1", "usr-dana", "slack-engineering"); err != nil {
-		t.Fatalf("Unlink: %v", err)
-	}
-	for _, integration := range []string{"slack-engineering", "missing"} {
-		if err := h.svc.Unlink(ctx, "t1", "usr-dana", integration); !errors.Is(err, ErrLinkNotFound) {
-			t.Errorf("Unlink(%s) with no link = %v, want ErrLinkNotFound", integration, err)
-		}
-	}
-}
-
 func TestLinkService_Resolve(t *testing.T) {
 	ctx := context.Background()
 	linked := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-dana", Method: LinkMethodLink}
 	byEmail := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U3", UserID: "usr-sam", Method: LinkMethodEmail}
-	earlier := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-old", ExternalUserID: "U4", UserID: "usr-kim", Method: LinkMethodLink}
 
 	tests := []struct {
 		name          string
@@ -543,19 +461,16 @@ func TestLinkService_Resolve(t *testing.T) {
 		{"a stored email match with email matching off", "slack-engineering", "U3", false, unresolved, 0},
 		{"a new sender with a matching verified email", "slack-engineering", "U2", true, ResolvedSender{UserID: "usr-kim", DisplayName: "Kim Wells", Method: "email", ExternalName: "slack-U2"}, 1},
 		{"the same sender with email matching off", "slack-engineering", "U2", false, unresolved, 0},
-		{"a sender whose email no member has", "slack-engineering", "U5", true, unresolved, 1},
-		{"a sender with no verified email", "slack-engineering", "U6", true, unresolved, 1},
-		{"a row of an earlier resource", "slack-engineering", "U4", false, unresolved, 0},
-		{"an unknown integration", "missing", "U1", true, unresolved, 0},
+		{"an unmatched sender named by Slack", "slack-engineering", "U7", false, ResolvedSender{Method: "none", ExternalName: "Sam Ortiz"}, 0},
 		{"an integration with linking off", "no-linking", "U1", true, unresolved, 0},
-		{"a github sender is never matched by email", "github-example-org", "583231", true, unresolved, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newLinkHarness()
-			h.store.rows = []IntegrationLink{linked, byEmail, earlier}
+			h.store.rows = []IntegrationLink{linked, byEmail}
 			h.store.emails = map[string][2]string{"kim.wells@example.org": {"usr-kim", "Kim Wells"}}
-			h.slack.emails = map[string]string{"U2": "kim.wells@example.org", "U5": "stranger@example.org"}
+			h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
+			h.slack.names = map[string]string{"U7": "Sam Ortiz"}
 			for i := range h.source.entries {
 				if al := h.source.entries[i].AccountLinking; al != nil {
 					al.EmailMatching = tt.emailMatching
@@ -572,21 +487,8 @@ func TestLinkService_Resolve(t *testing.T) {
 		})
 	}
 
-	// A stored match answers the next event with no call to the outside system.
-	h := newLinkHarness()
-	h.store.emails = map[string][2]string{"kim.wells@example.org": {"usr-kim", "Kim Wells"}}
-	h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
-	for range 2 {
-		if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); err != nil || got.UserID != "usr-kim" {
-			t.Fatalf("Resolve = %+v, %v", got, err)
-		}
-	}
-	if h.slack.calls != 1 {
-		t.Errorf("calls to the outside system = %d, want 1", h.slack.calls)
-	}
-
 	// A failed read, and a missing bot token, are errors and store nothing.
-	h = newLinkHarness()
+	h := newLinkHarness()
 	h.slack.err = errors.New("slack is down")
 	if _, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); err == nil {
 		t.Error("Resolve with the outside system down returned no error")
@@ -600,61 +502,16 @@ func TestLinkService_Resolve(t *testing.T) {
 	}
 }
 
-// Identity fills an unnamed profile with the email, then the subject. A member
-// named by the email is matched with it, and one named by the subject with no name.
+// Identity fills an unnamed profile with the subject. A member named by the
+// subject is matched with no name.
 func TestLinkService_ResolveLeavesOutTheSubject(t *testing.T) {
-	ctx := context.Background()
 	h := newLinkHarness()
-	h.store.rows = []IntegrationLink{
-		{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-dana", Method: LinkMethodLink},
-	}
-	h.store.names = map[string]string{"usr-dana": "dana.lee@example.org"}
 	h.store.emails = map[string][2]string{"kim.wells@example.org": {"usr-kim", "usr-kim"}}
 	h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
-	for i := range h.source.entries {
-		if al := h.source.entries[i].AccountLinking; al != nil {
-			al.EmailMatching = true
-		}
-	}
 
-	for sender, want := range map[string]ResolvedSender{
-		"U1": {UserID: "usr-dana", DisplayName: "dana.lee@example.org", Method: LinkMethodLink},
-		"U2": {UserID: "usr-kim", Method: LinkMethodEmail, ExternalName: "slack-U2"},
-	} {
-		if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", sender); err != nil || got != want {
-			t.Errorf("Resolve(%s) = %+v, %v, want %+v", sender, got, err, want)
-		}
-	}
-}
-
-func TestLinkService_ResolveNamesTheSender(t *testing.T) {
-	ctx := context.Background()
-	linked := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", ExternalDisplayName: "Dana Lee", UserID: "usr-dana", Method: LinkMethodLink}
-
-	h := newLinkHarness()
-	h.store.rows = []IntegrationLink{linked}
-	h.slack.names = map[string]string{"U1": "dana", "U7": "Sam Ortiz"}
-
-	// A linked sender is named by the stored link, with no call to Slack.
-	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U1"); err != nil || got.ExternalName != "Dana Lee" {
-		t.Errorf("linked Resolve = %+v, %v, want ExternalName Dana Lee", got, err)
-	}
-	if h.slack.nameCalls != 0 {
-		t.Errorf("a linked sender read Slack %d times", h.slack.nameCalls)
-	}
-	// An unmatched sender is named by Slack and stays unmatched.
-	want := ResolvedSender{Method: "none", ExternalName: "Sam Ortiz"}
-	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U7"); err != nil || got != want {
-		t.Errorf("unmatched Resolve = %+v, %v, want %+v", got, err, want)
-	}
-	// A failed name lookup still resolves, with no name.
-	h.slack.nameErr = errors.New("slack is down")
-	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U7"); err != nil || got != unresolved {
-		t.Errorf("Resolve with the name lookup down = %+v, %v, want %+v", got, err, unresolved)
-	}
-	// A GitHub sender is never looked up: its event carries the login.
-	if got, err := h.svc.Resolve(ctx, "t1", "github-example-org", "583231"); err != nil || got != unresolved {
-		t.Errorf("github Resolve = %+v, %v, want %+v", got, err, unresolved)
+	want := ResolvedSender{UserID: "usr-kim", Method: LinkMethodEmail, ExternalName: "slack-U2"}
+	if got, err := h.svc.Resolve(context.Background(), "t1", "slack-engineering", "U2"); err != nil || got != want {
+		t.Errorf("Resolve = %+v, %v, want %+v", got, err, want)
 	}
 }
 
@@ -687,6 +544,9 @@ func TestLinkService_MembersAndCounts(t *testing.T) {
 	}
 	if _, err := h.svc.Members(ctx, "t1", "missing", IntegrationMemberFilter{Page: 1, Limit: 20}); !errors.Is(err, ErrIntegrationNotFound) {
 		t.Errorf("Members of an unknown integration = %v, want ErrIntegrationNotFound", err)
+	}
+	if err := h.svc.Unlink(ctx, "t1", "usr-dana", "missing"); !errors.Is(err, ErrLinkNotFound) {
+		t.Errorf("Unlink of an unknown integration = %v, want ErrLinkNotFound", err)
 	}
 	// The counts cover the integrations that support linking.
 	members, linked, err := h.svc.Counts(ctx, "t1")

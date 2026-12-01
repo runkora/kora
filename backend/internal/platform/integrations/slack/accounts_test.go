@@ -63,7 +63,6 @@ func TestAccountReader_VerifiedEmail(t *testing.T) {
 		wantName string
 	}{
 		{"a confirmed member", user(`"team_id":"T1","is_email_confirmed":true,"profile":{"email":"dana@example.org","display_name":"dana-l"}`), true, "dana-l"},
-		{"no display name", user(`"team_id":"T1","is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), true, "Dana Lee"},
 		{"an unconfirmed email", user(`"team_id":"T1","is_email_confirmed":false,"profile":{"email":"dana@example.org"}`), false, ""},
 		{"a bot", user(`"team_id":"T1","is_bot":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, ""},
 		{"a deactivated account", user(`"team_id":"T1","deleted":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, ""},

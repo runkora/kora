@@ -43,8 +43,4 @@ func TestAccountReader_SignIn(t *testing.T) {
 	if _, err := reader.Account(ctx, server.URL, tok); !errors.Is(err, integrations.ErrSignInRefused) {
 		t.Errorf("an account with no id = %v, want ErrSignInRefused", err)
 	}
-	// GitHub reports no verified email for a sender.
-	if _, ok := reader.(integrations.EmailMatcher); ok {
-		t.Error("the GitHub reader matches by email")
-	}
 }

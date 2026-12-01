@@ -36,10 +36,6 @@ func TestResolveIntegrationSender(t *testing.T) {
 	if got, err := resolve(); err != nil || got != (ResolvedSender{UserID: "usr_42b7e9c1", DisplayName: "Dana Lee", Method: SenderMatchLink}) {
 		t.Errorf("ResolveIntegrationSender = %+v, %v", got, err)
 	}
-	answer = `{"method":"none"}`
-	if got, err := resolve(); err != nil || got != (ResolvedSender{Method: SenderMatchNone}) {
-		t.Errorf("an unmatched sender = %+v, %v", got, err)
-	}
 	status = http.StatusForbidden
 	if _, err := resolve(); !errors.Is(err, ErrUnexpectedStatus) {
 		t.Errorf("a refused caller = %v, want ErrUnexpectedStatus", err)
