@@ -26,6 +26,8 @@ type PlatformMCPServer struct {
 	Provider   string
 	Endpoint   string
 	Deployment string
+	// Replicas is the count the Deployment runs while an Integration uses it.
+	Replicas int32
 }
 
 // Settings are the install-time values main wires in before starting the manager.

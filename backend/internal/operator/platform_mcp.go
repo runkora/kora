@@ -17,18 +17,18 @@ import (
 // chart leaves the field out of their Deployments.
 const platformMCPFieldOwner = "kora-operator-platform-mcp"
 
-// scalePlatformServers runs each platform MCP server with one replica while an
-// Integration projects an MCPServer at its endpoint, and with none otherwise.
-// A Deployment the chart did not render is skipped.
+// scalePlatformServers runs each platform MCP server with its configured
+// replicas while an Integration projects an MCPServer at its endpoint, and
+// with none otherwise. A Deployment the chart did not render is skipped.
 func (a *MCPServerAggregator) scalePlatformServers(ctx context.Context, entries []mcpServerRegistryEntry) error {
 	var errs []error
 	for _, p := range platformMCPServers {
 		used := slices.ContainsFunc(entries, func(e mcpServerRegistryEntry) bool {
 			return e.Integration != "" && e.Endpoint == p.Endpoint
 		})
-		replicas := 0
+		var replicas int32
 		if used {
-			replicas = 1
+			replicas = p.Replicas
 		}
 		deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: systemNamespace, Name: p.Deployment}}
 		patch := client.RawPatch(types.MergePatchType, fmt.Appendf(nil, `{"spec":{"replicas":%d}}`, replicas))

@@ -1,0 +1,15 @@
+{{- if and .Values.slackMcp.enabled (gt (int .Values.slackMcp.replicas) 1) }}
+# Keeps one Slack MCP replica serving tool calls during a node drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kora-slack-mcp
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.slackMcp.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "kora.slackMcp.selectorLabels" . | nindent 6 }}
+{{- end }}

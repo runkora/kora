@@ -88,11 +88,13 @@ type Install struct {
 }
 
 // PlatformMCPServer is one MCP server the chart runs in the system namespace:
-// the provider it serves, its endpoint and its Deployment.
+// the provider it serves, its endpoint, its Deployment and the replicas it
+// runs while an Integration uses it.
 type PlatformMCPServer struct {
 	Provider   string `yaml:"provider"`
 	Endpoint   string `yaml:"endpoint"`
 	Deployment string `yaml:"deployment"`
+	Replicas   int32  `yaml:"replicas"`
 }
 
 // SandboxImages configures sandbox image validation and warming.

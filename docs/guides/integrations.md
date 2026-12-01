@@ -85,7 +85,7 @@ spec:
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
 
-The Slack MCP server is kora's own server in the kora system namespace. The tool gateway sends it the integration's bot token on each call, and the server stores no token. It runs while at least one Slack integration with a bot token uses it, and runs no pod otherwise. The chart value `slackMcp.enabled: false` leaves the server out, and Slack integrations then project no MCP server without `endpoints.mcp`. It serves six tools: `conversations_add_message`, `conversations_replies`, `conversations_history`, `reactions_add`, `users_search` and `channels_list`.
+The Slack MCP server is kora's own server in the kora system namespace. The tool gateway sends it the integration's bot token on each call, and the server stores no token. It runs `slackMcp.replicas` pods (default 1) while at least one Slack integration with a bot token uses it, and runs no pod otherwise. Above 1 the chart adds a PodDisruptionBudget that keeps one pod during a node drain. The chart value `slackMcp.enabled: false` leaves the server out, and Slack integrations then project no MCP server without `endpoints.mcp`. It serves six tools: `conversations_add_message`, `conversations_replies`, `conversations_history`, `reactions_add`, `users_search` and `channels_list`.
 
 - Give the bot token these scopes for all six tools: `chat:write`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `reactions:write`, `users:read`, `users:read.email`, `channels:read`, `groups:read`, `im:read` and `mpim:read`.
 - The bot reads and posts only in the channels it is a member of.

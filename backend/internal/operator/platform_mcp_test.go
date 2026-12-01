@@ -14,10 +14,13 @@ import (
 
 const slackMCPEndpoint = "http://kora-slack-mcp.kora-system.svc.cluster.local:8100/mcp"
 
+// slackMCPReplicas is the configured replica count, above 1 so a test tells it from a fixed 1.
+const slackMCPReplicas = 3
+
 // withSlackMCP configures kora's Slack MCP server for one test.
 func withSlackMCP(t *testing.T) {
 	t.Helper()
-	Apply(Settings{PlatformMCPServers: []PlatformMCPServer{{Provider: "slack", Endpoint: slackMCPEndpoint, Deployment: "kora-slack-mcp"}}})
+	Apply(Settings{PlatformMCPServers: []PlatformMCPServer{{Provider: "slack", Endpoint: slackMCPEndpoint, Deployment: "kora-slack-mcp", Replicas: slackMCPReplicas}}})
 	t.Cleanup(func() { Apply(Settings{}) })
 }
 
@@ -59,7 +62,7 @@ func TestIntegrationProjectsSlackPlatformServer(t *testing.T) {
 	}
 }
 
-// The Slack MCP server runs one replica while an Integration projects a server
+// The Slack MCP server runs its configured replicas while an Integration projects a server
 // at it, and none once the last such server is gone.
 func TestMCPServerAggregatorScalesThePlatformServer(t *testing.T) {
 	withSlackMCP(t)
@@ -93,8 +96,8 @@ func TestMCPServerAggregatorScalesThePlatformServer(t *testing.T) {
 	if err := agg.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got := replicas(); got != 1 {
-		t.Errorf("replicas with a Slack Integration = %d, want 1", got)
+	if got := replicas(); got != slackMCPReplicas {
+		t.Errorf("replicas with a Slack Integration = %d, want %d", got, slackMCPReplicas)
 	}
 
 	if err := f.c.Delete(ctx, &MCPServer{ObjectMeta: metav1.ObjectMeta{Namespace: integrationNS, Name: integ.Name}}); err != nil {

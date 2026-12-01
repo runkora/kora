@@ -454,10 +454,14 @@ inferenceGateway:
   configOverrides: {}
 
 # -- The Slack MCP server Slack integrations project their MCP server onto
-# (integrations contract ADR, section 12). The chart sets no replicas: the
-# operator runs one while a Slack Integration uses it and none otherwise.
+# (integrations contract ADR, section 12). The Deployment sets no replicas:
+# the operator runs `replicas` while a Slack Integration uses it and none
+# otherwise.
 slackMcp:
   enabled: true
+  # -- Replicas while a Slack Integration uses the server. Above 1 the chart
+  # adds a PodDisruptionBudget with minAvailable 1.
+  replicas: 1
   image:
     registry: ""
     repository: kora-slack-mcp

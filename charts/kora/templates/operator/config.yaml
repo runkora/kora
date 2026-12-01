@@ -59,6 +59,7 @@ cmd/operator:
       - provider: slack
         endpoint: {{ include "kora.slackMcp.endpoint" . | toJson }}
         deployment: kora-slack-mcp
+        replicas: {{ .Values.slackMcp.replicas | int }}
       {{- end }}
     preflight:
       supportedIstioMinors: {{ .Values.operator.preflight.supportedIstioMinors | toJson }}

@@ -1,7 +1,7 @@
 {{- if .Values.slackMcp.enabled }}
-# replicas is left out: the operator sets it to 1 while a Slack Integration
-# projects an MCPServer at this server, and to 0 while none does. A Helm
-# upgrade leaves the field to the operator.
+# replicas is left out: the operator sets it to slackMcp.replicas while a
+# Slack Integration projects an MCPServer at this server, and to 0 while none
+# does. A Helm upgrade leaves the field to the operator.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
