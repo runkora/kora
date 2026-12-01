@@ -86,12 +86,12 @@ kora records every significant technical decision as an ADR. This index is the c
 - [MCP Server Registration, Deployment, and Governance](2026-03-05-mcp-server-registration-deployment-and-governance.md) — `Accepted` · 2026-03-05
 - [Scope-Gated Tool Exposure via MCP](2026-03-05-scope-gated-tool-exposure-via-mcp.md) — `Accepted` · 2026-03-05
 - [Credential-Aware Outbound Gateway](2026-03-05-credential-aware-outbound-gateway.md) — `Superseded` · 2026-03-05
-- [JIT Credential Brokering via a Per-Tenant Egress Gateway](2026-06-06-jit-credential-brokering-egress-gateway.md) — `Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5 repository ID rejection superseded 2026-11-15; Amendment 4 GraphQL classification superseded 2026-11-15)` · 2026-06-06
+- [JIT Credential Brokering via a Per-Tenant Egress Gateway](2026-06-06-jit-credential-brokering-egress-gateway.md) — `Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5 repository ID rejection superseded 2026-11-15; Amendment 4 GraphQL classification superseded 2026-11-15; Amended 2026-12-01)` · 2026-06-06
 - [Kubernetes Connection — `kubernetes` Adapter and Per-Connection Gateway CA Trust](2026-07-06-kubernetes-connection-bearer-adapter-and-gateway-ca-trust.md) — `Proposed` · 2026-07-06
 - [Connection Scope Qualifiers — Grant-Time Resource Scoping for Connectors](2026-07-22-connection-scope-qualifiers.md) — `Accepted` · 2026-07-22
 - [GitHub Connection — Category-Scoped Actions, Repository Qualifiers, and Down-Scoped Token Minting](2026-07-22-github-connection-category-scoped-actions.md) — `Accepted (Decisions A, B, C and D superseded 2026-11-15)` · 2026-07-22
 - [GitHub GraphQL Authorised by the Granular Actions of Selected Fields](2026-09-29-github-graphql-field-classification.md) — `Superseded by [github-connector-route-coverage](2026-11-15-github-connector-route-coverage.md)` · 2026-09-29
-- [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) — `Accepted (qualified-grants lookup rule superseded 2026-11-15)` · 2026-10-15
+- [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) — `Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01)` · 2026-10-15
 - [Release Asset Downloads Without Connection Selection](2026-10-26-release-asset-downloads-without-connection-selection.md) — `Proposed (release-assets fallback superseded 2026-11-15)` · 2026-10-26
 - [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) — `Accepted` · 2026-11-11
 - [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) — `Accepted` · 2026-11-15
@@ -131,7 +131,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [K8s Manifest Field Overrides via Environment Variables](2026-06-12-k8s-manifest-overrides-via-env-vars.md) — `Superseded by [manifest-patches-configmap](2026-09-15-manifest-patches-configmap.md)` · 2026-06-12
 - [Config-Driven Kustomize Manifest Patches for orbit-agents](2026-09-15-manifest-patches-configmap.md) — `Accepted (HPA patch target superseded in part 2026-11-10)` · 2026-09-15
 - [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) — `Accepted (Amended 2026-10-29)` · 2026-09-16
-- [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) — `Accepted (Decision item 3 superseded in part 2026-09-29; Amended 2026-10-31)` · 2026-06-17
+- [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) — `Accepted (Decision item 3 superseded in part 2026-09-29; Amended 2026-10-31; GitHub adapter location and API-created GitHub sources superseded in part 2026-12-01)` · 2026-06-17
 - [Run Task Summarization](2026-06-19-run-task-summarization.md) — `Accepted` · 2026-06-19
 - [Extended Trigger Types and an Operable Delivery Pipeline](2026-06-20-extended-trigger-types.md) — `Accepted (field map, empty event_type rule and declared event types superseded 2026-09-29)` · 2026-06-20
 - [Trigger Deliveries: Client-Side Status Filter and Inline Payload Excerpt](2026-06-20-trigger-deliveries-filter.md) — `Superseded by [trigger-deliveries-keyset-pagination](2026-10-07-trigger-deliveries-keyset-pagination.md)` · 2026-06-20
@@ -150,9 +150,9 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Agent Run Guardrails](2026-09-29-agent-run-guardrails.md) — `Accepted (Amended 2026-09-30)` · 2026-09-29
 - [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) — `Accepted` · 2026-10-13
 - [Trigger Routing](2026-10-19-trigger-routing.md) — `Accepted` · 2026-10-19
-- [Chat Command Triggers](2026-10-20-chat-command-triggers.md) — `Accepted` · 2026-10-20
+- [Chat Command Triggers](2026-10-20-chat-command-triggers.md) — `Accepted (Slack source creation and app manifest superseded in part 2026-12-01)` · 2026-10-20
 - [Generic Webhook Source](2026-10-27-generic-webhook-source.md) — `Accepted (config editing after create superseded in part 2026-11-23: attribution is editable)` · 2026-10-27
-- [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) — `Accepted (generic webhook summary superseded in part 2026-11-23)` · 2026-11-11
+- [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) — `Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01)` · 2026-11-11
 - [Graders](2026-11-19-graders.md) — `Proposed` · 2026-11-19
 - [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) — `Accepted` · 2026-11-23
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-11-26)` · 2026-11-25
@@ -166,7 +166,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [MCP OAuth Authentication Model](2026-06-29-mcp-oauth-authentication.md) — `Accepted` · 2026-06-29
 - [kora MCP — Platform Management MCP Server](2026-06-30-orbit-mcp.md) — `Accepted` · 2026-06-30
 - [Tenant MCP Servers as a Recognised Workload Class](2026-09-17-mcp-workload-class.md) — `Proposed` · 2026-09-17
-- [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) — `Accepted` · 2026-10-22
+- [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) — `Accepted (Amended 2026-12-01)` · 2026-10-22
 
 ### Service Mesh, Operator & Deployment
 
@@ -179,7 +179,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Enforcement Sidecar Injection, Preflight and Restricted Pod Security](2026-09-04-enforcement-sidecar-injection-and-preflight.md) — `Accepted (Amended 2026-10-02, 2026-10-12)` · 2026-09-04
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
-- [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted` · 2026-10-24
+- [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01)` · 2026-10-24
 - [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted` · 2026-12-01
 
 ### Frontend & Design System
@@ -195,7 +195,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Frontend Test Strategy and Toolchain](2026-05-08-frontend-test-strategy-and-toolchain.md) — `Accepted` · 2026-05-08
 - [Nav Cleanup and Live Dashboard](2026-06-19-nav-cleanup-and-live-dashboard.md) — `Accepted (live dashboard superseded in part 2026-11-25)` · 2026-06-19
 - [Mobile & Tablet Responsive Design](2026-06-19-mobile-responsive-design.md) — `Accepted` · 2026-06-19
-- [Profile Page Architecture](2026-05-13-profile-page-architecture.md) — `Proposed` · 2026-05-13
+- [Profile Page Architecture](2026-05-13-profile-page-architecture.md) — `Proposed (page composition superseded in part 2026-12-01)` · 2026-05-13
 
 ## All ADRs (chronological)
 
@@ -263,7 +263,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-05-11 | [kora-agents Service Architecture](2026-05-11-orbit-agents-service-architecture.md) | Accepted | 0052 |
 | 2026-05-11 | [Run & Session Lifecycle](2026-05-11-run-and-session-lifecycle.md) | Accepted (Amended 2026-10-12; start budget rule superseded in part 2026-11-10) | 0053 |
 | 2026-05-11 | [Sandbox Provisioning and Shell Proxy](2026-05-11-sandbox-provisioning-and-shell-proxy.md) | Accepted | 0059 |
-| 2026-05-13 | [Profile Page Architecture](2026-05-13-profile-page-architecture.md) | Proposed | — |
+| 2026-05-13 | [Profile Page Architecture](2026-05-13-profile-page-architecture.md) | Proposed (page composition superseded in part 2026-12-01) | — |
 | 2026-06-04 | [Agents BFF Integration and Run Chat Wiring](2026-06-04-agents-bff-integration-and-run-chat-wiring.md) | Accepted | 0061 |
 | 2026-06-04 | [Service-Layer Authorization for orbit-agents](2026-06-04-orbit-agents-authorization-model.md) | Accepted | 0063 |
 | 2026-06-04 | [Agent Run Filesystem and Process Isolation](2026-06-04-per-session-home-isolation.md) | Accepted (Amended 2026-09-29, 2026-09-30, 2026-10-08) | 0062 |
@@ -272,14 +272,14 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-06-04 | [OpenCode Agent Runner](2026-06-04-opencode-agent-runner.md) | Accepted (Amended 2026-09-30) | — |
 | 2026-06-05 | [Inference Log Detail Modal and Failure Details Capture](2026-06-05-inference-log-details.md) | Accepted | 0050 |
 | 2026-06-05 | [LLM Cost Tracking: Pricing Pipeline, Budget Enforcement, and Quota Roles](2026-06-05-llm-cost-tracking.md) | Accepted (Decision 5 superseded 2026-06-10) | — |
-| 2026-06-06 | [JIT Credential Brokering via a Per-Tenant Egress Gateway](2026-06-06-jit-credential-brokering-egress-gateway.md) | Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5 repository ID rejection superseded 2026-11-15; Amendment 4 GraphQL classification superseded 2026-11-15) | 0065 |
+| 2026-06-06 | [JIT Credential Brokering via a Per-Tenant Egress Gateway](2026-06-06-jit-credential-brokering-egress-gateway.md) | Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5 repository ID rejection superseded 2026-11-15; Amendment 4 GraphQL classification superseded 2026-11-15; Amended 2026-12-01) | 0065 |
 | 2026-06-10 | [Budget Model Redesign: Inline JSONB on Roles/Grants, MAX Resolution, Per-Category Spend](2026-06-10-budget-model-redesign.md) | Proposed | — |
 | 2026-06-10 | [Budget Enforcement Corrections: Canonical Spend Counter, Request-Time Role Enforcement, All Principal Types, and the Budgets Management Surface](2026-06-10-budget-enforcement-corrections-and-budgets-page.md) | Proposed | — |
 | 2026-06-10 | [Hierarchical Budget Enforcement: Windows, Pools, Tenant Caps, and Per-Run Limits](2026-06-10-hierarchical-budget-enforcement.md) | Proposed | — |
 | 2026-06-14 | [Agent Sandbox Toolchain and Connectivity Environments](2026-06-14-agent-sandbox-toolchain-and-connectivity-environments.md) | Superseded by [sandbox-environments](2026-10-03-sandbox-environments.md) | — |
 | 2026-06-12 | [K8s Manifest Field Overrides via Environment Variables](2026-06-12-k8s-manifest-overrides-via-env-vars.md) | Superseded by [manifest-patches-configmap](2026-09-15-manifest-patches-configmap.md) | — |
 | 2026-06-15 | [Role-Budget Attribution for Non-Interactive Credentials](2026-06-15-role-budget-attribution-for-non-interactive-credentials.md) | Accepted | — |
-| 2026-06-17 | [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) | Accepted (Decision item 3 superseded in part 2026-09-29; Amended 2026-10-31) | — |
+| 2026-06-17 | [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) | Accepted (Decision item 3 superseded in part 2026-09-29; Amended 2026-10-31; GitHub adapter location and API-created GitHub sources superseded in part 2026-12-01) | — |
 | 2026-06-19 | [Provider Error Visibility in the Inference Gateway](2026-06-19-provider-error-visibility.md) | Accepted | — |
 | 2026-06-19 | [Nav Cleanup and Live Dashboard](2026-06-19-nav-cleanup-and-live-dashboard.md) | Accepted (live dashboard superseded in part 2026-11-25) | — |
 | 2026-06-19 | [Mobile & Tablet Responsive Design](2026-06-19-mobile-responsive-design.md) | Accepted | — |
@@ -336,16 +336,16 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-12 | [Run Scheduling](2026-10-12-run-scheduling.md) | Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23) | — |
 | 2026-10-12 | [White-labelling Theme](2026-10-12-white-labelling-theme.md) | Accepted | — |
 | 2026-10-13 | [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) | Accepted | — |
-| 2026-10-15 | [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) | Accepted (qualified-grants lookup rule superseded 2026-11-15) | — |
+| 2026-10-15 | [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) | Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01) | — |
 | 2026-10-19 | [Trigger Routing](2026-10-19-trigger-routing.md) | Accepted | — |
 | 2026-10-19 | [Explain GitHub's Workflow-File Push Refusal at the Egress Gateway](2026-10-19-workflow-push-refusal-message.md) | Accepted (repo:write opt-in superseded 2026-11-15) | — |
-| 2026-10-20 | [Chat Command Triggers](2026-10-20-chat-command-triggers.md) | Accepted | — |
+| 2026-10-20 | [Chat Command Triggers](2026-10-20-chat-command-triggers.md) | Accepted (Slack source creation and app manifest superseded in part 2026-12-01) | — |
 | 2026-10-20 | [Non-Text Model Discovery on Compatible Providers](2026-10-20-compatible-non-text-model-discovery.md) | Accepted | — |
 | 2026-10-20 | [Per-Run Cost on the Run Record](2026-10-20-run-cost-on-run-record.md) | Proposed | — |
 | 2026-10-19 | [Repository Id Owner Selection in the Egress Gateway](2026-10-19-repository-id-owner-selection.md) | Accepted | — |
 | 2026-10-20 | [Actions Results Receiver Classification](2026-10-20-actions-results-receiver-classification.md) | Accepted (actions:read classification superseded 2026-11-15) | — |
-| 2026-10-22 | [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) | Accepted | — |
-| 2026-10-24 | [Declarative Resources](2026-10-24-declarative-resources.md) | Accepted | — |
+| 2026-10-22 | [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) | Accepted (Amended 2026-12-01) | — |
+| 2026-10-24 | [Declarative Resources](2026-10-24-declarative-resources.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-10-26 | [Tenant Claim Binding and Shared Email Domains](2026-10-26-tenant-claim-binding-and-shared-email-domains.md) | Accepted (Amended 2026-11-04) | — |
 | 2026-10-26 | [Release Asset Downloads Without Connection Selection](2026-10-26-release-asset-downloads-without-connection-selection.md) | Proposed (release-assets fallback superseded 2026-11-15) | — |
 | 2026-10-27 | [Generic Webhook Source](2026-10-27-generic-webhook-source.md) | Accepted (config editing after create superseded in part 2026-11-23: attribution is editable) | — |
@@ -359,7 +359,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-07 | [Run Sources](2026-11-07-run-sources.md) | Accepted | — |
 | 2026-11-08 | [StartRun Idempotent on Trigger Delivery](2026-11-08-start-run-idempotent-on-delivery.md) | Accepted | — |
 | 2026-11-09 | [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) | Accepted (Amended 2026-11-22; StatefulSet replicas, surge partition and per-agent PDB superseded in part 2026-11-23) | — |
-| 2026-11-11 | [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) | Accepted (generic webhook summary superseded in part 2026-11-23) | — |
+| 2026-11-11 | [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) | Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01) | — |
 | 2026-11-11 | [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) | Accepted | — |
 | 2026-11-15 | [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) | Accepted | — |
 | 2026-11-19 | [Graders](2026-11-19-graders.md) | Proposed | — |

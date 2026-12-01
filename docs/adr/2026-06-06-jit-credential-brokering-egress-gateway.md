@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-06-06-jit-credential-brokering-egress-gateway.md -->
 
-**Status:** Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5's "Resolve repository IDs for paginated links" rejection superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amendment 4's `repo:*` classification of GraphQL superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md))
+**Status:** Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5's "Resolve repository IDs for paginated links" rejection superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amendment 4's `repo:*` classification of GraphQL superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amended 2026-12-01 by [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md))
 **Date:** 2026-06-06
 **Deciders:** Platform Engineering
 **Technical Story:** How a kora agent running in a sandbox makes governed, audited, credential-isolated calls to external services (GitHub, AWS, Kubernetes, OAuth2/OIDC apps, API-key SaaS) without any credential entering the agent. Implements the [credential-broker-and-outbound-connections PRD](../prd/credential-broker-and-outbound-connections.md).
@@ -12,6 +12,8 @@
 > **Amended 2026-06-12** — connection registration is **GitOps**. A `Connection` is a tenant-namespaced CRD carrying credential-source identity only (`adapter`, `secretRef`, `config`); the secret is referenced and materialised by the deployer's secret pipeline, never handled by kora. The **operator aggregates** the CRs (and their referenced Secrets) into `kora-system` config the gateway **mounts** — mirroring the tenant-CA aggregator — and the Postgres registry + `/api/v1/connections` admin CRUD API are **removed**. See [Amendment 3 — 2026-06-12](#amendment-3--2026-06-12-connections-are-gitops-crs-not-a-crud-registry), which supersedes the "connection-registration control plane / admin CRUD" statements below.
 
 > **Amended 2026-10-27**: TLS that carries an SNI on a port without a dedicated sandbox listener tunnels as `CONNECT <sni>:<dialled port>` under hostname posture, so a hostname grant covers every port of that host. See [Amendment 6 (2026-10-27)](#amendment-6-2026-10-27-tls-on-non-443-ports-tunnels-by-sni-and-dialled-port).
+
+> **Amended 2026-12-01.** A `github_app` connection exists only as the child of a GitHub `Integration`, and the connection aggregator leaves a standalone one out of `connections.json`. The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway alone, to mint the token for the MCP server an `Integration` projects. A connection's `api_base_url` comes only from its `Integration`. See [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 to 10.
 
 ---
 
