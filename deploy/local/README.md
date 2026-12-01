@@ -33,7 +33,7 @@ kubectl apply -f deploy/local/tenants/example.yaml
 
 | Resource | Credential |
 |---|---|
-| `integrations/github.yaml` | GitHub App private key at `secrets/kora-github-app.pem`. The `Integration` projects the `github` trigger source, connection and MCP server. |
+| `integrations/github.yaml` | GitHub App private key at `secrets/kora-github-app.pem`. The `Integration` projects the `github-clear-route` trigger source, connection and MCP server. |
 | `connections/kubernetes.yaml` | A `Secret` named `kora-local-token` in `kora-tenant-example`, holding a bearer token for the target cluster. `scripts/cluster/register-k8s-connection.sh` creates it, along with the ServiceAccount and the connection itself. |
 
 A resource without its credential is skipped, not failed.

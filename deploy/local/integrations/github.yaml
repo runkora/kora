@@ -1,5 +1,6 @@
-# Example GitHub Integration for the local example tenant. It projects the
-# `github` trigger source, connection and MCP server.
+# Example GitHub Integration for the local example tenant, named after its
+# organization. It projects the `github-clear-route` trigger source, connection
+# and MCP server.
 # make cluster-deploy applies this file when secrets/kora-github-app.pem exists.
 apiVersion: v1
 kind: Secret
@@ -15,7 +16,7 @@ stringData:
 apiVersion: runkora.io/v1alpha1
 kind: Integration
 metadata:
-  name: github
+  name: github-clear-route
   namespace: kora-tenant-example
 spec:
   provider: github
