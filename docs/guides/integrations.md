@@ -139,7 +139,7 @@ A person links their GitHub or Slack account on their profile in the console by 
 - Each person holds one account in each integration. Linking a second account replaces the first.
 - **Unlink** on the profile removes the person's link.
 - With `emailMatching`, a Slack sender with no link is matched to the kora user whose identity provider email equals the sender's confirmed Slack email. The bot token needs the `users:read` and `users:read.email` scopes. kora stores the match at the sender's first event, and the profile then shows the account as matched by email. A link replaces the match. Turning `emailMatching` off stops kora from using stored matches.
-- The **People** tab of an integration in the console lists every member of the tenant and whether they have linked an account. It needs `identity:users:read`.
+- The page of an integration with `accountLinking` lists every member of the tenant and whether they have linked an account. The list needs `identity:users:read`.
 - Deleting the `Integration` removes its links. An integration declared again under the same name starts with no links.
 
 A delivery from a linked or matched account records the person, and so does the run it starts. Events sent before a person links stay unmatched. The run keeps the trigger as its creator and the integration's access, and the link grants the person nothing. See [Runs and sessions](../concepts/runs-and-sessions.md#who-started-a-run) for where the person appears.
