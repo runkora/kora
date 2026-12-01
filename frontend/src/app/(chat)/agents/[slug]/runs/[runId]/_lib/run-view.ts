@@ -605,7 +605,9 @@ export function participantsOf(run: RunView): Participant[] {
         ? undefined
         : e.author.via === 'manual'
           ? 'by hand'
-          : `from ${providerName ?? e.author.name}`;
+          : providerName
+            ? `from ${providerName}`
+            : `through ${e.author.name}`;
     // An outside account no person is linked to is not counted as a person.
     const known = sender ?? again;
     const unmatched = known ? known.match === 'none' : outside !== undefined;
