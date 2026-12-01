@@ -72,11 +72,12 @@ func (s *MessageFromSender) text() string {
 	if s == nil {
 		return ""
 	}
+	matched := s.Match == "link" || s.Match == "email"
 	match := "no match"
-	if s.Match == "link" || s.Match == "email" {
+	if matched {
 		match = "matched by " + s.Match
 	}
-	if name := cleanFromField(s.Name); name != "" && match != "no match" {
+	if name := cleanFromField(s.Name); name != "" && matched {
 		return name + " (" + match + ")"
 	}
 	account := cleanFromField(s.Account)
