@@ -207,6 +207,27 @@ export const runningRun = (): MockRun => ({
   events: [...OPENING, JOIN],
 });
 
+/** The comment that joined the run, from a person the GitHub Integration matched by email. */
+const JOIN_BY_PERSON: MockStreamEvent = t(110, 'trigger_message', {
+  content: MENTION,
+  trigger_name: 'answer-comment',
+  event: { ...MENTION_EVENT, actor: { ...MENTION_EVENT.actor, external_id: '58213' } },
+  sender: {
+    external_id: '58213',
+    name: 'pat-reviewer',
+    user_id: 'usr_9d51a3',
+    user_name: 'Maya Chen',
+    match: 'email',
+    provider: 'github',
+  },
+});
+
+/** Mid-run, after a comment joined it from a person its sender was matched to. */
+export const joinedByPersonRun = (): MockRun => ({
+  ...runningRun(),
+  events: [...OPENING, JOIN_BY_PERSON],
+});
+
 /** Finished: the agent found a caller the change breaks and left a review. */
 export const doneRun = (): MockRun => ({
   body: {

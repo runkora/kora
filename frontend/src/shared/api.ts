@@ -471,6 +471,8 @@ export interface RunSender {
   /** The matched person's display name. */
   user_name?: string;
   match: 'link' | 'email' | 'none';
+  /** The provider of the source's integration, such as github or slack. */
+  provider?: string;
 }
 
 /**
@@ -524,6 +526,8 @@ export interface TriggerMessagePayload {
   trigger_id?: string;
   trigger_name?: string;
   event?: RunEventSummary;
+  /** Who caused that delivery, with the matched person's name. Set when its source belongs to an integration. */
+  sender?: RunSender;
 }
 
 /** Payload of a `run_state` run event. */

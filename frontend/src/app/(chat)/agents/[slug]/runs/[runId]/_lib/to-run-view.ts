@@ -210,8 +210,8 @@ function messageEntry(
       provider,
     };
     const name = t.fromTrigger ?? started?.trigger_name ?? 'Trigger';
-    // The run records a sender for the delivery that started it, not for one that joined.
-    const s = t.fromTrigger ? undefined : started?.sender;
+    // The run records the sender of the delivery that started it; a joined message carries its own.
+    const s = t.fromTrigger ? t.triggerSender : started?.sender;
     const named = s?.user_name ?? s?.name;
     // The outside id is not a name. A Slack event names its person by that id, so the event is no source either.
     const sender = s && {
@@ -230,9 +230,10 @@ function messageEntry(
       ...(t.fromTrigger ? { joined: true } : {}),
       ...(t.event
         ? {
+            // A joined message from before its sender was recorded may still be the starter's account.
             event: withMatchedPerson(
               eventSummaryOf(t.event, origin),
-              started?.sender,
+              s ?? started?.sender,
               !t.fromTrigger,
             ),
           }

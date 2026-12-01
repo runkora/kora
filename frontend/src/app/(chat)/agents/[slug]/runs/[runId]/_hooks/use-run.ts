@@ -785,6 +785,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         content: payload.content,
         timestamp: eventTime,
         fromTrigger: payload.trigger_name || payload.trigger_id || 'a trigger',
+        ...(payload.sender && { triggerSender: payload.sender }),
         event: payload.event,
       });
     });

@@ -2,7 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { Grid, Heading, Stack, TooltipProvider } from '@runkora/hades';
 import type { RunSender } from '@runkora/shared/api';
-import { doneRun, runStory, runningRun, slackRun } from '../_lib/run-page-mock-data';
+import {
+  doneRun,
+  joinedByPersonRun,
+  runStory,
+  runningRun,
+  slackRun,
+} from '../_lib/run-page-mock-data';
 import type { MockRun } from '../_lib/run-page-mock-data';
 import { RUN_GRADES } from '../_lib/run-grades-mock-data';
 import { RunProvider, useRunContext } from '../_context/run-context';
@@ -145,6 +151,26 @@ export const SenderMatchedByEmail: StoryObj = senderStory({
   user_name: 'Dana Lee',
   match: 'email',
 });
+
+/** A comment joined the run from a matched person, who is listed beside the starter. */
+export const JoinedSenderInPeople: StoryObj = (() => {
+  const run = joinedByPersonRun();
+  return {
+    decorators: runStory([run]),
+    render: () => (
+      <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+        <RunProvider slug="code-reviewer" runId={run.body.data.id}>
+          <Rail />
+        </RunProvider>
+      </Stack>
+    ),
+    play: async ({ canvasElement }) => {
+      await userEvent.click(
+        await within(canvasElement).findByRole('button', { name: 'Who took part' }),
+      );
+    },
+  };
+})();
 
 /** No person linked and Slack reported no name: "Slack account", with a neutral mark. */
 export const SenderUnrecognized: StoryObj = senderStory({

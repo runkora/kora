@@ -615,6 +615,65 @@ describe('people', () => {
     expect(other.event?.actor.name).toBe('dana');
     expect(unknown.event?.actor.name).toBe('dana');
   });
+
+  it('names a joined message by its own sender, and the person first on its event', () => {
+    const run = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender: { ...DANA, match: 'link' as const } },
+    };
+    const maya: RunSender = {
+      external_id: 'U07',
+      name: 'mchen',
+      user_id: 'u7',
+      user_name: 'Maya Chen',
+      match: 'email',
+    };
+    const [, later] = messages(
+      [
+        human('h1', 'start'),
+        human('h2', 'again', {
+          fromTrigger: 'review-pr',
+          triggerSender: maya,
+          event: { ...EVENT, actor: { name: 'mchen', kind: 'person', external_id: 'U07' } },
+        }),
+      ],
+      run,
+    );
+    expect(later.author.sender).toEqual({
+      name: 'Maya Chen',
+      match: 'email',
+      key: 'id:u7',
+      externalId: 'U07',
+    });
+    expect(later.event?.actor.name).toBe('Maya Chen (mchen)');
+  });
+
+  it('lists the sender of a joined message among the people', () => {
+    const maya: RunSender = {
+      external_id: 'U07',
+      name: 'mchen',
+      user_id: 'u7',
+      user_name: 'Maya Chen',
+      match: 'link',
+    };
+    const ps = people({ ...DANA, match: 'link' }, null, [
+      human('h2', 'again', { fromTrigger: 'review-pr', triggerSender: maya }),
+    ]);
+    expect(ps).toEqual([
+      {
+        id: 'id:u9',
+        name: 'Dana Lee',
+        kind: 'person',
+        detail: 'Started it via GitHub, linked account',
+      },
+      {
+        id: 'id:u7',
+        name: 'Maya Chen',
+        kind: 'person',
+        detail: '1 message · via GitHub, linked account',
+      },
+    ]);
+  });
 });
 
 describe('run state', () => {

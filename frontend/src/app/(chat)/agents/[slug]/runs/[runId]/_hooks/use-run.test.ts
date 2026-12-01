@@ -648,10 +648,14 @@ describe('useRun — the run record', () => {
     };
     emit('human_message', { content: 'hi', sender: { id: 'u1', type: 'USER', name: 'Ada' } });
     emit('trigger_message', { content: 'joined', trigger_name: 'route', event });
+    const sender = { external_id: 'U07', user_id: 'u7', user_name: 'Maya Chen', match: 'email' };
+    emit('trigger_message', { content: 'again', trigger_name: 'route', event, sender });
     expect(result.current.turns).toMatchObject([
       { type: 'human', content: 'hi', sender: { name: 'Ada' } },
       { type: 'human', fromTrigger: 'route', event },
+      { type: 'human', fromTrigger: 'route', triggerSender: sender },
     ]);
+    expect(result.current.turns[1]).not.toHaveProperty('triggerSender');
   });
 
   it('records the budget a run_state names, and the sandbox it started in', async () => {
