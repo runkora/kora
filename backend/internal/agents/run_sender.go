@@ -54,7 +54,7 @@ func (t *StartedByTrigger) agentFrom() *sessionmanager.From {
 }
 
 // agentFrom is the delivery's sender as the agent reads it: the matched person's
-// display name, or the outside account's name and provider. No id and no email.
+// display name, or the outside account's name and provider. No id and no email field.
 func (s *RunSender) agentFrom() *sessionmanager.FromSender {
 	if s == nil {
 		return nil
