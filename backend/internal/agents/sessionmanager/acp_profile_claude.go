@@ -270,12 +270,11 @@ func (p *claudeProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 // rawOutput. An update without content carries input that is still streaming.
 func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
 	out := ""
-	if u.RawOutput != nil {
-		if b, err := json.Marshal(u.RawOutput); err == nil {
-			out = toolResultText(b)
-		}
+	if raw, ok := u.RawOutput.Value(); ok {
+		out = toolResultText(raw)
 	}
-	return acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: u.Content == nil}
+	_, hasContent := u.Content.Value()
+	return acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: !hasContent}
 }
 
 var _ acpProfile = (*claudeProfile)(nil)

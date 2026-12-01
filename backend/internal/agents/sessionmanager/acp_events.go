@@ -124,7 +124,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			status = acp.ToolCallStatusPending // the spec's default for a new call
 		}
 		kind := c.Kind
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: &c.Title, Kind: &kind, Status: &status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
+		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: acp.PatchSet(c.Title), Kind: acp.PatchSet(kind), Status: acp.PatchSet(status), RawInput: rawPatch(c.RawInput), RawOutput: rawPatch(c.RawOutput), Content: nonNilPatch(c.Content, c.Content == nil), Meta: nonNilPatch(c.Meta, c.Meta == nil)}, parent)
 	case u.ToolCallUpdate != nil:
 		c := u.ToolCallUpdate
 		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
@@ -164,10 +164,7 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 	}
 	c.carry(u)
 	view := t.view(c, u)
-	var status acp.ToolCallStatus
-	if u.Status != nil {
-		status = *u.Status
-	}
+	status, _ := u.Status.Value()
 	if c.done || status == acp.ToolCallStatusPending {
 		return
 	}
@@ -197,21 +194,22 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 // input of a call. The first title names the tool; OpenCode retitles a shell
 // call with its command once the input arrives.
 func (c *acpToolCall) carry(u acp.ToolCallUpdate) {
-	if u.Title != nil && c.title == "" {
-		c.title = *u.Title
+	if title, ok := u.Title.Value(); ok && c.title == "" {
+		c.title = title
 	}
-	if u.Kind != nil && c.kind == "" {
-		c.kind = *u.Kind
+	if kind, ok := u.Kind.Value(); ok && c.kind == "" {
+		c.kind = kind
 	}
-	claude, _ := u.Meta["claudeCode"].(map[string]any)
+	meta, _ := u.Meta.Value()
+	claude, _ := metaValue(meta, "claudeCode").(map[string]any)
 	if n, _ := claude["toolName"].(string); n != "" {
 		c.name = n
 	}
 	if p, _ := claude["parentToolUseId"].(string); p != "" {
 		c.parent = p
 	}
-	if hasACPInput(u.RawInput) {
-		c.input = u.RawInput
+	if in := patchAny(u.RawInput); hasACPInput(in) {
+		c.input = in
 	}
 }
 
@@ -239,6 +237,46 @@ func (c *acpToolCall) toolName() string {
 		return c.name
 	}
 	return c.title
+}
+
+// metaValue is the decoded value of a _meta key, or nil when it is missing or
+// does not decode.
+func metaValue(m acp.Meta, key string) any {
+	var v any
+	if err := m.Get(key, &v); err != nil {
+		return nil
+	}
+	return v
+}
+
+// patchAny is the decoded value of a set patch, or nil when it is unset, null
+// or does not decode.
+func patchAny(p acp.Patch[json.RawMessage]) any {
+	raw, ok := p.Value()
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil
+	}
+	return v
+}
+
+// rawPatch sets a patch to raw, and leaves it unset for an empty raw.
+func rawPatch(raw json.RawMessage) acp.Patch[json.RawMessage] {
+	if len(raw) == 0 {
+		return acp.Patch[json.RawMessage]{}
+	}
+	return acp.PatchSet(raw)
+}
+
+// nonNilPatch sets a patch to v, and leaves it unset when v is nil.
+func nonNilPatch[T any](v T, isNil bool) acp.Patch[T] {
+	if isNil {
+		return acp.Patch[T]{}
+	}
+	return acp.PatchSet(v)
 }
 
 // hasACPInput is false for a missing or empty rawInput, which Claude sends on
