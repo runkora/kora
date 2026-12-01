@@ -38,6 +38,7 @@ Identity signs people in against the tenant's identity provider and stores one `
 *   A delivery and its run record the outside sender, the matched user and how the match was made.
 *   The run list filters by the matched person and usage reports show them.
 *   A sender with no match still starts a run.
+*   The agent reads who sent each trigger message: the matched person's name, or the outside account's name and provider.
 
 ### Non-Goals
 
@@ -47,7 +48,6 @@ Identity signs people in against the tenant's identity provider and stores one `
 *   Charging a matched person's budget.
 *   A sender restriction on kora users or roles.
 *   A prompt in the chat reply that asks a person to link.
-*   Naming the person in the message header the agent reads.
 
 ---
 
@@ -354,7 +354,9 @@ The owner reference and the `runkora.io/integration` label on the source are not
 3.  **Bound:** The token fetch and the call share a 2 second timeout (`senderResolveTimeout` in `backend/internal/triggers/sender.go`) and run before the delivery is acknowledged. A call that fails or times out leaves `sender_match` null on the delivery. The run starts with match `none`, and the delivery proceeds. A repeat or a replay of that delivery calls the resolve endpoint again.
 4.  **Signal:** A failed call logs a warning with the source, the integration and the delivery, and adds to the counter `kora.triggers.sender_resolutions` with `result="failed"`. The counter's other results are `link`, `email` and `none`.
 5.  **Repeats:** A duplicate delivery and a replayed delivery copy the sender of the original delivery and make no resolve call when the original carries a match.
-6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run adds no sender to it.
+6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run sends its own sender with its message, and the run keeps the sender it started with.
+
+A trigger's prompt template can read `meta.sender.name`, `meta.sender.user_name` and `meta.sender.match`. `user_name` is the matched person's display name in `user_profiles`. The three fields are empty for a delivery with no sender. The template has no field for the outside user id, the matched user id or an email.
 
 `trigger_deliveries` gains four columns:
 
@@ -395,10 +397,14 @@ type RunSender struct {
 	UserID     string `json:"user_id,omitempty"`
 	// Match is link, email or none.
 	Match string `json:"match"`
+	// Provider is the provider of the source's integration, github or slack.
+	Provider string `json:"provider,omitempty"`
 }
 ```
 
-`kora-agents` checks the field in `authorizeTriggerAttribution` (`backend/internal/agents/run_attribution.go`) after the trigger claim passes. A request with a `sender` and no accepted `trigger_id` is refused with `ErrTriggerAttributionRefused` and returns 403. `SendMessageRequest` does not gain the field.
+`kora-agents` checks the field in `authorizeTriggerAttribution` (`backend/internal/agents/run_attribution.go`) after the trigger claim passes. A request with a `sender` and no accepted `trigger_id` is refused with `ErrTriggerAttributionRefused` and returns 403.
+
+`SendRunMessageRequest` on the client and `SendMessageRequest` on the server gain the same `sender` field for a delivery that joins a running run. `kora-agents` accepts it only with an accepted `trigger_id` and checks it as it checks a start. The `trigger_message` event of the run records it. The run's sender columns keep the sender of the delivery that started the run. The token of a joined message stays the trigger principal's, and the sender adds no grant and no budget.
 
 `checkedSender` refuses a malformed sender with `ErrRunSenderInvalid` and 400. `external_id` is required, `match` is `link`, `email` or `none`, `user_id` is set exactly when `match` is `link` or `email`, and each string holds at most 255 characters. `kora-triggers` keeps to the same limits before it sends a sender.
 
@@ -409,7 +415,8 @@ ALTER TABLE runs
     ADD COLUMN started_by_user_id TEXT,
     ADD COLUMN sender_external_id TEXT,
     ADD COLUMN sender_name TEXT,
-    ADD COLUMN sender_match TEXT CHECK (sender_match IN ('link', 'email', 'none'));
+    ADD COLUMN sender_match TEXT CHECK (sender_match IN ('link', 'email', 'none')),
+    ADD COLUMN sender_provider TEXT;
 
 CREATE INDEX idx_runs_tenant_started_by_user ON runs (tenant_id, started_by_user_id, created_at DESC);
 ```
@@ -417,6 +424,21 @@ CREATE INDEX idx_runs_tenant_started_by_user ON runs (tenant_id, started_by_user
 A run's `started_by` object gains the same `sender` object a delivery carries. The `actor` of a `RunEventSummary` gains an optional `external_id`, the same outside user id, for the GitHub and Slack adapters. A reader compares it with `sender.external_id` to tell that a later event came from the run's sender. Every run read returns it, and `user_name` is read from `user_profiles` for the run's tenant at query time.
 
 `GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. `me` is the token subject. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column.
+
+The header line of a trigger message ([Message Sender Header](2026-11-27-message-sender-header.md)) adds the delivery's sender after the delivery id:
+
+```
+[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (matched by link)]
+[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by slack account dana (no match)]
+```
+
+*   A matched sender appears as the person's display name and the match method.
+*   An unmatched sender and a matched person with no display name appear as the provider and the outside account's name.
+*   A sender with no match and no name adds nothing to the line.
+*   The line carries no outside user id, no kora user id and no email.
+*   The session manager cleans each sender field as it cleans the other header fields.
+
+The first message reads the sender that the run recorded. A joined message reads the sender of its request, and `kora-agents` reads the person's display name from `user_profiles` for the run's tenant.
 
 ### 9. Usage
 
@@ -448,6 +470,7 @@ The operator calls the sweep endpoint for every served tenant each time it rende
 *   **`identity.integration_link.created.v1`:** A link row was stored, with the subject `integration-links/<integration>/<external_user_id>`. The payload holds the integration, the provider, the outside user id and display name, the user id and the method. The event's principal is the person for a sign-in and the `kora-triggers` caller for a row that the resolve endpoint stores.
 *   **`identity.integration_link.removed.v1`:** A link row was removed. The payload adds `reason`: `unlinked`, `replaced` or `integration_removed`.
 *   **`agents.run.*`:** `RunPayload` is the payload of every run event, and it gains `started_by_user_id`, `sender_external_id` and `sender_match`.
+*   **`agents.run.message_received.v1`:** The three fields keep the run's starter. The payload gains `message_sender_external_id`, `message_sender_user_id`, `message_sender_match` and `message_sender_provider` for the sender of the delivery that sent the message. They are empty for a message with no sender.
 *   **`triggers.delivery.failed.v1` and `triggers.delivery.denied.v1`:** `DeliveryPayload` gains the same three fields.
 
 Each event is published in the transaction of its write with `events.Publish`. The new types are registered in `backend/internal/platform/events/catalog.go`.
@@ -477,6 +500,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   A second person who signs in with an outside account that is already linked gets 409.
 *   A webhook from the linked account starts a run whose delivery and run record the user and `link`.
 *   A webhook from an unknown account starts a run that records the outside id and `none`.
+*   The first message of a run started by the linked account names the person in its header, and a message that an unknown account joins names the outside account.
 *   A Slack event from an unlinked account with a confirmed matching email records `email`, and the same event records `none` with `emailMatching` off.
 *   A person with a match on a run they cannot read still gets 404 for that run.
 *   A caller that is not a trigger principal cannot set `sender` on `POST /api/v1/runs`.
@@ -508,10 +532,11 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   `kora-agents` does not check that a sender's `user_id` is a member of the tenant.
 *   A replayed delivery keeps the match of its original after the link changes.
 *   The usage read in the inference gateway reads tables that `kora-agents` and identity own.
+*   The agent reads an unmatched sender's outside account name, and the sender chooses that name.
 
 ### Neutral
 
-*   The sender restriction, budgets and the message header an agent reads do not change.
+*   The sender restriction and budgets do not change.
 *   A delivery from a source with no integration records no sender.
 
 ---
@@ -524,7 +549,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   [OIDC Client Secret Projection for Confidential Tenants](2026-03-31-oidc-client-secret-projection-for-confidential-tenants.md): the aggregated Secret pattern the sign-in client secret uses.
 *   [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) and [Chat Command Triggers](2026-10-20-chat-command-triggers.md): the sender the adapters read.
 *   [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md): display attribution on a run, beside which the person is added.
-*   [Message Sender Header](2026-11-27-message-sender-header.md): the header an agent reads, unchanged here.
+*   [Message Sender Header](2026-11-27-message-sender-header.md): the header an agent reads and the trigger line that section 8 extends with the sender.
 *   [Runs List Live Stream](2026-11-25-runs-list-live-stream.md): the run list filters this decision adds to.
 *   [Event Spine](2026-11-06-event-spine.md): the event types and the publish path.
 *   [Database Migrations](2026-09-10-database-migrations.md): cross-service reads at query time.
