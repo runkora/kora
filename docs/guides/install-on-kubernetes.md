@@ -110,6 +110,15 @@ A service with an unknown or mistyped key fails at startup and logs the key. Use
 
 Tenant admins register their own [skill marketplaces](register-skill-marketplace.md) from their namespace. You can set how much of each repository kora reads with `skillsService.limits`. If your mesh runs with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com` for you.
 
+### Integrations
+
+Tenant admins declare their own [GitHub and Slack integrations](integrations.md). Identity calls GitHub and Slack when a person links an account, and the egress gateway calls the GitHub API to mint tokens. Both reach outside hosts on port 443 under the platform network policy.
+
+- `identity.config.integrationLinksCallbackURL`: the console route an outside system redirects to after an account link sign-in. Empty builds `/api/integration-links/callback` on `frontend.config.nextPublicAppUrl`, or on `https://<frontendHost>` when that value is empty. Admins register the same URL in their GitHub App and Slack app.
+- `integrations.allowInNamespaceProviderEndpoints`: lets an integration declare a Service in its own namespace as its API or sign-in endpoint. Leave it off in production. With it on, identity and the egress gateway can reach tenant namespaces and send an integration's credentials to that Service.
+
+Under `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `github.com` and `slack.com` in the `kora-integration-sign-in` ServiceEntry, and the operator registers each MCP endpoint host. Add a ServiceEntry in `kora-system` for an API or sign-in host that an integration overrides.
+
 ## Run behind an existing gateway
 
 kora creates its own ingress gateway by default. To use an Istio gateway you already run, set `gateway.create: false`, and kora binds its `VirtualService`s to your gateway:
