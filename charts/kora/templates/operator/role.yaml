@@ -14,6 +14,13 @@ rules:
   - apiGroups: ["networking.istio.io"]
     resources: ["serviceentries"]
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  {{- if .Values.slackMcp.enabled }}
+  # The operator sets the Slack MCP server's replicas.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["kora-slack-mcp"]
+    verbs: ["patch"]
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

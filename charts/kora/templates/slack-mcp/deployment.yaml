@@ -1,0 +1,78 @@
+{{- if .Values.slackMcp.enabled }}
+# replicas is left out: the operator sets it to 1 while a Slack Integration
+# projects an MCPServer at this server, and to 0 while none does. A Helm
+# upgrade leaves the field to the operator.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kora-slack-mcp
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.slackMcp.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kora.slackMcp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kora.slackMcp.selectorLabels" . | nindent 8 }}
+        {{- include "kora.slackMcp.labels" . | nindent 8 }}
+        spiffe.io/component: kora-slack-mcp
+        {{- include "kora.podLabels" (dict "root" $ "name" "slackMcp") | nindent 8 }}
+      annotations:
+        {{- include "kora.spireProxyAnnotations" (dict "root" $) | nindent 8 }}
+        checksum/config: {{ include (print $.Template.BasePath "/slack-mcp/config.yaml") . | sha256sum }}
+        {{- include "kora.podAnnotations" (dict "root" $ "name" "slackMcp") | nindent 8 }}
+    spec:
+      serviceAccountName: kora-slack-mcp
+      {{- include "kora.imagePullSecrets" . | nindent 6 }}
+      {{- include "kora.scheduling" (dict "root" $ "name" "slackMcp") | nindent 6 }}
+      securityContext:
+        {{- include "kora.podSecurityContext" (dict "uid" 65532) | nindent 8 }}
+      volumes:
+        {{- include "kora.spireVolumes" . | nindent 8 }}
+        {{- include "kora.configVolume" (dict "root" $ "name" "slackMcp" "configMap" "kora-slack-mcp-config" "modules" (include "kora.slackMcp.configModules" . | fromYaml)) | nindent 8 }}
+        {{- include "kora.extraVolumes" (dict "root" $ "name" "slackMcp") | nindent 8 }}
+      containers:
+        - name: kora-slack-mcp
+          image: {{ include "kora.image" (dict "root" $ "name" "slackMcp") | quote }}
+          imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $ "name" "slackMcp") }}
+          securityContext:
+            {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" true) | nindent 12 }}
+          env:
+            - name: SPIFFE_ENDPOINT_SOCKET
+              value: "unix:///run/secrets/workload-spiffe-uds/socket"
+            {{- include "kora.extraEnv" (dict "root" $ "name" "slackMcp") | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8100
+              protocol: TCP
+            {{- if .Values.global.metrics.enabled }}
+            - name: http-metrics
+              containerPort: {{ .Values.global.metrics.port | default 9464 }}
+              protocol: TCP
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8100
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8100
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.slackMcp.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "kora.spireVolumeMount" . | nindent 12 }}
+            {{- include "kora.configVolumeMount" . | nindent 12 }}
+            {{- include "kora.extraVolumeMounts" (dict "root" $ "name" "slackMcp") | nindent 12 }}
+{{- end }}

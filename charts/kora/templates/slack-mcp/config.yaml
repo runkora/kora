@@ -1,0 +1,13 @@
+{{- /*
+kora-slack-mcp config files (docs/adr/2026-10-06-rendered-service-config-files.md).
+*/}}
+{{- define "kora.slackMcp.configModules" -}}
+cmd/kora-slack-mcp:
+  metrics:
+    enabled: {{ .Values.global.metrics.enabled }}
+    port: {{ .Values.global.metrics.port | default 9464 }}
+{{ include "kora.observabilityConfigModule" . }}
+{{- end }}
+{{- if .Values.slackMcp.enabled }}
+{{- include "kora.configMap" (dict "root" $ "name" "slackMcp" "configMap" "kora-slack-mcp-config" "modules" (include "kora.slackMcp.configModules" . | fromYaml)) }}
+{{- end }}

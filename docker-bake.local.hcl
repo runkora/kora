@@ -82,6 +82,12 @@ target "kora-mcp" {
     "localhost:5001/kora-mcp:${GIT_SHA}",
   ]
 }
+target "kora-slack-mcp" {
+  tags = [
+    "localhost:5001/kora-slack-mcp:latest",
+    "localhost:5001/kora-slack-mcp:${GIT_SHA}",
+  ]
+}
 target "kora-agents" {
   tags = [
     "localhost:5001/kora-agents:latest",
@@ -191,6 +197,7 @@ group "local-platform" {
     "kora-events",
     "kora-frontend",
     "kora-mcp",
+    "kora-slack-mcp",
     "kora-tool-gateway",
     "kora-migrate",
     "kora-operator",

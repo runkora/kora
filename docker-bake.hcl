@@ -172,6 +172,21 @@ target "kora-mcp" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/kora-mcp:${IMAGE_TAG}"]
 }
 
+target "kora-slack-mcp" {
+  inherits = ["_backend-default"]
+  args = {
+    SERVICE = "kora-slack-mcp"
+  }
+  labels = {
+    "org.opencontainers.image.title" = "kora-slack-mcp"
+    "org.opencontainers.image.description" = "Slack MCP server: Slack tools over Streamable HTTP with the token of each request"
+    "org.opencontainers.image.source" = REPOSITORY_URL
+    "org.opencontainers.image.url" = REPOSITORY_URL
+    "org.opencontainers.image.licenses" = "Apache-2.0"
+  }
+  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/kora-slack-mcp:${IMAGE_TAG}"]
+}
+
 target "kora-runtime-mcp" {
   inherits = ["_backend-default"]
   args = {
@@ -351,6 +366,7 @@ group "default" {
     "kora-events",
     "kora-shell",
     "kora-mcp",
+    "kora-slack-mcp",
     "kora-runtime-mcp",
     "kora-session-manager",
     "kora-sandbox-mount",
