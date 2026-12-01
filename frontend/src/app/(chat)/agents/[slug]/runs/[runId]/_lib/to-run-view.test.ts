@@ -664,13 +664,13 @@ describe('people', () => {
         id: 'id:u9',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account',
+        details: ['Started the run from GitHub'],
       },
       {
         id: 'id:u7',
         name: 'Maya Chen',
         kind: 'person',
-        detail: '1 message · via GitHub, linked account',
+        details: ['1 message from GitHub'],
       },
     ]);
   });

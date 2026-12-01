@@ -152,7 +152,7 @@ export const SenderMatchedByEmail: StoryObj = senderStory({
   match: 'email',
 });
 
-/** A comment joined the run from a matched person, who is listed beside the starter. */
+/** A comment joined the run from a linked person, who is listed beside the starter. */
 export const JoinedSenderInPeople: StoryObj = (() => {
   const run = joinedByPersonRun();
   return {
