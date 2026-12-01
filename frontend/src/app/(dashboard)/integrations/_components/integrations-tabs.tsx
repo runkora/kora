@@ -5,7 +5,7 @@
  * servers lists as tabs.
  */
 
-import { Suspense, use, useState } from 'react';
+import { Suspense, use } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Heading,
@@ -17,6 +17,8 @@ import {
   TabsTrigger,
   Text,
 } from '@runkora/hades';
+import { useIntegrationSummaries } from '@runkora/components';
+import type { IntegrationSummary } from '@runkora/components';
 import { hasScopeCovering } from '@runkora/lib/permissions';
 import {
   APP_ROUTES,
@@ -63,23 +65,25 @@ function ConnectionsTab({ data }: { data: Promise<ConnectionsData> }) {
   return <ConnectionsPage rows={rows} error={error} usedByError={usedByError} />;
 }
 
-function McpServersTab({ data }: { data: Promise<McpServersData> }) {
+function McpServersTab({
+  data,
+  integrations,
+}: {
+  data: Promise<McpServersData>;
+  integrations: ReadonlyMap<string, IntegrationSummary>;
+}) {
   const { servers, error } = use(data);
-  return <McpServersPage servers={servers} error={error} />;
+  return <McpServersPage servers={servers} error={error} integrations={integrations} />;
 }
 
 const LOADING = <Skeleton shape="block" width="full" size="xl" />;
 
 export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsProps) {
   const { scopes, loaded } = usePermissions();
+  // Read on mount with the Integrations tab's own list, so the two share one request.
+  const integrations = useIntegrationSummaries();
+  // Next patches history.replaceState, so the page's own tab writes reach useSearchParams too.
   const urlTab = useSearchParams().get(INTEGRATIONS_TAB_PARAM) ?? 'integrations';
-  const [chosen, setChosen] = useState(urlTab);
-  // A link to another tab of this page moves the selection; the page's own writes do not.
-  const [seenUrlTab, setSeenUrlTab] = useState(urlTab);
-  if (urlTab !== seenUrlTab) {
-    setSeenUrlTab(urlTab);
-    setChosen(urlTab);
-  }
 
   // A tab whose list the reader cannot read is not shown. Until the session loads, none is:
   // a tab shown and then taken away would have read a list the reader may not see.
@@ -87,12 +91,11 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     const scope = TABS[tab].scope;
     return !scope || hasScopeCovering(scopes, scope);
   });
-  const selected =
-    isTab(chosen) && visible.includes(chosen) ? chosen : (visible[0] ?? 'mcp-servers');
+  // MCP servers needs no scope, so visible is never empty.
+  const selected = isTab(urlTab) && visible.includes(urlTab) ? urlTab : visible[0];
 
   const select = (value: string) => {
     if (!isTab(value)) return;
-    setChosen(value);
     // Replace keeps tab changes out of the history and skips a server render of the page.
     const href = APP_ROUTES.integrations.tab(value, new URLSearchParams(window.location.search));
     window.history.replaceState(null, '', href);
@@ -126,7 +129,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
                   {tab === 'connections' ? (
                     <ConnectionsTab data={connections} />
                   ) : (
-                    <McpServersTab data={mcpServers} />
+                    <McpServersTab data={mcpServers} integrations={integrations} />
                   )}
                 </Suspense>
               )}

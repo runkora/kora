@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { Stack } from '@runkora/hades';
 import {
   adapterProvider,
   IntegrationMark,
   isIntegrationProvider,
+  readIntegrationsList,
   useIntegrationSummaries,
 } from './integration-mark';
 
@@ -13,7 +14,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe('IntegrationMark', () => {
   it('links to the owning Integration and shows its provider', () => {
     render(<IntegrationMark integration="github-example-org" provider="github" />);
-    const link = screen.getByRole('link', { name: 'Integration' });
+    const link = screen.getByRole('link', { name: 'Open the github-example-org Integration' });
+    expect(link).toHaveTextContent('Integration');
     expect(link.getAttribute('href')).toBe('/integrations/github-example-org');
     expect(screen.getByRole('img', { name: 'GitHub' })).toBeTruthy();
   });
@@ -45,6 +47,7 @@ describe('integration providers', () => {
   it('knows the providers an Integration connects', () => {
     expect(isIntegrationProvider('slack')).toBe(true);
     expect(isIntegrationProvider('alertmanager')).toBe(false);
+    expect(isIntegrationProvider('constructor')).toBe(false);
   });
 });
 
@@ -78,10 +81,31 @@ describe('useIntegrationSummaries', () => {
   });
 
   it('stays empty when the reader may not list integrations', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ data: { integrations: [{ name: 'gh', provider: 'github' }] } }),
+    });
     vi.stubGlobal('fetch', fetchMock);
     const { result } = renderHook(() => useIntegrationSummaries());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await act(async () => {
+      await readIntegrationsList();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.current.size).toBe(0);
+  });
+
+  it('shares one request among the readers that ask while it is in flight', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ data: { integrations: [] } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderHook(() => [useIntegrationSummaries(), useIntegrationSummaries()]);
+    await act(async () => {
+      await readIntegrationsList();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -30,10 +30,9 @@ import {
   FilterChip,
   IntegrationMark,
   SmartTable,
-  useIntegrationSummaries,
   ViewToggle,
 } from '@runkora/components';
-import type { DataTableColumn, ViewMode } from '@runkora/components';
+import type { DataTableColumn, IntegrationSummary, ViewMode } from '@runkora/components';
 import type { IntegrationProvider } from '@runkora/shared/api';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { PLATFORM_MCP_SERVER } from '@runkora/lib/mcp';
@@ -48,7 +47,11 @@ type Filter = 'all' | 'global' | 'tenant';
 interface McpServersPageProps {
   servers: McpServer[];
   error: string | null;
+  /** The tenant's integrations, read once by the page that holds this list. */
+  integrations?: ReadonlyMap<string, IntegrationSummary>;
 }
+
+const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
 
 const FILTER_LABELS: Record<Filter, string> = { all: 'All', global: 'Global', tenant: 'Tenant' };
 
@@ -123,7 +126,11 @@ function CapabilityList({ domains, maxRows }: { domains: string[]; maxRows?: num
   );
 }
 
-export function McpServersPage({ servers, error }: McpServersPageProps) {
+export function McpServersPage({
+  servers,
+  error,
+  integrations = NO_INTEGRATIONS,
+}: McpServersPageProps) {
   const router = useRouter();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [preferredView, setViewMode] = useState<ViewMode>('cards');
@@ -132,7 +139,6 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);
-  const integrations = useIntegrationSummaries();
   const providerOf = useCallback<ProviderOf>(
     (name) => integrations.get(name)?.provider,
     [integrations],

@@ -28,7 +28,7 @@ describe('McpServersPage', () => {
 
   it('links a server an Integration owns to that Integration, and no other', () => {
     renderWithProviders(<McpServersPage servers={[GITHUB, CUSTOM]} error={null} />);
-    const marks = screen.getAllByRole('link', { name: 'Integration' });
+    const marks = screen.getAllByRole('link', { name: /^Open the .* Integration$/ });
     expect(marks).toHaveLength(1);
     expect(marks[0]?.getAttribute('href')).toBe('/integrations/github-example-org');
   });

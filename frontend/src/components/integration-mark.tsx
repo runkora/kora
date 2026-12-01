@@ -2,8 +2,8 @@
 
 /**
  * @tier 2 — kora-domain-aware: names the Integration that owns a connection, an MCP server or a
- * trigger source. Used by: the Integrations page tabs, the MCP server detail, triggers, the agent
- * editor, policy grants.
+ * trigger source. Used by: the Connections and MCP servers lists, the connection and MCP server
+ * details, triggers. The agent editor reads useIntegrationSummaries.
  */
 
 import Link from 'next/link';
@@ -33,30 +33,57 @@ export function adapterProvider(adapter: string): IntegrationProvider | undefine
 
 /** Whether a provider id is one an Integration connects. */
 export function isIntegrationProvider(provider: string): provider is IntegrationProvider {
-  return provider in PROVIDER_LABEL;
+  return Object.hasOwn(PROVIDER_LABEL, provider);
+}
+
+/** The BFF integrations list as it answered. Status 0 is a request that failed. */
+export interface IntegrationsListAnswer {
+  ok: boolean;
+  status: number;
+  body: { data?: { integrations?: Integration[] } };
+}
+
+let pendingList: Promise<IntegrationsListAnswer> | null = null;
+
+/**
+ * Reads GET /api/integrations, once for every caller that asks while a read is in flight, so the
+ * marks and a page's own list on one screen share a request.
+ */
+export function readIntegrationsList(): Promise<IntegrationsListAnswer> {
+  pendingList ??= fetch(ApiRoute.integrations.list(), { cache: 'no-store' })
+    .then(async (res) => ({
+      ok: res.ok,
+      status: res.status,
+      body: (await res.json().catch(() => ({}))) as IntegrationsListAnswer['body'],
+    }))
+    .catch(() => ({ ok: false, status: 0, body: {} }))
+    .finally(() => {
+      pendingList = null;
+    });
+  return pendingList;
 }
 
 /** The tenant's integrations by name, from the BFF list. A reader who may not list them gets an empty map. */
 export function useIntegrationSummaries(): ReadonlyMap<string, IntegrationSummary> {
   const [summaries, setSummaries] = useState<ReadonlyMap<string, IntegrationSummary>>(new Map());
   useEffect(() => {
-    const controller = new AbortController();
-    void fetch(ApiRoute.integrations.list(), { cache: 'no-store', signal: controller.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { data?: { integrations?: Integration[] } } | null) => {
-        const list = body?.data?.integrations ?? [];
-        setSummaries(
-          new Map(
-            list.map((i) => [
-              i.name,
-              { provider: i.provider, displayName: i.display_name, connection: i.connection },
-            ]),
-          ),
-        );
-      })
-      // The marks still name the Integration without its provider or account.
-      .catch(() => undefined);
-    return () => controller.abort();
+    let mounted = true;
+    void readIntegrationsList().then(({ ok, body }) => {
+      // A failed read leaves the marks naming the Integration without its provider or account.
+      if (!mounted || !ok) return;
+      const list = body.data?.integrations ?? [];
+      setSummaries(
+        new Map(
+          list.map((i) => [
+            i.name,
+            { provider: i.provider, displayName: i.display_name, connection: i.connection },
+          ]),
+        ),
+      );
+    });
+    return () => {
+      mounted = false;
+    };
   }, []);
   return summaries;
 }
@@ -66,27 +93,24 @@ export interface IntegrationMarkProps {
   integration: string;
   /** Its provider, for the logo. */
   provider?: IntegrationProvider;
-  /** The link text. */
+  /** The link text. Without one the link reads "Integration" and is named after the Integration. */
   label?: string;
 }
 
 /** The provider's logo and a small link to the owning Integration's page. */
-export function IntegrationMark({
-  integration,
-  provider,
-  label = 'Integration',
-}: IntegrationMarkProps) {
+export function IntegrationMark({ integration, provider, label }: IntegrationMarkProps) {
   return (
     <Stack direction="horizontal" align="center" gap="tight" shrink>
       {provider && <ProviderLogo provider={provider} size="sm" />}
       <Anchor asChild size="sm">
         <Link
           href={APP_ROUTES.integrations.detail(integration)}
-          title={`Open the ${integration} Integration`}
+          // In a list every mark reads the same word, so the name tells the links apart.
+          aria-label={label ? undefined : `Open the ${integration} Integration`}
           // A row that opens its own detail must not open it too.
           onClick={(e) => e.stopPropagation()}
         >
-          {label}
+          {label ?? 'Integration'}
         </Link>
       </Anchor>
     </Stack>

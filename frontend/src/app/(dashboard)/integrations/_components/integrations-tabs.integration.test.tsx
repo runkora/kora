@@ -9,11 +9,19 @@ import { MOCK_SERVERS } from '../../mcp-gateway/_components/mcp-mock-data';
 import { IntegrationsTabs } from './integrations-tabs';
 import { DEFAULT_INTEGRATIONS, listOf } from './integrations-mock-data';
 
-const nav = vi.hoisted(() => ({ search: '' }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(nav.search),
-}));
+// The search params as Next keeps them: a history replace updates them, as Next's patch does.
+const nav = vi.hoisted(() => ({ search: '', listeners: new Set<() => void>() }));
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    nav.listeners.add(listener);
+    return () => nav.listeners.delete(listener);
+  };
+  return {
+    useRouter: () => ({ push: vi.fn() }),
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => nav.search)),
+  };
+});
 let replaceState: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -21,7 +29,12 @@ beforeEach(() => {
   server.use(
     http.get('/api/integrations', () => HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) })),
   );
-  replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
+  replaceState = vi
+    .spyOn(window.history, 'replaceState')
+    .mockImplementation((_data, _unused, url) => {
+      nav.search = new URL(String(url), window.location.href).search.slice(1);
+      nav.listeners.forEach((listener) => listener());
+    });
 });
 
 afterEach(() => {
@@ -96,7 +109,7 @@ describe('IntegrationsTabs', () => {
     nav.search = 'tab=connections';
     await renderPage();
     const panel = within(screen.getByRole('tabpanel'));
-    const marks = panel.getAllByRole('link', { name: 'Integration' });
+    const marks = panel.getAllByRole('link', { name: /^Open the .* Integration$/ });
     expect(marks).toHaveLength(1);
     expect(marks[0]).toHaveAttribute('href', '/integrations/github-example-org');
   });
@@ -117,14 +130,7 @@ describe('IntegrationsTabs', () => {
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/integrations?from=docs');
   });
 
-  it('shows no tab and reads no list before the session loads', async () => {
-    let reads = 0;
-    server.use(
-      http.get('/api/integrations', () => {
-        reads += 1;
-        return HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) });
-      }),
-    );
+  it('shows no tab before the session loads', async () => {
     // No permissions provider: the session never loads.
     await act(async () => {
       render(
@@ -135,7 +141,21 @@ describe('IntegrationsTabs', () => {
       );
     });
     expect(screen.queryAllByRole('tab')).toEqual([]);
-    expect(reads).toBe(0);
+  });
+
+  it('reads the integrations list once for the list and the MCP servers marks', async () => {
+    let reads = 0;
+    server.use(
+      http.get('/api/integrations', () => {
+        reads += 1;
+        return HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) });
+      }),
+    );
+    nav.search = 'tab=mcp-servers';
+    await renderPage();
+    await userEvent.click(tab('Integrations'));
+    expect(await screen.findByText('3 integrations')).toBeVisible();
+    expect(reads).toBe(1);
   });
 
   it.each([
