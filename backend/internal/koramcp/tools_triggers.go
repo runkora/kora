@@ -465,7 +465,7 @@ type providerFieldsArgs struct {
 type listDeliveriesArgs struct {
 	SourceID      string `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
 	SenderUser    string `json:"sender_user,omitempty" jsonschema:"only deliveries whose sender was matched to this user id, or to the caller for me (optional)"`
-	Limit        int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
+	Limit         int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
 	ReceivedAfter string `json:"received_after,omitempty" jsonschema:"only deliveries received at or after this RFC 3339 timestamp (optional)"`
 	Cursor        string `json:"cursor,omitempty" jsonschema:"the next_cursor from the previous page (optional); omit for the newest page"`
 	OmitPayload   bool   `json:"omit_payload,omitempty" jsonschema:"leave the full payload out of each delivery (optional); payload_excerpt is kept"`

@@ -499,10 +499,10 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		TriggerIDs:   triggerIDs,
 		Kind:         q.Get("kind"),
 		SenderUserID: senderUser,
-		OmitPayload: q.Get("omit_payload") == "true",
-		Status:      q.Get("status"),
-		Limit:       limit,
-		Cursor:      cursor,
+		OmitPayload:  q.Get("omit_payload") == "true",
+		Status:       q.Get("status"),
+		Limit:        limit,
+		Cursor:       cursor,
 	}
 	if raw := q.Get("received_after"); raw != "" {
 		after, parseErr := time.Parse(time.RFC3339, raw)

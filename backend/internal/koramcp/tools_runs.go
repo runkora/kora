@@ -116,7 +116,7 @@ type listRunsArgs struct {
 	Question      string `json:"question,omitempty" jsonschema:"only runs where this Grader question matches verdict (optional, needs grader)"`
 	Verdict       string `json:"verdict,omitempty" jsonschema:"grade verdict to match: pass, fail or uncertain; skipped needs question (optional, needs grader)"`
 	StartedByUser string `json:"started_by_user,omitempty" jsonschema:"only runs whose trigger sender was matched to this user id, or to the caller for me (optional)"`
-	Cursor       string `json:"cursor,omitempty" jsonschema:"the previous response's next_cursor, to fetch the next page"`
+	Cursor        string `json:"cursor,omitempty" jsonschema:"the previous response's next_cursor, to fetch the next page"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"max runs to return (default 50, max 200)"`
 }
 
@@ -125,12 +125,12 @@ type listRunsArgs struct {
 func listRunsQuery(a listRunsArgs) url.Values {
 	q := url.Values{}
 	for key, value := range map[string]string{
-		"agent_type_id":  a.AgentTypeID,
-		"state":          a.State,
-		"created_after":  a.CreatedAfter,
-		"created_before": a.CreatedBefore,
-		"grader":         a.Grader,
-		"question":       a.Question,
+		"agent_type_id":   a.AgentTypeID,
+		"state":           a.State,
+		"created_after":   a.CreatedAfter,
+		"created_before":  a.CreatedBefore,
+		"grader":          a.Grader,
+		"question":        a.Question,
 		"verdict":         a.Verdict,
 		"started_by_user": a.StartedByUser,
 		"cursor":          a.Cursor,
