@@ -103,6 +103,16 @@ Each tenant sets its OIDC issuer and client in `spec.oidc` on its `KoraTenant`.
 | `KORA_OIDC_CLIENT_SECRET` | `.env` (local) | Dex client secret. `make up` writes it to `kora-secrets` only when it is set. Empty for public clients (local Dex is a public client). |
 | `OIDC_CLIENT_SECRET` | tenant Secret named by `spec.oidc.clientSecretRef` | A confidential tenant's OIDC client secret. The operator aggregates these into `kora-tenant-oidc-secrets`, which the identity service hot-reloads. Omit `clientSecretRef` for a public client. |
 
+### Integrations
+
+An [`Integration`](../guides/integrations.md) references its secrets as `{name, key}` pairs in a Secret in its own tenant namespace. Every Secret an `Integration` references carries the label `runkora.io/trigger-source=true`. The operator reads no Secret without the label.
+
+- **GitHub:** the App's private key (`github.privateKeyRef`) and webhook secret (`github.webhookSecretRef`).
+- **Slack:** the app's signing secret (`slack.signingSecretRef`) and bot token (`slack.botTokenRef`).
+- **Account linking:** the OAuth client secret (`accountLinking.clientSecretRef`).
+
+The operator copies each sign-in client secret and Slack bot token into the `kora-integration-secrets` Secret in `kora-system`, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. Only identity mounts it.
+
 ### Dex (Local Dev Only)
 
 | Variable | Where Set | Description |
