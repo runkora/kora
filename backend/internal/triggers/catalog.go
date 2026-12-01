@@ -51,7 +51,7 @@ var metaFields = []Field{
 	{Path: metaEventType, Group: metaGroup, Description: "The event type of the delivery"},
 	{Path: metaDeliveryID, Group: metaGroup, Description: "The provider's ID for the delivery"},
 	{Path: metaSource, Group: metaGroup, Description: "The name of the source the delivery arrived on"},
-	{Path: metaSenderName, Group: metaGroup, Description: "The account name in the outside system"},
+	{Path: metaSenderName, Group: metaGroup, Description: "The account name at the provider"},
 	{Path: metaSenderUserName, Group: metaGroup, Description: "The linked person's display name"},
 	{Path: metaSenderMatch, Group: metaGroup, Description: "How the account was linked: link, email or none"},
 }

@@ -399,7 +399,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 		return nil, fmt.Errorf("%w: the source this delivery arrived on is disabled", ErrNotRedeliverable)
 	}
 	if s.registry.standalone(src) {
-		return nil, fmt.Errorf("%w: the source this delivery arrived on is not part of an Integration", ErrNotRedeliverable)
+		return nil, fmt.Errorf("%w: the source this delivery arrived on is not connected to an integration", ErrNotRedeliverable)
 	}
 	// A payload that arrived before the current signing secret was issued is
 	// not replayable. Replay is the one path that re-runs a stored body without

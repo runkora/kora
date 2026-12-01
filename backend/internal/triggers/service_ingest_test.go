@@ -794,7 +794,7 @@ func TestIngest_StandaloneIntegrationProviderSourceIsRefused(t *testing.T) {
 	if len(deps.repo.deliveries) != 0 || stored.AcceptedCount != 0 {
 		t.Errorf("deliveries=%d accepted=%d, want none", len(deps.repo.deliveries), stored.AcceptedCount)
 	}
-	if stored.LastRejectionReason != "Not connected to an integration" {
+	if stored.LastRejectionReason != "not connected to an integration" {
 		t.Errorf("reason = %q", stored.LastRejectionReason)
 	}
 }

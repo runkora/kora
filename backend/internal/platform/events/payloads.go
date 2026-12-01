@@ -83,13 +83,13 @@ type RunPayload struct {
 	Error            string            `json:"error,omitempty" doc:"The error code of an errored turn, or of a failed run's last run error." enum:"run_error"`
 	Guardrail        *GuardrailFinding `json:"guardrail,omitempty" doc:"The loop guard finding of a warning."`
 	SenderTriggerID  string            `json:"sender_trigger_id,omitempty" doc:"The trigger that sent the run a message."`
-	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person the sender of the delivery that started the run was matched to."`
-	SenderExternalID string            `json:"sender_external_id,omitempty" doc:"That sender's user id in the outside system."`
-	SenderMatch      string            `json:"sender_match,omitempty" doc:"How that sender was matched to a person." enum:"sender_match"`
-	// The message_sender fields are set only on agents.run.message_received, for the sender of the delivery that sent the message.
-	MessageSenderExternalID string `json:"message_sender_external_id,omitempty" doc:"The user id in the outside system of who caused the delivery that sent the message."`
-	MessageSenderUserID     string `json:"message_sender_user_id,omitempty" doc:"The person that sender was matched to."`
-	MessageSenderMatch      string `json:"message_sender_match,omitempty" doc:"How that sender was matched to a person." enum:"sender_match"`
+	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person who started the run, linked to the account behind the delivery that started it."`
+	SenderExternalID string            `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
+	SenderMatch      string            `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
+	// The message_sender fields are set only on agents.run.message_received, for the account the message is from.
+	MessageSenderExternalID string `json:"message_sender_external_id,omitempty" doc:"The provider's id for the account the message is from."`
+	MessageSenderUserID     string `json:"message_sender_user_id,omitempty" doc:"The person the message is from, linked to that account."`
+	MessageSenderMatch      string `json:"message_sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
 	MessageSenderProvider   string `json:"message_sender_provider,omitempty" doc:"The provider of the integration the delivery arrived through."`
 }
 
@@ -202,9 +202,9 @@ type DeliveryPayload struct {
 	TriggerName      string `json:"trigger_name,omitempty" doc:"The trigger name."`
 	Status           string `json:"status" doc:"The outcome." enum:"delivery_status"`
 	Reason           string `json:"reason" doc:"Why the run did not start." enum:"delivery_reason"`
-	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery's sender was matched to."`
-	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The sender's user id in the outside system."`
-	SenderMatch      string `json:"sender_match,omitempty" doc:"How the sender was matched to a person." enum:"sender_match"`
+	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery is from, linked to the account that caused it."`
+	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
+	SenderMatch      string `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.
@@ -239,8 +239,8 @@ type TenantSwitchPayload struct {
 type IntegrationLinkPayload struct {
 	Integration         string `json:"integration" doc:"The integration the account belongs to."`
 	Provider            string `json:"provider" doc:"The integration's provider."`
-	ExternalUserID      string `json:"external_user_id" doc:"The outside system's id for the account."`
-	ExternalDisplayName string `json:"external_display_name" doc:"The account's name in the outside system."`
+	ExternalUserID      string `json:"external_user_id" doc:"The provider's id for the account."`
+	ExternalDisplayName string `json:"external_display_name" doc:"The account's name at the provider."`
 	UserID              string `json:"user_id" doc:"The person the account belongs to."`
 	Method              string `json:"method" doc:"How the account was linked: by sign-in or by email." enum:"link_method"`
 	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`

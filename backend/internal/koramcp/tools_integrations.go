@@ -14,7 +14,7 @@ func registerIntegrationTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 	base := b.Agents + "/api/v1/integrations"
 
 	addTool(srv, "integrations.list",
-		"List the integrations in the caller's tenant. Each connects GitHub or Slack and owns a trigger source, "+
+		"List the integrations in the caller's workspace. Each connects GitHub or Slack and owns a trigger source, "+
 			"a connection and an MCP server. Integrations are read-only here.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "", nil))
