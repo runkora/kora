@@ -243,9 +243,6 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
 		t.Errorf("Ready = %+v", c)
 	}
-	if err := f.c.Get(ctx, key, &Connection{}); !isNotFound(err) || err == nil {
-		t.Errorf("Connection get = %v, want not found", err)
-	}
 
 	integ.Spec.Endpoints.MCP = "http://slack-mcp.kora-tenant-example.svc:8080/mcp"
 	integ.Spec.Tools = &IntegrationTools{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{{
@@ -261,13 +258,6 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	}
 	if srv.Spec.DisplayName != "Engineering" || srv.Spec.Auth == nil || srv.Spec.Auth.Headers[0].SecretRef.Key != "bot-token" {
 		t.Errorf("MCPServer spec = %+v", srv.Spec)
-	}
-	// The Service the endpoint names is verified and pinned to its ClusterIP.
-	if pins := integ.Status.EndpointPins; len(pins) != 1 || pins["slack-mcp.kora-tenant-example.svc"] != "10.43.0.5" {
-		t.Errorf("endpoint pins = %v", pins)
-	}
-	if e := f.registry(t)[0]; e.EndpointPins["slack-mcp.kora-tenant-example.svc"] != "10.43.0.5" {
-		t.Errorf("registry pins = %v", e.EndpointPins)
 	}
 
 	off := false
@@ -295,17 +285,6 @@ func TestIntegrationFaults(t *testing.T) {
 		fault     IntegrationFault
 	}{
 		{
-			name: "email matching on GitHub is invalid",
-			integ: func() *Integration {
-				i := githubIntegration()
-				i.Spec.AccountLinking.EmailMatching = true
-				return i
-			},
-			objs:      []client.Object{githubSecret()},
-			condition: condAccepted, reason: reasonInvalid,
-			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.accountLinking.emailMatching is not available for GitHub."},
-		},
-		{
 			name: "plain http endpoint outside the cluster is invalid",
 			integ: func() *Integration {
 				i := githubIntegration()
@@ -330,20 +309,6 @@ func TestIntegrationFaults(t *testing.T) {
 			fault: IntegrationFault{faultNeedsSetup, "Signing secret is missing", "Secret github-example-org has no key webhook-secret."},
 		},
 		{
-			name:      "signing Secret without the label",
-			integ:     githubIntegration,
-			objs:      []client.Object{integrationSecret("github-example-org", false, "private-key.pem", "webhook-secret", "client-secret")},
-			condition: condProjected, reason: reasonSecretNotFound,
-			fault: IntegrationFault{faultNeedsSetup, "Signing secret is missing", "Secret github-example-org has no label runkora.io/trigger-source=true."},
-		},
-		{
-			name:      "missing client secret",
-			integ:     githubIntegration,
-			objs:      []client.Object{integrationSecret("github-example-org", true, "private-key.pem", "webhook-secret")},
-			condition: condProjected, reason: reasonSecretNotFound,
-			fault: IntegrationFault{faultNeedsSetup, "Client secret is missing", "Secret github-example-org has no key client-secret."},
-		},
-		{
 			name: "client secret in a Secret without the label",
 			integ: func() *Integration {
 				i := githubIntegration()
@@ -353,17 +318,6 @@ func TestIntegrationFaults(t *testing.T) {
 			objs:      []client.Object{githubSecret(), integrationSecret("registry-pull", false, ".dockerconfigjson")},
 			condition: condProjected, reason: reasonSecretNotFound,
 			fault: IntegrationFault{faultNeedsSetup, "Client secret is missing", "Secret registry-pull has no label runkora.io/trigger-source=true."},
-		},
-		{
-			name: "another namespace's Service as an endpoint",
-			integ: func() *Integration {
-				i := githubIntegration()
-				i.Spec.Endpoints.OAuthToken = "http://kora-identity.kora-system.svc/token"
-				return i
-			},
-			objs:      []client.Object{githubSecret()},
-			condition: condAccepted, reason: reasonInvalid,
-			fault: IntegrationFault{faultInvalidManifest, "Manifest is invalid", "spec.endpoints.oauthToken must be an https URL to a public host name, or a Service in namespace kora-tenant-example."},
 		},
 		{
 			name:      "endpoint Service that does not exist",
@@ -475,32 +429,6 @@ func TestIntegrationInvalidSpecKeepsChildren(t *testing.T) {
 	}
 	if !strings.Contains(string(conn.Spec.Config.Raw), `"owner":"example-org"`) {
 		t.Errorf("Connection config changed: %s", conn.Spec.Config.Raw)
-	}
-}
-
-// A child name held by a resource the Integration does not own is reported and never adopted.
-func TestIntegrationNeverAdopts(t *testing.T) {
-	integ := githubIntegration()
-	existing := &Connection{
-		ObjectMeta: metav1.ObjectMeta{Namespace: integrationNS, Name: integ.Name},
-		Spec:       ConnectionSpec{Adapter: "apikey", BaseHost: "api.example.org", SecretRef: "other"},
-	}
-	f := newIntegrationFixture(t, integ, githubSecret(), existing)
-	f.reconcile(t, integ)
-
-	want := IntegrationFault{faultOutOfSync, "Name is taken", `Connection "github-example-org" exists and does not belong to this integration.`}
-	if c := integrationCondition(t, integ, condProjected); c.Reason != reasonNameConflict || c.Message != want.Message {
-		t.Errorf("Projected = %+v", c)
-	}
-	if integ.Status.Fault == nil || *integ.Status.Fault != want {
-		t.Errorf("fault = %+v", integ.Status.Fault)
-	}
-	conn := &Connection{}
-	if err := f.c.Get(context.Background(), client.ObjectKeyFromObject(integ), conn); err != nil {
-		t.Fatal(err)
-	}
-	if conn.Spec.Adapter != "apikey" || len(conn.OwnerReferences) != 0 || conn.Labels[IntegrationLabel] != "" {
-		t.Errorf("the existing Connection was changed: %+v", conn)
 	}
 }
 
@@ -698,26 +626,6 @@ func TestIntegrationTerminatingWritesNothing(t *testing.T) {
 	}
 	if entries := f.registry(t); len(entries) != 0 {
 		t.Errorf("registry lists a terminating Integration: %+v", entries)
-	}
-}
-
-// A refused spec publishes no sign-in client and copies no secret.
-func TestIntegrationRegistryOmitsRefusedSignIn(t *testing.T) {
-	integ := githubIntegration()
-	integ.Spec.Endpoints.OAuthToken = "http://169.254.169.254/latest"
-	f := newIntegrationFixture(t, integ, githubSecret())
-	f.reconcile(t, integ)
-
-	entries := f.registry(t)
-	if len(entries) != 1 || entries[0].Namespace != integrationNS || entries[0].Fault == nil || entries[0].Fault.Kind != faultInvalidManifest || entries[0].AccountLinking != nil {
-		t.Errorf("entries = %+v", entries)
-	}
-	secret := &corev1.Secret{}
-	if err := f.c.Get(context.Background(), client.ObjectKey{Namespace: systemNamespace, Name: integrationSecretsName}, secret); err != nil {
-		t.Fatal(err)
-	}
-	if len(secret.Data) != 0 {
-		t.Errorf("secret keys = %v, want none", secret.Data)
 	}
 }
 

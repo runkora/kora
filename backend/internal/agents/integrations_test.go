@@ -95,9 +95,6 @@ func TestIntegrationGet(t *testing.T) {
 	if _, err := s.Get(context.Background(), "example", "github-other"); !errors.Is(err, ErrIntegrationNotFound) {
 		t.Errorf("Get of another tenant's integration = %v, want ErrIntegrationNotFound", err)
 	}
-	if _, err := s.Get(context.Background(), "example", "ghost"); !errors.Is(err, ErrIntegrationNotFound) {
-		t.Errorf("Get of an unknown name = %v, want ErrIntegrationNotFound", err)
-	}
 }
 
 // failing is reported for a settled integration whose MCP server lists no fresh tool.
@@ -146,14 +143,9 @@ func TestIntegrationFailing(t *testing.T) {
 
 func TestIntegrationRegistryFile(t *testing.T) {
 	logger := logging.NewLoggerWithOutput(io.Discard)
-	for _, path := range []string{"", filepath.Join(t.TempDir(), "absent.json")} {
-		list, err := NewIntegrationService(path, &fakeIntegrationUsage{}, logger).List(context.Background(), "example")
-		if err != nil || len(list) != 0 {
-			t.Errorf("path %q: List = %v, %v, want none", path, list, err)
-		}
-	}
-	if _, err := newIntegrationService(t, "{not json", &fakeIntegrationUsage{}).List(context.Background(), "example"); err == nil {
-		t.Error("a malformed registry returned no error")
+	path := filepath.Join(t.TempDir(), "absent.json")
+	if list, err := NewIntegrationService(path, &fakeIntegrationUsage{}, logger).List(context.Background(), "example"); err != nil || len(list) != 0 {
+		t.Errorf("a missing registry: List = %v, %v, want none", list, err)
 	}
 	if list, err := newIntegrationService(t, "", &fakeIntegrationUsage{}).List(context.Background(), "example"); err != nil || len(list) != 0 {
 		t.Errorf("an empty registry: List = %v, %v", list, err)

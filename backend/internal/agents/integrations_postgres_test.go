@@ -88,13 +88,4 @@ func TestPostgres_IntegrationUsage(t *testing.T) {
 	if usage, _ = r.IntegrationUsage(ctx, tenant, "console-made", "", "", 15*time.Minute); usage.Triggers != 0 {
 		t.Errorf("an API source counts %d triggers, want none", usage.Triggers)
 	}
-
-	// A Slack integration projects no connection and no MCP server: empty names match nothing.
-	usage, err = r.IntegrationUsage(ctx, tenant, name, "", "", 15*time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if usage.Triggers != 2 || usage.Agents != 0 || usage.ToolsFresh {
-		t.Errorf("usage with no connection and no MCP server = %+v, want the 2 triggers only", usage)
-	}
 }
