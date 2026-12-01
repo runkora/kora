@@ -101,6 +101,12 @@ describe('GET /api/agents/runs', () => {
     });
   });
 
+  it('forwards the person a run was started for through an integration', async () => {
+    const query = captureUpstream({ runs: [], next_cursor: null, limit: 50 });
+    await get('?started_by_user=me');
+    expect(Object.fromEntries(query())).toEqual({ started_by_user: 'me' });
+  });
+
   it("keeps a starter name kora-agents sent over the BFF's own", async () => {
     captureUpstream({
       runs: [{ ...run('run-1', 'user-1'), created_by_name: 'Ada L.' }],
@@ -228,7 +234,7 @@ describe('GET /api/agents/runs/stream', () => {
     );
 
     const res = await stream(
-      '?state=idle&created_by=me&trigger_kind=none&q=retry&agent_type_id=at-1&cursor=c&limit=5&grader=g&after=42',
+      '?state=idle&created_by=me&started_by_user=me&trigger_kind=none&q=retry&agent_type_id=at-1&cursor=c&limit=5&grader=g&after=42',
     );
 
     expect(res.status).toBe(200);
@@ -238,6 +244,7 @@ describe('GET /api/agents/runs/stream', () => {
       agent_type_id: 'at-1',
       state: 'idle',
       created_by: 'me',
+      started_by_user: 'me',
       trigger_kind: 'none',
       q: 'retry',
     });
