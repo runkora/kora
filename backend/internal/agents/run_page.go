@@ -160,14 +160,18 @@ func (q RunListQuery) matchesTriggerKind(run *Run) bool {
 	return run.StartedBy.TriggerKind != "" && slices.Contains(q.TriggerKinds, run.StartedBy.TriggerKind)
 }
 
-// matchesSearch is the q filter: the summary, agent name, trigger name or starter's name contains the term, ignoring case.
+// matchesSearch is the q filter: the summary, agent name, trigger name, starter's name,
+// trigger sender's outside name or matched person's name contains the term, ignoring case.
 func (q RunListQuery) matchesSearch(run *Run) bool {
-	var triggerName string
+	var triggerName, senderName, personName string
 	if run.StartedBy != nil {
 		triggerName = run.StartedBy.TriggerName
+		if s := run.StartedBy.Sender; s != nil {
+			senderName, personName = s.Name, s.UserName
+		}
 	}
 	term := strings.ToLower(q.Search)
-	for _, field := range []string{storage.Deref(run.Summary), run.AgentName, triggerName, run.CreatedByName} {
+	for _, field := range []string{storage.Deref(run.Summary), run.AgentName, triggerName, run.CreatedByName, senderName, personName} {
 		if strings.Contains(strings.ToLower(field), term) {
 			return true
 		}

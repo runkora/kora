@@ -346,6 +346,7 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{deploy, "trigger-source:s1", "webhook", "Bob's pull request", RunStateIdle, false, "bob"},
 		{review, "trigger-source:s1", "webhook", "A stranger's issue", RunStateIdle, false, "-"},
 		{review, "trigger-source:s1", "webhook", "Alice's ended hook", RunStateFailed, true, "alice"},
+		{review, "trigger-source:s1", "webhook", "", RunStateIdle, false, "carol"},
 	}
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	var ids []string
@@ -361,9 +362,9 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		switch s.sender {
 		case "":
 		case "-":
-			run.StartedBy.Sender = &RunSender{ExternalID: "ext-stranger", Match: "none"}
+			run.StartedBy.Sender = &RunSender{ExternalID: "ext-stranger", Name: "drifter", Match: "none"}
 		default:
-			run.StartedBy.Sender = &RunSender{ExternalID: "ext-" + s.sender, UserID: s.sender, Match: "link"}
+			run.StartedBy.Sender = &RunSender{ExternalID: "ext-" + s.sender, Name: "gh-" + s.sender, UserID: s.sender, Match: "link"}
 		}
 		if _, err := r.CreateRun(ctx, run); err != nil {
 			t.Fatalf("CreateRun: %v", err)
@@ -406,6 +407,10 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{Search: "review"},
 		{Search: "hook"},
 		{Search: "elsewhere"},
+		{Search: "liddell"},
+		{Search: "gh-bob"},
+		{Search: "drifter"},
+		{Search: "gh-carol"},
 		{CreatedByMe: true, TriggerKinds: []string{triggerKindNone}, Search: "review"},
 		{TriggerKinds: []string{"webhook"}, Search: "review", States: []RunState{RunStateStarting}},
 		{StartedByTrigger: true, CreatedAfter: base.Add(-time.Minute)},
@@ -464,8 +469,14 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		}
 	}
 	// A predicate that matched nothing would agree with an empty list.
-	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 14 {
-		t.Errorf("unfiltered see-all list holds %d runs, want the 14 live ones", n)
+	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 15 {
+		t.Errorf("unfiltered see-all list holds %d runs, want the 15 live ones", n)
+	}
+	// The matched person's name comes from the run's own tenant, and the outside name matches.
+	for term, want := range map[string]int{"liddell": 5, "gh-carol": 1, "elsewhere": 0, "drifter": 1} {
+		if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Search: term, Limit: 100})); n != want {
+			t.Errorf("see-all search %q holds %d runs, want %d", term, n, want)
+		}
 	}
 	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], StartedByUser: "alice", Limit: 100})); n != 3 {
 		t.Errorf("see-all list of alice's events holds %d runs, want the 3 live ones", n)

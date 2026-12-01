@@ -459,7 +459,9 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 	if q.Search != "" {
 		// A filter on the tenant walk: no index serves a substring match.
 		args = append(args, "%"+likeEscaper.Replace(q.Search)+"%")
-		query += fmt.Sprintf(` AND (r.summary ILIKE $%[1]d OR at.name ILIKE $%[1]d OR r.trigger_name ILIKE $%[1]d OR up.display_name ILIKE $%[1]d)`, len(args))
+		query += fmt.Sprintf(` AND (r.summary ILIKE $%[1]d OR at.name ILIKE $%[1]d OR r.trigger_name ILIKE $%[1]d OR up.display_name ILIKE $%[1]d
+			OR r.sender_name ILIKE $%[1]d
+			OR EXISTS (SELECT 1 FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id AND sp.display_name ILIKE $%[1]d))`, len(args))
 	}
 	query, args = appendGradeFilter(query, args, q.Grade)
 	if !q.CreatedAfter.IsZero() {
