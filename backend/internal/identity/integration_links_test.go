@@ -600,9 +600,9 @@ func TestLinkService_Resolve(t *testing.T) {
 	}
 }
 
-// A member with no profile name of their own is matched with no name: identity
-// fills the profile with the email or the subject, and neither is shown.
-func TestLinkService_ResolveLeavesOutAFallbackName(t *testing.T) {
+// Identity fills an unnamed profile with the email, then the subject. A member
+// named by the email is matched with it, and one named by the subject with no name.
+func TestLinkService_ResolveLeavesOutTheSubject(t *testing.T) {
 	ctx := context.Background()
 	h := newLinkHarness()
 	h.store.rows = []IntegrationLink{
@@ -618,7 +618,7 @@ func TestLinkService_ResolveLeavesOutAFallbackName(t *testing.T) {
 	}
 
 	for sender, want := range map[string]ResolvedSender{
-		"U1": {UserID: "usr-dana", Method: LinkMethodLink},
+		"U1": {UserID: "usr-dana", DisplayName: "dana.lee@example.org", Method: LinkMethodLink},
 		"U2": {UserID: "usr-kim", Method: LinkMethodEmail, ExternalName: "slack-U2"},
 	} {
 		if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", sender); err != nil || got != want {

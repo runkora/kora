@@ -444,7 +444,7 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 }
 
 // matchedSender is the person a link or an email match names. A profile name
-// that is resolveDisplayName's email or subject fallback is left out.
+// that is resolveDisplayName's subject fallback is left out.
 func matchedSender(row IntegrationLink, name string) ResolvedSender {
 	return ResolvedSender{
 		UserID: row.UserID, DisplayName: identityclient.ShownPersonName(name, row.UserID),

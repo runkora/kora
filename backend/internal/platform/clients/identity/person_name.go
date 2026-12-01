@@ -1,12 +1,10 @@
 package identity
 
-import "strings"
-
-// ShownPersonName is a person's profile name as kora may show it, or "" when
-// the profile has no name of its own. Identity fills an unnamed profile with
-// the email or the subject, and people UI and agents show neither.
+// ShownPersonName is a person's profile name as kora may show it. Identity
+// fills a profile with no name and no email with the subject, and only the
+// subject is hidden: the result is "" when the name is the user id.
 func ShownPersonName(name, userID string) string {
-	if name == userID || strings.Contains(name, "@") {
+	if name == userID {
 		return ""
 	}
 	return name
