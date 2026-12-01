@@ -59,7 +59,7 @@ A trigger on an integration's source can also read who caused the event:
 - `{{ meta.sender.user_name }}` is the display name of the kora user that account was matched to.
 - `{{ meta.sender.match }}` is how the account was matched: `link`, `email` or `none`.
 
-The three fields are empty for a delivery with no sender, and filters cannot read them. A person whose display name kora fills from their email or subject has an empty `user_name`.
+The three fields are empty for a delivery with no sender, and filters cannot read them. A person whose display name kora fills from their subject has an empty `user_name`.
 
 ## Choose the agent
 
