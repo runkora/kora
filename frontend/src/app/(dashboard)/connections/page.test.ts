@@ -6,8 +6,8 @@ import ConnectionsRedirect from './page';
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 
 describe('ConnectionsRedirect', () => {
-  it('redirects to the Connections tab', async () => {
-    await ConnectionsRedirect({ searchParams: Promise.resolve({}) });
-    expect(redirect).toHaveBeenCalledWith('/integrations?tab=connections');
+  it('redirects to the Connections tab, keeping the query', async () => {
+    await ConnectionsRedirect({ searchParams: Promise.resolve({ q: 'a' }) });
+    expect(redirect).toHaveBeenCalledWith('/integrations?q=a&tab=connections');
   });
 });

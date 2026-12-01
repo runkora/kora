@@ -6,8 +6,8 @@ import McpServersRedirect from './page';
 vi.mock('next/navigation', () => ({ redirect: vi.fn() }));
 
 describe('McpServersRedirect', () => {
-  it('redirects to the MCP servers tab', async () => {
-    await McpServersRedirect({ searchParams: Promise.resolve({}) });
-    expect(redirect).toHaveBeenCalledWith('/integrations?tab=mcp-servers');
+  it('redirects to the MCP servers tab, keeping the query', async () => {
+    await McpServersRedirect({ searchParams: Promise.resolve({ q: 'a' }) });
+    expect(redirect).toHaveBeenCalledWith('/integrations?q=a&tab=mcp-servers');
   });
 });
