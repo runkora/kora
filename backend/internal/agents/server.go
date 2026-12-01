@@ -629,6 +629,12 @@ func (c *Controller) handleTerminateRun(w http.ResponseWriter, r *http.Request) 
 	api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
 }
 
+// invalidMessageRecord reports whether a message was refused for a malformed chain, source, event or sender.
+func invalidMessageRecord(err error) bool {
+	return errors.Is(err, ErrInvalidChain) || errors.Is(err, ErrRunSourcesInvalid) ||
+		errors.Is(err, ErrRunEventInvalid) || errors.Is(err, ErrRunSenderInvalid)
+}
+
 func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -666,7 +672,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
 		}
-		if errors.Is(err, ErrInvalidChain) || errors.Is(err, ErrRunSourcesInvalid) || errors.Is(err, ErrRunEventInvalid) || errors.Is(err, ErrRunSenderInvalid) {
+		if invalidMessageRecord(err) {
 			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
