@@ -64,6 +64,16 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/identity/user-names?ids=`
+   *
+   * The display names of people by id. Needs no directory scope.
+   */
+  identityUserNames: {
+    GET: (ids: string[]): `${typeof API_BASE}/identity/user-names?${string}` =>
+      `${API_BASE}/identity/user-names?${new URLSearchParams({ ids: ids.join(',') }).toString()}`,
+  },
+
+  /**
    * `/api/auth/logout`
    *
    * Revokes the kora tokens server-side (best-effort) and destroys the

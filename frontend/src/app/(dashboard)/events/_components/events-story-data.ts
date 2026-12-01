@@ -19,7 +19,7 @@ interface StoryPrincipal {
 
 const PRINCIPALS: StoryPrincipal[] = [
   { subject: 'usr_42b7e9', type: 'USER', name: 'Dev Operator' },
-  { subject: 'usr_8c1f20', type: 'USER', name: 'Priya Raman' },
+  { subject: 'usr_8c1f20', type: 'USER', name: 'Maya Chen' },
   { subject: 'usr_3d9a51', type: 'USER', name: 'Sam Okafor' },
   { subject: agentSubject('triage'), type: 'AGENT', name: 'triage' },
   { subject: agentSubject('pr-reviewer'), type: 'AGENT', name: 'pr-reviewer' },
@@ -29,6 +29,7 @@ const PRINCIPALS: StoryPrincipal[] = [
   { subject: 'trigger:trg_01JC7Q2M', type: 'TRIGGER', name: 'sentry-new-issue-triage' },
   { subject: 'trigger:trg_01JD0A1X', type: 'TRIGGER', name: 'nightly-dependency-audit' },
   { subject: 'trigger:trg_01JE4N8R', type: 'TRIGGER', name: 'on-triage-failed-notify' },
+  { subject: 'trigger:trg_01JF2G7K', type: 'TRIGGER', name: 'review-pull-requests' },
   { subject: 'kora-agents', type: 'SYSTEM', name: 'kora-agents' },
   { subject: 'kora-triggers', type: 'SYSTEM', name: 'kora-triggers' },
   {
@@ -148,7 +149,7 @@ const SERVICE_OF: Record<string, string> = {
   declarative: 'operator',
 };
 
-const FAILED_RUN_EVENT = 8;
+const FAILED_RUN_EVENT = 10;
 
 const SPECS: Spec[] = [
   {
@@ -200,6 +201,45 @@ const SPECS: Spec[] = [
     changed: ['scopes', 'budget'],
     version: 4,
     noTrace: false,
+  },
+  {
+    // A run a GitHub Integration's trigger started for a person its sender was matched to.
+    ago: 3.5,
+    type: 'agents.run.created.v1',
+    by: 'review-pull-requests',
+    subject: `runs/${RUN.review}`,
+    entity: runEntity(RUN.review, 'pr-reviewer', 'pending', {
+      created_by: 'trigger:trg_01JF2G7K',
+      trigger_id: 'trg_01JF2G7K',
+      started_by_user_id: 'usr_8c1f20',
+      sender_external_id: '58213',
+      sender_match: 'email',
+    }),
+    version: 1,
+    run: RUN.review,
+    agent: 'pr-reviewer',
+    triggers: ['trg_01JF2G7K'],
+  },
+  {
+    // A comment from another matched person joined that run.
+    ago: 3.7,
+    type: 'agents.run.message_received.v1',
+    by: 'review-pull-requests',
+    subject: `runs/${RUN.review}`,
+    entity: runEntity(RUN.review, 'pr-reviewer', 'active', {
+      created_by: 'trigger:trg_01JF2G7K',
+      trigger_id: 'trg_01JF2G7K',
+      started_by_user_id: 'usr_8c1f20',
+      sender_external_id: '58213',
+      sender_match: 'email',
+      message_sender_user_id: 'usr_42b7e9',
+      message_sender_external_id: '77104',
+      message_sender_match: 'link',
+      message_sender_provider: 'github',
+    }),
+    run: RUN.review,
+    agent: 'pr-reviewer',
+    triggers: ['trg_01JF2G7K'],
   },
   {
     ago: 4,
@@ -334,7 +374,7 @@ const SPECS: Spec[] = [
   {
     ago: 12,
     type: 'agents.run.message_received.v1',
-    by: 'Priya Raman',
+    by: 'Maya Chen',
     subject: `runs/${RUN.review}`,
     entity: runEntity(RUN.review, 'pr-reviewer', 'active', { sender: 'person' }),
     run: RUN.review,
@@ -367,7 +407,7 @@ const SPECS: Spec[] = [
   {
     ago: 16.4,
     type: 'identity.delegation.issued.v1',
-    by: 'Priya Raman',
+    by: 'Maya Chen',
     subject: `delegations/${RUN.review}`,
     entity: {
       run_id: RUN.review,
@@ -381,7 +421,7 @@ const SPECS: Spec[] = [
   {
     ago: 17,
     type: 'agents.run.created.v1',
-    by: 'Priya Raman',
+    by: 'Maya Chen',
     subject: `runs/${RUN.review}`,
     entity: runEntity(RUN.review, 'pr-reviewer', 'pending'),
     version: 1,
@@ -391,7 +431,7 @@ const SPECS: Spec[] = [
   {
     ago: 18,
     type: 'identity.session.created.v1',
-    by: 'Priya Raman',
+    by: 'Maya Chen',
     subject: 'sessions/ses_9b04c2',
     entity: {
       id: 'ses_9b04c2',
@@ -699,7 +739,7 @@ const SPECS: Spec[] = [
   {
     ago: 360,
     type: 'policy.grant.deleted.v1',
-    by: 'Priya Raman',
+    by: 'Maya Chen',
     subject: 'grants/grt_19b2e0d7',
     entity: {
       id: 'grt_19b2e0d7',

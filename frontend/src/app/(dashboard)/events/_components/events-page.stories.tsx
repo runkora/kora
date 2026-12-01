@@ -14,12 +14,15 @@ import { TRACE_URL_TEMPLATE, buildEvents } from './events-story-data';
 const EVENT_TYPES = [...new Set(buildEvents().map((e) => e.type))];
 
 /** Which fixture event a detail story opens. */
-type OpenEvent = 'changed-fields' | 'run-failed' | 'chained';
+type OpenEvent = 'changed-fields' | 'run-failed' | 'chained' | 'started-by' | 'message-from';
 
 const PICK: Record<OpenEvent, (e: KoraEvent) => boolean> = {
   'changed-fields': (e) => e.type === 'policy.grant.updated.v1',
   'run-failed': (e) => e.type === 'agents.run.failed.v1',
   chained: (e) => e.type === 'agents.run.created.v1' && e.korachaindepth > 0,
+  'started-by': (e) =>
+    e.type === 'agents.run.created.v1' && e.data.entity.started_by_user_id !== undefined,
+  'message-from': (e) => e.data.entity.message_sender_user_id !== undefined,
 };
 
 interface StoryArgs {
@@ -103,11 +106,14 @@ function EventsStory({
   );
 }
 
+/** The display names the identity lookup gives for the people the fixture names by id. */
+const PERSON_NAMES = { usr_8c1f20: 'Maya Chen', usr_42b7e9: 'Dev Operator' };
+
 /** The Events page: every platform event in a table, with live updates and a detail modal. */
 const meta: Meta<typeof EventsStory> = {
   title: 'Pages/Events',
   component: EventsStory,
-  decorators: [dashboardPage()],
+  decorators: [dashboardPage({ 'GET /api/identity/user-names': { data: PERSON_NAMES } })],
   parameters: {
     layout: 'fullscreen',
     nextjs: { appDirectory: true, navigation: { pathname: '/events' } },
@@ -129,12 +135,18 @@ export const DetailRunFailed: Story = { args: { open: 'run-failed' } };
 /** A run an event trigger started: the cause it links back to and its chain depth. */
 export const DetailChained: Story = { args: { open: 'chained' } };
 
+/** A run an Integration's trigger started: the person its sender was matched to, by name. */
+export const DetailStartedBy: Story = { args: { open: 'started-by' } };
+
+/** A message that joined that run names who sent it as well, and no outside id shows. */
+export const DetailMessageFrom: Story = { args: { open: 'message-from' } };
+
 /** Runs of one agent only. */
 export const Filtered: Story = {
   args: { filters: { ...NO_FILTERS, tab: 'runs', agents: ['triage'] } },
 };
 
-/** Header filters on two columns at once: Priya's events and the pr-reviewer agent's. */
+/** Header filters on two columns at once: Maya's events and the pr-reviewer agent's. */
 export const ColumnFilters: Story = {
   args: { filters: { ...NO_FILTERS, principals: ['usr_8c1f20'], agents: ['pr-reviewer'] } },
 };
