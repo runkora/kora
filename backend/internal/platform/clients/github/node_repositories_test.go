@@ -71,6 +71,19 @@ func TestClient_NodeRepositories(t *testing.T) {
 	}
 }
 
+// GitHub Enterprise Server serves GraphQL at /api/graphql beside the REST API's /api/v3.
+func TestClient_NodeRepositoriesOnEnterpriseServer(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = io.WriteString(w, `{"data":{"n0":null}}`)
+	}))
+	defer srv.Close()
+	if _, _, err := NewClient(srv.URL+"/api/v3", logging.NewLoggerWithOutput(io.Discard)).NodeRepositories(t.Context(), "tok", []string{"R_1"}); err != nil || path != "/api/graphql" {
+		t.Errorf("path = %q, err %v, want /api/graphql", path, err)
+	}
+}
+
 func TestClient_Repositories(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {

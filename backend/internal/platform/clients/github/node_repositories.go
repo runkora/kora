@@ -88,6 +88,15 @@ func (n *nodeRepository) ref() (Repository, bool) {
 	return n.repositoryJSON.ref()
 }
 
+// graphQLBaseURL is the base of the GraphQL endpoint. GitHub serves it beside
+// the REST API, and GitHub Enterprise Server at /api/graphql beside /api/v3.
+func (c *Client) graphQLBaseURL() string {
+	if base, ok := strings.CutSuffix(c.baseURL, "/api/v3"); ok {
+		return base + "/api"
+	}
+	return c.baseURL
+}
+
 // NodeRepositories resolves global node ids to the type of each object and the
 // repository it is, or belongs to, using an installation token. Ids the token
 // cannot see are absent from the result. Each id is a separate aliased field,
@@ -117,7 +126,7 @@ func (c *Client) NodeRepositories(ctx context.Context, installationToken string,
 	header.Set("Content-Type", "application/json")
 
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/graphql", Header: header, Body: payload,
+		Method: http.MethodPost, BaseURL: c.graphQLBaseURL(), Path: "/graphql", Header: header, Body: payload,
 	})
 	defer span.End()
 	if err != nil {
