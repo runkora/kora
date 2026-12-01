@@ -78,7 +78,7 @@ func TestPostgres_DeliverySender(t *testing.T) {
 	}
 
 	// The list reads the same columns. A user of another tenant has no name here,
-	// and neither has a person whose profile holds only the email or subject fallback.
+	// and neither has a person whose profile holds only the subject. An email name shows.
 	foreign := insert(&DeliverySender{ExternalID: "U1", UserID: elsewhere, Match: "email"})
 	unmatched := insert(&DeliverySender{ExternalID: "999", Name: "stranger", Match: "none"})
 	emailNamed := insert(&DeliverySender{ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"})
@@ -95,7 +95,7 @@ func TestPostgres_DeliverySender(t *testing.T) {
 		d.ID:            want,
 		foreign.ID:      {ExternalID: "U1", UserID: elsewhere, Match: "email"},
 		unmatched.ID:    {ExternalID: "999", Name: "stranger", Match: "none"},
-		emailNamed.ID:   {ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"},
+		emailNamed.ID:   {ExternalID: "U2", Name: "kim", UserID: byEmail, UserName: "kim.wells@example.org", Match: "email"},
 		subjectNamed.ID: {ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"},
 	} {
 		if got := listed[id]; got == nil || *got != w {

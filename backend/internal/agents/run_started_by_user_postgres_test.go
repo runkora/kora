@@ -33,7 +33,7 @@ func seedProfile(t *testing.T, r *PostgresRepository, tenant, id, name string) {
 }
 
 // The sender round-trips through the runs columns. The person's display name
-// is read from the tenant's own profiles, never the email and never another
+// is read from the tenant's own profiles, never the subject and never another
 // tenant's row. created_by stays the trigger principal, and the created event carries the match.
 func TestPostgres_RunSender(t *testing.T) {
 	r, tenant := testRunRepo(t)
@@ -58,7 +58,7 @@ func TestPostgres_RunSender(t *testing.T) {
 		linked:       {ExternalID: "583231", Name: "alice-gh", UserID: alice, UserName: "Alice Liddell", Match: "link"},
 		foreign:      {ExternalID: "U1", UserID: elsewhere, Match: "email"},
 		unmatched:    {ExternalID: "999", Name: "stranger", Match: "none"},
-		emailNamed:   {ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"},
+		emailNamed:   {ExternalID: "U2", Name: "kim", UserID: byEmail, UserName: byEmail + "@example.org", Match: "email"},
 		subjectNamed: {ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"},
 		plain:        nil,
 	}

@@ -219,8 +219,8 @@ func TestPostgres_GetPersonName(t *testing.T) {
 }
 
 // The started-by read sums the usage of a person's trigger-started runs and
-// names them by display name, never the email or subject identity fills an
-// unnamed profile with. It leaves out runs with no matched person, runs
+// names them by display name, an email included but never the subject identity
+// fills an unnamed profile with. It leaves out runs with no matched person, runs
 // of a delegated agent, usage before the window and every other tenant. The
 // person is charged nothing: the usage rows keep the agent as their principal.
 func TestPostgres_ListStartedByUsage(t *testing.T) {
@@ -278,7 +278,7 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 	}
 	want := []StartedByUsage{
 		{UserID: "dana", DisplayName: "Dana Lee", RunCount: 2, RequestCount: 3, TotalTokens: 300, EstimatedCostUSD: 1.5},
-		{UserID: "kim", DisplayName: "", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
+		{UserID: "kim", DisplayName: "kim.wells@example.org", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
 		{UserID: "sam", DisplayName: "", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
 	}
 	if !slices.Equal(got, want) {

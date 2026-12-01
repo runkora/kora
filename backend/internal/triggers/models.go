@@ -610,7 +610,7 @@ type DeliverySender struct {
 	ExternalID string `json:"external_id"`
 	Name       string `json:"name,omitempty"`
 	UserID     string `json:"user_id,omitempty"`
-	// UserName is the matched person's display name, read at query time. Never an email.
+	// UserName is the matched person's display name, read at query time. Never the subject.
 	UserName string `json:"user_name,omitempty"`
 	// Match is link, email or none. Empty when no trigger matched the delivery and the sender was not looked up.
 	Match string `json:"match,omitempty"`

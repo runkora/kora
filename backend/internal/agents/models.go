@@ -680,7 +680,7 @@ type RunSender struct {
 	ExternalID string `json:"external_id"`
 	Name       string `json:"name,omitempty"`
 	UserID     string `json:"user_id,omitempty"`
-	// UserName is the matched person's display name, read at query time. Never an email, and never set by a request.
+	// UserName is the matched person's display name, read at query time. Never the subject, and never set by a request.
 	UserName string `json:"user_name,omitempty"`
 	// Match is link, email or none.
 	Match string `json:"match"`
