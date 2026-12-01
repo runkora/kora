@@ -48,8 +48,8 @@ describe('ProfilePage', () => {
     serveLinks(LINKS_MATCHED_BY_EMAIL);
     renderProfile();
 
-    expect(await screen.findByText(/Matched by email as/)).toHaveTextContent(
-      'Matched by email as Dev Operator',
+    expect(await screen.findByText(/Linked by email as/)).toHaveTextContent(
+      'Linked by email as Dev Operator',
     );
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
   });
@@ -103,9 +103,7 @@ describe('ProfilePage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
 
-    expect(
-      await screen.findByText('This integration does not support account linking.'),
-    ).toBeVisible();
+    expect(await screen.findByText('Linking is not available for this integration.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeEnabled();
   });
 
@@ -188,13 +186,13 @@ describe('ProfilePage', () => {
     serveLinks(LINKS);
     const { rerender } = renderProfile({ notice: { error: 'wrong_organization' } });
     expect(
-      await screen.findByText('That account does not belong to this integration.'),
+      await screen.findByText("That account is not in the integration's organization."),
     ).toBeVisible();
 
     for (const [code, line] of [
       ['conflict', 'Another link was in progress. Try again.'],
-      ['sign_in_failed', 'The sign-in was refused.'],
-      ['linking_unavailable', 'Account linking is not set up for this integration.'],
+      ['sign_in_failed', 'The provider refused the sign-in.'],
+      ['linking_unavailable', 'Linking is not available for this integration.'],
       ['something_new', 'Could not link the account. Try again.'],
     ]) {
       rerender(
@@ -248,8 +246,6 @@ describe('ProfilePage', () => {
     expect(screen.getByText('No API keys.')).toBeVisible();
     expect(screen.queryByText('Expires')).not.toBeInTheDocument();
     expect(screen.queryByText('Granted by')).not.toBeInTheDocument();
-    expect(
-      await screen.findByText('No integration in this tenant supports account linking.'),
-    ).toBeVisible();
+    await waitFor(() => expect(screen.queryByText('Linked accounts')).not.toBeInTheDocument());
   });
 });

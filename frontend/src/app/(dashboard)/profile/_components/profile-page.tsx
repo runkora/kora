@@ -61,11 +61,11 @@ function ProfileHeader({
             {email}
           </Text>
           <Stack direction="horizontal" align="center" gap="tight">
-            <Icon name="user" size="xs" color="subtle" label="Principal ID" />
+            <Icon name="user" size="xs" color="subtle" label="User ID" />
             <Text as="span" mono size="supporting" color="subtle">
               {principalId}
             </Text>
-            <CopyButton value={principalId} label="Copy principal ID" />
+            <CopyButton value={principalId} label="Copy user ID" />
           </Stack>
           <Stack direction="horizontal" align="center" gap="tight">
             <Icon name="building" size="xs" color="subtle" label="Tenant" />
@@ -95,14 +95,15 @@ const TableError = ({ children }: { children: React.ReactNode }) => (
 /** One line for each reason a link did not happen, by the code the backend or the callback gives. */
 const LINK_ERRORS: Record<string, string> = {
   account_already_linked: 'That account is already linked to another person.',
-  wrong_organization: 'That account does not belong to this integration.',
+  wrong_organization: "That account is not in the integration's organization.",
   conflict: 'Another link was in progress. Try again.',
-  sign_in_failed: 'The sign-in was refused.',
-  linking_unavailable: 'Account linking is not set up for this integration.',
-  linking_not_supported: 'This integration does not support account linking.',
-  forbidden: 'This sign-in was started by another person.',
+  sign_in_failed: 'The provider refused the sign-in.',
+  linking_unavailable: 'Linking is not available for this integration.',
+  linking_not_supported: 'Linking is not available for this integration.',
+  forbidden: 'Someone else started this sign-in.',
+  person_required: 'Sign in as a person to link an account.',
   invalid_state: 'The sign-in expired. Link the account again.',
-  unauthorized: 'The sign-in expired. Link the account again.',
+  unauthorized: 'Session expired. Sign in again.',
   cancelled: 'The sign-in was cancelled.',
 };
 
@@ -176,7 +177,7 @@ function LinkedAccounts({
       header: 'Link',
       locked: true,
       align: 'right',
-      // Twice the account's share: "Matched by email as" and the button sit on one line.
+      // Twice the account's share: "Linked by email as" and the button sit on one line.
       gridWidth: 'minmax(0, 2fr)',
       minWidth: '14rem',
       cell: (row) => {
@@ -185,7 +186,7 @@ function LinkedAccounts({
           <Stack direction="horizontal" align="center" justify="end" gap="cozy" grow>
             {row.state !== 'none' && (
               <Text size="supporting" color="muted">
-                {row.state === 'linked' ? 'Linked as ' : 'Matched by email as '}
+                {row.state === 'linked' ? 'Linked as ' : 'Linked by email as '}
                 <Text as="span" size="supporting" color="foreground">
                   {row.external_display_name}
                 </Text>
@@ -218,6 +219,8 @@ function LinkedAccounts({
       },
     },
   ];
+  // The section shows only when some integration offers linking.
+  if (accounts.links?.length === 0 && !accounts.loadError) return null;
   return (
     <DataTable
       data={accounts.links ?? []}
@@ -227,7 +230,6 @@ function LinkedAccounts({
       hideHeader
       columnToggle={false}
       toolbarTitle={<Title>Linked accounts</Title>}
-      emptyMessage="No integration in this tenant supports account linking."
       error={
         accounts.loadError && (
           <TableError>{loadErrorMessage(accounts.loadError.status, 'linked accounts')}</TableError>
@@ -318,7 +320,7 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
           </Text>
         </Stack>
       }
-      emptyMessage="No roles or grants. This account has no permissions."
+      emptyMessage="No permissions."
       error={
         !explain.ok && (
           <Stack gap="comfortable">
@@ -462,7 +464,7 @@ export function ProfilePage({
         title={unlinking ? `Unlink ${PROVIDER_LABEL[unlinking.provider]} account` : ''}
         description={
           unlinking
-            ? `Events from ${unlinking.external_display_name} in ${unlinking.display_name} will no longer be recorded as yours.`
+            ? `Runs and deliveries from ${unlinking.external_display_name} in ${unlinking.display_name} stop counting as yours.`
             : ''
         }
         confirmLabel="Unlink"
