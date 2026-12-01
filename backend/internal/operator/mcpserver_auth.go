@@ -40,7 +40,7 @@ var (
 	// ErrMCPServerConnectionNotOwned is returned when spec.auth.connection is
 	// set on a server that is not the one an Integration projects beside that
 	// Connection. A hand-written server could send the token to any endpoint.
-	ErrMCPServerConnectionNotOwned = errors.New("spec.auth.connection is accepted only on the MCPServer an Integration projects with that Connection")
+	ErrMCPServerConnectionNotOwned = errors.New("spec.auth.connection is set only by an Integration")
 	// ErrMCPCredentialUnavailable is returned when a referenced Secret value
 	// cannot be used. The server stays registered and its calls fail closed.
 	ErrMCPCredentialUnavailable = errors.New("credential unavailable")
