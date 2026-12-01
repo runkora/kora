@@ -1,6 +1,6 @@
 # Integration Account Links and Run Attribution
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). A person links their GitHub or Slack account to their kora account, and a run started by that person's event records them.

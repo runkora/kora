@@ -1,6 +1,6 @@
 # Integrations: Contract and Projection
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.
