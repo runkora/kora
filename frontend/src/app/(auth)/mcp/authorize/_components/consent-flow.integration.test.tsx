@@ -68,3 +68,12 @@ describe('ConsentFlow tenant row', () => {
     });
   });
 });
+
+describe('ConsentFlow token note', () => {
+  it('says the token expires and the client signs in again, and names no page to revoke it on', () => {
+    renderConsent([PLATFORM]);
+    const note = screen.getByText(/issues a short-lived token that acts as you/);
+    expect(note.textContent).toContain('bounded by your grants. Claude Code re-authorises');
+    expect(note.textContent).not.toMatch(/revoke|Connections/);
+  });
+});

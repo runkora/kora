@@ -287,12 +287,7 @@ function ConsentCard(
           }}
         >
           By authorising, {productName} issues a short-lived token that acts as you, bounded by your
-          grants;
-          {p.clientName} re-authorises when it expires. You can revoke it any time from{' '}
-          <Text as="span" mono style={{ fontSize: 11 }}>
-            Connections
-          </Text>
-          .
+          grants. {p.clientName} re-authorises when it expires.
         </Text>
       </Stack>
     </Stack>
