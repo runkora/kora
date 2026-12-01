@@ -62,7 +62,8 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *korajso
 func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Client) {
 	addTool(srv, "triggers.sources.list",
 		"List the trigger sources in the caller's tenant: each source's provider, category (chat or webhook) and "+
-			"enabled state (the signing secret is never returned).",
+			"enabled state (the signing secret is never returned). A source that an Integration owns carries the "+
+			"Integration's name in integration. Call integrations.get for the Integration.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), sources, "", nil))
 		})
@@ -111,7 +112,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 		})
 
 	addTool(srv, "triggers.sources.delete",
-		"Delete a webhook trigger source by id. Its triggers stop firing.",
+		"Delete a webhook trigger source by id. Its triggers stop firing. A source that an Integration owns "+
+			"(integration is set) is declared as a resource and cannot be deleted here. It goes with its Integration.",
 		func(ctx context.Context, a triggerIDArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -217,11 +219,15 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"received_after (inclusive, RFC 3339). Set omit_payload to leave the full payload out of "+
 			"each delivery; payload_excerpt, trigger outcomes and runs are kept. Use it for wide listings, since payloads "+
 			"dominate the response size. A coalescing trigger records the key it rendered in coalesce_keys, and a fire a newer "+
-			"one replaced has a superseded run whose superseded_by names the delivery that replaced it.",
+			"one replaced has a superseded run whose superseded_by names the delivery that replaced it. "+
+			"sender_user keeps the deliveries whose sender was matched to that user id, or to the caller for me.",
 		func(ctx context.Context, a listDeliveriesArgs) (*sdk.CallToolResult, error) {
 			q := url.Values{}
 			if a.SourceID != "" {
 				q.Set("source_id", a.SourceID)
+			}
+			if a.SenderUser != "" {
+				q.Set("sender_user", a.SenderUser)
 			}
 			if a.ReceivedAfter != "" {
 				q.Set("received_after", a.ReceivedAfter)
@@ -458,7 +464,8 @@ type providerFieldsArgs struct {
 
 type listDeliveriesArgs struct {
 	SourceID      string `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
-	Limit         int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
+	SenderUser    string `json:"sender_user,omitempty" jsonschema:"only deliveries whose sender was matched to this user id, or to the caller for me (optional)"`
+	Limit        int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
 	ReceivedAfter string `json:"received_after,omitempty" jsonschema:"only deliveries received at or after this RFC 3339 timestamp (optional)"`
 	Cursor        string `json:"cursor,omitempty" jsonschema:"the next_cursor from the previous page (optional); omit for the newest page"`
 	OmitPayload   bool   `json:"omit_payload,omitempty" jsonschema:"leave the full payload out of each delivery (optional); payload_excerpt is kept"`
