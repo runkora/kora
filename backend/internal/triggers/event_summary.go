@@ -283,14 +283,17 @@ var platformEventVerbs = map[string]string{
 	"budget.threshold_crossed": "crossed a threshold of budget",
 	"resource.failed":          "failed to apply resource",
 	"delegation.issued":        "delegated to",
-	"integration_link.created": "linked account",
-	"integration_link.removed": "unlinked account",
+	"integration_link.created": "linked an account in",
+	"integration_link.removed": "unlinked an account from",
 	"pat.created":              "created token",
 	"pat.updated":              "updated token",
 	"pat.revoked":              "revoked token",
 	"session.created":          "signed in with session",
 	"tenant.switched":          "switched to tenant",
 }
+
+// linkProviders names the provider in a link event's verb: "linked a GitHub account in".
+var linkProviders = map[string]string{"github": "GitHub", "slack": "Slack"}
 
 // runStateTones gives a tone to the run states that are good or bad news. Every other state is neutral.
 var runStateTones = map[string]string{"completed": toneOK, "failed": toneBad}
@@ -331,6 +334,12 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 		e.Preview = &agentsclient.RunEventPreview{Title: resolvePath(doc, "data.entity.agent") + " · run " + short}
 		if state := resolvePath(doc, "data.entity.state"); state != "" {
 			e.Preview.Status = &agentsclient.RunEventStatus{Label: capitalized(words(state)), Tone: runStateTones[state]}
+		}
+	case "integration_link":
+		// The subject ends in the outside account's id, so the integration names the link.
+		e.Object.Label = resolvePath(doc, "data.entity.integration")
+		if p := linkProviders[resolvePath(doc, "data.entity.provider")]; p != "" {
+			e.Verb = strings.Replace(verb, "an account", "a "+p+" account", 1)
 		}
 	default:
 		if n := resolvePath(doc, "data.entity.name"); n != "" {

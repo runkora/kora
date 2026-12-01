@@ -225,6 +225,25 @@ func TestJoinRun_SendsEventSummary(t *testing.T) {
 	}
 }
 
+// A link event's subject ends in the outside account's id, which never reaches the run page.
+func TestPlatformEventSummary_LinkNamesTheIntegration(t *testing.T) {
+	const envelope = `{"id":"e1","type":"identity.integration_link.created.v1","subject":"integration-links/github-example/12345",
+		"koraprincipaltype":"USER","koraprincipalname":"Dana Lee",
+		"data":{"entity":{"integration":"github-example","provider":"github","external_user_id":"12345","external_display_name":"dana","user_id":"u9","method":"link"}}}`
+	var head eventHead
+	if err := json.Unmarshal([]byte(envelope), &head); err != nil {
+		t.Fatal(err)
+	}
+	got := platformEventSummary(head, decodeBody([]byte(envelope)))
+	want := &agentsclient.RunEventSummary{
+		Actor: agentsclient.RunEventActor{Name: "Dana Lee", Kind: "person"}, Verb: "linked a GitHub account in",
+		Object: agentsclient.RunEventObject{Label: "github-example"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("summary = %+v, want %+v", got, want)
+	}
+}
+
 // A terminated run is neither good nor bad news.
 func TestPlatformEventSummary_TerminatedRunHasNoTone(t *testing.T) {
 	var head eventHead
