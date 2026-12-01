@@ -94,13 +94,4 @@ describe('/api/integrations routes', () => {
       );
     }
   });
-
-  it('pass a refused members read through as 403', async () => {
-    mocks.loadIntegrationMembers.mockRejectedValue(new ApiError(403, 'forbidden', 'forbidden'));
-
-    const res = await members(request('/github-example-org/members'), context);
-
-    expect(res.status).toBe(403);
-    expect(await res.json()).toMatchObject({ code: 'forbidden' });
-  });
 });

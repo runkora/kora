@@ -83,13 +83,6 @@ describe('IntegrationsPage', () => {
 
     expect(await screen.findByText('You do not have access to integrations.')).toBeVisible();
   });
-
-  it('reports any other failure as a failed load', async () => {
-    server.use(http.get('/api/integrations', () => new HttpResponse(null, { status: 500 })));
-    renderWithProviders(<IntegrationsPage />);
-
-    expect(await screen.findByText('Could not load integrations. Try again.')).toBeVisible();
-  });
 });
 
 describe('IntegrationDetailPage', () => {

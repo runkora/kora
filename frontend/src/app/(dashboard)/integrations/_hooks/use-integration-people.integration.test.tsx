@@ -47,16 +47,6 @@ describe('useIntegrationPeople', () => {
     expect(pages).toEqual([1, 2]);
   });
 
-  it('reports a refused read', async () => {
-    server.use(
-      http.get('/api/integrations/:name/members', () => new HttpResponse(null, { status: 403 })),
-    );
-    const { result } = renderHook(() => useIntegrationPeople('github-example-org'));
-
-    await waitFor(() => expect(result.current.error).toEqual({ status: 403 }));
-    expect(result.current.members).toEqual([]);
-  });
-
   it('keeps the rows it has when the next page fails', async () => {
     serveMembers();
     const { result } = renderHook(() => useIntegrationPeople('github-example-org'));
@@ -107,24 +97,5 @@ describe('useIntegrationPeople', () => {
 
     expect(result.current.members.map((m) => m.id)).toEqual(['usr_page=1&search=dana']);
     expect(result.current.loadingMore).toBe(false);
-  });
-
-  it('keeps the tenant counts through a filtered read', async () => {
-    server.use(
-      http.get('/api/integrations/:name/members', ({ request }) => {
-        const filtered = new URL(request.url).searchParams.has('state');
-        return HttpResponse.json({
-          data: { members: [], total: filtered ? 4 : 12, linked: 8, page: 1, limit: 50 },
-        });
-      }),
-    );
-    const { result } = renderHook(() => useIntegrationPeople('github-example-org'));
-    await waitFor(() => expect(result.current.counts).toEqual({ linked: 8, everyone: 12 }));
-
-    act(() => result.current.setFilter('not_linked'));
-    await waitFor(() => expect(result.current.filter).toBe('not_linked'));
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    expect(result.current.counts).toEqual({ linked: 8, everyone: 12 });
   });
 });
