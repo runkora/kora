@@ -76,4 +76,9 @@ describe('toRunRow', () => {
     );
     expect(row.startedByTrigger?.sender).toEqual({ name: null, matched: false, provider: 'slack' });
   });
+
+  it('records no sender for a run whose trigger reported none', () => {
+    const row = toRunRow({ ...run, started_by: { trigger_id: 't-1' } }, indexAgentTypes([]));
+    expect(row.startedByTrigger?.sender).toBeNull();
+  });
 });
