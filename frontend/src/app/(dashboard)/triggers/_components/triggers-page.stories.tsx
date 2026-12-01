@@ -538,8 +538,12 @@ export const WizardWebhookIntegrationDone: Story = {
     const body = within(document.body);
     await userEvent.type(await body.findByLabelText(/Trigger name/), 'review-pull-requests');
     await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
-    await userEvent.click(await body.findByRole('radio', { name: /pull_request/ }));
-    await userEvent.type(await body.findByLabelText('Prompt'), 'Review the pull request.');
+    await userEvent.click(await body.findByRole('button', { name: 'Event type' }));
+    const options = await body.findAllByText('issue_comment');
+    const option = options[options.length - 1];
+    if (option === undefined) throw new Error('no issue_comment event');
+    await userEvent.click(option);
+    await userEvent.type(await body.findByLabelText('Prompt'), 'Answer the comment.');
     await next(body);
     await userEvent.click(await body.findByRole('radio', { name: 'Triage Bot' }));
     await next(body);
