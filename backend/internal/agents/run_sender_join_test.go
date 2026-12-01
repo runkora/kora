@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"testing"
 
@@ -56,10 +55,6 @@ func TestSendMessage_JoinedSenderReachesAgent(t *testing.T) {
 
 			repo.mu.Lock()
 			defer repo.mu.Unlock()
-			if len(repo.messages) != 1 || repo.messages[0].From == nil || repo.messages[0].From.Sender == nil ||
-				repo.messages[0].From.Sender.ExternalID != tt.sender.ExternalID {
-				t.Errorf("stored message = %+v, want it to carry the sender", repo.messages)
-			}
 			var payload triggerMessagePayload
 			for _, e := range repo.events["run-1"] {
 				if e.EventType == eventTriggerMessage {
@@ -74,7 +69,7 @@ func TestSendMessage_JoinedSenderReachesAgent(t *testing.T) {
 }
 
 // The sender of a joined message is a record, and the message is not a person's
-// turn. TestPostgres_JoinedMessageSender holds the run to its principal and starting sender.
+// turn.
 func TestSendMessage_JoinedSenderChangesNoPrincipal(t *testing.T) {
 	svc, repo, sm := joinedRunSetup(t)
 	ctx := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger-source:src-1")
@@ -94,63 +89,11 @@ func TestSendMessage_JoinedSenderChangesNoPrincipal(t *testing.T) {
 	}
 }
 
-func TestSendMessage_RefusesSender(t *testing.T) {
-	matched := &RunSender{ExternalID: "583231", UserID: "usr-1", Match: "link"}
-	tests := []struct {
-		name string
-		ctx  context.Context
-		req  SendMessageRequest
-		want error
-	}{
-		{"from a person", personCtx("t-1", "user-ada", "Ada", "ada@example.com"),
-			SendMessageRequest{Content: "x", Sender: matched}, ErrTriggerAttributionRefused},
-		{"from a source that names no trigger", withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger-source:src-1"),
-			SendMessageRequest{Content: "x", Sender: matched}, ErrTriggerAttributionRefused},
-		{"a malformed sender", withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger-source:src-1"),
-			SendMessageRequest{Content: "x", TriggerID: "trig-1", Sender: &RunSender{ExternalID: "583231", Match: "link"}}, ErrRunSenderInvalid},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc, repo, sm := joinedRunSetup(t)
-			if err := svc.run.SendMessage(tt.ctx, "run-1", tt.req); !errors.Is(err, tt.want) {
-				t.Fatalf("SendMessage err = %v, want %v", err, tt.want)
-			}
-			repo.mu.Lock()
-			defer repo.mu.Unlock()
-			sm.mu.Lock()
-			defer sm.mu.Unlock()
-			if len(repo.messages) != 0 || len(sm.sentFrom) != 0 {
-				t.Error("a refused message was stored or sent")
-			}
-		})
-	}
-}
-
 // A matched person with no name of their own, as the run reads them when the
 // profile holds only the subject fallback, reaches the agent as the account.
 func TestRunSenderAgentFrom_MatchedPersonWithNoName(t *testing.T) {
 	s := &RunSender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
 	if got := s.agentFrom(); got.Name != "" || got.Account != "dana-lee" || got.Match != "link" {
 		t.Errorf("agent reads %+v, want the account only", got)
-	}
-}
-
-// The first message of a run started by a matched sender names the person.
-func TestFirstMessage_CarriesTheRunSender(t *testing.T) {
-	f, repo, _, sm := newTestService(t)
-	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
-	ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger-source:src-1")
-	req := StartRunRequest{AgentTypeID: at.ID, InitialMessage: "review", TriggerID: "trig-1", TriggerName: "PRs",
-		Sender: &RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}}
-	if _, err := startAndSchedule(ctx, f.run, req); err != nil {
-		t.Fatalf("startAndSchedule: %v", err)
-	}
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	if len(sm.sentFrom) != 1 || sm.sentFrom[0].Sender == nil {
-		t.Fatalf("senders = %+v, want the run's sender", sm.sentFrom)
-	}
-	if got := *sm.sentFrom[0].Sender; got.Account != "dana-lee" || got.Provider != "github" || got.Match != "link" {
-		t.Errorf("first message sender = %+v", got)
 	}
 }

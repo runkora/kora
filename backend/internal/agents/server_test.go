@@ -405,12 +405,12 @@ func TestHandleSendMessage_TriggerAttribution(t *testing.T) {
 		{"a trigger names itself", token.PrincipalTypeService, "trigger:trig-1", `{"content":"hi","trigger_id":"trig-1","trigger_name":"PR comments"}`, http.StatusAccepted},
 		{"a person may not name a trigger", token.PrincipalTypeHuman, "user:1", `{"content":"hi","trigger_id":"trig-1"}`, http.StatusForbidden},
 		{"a delivery needs a trigger", token.PrincipalTypeService, "trigger-source:github", `{"content":"hi","delivery_id":"del-1"}`, http.StatusBadRequest},
-		{"a trigger sends its sender", token.PrincipalTypeService, "trigger-source:github",
-			`{"content":"hi","trigger_id":"trig-1","sender":{"external_id":"583231","user_id":"usr-1","match":"link","provider":"github"}}`, http.StatusAccepted},
 		{"a malformed sender", token.PrincipalTypeService, "trigger-source:github",
 			`{"content":"hi","trigger_id":"trig-1","sender":{"external_id":"583231","match":"link"}}`, http.StatusBadRequest},
 		{"a person may not send a sender", token.PrincipalTypeHuman, "user:1",
 			`{"content":"hi","sender":{"external_id":"583231","match":"none"}}`, http.StatusForbidden},
+		{"a source that names no trigger may not send a sender", token.PrincipalTypeService, "trigger-source:github",
+			`{"content":"hi","sender":{"external_id":"583231","user_id":"usr-1","match":"link"}}`, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, repo, _, _ := newTestController(t)

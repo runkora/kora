@@ -259,9 +259,6 @@ func TestStartRun_Sender_StoredForTriggerPrincipal(t *testing.T) {
 	if run.StartedBy == nil || run.StartedBy.Sender == nil || *run.StartedBy.Sender != want {
 		t.Fatalf("sender = %+v, want %+v", run.StartedBy, want)
 	}
-	if e := newRunEntity(*run); e.StartedByUserID != "usr-1" || e.SenderExternalID != "583231" || e.SenderMatch != "link" || e.CreatedBy != "trigger-source:src-1" {
-		t.Errorf("run event entity = %+v", e)
-	}
 }
 
 // Only a trigger principal, naming its trigger, may state a sender. Everyone

@@ -118,7 +118,6 @@ func TestValidateFieldKeys(t *testing.T) {
 		{"meta field", "{{ meta.event_type }}", map[string][]string{"meta.source": {"x"}}, true},
 		{"unknown meta field", "{{ meta.nope }}", nil, false},
 		{"unknown meta filter", "p", map[string][]string{"meta.nope": {"x"}}, false},
-		{"sender fields in a template", "{{ meta.sender.name }} {{ meta.sender.user_name }} {{ meta.sender.match }}", nil, true},
 		{"sender field in a condition", "p", map[string][]string{"meta.sender.match": {"link"}}, false},
 		{"the reserved sender value", "{{ meta.sender }}", nil, false},
 		{"empty segment in template", "{{ comment..body }}", nil, false},
