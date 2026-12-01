@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 )
 
@@ -297,9 +298,9 @@ func TestSender_ReplayAfterAFailedLookupAsksAgain(t *testing.T) {
 }
 
 func TestSender_FieldsRoundTrip(t *testing.T) {
-	meta := map[string]string{metaSender: encodeSender(DeliverySender{ExternalID: "U1", Name: "n", UserID: "usr-1", UserName: "never sent", Match: "email"})}
+	meta := map[string]string{metaSender: encodeSender(DeliverySender{ExternalID: "U1", Name: "n", UserID: "usr-1", UserName: "never sent", Match: "email"}, "slack")}
 	got := senderFromFields(meta)
-	if got == nil || got.ExternalID != "U1" || got.Name != "n" || got.UserID != "usr-1" || got.Match != "email" {
+	if got == nil || got.ExternalID != "U1" || got.Name != "n" || got.UserID != "usr-1" || got.Match != "email" || got.Provider != "slack" {
 		t.Errorf("round trip = %+v", got)
 	}
 	for _, raw := range []string{"", "{", `{"match":"link"}`} {
@@ -326,5 +327,56 @@ func TestSender_ASlowTokenSourceDoesNotHoldTheDelivery(t *testing.T) {
 	}
 	if d.Sender == nil || d.Sender.Match != "" || deps.agents.callCount() != 1 {
 		t.Errorf("sender = %+v, runs = %d, want no match recorded and one run", d.Sender, deps.agents.callCount())
+	}
+}
+
+// A trigger's template reads the sender's account name, matched person and
+// match, and the run and its first message carry the source's provider.
+func TestSender_TemplateFieldsAndProvider(t *testing.T) {
+	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", DisplayName: "Dana Lee", Method: identityclient.SenderMatchLink}}
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	mustTrigger(t, deps.triggers, src.ID, nil, "Review for {{ meta.sender.user_name }} {{ meta.sender.name }} {{ meta.sender.match }}")
+	deps.repo.mu.Lock()
+	deps.repo.sources[src.ID].Integration = testIntegration
+	deps.repo.mu.Unlock()
+	svc.SetSenderLinks(links, func(context.Context) (string, error) { return "system-tok", nil })
+
+	ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
+
+	call, ok := deps.agents.lastCall()
+	if !ok || call.sender == nil || call.sender.Provider != ProviderGitHub {
+		t.Fatalf("run sender = %+v, want the github provider", call.sender)
+	}
+	for _, want := range []string{`"meta.sender.user_name": "Dana Lee"`, `"meta.sender.name": "dana-lee"`, `"meta.sender.match": "link"`} {
+		if !strings.Contains(call.initialMessage, want) {
+			t.Errorf("prompt %q lacks %s", call.initialMessage, want)
+		}
+	}
+	if strings.Contains(call.initialMessage, "583231") || strings.Contains(call.initialMessage, "usr-1") {
+		t.Errorf("prompt %q carries an id", call.initialMessage)
+	}
+}
+
+// An unmatched sender fills no person name, whatever identity answered.
+func TestAddSenderFields_UnmatchedHasNoPerson(t *testing.T) {
+	fields := map[string]string{}
+	addSenderFields(fields, ProviderSlack, DeliverySender{ExternalID: "U1", Name: "dana", UserName: "stale", Match: identityclient.SenderMatchNone})
+	if fields[metaSenderName] != "dana" || fields[metaSenderMatch] != "none" || fields[metaSenderUserName] != "" || fields[metaSender] == "" {
+		t.Errorf("fields = %v, want the account name and match, no person", fields)
+	}
+}
+
+// A join sends the delivery's sender with the message.
+func TestJoinRun_SendsSender(t *testing.T) {
+	svc, deps := newTestService(t)
+	sender := &agentsclient.RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
+	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, nil, nil, sender); err != nil {
+		t.Fatalf("joinRun: %v", err)
+	}
+	deps.agents.mu.Lock()
+	defer deps.agents.mu.Unlock()
+	if len(deps.agents.messages) != 1 || deps.agents.messages[0].sender == nil || *deps.agents.messages[0].sender != *sender {
+		t.Errorf("messages = %+v, want one carrying %+v", deps.agents.messages, sender)
 	}
 }

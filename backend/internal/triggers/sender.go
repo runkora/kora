@@ -49,18 +49,32 @@ func deliverySender(src WebhookSource, adapter SourceAdapter, eventType string, 
 	return &DeliverySender{ExternalID: sender.ExternalID, Name: clampRunes(sender.Name, agentsclient.MaxRunSenderFieldRunes)}
 }
 
-// attributeSender returns the delivery's sender as the metaSender value for the
-// run start, "" when the delivery names nobody. Identity is asked once per
-// delivery: a sender that already carries a match keeps it.
-func (s *Service) attributeSender(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender) string {
+// attributeSender returns the delivery's resolved sender, nil when the delivery
+// names nobody. Identity is asked once per delivery: a sender that already carries a match keeps it.
+func (s *Service) attributeSender(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender) *DeliverySender {
 	if sender == nil {
-		return ""
+		return nil
 	}
 	who := *sender
 	if who.Match == "" {
 		who = s.resolveSender(ctx, src, deliveryID, who)
 	}
-	return encodeSender(who)
+	return &who
+}
+
+// addSenderFields puts a resolved sender into a matched trigger's fields: the
+// metaSender value the run reads, and the template fields. The template never
+// reads the outside user id, the matched user id or an email.
+func addSenderFields(fields map[string]string, provider string, who DeliverySender) {
+	encoded := encodeSender(who, provider)
+	if encoded == "" {
+		return
+	}
+	fields[metaSender] = encoded
+	fields[metaSenderName], fields[metaSenderMatch] = who.Name, who.Match
+	if who.Match == identityclient.SenderMatchLink || who.Match == identityclient.SenderMatchEmail {
+		fields[metaSenderUserName] = who.UserName
+	}
 }
 
 // resolveSender asks identity which person the sender is and records the
@@ -82,7 +96,7 @@ func (s *Service) resolveSender(ctx context.Context, src WebhookSource, delivery
 				logging.Field{Key: "error", Value: err.Error()},
 			)
 		case resolved.UserID != "" && (resolved.Method == identityclient.SenderMatchLink || resolved.Method == identityclient.SenderMatchEmail):
-			sender.UserID, sender.Match = resolved.UserID, resolved.Method
+			sender.UserID, sender.Match, sender.UserName = resolved.UserID, resolved.Method, resolved.DisplayName
 			s.metrics.recordSenderResolution(ctx, src.Provider, resolved.Method)
 		default:
 			s.metrics.recordSenderResolution(ctx, src.Provider, identityclient.SenderMatchNone)
@@ -135,10 +149,11 @@ func (s *Service) lookUpSender(ctx context.Context, src WebhookSource, externalI
 	}
 }
 
-// encodeSender renders a resolved sender as the metaSender value.
-func encodeSender(sender DeliverySender) string {
+// encodeSender renders a resolved sender and its source's provider as the metaSender value.
+func encodeSender(sender DeliverySender, provider string) string {
 	b, err := json.Marshal(agentsclient.RunSender{
 		ExternalID: sender.ExternalID, Name: sender.Name, UserID: sender.UserID, Match: sender.Match,
+		Provider: clampRunes(provider, agentsclient.MaxRunSenderFieldRunes),
 	})
 	if err != nil {
 		return ""

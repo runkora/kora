@@ -92,5 +92,11 @@ func validateFieldKeys(tmpl string, condition map[string][]string) error {
 			return fmt.Errorf("%w: %q is not a meta field", ErrValidation, k)
 		}
 	}
+	// The sender is resolved after a delivery matches, so a condition cannot read it.
+	for k := range condition {
+		if slices.Contains(senderFieldPaths, k) {
+			return fmt.Errorf("%w: %q is filled after matching and cannot be a condition", ErrValidation, k)
+		}
+	}
 	return nil
 }

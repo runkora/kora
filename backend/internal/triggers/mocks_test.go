@@ -964,6 +964,7 @@ type messageCall struct {
 	chainDepth                                    int
 	sources                                       []agentsclient.RunSource
 	event                                         *agentsclient.RunEventSummary
+	sender                                        *agentsclient.RunSender
 }
 
 // callerReadIDs returns the agent type ids callers have read, and forgets them.
@@ -1075,13 +1076,14 @@ func newAgentsStub() *agentsStub {
 			ChainDepth int                           `json:"chain_depth"`
 			Sources    []agentsclient.RunSource      `json:"sources"`
 			Event      *agentsclient.RunEventSummary `json:"event"`
+			Sender     *agentsclient.RunSender       `json:"sender"`
 		}
 		_ = json.Unmarshal(body, &req)
 		as.mu.Lock()
 		as.messages = append(as.messages, messageCall{
 			bearer: r.Header.Get("Authorization"), runID: r.PathValue("id"),
 			content: req.Content, triggerID: req.TriggerID, deliveryID: req.DeliveryID,
-			causedBy: req.CausedBy, chainDepth: req.ChainDepth, sources: req.Sources, event: req.Event,
+			causedBy: req.CausedBy, chainDepth: req.ChainDepth, sources: req.Sources, event: req.Event, sender: req.Sender,
 		})
 		status := as.messageStatus[r.PathValue("id")]
 		starting := as.startingRuns[r.PathValue("id")]

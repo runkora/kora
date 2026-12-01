@@ -368,9 +368,9 @@ func (s *Service) fanOut(
 		return
 	}
 	// Identity is asked only about a delivery that a trigger matched.
-	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != "" {
+	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != nil {
 		for _, m := range matched {
-			m.fields[metaSender] = sender
+			addSenderFields(m.fields, src.Provider, *sender)
 		}
 	}
 
