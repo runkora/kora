@@ -41,6 +41,7 @@ import { EventFiltersSection } from '../../event-filters-section';
 import { DataBlockPreview } from '../../data-block-preview';
 import { SenderRestrictionEditor } from '../../sender-restriction-editor';
 import { useSourceCatalog } from '../../use-source-catalog';
+import { IntegrationNote, sourceDescription } from '../../integration-source';
 import { endpointFor } from '../../../_lib/endpoints';
 import {
   chatConversationKey,
@@ -48,12 +49,7 @@ import {
   firstUnknownChatField,
   placeholderKeys,
 } from '../../../_lib/chat';
-import {
-  NEW_SOURCE_PROVIDERS,
-  providerName,
-  SENDER_ID_EXAMPLE,
-  SLACK_PROVIDER,
-} from '../../../_lib/providers';
+import { NEW_SOURCE_PROVIDERS, providerName, SENDER_ID_EXAMPLE } from '../../../_lib/providers';
 import {
   defaultEventType,
   fixedEventType,
@@ -100,13 +96,13 @@ const GENERIC_PROMPT_PLACEHOLDER =
 
 const COPY: Record<SourceCategory, SourceKindCopy> = {
   webhook: {
-    namePlaceholder: 'github-push',
+    namePlaceholder: 'triage-alerts',
     nameHint: 'Shown in the triggers list and on every delivery.',
     sourceLabel: 'Webhook source',
     sourceHelp: (productName) =>
       `The ${productName} endpoint your provider posts events to. Triggers listen on a source; several triggers can share one.`,
     filtersHelp: 'Only deliveries matching every filter start a run. Values are alternatives.',
-    promptPlaceholder: 'Answer the question in {{ comment.body }} on {{ issue.html_url }}.',
+    promptPlaceholder: GENERIC_PROMPT_PLACEHOLDER,
     arrivals: 'deliveries',
   },
   chat: {
@@ -161,6 +157,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const category = categoryOf(definition);
   const copy = COPY[category];
   const sources = ownSources(context, category);
+  const chosen = sources.find((s) => s.id === state.sourceChoice);
   const { productName } = useBrand();
   // A chat source comes from a declared Integration. The wizard creates none.
   const createsSources = category === 'webhook';
@@ -229,11 +226,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 onSelect={chooseSource}
                 icon={definition.icon}
                 title={s.name}
-                description={
-                  s.signingSecretSet === false
-                    ? `${providerName(s.provider)} · waiting for signing secret`
-                    : providerName(s.provider)
-                }
+                description={sourceDescription(s)}
               />
             ))}
             {createsSources && (
@@ -248,16 +241,26 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
             )}
           </Grid>
         </RadioGroup>
-        {!createsSources && sources.length === 0 && (
+        {createsSources ? (
           <Text size="caption" color="subtle">
-            Declare a Slack Integration to add a chat source.
+            Declare a GitHub Integration to add a GitHub source.
           </Text>
+        ) : (
+          sources.length === 0 && (
+            <Text size="caption" color="subtle">
+              Declare a Slack Integration to add a chat source.
+            </Text>
+          )
         )}
-        {/* A source that does not exist yet has no request URL to show. */}
-        {state.sourceChoice !== NEW_SOURCE && state.sourceChoice !== '' && (
-          <Text size="micro" mono color="subtle" truncate>
-            {endpointFor(ingestHost, state.sourceChoice)}
-          </Text>
+        {chosen?.integration ? (
+          <IntegrationNote integration={chosen.integration} provider={chosen.provider} />
+        ) : (
+          // A source that does not exist yet has no request URL to show.
+          chosen !== undefined && (
+            <Text size="micro" mono color="subtle" truncate>
+              {endpointFor(ingestHost, chosen.id)}
+            </Text>
+          )
         )}
       </Stack>
 
@@ -266,14 +269,14 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
           <FormField
             label="Source name"
             id="wizard-source-name"
-            hint="How this origin appears in the sources list, e.g. example-org/widgets."
+            hint="How this origin appears in the sources list, e.g. prod-alertmanager."
             required
           >
             <Input
               id="wizard-source-name"
               value={state.newSourceName}
               onChange={(e) => patch({ newSourceName: e.target.value })}
-              placeholder="example-org/widgets"
+              placeholder="prod-alertmanager"
               maxLength={128}
             />
           </FormField>
@@ -420,14 +423,42 @@ function validateChatFields(s: WizardState) {
   return unknown === undefined ? VALID : { valid: false, hint: unknownFieldHint(unknown) };
 }
 
+/** The Integration that owns the chosen source, if one does. */
+function owningIntegration(state: WizardState, context: WizardContext) {
+  if (state.sourceChoice === NEW_SOURCE) return undefined;
+  const source = context.sources.find((s) => s.id === state.sourceChoice);
+  return source?.integration ? { name: source.integration, provider: source.provider } : undefined;
+}
+
+/** The done block of a trigger on an Integration's source: there is nothing to set up. */
+function IntegrationDone({
+  name,
+  provider,
+  chat,
+}: {
+  name: string;
+  provider: string;
+  chat: boolean;
+}) {
+  return (
+    <Stack gap="snug" minWidth="prose" maxWidth="prose" align="center">
+      <IntegrationNote integration={name} provider={provider} />
+      {chat && (
+        <Text size="caption" color="subtle" align="center">
+          Invite the bot to the channels this trigger should hear.
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 /** The chat command kind's done block: the request URL the chat app sends events to. */
 function ChatDoneContent({ state, context, endpoint }: DoneContentProps) {
+  const owner = owningIntegration(state, context);
+  if (owner) return <IntegrationDone name={owner.name} provider={owner.provider} chat />;
   if (!endpoint) return null;
   const provider = catalogProvider(state, context.sources);
-  const note =
-    provider === SLACK_PROVIDER
-      ? 'This source’s request URL, set under Event Subscriptions in its Slack app. Invite the bot to the channels this trigger should hear.'
-      : `Set this request URL in your ${providerName(provider)} app’s event settings.`;
+  const note = `Set this request URL in your ${providerName(provider)} app’s event settings.`;
   return (
     <Stack gap="snug" minWidth="prose" maxWidth="prose">
       <FieldRow
@@ -450,6 +481,8 @@ function ChatDoneContent({ state, context, endpoint }: DoneContentProps) {
 }
 
 function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentProps) {
+  const owner = owningIntegration(state, context);
+  if (owner) return <IntegrationDone name={owner.name} provider={owner.provider} chat={false} />;
   if (!endpoint) return null;
   const pasted =
     state.sourceChoice === NEW_SOURCE &&
@@ -595,7 +628,7 @@ export const webhookKind: TriggerKindDefinition = {
   title: 'Webhook',
   description: (productName) =>
     `An external service posts a signed event to your ${productName} endpoint.`,
-  example: 'GitHub · Alertmanager · Generic',
+  example: 'GitHub, Alertmanager, generic',
   ...sourceKind('webhook'),
   doneContent: WebhookDoneContent,
 };

@@ -50,11 +50,6 @@ const frameWith = (rows: typeof DELIVERIES) => [
   dashboardPage({ ...catalogRoutes, ...deliveryRoutes(rows) }),
 ];
 
-/** The mock fleet with its Slack source still waiting for the signing secret. */
-const WAITING_SOURCES = SOURCES.map((s) =>
-  s.provider === 'slack' ? { ...s, signingSecretSet: false } : s,
-);
-
 /** A busy fleet: healthy, degraded and failing triggers of every kind, with a day of deliveries. */
 export const Default: Story = { decorators: frame };
 
@@ -488,12 +483,33 @@ export const WizardChatDone: Story = {
   },
 };
 
-/** The triggers page with a chat source still waiting for its signing secret. */
-export const ChatSourceWaitingForSecret: Story = {
+/** The webhook source step: the GitHub Integration's source is named, with the GitHub Integration hint below. */
+export const WizardWebhookIntegrationSource: Story = {
   decorators: frame,
-  args: { sources: WAITING_SOURCES },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findAllByText('Waiting for signing secret');
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
+    await body.findByText('Wired through the github-example-org Integration.');
+  },
+};
+
+/** The done step for a webhook trigger on the GitHub Integration's source: nothing to set up. */
+export const WizardWebhookIntegrationDone: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.type(await body.findByLabelText(/Trigger name/), 'review-pull-requests');
+    await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
+    await userEvent.click(await body.findByRole('radio', { name: /pull_request/ }));
+    await userEvent.type(await body.findByLabelText('Prompt'), 'Review the pull request.');
+    await next(body);
+    await userEvent.click(await body.findByRole('radio', { name: 'Triage Bot' }));
+    await next(body);
+    await next(body);
+    await userEvent.click(await body.findByRole('button', { name: /Create trigger/ }));
+    await body.findByText('Trigger created');
   },
 };
 

@@ -1004,14 +1004,15 @@ export interface UpdateAgentTypeRequest {
 // See docs/adr/2026-06-20-extended-trigger-types.md.
 
 /**
- * A webhook source is a registered inbound origin of webhook deliveries (e.g. a
- * GitHub repository). Mirrors Go: triggers.WebhookSource.
+ * A webhook source is a registered inbound origin of webhook deliveries, such as
+ * an Alertmanager or a generic sender. A GitHub or Slack source comes from an
+ * Integration. Mirrors Go: triggers.WebhookSource.
  */
 export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id, e.g. "github". */
+  /** Source adapter id: alertmanager, generic, or github and slack for an Integration's source. */
   provider: string;
   /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
   category?: SourceCategory;
@@ -1026,14 +1027,14 @@ export interface WebhookSource {
    * here so an admin with a wrong signing secret can still see it.
    */
   rejection_count?: number;
-  /** False for a source of a provider that issues its own secret and is still waiting for it. */
-  signing_secret_set?: boolean;
   last_rejection_at?: string;
   last_rejection_reason?: string;
   /** "crd" when the item is declared in the configuration repository and read-only here. */
   source?: ResourceSource;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
+  /** The Integration that owns the source. Its signing secret comes from that Integration. */
+  integration?: string;
 }
 
 /**
@@ -1052,7 +1053,7 @@ export interface WebhookSourceCreateRequest {
   name: string;
   provider: string;
   config?: Record<string, unknown>;
-  /** Write-only. Optional for a provider that issues its own secret, e.g. Slack; refused otherwise. */
+  /** Write-only. A generic source with HMAC or Standard Webhooks may take a secret its sender issued. */
   signing_secret?: string;
 }
 
@@ -1060,7 +1061,7 @@ export interface WebhookSourceCreateRequest {
 export interface WebhookSourceUpdateRequest {
   enabled?: boolean;
   rotate_secret?: boolean;
-  /** Write-only. The first secret of a source that has none, or the new secret with `rotate_secret`. */
+  /** Write-only. With `rotate_secret`, a secret the sender of a generic source issued. */
   signing_secret?: string;
   /** A generic source's attribution block. Replaces the stored one; `{}` removes it. */
   attribution?: Record<string, unknown>;

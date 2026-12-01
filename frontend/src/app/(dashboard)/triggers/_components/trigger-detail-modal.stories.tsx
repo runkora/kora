@@ -42,11 +42,6 @@ const meta: Meta<typeof TriggersShell> = {
 export default meta;
 type Story = StoryObj<typeof TriggersShell>;
 
-/** The Slack source before its signing secret is saved, for the waiting-for-secret fixture. */
-const WAITING_SOURCES = SOURCES.map((s) =>
-  s.provider === 'slack' ? { ...s, signingSecretSet: false } : s,
-);
-
 const body = () => within(document.body);
 
 type Tab = 'Overview' | 'Configuration';
@@ -278,20 +273,24 @@ export const WebhookGenericDeclaredSourceConfigurationAttribution: Story = {
 
 // ── Danger zone: the last Configuration section ─────────────────────────────
 
-/** Rotating the signing secret, in amber, and deleting the trigger, in red. */
+/** A GitHub Integration's source: no secret to rotate here, and deleting the trigger, in red. */
 export const WebhookAgentConfigurationDangerZone: Story = {
   play: openTrigger('webhook-agent', 'Configuration', 'Danger zone'),
 };
 
-/** A secret the platform issues is replaced by pasting the new one, never generated. */
+/** Rotating a generic source's signing secret, in amber, and deleting the trigger, in red. */
+export const WebhookGenericConfigurationDangerZone: Story = {
+  play: openTrigger('webhook-generic', 'Configuration', 'Danger zone'),
+};
+
+/** A source an Integration owns: its signing secret comes from that Integration. */
 export const ChatAgentConfigurationDangerZone: Story = {
   play: openTrigger('chat-agent', 'Configuration', 'Danger zone'),
 };
 
-/** The first secret is set, not replaced. */
-export const ChatAgentWaitingForSecretConfigurationDangerZone: Story = {
-  args: { sources: WAITING_SOURCES },
-  play: openTrigger('chat-agent-waiting-for-secret', 'Configuration', 'Danger zone'),
+/** The Trigger section of a trigger on an Integration's source names the Integration. */
+export const ChatAgentConfigurationTrigger: Story = {
+  play: openTrigger('chat-agent', 'Configuration', 'Trigger'),
 };
 
 /** No secret to manage: only delete. */

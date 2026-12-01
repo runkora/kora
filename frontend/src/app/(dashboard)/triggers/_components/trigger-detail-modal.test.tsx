@@ -61,7 +61,6 @@ const SOURCES: SourceRow[] = [
     provider: 'github',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     createdAt: '2026-07-01T00:00:00Z',
     rejectionCount: 0,
     lastRejectionAt: null,
@@ -769,91 +768,56 @@ describe('managed in git', () => {
   });
 });
 
-describe('a source whose provider issues the secret', () => {
-  const SLACK: SourceRow[] = [
-    { ...SOURCES[0]!, name: 'acme slack', provider: 'slack', category: 'chat' },
+describe('a source an Integration owns', () => {
+  const OWNED: SourceRow[] = [
+    {
+      ...SOURCES[0]!,
+      name: 'slack-example-org',
+      provider: 'slack',
+      category: 'chat',
+      declared: true,
+      integration: 'slack-example-org',
+    },
   ];
 
-  async function renderSlack(
-    onRotateSecret: (t: TriggerRow, secret?: string) => Promise<string | null>,
-  ) {
+  function renderOwned() {
     renderWithProviders(
       <TriggerDetailModal
         window="24h"
         canRunAgent
         trigger={trigger()}
-        sources={SLACK}
+        sources={OWNED}
         ingestHost="local.runkora.io:8443"
         onClose={vi.fn()}
         onToggleEnabled={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn().mockResolvedValue(null)}
-        onRotateSecret={onRotateSecret}
+        onRotateSecret={vi.fn()}
       />,
     );
-    await openDangerZone();
   }
 
-  it('asks for the new secret instead of generating one', async () => {
-    const onRotateSecret = vi.fn().mockResolvedValue('');
-    await renderSlack(onRotateSecret);
-    expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
-
-    fireEvent.change(screen.getByLabelText(/Signing secret/), {
-      target: { value: ' new-secret ' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Replace secret' }));
-
-    expect(onRotateSecret).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1' }),
-      'new-secret',
-      false,
-    );
-    expect(await screen.findByText(/The new secret is stored/)).toBeTruthy();
-    expect((screen.getByLabelText(/Signing secret/) as HTMLInputElement).value).toBe('');
+  it('names the Integration beside the request URL', () => {
+    renderOwned();
+    const link = screen.getByRole('link', { name: 'slack-example-org Integration' });
+    expect(link.getAttribute('href')).toBe('/integrations/slack-example-org');
   });
 
-  it('sets the first secret of a source that is waiting for one', async () => {
-    const onRotateSecret = vi.fn().mockResolvedValue('');
-    renderWithProviders(
-      <TriggerDetailModal
-        window="24h"
-        canRunAgent
-        trigger={trigger()}
-        sources={[{ ...SLACK[0]!, signingSecretSet: false }]}
-        ingestHost="local.runkora.io:8443"
-        onClose={vi.fn()}
-        onToggleEnabled={vi.fn()}
-        onDelete={vi.fn()}
-        onEdit={vi.fn().mockResolvedValue(null)}
-        onRotateSecret={onRotateSecret}
-      />,
-    );
+  it('says the signing secret comes from the Integration and offers nothing to paste or rotate', async () => {
+    renderOwned();
     await openDangerZone();
-    expect(screen.getByText('Waiting for signing secret')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Signing secret/), { target: { value: 'first' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Set secret' }));
-
-    expect(onRotateSecret).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1' }),
-      'first',
-      true,
-    );
-    expect(await screen.findByText(/The signing secret is stored/)).toBeTruthy();
+    expect(
+      screen.getByText('The signing secret comes from the slack-example-org Integration.'),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open integration' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
+    expect(screen.queryByLabelText(/Signing secret/)).toBeNull();
   });
 
-  it('names the platform in the rotation hint', async () => {
-    await renderSlack(vi.fn());
-    expect(screen.getByText(/Regenerate it in your Slack app/)).toBeTruthy();
-  });
-
-  it('keeps the typed secret when the rotation fails', async () => {
-    await renderSlack(vi.fn().mockResolvedValue(null));
-    fireEvent.change(screen.getByLabelText(/Signing secret/), { target: { value: 'new-secret' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Replace secret' }));
-    expect(await screen.findByRole('button', { name: 'Replace secret' })).toBeTruthy();
-    expect((screen.getByLabelText(/Signing secret/) as HTMLInputElement).value).toBe('new-secret');
-    expect(screen.queryByText(/The new secret is stored/)).toBeNull();
+  it('says the source is wired through the Integration', async () => {
+    renderOwned();
+    await openSection('Trigger');
+    expect(screen.getByText('Wired through the slack-example-org Integration.')).toBeTruthy();
   });
 });
 
@@ -1105,11 +1069,7 @@ describe('a generic webhook source', () => {
 
     fireEvent.change(screen.getByLabelText(/Signing secret/), { target: { value: 'whsec_x' } });
     fireEvent.click(screen.getByRole('button', { name: 'Replace secret' }));
-    expect(onRotateSecret).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 't1' }),
-      'whsec_x',
-      false,
-    );
+    expect(onRotateSecret).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' }), 'whsec_x');
     expect(await screen.findByText(/The new secret is stored/)).toBeTruthy();
   });
 

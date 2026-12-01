@@ -130,13 +130,13 @@ describe('webhook drafts', () => {
     } as never);
 
     const result = await createFromWizardDraft(
-      draft({ source: { newName: 'acme/widgets', provider: 'github' } }),
+      draft({ source: { newName: 'prod-alertmanager', provider: 'alertmanager' } }),
       OPTIONS,
     );
 
     expect(mockCreateSource).toHaveBeenCalledWith({
-      name: 'acme/widgets',
-      provider: 'github',
+      name: 'prod-alertmanager',
+      provider: 'alertmanager',
     });
     expect(result).toEqual({
       ok: true,
@@ -164,7 +164,7 @@ describe('webhook drafts', () => {
     mockCreateSource.mockResolvedValue({ source: null, error: 'name already taken' } as never);
 
     const result = await createFromWizardDraft(
-      draft({ source: { newName: 'acme', provider: 'github' } }),
+      draft({ source: { newName: 'prod-alertmanager', provider: 'alertmanager' } }),
       OPTIONS,
     );
 
@@ -280,7 +280,7 @@ describe('failures', () => {
     mockCreateTrigger.mockResolvedValue({ trigger: null, error: 'agent not found' } as never);
 
     const result = await createFromWizardDraft(
-      draft({ source: { newName: 'acme', provider: 'github' } }),
+      draft({ source: { newName: 'prod-alertmanager', provider: 'alertmanager' } }),
       OPTIONS,
     );
 
@@ -289,7 +289,12 @@ describe('failures', () => {
     expect(result).toEqual({
       ok: false,
       error: 'agent not found',
-      createdSource: { id: 'src-new', name: 'acme', provider: 'github', secret: 'whsec_abc' },
+      createdSource: {
+        id: 'src-new',
+        name: 'prod-alertmanager',
+        provider: 'alertmanager',
+        secret: 'whsec_abc',
+      },
     });
   });
 

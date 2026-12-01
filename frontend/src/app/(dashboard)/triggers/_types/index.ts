@@ -139,8 +139,8 @@ export interface SourceRow {
   /** `chat` for a chat platform's source, else `webhook`. */
   category: SourceCategory;
   enabled: boolean;
-  /** False for a source whose provider issues its secret and that is still waiting for it. */
-  signingSecretSet: boolean;
+  /** The Integration that owns the source and supplies its signing secret. */
+  integration?: string;
   /** The provider's settings for this source; only a generic source has any. */
   config?: Record<string, unknown>;
   createdAt: string;
@@ -324,7 +324,7 @@ export function toSourceRow(s: WebhookSource): SourceRow {
     // A backend that predates categories has only webhook sources.
     category: s.category ?? 'webhook',
     enabled: s.enabled,
-    signingSecretSet: s.signing_secret_set ?? true,
+    ...(s.integration && { integration: s.integration }),
     ...(s.config !== undefined && { config: s.config }),
     createdAt: s.created_at,
     rejectionCount: s.rejection_count ?? 0,

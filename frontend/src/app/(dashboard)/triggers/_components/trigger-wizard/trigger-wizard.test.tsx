@@ -50,7 +50,15 @@ import type { ConsoleKind, TriggerWizardSource, WizardContext } from './types';
 
 const CONTEXT: WizardContext = {
   agents: [{ id: 'at-1', slug: 'coder', name: 'Coder' }],
-  sources: [{ id: 'src-1', name: 'acme/widgets', provider: 'github', category: 'webhook' }],
+  sources: [
+    {
+      id: 'src-1',
+      name: 'github-example-org',
+      provider: 'github',
+      category: 'webhook',
+      integration: 'github-example-org',
+    },
+  ],
   ingestHost: 'local.runkora.io:8443',
 };
 
@@ -69,9 +77,10 @@ const GENERIC: TriggerWizardSource = {
 };
 const SLACK: TriggerWizardSource = {
   id: 'src-3',
-  name: 'acme slack',
+  name: 'slack-example-org',
   provider: 'slack',
   category: 'chat',
+  integration: 'slack-example-org',
 };
 
 /** GitHub declares its roles; Alertmanager identifies no sender; Slack identifies senders without roles. */
@@ -314,7 +323,7 @@ describe('filters and prompt fields', () => {
     fireEvent.click(screen.getByText('Member'));
 
     fireEvent.click(screen.getByText('prod alerts'));
-    fireEvent.click(screen.getByText('acme/widgets'));
+    fireEvent.click(screen.getByText('github-example-org'));
     // Back on a provider that identifies senders, the restriction starts over as anyone.
     expect(await screen.findByRole('radio', { name: 'Anyone' })).toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: 'Specific senders' }));
@@ -369,8 +378,8 @@ describe('filters and prompt fields', () => {
 describe('webhook kind beside chat sources', () => {
   it('lists only webhook sources, never a chat source', async () => {
     renderWizard('webhook', [...CONTEXT.sources, SLACK]);
-    expect(screen.getByText('acme/widgets')).toBeTruthy();
-    expect(screen.queryByText('acme slack')).toBeNull();
+    expect(screen.getByText('github-example-org')).toBeTruthy();
+    expect(screen.queryByText('slack-example-org')).toBeNull();
   });
 
   it('offers Alertmanager and generic webhook for a new source, never GitHub or Slack', () => {
@@ -382,9 +391,24 @@ describe('webhook kind beside chat sources', () => {
     expect(screen.queryByRole('radio', { name: /Slack/ })).toBeNull();
   });
 
-  it('still lists a GitHub source that exists', () => {
+  it('lists the GitHub Integration source and names its Integration', () => {
     renderWizard('webhook');
-    expect(screen.getByRole('radio', { name: /acme\/widgets/ })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'github-example-org' })).toBeTruthy();
+    expect(screen.getByText('GitHub from the github-example-org Integration')).toBeTruthy();
+    expect(screen.getByText('Wired through the github-example-org Integration.')).toBeTruthy();
+    expect(screen.queryByText(/api\/v1\/webhooks/)).toBeNull();
+  });
+
+  it('says a GitHub source comes from a GitHub Integration', () => {
+    renderWizard('webhook', []);
+    expect(screen.getByText('Declare a GitHub Integration to add a GitHub source.')).toBeTruthy();
+  });
+
+  it('shows the endpoint of a source no Integration owns', () => {
+    renderWizard('webhook', [ALERTS]);
+    fireEvent.click(screen.getByRole('radio', { name: /prod alerts/ }));
+    expect(screen.getByText(/api\/v1\/webhooks\/src-2/)).toBeTruthy();
+    expect(screen.queryByText(/Wired through/)).toBeNull();
   });
 
   it('shows the role cards from the labels the provider declares', async () => {
@@ -405,13 +429,13 @@ describe('chat command kind', () => {
 
   it('lists only chat sources', () => {
     renderWizard('chat', [...CONTEXT.sources, SLACK]);
-    expect(screen.getByText('acme slack')).toBeTruthy();
-    expect(screen.queryByText('acme/widgets')).toBeNull();
+    expect(screen.getByText('slack-example-org')).toBeTruthy();
+    expect(screen.queryByText('github-example-org')).toBeNull();
   });
 
   it('offers no new source, and names the Integration when there is no chat source', () => {
     renderWizard('chat', CONTEXT.sources);
-    expect(screen.queryByText('acme/widgets')).toBeNull();
+    expect(screen.queryByText('github-example-org')).toBeNull();
     expect(screen.queryByText('New source')).toBeNull();
     expect(screen.getByText('Declare a Slack Integration to add a chat source.')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(true);

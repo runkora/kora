@@ -131,24 +131,6 @@ export function TriggersPage({
     return (id: string) => map.get(id);
   }, [sources]);
 
-  const sourceWaiting = useMemo(() => {
-    const waiting = new Set(sources.filter((s) => !s.signingSecretSet).map((s) => s.id));
-    return (id: string) => waiting.has(id);
-  }, [sources]);
-
-  const wizardSources = useMemo(
-    () =>
-      sources.map((s) => ({
-        id: s.id,
-        name: s.name,
-        provider: s.provider,
-        category: s.category,
-        signingSecretSet: s.signingSecretSet,
-        config: s.config,
-      })),
-    [sources],
-  );
-
   // ── Modal + dialog state ─────────────────────────────────────────────────────
   const [wizardOpen, setWizardOpen] = useState(false);
   const [modalTrigger, setModalTrigger] = useState<TriggerRow | null>(
@@ -339,7 +321,6 @@ export function TriggersPage({
               triggers={visibleTriggers}
               sourceName={sourceName}
               sourceCategory={sourceCategory}
-              sourceWaiting={sourceWaiting}
               onOpen={setModalTrigger}
               onToggle={(t) => void toggleTrigger(t)}
               canRunAgent={canRunAgent}
@@ -441,7 +422,7 @@ export function TriggersPage({
         <TriggerWizard
           agents={agents}
           agentsError={agentsError}
-          sources={wizardSources}
+          sources={sources}
           ingestHost={ingestHost}
           allowRouting
           onCreate={createFromWizard}

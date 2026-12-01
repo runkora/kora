@@ -106,3 +106,12 @@ export type { StarterMarkProps, StarterMarkRun } from './starter-mark';
 /** An integration provider's mark in a tile, with the provider's label and account noun. */
 export { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from './provider-logo';
 export type { ProviderLogoProps } from './provider-logo';
+
+/** A small link to the Integration that owns a connection, MCP server or trigger source. */
+export {
+  adapterProvider,
+  IntegrationMark,
+  isIntegrationProvider,
+  useIntegrationSummaries,
+} from './integration-mark';
+export type { IntegrationMarkProps, IntegrationSummary } from './integration-mark';
