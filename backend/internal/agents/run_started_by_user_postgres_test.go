@@ -102,7 +102,11 @@ func TestPostgres_PersonName(t *testing.T) {
 	alice, elsewhere := "alice-"+uuid.NewString()[:8], "elsewhere-"+uuid.NewString()[:8]
 	seedProfile(t, r, tenant, alice, "Alice Liddell")
 	seedProfile(t, r, "other-"+tenant, elsewhere, "Someone Elsewhere")
-	for id, want := range map[string]string{alice: "Alice Liddell", elsewhere: "", "nobody": ""} {
+	// Identity names a profile with no name by its email, then its subject. Neither is a name here.
+	byEmail, bySubject := "kim-"+uuid.NewString()[:8], "sam-"+uuid.NewString()[:8]
+	seedProfile(t, r, tenant, byEmail, byEmail+"@example.org")
+	seedProfile(t, r, tenant, bySubject, bySubject)
+	for id, want := range map[string]string{alice: "Alice Liddell", elsewhere: "", "nobody": "", byEmail: "", bySubject: ""} {
 		if got, err := r.PersonName(ctx, tenant, id); err != nil || got != want {
 			t.Errorf("PersonName(%s) = %q, %v, want %q", id, got, err, want)
 		}

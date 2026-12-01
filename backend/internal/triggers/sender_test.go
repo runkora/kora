@@ -367,14 +367,26 @@ func TestAddSenderFields_UnmatchedHasNoPerson(t *testing.T) {
 	}
 }
 
-// A display name that identity filled from the email or the subject is not a template field.
-func TestAddSenderFields_NoEmailOrIDAsName(t *testing.T) {
-	for _, name := range []string{"dana.lee@example.org", "usr-1"} {
-		fields := map[string]string{}
-		addSenderFields(fields, ProviderGitHub, DeliverySender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", UserName: name, Match: identityclient.SenderMatchLink})
-		if fields[metaSenderUserName] != "" {
-			t.Errorf("user_name = %q, want none for %q", fields[metaSenderUserName], name)
-		}
+// Identity matches a person whose profile holds only the email or subject
+// fallback with no name, and the template reads the account name alone.
+func TestSender_MatchedPersonWithNoNameInTheTemplate(t *testing.T) {
+	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}}
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	mustTrigger(t, deps.triggers, src.ID, nil, "Review for {{ meta.sender.user_name }} {{ meta.sender.name }}")
+	deps.repo.mu.Lock()
+	deps.repo.sources[src.ID].Integration = testIntegration
+	deps.repo.mu.Unlock()
+	svc.SetSenderLinks(links, func(context.Context) (string, error) { return "system-tok", nil })
+
+	d := ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
+
+	call, ok := deps.agents.lastCall()
+	if !ok || !strings.Contains(call.initialMessage, `"meta.sender.user_name": ""`) || !strings.Contains(call.initialMessage, `"meta.sender.name": "dana-lee"`) {
+		t.Errorf("prompt %q, want the account name and no person name", call.initialMessage)
+	}
+	if d.Sender == nil || d.Sender.UserName != "" || d.Sender.Match != identityclient.SenderMatchLink {
+		t.Errorf("delivery sender = %+v, want the match with no person name", d.Sender)
 	}
 }
 

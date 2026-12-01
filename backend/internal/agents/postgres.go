@@ -498,7 +498,7 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 }
 
 // PersonName returns a person's display name in identity's user_profiles, "" when
-// they have none or no row. The migrations ADR permits the read at query time.
+// they have none of their own or no row. The migrations ADR permits the read at query time.
 func (r *PostgresRepository) PersonName(ctx context.Context, tenantID, userID string) (string, error) {
 	var name *string
 	err := r.pool.QueryRow(ctx, `SELECT display_name FROM user_profiles WHERE id = $1 AND tenant_id = $2`, userID, tenantID).Scan(&name)
@@ -508,7 +508,7 @@ func (r *PostgresRepository) PersonName(ctx context.Context, tenantID, userID st
 	if err != nil {
 		return "", fmt.Errorf("read person name: %w", err)
 	}
-	return storage.Deref(name), nil
+	return identityclient.ShownPersonName(storage.Deref(name), userID), nil
 }
 
 // selectRunRow reads a run as a list row, with the starter's display name from identity's

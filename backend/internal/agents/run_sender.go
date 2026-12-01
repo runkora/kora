@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
@@ -61,14 +60,8 @@ func (s *RunSender) agentFrom() *sessionmanager.FromSender {
 		return nil
 	}
 	from := &sessionmanager.FromSender{Account: s.Name, Provider: s.Provider, Match: s.Match}
-	if s.Match != senderMatchNone && shownPersonName(s.UserName, s.UserID) {
+	if s.Match != senderMatchNone {
 		from.Name = s.UserName
 	}
 	return from
-}
-
-// shownPersonName reports whether a display name may reach the agent. Identity
-// falls back to the email or the subject for a person with no name, and neither is shown.
-func shownPersonName(name, userID string) bool {
-	return name != userID && !strings.Contains(name, "@")
 }

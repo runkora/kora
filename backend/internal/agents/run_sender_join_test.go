@@ -133,13 +133,12 @@ func TestSendMessage_RefusesSender(t *testing.T) {
 	}
 }
 
-// A display name that identity filled from the email or the subject never reaches the agent.
-func TestRunSenderAgentFrom_NoEmailOrIDAsName(t *testing.T) {
-	for _, name := range []string{"dana.lee@example.org", "usr-1"} {
-		s := &RunSender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", UserName: name, Match: "link", Provider: "github"}
-		if got := s.agentFrom(); got.Name != "" || got.Account != "dana-lee" {
-			t.Errorf("agent reads %+v for user name %q, want the account only", got, name)
-		}
+// A matched person with no name of their own, as the run reads them when the
+// profile holds only the email or subject fallback, reaches the agent as the account.
+func TestRunSenderAgentFrom_MatchedPersonWithNoName(t *testing.T) {
+	s := &RunSender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
+	if got := s.agentFrom(); got.Name != "" || got.Account != "dana-lee" || got.Match != "link" {
+		t.Errorf("agent reads %+v, want the account only", got)
 	}
 }
 
