@@ -367,8 +367,8 @@ func TestAddSenderFields_UnmatchedHasNoPerson(t *testing.T) {
 	}
 }
 
-// Identity matches a person whose profile holds only the email or subject
-// fallback with no name, and the template reads the account name alone.
+// Identity matches a person whose profile holds only the subject fallback with
+// no name, and the template reads the account name alone.
 func TestSender_MatchedPersonWithNoNameInTheTemplate(t *testing.T) {
 	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}}
 	svc, deps := newTestService(t)

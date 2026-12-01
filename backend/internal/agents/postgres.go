@@ -463,7 +463,7 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 		query += fmt.Sprintf(` AND (r.summary ILIKE $%[1]d OR at.name ILIKE $%[1]d OR r.trigger_name ILIKE $%[1]d OR up.display_name ILIKE $%[1]d
 			OR r.sender_name ILIKE $%[1]d
 			OR EXISTS (SELECT 1 FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id AND sp.display_name ILIKE $%[1]d
-				AND sp.display_name <> sp.id AND sp.display_name NOT LIKE '%%@%%'))`, len(args))
+				AND sp.display_name <> sp.id))`, len(args))
 	}
 	query, args = appendGradeFilter(query, args, q.Grade)
 	if !q.CreatedAfter.IsZero() {

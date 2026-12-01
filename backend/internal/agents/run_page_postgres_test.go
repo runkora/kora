@@ -312,8 +312,8 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		return at.ID
 	}
 	deploy, review, del := newAgent("Deploy Bot", IdentityModeAutonomous), newAgent("Reviewer", IdentityModeAutonomous), newAgent("Helper", IdentityModeDelegated)
-	// dana has no name of her own, so identity filled her profile with her email.
-	names := map[string]string{"alice": "Alice Liddell", "bob": "Bob Builder", "dana": "dana@example.com"}
+	// Identity filled dana's profile with her email, and usr-q9z's, with neither name nor email, with the subject.
+	names := map[string]string{"alice": "Alice Liddell", "bob": "Bob Builder", "dana": "dana@example.com", "usr-q9z": "usr-q9z"}
 	for id, name := range names {
 		if _, err := r.pool.Exec(ctx, `INSERT INTO user_profiles (id, tenant_id, email, display_name) VALUES ($1, $2, $1 || '@example.com', $3)`, id, tenant, name); err != nil {
 			t.Fatal(err)
@@ -349,6 +349,7 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{review, "trigger-source:s1", "webhook", "Alice's ended hook", RunStateFailed, true, "alice"},
 		{review, "trigger-source:s1", "webhook", "", RunStateIdle, false, "carol"},
 		{deploy, "trigger-source:s1", "webhook", "", RunStateIdle, false, "dana"},
+		{review, "trigger-source:s1", "webhook", "", RunStateIdle, false, "usr-q9z"},
 	}
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	var ids []string
@@ -365,6 +366,9 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		case "":
 		case "-":
 			run.StartedBy.Sender = &RunSender{ExternalID: "ext-stranger", Name: "drifter", Match: "none"}
+		case "usr-q9z":
+			// An account name apart from the subject, so a search for the subject reaches only the profile.
+			run.StartedBy.Sender = &RunSender{ExternalID: "ext-q", Name: "gh-quinn", UserID: s.sender, Match: "link"}
 		default:
 			run.StartedBy.Sender = &RunSender{ExternalID: "ext-" + s.sender, Name: "gh-" + s.sender, UserID: s.sender, Match: "link"}
 		}
@@ -413,6 +417,7 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{Search: "gh-bob"},
 		{Search: "drifter"},
 		{Search: "@example"},
+		{Search: "q9z"},
 		{Search: "gh-carol"},
 		{CreatedByMe: true, TriggerKinds: []string{triggerKindNone}, Search: "review"},
 		{TriggerKinds: []string{"webhook"}, Search: "review", States: []RunState{RunStateStarting}},
@@ -472,12 +477,12 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		}
 	}
 	// A predicate that matched nothing would agree with an empty list.
-	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 16 {
-		t.Errorf("unfiltered see-all list holds %d runs, want the 16 live ones", n)
+	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 17 {
+		t.Errorf("unfiltered see-all list holds %d runs, want the 17 live ones", n)
 	}
 	// The matched person's name comes from the run's own tenant, and the outside name matches.
-	// An email identity filled a profile with is not a name.
-	for term, want := range map[string]int{"liddell": 5, "gh-carol": 1, "elsewhere": 0, "drifter": 1, "@example": 0} {
+	// An email profile name matches, and a subject one does not.
+	for term, want := range map[string]int{"liddell": 5, "gh-carol": 1, "elsewhere": 0, "drifter": 1, "@example": 1, "q9z": 0} {
 		if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Search: term, Limit: 100})); n != want {
 			t.Errorf("see-all search %q holds %d runs, want %d", term, n, want)
 		}

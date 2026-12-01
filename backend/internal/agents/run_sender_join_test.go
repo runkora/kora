@@ -127,7 +127,7 @@ func TestSendMessage_RefusesSender(t *testing.T) {
 }
 
 // A matched person with no name of their own, as the run reads them when the
-// profile holds only the email or subject fallback, reaches the agent as the account.
+// profile holds only the subject fallback, reaches the agent as the account.
 func TestRunSenderAgentFrom_MatchedPersonWithNoName(t *testing.T) {
 	s := &RunSender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
 	if got := s.agentFrom(); got.Name != "" || got.Account != "dana-lee" || got.Match != "link" {
