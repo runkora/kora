@@ -1,10 +1,14 @@
 # Connect GitHub and Slack
 
-An `Integration` connects a tenant to one GitHub organization or one Slack workspace. From one declared resource kora provides the trigger source that receives the system's events, the connection agents use to call it, the MCP server that gives agents its tools, and the link between a person's account there and their kora account.
+An `Integration` connects a tenant to one GitHub organization or one Slack workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source, and an MCP server only when `endpoints.mcp` sets one.
 
 GitHub and Slack are available only as integrations. A `TriggerSource` with the provider `github` or `slack`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one.
+
+## Name an integration
+
+The projected trigger source, connection and MCP server take the integration's name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, and a Slack integration after its workspace, such as `slack-engineering`.
 
 ## Declare a GitHub integration
 
@@ -36,15 +40,15 @@ spec:
 - **`github.installationId`:** the installation on your organization.
 - **`github.owner`:** the organization or user the App is installed on. kora rejects requests addressed to any other owner.
 - **`github.privateKeyRef`:** the App's private key in PEM.
-- **`github.webhookSecretRef`:** the App's webhook secret. kora verifies every delivery with it.
+- **`github.webhookSecretRef`:** the App's webhook secret that kora verifies every delivery with.
 - **`github.permissions`:** an optional ceiling on what a token minted for an agent can do.
 - **`accountLinking`:** the App's OAuth client. Leave the block out to turn account linking off.
 - **`tools.enabled`:** set `false` to provide no MCP server.
 - **`displayName`:** the account label the console shows, `github.owner` by default.
 
-Set the App's webhook URL to the path in `status.webhookPath` on the API host. Set its callback URL to `https://<console host>/api/integration-links/callback` for account linking.
+Set the App's webhook URL to the path in `status.webhookPath` on the API host. Set its callback URL to `https://<console host>/api/integration-links/callback` for account linking. The chart builds this URL from `frontend.config.nextPublicAppUrl`, or from `https://<frontendHost>` when that value is empty. Set the chart value `identity.config.integrationLinksCallbackURL` to replace the whole URL.
 
-The GitHub MCP server is GitHub's hosted server. kora sends it a token minted from the integration's own GitHub App. Set `endpoints.mcp` to use another server, such as one you run for GitHub Enterprise Server.
+The GitHub MCP server is GitHub's hosted server at `https://api.githubcopilot.com/mcp/`. kora sends it a token minted from the integration's own GitHub App. The token carries no user, and tools that act for a user do not work under it. Set `endpoints.mcp` to use another server, such as one you run for GitHub Enterprise Server.
 
 A tenant can declare one GitHub integration for each organization. A request to GitHub uses the connection of the integration whose `owner` the request names. A second GitHub integration with the same `owner` reports `ChildNotReady`.
 
@@ -72,12 +76,25 @@ spec:
 ```
 
 - **`slack.teamId`:** the workspace ID.
-- **`slack.signingSecretRef`:** the app's signing secret. kora verifies every request with it.
+- **`slack.signingSecretRef`:** the app's signing secret that kora verifies every request with.
 - **`slack.botTokenRef`:** the app's bot token, required only with `accountLinking.emailMatching`.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
 - **`endpoints.mcp`:** the MCP server that gives agents Slack tools. A Slack integration provides no MCP server without it. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
+
+## Override endpoints
+
+`spec.endpoints` points an integration at a self-hosted, enterprise or data-residency system. Every field is optional:
+
+- **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com` and `https://slack.com/api`.
+- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
+- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token` and `https://slack.com/api/openid.connect.token`.
+- **`endpoints.mcp`:** the MCP server endpoint. A GitHub integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server.
+
+A value is an `https` URL to a public host name, or a URL to a Service in the integration's own namespace, such as `http://slack-mcp.kora-tenant-example.svc:8080/mcp`. The operator accepts the Service only when it is a `ClusterIP` Service with a selector. `endpoints.mcp` always accepts a Service. `api`, `oauthAuthorize` and `oauthToken` accept one only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`. The value is off by default and is meant for development and test clusters that run a stand-in provider.
+
+On a mesh with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com`, `github.com` and `slack.com`, and the operator registers each MCP endpoint host. Add your own `ServiceEntry` in the kora system namespace for an `api`, `oauthAuthorize` or `oauthToken` host you declare.
 
 ## Start runs from its events
 
@@ -117,7 +134,15 @@ An integration grants nothing by existing. An agent reaches GitHub only with a s
 
 ## Link accounts
 
-A person links their GitHub or Slack account on their profile in the console, by signing in to that system. A run started by an event from a linked account records that person. The run keeps the integration's access, and the link grants the person nothing.
+A person links their GitHub or Slack account on their profile in the console by signing in to that system. kora reads the account and then discards the token of that sign-in. A Slack sign-in must be to the integration's workspace, and kora refuses an account that another person has already linked.
+
+- Each person holds one account in each integration. Linking a second account replaces the first.
+- **Unlink** on the profile removes the person's link.
+- With `emailMatching`, a Slack sender with no link is matched to the kora user whose identity provider email equals the sender's confirmed Slack email. The bot token needs the `users:read` and `users:read.email` scopes. kora stores the match at the sender's first event, and the profile then shows the account as matched by email. A link replaces the match. Turning `emailMatching` off stops kora from using stored matches.
+- The **People** tab of an integration in the console lists every member of the tenant and whether they have linked an account. It needs `identity:users:read`.
+- Deleting the `Integration` removes its links. An integration declared again under the same name starts with no links.
+
+A delivery from a linked or matched account records the person, and so does the run it starts. Events sent before a person links stay unmatched. The run keeps the trigger as its creator and the integration's access, and the link grants the person nothing. See [Runs and sessions](../concepts/runs-and-sessions.md#who-started-a-run) for where the person appears.
 
 ## Check status
 
@@ -126,15 +151,17 @@ kubectl get integrations -n kora-tenant-example
 kubectl describe integration github-example-org -n kora-tenant-example
 ```
 
-| Condition   | True when                                                    | Reasons when false                                |
-| ----------- | ------------------------------------------------------------ | ------------------------------------------------- |
-| `Accepted`  | The spec is valid and the namespace belongs to a tenant      | `Invalid`, `UnknownTenant`                        |
-| `Projected` | The trigger source, connection and MCP server exist          | `SecretNotFound`, `NameConflict`, `ChildNotReady` |
-| `Ready`     | The trigger source is ready and the MCP server is registered | The reason of the condition that is false         |
+An integration reports three conditions:
 
-`NameConflict` means a `TriggerSource`, `Connection` or `MCPServer` that the integration does not own already has its name. The console's **Integrations** page lists each integration with the triggers and agents that use it and any fault.
+- **`Accepted`:** the spec is valid and the namespace belongs to a tenant. The reasons when false are `Invalid` and `UnknownTenant`.
+- **`Projected`:** the children the integration projects exist with the current spec. The reasons when false are `SecretNotFound`, `NameConflict` and `ChildNotReady`.
+- **`Ready`:** the trigger source is ready and any MCP server is registered. When false, the reason is that of the condition that is false.
 
-Deleting an `Integration` deletes its trigger source, connection, MCP server and account links. Its triggers stay and stop firing.
+`NameConflict` means a `TriggerSource`, `Connection` or `MCPServer` that the integration does not own already has its name.
+
+The console's **Integrations** page has three tabs. **Integrations** lists each integration with the triggers and agents that use it and any fault with its cause. **Connections** (`/integrations?tab=connections`) and **MCP servers** (`/integrations?tab=mcp-servers`) list the tenant's connections and MCP servers, including those an integration projects. Reading the integrations needs `platform:integrations:read`. `GET /api/v1/integrations` and the `integrations.list` and `integrations.get` tools in the kora MCP server return the same list.
+
+Deleting an `Integration` deletes the children it projects and its account links. Its triggers stay and stop firing.
 
 ## Reference
 
