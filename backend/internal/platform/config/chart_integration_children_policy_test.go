@@ -1,6 +1,13 @@
 package config_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+	// The integration packages register their definitions.
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
+)
 
 // GitHub and Slack trigger sources and GitHub App connections are admitted
 // only as an Integration's child. Every other source and connection is admitted as before.
@@ -37,17 +44,16 @@ func TestChartIntegrationChildrenPolicy(t *testing.T) {
 		return obj
 	}
 
-	tests := []struct {
+	type policyCase struct {
 		name, kind, op string
 		obj            map[string]any
 		want           bool
 		// old is the object before an UPDATE, obj when nil.
 		old map[string]any
-	}{
+	}
+	tests := []policyCase{
 		{name: "garbage collector orphans a github source", kind: "TriggerSource", op: "UPDATE", obj: source("github"), old: source("github", integration), want: true},
 		{name: "alertmanager source becomes a standalone github source", kind: "TriggerSource", op: "UPDATE", obj: source("github"), old: source("alertmanager"), want: false},
-		{"standalone github source", "TriggerSource", "CREATE", source("github"), false, nil},
-		{"standalone slack source", "TriggerSource", "CREATE", source("slack"), false, nil},
 		{"github source an Integration projects", "TriggerSource", "CREATE", source("github", integration), true, nil},
 		{"alertmanager source", "TriggerSource", "CREATE", source("alertmanager"), true, nil},
 		{"standalone github_app connection", "Connection", "CREATE", connection("github_app"), false, nil},
@@ -60,6 +66,13 @@ func TestChartIntegrationChildrenPolicy(t *testing.T) {
 		{"owner under another name", "Connection", "CREATE", connection("github_app", owner("Integration", "runkora.io/v1alpha1", "other", true)), false, nil},
 		{"a second owner beside the Integration", "TriggerSource", "CREATE", source("github", owner("ConfigMap", "v1", "x", nil), integration), true, nil},
 		{"standalone github source being deleted", "TriggerSource", "UPDATE", deleting(source("github")), true, nil},
+	}
+	// The chart lists the providers by hand. Every integration with events must be among them.
+	for _, d := range integrations.All() {
+		if d.Events != nil {
+			provider := d.Events.TriggerProvider()
+			tests = append(tests, policyCase{name: "standalone " + provider + " source", kind: "TriggerSource", op: "CREATE", obj: source(provider)})
+		}
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
