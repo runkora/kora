@@ -47,10 +47,10 @@ func TestExchangeOAuthCode(t *testing.T) {
 	if _, err := exchange(); !errors.Is(err, ErrMissingToken) {
 		t.Errorf("an answer with no token = %v, want ErrMissingToken", err)
 	}
-	// A long error string is cut before it is wrapped and logged.
-	answer = `{"error":"` + strings.Repeat("x", 5000) + `"}`
-	if _, err := exchange(); !errors.Is(err, ErrOAuthRefused) || len(err.Error()) > 200 {
-		t.Errorf("a long refusal = %v, want ErrOAuthRefused within 200 bytes", err)
+	// An error field that is not an error code, such as an echoed secret, stays out of the error.
+	answer = `{"error":"client_secret=3f9c2a71b0"}`
+	if _, err := exchange(); !errors.Is(err, ErrOAuthRefused) || strings.Contains(err.Error(), "3f9c2a71b0") {
+		t.Errorf("an echoed secret = %v, want ErrOAuthRefused without the secret", err)
 	}
 }
 

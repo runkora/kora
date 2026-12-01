@@ -70,11 +70,17 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	}
 }
 
-// A long error string from a declared endpoint is cut before it is wrapped and logged.
-func TestCall_BoundsTheProviderError(t *testing.T) {
-	server := slackStub(t, map[string]string{"/api/users.info": `{"ok":false,"error":"` + strings.Repeat("x", 5000) + `"}`}, func(*http.Request) {})
-	_, err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1")
-	if !errors.Is(err, ErrRefused) || len(err.Error()) > 200 {
-		t.Errorf("error = %d bytes, %v, want ErrRefused within 200 bytes", len(err.Error()), errors.Is(err, ErrRefused))
+// An error field from a declared endpoint reaches the error only as an error code.
+func TestCall_KeepsOnlyAnErrorCode(t *testing.T) {
+	answers := map[string]string{"/api/users.info": `{"ok":false,"error":"xoxb-3f9c2a71b0"}`}
+	server := slackStub(t, answers, func(*http.Request) {})
+	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
+	_, err := client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1")
+	if !errors.Is(err, ErrRefused) || strings.Contains(err.Error(), "3f9c2a71b0") {
+		t.Errorf("an echoed token = %v, want ErrRefused without the token", err)
+	}
+	answers["/api/users.info"] = `{"ok":false,"error":"missing_scope"}`
+	if _, err = client.UsersInfo(context.Background(), server.URL+"/api", "xoxb-1", "U1"); !strings.HasSuffix(err.Error(), ": missing_scope") {
+		t.Errorf("an error code = %v, want it kept", err)
 	}
 }

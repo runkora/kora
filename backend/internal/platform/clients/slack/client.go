@@ -21,8 +21,6 @@ const (
 	clientTimeout = 10 * time.Second
 	// maxBody bounds an answer from an endpoint an Integration declares.
 	maxBody = 1 << 20
-	// maxProviderError bounds Slack's error string in a wrapped error.
-	maxProviderError = 100
 )
 
 var (
@@ -152,7 +150,7 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 		return err
 	}
 	if !res.OK {
-		return fmt.Errorf("%w: %s", c.RecordError(span, ErrRefused), res.Error[:min(len(res.Error), maxProviderError)])
+		return fmt.Errorf("%w: %s", c.RecordError(span, ErrRefused), httpclient.ProviderErrorCode(res.Error))
 	}
 	return nil
 }
