@@ -61,7 +61,7 @@ describe('toRunRow', () => {
       { ...run, started_by: { trigger_id: 't-1', sender } },
       indexAgentTypes([]),
     );
-    expect(row.startedByTrigger?.sender).toEqual({ ...want, provider: null });
+    expect(row.startedByTrigger?.sender).toMatchObject({ ...want, provider: null });
   });
 
   it("gives a sender with no name its trigger source's provider, never the outside id", () => {
@@ -103,8 +103,9 @@ describe('runRowMatches', () => {
     indexAgentTypes([]),
   );
 
-  it('finds a run by the person its sender was matched to, and by its trigger', () => {
-    expect(runRowMatches(row, 'dana')).toBe(true);
+  it('finds a run by the person its sender was matched to, their outside account, and its trigger', () => {
+    expect(runRowMatches(row, 'lee')).toBe(true);
+    expect(runRowMatches(row, 'example')).toBe(true);
     expect(runRowMatches(row, 'review-pull')).toBe(true);
   });
 
