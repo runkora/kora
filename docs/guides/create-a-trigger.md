@@ -19,9 +19,11 @@ A trigger can only start [autonomous agents](../concepts/identity.md#autonomous-
 ## Set up the event
 
 For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. A GitHub or Slack source comes from an [integration](integrations.md) a platform admin declares, and the wizard lists it beside the other sources. Creating an Alertmanager or generic webhook source shows its URL and a generated secret once.
+
 Then narrow which events start a run:
 
-- **Event:** the event type to listen for, such as `issue_comment` on GitHub.- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
+- **Event:** the event type to listen for, such as `issue_comment` on GitHub.
+- **Filters:** only deliveries that match every filter start a run. A filter checks that a field `is` one of a set of values, or `contains` one of them. For example, a trigger can run only for comments that mention `@kora-agent`.
 - **Senders:** leave this empty to accept events from anyone. Otherwise a sender must be listed by name or hold a role you tick. On GitHub, the roles are owner, member and collaborator.
 
 A platform event trigger listens for one [event type](../reference/events.md) in your tenant, such as `agents.run.failed.v1`, and needs `events:read`. Its filters read dotted paths in the event, such as `data.entity.state` or `koraagent`. **Ignore its own runs** is on by default and skips events about runs the trigger started or messaged. No trigger fires on an event five or more steps down a chain of trigger-caused events. Its delivery records the trigger as filtered. See [events](../concepts/events.md#triggers-and-loops).
@@ -51,6 +53,14 @@ A URL template is at most 2,048 bytes. Every other template, event type and verb
 
 The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, kora keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`.
 
+A trigger on an integration's source can also read who caused the event:
+
+- `{{ meta.sender.name }}` is the name of the GitHub or Slack account.
+- `{{ meta.sender.user_name }}` is the display name of the kora user that account was matched to.
+- `{{ meta.sender.match }}` is how the account was matched: `link`, `email` or `none`.
+
+The three fields are empty for a delivery with no sender, and filters cannot read them. A person whose display name kora fills from their email or subject has an empty `user_name`.
+
 ## Choose the agent
 
 Route every event to one agent, or let kora choose. When kora chooses, a decision model reads each event and picks from the candidate agents you list. It routes on each agent's description. Set how confident it must be, and what happens when it is unsure: send the event to a fallback agent, or start no run. kora can also send an event to an open run of a candidate agent. A follow-up then joins the conversation it belongs to.
@@ -71,6 +81,8 @@ Webhook and chat triggers can also coalesce events. Events with the same key wit
 
 Nothing fires until you review the trigger and choose **Create trigger**.
 
-Runs a trigger starts are attributed to the trigger and its source, and close after five minutes idle unless a person messages them. The trigger's **Overview** tab lists its deliveries over the last 24 hours, the last 7 days or all history. A failed, denied or dropped delivery can be replayed.
+Runs a trigger starts are attributed to the trigger and its source, and close after five minutes idle unless a person messages them. A delivery on an integration's source and the run it starts also record who caused the event and the kora user that account was matched to. See [Runs and sessions](../concepts/runs-and-sessions.md#who-started-a-run). The trigger's **Overview** tab lists its deliveries over the last 24 hours, the last 7 days or all history. A failed, denied or dropped delivery can be replayed.
 
 You can also create triggers through the API with `POST /api/v1/triggers` and `POST /api/v1/trigger-sources`, or with the `triggers.create` and `triggers.sources.create` tools in the kora MCP server. The API and the tool create Alertmanager and generic webhook sources.
+
+`GET /api/v1/trigger-deliveries` lists deliveries with their sender. `sender_user`, a user id or `me`, keeps the deliveries whose sender was matched to that person, and does not combine with `trigger_id` or `agent_type_id`. The `triggers.deliveries.list` tool in the kora MCP server takes the same `sender_user` argument.
