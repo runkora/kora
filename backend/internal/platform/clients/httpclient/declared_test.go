@@ -3,6 +3,7 @@ package httpclient
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 const declaredNS = "kora-tenant-example"
@@ -64,6 +66,12 @@ func TestDeclaredEndpointClientRefusesLoopback(t *testing.T) {
 	}
 	if reached {
 		t.Error("the loopback server was reached")
+	}
+
+	// A proxy would move the dial check to the proxy's address, so the client has none.
+	base := NewForDeclaredEndpoint("test", logging.NewLoggerWithOutput(io.Discard), 5*time.Second, declaredNS, declaredPins)
+	if base.httpClient.CheckRedirect == nil || base.httpClient.Transport.(*http.Transport).Proxy != nil || !base.httpClient.Transport.(*http.Transport).DisableKeepAlives {
+		t.Error("the Base client does not carry the declared endpoint transport")
 	}
 }
 
