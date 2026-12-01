@@ -25,8 +25,16 @@ import {
   Text,
 } from '@runkora/hades';
 import type { IconName } from '@runkora/hades';
-import { ClampedList, FilterChip, SmartTable, ViewToggle } from '@runkora/components';
+import {
+  ClampedList,
+  FilterChip,
+  IntegrationMark,
+  SmartTable,
+  useIntegrationSummaries,
+  ViewToggle,
+} from '@runkora/components';
 import type { DataTableColumn, ViewMode } from '@runkora/components';
+import type { IntegrationProvider } from '@runkora/shared/api';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { PLATFORM_MCP_SERVER } from '@runkora/lib/mcp';
 import type { McpServer } from '../_types';
@@ -59,7 +67,19 @@ function matchesQuery(s: McpServer, q: string): boolean {
   return (
     s.display_name.toLowerCase().includes(q) ||
     s.name.toLowerCase().includes(q) ||
+    (s.integration ?? '').toLowerCase().includes(q) ||
     (s.description ?? '').toLowerCase().includes(q)
+  );
+}
+
+/** The provider of each owning Integration, for the marks on its servers. */
+type ProviderOf = (integration: string) => IntegrationProvider | undefined;
+
+/** A small link to the Integration that owns a server, if one does. */
+function OwnerMark({ server, providerOf }: { server: McpServer; providerOf: ProviderOf }) {
+  if (!server.integration) return null;
+  return (
+    <IntegrationMark integration={server.integration} provider={providerOf(server.integration)} />
   );
 }
 
@@ -112,6 +132,11 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [panelOpen, setPanelOpen] = useState(false);
+  const integrations = useIntegrationSummaries();
+  const providerOf = useCallback<ProviderOf>(
+    (name) => integrations.get(name)?.provider,
+    [integrations],
+  );
 
   // The scope filter and the text query apply to both layouts. The table filters by the
   // query itself, so it is passed down as controlled search.
@@ -208,6 +233,7 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
                 <ServerCard
                   key={s.name}
                   server={s}
+                  providerOf={providerOf}
                   selected={selected.has(s.name)}
                   onToggle={() => toggle(s.name)}
                 />
@@ -218,6 +244,7 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
       ) : (
         <ServerTable
           servers={scoped}
+          providerOf={providerOf}
           filtered={filter !== 'all'}
           selected={selected}
           onToggle={toggle}
@@ -294,10 +321,12 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
 
 function ServerCard({
   server,
+  providerOf,
   selected,
   onToggle,
 }: {
   server: McpServer;
+  providerOf: ProviderOf;
   selected: boolean;
   onToggle: () => void;
 }) {
@@ -337,6 +366,7 @@ function ServerCard({
             <IdentityBadge delegated={server.caller_identity === 'forward'} />
             <CapabilityList domains={server.domains} />
           </Stack>
+          <OwnerMark server={server} providerOf={providerOf} />
         </Stack>
       </CardContent>
 
@@ -368,6 +398,7 @@ function ServerCard({
 function ServerTable({
   filtered,
   servers,
+  providerOf,
   selected,
   onToggle,
   onOpen,
@@ -377,6 +408,7 @@ function ServerTable({
   toolbarActions,
 }: {
   servers: McpServer[];
+  providerOf: ProviderOf;
   /** True when the access filter, not the data, may be why the table is empty. */
   filtered: boolean;
   selected: Set<string>;
@@ -421,6 +453,7 @@ function ServerTable({
                   {s.display_name}
                 </Text>
                 <HealthDot status={s.status} />
+                <OwnerMark server={s} providerOf={providerOf} />
               </Stack>
               <Text mono size="caption" color="muted" truncate>
                 {serverRollupScope(s.name)}
@@ -487,7 +520,7 @@ function ServerTable({
         ),
       },
     ],
-    [selected, onToggle, onOpen],
+    [selected, onToggle, onOpen, providerOf],
   );
 
   return (

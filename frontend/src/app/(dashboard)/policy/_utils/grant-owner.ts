@@ -1,5 +1,6 @@
 import { APP_ROUTES } from '@runkora/lib/routing/routes';
 import type { Grant } from '../_types';
+import type { GrantSource } from './grant-identity';
 
 export interface GrantOwnerLink {
   href: string;
@@ -28,7 +29,14 @@ function agentSlug(principalId: string): string | null {
  */
 export function grantOwnerLink(
   grant: Pick<Grant, 'principal_type' | 'principal_id'>,
+  source?: GrantSource,
 ): GrantOwnerLink | null {
+  // A source an Integration owns is managed there; any other source by its triggers.
+  if (grant.principal_type === 'SERVICE' && source) {
+    return source.integration
+      ? { href: APP_ROUTES.integrations.detail(source.integration), label: 'Open integration' }
+      : { href: APP_ROUTES.triggersOnSource(source.name), label: 'Open triggers' };
+  }
   switch (grant.principal_type) {
     case 'AGENT': {
       const slug = agentSlug(grant.principal_id);

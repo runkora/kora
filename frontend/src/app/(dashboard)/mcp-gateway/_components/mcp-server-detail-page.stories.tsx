@@ -1,5 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { dashboardPage } from '@runkora/storybook/dashboard-frame';
+import {
+  DEFAULT_INTEGRATIONS,
+  listOf,
+} from '../../integrations/_components/integrations-mock-data';
 import { McpServerDetailShell } from './mcp-server-detail-shell';
 import {
   GITHUB,
@@ -20,13 +24,17 @@ const meta: Meta<typeof McpServerDetailShell> = {
     layout: 'fullscreen',
     nextjs: { appDirectory: true, navigation: { pathname: `/mcp-gateway/${GITHUB.name}` } },
   },
-  decorators: [dashboardPage()],
+  // The integrations list names the connection an Integration's server mints its credential from.
+  decorators: [dashboardPage({ 'GET /api/integrations': { data: listOf(DEFAULT_INTEGRATIONS) } })],
 };
 
 export default meta;
 type Story = StoryObj<typeof McpServerDetailShell>;
 
-/** A GitHub Integration's server with a large tool catalog across five domains. */
+/**
+ * A GitHub Integration's server with a large tool catalog across five domains. The trust card
+ * says its credential is minted from the Integration's connection.
+ */
 export const ManyTools: Story = {
   args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
 };

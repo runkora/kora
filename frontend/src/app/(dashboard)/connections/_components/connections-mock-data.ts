@@ -31,6 +31,7 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
     // The connection the GitHub Integration github-example-org projects.
     name: 'github-example-org',
     adapter: 'github_app',
+    integration: 'github-example-org',
     actions: GITHUB_ACTIONS,
     usedBy: [
       { slug: 'code-reviewer', name: 'Code Reviewer' },

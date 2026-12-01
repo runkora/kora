@@ -23,6 +23,10 @@ import {
   ago,
   prSources,
 } from '../../_components/agents-mock-data';
+import {
+  DEFAULT_INTEGRATIONS,
+  listOf,
+} from '../../../integrations/_components/integrations-mock-data';
 import { indexAgentTypes, toAgentTypeRow, toRunRow } from '../../_types';
 import type { AgentTypeRow, RunRow } from '../../_types';
 import type { Period } from '../../_lib/spend';
@@ -144,6 +148,8 @@ function detailRoutes(
     'GET /api/models': { data: MODELS_CATALOGUE },
     'GET /api/agents/connectors': { data: CONNECTIONS },
     'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: MCP_CATALOG },
+    // The pickers label a connection or server from an Integration with its account.
+    'GET /api/integrations': { data: listOf(DEFAULT_INTEGRATIONS) },
     'GET /api/agents/environments': { data: ENVIRONMENTS },
     'GET /api/triggers': {
       data: {

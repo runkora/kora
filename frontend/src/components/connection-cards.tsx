@@ -27,12 +27,24 @@ import type {
   ConnectionQualifierEntry,
   Connector,
 } from '@runkora/shared/api';
+import { useIntegrationSummaries } from './integration-mark';
 
 /** Pluralizes a qualifier dimension name — deliberately dumb ("y" → "ies", else
  * append "s"), which covers the dimensions in play: repository, namespace. */
 const plural = (name: string) => (name.endsWith('y') ? `${name.slice(0, -1)}ies` : `${name}s`);
 
 const countLabel = (n: number, name: string) => `${n} ${n === 1 ? name : plural(name)}`;
+
+/**
+ * Items an Integration owns first, each Integration's together, then the rest in their order.
+ * Used by the connection and MCP pickers.
+ */
+export function ownedFirst<T extends { integration?: string }>(items: readonly T[]): T[] {
+  const owned = items
+    .filter((item) => item.integration)
+    .sort((a, b) => (a.integration ?? '').localeCompare(b.integration ?? ''));
+  return [...owned, ...items.filter((item) => !item.integration)];
+}
 
 /**
  * Compiled scope preview for one action row — mirrors Go agents.ConnectorScopes.
@@ -196,6 +208,7 @@ export function ConnectionCards({
   // to persist yet — hold them here so the picker works before the actions are
   // chosen, and fold them into the connector the moment an action turns on.
   const [pendingResources, setPendingResources] = useState<Record<string, string[]>>({});
+  const integrations = useIntegrationSummaries();
 
   const connectorFor = (name: string): Connector | undefined =>
     value.find((c) => c.connection === name);
@@ -231,7 +244,7 @@ export function ConnectionCards({
 
   return (
     <Stack gap="snug">
-      {available.map((conn) => {
+      {ownedFirst(available).map((conn) => {
         const connector = connectorFor(conn.name);
         const current = connector?.actions ?? [];
         const resources = connector?.resources ?? pendingResources[conn.name] ?? [];
@@ -244,7 +257,7 @@ export function ConnectionCards({
           : `${current.length} of ${conn.actions.length} actions`;
         const summary = on
           ? resources.length > 0 && qualifier
-            ? `${actionsSummary} · ${countLabel(resources.length, qualifier.name)}`
+            ? `${actionsSummary}, ${countLabel(resources.length, qualifier.name)}`
             : actionsSummary
           : '';
         return (
@@ -281,6 +294,11 @@ export function ConnectionCards({
                       <Badge variant="outline" size="sm">
                         {conn.adapter}
                       </Badge>
+                      {conn.integration && (
+                        <Text as="span" size="micro" color="subtle">
+                          from {integrations.get(conn.integration)?.displayName ?? conn.integration}
+                        </Text>
+                      )}
                     </Stack>
                     <Text as="span" size="micro" mono color="subtle">
                       connection:{conn.name}

@@ -19,6 +19,8 @@ export interface IntegrationSummary {
   provider: IntegrationProvider;
   /** The outside account's label, such as a GitHub organization. */
   displayName: string;
+  /** The connection it projects, or an empty string. */
+  connection: string;
 }
 
 /** The provider an integration-owned connection's adapter belongs to. */
@@ -44,7 +46,12 @@ export function useIntegrationSummaries(): ReadonlyMap<string, IntegrationSummar
       .then((body: { data?: { integrations?: Integration[] } } | null) => {
         const list = body?.data?.integrations ?? [];
         setSummaries(
-          new Map(list.map((i) => [i.name, { provider: i.provider, displayName: i.display_name }])),
+          new Map(
+            list.map((i) => [
+              i.name,
+              { provider: i.provider, displayName: i.display_name, connection: i.connection },
+            ]),
+          ),
         );
       })
       // The marks still name the Integration without its provider or account.

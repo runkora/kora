@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { grantOwnerLink, isGrantEditable } from './grant-owner';
 
+describe('grantOwnerLink for a trigger source', () => {
+  const grant = { principal_type: 'SERVICE' as const, principal_id: 'trigger-source:6f1c2d' };
+
+  it('opens the Integration that owns the source', () => {
+    expect(
+      grantOwnerLink(grant, { name: 'slack-example-org', integration: 'slack-example-org' }),
+    ).toEqual({ href: '/integrations/slack-example-org', label: 'Open integration' });
+  });
+
+  it('opens the triggers on a source no Integration owns', () => {
+    expect(grantOwnerLink(grant, { name: 'prod alerts' })).toEqual({
+      href: '/triggers?source=prod%20alerts',
+      label: 'Open triggers',
+    });
+  });
+
+  it('opens every trigger when the source is not known', () => {
+    expect(grantOwnerLink(grant)).toEqual({ href: '/triggers', label: 'Open triggers' });
+  });
+});
+
 describe('grantOwnerLink', () => {
   it('links an agent grant to the agent named by its SPIFFE ID', () => {
     expect(

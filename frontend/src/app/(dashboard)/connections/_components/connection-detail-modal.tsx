@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Badge, Modal, ModalBody, ModalHeader, Separator, Stack, Text } from '@runkora/hades';
+import { adapterProvider, IntegrationMark } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
@@ -60,6 +61,24 @@ export function ConnectionDetailModal({ connection, onClose }: ConnectionDetailM
           <Separator />
 
           <ModalBody flush gapless constrained>
+            {connection.integration && (
+              <>
+                <Stack padding="snug" gap="tight">
+                  <SectionLabel>Integration</SectionLabel>
+                  <Stack direction="horizontal" align="center" gap="snug" paddingInline="snug">
+                    <Text size="supporting">
+                      The {connection.integration} Integration projects this connection.
+                    </Text>
+                    <IntegrationMark
+                      integration={connection.integration}
+                      provider={adapterProvider(connection.adapter)}
+                      label="Open integration"
+                    />
+                  </Stack>
+                </Stack>
+                <Separator />
+              </>
+            )}
             <Stack padding="snug" gap="tight">
               <SectionLabel>Grantable actions</SectionLabel>
               {connection.actions.length > 0 ? (

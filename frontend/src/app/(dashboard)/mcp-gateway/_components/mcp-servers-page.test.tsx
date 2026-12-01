@@ -25,4 +25,21 @@ describe('McpServersPage', () => {
     expect(screen.getByRole('button', { name: /Build config/ })).toBeVisible();
     expect(screen.getByText('1 selected')).toBeVisible();
   });
+
+  it('links a server an Integration owns to that Integration, and no other', () => {
+    renderWithProviders(<McpServersPage servers={[GITHUB, CUSTOM]} error={null} />);
+    const marks = screen.getAllByRole('link', { name: 'Integration' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.getAttribute('href')).toBe('/integrations/github-example-org');
+  });
+
+  it('finds a server by the Integration that owns it', () => {
+    const owned = { ...CUSTOM, integration: 'ops-workspace' };
+    renderWithProviders(<McpServersPage servers={[GITHUB, owned]} error={null} />);
+    fireEvent.change(screen.getByPlaceholderText('Search servers…'), {
+      target: { value: 'ops-workspace' },
+    });
+    expect(screen.getByText(CUSTOM.display_name)).toBeVisible();
+    expect(screen.queryByText(GITHUB.display_name)).toBeNull();
+  });
 });

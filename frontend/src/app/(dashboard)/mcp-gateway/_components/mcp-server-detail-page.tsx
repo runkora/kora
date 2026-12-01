@@ -3,8 +3,11 @@
 /** @tier 3 — mcp-gateway-scoped. One server: tools-by-domain + Connect + Trust sidebar (spec-exact). */
 
 import { useState } from 'react';
+import Link from 'next/link';
 import type { McpCatalogTool } from '@runkora/shared/api';
-import { Icon, SidebarLayout, Stack, Text, EmptyState } from '@runkora/hades';
+import { Anchor, Icon, SidebarLayout, Stack, Text, EmptyState } from '@runkora/hades';
+import { IntegrationMark, useIntegrationSummaries } from '@runkora/components';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import { useBrand } from '@runkora/theme/brand-provider';
 import {
   MCP_CLIENTS,
@@ -373,6 +376,35 @@ function ConnectCard({ slug, delegated }: { slug: string; delegated: boolean }) 
   );
 }
 
+/** Where an Integration's server gets its credential: minted from that Integration's connection. */
+function MintedCredential({ integration }: { integration: string }) {
+  const summary = useIntegrationSummaries().get(integration);
+  const connection = summary?.connection;
+  return (
+    <Stack gap="tight">
+      <Text as="span" size="caption" color="muted" style={{ lineHeight: 1.5 }}>
+        {connection
+          ? `The credential is minted from the ${connection} connection of the ${integration} Integration.`
+          : `The credential is minted from the connection of the ${integration} Integration.`}
+      </Text>
+      <Stack direction="horizontal" align="center" gap="cozy" wrap>
+        <IntegrationMark
+          integration={integration}
+          provider={summary?.provider}
+          label="Open integration"
+        />
+        {connection && (
+          <Anchor asChild size="sm">
+            <Link href={APP_ROUTES.integrations.tab('connections', { connection })}>
+              Open connection
+            </Link>
+          </Anchor>
+        )}
+      </Stack>
+    </Stack>
+  );
+}
+
 function TrustCard({ server }: { server: McpServer }) {
   const { productName } = useBrand();
   const delegated = server.caller_identity === 'forward';
@@ -437,6 +469,8 @@ function TrustCard({ server }: { server: McpServer }) {
             </Text>
           </Stack>
         </Stack>
+
+        {server.integration && <MintedCredential integration={server.integration} />}
 
         <Stack style={{ height: 1, background: 'var(--color-border-subtle)' }} />
 

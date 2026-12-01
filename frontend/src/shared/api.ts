@@ -261,6 +261,8 @@ export interface ConnectionCatalogEntry {
   actions: string[];
   baseline: string[];
   qualifier?: ConnectionQualifierEntry | null;
+  /** The Integration that owns the connection. Absent for a standalone connection. */
+  integration?: string;
 }
 
 /**
@@ -289,6 +291,8 @@ export interface McpServer {
   caller_identity: string;
   endpoint: string;
   global: boolean;
+  /** The Integration that owns the server. Absent for a standalone server. */
+  integration?: string;
   tool_count: number;
   /** The distinct tool domains (first path segment), e.g. ["agents","policy"]. */
   domains: string[];

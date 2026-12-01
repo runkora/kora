@@ -18,6 +18,8 @@ import {
   StatusDot,
   Text,
 } from '@runkora/hades';
+import { ownedFirst } from '@runkora/components/connection-cards';
+import { useIntegrationSummaries } from '@runkora/components/integration-mark';
 import type { McpCatalogTool, McpServer } from '@runkora/shared/api';
 
 // ── Tree derivation (mirrors mcp-tools-fields grouping) ──────────────────────
@@ -34,19 +36,22 @@ interface DomainRow {
 interface ServerRow {
   slug: string;
   displayName: string;
+  /** The Integration that owns the server. */
+  integration?: string;
   domains: DomainRow[];
   scopes: string[];
 }
 
 function buildTree(servers: McpServer[], catalog: McpCatalogTool[]): ServerRow[] {
   const bySlug = new Map<string, ServerRow>();
-  const displayName = (slug: string) => servers.find((s) => s.name === slug)?.display_name ?? slug;
   for (const t of catalog) {
     let server = bySlug.get(t.server_slug);
     if (!server) {
+      const known = servers.find((s) => s.name === t.server_slug);
       server = {
         slug: t.server_slug,
-        displayName: displayName(t.server_slug),
+        displayName: known?.display_name ?? t.server_slug,
+        ...(known?.integration && { integration: known.integration }),
         domains: [],
         scopes: [],
       };
@@ -67,7 +72,7 @@ function buildTree(servers: McpServer[], catalog: McpCatalogTool[]): ServerRow[]
     s.domains.sort((a, b) => a.domain.localeCompare(b.domain));
     for (const d of s.domains) d.tools.sort((a, b) => a.name.localeCompare(b.name));
   }
-  return rows.sort((a, b) => a.slug.localeCompare(b.slug));
+  return ownedFirst(rows.sort((a, b) => a.slug.localeCompare(b.slug)));
 }
 
 /**
@@ -121,6 +126,7 @@ export function McpToolTree({
   disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const integrations = useIntegrationSummaries();
 
   const tree = useMemo(() => buildTree(servers, catalog), [servers, catalog]);
   const grantedSet = useMemo(() => new Set(granted), [granted]);
@@ -171,6 +177,12 @@ export function McpToolTree({
                         {server.displayName}
                       </Text>
                       <StatusDot size="sm" status="healthy" />
+                      {server.integration && (
+                        <Text as="span" size="micro" color="subtle">
+                          from{' '}
+                          {integrations.get(server.integration)?.displayName ?? server.integration}
+                        </Text>
+                      )}
                     </Stack>
                     <Text as="span" size="micro" mono color="subtle">
                       mcp:{server.slug}:use

@@ -115,19 +115,23 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
               </TabsTrigger>
             ))}
           </TabsList>
-          <TabsContent value="integrations">
-            <IntegrationsPage />
-          </TabsContent>
-          <TabsContent value="connections">
-            <Suspense fallback={LOADING}>
-              <ConnectionsTab data={connections} />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="mcp-servers">
-            <Suspense fallback={LOADING}>
-              <McpServersTab data={mcpServers} />
-            </Suspense>
-          </TabsContent>
+          {/* Every visible tab stays mounted and only the selected one shows, so a search
+              or a selection on one tab survives a visit to another. */}
+          {visible.map((tab) => (
+            <TabsContent key={tab} value={tab} forceMount hidden={selected !== tab}>
+              {tab === 'integrations' ? (
+                <IntegrationsPage />
+              ) : (
+                <Suspense fallback={LOADING}>
+                  {tab === 'connections' ? (
+                    <ConnectionsTab data={connections} />
+                  ) : (
+                    <McpServersTab data={mcpServers} />
+                  )}
+                </Suspense>
+              )}
+            </TabsContent>
+          ))}
         </Tabs>
       ) : (
         LOADING

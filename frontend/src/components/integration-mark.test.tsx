@@ -56,14 +56,25 @@ describe('useIntegrationSummaries', () => {
         ok: true,
         json: async () => ({
           data: {
-            integrations: [{ name: 'gh', provider: 'github', display_name: 'example-org' }],
+            integrations: [
+              {
+                name: 'gh',
+                provider: 'github',
+                display_name: 'example-org',
+                connection: 'gh-conn',
+              },
+            ],
           },
         }),
       }),
     );
     const { result } = renderHook(() => useIntegrationSummaries());
     await waitFor(() => expect(result.current.size).toBe(1));
-    expect(result.current.get('gh')).toEqual({ provider: 'github', displayName: 'example-org' });
+    expect(result.current.get('gh')).toEqual({
+      provider: 'github',
+      displayName: 'example-org',
+      connection: 'gh-conn',
+    });
   });
 
   it('stays empty when the reader may not list integrations', async () => {

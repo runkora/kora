@@ -3,9 +3,16 @@
 /** @tier 3 — connections-scoped. The read-only connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, DataTable, EmptyState, Stack, Text, TruncatingBadge } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
+import {
+  adapterProvider,
+  IntegrationMark,
+  ScopeChipList,
+  scopeColumnFilter,
+} from '@runkora/components';
+import { CONNECTION_PARAM } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
 import { ConnectionDetailModal } from './connection-detail-modal';
@@ -28,6 +35,7 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
   const lower = q.toLowerCase();
   return (
     row.name.toLowerCase().includes(lower) ||
+    (row.integration?.toLowerCase().includes(lower) ?? false) ||
     row.adapter.toLowerCase().includes(lower) ||
     adapterLabel(row.adapter).toLowerCase().includes(lower) ||
     row.actions.some((a) => a.toLowerCase().includes(lower)) ||
@@ -38,7 +46,11 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function ConnectionsPage({ rows, error, usedByError = null }: ConnectionsPageProps) {
-  const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(null);
+  // A link with `?connection=<name>` opens that connection's detail.
+  const linked = useSearchParams().get(CONNECTION_PARAM);
+  const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(
+    () => rows.find((row) => row.name === linked) ?? null,
+  );
 
   const columns = useMemo<DataTableColumn<ConnectionRow>[]>(
     () => [
@@ -53,9 +65,17 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         gridWidth: '19rem',
         minWidth: '8rem', // shrinks toward this only when the viewport is too narrow
         cell: (row) => (
-          <Text mono size="supporting" weight="emphasis">
-            {row.name}
-          </Text>
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
+              {row.name}
+            </Text>
+            {row.integration && (
+              <IntegrationMark
+                integration={row.integration}
+                provider={adapterProvider(row.adapter)}
+              />
+            )}
+          </Stack>
         ),
       },
       {

@@ -2,15 +2,15 @@
 
 /**
  * @tier 3 — integrations-scoped. One integration: the account it connects, a
- * fault if it has one, the way to the triggers and agents that use it, and
- * the people who have linked an account. Read-only.
+ * fault if it has one, the way to its triggers, the agents that use it, its
+ * connection and MCP server, and the people who have linked an account. Read-only.
  */
 
 import Link from 'next/link';
 import { Alert, EmptyState, Heading, Icon, Skeleton, Stack, Text } from '@runkora/hades';
 import { ACCOUNT_KIND, ProviderLogo } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
-import { APP_ROUTES } from '@runkora/lib/routing';
+import { APP_ROUTES, CONNECTION_PARAM } from '@runkora/lib/routing';
 import { useLoad } from '../_hooks/use-load';
 import { fetchIntegration } from '../_services/integrations-api';
 import { faultVariant } from '../_types';
@@ -80,7 +80,13 @@ export function IntegrationDetailPage({ name }: { name: string }) {
             </Text>
             <Stack direction="horizontal" align="center" gap="tight">
               <Icon name="zap" size="xs" color="subtle" label="" />
-              <MetaLink href={APP_ROUTES.triggers}>
+              <MetaLink
+                href={
+                  integration.trigger_source
+                    ? APP_ROUTES.triggersOnSource(integration.trigger_source)
+                    : APP_ROUTES.triggers
+                }
+              >
                 {plural(integration.triggers, 'trigger')}
               </MetaLink>
             </Stack>
@@ -90,6 +96,26 @@ export function IntegrationDetailPage({ name }: { name: string }) {
                 {plural(integration.agents, 'agent')}
               </MetaLink>
             </Stack>
+            {integration.connection && (
+              <Stack direction="horizontal" align="center" gap="tight">
+                <Icon name="key" size="xs" color="subtle" label="" />
+                <MetaLink
+                  href={APP_ROUTES.integrations.tab('connections', {
+                    [CONNECTION_PARAM]: integration.connection,
+                  })}
+                >
+                  {`Connection ${integration.connection}`}
+                </MetaLink>
+              </Stack>
+            )}
+            {integration.mcp_server && (
+              <Stack direction="horizontal" align="center" gap="tight">
+                <Icon name="server" size="xs" color="subtle" label="" />
+                <MetaLink href={APP_ROUTES.mcpGateway.server(integration.mcp_server)}>
+                  {`MCP server ${integration.mcp_server}`}
+                </MetaLink>
+              </Stack>
+            )}
           </Stack>
         </Stack>
       </Stack>

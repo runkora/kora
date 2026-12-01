@@ -13,11 +13,26 @@ export interface GrantIdentity {
   rawId?: string; // principal_id, shown when primary is a resolved name
 }
 
+/** The trigger source behind a `trigger-source:<id>` principal. */
+export interface GrantSource {
+  name: string;
+  /** The Integration that owns the source. */
+  integration?: string;
+}
+
+/** The prefix of a webhook source's principal id. */
+export const SOURCE_PRINCIPAL_PREFIX = 'trigger-source:';
+
 export function resolveGrantIdentity(
   grant: Grant,
   patAttribution: Record<string, PATGrantAttribution>,
   userAttribution: Record<string, PATAttributionEntry>,
+  sources: Record<string, GrantSource> = {},
 ): GrantIdentity {
+  if (grant.principal_type === 'SERVICE') {
+    const source = sources[grant.principal_id];
+    if (source) return { primary: source.name, rawId: grant.principal_id };
+  }
   if (grant.principal_type === 'HUMAN') {
     const u = userAttribution[grant.principal_id];
     if (u) {

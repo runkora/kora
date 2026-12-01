@@ -141,20 +141,31 @@ export function TriggersPage({
   // asked is "what did this delivery do", not "how is that trigger set up".
   const [detailDelivery, setDetailDelivery] = useState<DeliveryRow | null>(null);
   const [kindFilter, setKindFilter] = useState<ConsoleKind | 'all'>('all');
+  // `?source=<name>` lists only the triggers on that source, as an Integration's page links it.
+  const [sourceFilter, setSourceFilter] = useState(() => searchParams.get(TRIGGER_LINK.source));
+  const onSource = useMemo(() => {
+    const ids = new Set(sources.filter((s) => s.name === sourceFilter).map((s) => s.id));
+    return (t: TriggerRow) => sourceFilter === null || ids.has(t.sourceId);
+  }, [sources, sourceFilter]);
+  const clearSourceFilter = () => {
+    setSourceFilter(null);
+    window.history.replaceState(null, '', APP_ROUTES.triggers);
+  };
 
   // Filter by how a trigger starts. Triggers are the front door for starting
   // work, so the kind is the primary way to slice them, and the counts are part
   // of the answer rather than decoration.
   // A chat command is a webhook trigger on a chat source, so it is counted
   // under Chat command and never under Webhook.
+  const sourceTriggers = useMemo(() => triggers.filter(onSource), [triggers, onSource]);
   const kindCount = (kind: ConsoleKind) =>
-    triggers.filter((t) => consoleKindOf(t, sourceCategory) === kind).length;
+    sourceTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kind).length;
   const visibleTriggers = useMemo(
     () =>
       kindFilter === 'all'
-        ? triggers
-        : triggers.filter((t) => consoleKindOf(t, sourceCategory) === kindFilter),
-    [triggers, kindFilter, sourceCategory],
+        ? sourceTriggers
+        : sourceTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kindFilter),
+    [sourceTriggers, kindFilter, sourceCategory],
   );
 
   // ── Deliveries: status filter ─────────────────────────────────────────────────
@@ -268,43 +279,56 @@ export function TriggersPage({
           <Stack gap="comfortable">
             <TriggerList
               quickFilters={
-                <SegmentedControl
-                  aria-label="Filter triggers by kind"
-                  value={kindFilter}
-                  onChange={(v) => setKindFilter(v as ConsoleKind | 'all')}
-                  options={[
-                    {
-                      value: 'all',
-                      label: 'All',
-                      icon: <Icon name="layers" size="2xs" />,
-                      count: triggers.length,
-                    },
-                    {
-                      value: 'webhook',
-                      label: 'Webhook',
-                      icon: <Icon name="webhook" size="2xs" />,
-                      count: kindCount('webhook'),
-                    },
-                    {
-                      value: 'chat',
-                      label: 'Chat command',
-                      icon: <Icon name="send" size="2xs" />,
-                      count: kindCount('chat'),
-                    },
-                    {
-                      value: 'scheduled',
-                      label: 'Schedule',
-                      icon: <Icon name="clock" size="2xs" />,
-                      count: kindCount('scheduled'),
-                    },
-                    {
-                      value: 'manual',
-                      label: 'Manual',
-                      icon: <Icon name="play" size="2xs" />,
-                      count: kindCount('manual'),
-                    },
-                  ]}
-                />
+                <Stack direction="horizontal" align="center" gap="snug">
+                  {sourceFilter !== null && (
+                    <Button
+                      variant="accent-outline"
+                      size="sm"
+                      onClick={clearSourceFilter}
+                      aria-label={`Show triggers on every source, not only ${sourceFilter}`}
+                    >
+                      Source {sourceFilter}
+                      <Icon name="close" size="2xs" />
+                    </Button>
+                  )}
+                  <SegmentedControl
+                    aria-label="Filter triggers by kind"
+                    value={kindFilter}
+                    onChange={(v) => setKindFilter(v as ConsoleKind | 'all')}
+                    options={[
+                      {
+                        value: 'all',
+                        label: 'All',
+                        icon: <Icon name="layers" size="2xs" />,
+                        count: sourceTriggers.length,
+                      },
+                      {
+                        value: 'webhook',
+                        label: 'Webhook',
+                        icon: <Icon name="webhook" size="2xs" />,
+                        count: kindCount('webhook'),
+                      },
+                      {
+                        value: 'chat',
+                        label: 'Chat command',
+                        icon: <Icon name="send" size="2xs" />,
+                        count: kindCount('chat'),
+                      },
+                      {
+                        value: 'scheduled',
+                        label: 'Schedule',
+                        icon: <Icon name="clock" size="2xs" />,
+                        count: kindCount('scheduled'),
+                      },
+                      {
+                        value: 'manual',
+                        label: 'Manual',
+                        icon: <Icon name="play" size="2xs" />,
+                        count: kindCount('manual'),
+                      },
+                    ]}
+                  />
+                </Stack>
               }
               toolbarActions={
                 locked ? undefined : (
@@ -316,7 +340,7 @@ export function TriggersPage({
                   </PermissionHint>
                 )
               }
-              resetKey={kindFilter}
+              resetKey={`${kindFilter}/${sourceFilter ?? ''}`}
               window={statsWindowOf(range)}
               triggers={visibleTriggers}
               sourceName={sourceName}
@@ -327,7 +351,7 @@ export function TriggersPage({
               emptyMessage={
                 triggers.length === 0
                   ? 'No triggers yet.'
-                  : `No ${kindFilter === 'all' ? '' : KIND_FILTER_NOUN[kindFilter] + ' '}triggers.`
+                  : `No ${kindFilter === 'all' ? '' : KIND_FILTER_NOUN[kindFilter] + ' '}triggers${sourceFilter === null ? '' : ` on ${sourceFilter}`}.`
               }
             />
           </Stack>

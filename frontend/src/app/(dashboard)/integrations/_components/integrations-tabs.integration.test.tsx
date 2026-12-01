@@ -1,6 +1,6 @@
 /** Integration tests for the Integrations page's tabs, their URL and their scopes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@runkora/test-utils';
@@ -64,7 +64,35 @@ describe('IntegrationsTabs', () => {
     nav.search = `tab=${param}`;
     await renderPage();
     expect(tab(name)).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText(row)).toBeVisible();
+    expect(await within(screen.getByRole('tabpanel')).findByText(row)).toBeVisible();
+  });
+
+  it('keeps a search on one tab across a visit to another', async () => {
+    nav.search = 'tab=mcp-servers';
+    await renderPage();
+    const search = within(screen.getByRole('tabpanel')).getByPlaceholderText('Search servers…');
+    await userEvent.type(search, 'linear');
+
+    await userEvent.click(tab('Integrations'));
+    await userEvent.click(tab('MCP servers'));
+    expect(
+      within(screen.getByRole('tabpanel')).getByPlaceholderText('Search servers…'),
+    ).toHaveValue('linear');
+  });
+
+  it('opens a connection named in ?connection= on the Connections tab', async () => {
+    nav.search = 'tab=connections&connection=prod-cluster';
+    await renderPage();
+    expect(await screen.findByRole('dialog', { name: 'prod-cluster' })).toBeVisible();
+  });
+
+  it('marks the connection an Integration owns with a link to it', async () => {
+    nav.search = 'tab=connections';
+    await renderPage();
+    const panel = within(screen.getByRole('tabpanel'));
+    const marks = panel.getAllByRole('link', { name: 'Integration' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toHaveAttribute('href', '/integrations/github-example-org');
   });
 
   it('writes the selected tab to the URL with a history replace, keeping other params', async () => {

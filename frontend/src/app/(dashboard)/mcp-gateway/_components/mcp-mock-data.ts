@@ -24,14 +24,16 @@ const GITHUB_SLUG = 'github-example-org';
 
 /**
  * The server a GitHub Integration projects. It is tenant-scoped, named after the integration,
- * and calls GitHub as the App installation. The projected server has no description.
+ * and calls GitHub as the App installation.
  */
 export const GITHUB = server({
   name: GITHUB_SLUG,
-  display_name: 'example-org',
-  description: '',
+  display_name: 'GitHub example-org',
+  description:
+    'GitHub repositories, issues, pull requests and Actions in the example-org organization.',
   caller_identity: 'none',
   global: false,
+  integration: GITHUB_SLUG,
   tool_count: 24,
   domains: ['repos', 'issues', 'pulls', 'actions', 'search'],
   last_synced: hoursAgo(0.2),

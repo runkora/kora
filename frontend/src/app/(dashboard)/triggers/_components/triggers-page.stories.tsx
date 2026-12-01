@@ -53,6 +53,17 @@ const frameWith = (rows: typeof DELIVERIES) => [
 /** A busy fleet: healthy, degraded and failing triggers of every kind, with a day of deliveries. */
 export const Default: Story = { decorators: frame };
 
+/** Opened from the GitHub Integration's page: only the triggers on its source, with a way back to all. */
+export const SourceFromIntegration: Story = {
+  decorators: frame,
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/triggers', query: { source: 'github-example-org' } },
+    },
+  },
+};
+
 /** A new workspace with nothing configured. */
 export const Empty: Story = {
   decorators: frameWith([]),

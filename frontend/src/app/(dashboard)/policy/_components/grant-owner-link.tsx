@@ -10,13 +10,14 @@ import NextLink from 'next/link';
 import { Anchor, Text } from '@runkora/hades';
 import type { Grant } from '../_types';
 import { grantOwnerLink } from '../_utils/grant-owner';
+import { useGrantSources } from './grant-sources';
 
 export function GrantOwnerLink({
   grant,
 }: {
   grant: Pick<Grant, 'principal_type' | 'principal_id'>;
 }) {
-  const link = grantOwnerLink(grant);
+  const link = grantOwnerLink(grant, useGrantSources()[grant.principal_id]);
   if (!link) {
     return (
       <Text size="caption" color="subtle">

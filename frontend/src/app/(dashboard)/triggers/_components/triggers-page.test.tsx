@@ -29,7 +29,7 @@ const SOURCE: Omit<SourceRow, 'id' | 'name' | 'provider' | 'category'> = {
 };
 const SOURCES: SourceRow[] = [
   { ...SOURCE, id: 'gh', name: 'acme/widgets', provider: 'github', category: 'webhook' },
-  { ...SOURCE, id: 'sl', name: 'acme-slack', provider: 'slack', category: 'chat' },
+  { ...SOURCE, id: 'sl', name: 'slack-example-org', provider: 'slack', category: 'chat' },
 ];
 const TRIGGERS = [
   makeTrigger({ id: 'w1', name: 'on-push', sourceId: 'gh', eventType: 'push' }),
@@ -78,6 +78,21 @@ describe('the kind filter', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Webhook/ }));
     expect(screen.getByText('on-push')).toBeTruthy();
     expect(screen.queryByText('answer-mentions')).toBeNull();
+  });
+});
+
+describe('the source filter from a link', () => {
+  it('lists only the triggers on the named source, and clears', () => {
+    nav.search = 'source=slack-example-org';
+    renderPage();
+    expect(screen.getByText('answer-mentions')).toBeTruthy();
+    expect(screen.getByText('dm-helper')).toBeTruthy();
+    expect(screen.queryByText('on-push')).toBeNull();
+    const filter = screen.getByRole('group', { name: 'Filter triggers by kind' });
+    expect(filter.textContent).toContain('All2');
+
+    fireEvent.click(screen.getByRole('button', { name: /Show triggers on every source/ }));
+    expect(screen.getByText('on-push')).toBeTruthy();
   });
 });
 

@@ -7,9 +7,38 @@ import type {
   PATAttributionEntry,
   PATGrantAttribution,
 } from '../../model-gateway/_services/tokens-server';
+import { listSources } from '@runkora/server/triggers-client';
 import { GrantsTab } from '../_components/grants-tab';
+import type { Grant } from '../_types';
+import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
+import type { GrantSource } from '../_utils/grant-identity';
 
 const PAGE_LIMIT = 50;
+
+/**
+ * The trigger source behind each `trigger-source:<id>` principal on the page. Reading sources
+ * needs triggers:read; without it, or on a failure, those grants show their principal id.
+ */
+async function loadSourceAttribution(
+  accessToken: string,
+  grants: Grant[],
+): Promise<Record<string, GrantSource>> {
+  const wanted = grants.some(
+    (g) => g.principal_type === 'SERVICE' && g.principal_id.startsWith(SOURCE_PRINCIPAL_PREFIX),
+  );
+  if (!wanted) return {};
+  try {
+    const sources = await listSources(accessToken);
+    return Object.fromEntries(
+      sources.map((s) => [
+        `${SOURCE_PRINCIPAL_PREFIX}${s.id}`,
+        { name: s.name, ...(s.integration && { integration: s.integration }) },
+      ]),
+    );
+  } catch {
+    return {};
+  }
+}
 
 interface Props {
   searchParams: Promise<{ page?: string }>;
@@ -57,9 +86,10 @@ export default async function GrantsPage({ searchParams }: Props) {
   const humanIds = grants.filter((g) => g.principal_type === 'HUMAN').map((g) => g.principal_id);
 
   // Names come from the by-id lookup, which needs no directory scope (identity:users:read).
-  const [attributionResult, userNames] = await Promise.all([
+  const [attributionResult, userNames, sourceAttribution] = await Promise.all([
     fetchPATAttribution(session.accessToken, patIds),
     resolveUserDisplayNames(session.accessToken, humanIds),
+    loadSourceAttribution(session.accessToken, grants),
   ]);
 
   const patAttribution: Record<string, PATGrantAttribution> = attributionResult.ok
@@ -78,6 +108,7 @@ export default async function GrantsPage({ searchParams }: Props) {
       scopeOptions={scopeOptions}
       patAttribution={patAttribution}
       userAttribution={userAttribution}
+      sourceAttribution={sourceAttribution}
       initialError={error}
       page={page}
       limit={PAGE_LIMIT}

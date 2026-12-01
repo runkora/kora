@@ -10,6 +10,8 @@ import type {
   PATAttributionEntry,
   PATGrantAttribution,
 } from '../../model-gateway/_services/tokens-server';
+import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
+import type { GrantSource } from '../_utils/grant-identity';
 
 /** Scopes the policy pages need beyond the sidebar set, so write controls render. */
 export const POLICY_WRITE_SCOPES = [
@@ -130,6 +132,22 @@ export const GRANTS: Grant[] = [
     created_at: daysAgo(12),
   },
   {
+    id: 'grt_01j8v2c7z1',
+    tenant_id: TENANT_ID,
+    principal_type: 'SERVICE',
+    principal_id: `${SOURCE_PRINCIPAL_PREFIX}9d3e7a52-1c4b-4f86-b0a2-6e5d8c1f7b34`,
+    scopes: ['agents:run:start'],
+    created_at: daysAgo(4),
+  },
+  {
+    id: 'grt_01j8v2d8a2',
+    tenant_id: TENANT_ID,
+    principal_type: 'SERVICE',
+    principal_id: `${SOURCE_PRINCIPAL_PREFIX}2b8f4c61-7e0d-4a93-95c1-3d6a0e8b2f47`,
+    scopes: ['agents:run:start'],
+    created_at: daysAgo(9),
+  },
+  {
     id: 'grt_01j8u5e1w4',
     tenant_id: TENANT_ID,
     principal_type: 'AGENT',
@@ -161,6 +179,15 @@ export const PAT_ATTRIBUTION: Record<string, PATGrantAttribution> = {
 export const USER_ATTRIBUTION: Record<string, PATAttributionEntry> = {
   usr_42b7e9: { id: 'usr_42b7e9', email: 'dev@kora.example', display_name: 'Dev Operator' },
   usr_9d51a3: { id: 'usr_9d51a3', email: 'maya.chen@kora.example', display_name: 'Maya Chen' },
+};
+
+/** The trigger sources behind the two source grants: one a GitHub Integration's, one standalone. */
+export const SOURCE_ATTRIBUTION: Record<string, GrantSource> = {
+  [`${SOURCE_PRINCIPAL_PREFIX}9d3e7a52-1c4b-4f86-b0a2-6e5d8c1f7b34`]: {
+    name: 'github-example-org',
+    integration: 'github-example-org',
+  },
+  [`${SOURCE_PRINCIPAL_PREFIX}2b8f4c61-7e0d-4a93-95c1-3d6a0e8b2f47`]: { name: 'prod-alertmanager' },
 };
 
 // ── Roles ────────────────────────────────────────────────────────────────────

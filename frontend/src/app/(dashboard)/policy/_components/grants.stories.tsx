@@ -6,6 +6,7 @@ import {
   GRANTS,
   MANY_GRANTS,
   PAT_ATTRIBUTION,
+  SOURCE_ATTRIBUTION,
   USER_ATTRIBUTION,
 } from './policy-mock-data';
 import { policyParameters, withPolicy } from './policy-story-setup';
@@ -24,6 +25,7 @@ const meta: Meta<typeof GrantsTab> = {
     availableScopes: AVAILABLE_SCOPES,
     patAttribution: PAT_ATTRIBUTION,
     userAttribution: USER_ATTRIBUTION,
+    sourceAttribution: SOURCE_ATTRIBUTION,
     initialError: null,
     page: 1,
     limit: 50,
@@ -34,7 +36,17 @@ const meta: Meta<typeof GrantsTab> = {
 export default meta;
 type Story = StoryObj<typeof GrantsTab>;
 
+/** Source grants name their source; the GitHub Integration's links to the Integration. */
 export const Default: Story = {};
+
+/** The table view, where the source grants show their names and owner links. */
+export const TriggerSourcesInTable: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'List view' }));
+    await canvas.findByText('github-example-org');
+  },
+};
 
 export const Many: Story = {
   args: { initialGrants: MANY_GRANTS.slice(0, 20), total: MANY_GRANTS.length },
