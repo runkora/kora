@@ -23,7 +23,9 @@ import (
 func TestPlatformEndpointIsTheOnlyExemption(t *testing.T) {
 	upstream := mcpkit.NewServer("slack", "v0")
 	upstream.AddTool(&sdk.Tool{Name: "reactions_add", InputSchema: json.RawMessage(`{"type":"object"}`)},
-		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) { return &sdk.CallToolResult{}, nil })
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
 	var bearers []string
 	handler := mcpkit.NewController("/mcp", upstream).Handler()
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
