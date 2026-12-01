@@ -25,7 +25,12 @@ Delegated agents are for work a person hands down to an agent. The agent works w
 
 Every delegated run is attributed to the person who started it, and consumes the budget of the person who started it. Delegated agents can only be started by a person, and only that person can steer the run. Because a delegated agent can never exceed the access of the person running it, access can be broadly provided by platform admins. Egress is the exception: it is evaluated on the agent alone. Giving a delegated agent its own egress, directly or through an environment, requires holding that egress.
 
+## Linked accounts
+
+A person can link their GitHub or Slack account to their kora account through an [integration](../guides/integrations.md#link-accounts). A run that an integration's event starts then records the person whose account sent the event. The run still acts as the autonomous agent with the integration's access, and its creator stays the trigger. The link grants the person no access to the run or to anything else, and their budget is not charged.
+
 ## Related decisions
 
 - [Unified identity model](../adr/2026-03-05-unified-identity-model.md)
 - [Delegated agent identity](../adr/2026-07-23-delegated-agent-identity.md)
+- [Integration account links and run attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md)
