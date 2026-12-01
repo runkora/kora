@@ -43,7 +43,7 @@ type IntegrationSpec struct {
 	// +kubebuilder:validation:Enum=github;slack
 	Provider string `json:"provider"`
 	// DisplayName is the account label the console shows. It defaults to
-	// github.owner or slack.teamId.
+	// github.owner, and a Slack integration requires it.
 	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`

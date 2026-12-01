@@ -49,7 +49,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		return IngestResult{}, ErrSourceDisabled
 	}
 	if s.registry.standalone(src) {
-		s.recordSourceRejection(ctx, src.ID, "source is not part of an Integration")
+		s.recordSourceRejection(ctx, src.ID, "Not connected to an integration")
 		return IngestResult{}, ErrSourceDisabled
 	}
 	adapter, err := s.registry.ForSource(*src)

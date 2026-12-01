@@ -51,9 +51,9 @@ var metaFields = []Field{
 	{Path: metaEventType, Group: metaGroup, Description: "The event type of the delivery"},
 	{Path: metaDeliveryID, Group: metaGroup, Description: "The provider's ID for the delivery"},
 	{Path: metaSource, Group: metaGroup, Description: "The name of the source the delivery arrived on"},
-	{Path: metaSenderName, Group: metaGroup, Description: "The outside account name of who caused the delivery, on an integration's source"},
-	{Path: metaSenderUserName, Group: metaGroup, Description: "The display name of the person that sender was matched to"},
-	{Path: metaSenderMatch, Group: metaGroup, Description: "How the sender was matched to a person: link, email or none"},
+	{Path: metaSenderName, Group: metaGroup, Description: "The account name in the outside system"},
+	{Path: metaSenderUserName, Group: metaGroup, Description: "The linked person's display name"},
+	{Path: metaSenderMatch, Group: metaGroup, Description: "How the account was linked: link, email or none"},
 }
 
 // senderFieldPaths are the meta fields of the delivery's sender. They are filled after a delivery matches.

@@ -110,7 +110,7 @@ func (definition) MintsFromConnection() bool { return true }
 // Server names the projected MCP server after the GitHub owner the App is installed on.
 func (definition) Server(spec integrations.Spec) (string, string) {
 	owner := spec.GitHub.Owner
-	return "GitHub " + owner, "GitHub repositories, issues, pull requests and Actions in the " + owner + " organization."
+	return "GitHub " + owner, "GitHub repositories, issues, pull requests and Actions for " + owner + "."
 }
 
 func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {

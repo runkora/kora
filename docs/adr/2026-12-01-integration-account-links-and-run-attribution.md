@@ -430,8 +430,8 @@ A run's `started_by` object gains the same `sender` object a delivery carries. T
 The header line of a trigger message ([Message Sender Header](2026-11-27-message-sender-header.md)) adds the delivery's sender after the delivery id:
 
 ```
-[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (matched by link)]
-[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by slack account dana (no match)]
+[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (linked account)]
+[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by Slack account dana (not linked to a person)]
 ```
 
 *   A matched sender appears as the person's display name and the match method.

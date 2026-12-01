@@ -303,7 +303,7 @@ spec:
 The spec fields are:
 
 *   **`provider`:** The immutable value `github` or `slack`. A CEL rule requires the block with the provider's name and refuses the other block.
-*   **`displayName`:** The account label the console shows. It defaults to `github.owner` for GitHub and to `slack.teamId` for Slack.
+*   **`displayName`:** The account label the console shows. It defaults to `github.owner` for GitHub. A Slack integration requires it.
 *   **`github`:** `appId` (string), `installationId` (integer), `owner`, `privateKeyRef`, `webhookSecretRef` and the optional `permissions` ceiling the connection adapter reads today.
 *   **`slack`:** `teamId`, `signingSecretRef` and `botTokenRef`. The bot token is optional unless `accountLinking.emailMatching` is true.
 *   **`tools`:** `enabled` (default true) and `auth.headers` in the `MCPServer` shape. Setting `enabled: false` projects no MCP server.
@@ -350,7 +350,7 @@ The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
 *   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
-*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions in the `<owner>` organization." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
+*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
 

@@ -72,24 +72,28 @@ func (s *MessageFromSender) text() string {
 	if s == nil {
 		return ""
 	}
-	matched := s.Match == "link" || s.Match == "email"
-	match := "no match"
-	if matched {
-		match = "matched by " + s.Match
-	}
-	if name := cleanFromField(s.Name); name != "" && matched {
-		return name + " (" + match + ")"
+	link := map[string]string{"link": "linked account", "email": "linked by email"}[s.Match]
+	if name := cleanFromField(s.Name); name != "" && link != "" {
+		return name + " (" + link + ")"
 	}
 	account := cleanFromField(s.Account)
 	if account == "" {
 		return ""
 	}
+	if link == "" {
+		link = "not linked to a person"
+	}
 	provider := cleanFromField(s.Provider)
-	if provider == "" {
+	if label, ok := providerLabels[provider]; ok {
+		provider = label
+	} else if provider == "" {
 		provider = "outside"
 	}
-	return provider + " account " + account + " (" + match + ")"
+	return provider + " account " + account + " (" + link + ")"
 }
+
+// providerLabels spells the providers the header names.
+var providerLabels = map[string]string{"github": "GitHub", "slack": "Slack"}
 
 // cleanFromField drops control, format and line or paragraph separator characters and the
 // delimiters the header uses (brackets, parentheses, angle brackets and commas), trims the

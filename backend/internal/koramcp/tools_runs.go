@@ -27,7 +27,7 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 			"keep the same window while paging. "+
 			"grader (a Grader name), question and verdict (pass, fail, uncertain, or skipped with question) filter to runs "+
 			"by their grades, as on the REST runs list: question and verdict need grader, and a combination REST rejects is rejected here. "+
-			"started_by_user keeps the trigger-started runs whose sender was matched to that user id, or to the caller for me. "+
+			"started_by_user keeps runs started from an integration by that user id, or by the caller for me. "+
 			"Paginated: it returns at most `limit` runs plus `next_cursor`. Fetch the next page by calling again with "+
 			"cursor = the previous next_cursor and the same filters; next_cursor is null on the last page. "+
 			usageDescription,
@@ -115,7 +115,7 @@ type listRunsArgs struct {
 	Grader        string `json:"grader,omitempty" jsonschema:"only runs graded by this Grader name (optional) — call graders.list for names"`
 	Question      string `json:"question,omitempty" jsonschema:"only runs where this Grader question matches verdict (optional, needs grader)"`
 	Verdict       string `json:"verdict,omitempty" jsonschema:"grade verdict to match: pass, fail or uncertain; skipped needs question (optional, needs grader)"`
-	StartedByUser string `json:"started_by_user,omitempty" jsonschema:"only runs whose trigger sender was matched to this user id, or to the caller for me (optional)"`
+	StartedByUser string `json:"started_by_user,omitempty" jsonschema:"only runs started from an integration by this user id, or by the caller for me (optional)"`
 	Cursor        string `json:"cursor,omitempty" jsonschema:"the previous response's next_cursor, to fetch the next page"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"max runs to return (default 50, max 200)"`
 }

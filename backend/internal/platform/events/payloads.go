@@ -242,7 +242,7 @@ type IntegrationLinkPayload struct {
 	ExternalUserID      string `json:"external_user_id" doc:"The outside system's id for the account."`
 	ExternalDisplayName string `json:"external_display_name" doc:"The account's name in the outside system."`
 	UserID              string `json:"user_id" doc:"The person the account belongs to."`
-	Method              string `json:"method" doc:"Whether the person signed in or was matched by email." enum:"link_method"`
+	Method              string `json:"method" doc:"How the account was linked: by sign-in or by email." enum:"link_method"`
 	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`
 }
 

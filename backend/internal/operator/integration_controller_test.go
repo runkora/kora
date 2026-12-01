@@ -212,7 +212,7 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 	}
 	// The credential is minted from the projected Connection, which carries the Integration's name.
 	if srv.Spec.Endpoint != "https://mcp.example.org/mcp/" || srv.Spec.DisplayName != "GitHub example-org" ||
-		srv.Spec.Description != "GitHub repositories, issues, pull requests and Actions in the example-org organization." ||
+		srv.Spec.Description != "GitHub repositories, issues, pull requests and Actions for example-org." ||
 		srv.Spec.Auth == nil || srv.Spec.Auth.Connection != integ.Name || len(srv.Spec.Auth.Headers) != 0 {
 		t.Errorf("MCPServer spec = %+v auth = %+v", srv.Spec, srv.Spec.Auth)
 	}
