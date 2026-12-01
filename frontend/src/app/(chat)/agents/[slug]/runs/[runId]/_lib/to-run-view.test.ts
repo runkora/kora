@@ -385,6 +385,7 @@ describe('people', () => {
         name: 'dev-reviewer',
         kind: 'person',
         detail: 'Started it via GitHub',
+        outside: 'GitHub',
       },
       { id: 'id:u2', name: 'Grace Hopper', kind: 'person', detail: '2 messages' },
       {
@@ -437,6 +438,7 @@ describe('people', () => {
         name: 'dana',
         kind: 'person',
         detail: 'Started it via GitHub, unrecognized',
+        outside: 'GitHub',
       },
     ]);
   });
@@ -463,6 +465,7 @@ describe('people', () => {
         kind: 'person',
         detail: 'Started it via Slack, unrecognized · 2 messages',
         unnamed: true,
+        outside: 'Slack',
       },
     ]);
     expect(people(sender, EVENT)[0]?.name).toBe('GitHub user');
@@ -511,6 +514,7 @@ describe('people', () => {
       name: 'dana',
       kind: 'person',
       detail: 'Started it via GitHub, unrecognized · 2 messages',
+      outside: 'GitHub',
     });
   });
 
@@ -536,7 +540,13 @@ describe('people', () => {
         detail: 'Started it via GitHub, linked account · 2 messages',
       },
       // Named like the starter's id, and a different account by its own.
-      { id: 'ext:9377', name: '4821', kind: 'person', detail: '1 message · via GitHub' },
+      {
+        id: 'ext:9377',
+        name: '4821',
+        kind: 'person',
+        detail: '1 message · via GitHub',
+        outside: 'GitHub',
+      },
     ]);
   });
 
@@ -551,8 +561,15 @@ describe('people', () => {
         name: 'dana',
         kind: 'person',
         detail: 'Started it via GitHub, unrecognized',
+        outside: 'GitHub',
       },
-      { id: 'actor:dana', name: 'dana', kind: 'person', detail: '1 message · via GitHub' },
+      {
+        id: 'actor:dana',
+        name: 'dana',
+        kind: 'person',
+        detail: '1 message · via GitHub',
+        outside: 'GitHub',
+      },
     ]);
   });
 
@@ -568,9 +585,16 @@ describe('people', () => {
         name: 'Dana Lee',
         kind: 'person',
         detail: 'Started it via GitHub, unrecognized',
+        outside: 'GitHub',
       },
       { id: 'id:u9', name: 'Dana Lee', kind: 'person', detail: '1 message' },
-      { id: 'actor:Dana Lee', name: 'Dana Lee', kind: 'person', detail: '1 message · via GitHub' },
+      {
+        id: 'actor:Dana Lee',
+        name: 'Dana Lee',
+        kind: 'person',
+        detail: '1 message · via GitHub',
+        outside: 'GitHub',
+      },
     ]);
   });
 
@@ -586,6 +610,44 @@ describe('people', () => {
         detail: 'Started it via GitHub, linked account · 2 messages',
       },
     ]);
+  });
+
+  it('names the matched person first on the events of their outside account', () => {
+    const run = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender: { ...DANA, match: 'link' as const } },
+    };
+    const by = (id: string, external_id?: string) =>
+      human(id, 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name: 'dana', kind: 'person', external_id } },
+      });
+    const [first, same, other, unknown] = messages(
+      [
+        human('h1', 'start', { event: eventBy('dana') }),
+        by('h2', 'U04'),
+        by('h3', 'U99'),
+        by('h4'),
+      ],
+      run,
+    );
+    expect(first.event?.actor.name).toBe('Dana Lee (dana)');
+    expect(same.event?.actor.name).toBe('Dana Lee (dana)');
+    // Another account, and a later event with no account id, keep the outside name.
+    expect(other.event?.actor.name).toBe('dana');
+    expect(unknown.event?.actor.name).toBe('dana');
+  });
+
+  it('keeps the outside name on the event of an unmatched sender', () => {
+    const run = {
+      ...TRIGGERED,
+      started_by: {
+        ...TRIGGERED.started_by!,
+        sender: { external_id: 'U04', name: 'dana', match: 'none' as const },
+      },
+    };
+    const [first] = messages([human('h1', 'start', { event: eventBy('dana') })], run);
+    expect(first.event?.actor.name).toBe('dana');
   });
 
   it('records no sender for a delivery that joined the run', () => {

@@ -63,7 +63,11 @@ const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? 
 function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
-  const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k).length;
+  const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
+  // Outside accounts no person is matched to are listed by name, never counted as people.
+  const outside = ps
+    .filter((p) => p.outside)
+    .map((p) => (p.unnamed ? p.name : `${p.name} (${p.outside})`));
   return (
     <Stack gap="cozy">
       <Label>People</Label>
@@ -93,6 +97,7 @@ function PeopleStack({ run }: { run: RunView }) {
               <Text as="span" size="caption" color="muted">
                 {[
                   plural(count('person'), 'person', 'people'),
+                  ...outside,
                   plural(count('agent'), 'agent', 'agents'),
                   plural(count('trigger'), 'trigger', 'triggers'),
                 ]

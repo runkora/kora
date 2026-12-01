@@ -540,6 +540,8 @@ export interface Participant {
   detail: string;
   /** An outside account with no name to show, drawn with a neutral mark. */
   unnamed?: true;
+  /** The provider of an outside account no person is matched to: "GitHub". */
+  outside?: string;
 }
 
 /** How a trigger's sender was matched to a person, as the People list words it. */
@@ -564,6 +566,7 @@ export function participantsOf(run: RunView): Participant[] {
       started: boolean;
       via?: string;
       unnamed?: true;
+      outside?: string;
     }
   >();
   let first = true;
@@ -609,7 +612,14 @@ export function participantsOf(run: RunView): Participant[] {
         : e.author.via === 'manual'
           ? 'by hand'
           : `via ${(e.author.provider && PROVIDER_NAME[e.author.provider]) || e.author.name}`;
+    // An outside account no person is matched to is not counted as a person.
+    const known = sender ?? again;
+    const unmatched = known ? known.match === 'none' : outside !== undefined;
+    const provider = unmatched
+      ? (e.author.provider && PROVIDER_NAME[e.author.provider]) || 'outside'
+      : undefined;
     by.set(id, {
+      ...((prev?.outside ?? provider) ? { outside: prev?.outside ?? provider } : {}),
       name: prev?.name ?? sender?.name ?? outside ?? e.author.name,
       kind: prev?.kind ?? kind,
       messages: (prev?.messages ?? 0) + 1,
@@ -630,6 +640,7 @@ export function participantsOf(run: RunView): Participant[] {
       kind: p.kind,
       detail: parts.filter(Boolean).join(' · '),
       ...(p.unnamed ? { unnamed: true } : {}),
+      ...(p.outside ? { outside: p.outside } : {}),
     };
   });
 }

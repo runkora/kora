@@ -8,6 +8,7 @@ import { PROVIDER_ICON, PROVIDER_NAME } from '@runkora/components';
 import type {
   RunBudgetStop,
   RunEventSummary,
+  RunSender,
   RunSource,
   RunWithAttribution,
 } from '@runkora/shared/api';
@@ -169,6 +170,23 @@ export function eventSummaryOf(e: RunEventSummary, origin: TriggerOrigin): Trigg
   };
 }
 
+/**
+ * An event by the run's matched sender names the person first: "Dev (justinwilkin)". An event
+ * with no outside id is the sender's only when it started the run.
+ */
+function withMatchedPerson(
+  event: TriggerEventSummary,
+  sender: RunSender | undefined,
+  starting: boolean,
+): TriggerEventSummary {
+  const actor = event.actor;
+  if (!sender?.user_name || sender.match === 'none' || actor.kind !== 'person') return event;
+  const same = actor.external_id ? actor.external_id === sender.external_id : starting;
+  if (!same) return event;
+  const name = sender.name ? `${sender.user_name} (${sender.name})` : sender.user_name;
+  return { ...event, actor: { ...actor, name } };
+}
+
 /** The provider of the delivery that started the run, from its trigger link. */
 function triggerProvider(sources: RunSource[]): RunSource['provider'] {
   return sources.find((s) => s.kind === 'trigger')?.provider;
@@ -210,7 +228,15 @@ function messageEntry(
       author: { kind: 'trigger', name, ...origin, ...(sender ? { sender } : {}) },
       text: t.content,
       ...(t.fromTrigger ? { joined: true } : {}),
-      ...(t.event ? { event: eventSummaryOf(t.event, origin) } : {}),
+      ...(t.event
+        ? {
+            event: withMatchedPerson(
+              eventSummaryOf(t.event, origin),
+              started?.sender,
+              !t.fromTrigger,
+            ),
+          }
+        : {}),
     };
   }
   const name = t.sender?.name || (first && run?.created_by_name) || '';
