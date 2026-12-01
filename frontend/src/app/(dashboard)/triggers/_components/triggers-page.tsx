@@ -47,7 +47,7 @@ import type {
   SourceRow,
   TriggerRow,
 } from '../_types';
-import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { useHasScope, useSession, useTenantLocked } from '../../_components/permissions-provider';
 import { ManagedInGitCallout, PermissionHint } from '@runkora/components';
 import { APP_ROUTES, TRIGGER_LINK } from '@runkora/lib/routing';
 
@@ -178,7 +178,8 @@ export function TriggersPage({
     ...(deliverySender !== '' && { senderUser: deliverySender }),
     window: range,
   });
-  const people = useSenderPeople(feed.deliveries);
+  const { user } = useSession();
+  const people = useSenderPeople(feed.deliveries, user?.sub);
 
   // A linked delivery is fetched by id, so it opens whatever the page range.
   const linked = useLinkedDelivery(linkedDelivery);

@@ -13,7 +13,8 @@ interface SenderPerson {
   name: string;
 }
 
-export function useSenderPeople(deliveries: DeliveryRow[]): SenderPerson[] {
+/** `viewer` is left out, since the filter offers them as "From me". */
+export function useSenderPeople(deliveries: DeliveryRow[], viewer?: string): SenderPerson[] {
   const [seen, setSeen] = useState<ReadonlyMap<string, string>>(new Map());
   const fresh = deliveries.flatMap((d) => {
     const s = d.sender;
@@ -25,7 +26,10 @@ export function useSenderPeople(deliveries: DeliveryRow[]): SenderPerson[] {
   if (fresh.length > 0) setSeen(new Map([...seen, ...fresh]));
   return useMemo(
     () =>
-      [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
-    [seen],
+      [...seen]
+        .filter(([id]) => id !== viewer)
+        .map(([id, name]) => ({ id, name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [seen, viewer],
   );
 }

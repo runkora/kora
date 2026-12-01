@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — connections-scoped. The read-only connections list on the Integrations page's Connections tab. */
+/** @tier 3 — connections-scoped, used by integrations-tabs. The read-only connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';

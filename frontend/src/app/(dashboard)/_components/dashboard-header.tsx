@@ -66,15 +66,9 @@ export function DashboardHeader() {
         {isDetail && header ? (
           // Detail: breadcrumb trail (section › item).
           <Stack direction="horizontal" align="center" style={{ gap: 10 }}>
-            {header.href ? (
-              <Text asChild style={{ fontSize: 13, color: 'var(--color-subtle)' }}>
-                <Link href={header.href}>{header.title}</Link>
-              </Text>
-            ) : (
-              <Text as="span" style={{ fontSize: 13, color: 'var(--color-subtle)' }}>
-                {header.title}
-              </Text>
-            )}
+            <Text asChild={!!header.href} as="span" size="caption" color="subtle">
+              {header.href ? <Link href={header.href}>{header.title}</Link> : header.title}
+            </Text>
             <Icon name="chevron-right" size="xs" color="subtle" />
             <Text
               as="span"

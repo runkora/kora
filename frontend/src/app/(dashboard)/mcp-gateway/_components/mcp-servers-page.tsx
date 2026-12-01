@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — mcp-gateway-scoped. The Integrations page's MCP servers tab: cards or table, multi-select, config builder. */
+/** @tier 3 — mcp-gateway-scoped, used by integrations-tabs. The Integrations page's MCP servers tab: cards or table, multi-select, config builder. */
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';

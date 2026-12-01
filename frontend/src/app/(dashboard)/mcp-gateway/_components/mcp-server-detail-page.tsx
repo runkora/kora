@@ -7,7 +7,7 @@ import Link from 'next/link';
 import type { McpCatalogTool } from '@runkora/shared/api';
 import { Anchor, Icon, SidebarLayout, Stack, Text, EmptyState } from '@runkora/hades';
 import { IntegrationMark, useIntegrationSummaries } from '@runkora/components';
-import { APP_ROUTES } from '@runkora/lib/routing';
+import { APP_ROUTES, CONNECTION_PARAM } from '@runkora/lib/routing';
 import { useBrand } from '@runkora/theme/brand-provider';
 import {
   MCP_CLIENTS,
@@ -395,7 +395,9 @@ function MintedCredential({ integration }: { integration: string }) {
         />
         {connection && (
           <Anchor asChild size="sm">
-            <Link href={APP_ROUTES.integrations.tab('connections', { connection })}>
+            <Link
+              href={APP_ROUTES.integrations.tab('connections', { [CONNECTION_PARAM]: connection })}
+            >
               Open connection
             </Link>
           </Anchor>
