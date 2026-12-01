@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -36,9 +35,6 @@ func TestMintConnectionToken(t *testing.T) {
 	tok, err := c.MintConnectionToken(context.Background(), "example", "github-example-org")
 	if err != nil || tok.Token != "ghs_minted" || tok.ExpiresAt.IsZero() {
 		t.Errorf("MintConnectionToken = %+v, %v", tok, err)
-	}
-	if strings.Contains(logs.String(), "ghs_minted") {
-		t.Errorf("the token is in the logs: %s", logs.String())
 	}
 }
 

@@ -69,7 +69,8 @@ func TestGetAuthenticatedUser(t *testing.T) {
 	}
 }
 
-// The client identity uses refuses a declared URL that reaches a private address.
+// The clients identity and the egress gateway build for a declared URL refuse
+// one that reaches a private address, by address or by a name that resolves to it.
 func TestNewSignInClient_RefusesPrivateAddresses(t *testing.T) {
 	reached := false
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
@@ -78,6 +79,10 @@ func TestNewSignInClient_RefusesPrivateAddresses(t *testing.T) {
 
 	if _, err := client.ExchangeOAuthCode(context.Background(), server.URL+"/login/oauth/access_token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
 		t.Errorf("ExchangeOAuthCode to loopback = %v, want ErrAddressRefused", err)
+	}
+	endpoint := NewEndpointClient(strings.Replace(server.URL, "127.0.0.1", "localhost", 1), "kora-tenant-example", nil, logging.NewLogger())
+	if _, err := endpoint.GetInstallationPermissions(context.Background(), "app-jwt", 42); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("GetInstallationPermissions at a name that resolves to loopback = %v, want ErrAddressRefused", err)
 	}
 	if reached {
 		t.Error("a refused call reached the server")

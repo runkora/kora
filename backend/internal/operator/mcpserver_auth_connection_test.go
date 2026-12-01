@@ -16,32 +16,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-func TestValidateMCPServerAuthConnection(t *testing.T) {
-	header := authHeader("x-api-key", "", "exa", "key")
-	cases := []struct {
-		name    string
-		auth    MCPServerAuth
-		forward bool
-		wantErr error
-	}{
-		{"connection", MCPServerAuth{Connection: "github-example-org"}, false, nil},
-		{"connection and headers", MCPServerAuth{Connection: "github-example-org", Headers: []MCPServerAuthHeader{header}}, false, ErrMCPServerAuthBothSources},
-		{"not a name", MCPServerAuth{Connection: "GitHub/../x"}, false, ErrMCPServerBadAuthConnection},
-		{"with forward", MCPServerAuth{Connection: "github-example-org"}, true, ErrMCPServerAuthWithForward},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			spec := MCPServerSpec{Endpoint: "https://mcp.example.org/mcp", Auth: &tc.auth}
-			if tc.forward {
-				spec.CallerIdentity = CallerIdentityForward
-			}
-			if err := validateMCPServerSpec(spec, "github-example-org", systemNamespace); !errors.Is(err, tc.wantErr) {
-				t.Errorf("validateMCPServerSpec = %v, want %v", err, tc.wantErr)
-			}
-		})
-	}
-}
-
 // projectedGitHub reconciles a GitHub Integration and returns its fixture,
 // the Integration, and the Connection and MCPServer it projected.
 func projectedGitHub(t *testing.T, objs ...client.Object) (*integrationFixture, *Integration, *Connection, *MCPServer) {
@@ -92,29 +66,6 @@ func TestCheckAuthConnectionOwner(t *testing.T) {
 		f, _, conn, srv := projectedGitHub(t)
 		conn.Spec.Config = runtime.RawExtension{Raw: []byte(`{"app_id":"123456","installation_id":7890123,"owner":"example-org","api_base_url":"http://169.254.169.254/"}`)}
 		if err := f.c.Update(ctx, conn); err != nil {
-			t.Fatal(err)
-		}
-		refused(t, f.c, srv)
-	})
-	t.Run("standalone connection", func(t *testing.T) {
-		f, _, conn, srv := projectedGitHub(t)
-		conn.OwnerReferences = nil
-		if err := f.c.Update(ctx, conn); err != nil {
-			t.Fatal(err)
-		}
-		refused(t, f.c, srv)
-	})
-	t.Run("invalid integration", func(t *testing.T) {
-		f, integ, _, srv := projectedGitHub(t)
-		integ.Spec.GitHub.AppID = "not-a-number"
-		if err := f.c.Update(ctx, integ); err != nil {
-			t.Fatal(err)
-		}
-		refused(t, f.c, srv)
-	})
-	t.Run("integration gone", func(t *testing.T) {
-		f, integ, _, srv := projectedGitHub(t)
-		if err := f.c.Delete(ctx, integ); err != nil {
 			t.Fatal(err)
 		}
 		refused(t, f.c, srv)

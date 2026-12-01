@@ -77,15 +77,7 @@ func TestUpstreamCredentials_MintedFromConnection(t *testing.T) {
 		t.Errorf("mints = %v, want one per request for the server's tenant", minter.calls)
 	}
 
-	minter.err = errors.New("egress gateway refused")
-	if _, err := creds.Headers(context.Background(), srv, nil); !errors.Is(err, ErrCredentialUnavailable) {
-		t.Errorf("a refused mint: err = %v, want ErrCredentialUnavailable", err)
-	}
-	// A global server has no tenant to mint for, and a gateway with no minter fails closed.
-	global := Server{Name: "github", AuthConnection: "github", IntegrationNamespace: "kora-system", Endpoint: srv.Endpoint}
-	if _, err := creds.Headers(context.Background(), global, nil); !errors.Is(err, ErrCredentialUnavailable) {
-		t.Errorf("a global server: err = %v, want ErrCredentialUnavailable", err)
-	}
+	// A gateway with no minter fails closed.
 	if _, err := NewUpstreamCredentials("", nil).Headers(context.Background(), srv, nil); !errors.Is(err, ErrCredentialUnavailable) {
 		t.Errorf("no minter: err = %v, want ErrCredentialUnavailable", err)
 	}

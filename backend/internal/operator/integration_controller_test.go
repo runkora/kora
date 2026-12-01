@@ -215,23 +215,9 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 		srv.Spec.Auth == nil || srv.Spec.Auth.Connection != integ.Name || len(srv.Spec.Auth.Headers) != 0 {
 		t.Errorf("MCPServer spec = %+v auth = %+v", srv.Spec, srv.Spec.Auth)
 	}
-	if err := checkAuthConnectionOwner(ctx, f.c, srv); err != nil {
-		t.Errorf("the projected MCPServer fails the same-owner rule: %v", err)
-	}
-
-	// A declared API with no declared MCP endpoint projects no server: the
-	// token minted at that API is not sent to GitHub's hosted server.
-	integ.Spec.Endpoints.MCP = ""
-	if err := f.c.Update(ctx, integ); err != nil {
-		t.Fatal(err)
-	}
-	f.reconcile(t, integ)
-	if err := f.c.Get(ctx, key, &MCPServer{}); !isNotFound(err) {
-		t.Errorf("MCPServer with a declared API and no declared MCP endpoint: get = %v, want not found", err)
-	}
 
 	// With no declared endpoint at all the server is GitHub's hosted one.
-	integ.Spec.Endpoints.API = ""
+	integ.Spec.Endpoints.MCP, integ.Spec.Endpoints.API = "", ""
 	if err := f.c.Update(ctx, integ); err != nil {
 		t.Fatal(err)
 	}

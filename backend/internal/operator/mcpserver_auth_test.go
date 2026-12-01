@@ -69,6 +69,9 @@ func TestValidateMCPServerAuth(t *testing.T) {
 		{"secret name with slash", MCPServerSpec{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{authHeader("x-api-key", "", "a/b", "key")}}}, ErrMCPServerBadAuthHeader},
 		{"secret name dot-dot", MCPServerSpec{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{authHeader("x-api-key", "", "..", "key")}}}, ErrMCPServerBadAuthHeader},
 		{"secret key with slash", MCPServerSpec{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{authHeader("x-api-key", "", "exa", "a/b")}}}, ErrMCPServerBadAuthHeader},
+		{"connection", MCPServerSpec{Auth: &MCPServerAuth{Connection: "github-example-org"}}, nil},
+		{"connection and headers", MCPServerSpec{Auth: &MCPServerAuth{Connection: "github-example-org", Headers: []MCPServerAuthHeader{ok}}}, ErrMCPServerAuthBothSources},
+		{"connection not a name", MCPServerSpec{Auth: &MCPServerAuth{Connection: "GitHub/../x"}}, ErrMCPServerBadAuthConnection},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

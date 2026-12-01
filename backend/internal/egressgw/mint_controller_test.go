@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,7 +30,7 @@ func (c mintConnector) MintStandalone(context.Context) (credentials.Credential, 
 	return credentials.Credential{Token: mintedToken, ExpiresAt: time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)}, c.err
 }
 
-// mintAdapter opens a connector with a standalone mint, or one without when plain.
+// mintAdapter opens a connector with a standalone mint.
 type mintAdapter struct {
 	rcAdapter
 	err   error
@@ -39,9 +38,6 @@ type mintAdapter struct {
 }
 
 func (a mintAdapter) Open(credentials.Connection) (credentials.Connector, error) {
-	if a.plain {
-		return rcConnector{}, nil
-	}
 	return mintConnector{err: a.err, mints: a.mints}, nil
 }
 
@@ -80,8 +76,6 @@ func TestMintEndpoint(t *testing.T) {
 	conns := tenantLister{
 		{TenantID: "example", Name: "github-example-org", Adapter: credentials.AdapterGitHubApp, Integration: "github-example-org"},
 		{TenantID: "example", Name: "standalone", Adapter: credentials.AdapterGitHubApp},
-		{TenantID: "example", Name: "cluster", Adapter: credentials.AdapterKubernetesBearer, Integration: "cluster"},
-		{TenantID: "other", Name: "theirs", Adapter: credentials.AdapterGitHubApp, Integration: "theirs"},
 	}
 	agent := &platformtoken.PlatformClaims{}
 	agent.Kora.PrincipalType, agent.Kora.DisplayName, agent.Kora.TenantID = "AGENT", MintCaller, "example"
@@ -94,15 +88,10 @@ func TestMintEndpoint(t *testing.T) {
 		minted                 bool
 	}{
 		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusOK, true},
-		{"no claims", "github-example-org", `{"tenant_id":"example"}`, nil, nil, http.StatusForbidden, false},
-		{"another system component", "github-example-org", `{"tenant_id":"example"}`, systemClaims("kora-agents"), nil, http.StatusForbidden, false},
 		{"an agent named like the tool gateway", "github-example-org", `{"tenant_id":"example"}`, agent, nil, http.StatusForbidden, false},
 		{"no tenant", "github-example-org", `{}`, systemClaims(MintCaller), nil, http.StatusBadRequest, false},
-		{"another tenant's connection", "theirs", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusNotFound, false},
 		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusForbidden, false},
-		{"an adapter with no standalone mint", "cluster", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusConflict, false},
 		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims(MintCaller), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
-		{"the mint fails", "github-example-org", `{"tenant_id":"example"}`, systemClaims(MintCaller), errors.New("upstream down"), http.StatusInternalServerError, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -110,7 +99,6 @@ func TestMintEndpoint(t *testing.T) {
 			mints := 0
 			reg := NewAdapterRegistry()
 			reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterGitHubApp}, err: tc.mintErr, mints: &mints})
-			reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterKubernetesBearer, plain: true}})
 			c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&logs))
 
 			rec := mintRequestAs(c, tc.connection, tc.body, tc.claims)

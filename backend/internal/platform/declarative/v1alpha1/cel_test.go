@@ -353,7 +353,6 @@ func TestIntegrationRules(t *testing.T) {
 		{"name of 53 characters", `{metadata: {name: ` + strings.Repeat("a", 53) + `}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
 		{"name with a dot", `{metadata: {name: github.example}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
 		{"tools auth with headers", withAuth(`{headers: [` + header + `]}`), "", nil},
-		{"tools auth with a connection", withAuth(`{connection: github-example-org}`), "", []string{toolsAuth}},
 		{"tools auth with headers and a connection", withAuth(`{headers: [` + header + `], connection: github-example-org}`), "", []string{toolsAuth}},
 		{"empty tools auth", withAuth(`{}`), "", []string{toolsAuth}},
 	} {
