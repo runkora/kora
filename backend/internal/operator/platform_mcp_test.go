@@ -7,7 +7,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -65,7 +64,7 @@ func TestIntegrationProjectsSlackPlatformServer(t *testing.T) {
 func TestMCPServerAggregatorScalesThePlatformServer(t *testing.T) {
 	withSlackMCP(t)
 	integ := slackIntegration()
-	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: systemNamespace, Name: "kora-slack-mcp"}, Spec: appsv1.DeploymentSpec{Replicas: ptr.To[int32](1)}}
+	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: systemNamespace, Name: "kora-slack-mcp"}, Spec: appsv1.DeploymentSpec{Replicas: new(int32(1))}}
 	f := newIntegrationFixture(t, integ, slackSecret(), deploy)
 	ctx := context.Background()
 	agg := NewMCPServerAggregator(f.c, logging.NewLoggerWithOutput(io.Discard))
