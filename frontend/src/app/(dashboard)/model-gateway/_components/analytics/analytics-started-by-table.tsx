@@ -12,7 +12,7 @@ import { ApiRoute } from '@runkora/lib/routing';
 import { fmtCost, fmtNum } from '@runkora/utils';
 import type { AnalyticsDays, StartedByUsage, StartedByUsageResponse } from '../../_types';
 
-/** The gateway sends no name for a person with none of their own. */
+/** The gateway sends no name for a person whose profile name is the subject. */
 export function startedByName(row: StartedByUsage): string {
   return row.display_name || 'Unnamed person';
 }

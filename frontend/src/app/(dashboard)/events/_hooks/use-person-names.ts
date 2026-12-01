@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — events-scoped. The display names of the people an event names by id. The route
- * leaves out a person with no name of their own, so an email never shows.
+ * leaves out a person whose profile name is the subject.
  */
 
 import { useEffect, useState } from 'react';

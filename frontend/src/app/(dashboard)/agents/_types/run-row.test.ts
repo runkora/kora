@@ -48,7 +48,7 @@ describe('toRunRow', () => {
       { external_id: '4821', name: 'dana-example', match: 'none' },
       { name: 'dana-example', matched: false },
     ],
-    // The API sends no name for a person whose profile holds only the email or subject.
+    // The API sends no name for a person whose profile holds only the subject.
     [
       'the outside account of a matched person with no display name',
       { external_id: '4821', name: 'dana-example', user_id: 'u-1', match: 'link' },

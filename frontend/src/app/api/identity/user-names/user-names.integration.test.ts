@@ -40,7 +40,7 @@ describe('GET /api/identity/user-names', () => {
     expect(resolveUserDisplayNames).toHaveBeenCalledWith('test-access-token', ['usr_1', 'usr_2']);
   });
 
-  it('leaves out a person whose profile holds only the email or subject fallback', async () => {
+  it('keeps an email name and leaves out a person whose profile holds only the subject', async () => {
     vi.mocked(resolveUserDisplayNames).mockResolvedValue(
       new Map([
         ['usr_1', 'Maya Chen'],
@@ -54,6 +54,8 @@ describe('GET /api/identity/user-names', () => {
       { params: Promise.resolve({}) } as never,
     );
 
-    expect(await res.json()).toEqual({ data: { usr_1: 'Maya Chen' } });
+    expect(await res.json()).toEqual({
+      data: { usr_1: 'Maya Chen', usr_2: 'kim.wells@example.org' },
+    });
   });
 });

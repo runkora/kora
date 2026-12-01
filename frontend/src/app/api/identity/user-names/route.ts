@@ -1,8 +1,7 @@
 /**
  * /api/identity/user-names: the display names of people by id, for a page that holds only their
  * ids, such as an event's started_by_user_id. It needs no directory scope. Identity fills an
- * unnamed profile with the email or the subject. Such a person is left out, and no email reaches
- * the browser.
+ * unnamed profile with the email, then the subject. A person named by the subject is left out.
  *
  * GET ?ids=a,b  200 { data: Record<id, display name> }
  *               401 { code: 'unauthorized', message }
@@ -23,6 +22,6 @@ export const GET = withAuth(async (req: NextRequest, session) => {
     .filter(Boolean)
     .slice(0, MAX_IDS);
   const names = await resolveUserDisplayNames(session.accessToken, ids);
-  const shown = [...names].filter(([id, name]) => name !== id && !name.includes('@'));
+  const shown = [...names].filter(([id, name]) => name !== id);
   return NextResponse.json({ data: Object.fromEntries(shown) });
 });
