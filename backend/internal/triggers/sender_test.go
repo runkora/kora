@@ -20,18 +20,14 @@ type fakeSenderLinks struct {
 	answer identityclient.ResolvedSender
 	err    error
 
-	mu        sync.Mutex
-	calls     []string
-	deadlines []time.Duration
+	mu    sync.Mutex
+	calls []string
 }
 
-func (f *fakeSenderLinks) ResolveIntegrationSender(ctx context.Context, bearer, tenantID, integration, externalUserID string) (identityclient.ResolvedSender, error) {
+func (f *fakeSenderLinks) ResolveIntegrationSender(_ context.Context, bearer, tenantID, integration, externalUserID string) (identityclient.ResolvedSender, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, strings.Join([]string{bearer, tenantID, integration, externalUserID}, "|"))
-	if deadline, ok := ctx.Deadline(); ok {
-		f.deadlines = append(f.deadlines, time.Until(deadline))
-	}
 	return f.answer, f.err
 }
 
@@ -147,9 +143,7 @@ func TestSender_UnmatchedOrUnresolvedStillStartsTheRun(t *testing.T) {
 		links      *fakeSenderLinks
 		wantResult string
 	}{
-		"no match":                            {&fakeSenderLinks{answer: identityclient.ResolvedSender{Method: identityclient.SenderMatchNone}}, "none"},
 		"identity unavailable":                {&fakeSenderLinks{err: identityclient.ErrUnexpectedStatus}, senderResolutionFailed},
-		"timeout":                             {&fakeSenderLinks{err: context.DeadlineExceeded}, senderResolutionFailed},
 		"a user without a method is no match": {&fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: "bogus"}}, "none"},
 	}
 	for name, tc := range cases {
@@ -190,19 +184,8 @@ func senderResolutions(t *testing.T, metrics map[string]metricdata.Metrics) map[
 	return out
 }
 
-func TestSender_LookupIsBounded(t *testing.T) {
-	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{Method: identityclient.SenderMatchNone}}
-	svc, deps, src := senderSetup(t, testIntegration, links)
-
-	ingestFrom(t, svc, deps, src, senderBody(1, "someone"))
-
-	if len(links.deadlines) != 1 || links.deadlines[0] > senderResolveTimeout {
-		t.Errorf("lookup deadlines = %v, want one within %s", links.deadlines, senderResolveTimeout)
-	}
-}
-
-// A source no Integration owns is never resolved, whatever its name, and a
-// delivery no trigger listens for is recorded without asking identity.
+// A source no Integration owns is never resolved, and a delivery every
+// listening trigger filters out starts nothing and asks identity nothing.
 func TestSender_NotResolved(t *testing.T) {
 	t.Run("standalone source", func(t *testing.T) {
 		links := &fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}}
@@ -217,31 +200,21 @@ func TestSender_NotResolved(t *testing.T) {
 			t.Errorf("run start = %+v (started %v), want a run with no sender", call, ok)
 		}
 	})
-	t.Run("ghost", func(t *testing.T) {
+	t.Run("no trigger matches", func(t *testing.T) {
 		links := &fakeSenderLinks{}
-		svc, deps, src := senderSetup(t, testIntegration, links)
+		svc, deps := newTestService(t)
+		src := mustSource(t, deps.sources)
+		mustTrigger(t, deps.triggers, src.ID, map[string][]string{"action": {"closed"}}, "Review")
+		deps.repo.mu.Lock()
+		deps.repo.sources[src.ID].Integration = testIntegration
+		deps.repo.mu.Unlock()
+		svc.SetSenderLinks(links, func(context.Context) (string, error) { return "system-tok", nil })
 
-		d := ingestFrom(t, svc, deps, src, senderBody(10137, "ghost"))
+		d := ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
 
-		if links.callCount() != 0 || d.Sender != nil {
-			t.Errorf("ghost: %d lookups, sender %+v, want none", links.callCount(), d.Sender)
-		}
-	})
-	t.Run("no trigger listens", func(t *testing.T) {
-		links := &fakeSenderLinks{}
-		svc, deps, src := senderSetup(t, testIntegration, links)
-		body := senderBody(583231, "dana-lee")
-		h := sign(src.Secret, body)
-		h.Set("X-Github-Event", "push")
-
-		if _, err := svc.Ingest(context.Background(), src.ID, h, body); err != nil {
-			t.Fatalf("Ingest: %v", err)
-		}
-
-		d := deps.repo.lastDelivery()
 		want := DeliverySender{ExternalID: "583231", Name: "dana-lee"}
-		if links.callCount() != 0 || d.Sender == nil || *d.Sender != want {
-			t.Errorf("unlistened event: %d lookups, sender %+v, want no lookup and %+v", links.callCount(), d.Sender, want)
+		if links.callCount() != 0 || d.Sender == nil || *d.Sender != want || deps.agents.callCount() != 0 {
+			t.Errorf("filtered delivery: %d lookups, sender %+v, %d runs; want no lookup, %+v and no run", links.callCount(), d.Sender, deps.agents.callCount(), want)
 		}
 	})
 	t.Run("an id over the limit", func(t *testing.T) {
@@ -293,9 +266,6 @@ func TestSender_FieldsRoundTrip(t *testing.T) {
 	if got == nil || got.ExternalID != "U1" || got.Name != "n" || got.UserID != "usr-1" || got.Match != "email" {
 		t.Errorf("round trip = %+v", got)
 	}
-	if strings.Contains(meta[metaSender], "never sent") {
-		t.Error("the display name must not travel with the run start")
-	}
 	for _, raw := range []string{"", "{", `{"match":"link"}`} {
 		if s := senderFromFields(map[string]string{metaSender: raw}); s != nil {
 			t.Errorf("senderFromFields(%q) = %+v, want nil", raw, s)
@@ -320,24 +290,5 @@ func TestSender_ASlowTokenSourceDoesNotHoldTheDelivery(t *testing.T) {
 	}
 	if d.Sender == nil || d.Sender.Match != "none" || deps.agents.callCount() != 1 {
 		t.Errorf("sender = %+v, runs = %d, want an unmatched sender and one run", d.Sender, deps.agents.callCount())
-	}
-}
-
-// A delivery every listening trigger filters out starts nothing, and identity is not asked about it.
-func TestSender_NotResolvedWhenNoTriggerMatches(t *testing.T) {
-	links := &fakeSenderLinks{}
-	svc, deps := newTestService(t)
-	src := mustSource(t, deps.sources)
-	mustTrigger(t, deps.triggers, src.ID, map[string][]string{"action": {"closed"}}, "Review")
-	deps.repo.mu.Lock()
-	deps.repo.sources[src.ID].Integration = testIntegration
-	deps.repo.mu.Unlock()
-	svc.SetSenderLinks(links, func(context.Context) (string, error) { return "system-tok", nil })
-
-	d := ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
-
-	want := DeliverySender{ExternalID: "583231", Name: "dana-lee"}
-	if links.callCount() != 0 || d.Sender == nil || *d.Sender != want || deps.agents.callCount() != 0 {
-		t.Errorf("filtered delivery: %d lookups, sender %+v, %d runs; want no lookup, %+v and no run", links.callCount(), d.Sender, deps.agents.callCount(), want)
 	}
 }

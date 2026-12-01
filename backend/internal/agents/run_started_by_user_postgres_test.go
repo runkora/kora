@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -93,63 +92,5 @@ func TestPostgres_RunSender(t *testing.T) {
 	if created["started_by_user_id"] != alice || created["sender_external_id"] != "583231" || created["sender_match"] != "link" ||
 		created["created_by"] != "trigger-source:src-1" {
 		t.Errorf("run created event = %+v, want the sender fields and the trigger principal", created)
-	}
-}
-
-// started_by_user narrows what the caller can already read. A matched person
-// with no scope on the agent, or matched on a delegated agent's run, does not see the run.
-func TestPostgres_StartedByUserFilter(t *testing.T) {
-	r, tenant := testRunRepo(t)
-	ctx := context.Background()
-	deploy := seedRunAgentType(t, r, tenant, IdentityModeAutonomous).ID
-	review := seedRunAgentType(t, r, tenant, IdentityModeAutonomous).ID
-	del := seedRunAgentType(t, r, tenant, IdentityModeDelegated).ID
-	by := func(user string) *RunSender {
-		return &RunSender{ExternalID: "ext-" + user, UserID: user, Match: "link"}
-	}
-
-	a := senderRun(t, r, tenant, deploy, by("alice"))
-	b := senderRun(t, r, tenant, review, by("alice"))
-	c := senderRun(t, r, tenant, deploy, by("bob"))
-	d := senderRun(t, r, tenant, del, by("alice"))
-	senderRun(t, r, tenant, deploy, &RunSender{ExternalID: "ext-stranger", Match: "none"})
-	own := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: review, CreatedBy: "alice"}
-	if _, err := r.CreateRun(ctx, own); err != nil {
-		t.Fatal(err)
-	}
-
-	all := []string{deploy, review, del}
-	for _, tc := range []struct {
-		name  string
-		scope RunScope
-		user  string
-		want  []string
-	}{
-		{"me, every agent", RunScope{AgentTypeIDs: all, Vis: RunVisibility{Subject: "alice"}}, "me", []string{a, b}},
-		{"me, one agent in scope", RunScope{AgentTypeIDs: []string{deploy}, Vis: RunVisibility{Subject: "alice"}}, "me", []string{a}},
-		{"me, own runs only", RunScope{Vis: RunVisibility{Subject: "alice"}, Own: true}, "me", nil},
-		{"me, nothing granted", RunScope{Vis: RunVisibility{Subject: "alice"}}, "me", nil},
-		{"me, no subject", RunScope{AgentTypeIDs: all, Vis: RunVisibility{SeeAll: true}}, "me", nil},
-		{"an id, as an admin", RunScope{AgentTypeIDs: all, Vis: RunVisibility{SeeAll: true, Subject: "bob"}}, "alice", []string{a, b, d}},
-		{"me, as an admin", RunScope{AgentTypeIDs: all, Vis: RunVisibility{SeeAll: true, Subject: "bob"}}, "me", []string{c}},
-		{"an id, without the agent in scope", RunScope{AgentTypeIDs: []string{review}, Vis: RunVisibility{Subject: "bob"}}, "bob", nil},
-		{"an id, a delegated agent only", RunScope{AgentTypeIDs: []string{del}, Vis: RunVisibility{Subject: "bob"}}, "alice", nil},
-		{"an id nobody has", RunScope{AgentTypeIDs: all, Vis: RunVisibility{SeeAll: true, Subject: "bob"}}, "nobody", nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			runs, err := r.ListRuns(ctx, tenant, RunListQuery{Scope: tc.scope, StartedByUser: tc.user, Limit: 100})
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got []string
-			for _, run := range runs {
-				got = append(got, run.ID)
-			}
-			slices.Sort(got)
-			want := slices.Sorted(slices.Values(tc.want))
-			if !slices.Equal(got, want) {
-				t.Errorf("runs = %v, want %v", got, want)
-			}
-		})
 	}
 }

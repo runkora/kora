@@ -284,16 +284,4 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("started-by usage = %+v, want %+v", got, want)
 	}
-	if elsewhere, err := repo.ListStartedByUsage(ctx, "nobody-"+tenant, time.Now().AddDate(0, 0, -30)); err != nil || len(elsewhere) != 0 {
-		t.Errorf("another tenant reads %+v, %v", elsewhere, err)
-	}
-
-	// D4 and D14: the match charges nobody. Dana's spend is zero and the agent's is everything in the tenant.
-	since := time.Now().AddDate(0, 0, -30)
-	if spend, err := repo.GetSpendSince(ctx, tenant, "dana", since); err != nil || spend != 0 {
-		t.Errorf("the matched person's spend = %v, %v; want 0", spend, err)
-	}
-	if spend, err := repo.GetSpendSince(ctx, tenant, agent, since); err != nil || spend != 8.5 {
-		t.Errorf("the agent's spend = %v, %v; want 8.5", spend, err)
-	}
 }

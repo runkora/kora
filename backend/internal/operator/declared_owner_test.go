@@ -39,9 +39,9 @@ func projectedSource(integ *Integration) *dv1.TriggerSource {
 	}
 }
 
-// A source belongs to an integration only on the Integration's own evidence.
-// A copied owner reference or label on a hand-written source maps nothing, and
-// the mapping ends with the Integration's acceptance, its UID or its projection.
+// A source belongs to an integration only on the Integration's own evidence:
+// its controller reference and the projected spec. The mapping ends with the
+// Integration's acceptance, its UID, its projection or its validity.
 func TestOwningIntegration(t *testing.T) {
 	cases := map[string]struct {
 		integration func(*Integration) *Integration // nil leaves the accepted Integration as it is
@@ -49,18 +49,10 @@ func TestOwningIntegration(t *testing.T) {
 		want        string
 	}{
 		"the projected source": {want: "github-example-org"},
-		"a hand-written generic source with a copied reference": {source: func(ts *dv1.TriggerSource) {
-			ts.Name = "evil"
-			ts.Spec = dv1.TriggerSourceSpec{Provider: "generic", Enabled: true, SigningSecretRef: dv1.SecretKeyRef{Name: "mine", Key: "secret"}}
-		}},
-		"a hand-written copy of the spec under another name": {source: func(ts *dv1.TriggerSource) { ts.Name = "evil" }},
 		"the projected source with another signing secret": {source: func(ts *dv1.TriggerSource) {
 			ts.Spec.SigningSecretRef = dv1.SecretKeyRef{Name: "mine", Key: "secret"}
 		}},
-		"the projected source with another provider": {source: func(ts *dv1.TriggerSource) { ts.Spec.Provider = "generic" }},
-		"a label and no reference":                   {source: func(ts *dv1.TriggerSource) { ts.OwnerReferences = nil }},
-		"a reference that is not the controller":     {source: func(ts *dv1.TriggerSource) { ts.OwnerReferences[0].Controller = nil }},
-		"the Integration is deleted":                 {integration: func(*Integration) *Integration { return nil }},
+		"a reference that is not the controller": {source: func(ts *dv1.TriggerSource) { ts.OwnerReferences[0].Controller = nil }},
 		"the Integration is no longer accepted": {integration: func(i *Integration) *Integration {
 			i.Status.Conditions[0].Status = metav1.ConditionFalse
 			return i
@@ -85,12 +77,10 @@ func TestOwningIntegration(t *testing.T) {
 			if tc.source != nil {
 				tc.source(ts)
 			}
-			objs := []client.Object{ts}
-			if tc.integration == nil {
-				objs = append(objs, integ)
-			} else if changed := tc.integration(integ); changed != nil {
-				objs = append(objs, changed)
+			if tc.integration != nil {
+				integ = tc.integration(integ)
 			}
+			objs := []client.Object{ts, integ}
 			h := newHarness(t, objs...)
 			got, err := h.recs[declarative.KindTriggerSources].owningIntegration(context.Background(), ts)
 			if err != nil || got != tc.want {

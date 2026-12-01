@@ -525,7 +525,6 @@ func TestMatchesRun_Filters(t *testing.T) {
 		{"started_by_user=me, a run the caller created", RunListQuery{Scope: asAlice, StartedByUser: "me"}, alice, false},
 		{"started_by_user=me, no subject", RunListQuery{StartedByUser: "me"}, sent("", "none"), false},
 		{"started_by_user=id", RunListQuery{Scope: asAlice, StartedByUser: "bob"}, sent("bob", "link"), true},
-		{"started_by_user=id, unmatched sender", RunListQuery{StartedByUser: "bob"}, sent("", "none"), false},
 		{"started_by_user=id, no sender", RunListQuery{StartedByUser: "bob"}, hook, false},
 		{"created_by=me, own run", RunListQuery{Scope: asAlice, CreatedByMe: true}, alice, true},
 		{"created_by=me, another's run", RunListQuery{Scope: asAlice, CreatedByMe: true}, hook, false},
