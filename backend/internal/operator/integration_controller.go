@@ -421,6 +421,11 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 			out.mcpServer.Auth = &MCPServerAuth{Connection: i.Name}
 		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
 			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
+		case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
+			ref := def.Tools.DefaultCredential(spec)
+			out.mcpServer.Auth = &MCPServerAuth{Headers: []MCPServerAuthHeader{{
+				Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: ref.Name, Key: ref.Key},
+			}}}
 		}
 	}
 	return out
@@ -479,6 +484,7 @@ func (i *Integration) contractSpec() integrations.Spec {
 			API: s.Endpoints.API, OAuthAuthorize: s.Endpoints.OAuthAuthorize,
 			OAuthToken: s.Endpoints.OAuthToken, MCP: s.Endpoints.MCP,
 		},
+		PlatformMCP: platformMCPServers[s.Provider].Endpoint,
 	}
 	ref := func(r dv1.SecretKeyRef) integrations.SecretKeyRef {
 		return integrations.SecretKeyRef{Name: r.Name, Key: r.Key}
