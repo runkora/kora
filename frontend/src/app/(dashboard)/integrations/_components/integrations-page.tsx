@@ -53,7 +53,6 @@ const COLUMNS: DataTableColumn<Integration>[] = [
                 size="caption"
                 color={faultVariant(fault) === 'error' ? 'status-error' : 'status-degraded'}
                 truncate
-                title={fault.message}
               >
                 {fault.reason}
               </Text>
