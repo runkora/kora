@@ -10,7 +10,7 @@ import { CopyButton, Modal, ModalBody, ModalHeader, Separator, Stack, Text } fro
 import { ScopeChip } from '@runkora/components';
 import { fmtDate, fmtUsd, fmtWindowSuffix } from '@runkora/utils';
 import type { BudgetAssignment, Grant } from '../_types';
-import type { GrantIdentity } from '../_utils/grant-identity';
+import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
 import { GrantOwnerLink } from './grant-owner-link';
 import { PrincipalBadge } from '@runkora/components';
@@ -50,10 +50,12 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 interface GrantDetailModalProps {
   grant: Grant | null;
   identity: GrantIdentity | null;
+  /** The trigger source behind the grant's principal, when it is one. */
+  source?: GrantSource;
   onClose: () => void;
 }
 
-export function GrantDetailModal({ grant, identity, onClose }: GrantDetailModalProps) {
+export function GrantDetailModal({ grant, identity, source, onClose }: GrantDetailModalProps) {
   const budget = grant ? budgetLines(grant.budget) : [];
   return (
     <Modal open={!!grant} onClose={onClose} size="lg">
@@ -87,7 +89,7 @@ export function GrantDetailModal({ grant, identity, onClose }: GrantDetailModalP
                   <Text size="supporting" color="muted">
                     This grant belongs to {OWNER_NOUN[grant.principal_type]} and is read-only here.
                   </Text>
-                  <GrantOwnerLink grant={grant} />
+                  <GrantOwnerLink grant={grant} source={source} />
                 </Section>
               </>
             )}

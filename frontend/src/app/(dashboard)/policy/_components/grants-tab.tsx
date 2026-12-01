@@ -28,7 +28,6 @@ import type {
 import type { BudgetAssignment, Grant, PrincipalType } from '../_types';
 import { resolveGrantIdentity } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
-import { GrantSourcesProvider, useGrantSources } from './grant-sources';
 import { isGrantEditable } from '../_utils/grant-owner';
 
 // budgetSummary renders "$50.00/mo · $5.00/run" for a grant budget.
@@ -177,189 +176,190 @@ export function GrantsTab({
   );
 
   return (
-    <GrantSourcesProvider value={sourceAttribution}>
-      <Stack gap="comfortable">
-        {/* Header */}
-        <PageSectionHeader
-          title="Grants"
-          description="Permission grants assigned to principals in your tenant."
-          action={
-            <PermissionHint allowed={canWrite} action="create grants">
-              <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
-                <Icon name="plus" />
-                Create Grant
-              </Button>
-            </PermissionHint>
-          }
-        />
+    <Stack gap="comfortable">
+      {/* Header */}
+      <PageSectionHeader
+        title="Grants"
+        description="Permission grants assigned to principals in your tenant."
+        action={
+          <PermissionHint allowed={canWrite} action="create grants">
+            <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
+              <Icon name="plus" />
+              Create Grant
+            </Button>
+          </PermissionHint>
+        }
+      />
 
-        {/* Info box */}
-        <Callout>
-          <Text size="caption" color="muted">
-            Grants assign specific scopes directly to a principal. Unlike roles (which map OIDC
-            claims to scopes), grants are explicit: they apply regardless of how the principal
-            authenticates. You create and delete grants for people here. Agent, trigger and token
-            grants are managed by the agent, trigger or token they belong to.
+      {/* Info box */}
+      <Callout>
+        <Text size="caption" color="muted">
+          Grants assign specific scopes directly to a principal. Unlike roles (which map OIDC claims
+          to scopes), grants are explicit: they apply regardless of how the principal authenticates.
+          You create and delete grants for people here. Agent, trigger and token grants are managed
+          by the agent, trigger or token they belong to.
+        </Text>
+      </Callout>
+
+      {error && (
+        <Alert variant="error">
+          <Icon name="triangle-alert" color="status-error" />
+          <Text size="caption" color="status-error">
+            {error}
           </Text>
-        </Callout>
+        </Alert>
+      )}
 
-        {error && (
-          <Alert variant="error">
-            <Icon name="triangle-alert" color="status-error" />
-            <Text size="caption" color="status-error">
-              {error}
-            </Text>
-          </Alert>
-        )}
-
-        {/* Search + filter chips + view toggle — card mode only; list mode toolbar is owned by DataTable */}
-        {viewMode === 'cards' && (
-          <>
-            <Stack direction="horizontal" align="center" justify="between">
-              <Stack asChild grow maxWidth="compact">
-                <Input
-                  placeholder="Search grants..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </Stack>
-              <ViewToggle viewMode={viewMode} onToggle={setViewMode} />
+      {/* Search + filter chips + view toggle — card mode only; list mode toolbar is owned by DataTable */}
+      {viewMode === 'cards' && (
+        <>
+          <Stack direction="horizontal" align="center" justify="between">
+            <Stack asChild grow maxWidth="compact">
+              <Input
+                placeholder="Search grants..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             </Stack>
+            <ViewToggle viewMode={viewMode} onToggle={setViewMode} />
+          </Stack>
 
-            <Stack direction="horizontal" align="center" justify="between">
-              <Stack direction="horizontal" align="center" gap="snug" wrap>
+          <Stack direction="horizontal" align="center" justify="between">
+            <Stack direction="horizontal" align="center" gap="snug" wrap>
+              <FilterChip
+                label="All"
+                count={grants.length}
+                active={typeFilter === 'all'}
+                onClick={() => setTypeFilter('all')}
+              />
+              {PRINCIPAL_TYPES.map((type) => (
                 <FilterChip
-                  label="All"
-                  count={grants.length}
-                  active={typeFilter === 'all'}
-                  onClick={() => setTypeFilter('all')}
+                  key={type}
+                  label={principalLabel(type)}
+                  count={typeCounts[type] ?? 0}
+                  active={typeFilter === type}
+                  onClick={() => setTypeFilter(type)}
                 />
-                {PRINCIPAL_TYPES.map((type) => (
-                  <FilterChip
-                    key={type}
-                    label={principalLabel(type)}
-                    count={typeCounts[type] ?? 0}
-                    active={typeFilter === type}
-                    onClick={() => setTypeFilter(type)}
-                  />
-                ))}
-              </Stack>
-              <Text size="caption" color="subtle">
-                {filtered.length} shown · {total} total
-              </Text>
+              ))}
             </Stack>
-          </>
-        )}
+            <Text size="caption" color="subtle">
+              {filtered.length} shown, {total} total
+            </Text>
+          </Stack>
+        </>
+      )}
 
-        {/* Content */}
-        {viewMode === 'cards' ? (
-          filtered.length === 0 ? (
-            search || typeFilter !== 'all' ? (
-              <EmptyState
-                icon="search"
-                title="No matches"
-                description="No grants match your current filters. Try adjusting your search or clearing the filter."
-              />
-            ) : (
-              <EmptyState
-                icon="shield-check"
-                title="No grants yet"
-                description="Grants assign scopes directly to principals. Create your first grant to give a person access to specific operations."
-                action={
-                  <PermissionHint allowed={canWrite} action="create grants">
-                    <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
-                      <Icon name="plus" />
-                      Create Grant
-                    </Button>
-                  </PermissionHint>
-                }
-              />
-            )
+      {/* Content */}
+      {viewMode === 'cards' ? (
+        filtered.length === 0 ? (
+          search || typeFilter !== 'all' ? (
+            <EmptyState
+              icon="search"
+              title="No matches"
+              description="No grants match your current filters. Try adjusting your search or clearing the filter."
+            />
           ) : (
-            <GrantCardGrid
-              grants={filtered}
-              patAttribution={patAttribution}
-              userAttribution={userAttribution}
-              onDelete={setDeleteCandidate}
-              canWrite={canWrite}
+            <EmptyState
+              icon="shield-check"
+              title="No grants yet"
+              description="Grants assign scopes directly to principals. Create your first grant to give a person access to specific operations."
+              action={
+                <PermissionHint allowed={canWrite} action="create grants">
+                  <Button size="sm" disabled={!canWrite} onClick={() => setCreating(true)}>
+                    <Icon name="plus" />
+                    Create Grant
+                  </Button>
+                </PermissionHint>
+              }
             />
           )
         ) : (
-          <GrantTable
-            grants={grants}
+          <GrantCardGrid
+            grants={filtered}
             patAttribution={patAttribution}
             userAttribution={userAttribution}
-            onSelect={setSelectedGrant}
+            sources={sourceAttribution}
             onDelete={setDeleteCandidate}
             canWrite={canWrite}
-            viewToggle={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
           />
-        )}
-
-        {/* Pagination */}
-        {total > limit && <GrantsPagination page={page} limit={limit} total={total} />}
-
-        {/* Delete confirmation modal */}
-        <ConfirmDialog
-          open={!!deleteCandidate}
-          title="Delete Grant"
-          description="Remove this grant? This action cannot be undone."
-          confirmLabel="Delete"
-          size="md"
-          confirming={deletingId === deleteCandidate?.id}
-          error={deleteError}
-          onConfirm={() => deleteCandidate && void handleDeleteConfirm(deleteCandidate.id)}
-          onClose={() => {
-            setDeleteCandidate(null);
-            setDeleteError(null);
-          }}
-        >
-          {deleteCandidate && (
-            <Card subtle>
-              <CardContent padded compact>
-                <Stack gap="snug">
-                  <Stack direction="horizontal" align="center" gap="snug">
-                    <PrincipalBadge type={deleteCandidate.principal_type} />
-                    <Text size="caption" mono weight="emphasis">
-                      {deleteCandidate.principal_id}
-                    </Text>
-                  </Stack>
-                  <Stack direction="horizontal" gap="tight" wrap>
-                    {deleteCandidate.scopes.map((s) => (
-                      <ScopeChip key={s} scope={s} />
-                    ))}
-                  </Stack>
-                </Stack>
-              </CardContent>
-            </Card>
-          )}
-        </ConfirmDialog>
-
-        <GrantDetailModal
-          grant={selectedGrant}
-          identity={
-            selectedGrant
-              ? resolveGrantIdentity(
-                  selectedGrant,
-                  patAttribution,
-                  userAttribution,
-                  sourceAttribution,
-                )
-              : null
-          }
-          onClose={() => setSelectedGrant(null)}
+        )
+      ) : (
+        <GrantTable
+          grants={grants}
+          patAttribution={patAttribution}
+          userAttribution={userAttribution}
+          sources={sourceAttribution}
+          onSelect={setSelectedGrant}
+          onDelete={setDeleteCandidate}
+          canWrite={canWrite}
+          viewToggle={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
         />
+      )}
 
-        {creating && (
-          <CreateGrantWizard
-            availableScopes={availableScopes}
-            scopeOptions={scopeOptions}
-            onClose={() => setCreating(false)}
-            onCreated={() => router.refresh()}
-          />
+      {/* Pagination */}
+      {total > limit && <GrantsPagination page={page} limit={limit} total={total} />}
+
+      {/* Delete confirmation modal */}
+      <ConfirmDialog
+        open={!!deleteCandidate}
+        title="Delete Grant"
+        description="Remove this grant? This action cannot be undone."
+        confirmLabel="Delete"
+        size="md"
+        confirming={deletingId === deleteCandidate?.id}
+        error={deleteError}
+        onConfirm={() => deleteCandidate && void handleDeleteConfirm(deleteCandidate.id)}
+        onClose={() => {
+          setDeleteCandidate(null);
+          setDeleteError(null);
+        }}
+      >
+        {deleteCandidate && (
+          <Card subtle>
+            <CardContent padded compact>
+              <Stack gap="snug">
+                <Stack direction="horizontal" align="center" gap="snug">
+                  <PrincipalBadge type={deleteCandidate.principal_type} />
+                  <Text size="caption" mono weight="emphasis">
+                    {deleteCandidate.principal_id}
+                  </Text>
+                </Stack>
+                <Stack direction="horizontal" gap="tight" wrap>
+                  {deleteCandidate.scopes.map((s) => (
+                    <ScopeChip key={s} scope={s} />
+                  ))}
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
         )}
-      </Stack>
-    </GrantSourcesProvider>
+      </ConfirmDialog>
+
+      <GrantDetailModal
+        grant={selectedGrant}
+        identity={
+          selectedGrant
+            ? resolveGrantIdentity(
+                selectedGrant,
+                patAttribution,
+                userAttribution,
+                sourceAttribution,
+              )
+            : null
+        }
+        source={selectedGrant ? sourceAttribution[selectedGrant.principal_id] : undefined}
+        onClose={() => setSelectedGrant(null)}
+      />
+
+      {creating && (
+        <CreateGrantWizard
+          availableScopes={availableScopes}
+          scopeOptions={scopeOptions}
+          onClose={() => setCreating(false)}
+          onCreated={() => router.refresh()}
+        />
+      )}
+    </Stack>
   );
 }
 
@@ -409,16 +409,17 @@ function GrantCardGrid({
   grants,
   patAttribution,
   userAttribution,
+  sources,
   onDelete,
   canWrite,
 }: {
   grants: Grant[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
+  sources: Record<string, GrantSource>;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
 }) {
-  const sources = useGrantSources();
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {grants.map((grant) => {
@@ -487,7 +488,7 @@ function GrantCardGrid({
                     </Button>
                   </PermissionHint>
                 ) : (
-                  <GrantOwnerLink grant={grant} />
+                  <GrantOwnerLink grant={grant} source={sources[grant.principal_id]} />
                 )}
               </Stack>
             </CardFooter>
@@ -506,6 +507,7 @@ function GrantTable({
   grants,
   patAttribution,
   userAttribution,
+  sources,
   onSelect,
   onDelete,
   canWrite,
@@ -514,12 +516,12 @@ function GrantTable({
   grants: Grant[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
+  sources: Record<string, GrantSource>;
   onSelect: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
   viewToggle: React.ReactNode;
 }) {
-  const sources = useGrantSources();
   const columns = useMemo<DataTableColumn<Grant>[]>(
     () => [
       {
@@ -653,7 +655,7 @@ function GrantTable({
               </Button>
             </PermissionHint>
           ) : (
-            <GrantOwnerLink grant={g} />
+            <GrantOwnerLink grant={g} source={sources[g.principal_id]} />
           ),
       },
     ],
