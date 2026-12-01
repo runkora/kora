@@ -30,9 +30,9 @@ Backends are MCP servers declared as `MCPServer` custom resources. The operator 
 `kora-mcp` reads integrations and the people behind trigger-started runs:
 
 - `integrations.list` and `integrations.get` read the tenant's integrations from `kora-agents` and need `platform:integrations:read`.
-- `analytics.started_by` reads the model usage of trigger-started runs for each matched person from the inference gateway and needs `platform:analytics:read`.
-- The `started_by_user` argument of `runs.list` keeps the runs whose sender was matched to a user id, or to the caller for `me`.
-- The `sender_user` argument of `triggers.deliveries.list` keeps the deliveries whose sender was matched to a user id, or to the caller for `me`.
+- `analytics.started_by` reads the model usage of trigger-started runs for each linked person from the inference gateway and needs `platform:analytics:read`.
+- The `started_by_user` argument of `runs.list` keeps runs started from an integration by a user id, or by the caller for `me`.
+- The `sender_user` argument of `triggers.deliveries.list` keeps deliveries from a user id, or from the caller for `me`.
 
 ## ADRs
 

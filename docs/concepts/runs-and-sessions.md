@@ -80,7 +80,7 @@ The agent reads the sender in the header kora puts before each trigger message:
 [kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by Slack account dana (not linked to a person)]
 ```
 
-A matched sender appears as the person's display name and the match method. An unmatched sender, and a matched person whose display name kora fills from their subject, appear as the provider and the name of the outside account. The sender chooses that name. A Slack sender's name comes from the integration's bot token, and with no `slack.botTokenRef` an unmatched Slack sender adds nothing to the header. The header carries no outside user id and no kora user id.
+A linked sender appears as the person's display name and how the account was linked. An unmatched sender, and a matched person whose display name kora fills from their subject, appear as the provider and the name of the outside account. The sender chooses that name. A Slack sender's name comes from the integration's bot token, and with no `slack.botTokenRef` an unmatched Slack sender adds nothing to the header. The header carries no outside user id and no kora user id.
 
 `GET /api/v1/runs` and `GET /api/v1/runs/stream` take `started_by_user`, a user id or `me`, and keep the runs the caller can already read whose sender was matched to that person. Their `q` search also matches the sender's name and the matched person's display name. `GET /v1/analytics/started-by` totals the model usage of trigger-started runs for each matched person and needs `platform:analytics:read`. In the kora MCP server, `runs.list` takes the same `started_by_user` argument and `analytics.started_by` reads the same usage.
 
