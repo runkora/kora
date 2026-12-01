@@ -54,9 +54,12 @@ describe('StarterMark', () => {
     },
   });
 
-  it("shows a trigger's matched sender as the person", () => {
+  it("shows a trigger's matched sender as the person over the trigger's mark", () => {
     renderWithProviders(<StarterMark row={triggered({ name: 'Dana Lee', matched: true })} />);
-    expect(screen.getByRole('img', { name: 'Started by Dana Lee' })).toHaveTextContent('DL');
+    const mark = screen.getByRole('img', { name: 'Started by Dana Lee via pr-review' });
+    expect(mark).toHaveTextContent('DL');
+    // The trigger kind's icon sits behind the person.
+    expect(mark.querySelector('svg')).not.toBeNull();
   });
 
   it('keeps the trigger mark for an unmatched sender and names the sender beside the trigger', () => {
