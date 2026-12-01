@@ -1186,108 +1186,106 @@ function TriggerDetailModalBody({
                       // A generic HMAC or Standard Webhooks sender may issue its own
                       // secret, or be given a generated one.
                       const pastes = takesPastedSecret(genericMethod ?? '');
-                      const standalone =
-                        source !== undefined &&
-                        !source.integration &&
-                        isIntegrationProvider(source.provider);
                       const providerLabel = providerName(source?.provider ?? '');
+                      const provider =
+                        source !== undefined && isIntegrationProvider(source.provider)
+                          ? source.provider
+                          : undefined;
+                      // An Integration's source takes its secret from the Integration. A GitHub
+                      // or Slack source no Integration owns takes no deliveries, so it has no
+                      // secret to rotate. Any other source rotates its own.
+                      let secret: {
+                        info?: ReactNode;
+                        description: string;
+                        action?: ReactNode;
+                        body?: ReactNode;
+                      } | null = null;
+                      if (hasSigningSecret && source?.integration) {
+                        secret = {
+                          description: `The signing secret comes from the ${source.integration} Integration.`,
+                          action: (
+                            <IntegrationMark
+                              integration={source.integration}
+                              provider={provider}
+                              label="Open integration"
+                            />
+                          ),
+                          body: <RejectedRequests source={source} />,
+                        };
+                      } else if (hasSigningSecret && source !== undefined && provider) {
+                        secret = {
+                          description: `This source takes no deliveries. A ${providerLabel} source comes from a ${providerLabel} Integration.`,
+                        };
+                      } else if (hasSigningSecret && source !== undefined) {
+                        secret = {
+                          info: (
+                            <SigningInfo
+                              note={
+                                genericMethod === undefined
+                                  ? undefined
+                                  : verificationNote(genericMethod)
+                              }
+                            />
+                          ),
+                          description:
+                            genericMethod !== undefined
+                              ? `${verificationNote(genericMethod)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
+                              : 'Replaces the secret deliveries are signed with. The old one stops working the moment you rotate.',
+                          action: (
+                            <Button
+                              variant="warning"
+                              size="sm"
+                              disabled={onRotateSecret === undefined || rotating}
+                              onClick={() => setRotateOpen(true)}
+                            >
+                              {rotating ? 'Rotating…' : 'Rotate'}
+                            </Button>
+                          ),
+                          body: (
+                            <>
+                              {/* A secret the sender issued is pasted in, never generated here. */}
+                              {pastes && field}
+                              {/* The stored secret is write-once and never returned on reads;
+                              only a rotation mints something to show. */}
+                              {rotatedSecret !== null && (
+                                <Stack gap="snug">
+                                  <PlainRow
+                                    actions={<CopyButton value={rotatedSecret} label="Copy" />}
+                                  >
+                                    <Text mono size="caption">
+                                      {rotatedSecret}
+                                    </Text>
+                                  </PlainRow>
+                                  <Text size="caption" color="subtle">
+                                    Update your provider with this secret now. It is shown once and
+                                    cannot be recovered.
+                                  </Text>
+                                </Stack>
+                              )}
+                              <RejectedRequests source={source} />
+                            </>
+                          ),
+                        };
+                      }
                       return (
                         <Stack gap="comfortable">
-                          {hasSigningSecret && source?.integration !== undefined && (
+                          {secret && (
                             <DangerZone
                               tone="warning"
                               title={
-                                <Text as="span" size="supporting" weight="emphasis">
-                                  Signing secret
-                                </Text>
+                                <Stack direction="horizontal" gap="tight" align="center">
+                                  <Text as="span" size="supporting" weight="emphasis">
+                                    Signing secret
+                                  </Text>
+                                  {secret.info}
+                                </Stack>
                               }
-                              description={`The signing secret comes from the ${source.integration} Integration.`}
-                              action={
-                                <IntegrationMark
-                                  integration={source.integration}
-                                  provider={
-                                    isIntegrationProvider(source.provider)
-                                      ? source.provider
-                                      : undefined
-                                  }
-                                  label="Open integration"
-                                />
-                              }
+                              description={secret.description}
+                              action={secret.action}
                             >
-                              <RejectedRequests source={source} />
+                              {secret.body}
                             </DangerZone>
                           )}
-                          {/* A GitHub or Slack source no Integration owns takes no deliveries,
-                          so it has no secret to rotate. */}
-                          {hasSigningSecret && standalone && (
-                            <DangerZone
-                              tone="warning"
-                              title={
-                                <Text as="span" size="supporting" weight="emphasis">
-                                  Signing secret
-                                </Text>
-                              }
-                              description={`This source takes no deliveries. A ${providerLabel} source comes from a ${providerLabel} Integration.`}
-                            />
-                          )}
-                          {hasSigningSecret &&
-                            source !== undefined &&
-                            !source.integration &&
-                            !standalone && (
-                              <DangerZone
-                                tone="warning"
-                                title={
-                                  <Stack direction="horizontal" gap="tight" align="center">
-                                    <Text as="span" size="supporting" weight="emphasis">
-                                      Signing secret
-                                    </Text>
-                                    <SigningInfo
-                                      note={
-                                        genericMethod === undefined
-                                          ? undefined
-                                          : verificationNote(genericMethod)
-                                      }
-                                    />
-                                  </Stack>
-                                }
-                                description={
-                                  genericMethod !== undefined
-                                    ? `${verificationNote(genericMethod)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
-                                    : 'Replaces the secret deliveries are signed with. The old one stops working the moment you rotate.'
-                                }
-                                action={
-                                  <Button
-                                    variant="warning"
-                                    size="sm"
-                                    disabled={onRotateSecret === undefined || rotating}
-                                    onClick={() => setRotateOpen(true)}
-                                  >
-                                    {rotating ? 'Rotating…' : 'Rotate'}
-                                  </Button>
-                                }
-                              >
-                                {/* A secret the sender issued is pasted in, never generated here. */}
-                                {pastes && field}
-                                {/* The stored secret is write-once and never returned on
-                              reads; only a rotation mints something to show. */}
-                                {rotatedSecret !== null && (
-                                  <Stack gap="snug">
-                                    <PlainRow
-                                      actions={<CopyButton value={rotatedSecret} label="Copy" />}
-                                    >
-                                      <Text mono size="caption">
-                                        {rotatedSecret}
-                                      </Text>
-                                    </PlainRow>
-                                    <Text size="caption" color="subtle">
-                                      Update your provider with this secret now. It is shown once
-                                      and cannot be recovered.
-                                    </Text>
-                                  </Stack>
-                                )}
-                                <RejectedRequests source={source} />
-                              </DangerZone>
-                            )}
                           {!managed && (
                             <DangerZone
                               title={
