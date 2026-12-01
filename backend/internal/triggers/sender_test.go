@@ -380,3 +380,26 @@ func TestJoinRun_SendsSender(t *testing.T) {
 		t.Errorf("messages = %+v, want one carrying %+v", deps.agents.messages, sender)
 	}
 }
+
+// Identity matches a person whose profile holds only the subject fallback with
+// no name, and the template reads the account name alone.
+func TestSender_MatchedPersonWithNoNameInTheTemplate(t *testing.T) {
+	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}}
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	mustTrigger(t, deps.triggers, src.ID, nil, "Review for {{ meta.sender.user_name }} {{ meta.sender.name }}")
+	deps.repo.mu.Lock()
+	deps.repo.sources[src.ID].Integration = testIntegration
+	deps.repo.mu.Unlock()
+	svc.SetSenderLinks(links, func(context.Context) (string, error) { return "system-tok", nil })
+
+	d := ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
+
+	call, ok := deps.agents.lastCall()
+	if !ok || !strings.Contains(call.initialMessage, `"meta.sender.user_name": ""`) || !strings.Contains(call.initialMessage, `"meta.sender.name": "dana-lee"`) {
+		t.Errorf("prompt %q, want the account name and no person name", call.initialMessage)
+	}
+	if d.Sender == nil || d.Sender.UserName != "" || d.Sender.Match != identityclient.SenderMatchLink {
+		t.Errorf("delivery sender = %+v, want the match with no person name", d.Sender)
+	}
+}

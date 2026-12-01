@@ -69,7 +69,7 @@ func TestSendMessage_JoinedSenderReachesAgent(t *testing.T) {
 }
 
 // The sender of a joined message is a record, and the message is not a person's
-// turn.
+// turn. TestPostgres_JoinedMessageSender holds the run to its principal and starting sender.
 func TestSendMessage_JoinedSenderChangesNoPrincipal(t *testing.T) {
 	svc, repo, sm := joinedRunSetup(t)
 	ctx := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger-source:src-1")
