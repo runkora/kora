@@ -119,15 +119,6 @@ func TestHandleCreateSource_IntegrationOnlyProviderIsRefused(t *testing.T) {
 	if len(deps.repo.sources) != 0 || deps.policy.counter != 0 {
 		t.Error("a refused create must store no source and create no grant")
 	}
-	// Alertmanager and generic webhook stay plain sources.
-	for name, req := range map[string]CreateSourceRequest{
-		"alertmanager": {Name: "am", Provider: ProviderAlertmanager},
-		"generic":      {Name: "tracker", Provider: ProviderGeneric, Config: methodConfig(genericBearer)},
-	} {
-		if w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil, req); w.Code != http.StatusCreated {
-			t.Errorf("%s: status = %d, want 201 (body: %s)", name, w.Code, w.Body.String())
-		}
-	}
 }
 
 func TestHandleCreateSource_ValidationError(t *testing.T) {

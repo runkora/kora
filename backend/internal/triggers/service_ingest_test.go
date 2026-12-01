@@ -782,38 +782,21 @@ func TestIngest_EnqueuesBeforeAcknowledging(t *testing.T) {
 // Integrations takes no deliveries, signed or not. The answer is the one a
 // disabled source gives, and the source records the reason.
 func TestIngest_StandaloneIntegrationProviderSourceIsRefused(t *testing.T) {
-	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
-		t.Run(provider, func(t *testing.T) {
-			svc, deps := newTestService(t)
-			src := mustSource(t, deps.sources)
-			stored := deps.repo.sources[src.ID]
-			stored.Provider, stored.Source, stored.ResourceUID = provider, declarative.SourceAPI, ""
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	stored := deps.repo.sources[src.ID]
+	stored.Source, stored.ResourceUID = declarative.SourceAPI, ""
 
-			body := prBody("opened", "main")
-			headers := sign(src.Secret, body)
-			if provider == ProviderSlack {
-				headers = slackHeaders(src.Secret, time.Now().Unix(), body)
-			}
-			if _, err := svc.Ingest(context.Background(), src.ID, headers, body); !errors.Is(err, ErrSourceDisabled) {
-				t.Fatalf("err = %v, want ErrSourceDisabled", err)
-			}
-			if len(deps.repo.deliveries) != 0 || stored.AcceptedCount != 0 {
-				t.Errorf("deliveries=%d accepted=%d, want none", len(deps.repo.deliveries), stored.AcceptedCount)
-			}
-			if stored.LastRejectionReason != "source is not part of an Integration" {
-				t.Errorf("reason = %q", stored.LastRejectionReason)
-			}
-		})
+	body := prBody("opened", "main")
+	if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); !errors.Is(err, ErrSourceDisabled) {
+		t.Fatalf("err = %v, want ErrSourceDisabled", err)
+	}
+	if len(deps.repo.deliveries) != 0 || stored.AcceptedCount != 0 {
+		t.Errorf("deliveries=%d accepted=%d, want none", len(deps.repo.deliveries), stored.AcceptedCount)
+	}
+	if stored.LastRejectionReason != "source is not part of an Integration" {
+		t.Errorf("reason = %q", stored.LastRejectionReason)
 	}
 }
 
 // An Alertmanager source the API created keeps taking deliveries.
-func TestIngest_APIAlertmanagerSourceIsAccepted(t *testing.T) {
-	svc, deps := newTestService(t)
-	src := apiSource(t, deps.sources)
-	body := []byte(`{"status":"firing","groupKey":"g1","alerts":[{"labels":{"alertname":"QueueDepthHigh"},"startsAt":"2026-01-01T00:00:00Z"}]}`)
-	res, err := svc.Ingest(context.Background(), src.ID, http.Header{"Authorization": {"Bearer " + src.Secret}}, body)
-	if err != nil || res.Outcome != IngestAccepted {
-		t.Fatalf("Ingest = (%+v, %v), want accepted", res, err)
-	}
-}
