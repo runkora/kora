@@ -582,9 +582,9 @@ export function participantsOf(run: RunView): Participant[] {
     if (sender) starter = sender;
     const outside =
       e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : undefined;
-    // An event is the starter's when it carries the starter's outside id. An event from before
-    // the id was recorded has only a name, which Slack fills with that id.
-    const account = outside !== undefined ? (actor?.external_id ?? outside) : undefined;
+    // An event is the starter's only when it carries the starter's outside id. A name is never
+    // an id: a GitHub login can read like another account's numeric id.
+    const account = outside !== undefined ? actor?.external_id : undefined;
     const again = account !== undefined && account === starter?.externalId ? starter : undefined;
     const id =
       (sender ?? again)?.key ??

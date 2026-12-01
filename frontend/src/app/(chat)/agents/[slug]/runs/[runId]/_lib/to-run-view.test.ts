@@ -455,10 +455,13 @@ describe('people', () => {
         { kind: 'trigger', url: 'https://example.slack.com/1', label: 't', provider: 'slack' },
       ],
     } as RunWithAttribution;
-    // The Slack event names its person by the same id, and a later one counts as the starter.
+    // A later Slack event that carries the starter's id counts as the starter.
     const turns: Turn[] = [
       human('h1', 'start', { event: eventBy('U04DANA01') }),
-      joined('h2', 'U04DANA01'),
+      human('h2', 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name: 'U04DANA01', kind: 'person', external_id: 'U04DANA01' } },
+      }),
     ];
     const ps = participantsOf(toRunView(hookState({ runState: 'active', turns, run: slack })));
     expect(ps).toEqual([
@@ -509,8 +512,8 @@ describe('people', () => {
   });
 
   it("counts a later event that carries the starter's outside id as the starter, whatever its name", () => {
-    const by = (name: string, external_id: string) =>
-      human(`h-${name}`, 'again', {
+    const by = (name: string, external_id?: string) =>
+      human(`h-${name}-${external_id}`, 'again', {
         fromTrigger: 'review-pr',
         event: { ...EVENT, actor: { name, kind: 'person', external_id } },
       });
@@ -521,7 +524,7 @@ describe('people', () => {
       user_name: 'Dana Lee',
       match: 'link',
     };
-    const ps = people(sender, EVENT, [by('dana-renamed', '4821'), by('4821', '9377')]);
+    const ps = people(sender, EVENT, [by('dana-renamed', '4821'), by('4821', '9377'), by('4821')]);
     expect(ps).toEqual([
       {
         id: 'id:u9',
@@ -532,6 +535,14 @@ describe('people', () => {
       // Named like the starter's id, and a different account by its own.
       {
         id: 'ext:9377',
+        name: '4821',
+        kind: 'person',
+        details: ['1 message from GitHub'],
+        outside: 'GitHub',
+      },
+      // Named like the starter's id with no id of its own: not the starter.
+      {
+        id: 'actor:4821',
         name: '4821',
         kind: 'person',
         details: ['1 message from GitHub'],
