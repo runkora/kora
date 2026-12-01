@@ -12,7 +12,7 @@ import { ApiRoute, APP_ROUTES } from '@runkora/lib/routing';
 import type { AnalyticsDays } from '../../_types';
 
 /** The most runs one read counts; more reads as this many and over. */
-export const STARTED_FOR_ME_LIMIT = 200;
+const STARTED_FOR_ME_LIMIT = 200;
 
 /** The runs list keeps the quick filter in `quick`. */
 const STARTED_BY_ME_RUNS = `${APP_ROUTES.runs}?quick=started-by-me`;

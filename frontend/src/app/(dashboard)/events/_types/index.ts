@@ -285,7 +285,7 @@ export function withoutOutsideIds(e: KoraEvent): KoraEvent {
 }
 
 /** A person a run or delivery event names by id: who started it, and who sent a run its message. */
-export interface EventPerson {
+interface EventPerson {
   label: 'Started by' | 'Message from';
   userId: string;
 }

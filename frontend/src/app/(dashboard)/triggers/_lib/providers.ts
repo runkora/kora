@@ -8,7 +8,7 @@ import type { IconName } from '@runkora/hades';
 import type { SourceCategory } from '../_types';
 import { GENERIC_PROVIDER } from './generic-source';
 
-export const SLACK_PROVIDER = 'slack';
+const SLACK_PROVIDER = 'slack';
 
 export const PROVIDERS: { id: string; name: string; description: string; icon: IconName }[] = [
   {

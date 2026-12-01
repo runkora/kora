@@ -8,7 +8,7 @@
 import { useMemo, useState } from 'react';
 import type { DeliveryRow } from '../_types';
 
-export interface SenderPerson {
+interface SenderPerson {
   id: string;
   name: string;
 }
