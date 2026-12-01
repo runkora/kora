@@ -210,6 +210,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
+	// Server returns the display name and description of the projected MCP
+	// server. spec.DisplayName already holds the default account label.
+	Server(spec Spec) (displayName, description string)
 }
 
 // Register adds a Definition. Each integration package calls it from init.
@@ -346,7 +349,7 @@ The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
 *   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
-*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` is the integration's display name. `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
+*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions in the `<owner>` organization." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
 
@@ -451,7 +454,11 @@ An `Integration` is:
 
 The trigger count is a query-time read of tables that `kora-triggers` owns, and the `failing` check reads `mcp_tools`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits query-time reads across services. The counts of people who have linked an account come from identity and need `identity:users:read`. The console hides the people column for a caller without that scope.
 
-The console marks a connection, an MCP server and a trigger source as part of an integration by matching its name against `connection`, `mcp_server` and `trigger_source` in this response. The three existing read APIs keep their shapes.
+The console marks a connection, an MCP server and a trigger source as part of an integration by matching its name against `connection`, `mcp_server` and `trigger_source` in this response. The three existing reads also carry the owning `Integration`'s name as `integration`, omitted for a standalone resource:
+
+*   A connection catalog entry in `GET /api/v1/connections` reads it from the `connections.json` entry.
+*   A server in the tool gateway's `GET /v1/servers` reads it from the `servers.json` entry.
+*   A trigger source in `GET /api/v1/trigger-sources` and the `SourcePayload` of the `triggers.source.*` events read it from the `webhook_sources` row.
 
 ### 7. Trigger Source Reference
 
@@ -496,7 +503,7 @@ The operator accepts `auth.connection` only on the pair an `Integration` project
 *   The `MCPServer` reconciler marks any other server `Invalid` with reason `SpecInvalid`, and the aggregator leaves it out of `servers.json`. The reconciler watches the `Integration` and the `Connection` that share the server's name.
 *   An `Integration` whose spec becomes invalid loses its minted credential until the spec is valid again. Its children stay.
 
-For an accepted server the aggregator writes the connection name to the `servers.json` entry as `auth_connection`. For every server an `Integration` projects it writes the namespace as `integration_namespace` and the `Integration`'s `status.endpointPins` as `endpoint_pins`. The connection aggregator writes three fields to the `connections.json` entry of a connection that passes the rule: the `Integration`'s name as `integration`, its namespace as `namespace` and its pins as `endpoint_pins`.
+For an accepted server the aggregator writes the connection name to the `servers.json` entry as `auth_connection`. For every server an `Integration` projects it writes the namespace as `integration_namespace` and the `Integration`'s `status.endpointPins` as `endpoint_pins`. It writes the `Integration`'s name as `integration` when the `Integration` projects the server with its current endpoint. The connection aggregator writes three fields to the `connections.json` entry of a connection that passes the rule: the `Integration`'s name as `integration`, its namespace as `namespace` and its pins as `endpoint_pins`.
 
 **Mint endpoint.** The egress gateway serves `POST /internal/connections/{name}/token` on its admin listener under the base path `/api/v1`, beside `GET /connections`:
 
