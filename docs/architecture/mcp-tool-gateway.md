@@ -19,19 +19,24 @@ The tool-gateway is one image in two modes.
 
 ## Backends
 
-Backends are MCP servers declared as `MCPServer` custom resources. The operator aggregates every `MCPServer` across namespaces into the `servers.json` registry the gateway mounts and hot-reloads. `kora-mcp` is the platform MCP server, registered globally, providing agent access to manage and set up the runkora platform. Each tenant MCP server is declared in the tenant's namespace, and the tool-gateway governs any custom or open source MCP with the same authorisation and scope registration. The proxy reaches an in-cluster backend over streamable-http on the spire-mTLS mesh, and an external one over HTTPS through an operator-rendered ServiceEntry. The caller identity (platform JWT of the user) is forwarded to a backend only when that server opts in for `callerIdentity: forward` and is registered globally. A forwarded token lets the backend act on behalf of the user by impersonation. For a delegated run the run's delegation token is forwarded with it. A server that declares `spec.auth` receives static credential headers instead, read from the operator-rendered `kora-mcp-server-secrets` Secret on every introspection and tool call ([static credentials ADR](../adr/2026-10-22-mcp-server-static-credentials.md)). Every backend receives the run an agent calls from in the `X-Kora-Run-Id` header ([event spine ADR](../adr/2026-11-06-event-spine.md), section 7). The gateway follows no redirects from a backend.
+Backends are MCP servers declared as `MCPServer` custom resources. The operator aggregates every `MCPServer` across namespaces into the `servers.json` registry the gateway mounts and hot-reloads. `kora-mcp` is the platform MCP server, registered globally, providing agent access to manage and set up the runkora platform. Each tenant MCP server is declared in the tenant's namespace, and the tool-gateway governs any custom or open source MCP with the same authorisation and scope registration. The proxy reaches an in-cluster backend over streamable-http on the spire-mTLS mesh, and an external one over HTTPS through an operator-rendered ServiceEntry. The caller identity (platform JWT of the user) is forwarded to a backend only when that server opts in for `callerIdentity: forward` and is registered globally. A forwarded token lets the backend act on behalf of the user by impersonation. For a delegated run the run's delegation token is forwarded with it. A server that declares `spec.auth` receives static credential headers instead, read from the operator-rendered `kora-mcp-server-secrets` Secret on every introspection and tool call ([static credentials ADR](../adr/2026-10-22-mcp-server-static-credentials.md)). An `Integration` projects its MCP server with `spec.auth.connection` instead. For that server the proxy and the publisher ask the egress gateway for a token minted from the integration's connection, through `POST /api/v1/internal/connections/{name}/token` on the egress gateway's admin listener, and send it as `Authorization: Bearer <token>` ([integrations ADR](../adr/2026-12-01-integrations-contract-and-projection.md), section 8). Every backend receives the run an agent calls from in the `X-Kora-Run-Id` header ([event spine ADR](../adr/2026-11-06-event-spine.md), section 7). The gateway follows no redirects from a backend.
 
 `kora-mcp` reads the caller's tenant's events from `kora-events`:
 
-| Tool | What it does |
-| --- | --- |
-| `events.list` | Lists events, with the same filters as `GET /v1/events`. Needs `events:read` |
-| `events.get` | Returns one event. Needs `events:read` |
-| `events.types` | Lists the event types, or returns one type's schema |
+- `events.list` lists events with the same filters as `GET /v1/events` and needs `events:read`.
+- `events.get` returns one event and needs `events:read`.
+- `events.types` lists the event types, or returns the schema of one type.
+
+`kora-mcp` reads integrations and the people behind trigger-started runs:
+
+- `integrations.list` and `integrations.get` read the tenant's integrations from `kora-agents` and need `platform:integrations:read`.
+- `analytics.started_by` reads the model usage of trigger-started runs for each matched person from the inference gateway and needs `platform:analytics:read`.
+- The `started_by_user` argument of `runs.list` keeps the runs whose sender was matched to a user id, or to the caller for `me`.
+- The `sender_user` argument of `triggers.deliveries.list` keeps the deliveries whose sender was matched to a user id, or to the caller for `me`.
 
 ## ADRs
 
-[mcp-tool-gateway](../adr/2026-06-29-mcp-tool-gateway.md), [scope-gated-tool-exposure-via-mcp](../adr/2026-03-05-scope-gated-tool-exposure-via-mcp.md).
+[mcp-tool-gateway](../adr/2026-06-29-mcp-tool-gateway.md), [scope-gated-tool-exposure-via-mcp](../adr/2026-03-05-scope-gated-tool-exposure-via-mcp.md), [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md).
 
 ## See also
 

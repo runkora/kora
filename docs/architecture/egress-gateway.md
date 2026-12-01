@@ -10,15 +10,24 @@ An outbound call is authorized twice. The sandbox's `opa` sidecar authorizes the
 
 ## Credential brokering
 
-Once authorized, the gateway mints a scoped, short-lived credential or static secret for the destination and injects it on the outbound leg: a GitHub App installation token, a Kubernetes bearer token, or an API key. It strips the platform token first. The agent never sees the injected credential, and the upstream system stays the authority on what it permits. A host with no matching connection falls through to passthrough, which injects nothing. Reachability was already gated at `egress:<host>:connect`.
+Once authorized, the gateway mints a scoped, short-lived credential or static secret for the destination and injects it on the outbound leg: a GitHub App installation token, a Kubernetes bearer token, or an API key. It strips the platform token first. The agent never sees the injected credential, and the upstream system stays the authority on what it permits. A host with no matching connection falls through to passthrough and gets no credential. Reachability was already gated at `egress:<host>:connect`.
 
 ## Connections
 
-An external system is a tenant-namespaced `Connection` custom resource naming an adapter, a host, and a secret. The operator aggregates every connection and its secret across tenants into a ConfigMap and Secret the gateway mounts and hot-reloads. Adapters are the credential mechanisms: `github_app`, `kubernetes` and `apikey`. The `apikey` adapter injects a static secret for exactly the Connection's declared host, in one to eight configurable headers (`config.headers`, each a name and optional prefix; default `Authorization: Bearer <secret>`). The gateway deletes then sets each header, so it replaces a placeholder the agent sent and adds the header when absent. Authorization is coarse read/write by HTTP method; hosts without an apikey Connection stay on passthrough. Passthrough is not one of them: a connection is never needed to reach a host that requires no credential, so the gateway holds that adapter itself and the registry refuses to register it. There is no database. Connections are GitOps resources.
+An external system is a tenant-namespaced `Connection` custom resource naming an adapter, a host, and a secret. The operator aggregates every connection and its secret across tenants into a ConfigMap and Secret the gateway mounts and hot-reloads. Adapters are the credential mechanisms: `github_app`, `kubernetes` and `apikey`. A `github_app` connection exists only as the child of a GitHub `Integration`, and the aggregator leaves a `github_app` connection with no `Integration` owner out of the registry. The `apikey` adapter injects a static secret for exactly the Connection's declared host, in one to eight configurable headers (`config.headers`, each a name and optional prefix, with `Authorization: Bearer <secret>` by default). The gateway deletes and then sets each header. It replaces a placeholder the agent sent and adds the header when the request has none. Authorization is coarse read or write by HTTP method, and hosts without an `apikey` Connection stay on passthrough. Passthrough is not a registrable adapter. The gateway holds it itself, and the registry refuses a connection that names it. There is no database, and connections are GitOps resources.
+
+## Minted tokens for MCP servers
+
+The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway alone. It mints a token from the connection of an `Integration` for the MCP server that the same `Integration` projects. The `kora-egress-gateway-mint` AuthorizationPolicy admits only the tool-gateway's identity, and the edge does not route the path.
+
+- The endpoint returns 404 for a connection the tenant does not have and 403 for a connection no `Integration` owns.
+- It returns 409 when the adapter cannot mint a standalone token or the upstream refuses the connection's `permissions` ceiling.
+- The GitHub App adapter caches the token until one minute before it expires. The egress path never returns that token.
+- The gateway logs the tenant, the connection, the integration and the expiry of each mint, and never the token.
 
 ## ADRs
 
-[jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md), [connection-scope-qualifiers](../adr/2026-07-22-connection-scope-qualifiers.md), [credential-aware-outbound-gateway](../adr/2026-03-05-credential-aware-outbound-gateway.md), [envoy-ext-proc-sidecar-token-injection](../adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md).
+[jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md), [connection-scope-qualifiers](../adr/2026-07-22-connection-scope-qualifiers.md), [credential-aware-outbound-gateway](../adr/2026-03-05-credential-aware-outbound-gateway.md), [envoy-ext-proc-sidecar-token-injection](../adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md).
 
 ## See also
 
