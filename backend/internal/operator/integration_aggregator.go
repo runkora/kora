@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -66,6 +67,9 @@ type integrationAccountLinking struct {
 type IntegrationAggregator struct {
 	client client.Client
 	logger logging.Logger
+	// mu serializes Sync. The start seed and the reconciles write the same
+	// objects, and an unordered write could replace a newer status with an older one.
+	mu sync.Mutex
 }
 
 // NewIntegrationAggregator creates an IntegrationAggregator backed by c.
@@ -77,6 +81,8 @@ func NewIntegrationAggregator(c client.Client, logger logging.Logger) *Integrati
 // cached copy of the Integration just reconciled, whose status the cache may
 // not hold yet.
 func (a *IntegrationAggregator) Sync(ctx context.Context, current *Integration) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	served, err := servedNamespaces(ctx, a.client)
 	if err != nil {
 		return err
