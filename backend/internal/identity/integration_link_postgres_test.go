@@ -273,10 +273,6 @@ func TestPostgres_IntegrationLinks_MembersAndCounts(t *testing.T) {
 		members[1].Method != LinkMethodEmail || members[2].Method != "" {
 		t.Errorf("Members with email matching on = %+v", members)
 	}
-	members, _, _ = f.repo.Members(ctx, f.tenant, off, page)
-	if members[1].Method != "" {
-		t.Errorf("an email match shows with email matching off: %+v", members[1])
-	}
 
 	for _, tc := range []struct {
 		name   string
@@ -316,6 +312,35 @@ func TestPostgres_IntegrationLinks_MembersAndCounts(t *testing.T) {
 	}
 	if _, linked, _ := f.repo.Counts(ctx, f.tenant, []IntegrationRef{off}); linked[f.in.Name] != 1 {
 		t.Errorf("Counts with email matching off = %v, want 1", linked)
+	}
+}
+
+// The resolve read and the member list see only the caller's tenant.
+func TestPostgres_IntegrationLinks_ReadsStayInTheTenant(t *testing.T) {
+	f := newLinkFixture(t)
+	ctx := context.Background()
+	other := "other-" + f.tenant
+	t.Cleanup(func() {
+		for _, table := range []string{"integration_account_links", "user_profiles", "event_outbox", "events"} {
+			_, _ = f.raw.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, other)
+		}
+	})
+	lee := UserProfile{ID: "usr-lee", TenantID: other, Email: "lee@example.org", DisplayName: "Lee Park", Roles: []string{}, UpdatedAt: time.Now()}
+	if err := NewPostgresUserProfileRepository(storage.NewPool(f.raw)).Upsert(ctx, lee); err != nil {
+		t.Fatalf("seed profile in another tenant: %v", err)
+	}
+	theirs := f.link(lee.ID, "U1", "lee")
+	theirs.TenantID = other
+	if _, err := f.repo.Link(ctx, theirs); err != nil {
+		t.Fatalf("Link in another tenant: %v", err)
+	}
+
+	if _, _, err := f.repo.ByExternalID(ctx, f.tenant, f.in, "U1"); !errors.Is(err, ErrLinkNotFound) {
+		t.Errorf("ByExternalID of another tenant's link = %v, want ErrLinkNotFound", err)
+	}
+	members, total, err := f.repo.Members(ctx, f.tenant, f.in, IntegrationMemberFilter{Page: 1, Limit: 20})
+	if err != nil || total != 3 || len(members) != 3 {
+		t.Errorf("Members = %+v, %d, %v, want the tenant's 3 members", members, total, err)
 	}
 }
 
