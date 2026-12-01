@@ -52,6 +52,13 @@ export interface StarterMarkProps {
   row: StarterMarkRun;
 }
 
+/**
+ * Cuts the 24px avatar, with a 1px gap, out of the trigger mark it overlaps by 6px. The avatar is
+ * translucent, so without the cut the trigger mark shows through it.
+ */
+const NOTCH =
+  'radial-gradient(circle at -6px 50%, transparent 12.5px, var(--color-foreground) 13px)';
+
 /** A trigger kind's icon as a round mark. */
 function TriggerMark({ kind }: { kind: TriggerKind | null }) {
   return (
@@ -102,7 +109,11 @@ export function StarterMark({ row }: StarterMarkProps) {
                 <Avatar name={person} size="2xs" />
               </Stack>
               <Stack
-                style={{ marginLeft: apart ? 2 : -8, transition: 'margin-left 150ms ease-out' }}
+                style={{
+                  marginLeft: apart ? 2 : -6,
+                  transition: 'margin-left 150ms ease-out',
+                  ...(apart ? {} : { maskImage: NOTCH, WebkitMaskImage: NOTCH }),
+                }}
               >
                 <TriggerMark kind={trigger.triggerKind} />
               </Stack>
