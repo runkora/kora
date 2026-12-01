@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 	"github.com/runkora/kora/backend/internal/platform/usagewindow"
 )
@@ -908,6 +909,9 @@ func (r *PostgresInferenceUsageRepository) ListStartedByUsage(ctx context.Contex
 	people, err := pgx.CollectRows(rows, pgx.RowToStructByPos[StartedByUsage])
 	if err != nil {
 		return nil, fmt.Errorf("started-by usage rows: %w", err)
+	}
+	for i := range people {
+		people[i].DisplayName = identityclient.ShownPersonName(people[i].DisplayName, people[i].UserID)
 	}
 	return people, nil
 }

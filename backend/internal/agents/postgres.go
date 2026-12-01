@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	sandboxfolder "github.com/runkora/kora/backend/internal/agents/sandbox/folder"
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/observability"
@@ -1378,7 +1379,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		if senderExternalID != nil {
 			r.StartedBy.Sender = &RunSender{
 				ExternalID: *senderExternalID, Name: storage.Deref(senderName), UserID: storage.Deref(senderUserID),
-				UserName: storage.Deref(senderUserName), Match: storage.Deref(senderMatch),
+				UserName: identityclient.ShownPersonName(storage.Deref(senderUserName), storage.Deref(senderUserID)), Match: storage.Deref(senderMatch),
 			}
 		}
 	}

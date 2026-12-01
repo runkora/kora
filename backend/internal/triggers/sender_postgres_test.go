@@ -28,12 +28,15 @@ func TestPostgres_DeliverySender(t *testing.T) {
 	}
 
 	user, elsewhere := "usr-"+uuid.NewString()[:8], "usr-"+uuid.NewString()[:8]
+	byEmail, bySubject := "usr-"+uuid.NewString()[:8], "usr-"+uuid.NewString()[:8]
 	t.Cleanup(func() {
 		_, _ = r.pool.Exec(ctx, `DELETE FROM user_profiles WHERE tenant_id = ANY($1)`, []string{tenant, "other-" + tenant})
 	})
+	// Identity names a profile with no name by its email, then its subject.
 	if _, err := r.pool.Exec(ctx, `INSERT INTO user_profiles (id, tenant_id, email, display_name) VALUES
-		($1, $2, 'dana.lee@example.org', 'Dana Lee'), ($3, $4, 'elsewhere@example.org', 'Someone Elsewhere')`,
-		user, tenant, elsewhere, "other-"+tenant); err != nil {
+		($1, $2, 'dana.lee@example.org', 'Dana Lee'), ($3, $4, 'elsewhere@example.org', 'Someone Elsewhere'),
+		($5, $2, 'kim.wells@example.org', 'kim.wells@example.org'), ($6, $2, '', $6)`,
+		user, tenant, elsewhere, "other-"+tenant, byEmail, bySubject); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,9 +77,12 @@ func TestPostgres_DeliverySender(t *testing.T) {
 		t.Errorf("sender = %+v, want %+v", got, want)
 	}
 
-	// The list reads the same columns, and a user of another tenant has no name here.
+	// The list reads the same columns. A user of another tenant has no name here,
+	// and neither has a person whose profile holds only the email or subject fallback.
 	foreign := insert(&DeliverySender{ExternalID: "U1", UserID: elsewhere, Match: "email"})
 	unmatched := insert(&DeliverySender{ExternalID: "999", Name: "stranger", Match: "none"})
+	emailNamed := insert(&DeliverySender{ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"})
+	subjectNamed := insert(&DeliverySender{ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"})
 	page, _, err := r.ListDeliveries(ctx, tenant, DeliveryFilter{SourceID: s.ID, Limit: 10, OmitPayload: true})
 	if err != nil {
 		t.Fatalf("ListDeliveries: %v", err)
@@ -86,9 +92,11 @@ func TestPostgres_DeliverySender(t *testing.T) {
 		listed[row.ID] = row.Sender
 	}
 	for id, w := range map[string]DeliverySender{
-		d.ID:         want,
-		foreign.ID:   {ExternalID: "U1", UserID: elsewhere, Match: "email"},
-		unmatched.ID: {ExternalID: "999", Name: "stranger", Match: "none"},
+		d.ID:            want,
+		foreign.ID:      {ExternalID: "U1", UserID: elsewhere, Match: "email"},
+		unmatched.ID:    {ExternalID: "999", Name: "stranger", Match: "none"},
+		emailNamed.ID:   {ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"},
+		subjectNamed.ID: {ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"},
 	} {
 		if got := listed[id]; got == nil || *got != w {
 			t.Errorf("listed sender = %+v, want %+v", got, w)

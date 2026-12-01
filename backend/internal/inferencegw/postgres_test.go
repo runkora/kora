@@ -219,7 +219,8 @@ func TestPostgres_GetPersonName(t *testing.T) {
 }
 
 // The started-by read sums the usage of a person's trigger-started runs and
-// names them by display name. It leaves out runs with no matched person, runs
+// names them by display name, never the email or subject identity fills an
+// unnamed profile with. It leaves out runs with no matched person, runs
 // of a delegated agent, usage before the window and every other tenant. The
 // person is charged nothing: the usage rows keep the agent as their principal.
 func TestPostgres_ListStartedByUsage(t *testing.T) {
@@ -239,7 +240,8 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 		t.Fatalf("insert agent types: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO user_profiles (id, tenant_id, email, display_name) VALUES
-		('dana', $1, 'dana.lee@example.org', 'Dana Lee'), ('kim', $1, 'kim.wells@example.org', ''), ('dana', $2, 'dana@example.org', 'Dana Elsewhere')`,
+		('dana', $1, 'dana.lee@example.org', 'Dana Lee'), ('kim', $1, 'kim.wells@example.org', 'kim.wells@example.org'),
+		('sam', $1, '', 'sam'), ('dana', $2, 'dana@example.org', 'Dana Elsewhere')`,
 		tenant, other); err != nil {
 		t.Fatalf("insert profiles: %v", err)
 	}
@@ -263,6 +265,7 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 	run(tenant, auto, "dana", 2, time.Hour)
 	run(tenant, auto, "dana", 1, 2*time.Hour)
 	run(tenant, auto, "kim", 1, time.Hour)
+	run(tenant, auto, "sam", 1, time.Hour)
 	run(tenant, auto, "", 4, time.Hour)            // an unmatched sender
 	run(tenant, delegated, "dana", 8, time.Hour)   // a delegated agent's run
 	run(tenant, auto, "dana", 16, 40*24*time.Hour) // before the window
@@ -276,6 +279,7 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 	want := []StartedByUsage{
 		{UserID: "dana", DisplayName: "Dana Lee", RunCount: 2, RequestCount: 3, TotalTokens: 300, EstimatedCostUSD: 1.5},
 		{UserID: "kim", DisplayName: "", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
+		{UserID: "sam", DisplayName: "", RunCount: 1, RequestCount: 1, TotalTokens: 100, EstimatedCostUSD: 0.5},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("started-by usage = %+v, want %+v", got, want)
@@ -289,7 +293,7 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 	if spend, err := repo.GetSpendSince(ctx, tenant, "dana", since); err != nil || spend != 0 {
 		t.Errorf("the matched person's spend = %v, %v; want 0", spend, err)
 	}
-	if spend, err := repo.GetSpendSince(ctx, tenant, agent, since); err != nil || spend != 8 {
-		t.Errorf("the agent's spend = %v, %v; want 8", spend, err)
+	if spend, err := repo.GetSpendSince(ctx, tenant, agent, since); err != nil || spend != 8.5 {
+		t.Errorf("the agent's spend = %v, %v; want 8.5", spend, err)
 	}
 }

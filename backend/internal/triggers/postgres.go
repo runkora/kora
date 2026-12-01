@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/storage"
@@ -914,7 +915,7 @@ func scanDelivery(row pgx.Row) (*Delivery, error) {
 	if senderID != nil {
 		d.Sender = &DeliverySender{
 			ExternalID: *senderID, Name: deref(senderName), UserID: deref(senderUserID),
-			UserName: deref(senderUserName), Match: deref(senderMatch),
+			UserName: identityclient.ShownPersonName(deref(senderUserName), deref(senderUserID)), Match: deref(senderMatch),
 		}
 	}
 	return &d, nil

@@ -42,19 +42,27 @@ func TestPostgres_RunSender(t *testing.T) {
 	alice, elsewhere := "alice-"+uuid.NewString()[:8], "elsewhere-"+uuid.NewString()[:8]
 	seedProfile(t, r, tenant, alice, "Alice Liddell")
 	seedProfile(t, r, "other-"+tenant, elsewhere, "Someone Elsewhere")
+	// Identity names a profile with no name by its email, then its subject.
+	byEmail, bySubject := "kim-"+uuid.NewString()[:8], "sam-"+uuid.NewString()[:8]
+	seedProfile(t, r, tenant, byEmail, byEmail+"@example.org")
+	seedProfile(t, r, tenant, bySubject, bySubject)
 
 	linked := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "583231", Name: "alice-gh", UserID: alice, Match: "link"})
 	foreign := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "U1", UserID: elsewhere, Match: "email"})
 	unmatched := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "999", Name: "stranger", Match: "none"})
+	emailNamed := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"})
+	subjectNamed := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"})
 	plain := senderRun(t, r, tenant, at.ID, nil)
 
 	want := map[string]*RunSender{
-		linked:    {ExternalID: "583231", Name: "alice-gh", UserID: alice, UserName: "Alice Liddell", Match: "link"},
-		foreign:   {ExternalID: "U1", UserID: elsewhere, Match: "email"},
-		unmatched: {ExternalID: "999", Name: "stranger", Match: "none"},
-		plain:     nil,
+		linked:       {ExternalID: "583231", Name: "alice-gh", UserID: alice, UserName: "Alice Liddell", Match: "link"},
+		foreign:      {ExternalID: "U1", UserID: elsewhere, Match: "email"},
+		unmatched:    {ExternalID: "999", Name: "stranger", Match: "none"},
+		emailNamed:   {ExternalID: "U2", Name: "kim", UserID: byEmail, Match: "email"},
+		subjectNamed: {ExternalID: "U3", Name: "sam", UserID: bySubject, Match: "link"},
+		plain:        nil,
 	}
-	rows, err := r.GetRunRows(ctx, tenant, []string{linked, foreign, unmatched, plain})
+	rows, err := r.GetRunRows(ctx, tenant, []string{linked, foreign, unmatched, emailNamed, subjectNamed, plain})
 	if err != nil {
 		t.Fatal(err)
 	}
