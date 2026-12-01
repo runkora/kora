@@ -651,6 +651,22 @@ describe('people', () => {
     const [, later] = messages([human('h1', 'start'), joinedByMaya], run);
     expect(later.event?.actor.name).toBe('Maya Chen (mchen)');
   });
+
+  it("names a joined message's provider from its own sender", () => {
+    const fromSlack = human('h2', 'again', {
+      fromTrigger: 'slack-mention',
+      triggerSender: { external_id: 'U07', match: 'none', provider: 'slack' },
+    });
+    const ps = people({ ...DANA, match: 'link' }, null, [fromSlack]);
+    expect(ps[1]).toEqual({
+      id: 'ext:U07',
+      name: 'Slack account',
+      kind: 'person',
+      details: ['1 message from Slack'],
+      unnamed: true,
+      outside: 'Slack',
+    });
+  });
 });
 
 describe('run state', () => {
