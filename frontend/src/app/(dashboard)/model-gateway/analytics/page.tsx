@@ -14,10 +14,9 @@ export default async function AnalyticsPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const { tab } = await searchParams;
-  // Only "principals" is a recognised deep-link target today (used by the
-  // per-principal drill-down's back link); anything else falls back to the
-  // default Overview tab.
-  const initialTab = tab === 'principals' ? 'principals' : 'overview';
+  // "principals" (the per-principal drill-down's back link) and "started-by" are the
+  // deep-link targets; anything else falls back to the default Overview tab.
+  const initialTab = tab === 'principals' || tab === 'started-by' ? tab : 'overview';
 
   const session = await getSession();
 

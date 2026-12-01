@@ -168,6 +168,24 @@ export interface AnalyticsPrincipalsPageResponse {
   limit: number;
 }
 
+/**
+ * The usage of runs an integration's trigger started, for one person its sender was matched to.
+ * Mirrors Go: inferencegw.StartedByUsage.
+ */
+export interface StartedByUsage {
+  user_id: string;
+  display_name: string;
+  run_count: number;
+  request_count: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+/** GET /api/analytics/started-by */
+export interface StartedByUsageResponse {
+  people: StartedByUsage[];
+}
+
 // ── Budget ─────────────────────────────────────────────────────────────────────
 //
 // Mirrors BudgetStatus in backend/internal/inferencegw/models.go.

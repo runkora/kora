@@ -297,6 +297,17 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/analytics/started-by`
+   *
+   * GET — the usage of runs an integration's trigger started, per person its sender was matched
+   *       to, over `days` (7 | 30 | 90). Requires `platform:analytics:read`.
+   */
+  analyticsStartedBy: {
+    GET: (days: number): `${typeof API_BASE}/analytics/started-by?days=${number}` =>
+      `${API_BASE}/analytics/started-by?days=${days}`,
+  },
+
+  /**
    * `/api/analytics/principals/{id}`
    *
    * GET — proxies to the Go inference gateway `GET /v1/analytics/principals/{id}`

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { config } from '@runkora/server/config';
-import type { AnalyticsResponse, PrincipalUsageSummary } from '../_types';
+import type { AnalyticsResponse, PrincipalUsageSummary, StartedByUsageResponse } from '../_types';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 
 // ── Shared params ─────────────────────────────────────────────────────────────
@@ -149,6 +149,46 @@ export async function fetchAnalyticsPrincipalsFromGateway(
   try {
     const data = (await res.json()) as RawPrincipalsResponse;
     return { ok: true, data };
+  } catch {
+    return { ok: false, status: 502, message: 'Invalid response from inference gateway' };
+  }
+}
+
+// ── Started by ────────────────────────────────────────────────────────────────
+
+export type StartedByResult =
+  { ok: true; data: StartedByUsageResponse } | { ok: false; status: number; message: string };
+
+/**
+ * The usage of trigger-started runs per person their sender was matched to, over the last
+ * `days`. Requires platform:analytics:read, which the inference gateway enforces.
+ */
+export async function fetchStartedByFromGateway(
+  accessToken: string,
+  days: number,
+): Promise<StartedByResult> {
+  const url = `${config.inferenceGatewayUrl}/analytics/started-by?days=${days}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (err) {
+    const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
+    return {
+      ok: false,
+      status: isTimeout ? 504 : 502,
+      message: isTimeout ? 'Inference gateway timed out' : 'Failed to reach inference gateway',
+    };
+  }
+  if (!res.ok) {
+    return { ok: false, status: res.status, message: loadErrorMessage(res.status, 'analytics') };
+  }
+  try {
+    const data = (await res.json()) as StartedByUsageResponse;
+    return { ok: true, data: { people: data.people ?? [] } };
   } catch {
     return { ok: false, status: 502, message: 'Invalid response from inference gateway' };
   }

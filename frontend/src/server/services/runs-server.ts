@@ -15,7 +15,15 @@ const FILTER_PARAMS = [
 ] as const;
 
 /** The run list params a BFF route passes through to kora-agents. */
-const PAGE_PARAMS = [...FILTER_PARAMS, 'limit', 'cursor', 'grader', 'question', 'verdict'] as const;
+const PAGE_PARAMS = [
+  ...FILTER_PARAMS,
+  'created_after',
+  'limit',
+  'cursor',
+  'grader',
+  'question',
+  'verdict',
+] as const;
 
 function pick(incoming: URLSearchParams, keys: readonly string[]): URLSearchParams {
   const params = new URLSearchParams();

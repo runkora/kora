@@ -6,11 +6,15 @@ import type { ModelRow } from '../../_types';
 import { useAnalyticsContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
 import { AnalyticsPrincipalsTable } from '../../_components/analytics/analytics-principals-table';
+import { AnalyticsStartedByTable } from '../../_components/analytics/analytics-started-by-table';
+import { PeriodSelector } from '../../_components/analytics/period-selector';
+
+export type AnalyticsTabValue = 'overview' | 'principals' | 'started-by';
 
 interface AnalyticsTabProps {
   models: ModelRow[];
   /** Deep-linked tab, e.g. `?tab=principals` from the principal drill-down's back link. */
-  initialTab?: 'overview' | 'principals';
+  initialTab?: AnalyticsTabValue;
 }
 
 export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabProps) {
@@ -23,8 +27,8 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
   const [activeTab, setActiveTab] = useState(initialTab);
 
   const handleTabChange = useCallback((value: string) => {
-    setActiveTab(value as 'overview' | 'principals');
-    const qs = value === 'principals' ? '?tab=principals' : '';
+    setActiveTab(value as AnalyticsTabValue);
+    const qs = value === 'overview' ? '' : `?tab=${value}`;
     window.history.replaceState(null, '', `${window.location.pathname}${qs}`);
   }, []);
 
@@ -51,6 +55,7 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="principals">Principals</TabsTrigger>
+        <TabsTrigger value="started-by">Started by people</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview">
@@ -71,6 +76,15 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
 
       <TabsContent value="principals">
         <AnalyticsPrincipalsTable key={days} days={days} />
+      </TabsContent>
+
+      <TabsContent value="started-by">
+        <Stack gap="comfortable">
+          <Stack direction="horizontal" justify="end">
+            <PeriodSelector prefKey="analytics.defaultPeriod" value={days} onChange={setDays} />
+          </Stack>
+          <AnalyticsStartedByTable days={days} />
+        </Stack>
       </TabsContent>
     </Tabs>
   );

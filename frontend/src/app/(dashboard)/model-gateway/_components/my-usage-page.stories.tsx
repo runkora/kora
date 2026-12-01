@@ -18,6 +18,11 @@ const routes = (empty: boolean): MockRoutes => ({
     const days = Number(url.searchParams.get('days') ?? 30) as AnalyticsDays;
     return empty ? emptyAnalytics('personal', days) : analyticsResponse('personal', days, 380);
   },
+  // Runs an integration started for the viewer: a dozen, or none in an empty period.
+  'GET /api/agents/runs': {
+    data: empty ? [] : Array.from({ length: 12 }, (_, i) => ({ id: `run-${i}` })),
+    next_cursor: null,
+  },
   'PUT /api/preferences': {},
 });
 
@@ -44,7 +49,22 @@ const populated = {
   initialBudget: BUDGET_STATUS,
 };
 
+/** With the count of runs integrations started for the viewer, above the charts. */
 export const Default: Story = { args: populated, decorators: [page] };
+
+/** More runs than one read counts: the figure says so with a plus. */
+export const StartedForMeOverLimit: Story = {
+  args: populated,
+  decorators: [
+    dashboardPage({
+      ...routes(false),
+      'GET /api/agents/runs': {
+        data: Array.from({ length: 200 }, (_, i) => ({ id: `run-${i}` })),
+        next_cursor: 'c200',
+      },
+    }),
+  ],
+};
 
 export const NoBudget: Story = {
   decorators: [page],
