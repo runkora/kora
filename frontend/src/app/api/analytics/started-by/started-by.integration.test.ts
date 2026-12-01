@@ -1,4 +1,4 @@
-/** Integration tests for GET /api/analytics/started-by: the window it asks for, and refusals. */
+/** Integration tests for GET /api/analytics/started-by: the caller's token and the window it asks for. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { NextRequest } from 'next/server';
@@ -31,6 +31,18 @@ describe('GET /api/analytics/started-by', () => {
       tenantId: 'test-tenant',
       permissions: { scopes: ['platform:analytics:read'], evaluatedAt: 0 },
     } as never);
+  });
+
+  it("asks the gateway with the caller's own token", async () => {
+    let authorization: string | null = null;
+    server.use(
+      http.get('http://test-gateway/analytics/started-by', ({ request }) => {
+        authorization = request.headers.get('authorization');
+        return HttpResponse.json({ people: [] });
+      }),
+    );
+    expect((await call('?days=7')).status).toBe(200);
+    expect(authorization).toBe('Bearer test-access-token');
   });
 
   it('leaves the window to the gateway, which refuses one it does not take', async () => {
