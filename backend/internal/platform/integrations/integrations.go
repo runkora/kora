@@ -129,7 +129,8 @@ type Tools interface {
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
 	// Server returns the display name and description of the projected MCP
-	// server. spec.DisplayName already holds the default account label.
+	// server. spec.DisplayName holds the declared label or the default
+	// account label, and an implementation may build on either.
 	Server(spec Spec) (displayName, description string)
 }
 

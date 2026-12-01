@@ -356,7 +356,7 @@ The owner reference and the `runkora.io/integration` label on the source are not
 5.  **Repeats:** A duplicate delivery and a replayed delivery copy the sender of the original delivery and make no resolve call when the original carries a match.
 6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run sends its own sender with its message, and the run keeps the sender it started with.
 
-A trigger's prompt template can read `meta.sender.name`, `meta.sender.user_name` and `meta.sender.match`. `user_name` is the matched person's display name in `user_profiles`. The three fields are empty for a delivery with no sender. The template has no field for the outside user id, the matched user id or an email.
+A trigger's prompt template can read `meta.sender.name`, `meta.sender.user_name` and `meta.sender.match`. `user_name` is the matched person's display name in `user_profiles`. The three fields are empty for a delivery with no sender. The template has no field for the outside user id, the matched user id or an email. A match condition cannot read the three fields. Identity fills a display name from the email or the subject for a person with no name, and the template and the message header leave such a name out.
 
 `trigger_deliveries` gains four columns:
 

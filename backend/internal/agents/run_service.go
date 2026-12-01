@@ -829,7 +829,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.nameMessageSender(ctx, run.TenantID, from)
 
-	// A trigger's SERVICE principal is never a sender, so a trigger message records none.
+	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)
 	if err = s.repo.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth, Triggers: chain.triggers, Sender: sender}); err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)

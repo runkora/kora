@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -72,7 +73,9 @@ func addSenderFields(fields map[string]string, provider string, who DeliverySend
 	}
 	fields[metaSender] = encoded
 	fields[metaSenderName], fields[metaSenderMatch] = who.Name, who.Match
-	if who.Match == identityclient.SenderMatchLink || who.Match == identityclient.SenderMatchEmail {
+	matched := who.Match == identityclient.SenderMatchLink || who.Match == identityclient.SenderMatchEmail
+	// Identity falls back to the email or the subject for a person with no name. Neither is shown.
+	if matched && who.UserName != who.UserID && !strings.Contains(who.UserName, "@") {
 		fields[metaSenderUserName] = who.UserName
 	}
 }

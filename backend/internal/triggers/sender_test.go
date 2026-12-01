@@ -367,6 +367,17 @@ func TestAddSenderFields_UnmatchedHasNoPerson(t *testing.T) {
 	}
 }
 
+// A display name that identity filled from the email or the subject is not a template field.
+func TestAddSenderFields_NoEmailOrIDAsName(t *testing.T) {
+	for _, name := range []string{"dana.lee@example.org", "usr-1"} {
+		fields := map[string]string{}
+		addSenderFields(fields, ProviderGitHub, DeliverySender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", UserName: name, Match: identityclient.SenderMatchLink})
+		if fields[metaSenderUserName] != "" {
+			t.Errorf("user_name = %q, want none for %q", fields[metaSenderUserName], name)
+		}
+	}
+}
+
 // A join sends the delivery's sender with the message.
 func TestJoinRun_SendsSender(t *testing.T) {
 	svc, deps := newTestService(t)

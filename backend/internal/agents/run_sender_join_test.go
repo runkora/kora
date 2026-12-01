@@ -133,6 +133,16 @@ func TestSendMessage_RefusesSender(t *testing.T) {
 	}
 }
 
+// A display name that identity filled from the email or the subject never reaches the agent.
+func TestRunSenderAgentFrom_NoEmailOrIDAsName(t *testing.T) {
+	for _, name := range []string{"dana.lee@example.org", "usr-1"} {
+		s := &RunSender{ExternalID: "1", Name: "dana-lee", UserID: "usr-1", UserName: name, Match: "link", Provider: "github"}
+		if got := s.agentFrom(); got.Name != "" || got.Account != "dana-lee" {
+			t.Errorf("agent reads %+v for user name %q, want the account only", got, name)
+		}
+	}
+}
+
 // The first message of a run started by a matched sender names the person.
 func TestFirstMessage_CarriesTheRunSender(t *testing.T) {
 	f, repo, _, sm := newTestService(t)

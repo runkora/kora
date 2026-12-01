@@ -130,7 +130,7 @@ var senderMatches = []string{"link", "email", senderMatchNone}
 
 const senderMatchNone = "none"
 
-// checkedSender returns the sender a run stores. A person is named exactly
+// checkedSender returns the sender a run or a trigger message stores. A person is named exactly
 // when the match is link or email. The display name is never taken from the request.
 func checkedSender(s RunSender) (*RunSender, error) {
 	for _, v := range []string{s.ExternalID, s.Name, s.UserID, s.Provider} {
