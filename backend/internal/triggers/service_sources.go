@@ -317,6 +317,10 @@ func (s *SourceService) replaceAttribution(src *WebhookSource, raw json.RawMessa
 // tenant it allows secret rotation on an API source and nothing else. The
 // lock is reported first, as the other services do.
 func (s *SourceService) refuseUpdate(src *WebhookSource, req UpdateSourceRequest) error {
+	// It takes no deliveries, and deleting it is the one change left.
+	if s.registry.standalone(src) {
+		return fmt.Errorf("%w: a %s source is part of an Integration. Delete this source and declare an Integration with spec.provider %s", ErrValidation, src.Provider, src.Provider)
+	}
 	declared := src.Source == declarative.SourceCRD
 	toggles := req.Enabled != nil && *req.Enabled != src.Enabled
 	if !s.tenants.APIAuthoringEnabled(src.TenantID) && (declared || toggles || req.Attribution != nil) {

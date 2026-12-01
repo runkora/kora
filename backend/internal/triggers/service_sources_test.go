@@ -269,6 +269,23 @@ func TestUpdateSource_UnreadableAgentIsForbidden(t *testing.T) {
 	}
 }
 
+// A GitHub or Slack source the API created takes no change. Deleting it is the one left.
+func TestUpdateSource_StandaloneIsRefused(t *testing.T) {
+	_, deps := newTestService(t)
+	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
+		src := integrationSource(t, deps.sources, "standalone-"+provider, provider, "s3cret")
+		deps.repo.sources[src.ID].Source = declarative.SourceAPI
+		for name, req := range map[string]UpdateSourceRequest{
+			"disable": {Enabled: new(false)},
+			"rotate":  {RotateSecret: true},
+		} {
+			if _, err := deps.sources.UpdateSource(context.Background(), testTenant, src.ID, req); !errors.Is(err, ErrValidation) {
+				t.Errorf("%s %s: err = %v, want ErrValidation", name, provider, err)
+			}
+		}
+	}
+}
+
 // A tenant with API authoring off can still delete a GitHub source the API
 // created, which holds the name an Integration needs. Other sources stay locked.
 func TestDeleteSource_StandaloneInLockedTenant(t *testing.T) {
