@@ -48,8 +48,9 @@ export function useIntegrationPeople(name: string): IntegrationPeopleState {
   const [loadingMore, setLoadingMore] = useState(false);
 
   const key = `${name}\n${query}\n${filter}`;
-  // The read a late answer must still belong to.
-  const current = useRef(key);
+  // Counts the views. A next page answers for the view it was asked in, and a
+  // view left and opened again is a new one.
+  const view = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setQuery(search.trim()), SEARCH_DEBOUNCE_MS);
@@ -57,7 +58,7 @@ export function useIntegrationPeople(name: string): IntegrationPeopleState {
   }, [search]);
 
   useEffect(() => {
-    current.current = key;
+    view.current += 1;
     const controller = new AbortController();
     void fetchIntegrationMembers(
       name,
@@ -86,8 +87,9 @@ export function useIntegrationPeople(name: string): IntegrationPeopleState {
     if (ready === null || loadingMore) return;
     setLoadingMore(true);
     const page = ready.page + 1;
+    const asked = view.current;
     void fetchIntegrationMembers(name, { search: query, state: filter, page }).then((result) => {
-      if (current.current !== ready.key) return;
+      if (view.current !== asked) return;
       setLoadingMore(false);
       // A failed page keeps the rows already shown; the next button asks again.
       if (result.data === null) return;

@@ -11,6 +11,7 @@ import { relativeTime } from '@runkora/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@runkora/shared/api';
 import { useIntegrationPeople } from '../_hooks/use-integration-people';
 import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
+import { PEOPLE_PAGE_SIZES } from '../_types';
 
 function memberColumns(
   label: string,
@@ -108,7 +109,7 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
       noun="people"
       columnToggle={false}
       pagination={{
-        pageSizeOptions: [10, 20, 50],
+        pageSizeOptions: PEOPLE_PAGE_SIZES,
         defaultPageSize: 10,
         hasMore: people.hasMore,
         onLoadMore: people.loadMore,

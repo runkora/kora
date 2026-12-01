@@ -11,6 +11,12 @@ export interface IntegrationsList {
 /** The People table's largest page: one read fills a page at any size the table offers. */
 export const MEMBERS_PAGE_SIZE = 50;
 
+/**
+ * The page sizes the People table offers. Each divides `MEMBERS_PAGE_SIZE`, so a page never
+ * straddles two reads and the next page starts where the last read ended.
+ */
+export const PEOPLE_PAGE_SIZES = [10, 25, 50];
+
 /** One read of the People table. `state` is left out for everyone. */
 export interface MembersQuery {
   search: string;

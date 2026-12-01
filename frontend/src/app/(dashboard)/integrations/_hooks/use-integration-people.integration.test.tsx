@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '@runkora/test-utils';
-import { MEMBERS_PAGE_SIZE } from '../_types';
+import { MEMBERS_PAGE_SIZE, PEOPLE_PAGE_SIZES } from '../_types';
 import { useIntegrationPeople } from './use-integration-people';
 
 const TOTAL = MEMBERS_PAGE_SIZE + 10;
@@ -97,5 +97,33 @@ describe('useIntegrationPeople', () => {
 
     expect(result.current.members.map((m) => m.id)).toEqual(['usr_page=1&search=dana']);
     expect(result.current.loadingMore).toBe(false);
+  });
+
+  it('drops a next page that answers after the filter changed and changed back', async () => {
+    const pages = serveMembers();
+    const { result } = renderHook(() => useIntegrationPeople('github-example-org'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    server.use(
+      http.get('/api/integrations/:name/members', async ({ request }) => {
+        if (new URL(request.url).searchParams.get('page') === '2') await delay(400);
+        return undefined;
+      }),
+    );
+
+    act(() => {
+      result.current.loadMore();
+      result.current.setFilter('linked');
+    });
+    await waitFor(() => expect(result.current.filter).toBe('linked'));
+    act(() => result.current.setFilter(''));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    expect(pages).toContain(2);
+    expect(result.current.members).toHaveLength(MEMBERS_PAGE_SIZE);
+  });
+
+  it('offers only page sizes that divide one read', () => {
+    expect(PEOPLE_PAGE_SIZES.every((size) => MEMBERS_PAGE_SIZE % size === 0)).toBe(true);
   });
 });
