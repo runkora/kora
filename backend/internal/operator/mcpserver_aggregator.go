@@ -107,7 +107,6 @@ type mcpServerRegistryEntry struct {
 	Integration string `json:"integration,omitempty"`
 
 	namespace string
-	auth      *MCPServerAuth
 	server    *MCPServer
 }
 
@@ -171,10 +170,10 @@ func (a *MCPServerAggregator) collectCredentials(ctx context.Context, entries []
 	data := make(map[string][]byte)
 	var readErrs []error
 	for _, e := range entries {
-		if e.auth == nil {
+		if e.server == nil || e.server.Spec.Auth == nil {
 			continue
 		}
-		for _, h := range e.auth.Headers {
+		for _, h := range e.server.Spec.Auth.Headers {
 			key := mcpSecretKey(e.namespace, e.Name, h.Name)
 			v, err := readMCPCredential(ctx, a.client, e.namespace, h.SecretRef)
 			switch {
@@ -330,7 +329,6 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			AuthHeaders:                 authHeaderEntries(srv),
 			AuthConnection:              authConnection,
 			namespace:                   srv.Namespace,
-			auth:                        srv.Spec.Auth,
 			server:                      srv,
 		})
 	}
