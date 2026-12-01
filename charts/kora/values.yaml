@@ -484,6 +484,7 @@ slackMcp:
   podLabels: {}
   # Env vars for secrets only. Settings go in configOverrides.
   extraEnv: []
+  extraVolumes: []
   extraVolumeMounts: []
   serviceAccount:
     annotations: {}
