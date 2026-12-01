@@ -21,7 +21,13 @@ import {
   Text,
 } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
+import {
+  ACCOUNT_KIND,
+  PROVIDER_LABEL,
+  ProviderLogo,
+  ScopeChipList,
+  scopeColumnFilter,
+} from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { ListPATsResult } from '@runkora/server/services/identity-server';
@@ -31,7 +37,6 @@ import { usePermissions } from '../../_components/permissions-provider';
 import { useLinkedAccounts } from '../_hooks/use-linked-accounts';
 import type { LinkedAccountsState } from '../_hooks/use-linked-accounts';
 import type { LinkNotice, PAT, ScopesExplainResponse } from '../_types';
-import { ScopeList } from './scope-list';
 
 /** Who is signed in: the name as the page title, then the email, the id to copy, and the tenant. */
 function ProfileHeader({
@@ -245,34 +250,37 @@ interface PermissionSource {
   scopes: string[];
 }
 
-const PERMISSION_COLUMNS: DataTableColumn<PermissionSource>[] = [
-  {
-    id: 'source',
-    header: 'Granted by',
-    locked: true,
-    gridWidth: '16rem',
-    minWidth: '10rem',
-    cell: (row) => (
-      <Stack gap="tight" minWidth="none">
-        <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
-          {row.name}
-        </Text>
-        <Text size="caption" color="muted">
-          {row.kind}
-        </Text>
-      </Stack>
-    ),
-  },
-  {
-    id: 'scopes',
-    header: 'Scopes',
-    locked: true,
-    wrap: true,
-    gridWidth: 'minmax(0, 1fr)',
-    minWidth: '16rem',
-    cell: (row) => <ScopeList scopes={row.scopes} />,
-  },
-];
+function permissionColumns(sources: PermissionSource[]): DataTableColumn<PermissionSource>[] {
+  return [
+    {
+      id: 'source',
+      header: 'Granted by',
+      locked: true,
+      gridWidth: '16rem',
+      minWidth: '10rem',
+      cell: (row) => (
+        <Stack gap="tight" minWidth="none">
+          <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
+            {row.name}
+          </Text>
+          <Text size="caption" color="muted">
+            {row.kind}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      id: 'scopes',
+      header: 'Scopes',
+      locked: true,
+      wrap: true,
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '16rem',
+      filter: scopeColumnFilter(sources, (row) => row.scopes),
+      cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={2} />,
+    },
+  ];
+}
 
 function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
   // The session's own scopes stand in when the breakdown by role and grant cannot be read.
@@ -297,7 +305,7 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
   return (
     <DataTable
       data={sources}
-      columns={PERMISSION_COLUMNS}
+      columns={permissionColumns(sources)}
       getRowKey={(row) => row.key}
       noun="permission sources"
       columnToggle={false}
@@ -315,7 +323,7 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
         !explain.ok && (
           <Stack gap="comfortable">
             <TableError>{loadErrorMessage(explain.status, 'roles and grants')}</TableError>
-            {cachedScopes.length > 0 && <ScopeList scopes={cachedScopes} />}
+            {cachedScopes.length > 0 && <ScopeChipList scopes={cachedScopes} maxRows={2} />}
           </Stack>
         )
       }
@@ -351,7 +359,7 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
           All of your permissions
         </Text>
       ) : (
-        <ScopeList scopes={pat.scopes} />
+        <ScopeChipList scopes={pat.scopes} maxRows={2} />
       ),
   },
   {
