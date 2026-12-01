@@ -85,6 +85,10 @@ func (s *Service) resolveSender(ctx context.Context, src WebhookSource, delivery
 		default:
 			s.metrics.recordSenderResolution(ctx, src.Provider, identityclient.SenderMatchNone)
 		}
+		// A Slack event names its sender by id only, so identity's name for the account fills the gap.
+		if err == nil && sender.Name == "" {
+			sender.Name = clampRunes(resolved.ExternalName, agentsclient.MaxRunSenderFieldRunes)
+		}
 	}
 	if err := s.repo.SetDeliverySender(ctx, deliveryID, sender); err != nil {
 		s.logger.Error(ctx, "failed to record the delivery's sender",

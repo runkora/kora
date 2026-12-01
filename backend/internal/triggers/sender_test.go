@@ -121,6 +121,25 @@ func TestSender_LinkedSenderIsRecordedAndChangesNoPrincipal(t *testing.T) {
 	}
 }
 
+// An event that names its sender by id only takes identity's name for the
+// account. A name the event carries is kept.
+func TestSender_IdentityNamesASenderTheEventDoesNot(t *testing.T) {
+	links := &fakeSenderLinks{answer: identityclient.ResolvedSender{Method: identityclient.SenderMatchNone, ExternalName: "Sam Ortiz"}}
+	svc, _, _ := senderSetup(t, testIntegration, links)
+	src := WebhookSource{TenantID: testTenant, Integration: "slack-engineering", Provider: "slack"}
+
+	if got := svc.resolveSender(context.Background(), src, "d1", DeliverySender{ExternalID: "U7"}); got.Name != "Sam Ortiz" || got.Match != "none" {
+		t.Errorf("sender with no name = %+v, want the name identity reports and no match", got)
+	}
+	if got := svc.resolveSender(context.Background(), src, "d2", DeliverySender{ExternalID: "U7", Name: "sam-o"}); got.Name != "sam-o" {
+		t.Errorf("sender with a name = %+v, want the event's own name", got)
+	}
+	links.err = identityclient.ErrUnexpectedStatus
+	if got := svc.resolveSender(context.Background(), src, "d3", DeliverySender{ExternalID: "U7"}); got.Name != "" {
+		t.Errorf("failed lookup named the sender %q", got.Name)
+	}
+}
+
 // D19: an unmatched sender and a failed lookup both start the run, with the
 // outside id and match none. Only the failure is counted as failed.
 func TestSender_UnmatchedOrUnresolvedStillStartsTheRun(t *testing.T) {
