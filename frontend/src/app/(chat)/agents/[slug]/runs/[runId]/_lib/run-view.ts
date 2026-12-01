@@ -536,20 +536,13 @@ export interface Participant {
   id: string;
   name: string;
   kind: 'person' | 'agent' | 'trigger';
-  /** How they took part: "Started it via Slack", "2 messages", "1 message · by hand". */
-  detail: string;
+  /** How they took part, one fact each: "Started the run from Slack", "2 messages". */
+  details: string[];
   /** An outside account with no name to show, drawn with a neutral mark. */
   unnamed?: true;
-  /** The provider of an outside account no person is matched to: "GitHub". */
+  /** The provider of an outside account no person is linked to: "GitHub". */
   outside?: string;
 }
-
-/** How a trigger's sender was matched to a person, as the People list words it. */
-const SENDER_MATCH: Record<RunSender['match'], string> = {
-  link: 'linked account',
-  email: 'matched by email',
-  none: 'unrecognized',
-};
 
 /**
  * Everyone involved, from the run's messages, one entry per identity: a platform principal by its
@@ -605,40 +598,46 @@ export function participantsOf(run: RunView): Participant[] {
             ? `id:${e.author.id}`
             : `name:${e.author.name}`);
     const prev = by.get(id);
+    const providerName = (e.author.provider && PROVIDER_NAME[e.author.provider]) || undefined;
     // How they reached the run: by hand, or through a provider's trigger.
     const via =
       e.author.kind !== 'trigger'
         ? undefined
         : e.author.via === 'manual'
           ? 'by hand'
-          : `via ${(e.author.provider && PROVIDER_NAME[e.author.provider]) || e.author.name}`;
-    // An outside account no person is matched to is not counted as a person.
+          : `from ${providerName ?? e.author.name}`;
+    // An outside account no person is linked to is not counted as a person.
     const known = sender ?? again;
     const unmatched = known ? known.match === 'none' : outside !== undefined;
-    const provider = unmatched
-      ? (e.author.provider && PROVIDER_NAME[e.author.provider]) || 'outside'
-      : undefined;
+    const provider = unmatched ? (providerName ?? 'outside') : undefined;
+    // A name that is the outside id is no name: Slack names its person by that id.
+    const idOnly =
+      outside !== undefined &&
+      (actor?.external_id ? outside === actor.external_id : e.author.provider === 'slack');
+    const outsideName = idOnly ? `${providerName ?? 'Outside'} account` : outside;
     by.set(id, {
       ...((prev?.outside ?? provider) ? { outside: prev?.outside ?? provider } : {}),
-      name: prev?.name ?? sender?.name ?? outside ?? e.author.name,
+      name: prev?.name ?? sender?.name ?? outsideName ?? e.author.name,
       kind: prev?.kind ?? kind,
       messages: (prev?.messages ?? 0) + 1,
       started: prev?.started ?? first,
-      via: prev?.via ?? (via && sender ? `${via}, ${SENDER_MATCH[sender.match]}` : via),
-      ...(prev?.unnamed || sender?.unnamed ? { unnamed: true } : {}),
+      via: prev?.via ?? via,
+      ...(prev?.unnamed || sender?.unnamed || (!prev && !sender && idOnly)
+        ? { unnamed: true }
+        : {}),
     });
     first = false;
   }
   return [...by].map(([id, p]) => {
     const count = `${p.messages} ${p.messages === 1 ? 'message' : 'messages'}`;
-    const parts = p.started
-      ? [p.via ? `Started it ${p.via}` : 'Started it', p.messages > 1 ? count : '']
-      : [count, p.via ?? ''];
+    const details = p.started
+      ? [p.via ? `Started the run ${p.via}` : 'Started the run', p.messages > 1 ? count : '']
+      : [p.via === 'by hand' ? `${count}, sent by hand` : p.via ? `${count} ${p.via}` : count];
     return {
       id,
       name: p.name,
       kind: p.kind,
-      detail: parts.filter(Boolean).join(' · '),
+      details: details.filter(Boolean),
       ...(p.unnamed ? { unnamed: true } : {}),
       ...(p.outside ? { outside: p.outside } : {}),
     };

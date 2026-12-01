@@ -64,10 +64,21 @@ function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
   const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
-  // Outside accounts no person is matched to are listed by name, never counted as people.
-  const outside = ps
-    .filter((p) => p.outside)
-    .map((p) => (p.unnamed ? p.name : `${p.name} (${p.outside})`));
+  // Outside accounts no person is linked to are counted by provider, never as people.
+  const providers = [...new Set(ps.flatMap((p) => (p.outside ? [p.outside] : [])))];
+  const outside = providers.map((provider) =>
+    plural(
+      ps.filter((p) => p.outside === provider).length,
+      `${provider} account`,
+      `${provider} accounts`,
+    ),
+  );
+  const facts = [
+    plural(count('person'), 'person', 'people'),
+    ...outside,
+    plural(count('agent'), 'agent', 'agents'),
+    plural(count('trigger'), 'trigger', 'triggers'),
+  ].filter(Boolean);
   return (
     <Stack gap="cozy">
       <Label>People</Label>
@@ -94,16 +105,13 @@ function PeopleStack({ run }: { run: RunView }) {
                   </Stack>
                 ))}
               </Stack>
-              <Text as="span" size="caption" color="muted">
-                {[
-                  plural(count('person'), 'person', 'people'),
-                  ...outside,
-                  plural(count('agent'), 'agent', 'agents'),
-                  plural(count('trigger'), 'trigger', 'triggers'),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                {facts.map((fact) => (
+                  <Text key={fact} as="span" size="caption" color="muted">
+                    {fact}
+                  </Text>
+                ))}
+              </Stack>
             </Stack>
           </Button>
         </PopoverTrigger>
@@ -114,9 +122,13 @@ function PeopleStack({ run }: { run: RunView }) {
                 <Mark p={p} />
                 <Stack gap="none" minWidth="none">
                   <Text size="supporting">{p.name}</Text>
-                  <Text size="caption" color="subtle">
-                    {p.detail}
-                  </Text>
+                  <Stack direction="horizontal" gap="snug" wrap>
+                    {p.details.map((detail) => (
+                      <Text key={detail} size="caption" color="subtle">
+                        {detail}
+                      </Text>
+                    ))}
+                  </Stack>
                 </Stack>
               </Stack>
             ))}

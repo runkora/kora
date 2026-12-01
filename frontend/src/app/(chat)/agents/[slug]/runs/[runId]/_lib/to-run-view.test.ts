@@ -384,17 +384,17 @@ describe('people', () => {
         id: 'actor:dev-reviewer',
         name: 'dev-reviewer',
         kind: 'person',
-        detail: 'Started it via GitHub',
+        details: ['Started the run from GitHub'],
         outside: 'GitHub',
       },
-      { id: 'id:u2', name: 'Grace Hopper', kind: 'person', detail: '2 messages' },
+      { id: 'id:u2', name: 'Grace Hopper', kind: 'person', details: ['2 messages'] },
       {
         id: 'trigger:ci-failed',
         name: 'ci-failed',
         kind: 'trigger',
-        detail: '1 message · via GitHub',
+        details: ['1 message from GitHub'],
       },
-      { id: 'id:a1', name: 'Planner', kind: 'agent', detail: '1 message' },
+      { id: 'id:a1', name: 'Planner', kind: 'agent', details: ['1 message'] },
     ]);
   });
 
@@ -420,15 +420,15 @@ describe('people', () => {
         id: 'id:u9',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account',
+        details: ['Started the run from GitHub'],
       },
     ]);
   });
 
   it('says when the person was matched by email', () => {
-    expect(people({ ...DANA, match: 'email' }, eventBy('U04'))[0]?.detail).toBe(
-      'Started it via GitHub, matched by email',
-    );
+    expect(people({ ...DANA, match: 'email' }, eventBy('U04'))[0]?.details).toEqual([
+      'Started the run from GitHub',
+    ]);
   });
 
   it('names an unmatched sender by its outside name, by its account, as unrecognized', () => {
@@ -437,7 +437,7 @@ describe('people', () => {
         id: 'ext:U04',
         name: 'dana',
         kind: 'person',
-        detail: 'Started it via GitHub, unrecognized',
+        details: ['Started the run from GitHub'],
         outside: 'GitHub',
       },
     ]);
@@ -461,14 +461,14 @@ describe('people', () => {
     expect(ps).toEqual([
       {
         id: 'ext:U04DANA01',
-        name: 'Slack user',
+        name: 'Slack account',
         kind: 'person',
-        detail: 'Started it via Slack, unrecognized · 2 messages',
+        details: ['Started the run from Slack', '2 messages'],
         unnamed: true,
         outside: 'Slack',
       },
     ]);
-    expect(people(sender, EVENT)[0]?.name).toBe('GitHub user');
+    expect(people(sender, EVENT)[0]?.name).toBe('GitHub account');
     const noProvider = {
       ...TRIGGERED,
       started_by: { ...TRIGGERED.started_by!, sender },
@@ -480,7 +480,29 @@ describe('people', () => {
           hookState({ runState: 'active', turns: [human('h1', 'start')], run: noProvider }),
         ),
       )[0]?.name,
-    ).toBe('Outside user');
+    ).toBe('Outside account');
+  });
+
+  it('names a joined Slack account with no recorded sender by its provider, never its id', () => {
+    const slack = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender: { ...DANA, match: 'link' } },
+      sources: [
+        { kind: 'trigger', url: 'https://example.slack.com/1', label: 't', provider: 'slack' },
+      ],
+    } as RunWithAttribution;
+    const joinedBy = (id: string, actor: RunEventSummary['actor']) =>
+      human(id, 'again', { fromTrigger: 'review-pr', event: { ...EVENT, actor } });
+    const turns: Turn[] = [
+      human('h1', 'start', { event: eventBy('U04') }),
+      joinedBy('h2', { name: 'U05GRACE', kind: 'person', external_id: 'U05GRACE' }),
+      joinedBy('h3', { name: 'U06ALAN', kind: 'person' }),
+    ];
+    const ps = participantsOf(toRunView(hookState({ runState: 'active', turns, run: slack })));
+    expect(ps.slice(1).map((p) => [p.name, p.unnamed, p.outside])).toEqual([
+      ['Slack account', true, 'Slack'],
+      ['Slack account', true, 'Slack'],
+    ]);
   });
 
   it('names a matched person with no display name by the outside account', () => {
@@ -491,7 +513,7 @@ describe('people', () => {
         id: 'id:u9',
         name: 'dana',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account',
+        details: ['Started the run from GitHub'],
       },
     ]);
   });
@@ -502,7 +524,7 @@ describe('people', () => {
         id: 'id:u9',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account · 2 messages',
+        details: ['Started the run from GitHub', '2 messages'],
       },
     ]);
     expect(
@@ -513,7 +535,7 @@ describe('people', () => {
       id: 'ext:U04',
       name: 'dana',
       kind: 'person',
-      detail: 'Started it via GitHub, unrecognized · 2 messages',
+      details: ['Started the run from GitHub', '2 messages'],
       outside: 'GitHub',
     });
   });
@@ -537,14 +559,14 @@ describe('people', () => {
         id: 'id:u9',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account · 2 messages',
+        details: ['Started the run from GitHub', '2 messages'],
       },
       // Named like the starter's id, and a different account by its own.
       {
         id: 'ext:9377',
         name: '4821',
         kind: 'person',
-        detail: '1 message · via GitHub',
+        details: ['1 message from GitHub'],
         outside: 'GitHub',
       },
     ]);
@@ -560,14 +582,14 @@ describe('people', () => {
         id: 'ext:U04',
         name: 'dana',
         kind: 'person',
-        detail: 'Started it via GitHub, unrecognized',
+        details: ['Started the run from GitHub'],
         outside: 'GitHub',
       },
       {
         id: 'actor:dana',
         name: 'dana',
         kind: 'person',
-        detail: '1 message · via GitHub',
+        details: ['1 message from GitHub'],
         outside: 'GitHub',
       },
     ]);
@@ -584,15 +606,15 @@ describe('people', () => {
         id: 'ext:U77',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, unrecognized',
+        details: ['Started the run from GitHub'],
         outside: 'GitHub',
       },
-      { id: 'id:u9', name: 'Dana Lee', kind: 'person', detail: '1 message' },
+      { id: 'id:u9', name: 'Dana Lee', kind: 'person', details: ['1 message'] },
       {
         id: 'actor:Dana Lee',
         name: 'Dana Lee',
         kind: 'person',
-        detail: '1 message · via GitHub',
+        details: ['1 message from GitHub'],
         outside: 'GitHub',
       },
     ]);
@@ -607,7 +629,7 @@ describe('people', () => {
         id: 'id:u9',
         name: 'Dana Lee',
         kind: 'person',
-        detail: 'Started it via GitHub, linked account · 2 messages',
+        details: ['Started the run from GitHub', '2 messages'],
       },
     ]);
   });

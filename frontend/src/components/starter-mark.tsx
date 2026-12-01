@@ -87,9 +87,9 @@ function TriggerMark({ kind }: { kind: TriggerKind | null }) {
 }
 
 /**
- * Who started the run: a person's initials or the trigger kind's icon. A trigger's sender matched
+ * Who started the run: a person's initials or the trigger kind's icon. A trigger's sender linked
  * to a person shows as that person over the trigger's mark, and the two slide apart on hover or
- * focus; an unmatched sender is named in the tooltip.
+ * focus; an outside account no person is linked to is named in the tooltip.
  */
 export function StarterMark({ row }: StarterMarkProps) {
   const [apart, setApart] = useState(false);
@@ -100,12 +100,10 @@ export function StarterMark({ row }: StarterMarkProps) {
   const name = person ?? triggerName ?? row.createdByName ?? row.createdBy;
   const outside =
     sender?.name ??
-    (sender?.provider
-      ? `an unrecognized ${PROVIDER_NAME[sender.provider]} user`
-      : 'an unrecognized sender');
+    (sender?.provider ? `a ${PROVIDER_NAME[sender.provider]} account` : 'an outside account');
   const tooltip = !sender
     ? `Started by ${name}`
-    : `Started by ${person ?? outside} via ${triggerName}`;
+    : `Started by ${person ?? outside} through ${triggerName}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>

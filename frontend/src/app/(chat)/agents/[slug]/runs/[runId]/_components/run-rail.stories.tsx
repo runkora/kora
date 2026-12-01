@@ -138,7 +138,7 @@ export const SenderLinked: StoryObj = senderStory({
   match: 'link',
 });
 
-/** The sender's Slack email matched a person. */
+/** The Slack account is linked to a person by email. */
 export const SenderMatchedByEmail: StoryObj = senderStory({
   external_id: 'U04ABCD12',
   user_id: 'usr_dana',
@@ -146,7 +146,7 @@ export const SenderMatchedByEmail: StoryObj = senderStory({
   match: 'email',
 });
 
-/** No person matched and Slack reported no name: "Slack user", marked unrecognized. */
+/** No person linked and Slack reported no name: "Slack account", with a neutral mark. */
 export const SenderUnrecognized: StoryObj = senderStory({
   external_id: 'U04ABCD12',
   match: 'none',

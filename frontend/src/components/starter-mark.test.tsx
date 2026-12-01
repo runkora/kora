@@ -56,7 +56,7 @@ describe('StarterMark', () => {
 
   it("shows a trigger's matched sender as the person over the trigger's mark", () => {
     renderWithProviders(<StarterMark row={triggered({ name: 'Dana Lee', matched: true })} />);
-    const mark = screen.getByRole('img', { name: 'Started by Dana Lee via pr-review' });
+    const mark = screen.getByRole('img', { name: 'Started by Dana Lee through pr-review' });
     expect(mark).toHaveTextContent('DL');
     // The trigger kind's icon sits behind the person.
     expect(mark.querySelector('svg')).not.toBeNull();
@@ -64,7 +64,7 @@ describe('StarterMark', () => {
 
   it('keeps the trigger mark for an unmatched sender and names the sender beside the trigger', () => {
     renderWithProviders(<StarterMark row={triggered({ name: 'dana-example', matched: false })} />);
-    const mark = screen.getByRole('img', { name: 'Started by dana-example via pr-review' });
+    const mark = screen.getByRole('img', { name: 'Started by dana-example through pr-review' });
     // The trigger kind's icon, with no initials.
     expect(mark.querySelector('svg')).not.toBeNull();
     expect(mark).toHaveTextContent(/^$/);
@@ -75,14 +75,14 @@ describe('StarterMark', () => {
       <StarterMark row={triggered({ name: null, matched: false, provider: 'slack' })} />,
     );
     expect(
-      screen.getByRole('img', { name: 'Started by an unrecognized Slack user via pr-review' }),
+      screen.getByRole('img', { name: 'Started by a Slack account through pr-review' }),
     ).toBeInTheDocument();
   });
 
   it('names an unmatched sender with no name and no provider as a sender', () => {
     renderWithProviders(<StarterMark row={triggered({ name: null, matched: false })} />);
     expect(
-      screen.getByRole('img', { name: 'Started by an unrecognized sender via pr-review' }),
+      screen.getByRole('img', { name: 'Started by an outside account through pr-review' }),
     ).toBeInTheDocument();
   });
 

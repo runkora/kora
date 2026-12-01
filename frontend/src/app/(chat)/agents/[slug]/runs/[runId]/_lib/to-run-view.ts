@@ -215,7 +215,7 @@ function messageEntry(
     const named = s?.user_name ?? s?.name;
     // The outside id is not a name. A Slack event names its person by that id, so the event is no source either.
     const sender = s && {
-      name: named ?? (provider ? `${PROVIDER_NAME[provider]} user` : 'Outside user'),
+      name: named ?? (provider ? `${PROVIDER_NAME[provider]} account` : 'Outside account'),
       ...(named ? {} : { unnamed: true as const }),
       match: s.match,
       key: s.match !== 'none' && s.user_id ? `id:${s.user_id}` : `ext:${s.external_id}`,
