@@ -191,6 +191,7 @@ type SourcePayload struct {
 	SecretRotatedAt *time.Time `json:"secret_rotated_at,omitempty" doc:"When the signing secret last changed."`
 	Source          string     `json:"source" doc:"Whether the source was made through the API or declared." enum:"resource_source"`
 	Repository      string     `json:"repository,omitempty" doc:"The repository that declares the source."`
+	Integration     string     `json:"integration,omitempty" doc:"The Integration that owns the source."`
 }
 
 // DeliveryPayload is a fire that could not start its run.
