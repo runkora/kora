@@ -495,8 +495,8 @@ func TestHandleListDeliveries_SenderUser(t *testing.T) {
 			t.Errorf("%s: status %d, want 400", q[:20], w.Code)
 		}
 	}
-	if w := call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?sender_user=me", nil, nil); w.Code != http.StatusBadRequest {
-		t.Errorf("me with no subject: status %d, want 400", w.Code)
+	if got := decode[page](t, call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?sender_user=me", nil, nil)); len(got.Deliveries) != 0 {
+		t.Errorf("me with no subject = %+v, want an empty page", got.Deliveries)
 	}
 }
 

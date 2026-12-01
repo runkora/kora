@@ -494,6 +494,11 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 			api.BadRequestError(api.ErrCodeInvalidField, err.Error(), map[string]any{"field": "sender_user"}), nil)
 		return
 	}
+	if senderUser == "" && q.Get("sender_user") != "" {
+		// me with no subject matches no sender, as on the runs list.
+		api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: []Delivery{}})
+		return
+	}
 	filter := DeliveryFilter{
 		SourceID:     q.Get("source_id"),
 		TriggerIDs:   triggerIDs,
@@ -525,9 +530,10 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 }
 
 // errSenderUserInvalid refuses a sender_user that is neither me nor a user id.
-var errSenderUserInvalid = errors.New("sender_user must be me or a user id of at most 255 characters")
+var errSenderUserInvalid = fmt.Errorf("sender_user must be me or a user id of at most %d characters", agentsclient.MaxRunSenderFieldRunes)
 
-// deliverySenderUser is the person the sender_user filter names: the caller for me, else the id given.
+// deliverySenderUser is the person the sender_user filter names: the caller for
+// me, else the id given. It is "" for me when the caller has no subject.
 func deliverySenderUser(ctx context.Context, raw string) (string, error) {
 	if utf8.RuneCountInString(raw) > agentsclient.MaxRunSenderFieldRunes {
 		return "", errSenderUserInvalid
@@ -535,11 +541,10 @@ func deliverySenderUser(ctx context.Context, raw string) (string, error) {
 	if raw != "me" {
 		return raw, nil
 	}
-	claims, ok := token.ClaimsFromContext(ctx)
-	if !ok || claims == nil || claims.Subject == "" {
-		return "", errSenderUserInvalid
+	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
+		return claims.Subject, nil
 	}
-	return claims.Subject, nil
+	return "", nil
 }
 
 // handleGetDelivery returns one delivery, redacted like a listing for a caller without events:read.
