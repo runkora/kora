@@ -63,6 +63,14 @@ export function ConnectionsPage({
   const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(
     () => rows.find((row) => row.name === linked) ?? null,
   );
+  // A link that arrives while the page waits on another tab opens its detail too.
+  // A row picked by hand stays open when no link arrives.
+  const [seenLinked, setSeenLinked] = useState(linked);
+  if (linked !== seenLinked) {
+    setSeenLinked(linked);
+    const row = rows.find((r) => r.name === linked);
+    if (row) setSelectedConnection(row);
+  }
   // Closing drops the param, so a later visit to the page does not open the detail again.
   const closeDetail = () => {
     setSelectedConnection(null);

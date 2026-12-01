@@ -107,6 +107,15 @@ describe('IntegrationsTabs', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('opens the linked connection when the Connections tab is chosen later', async () => {
+    window.history.pushState(null, '', '/integrations?tab=mcp-servers&connection=prod-cluster');
+    nav.search = 'tab=mcp-servers&connection=prod-cluster';
+    await renderPage();
+
+    await userEvent.click(tab('Connections'));
+    expect(await screen.findByRole('dialog', { name: 'prod-cluster' })).toBeVisible();
+  });
+
   it('marks the connection an Integration owns with a link to it', async () => {
     nav.search = 'tab=connections';
     await renderPage();
