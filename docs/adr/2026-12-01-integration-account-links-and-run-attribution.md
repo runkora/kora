@@ -351,7 +351,7 @@ The owner reference and the `runkora.io/integration` label on the source are not
 
 1.  **Ingest:** The delivery row stores `sender_external_id` and `sender_name` when the event carries an outside user id of at most 255 characters.
 2.  **Resolve:** When at least one trigger of the source matches the delivery, `kora-triggers` calls the resolve endpoint once with the source's integration and the outside user id, and stores `sender_user_id` and `sender_match`. A delivery that no trigger matches is not resolved, and its `sender_match` stays null.
-3.  **Bound:** The token fetch and the call share a 2 second timeout (`senderResolveTimeout` in `backend/internal/triggers/sender.go`) and run before the delivery is acknowledged. A call that fails or times out records `none`, and the delivery proceeds.
+3.  **Bound:** The token fetch and the call share a 2 second timeout (`senderResolveTimeout` in `backend/internal/triggers/sender.go`) and run before the delivery is acknowledged. A call that fails or times out leaves `sender_match` null on the delivery. The run starts with match `none`, and the delivery proceeds. A repeat or a replay of that delivery calls the resolve endpoint again.
 4.  **Signal:** A failed call logs a warning with the source, the integration and the delivery, and adds to the counter `kora.triggers.sender_resolutions` with `result="failed"`. The counter's other results are `link`, `email` and `none`.
 5.  **Repeats:** A duplicate delivery and a replayed delivery copy the sender of the original delivery and make no resolve call when the original carries a match.
 6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run adds no sender to it.
@@ -497,7 +497,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 
 *   Identity gains outbound calls to GitHub and Slack and holds a Slack bot token.
 *   Attribution trusts `kora-triggers`. A caller with a trigger principal's token can state any sender.
-*   A resolve failure records a delivery as unmatched, and the run is not corrected later.
+*   A run started during a resolve failure stays unmatched. Only a repeat or a replay of its delivery is resolved again.
 *   An email match stays in use after the person's email changes in either system, until they link, the setting is turned off or the integration is removed.
 *   A matched person cannot open a run they started through a trigger unless their own scopes allow it.
 *   Events sent before a person links stay unmatched.

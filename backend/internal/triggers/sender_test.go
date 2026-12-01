@@ -137,14 +137,16 @@ func TestSender_IdentityNamesASenderTheEventDoesNot(t *testing.T) {
 }
 
 // D19: an unmatched sender and a failed lookup both start the run, with the
-// outside id and match none. Only the failure is counted as failed.
+// outside id and match none. Only the failure is counted as failed, and it
+// leaves the delivery's match unset.
 func TestSender_UnmatchedOrUnresolvedStillStartsTheRun(t *testing.T) {
 	cases := map[string]struct {
 		links      *fakeSenderLinks
 		wantResult string
+		wantMatch  string
 	}{
-		"identity unavailable":                {&fakeSenderLinks{err: identityclient.ErrUnexpectedStatus}, senderResolutionFailed},
-		"a user without a method is no match": {&fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: "bogus"}}, "none"},
+		"identity unavailable":                {&fakeSenderLinks{err: identityclient.ErrUnexpectedStatus}, senderResolutionFailed, ""},
+		"a user without a method is no match": {&fakeSenderLinks{answer: identityclient.ResolvedSender{UserID: "usr-1", Method: "bogus"}}, "none", "none"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -154,7 +156,7 @@ func TestSender_UnmatchedOrUnresolvedStillStartsTheRun(t *testing.T) {
 
 			d := ingestFrom(t, svc, deps, src, senderBody(999, "stranger"))
 
-			want := DeliverySender{ExternalID: "999", Name: "stranger", Match: "none"}
+			want := DeliverySender{ExternalID: "999", Name: "stranger", Match: tc.wantMatch}
 			if d.Sender == nil || *d.Sender != want {
 				t.Fatalf("delivery sender = %+v, want %+v", d.Sender, want)
 			}
@@ -270,6 +272,26 @@ func TestSender_RepeatAndReplayKeepTheOriginalMatch(t *testing.T) {
 	}
 }
 
+// A failed lookup records no match, and a replay asks identity again.
+func TestSender_ReplayAfterAFailedLookupAsksAgain(t *testing.T) {
+	links := &fakeSenderLinks{err: identityclient.ErrUnexpectedStatus}
+	svc, deps, src := senderSetup(t, testIntegration, links)
+	original := ingestFrom(t, svc, deps, src, senderBody(583231, "dana-lee"))
+	if original.Sender == nil || original.Sender.Match != "" {
+		t.Fatalf("original sender = %+v, want no match recorded", original.Sender)
+	}
+
+	links.err, links.answer = nil, identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}
+	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, "user:1", true); err != nil {
+		t.Fatalf("Redeliver: %v", err)
+	}
+	drainPending(t, svc, deps.repo)
+	replay := deps.repo.lastDelivery()
+	if replay.Sender == nil || replay.Sender.UserID != "usr-1" || replay.Sender.Match != "link" || links.callCount() != 2 {
+		t.Errorf("replay sender %+v after %d lookups, want usr-1 by link after 2", replay.Sender, links.callCount())
+	}
+}
+
 func TestSender_FieldsRoundTrip(t *testing.T) {
 	meta := map[string]string{metaSender: encodeSender(DeliverySender{ExternalID: "U1", Name: "n", UserID: "usr-1", UserName: "never sent", Match: "email"})}
 	got := senderFromFields(meta)
@@ -298,7 +320,7 @@ func TestSender_ASlowTokenSourceDoesNotHoldTheDelivery(t *testing.T) {
 	if took := time.Since(start); took > senderResolveTimeout+time.Second {
 		t.Errorf("ingest took %s with a hung token source, want about %s", took, senderResolveTimeout)
 	}
-	if d.Sender == nil || d.Sender.Match != "none" || deps.agents.callCount() != 1 {
-		t.Errorf("sender = %+v, runs = %d, want an unmatched sender and one run", d.Sender, deps.agents.callCount())
+	if d.Sender == nil || d.Sender.Match != "" || deps.agents.callCount() != 1 {
+		t.Errorf("sender = %+v, runs = %d, want no match recorded and one run", d.Sender, deps.agents.callCount())
 	}
 }

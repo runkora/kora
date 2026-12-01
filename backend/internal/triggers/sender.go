@@ -64,14 +64,16 @@ func (s *Service) attributeSender(ctx context.Context, src WebhookSource, delive
 }
 
 // resolveSender asks identity which person the sender is and records the
-// answer on the delivery. A failed or slow lookup records no match and is
-// counted: the delivery proceeds either way.
+// answer on the delivery. A failed or slow lookup is counted and records no
+// answer. The delivery proceeds either way.
 func (s *Service) resolveSender(ctx context.Context, src WebhookSource, deliveryID string, sender DeliverySender) DeliverySender {
 	sender.UserID, sender.Match = "", identityclient.SenderMatchNone
+	failed := false
 	if s.senderLinks != nil && s.senderToken != nil {
 		resolved, err := s.lookUpSender(ctx, src, sender.ExternalID)
 		switch {
 		case err != nil:
+			failed = true
 			s.metrics.recordSenderResolution(ctx, src.Provider, senderResolutionFailed)
 			s.logger.Warn(ctx, "sender resolution failed; the delivery proceeds unmatched",
 				logging.Field{Key: "source_id", Value: src.ID},
@@ -90,7 +92,13 @@ func (s *Service) resolveSender(ctx context.Context, src WebhookSource, delivery
 			sender.Name = clampRunes(resolved.ExternalName, agentsclient.MaxRunSenderFieldRunes)
 		}
 	}
-	if err := s.repo.SetDeliverySender(ctx, deliveryID, sender); err != nil {
+	// The run starts unmatched either way. A failed lookup leaves the delivery's
+	// match unset, and a repeat or a replay of it asks identity again.
+	stored := sender
+	if failed {
+		stored.Match = ""
+	}
+	if err := s.repo.SetDeliverySender(ctx, deliveryID, stored); err != nil {
 		s.logger.Error(ctx, "failed to record the delivery's sender",
 			logging.Field{Key: "delivery_id", Value: deliveryID},
 			logging.Field{Key: "error", Value: err.Error()},
