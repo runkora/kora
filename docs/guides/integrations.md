@@ -77,7 +77,7 @@ spec:
 
 - **`slack.teamId`:** the workspace ID.
 - **`slack.signingSecretRef`:** the app's signing secret that kora verifies every request with.
-- **`slack.botTokenRef`:** the app's bot token, required only with `accountLinking.emailMatching`.
+- **`slack.botTokenRef`:** the app's bot token, with the `users:read` scope. kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
 - **`endpoints.mcp`:** the MCP server that gives agents Slack tools. A Slack integration provides no MCP server without it. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
 
