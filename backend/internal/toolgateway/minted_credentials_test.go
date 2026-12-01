@@ -83,6 +83,15 @@ func TestUpstreamCredentials_MintedFromConnection(t *testing.T) {
 	}
 }
 
+// A server with no tenant is never minted for, even when the egress gateway would answer.
+func TestUpstreamCredentials_NoMintWithoutATenant(t *testing.T) {
+	minter := &fakeMinter{}
+	global := Server{Name: "github", AuthConnection: "github", IntegrationNamespace: "kora-system", Endpoint: "https://8.8.8.8/mcp"}
+	if _, err := NewUpstreamCredentials("", minter).Headers(context.Background(), global, nil); !errors.Is(err, ErrCredentialUnavailable) || len(minter.calls) != 0 {
+		t.Errorf("a server with no tenant: err = %v, mints = %v, want ErrCredentialUnavailable and none", err, minter.calls)
+	}
+}
+
 // A server gets no token and no call when an Integration declared its endpoint
 // and the host resolves to an address kora must not call, or when no
 // Integration projects it at all.

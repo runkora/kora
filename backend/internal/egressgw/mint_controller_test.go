@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/runkora/kora/backend/internal/credentials"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
+	"github.com/runkora/kora/backend/internal/platform/token/tokentest"
 )
 
 const mintedToken = "ghs_minted-token-value"
@@ -120,6 +124,41 @@ func TestMintEndpoint(t *testing.T) {
 			}
 			if rec.Header().Get("Cache-Control") != "no-store" {
 				t.Errorf("Cache-Control = %q", rec.Header().Get("Cache-Control"))
+			}
+		})
+	}
+}
+
+// The controller's own middleware admits the tool gateway's platform token and
+// refuses every other caller before the handler runs.
+func TestMintController_MiddlewareAdmitsOnlyTheToolGateway(t *testing.T) {
+	signer := tokentest.NewSigner(t)
+	system := func(component string) string {
+		return signer.Sign(t, jwt.MapClaims{"sub": component, "jti": "jti-" + component, "kora": map[string]any{"principal_type": "SYSTEM", "display_name": component}})
+	}
+	for name, tc := range map[string]struct {
+		bearer string
+		want   int
+	}{
+		"the tool gateway":         {system(MintCaller), http.StatusOK},
+		"another system component": {system("kora-agents"), http.StatusForbidden},
+		"an agent":                 {signer.Agent(t, "agent-1", "example"), http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mints := 0
+			reg := NewAdapterRegistry()
+			reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterGitHubApp}, mints: &mints})
+			conns := tenantLister{{TenantID: "example", Name: "github-example-org", Adapter: credentials.AdapterGitHubApp, Integration: "github-example-org"}}
+			c := NewMintController(conns, reg, signer.Verifier, logging.NewLoggerWithOutput(&bytes.Buffer{}))
+
+			req := tokentest.Request(http.MethodPost, "/internal/connections/github-example-org/token", tc.bearer, "")
+			req.Body = io.NopCloser(strings.NewReader(`{"tenant_id":"example"}`))
+			req.SetPathValue("name", "github-example-org")
+			rec := httptest.NewRecorder()
+			c.Middleware()(http.HandlerFunc(c.handleMint)).ServeHTTP(rec, req)
+
+			if rec.Code != tc.want || (mints == 1) != (tc.want == http.StatusOK) {
+				t.Errorf("status = %d, mints = %d, want %d: %s", rec.Code, mints, tc.want, rec.Body)
 			}
 		})
 	}
