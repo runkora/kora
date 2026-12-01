@@ -330,7 +330,7 @@ A person who links replaces their `email` row. A person appears as matched by em
 
 ### 7. Sender on a Delivery
 
-`Sender` gains `ExternalID` and `Name`. The GitHub adapter fills them from `sender.id` and `sender.login`. The Slack adapter fills `ExternalID` from `event.user` and leaves `Name` empty. The sender restriction keeps reading `Sender.ID` and does not change. GitHub's `ghost` placeholder account gets no `ExternalID`, and its deliveries record no sender.
+`Sender` gains `ExternalID` and `Name`. The GitHub adapter fills them from `sender.id` and `sender.login`. The Slack adapter fills `ExternalID` from `event.user` and leaves `Name` empty. `kora-triggers` records the resolve response's `external_name` as the name when the event carries none. The sender restriction keeps reading `Sender.ID` and does not change. GitHub's `ghost` placeholder account gets no `ExternalID`, and its deliveries record no sender.
 
 A source row records the integration that owns it. The operator sends the name of the `Integration` that projects a `TriggerSource` as `Item.Integration` (`backend/internal/platform/declarative/contract.go`), and `webhook_sources` stores it:
 
