@@ -8,8 +8,8 @@ import { IntegrationsTabs, type IntegrationsTabsProps } from './integrations-tab
 import { DEFAULT_INTEGRATIONS, MANY_INTEGRATIONS, failure, listOf } from './integrations-mock-data';
 
 const DATA: IntegrationsTabsProps = {
-  connections: { rows: MOCK_CONNECTIONS, error: null, usedByError: null },
-  mcpServers: { servers: MOCK_SERVERS, error: null },
+  connections: Promise.resolve({ rows: MOCK_CONNECTIONS, error: null, usedByError: null }),
+  mcpServers: Promise.resolve({ servers: MOCK_SERVERS, error: null }),
 };
 
 /** The dashboard around the page, with the BFF answering the integrations list with `answer`. */
@@ -63,18 +63,18 @@ export const Connections: Story = { decorators: [withList()], parameters: onTab(
 export const ConnectionsEmpty: Story = {
   decorators: [withList()],
   parameters: onTab('connections'),
-  args: { connections: { rows: [], error: null, usedByError: null } },
+  args: { connections: Promise.resolve({ rows: [], error: null, usedByError: null }) },
 };
 
 export const ConnectionsLoadError: Story = {
   decorators: [withList()],
   parameters: onTab('connections'),
   args: {
-    connections: {
+    connections: Promise.resolve({
       rows: [],
       error: 'Failed to load connections: egress gateway unreachable (503).',
       usedByError: null,
-    },
+    }),
   },
 };
 
@@ -94,13 +94,13 @@ export const McpServers: Story = { decorators: [withList()], parameters: onTab('
 export const McpServersEmpty: Story = {
   decorators: [withList()],
   parameters: onTab('mcp-servers'),
-  args: { mcpServers: { servers: [], error: null } },
+  args: { mcpServers: Promise.resolve({ servers: [], error: null }) },
 };
 
 export const McpServersLoadError: Story = {
   decorators: [withList()],
   parameters: onTab('mcp-servers'),
-  args: { mcpServers: { servers: [], error: 'Failed to load MCP servers' } },
+  args: { mcpServers: Promise.resolve({ servers: [], error: 'Failed to load MCP servers' }) },
 };
 
 /** Two servers ticked and the Build config wizard open on its first step. */

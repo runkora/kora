@@ -5,9 +5,18 @@
  * servers lists as tabs.
  */
 
-import { useState } from 'react';
+import { Suspense, use, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Heading, Stack, Tabs, TabsContent, TabsList, TabsTrigger, Text } from '@runkora/hades';
+import {
+  Heading,
+  Skeleton,
+  Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+} from '@runkora/hades';
 import { hasScopeCovering } from '@runkora/lib/permissions';
 import {
   APP_ROUTES,
@@ -28,14 +37,38 @@ const TABS: Record<IntegrationsTab, { label: string; scope?: string }> = {
   'mcp-servers': { label: 'MCP servers' },
 };
 
+export interface ConnectionsData {
+  rows: ConnectionRow[];
+  error: string | null;
+  usedByError: string | null;
+}
+
+export interface McpServersData {
+  servers: McpServer[];
+  error: string | null;
+}
+
+/** The server reads both lists without waiting on them, so the page renders at once. */
 export interface IntegrationsTabsProps {
-  connections: { rows: ConnectionRow[]; error: string | null; usedByError: string | null };
-  mcpServers: { servers: McpServer[]; error: string | null };
+  connections: Promise<ConnectionsData>;
+  mcpServers: Promise<McpServersData>;
 }
 
 function isTab(value: string | null): value is IntegrationsTab {
   return INTEGRATIONS_TABS.some((tab) => tab === value);
 }
+
+function ConnectionsTab({ data }: { data: Promise<ConnectionsData> }) {
+  const { rows, error, usedByError } = use(data);
+  return <ConnectionsPage rows={rows} error={error} usedByError={usedByError} />;
+}
+
+function McpServersTab({ data }: { data: Promise<McpServersData> }) {
+  const { servers, error } = use(data);
+  return <McpServersPage servers={servers} error={error} />;
+}
+
+const LOADING = <Skeleton shape="block" width="full" size="xl" />;
 
 export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsProps) {
   const { scopes, loaded } = usePermissions();
@@ -84,14 +117,14 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
           <IntegrationsPage />
         </TabsContent>
         <TabsContent value="connections">
-          <ConnectionsPage
-            rows={connections.rows}
-            error={connections.error}
-            usedByError={connections.usedByError}
-          />
+          <Suspense fallback={LOADING}>
+            <ConnectionsTab data={connections} />
+          </Suspense>
         </TabsContent>
         <TabsContent value="mcp-servers">
-          <McpServersPage servers={mcpServers.servers} error={mcpServers.error} />
+          <Suspense fallback={LOADING}>
+            <McpServersTab data={mcpServers} />
+          </Suspense>
         </TabsContent>
       </Tabs>
     </Stack>

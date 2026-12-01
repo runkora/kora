@@ -106,9 +106,6 @@ export function McpServerDetailPage({
             <Text as="span" mono weight="strong" color="muted" style={{ fontSize: 13 }}>
               {server.name}
             </Text>
-            <Text as="span" style={{ color: 'var(--color-border)' }}>
-              ·
-            </Text>
             <Text as="span" color="subtle" style={{ fontSize: 13 }}>
               {server.global ? 'Global' : 'Tenant'} server
             </Text>
@@ -385,7 +382,7 @@ function TrustCard({ server }: { server: McpServer }) {
     { k: 'Endpoint', v: mcpServerUrl(server.name), color: 'var(--color-accent)' },
     {
       k: 'Scope',
-      v: server.global ? 'Global · all tenants' : 'Tenant-scoped',
+      v: server.global ? 'Global, all tenants' : 'Tenant-scoped',
       color: 'var(--color-muted)',
     },
     { k: 'Last synced', v: relativeTime(server.last_synced), color: 'var(--color-muted)' },
