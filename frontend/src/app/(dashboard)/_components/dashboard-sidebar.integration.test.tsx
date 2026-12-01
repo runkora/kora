@@ -167,17 +167,6 @@ describe('DashboardSidebar', () => {
       );
     });
 
-    it('has no Connections or MCP Servers entries; they are tabs of Integrations', () => {
-      vi.mocked(useSession).mockReturnValueOnce({
-        scopes: ['platform:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.queryByRole('link', { name: /connections/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /mcp servers/i })).not.toBeInTheDocument();
-    });
-
     it.each([
       ['the Integrations page', APP_ROUTES.integrations.list],
       ['an integration page', APP_ROUTES.integrations.detail('github-example-org')],

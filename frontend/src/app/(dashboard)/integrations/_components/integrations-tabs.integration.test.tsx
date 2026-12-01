@@ -83,16 +83,13 @@ describe('IntegrationsTabs', () => {
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/integrations?from=docs');
   });
 
-  it('hides Connections from a reader without platform:connections:read', async () => {
+  it.each([
+    [['platform:integrations:read'], ['Integrations', 'MCP servers'], 'Integrations'],
+    [[], ['MCP servers'], 'MCP servers'],
+  ])('shows a reader with scopes %j only the tabs %j', async (scopes, tabs, selected) => {
     nav.search = 'tab=connections';
-    await renderPage(['platform:integrations:read']);
-    expect(tabNames()).toEqual(['Integrations', 'MCP servers']);
-    expect(tab('Integrations')).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('opens on MCP servers for a reader with no scopes', async () => {
-    await renderPage([]);
-    expect(tabNames()).toEqual(['MCP servers']);
-    expect(tab('MCP servers')).toHaveAttribute('aria-selected', 'true');
+    await renderPage(scopes);
+    expect(tabNames()).toEqual(tabs);
+    expect(tab(selected)).toHaveAttribute('aria-selected', 'true');
   });
 });
