@@ -6,7 +6,7 @@
  *                    401 { code: 'unauthorized', message }
  *                    4xx, 502 { code: 'upstream_error', message }
  *
- * Requires platform:analytics:read, which the inference gateway enforces.
+ * Requires platform:analytics:read and checks days, both in the inference gateway.
  */
 import 'server-only';
 
@@ -14,12 +14,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@runkora/server/route-helpers';
 import { fetchStartedByFromGateway } from '../../../(dashboard)/model-gateway/_services/analytics-server';
 
-/** The windows the gateway accepts; anything else asks for 30 days. */
-const DAYS = new Set([7, 30, 90]);
-
 export const GET = withAuth(async (req: NextRequest, session) => {
-  const asked = Number(req.nextUrl.searchParams.get('days'));
-  const result = await fetchStartedByFromGateway(session.accessToken, DAYS.has(asked) ? asked : 30);
+  const result = await fetchStartedByFromGateway(
+    session.accessToken,
+    req.nextUrl.searchParams.get('days'),
+  );
   if (!result.ok) {
     return NextResponse.json(
       { code: 'upstream_error', message: result.message },

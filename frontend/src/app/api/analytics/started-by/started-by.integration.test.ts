@@ -47,16 +47,16 @@ describe('GET /api/analytics/started-by', () => {
     expect((await res.json()).data.people[0].display_name).toBe('Maya Chen');
   });
 
-  it('asks for 30 days for a window the gateway does not take', async () => {
+  it('leaves the window to the gateway, which refuses one it does not take', async () => {
     let days: string | null = null;
     server.use(
       http.get('http://test-gateway/analytics/started-by', ({ request }) => {
         days = new URL(request.url).searchParams.get('days');
-        return HttpResponse.json({ people: [] });
+        return HttpResponse.json({ code: 'invalid_param' }, { status: 400 });
       }),
     );
-    await call('?days=12');
-    expect(days).toBe('30');
+    expect((await call('?days=12')).status).toBe(400);
+    expect(days).toBe('12');
   });
 
   it('passes a refusal through', async () => {

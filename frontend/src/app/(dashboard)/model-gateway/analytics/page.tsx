@@ -4,6 +4,7 @@
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchAnalyticsFromGateway } from '../_services/analytics-server';
 import { fetchModelsFromGateway } from '../_services/models-server';
+import { isAnalyticsTab } from '../_types';
 import { getPreferences } from '../../_preferences/preferences-server';
 import { toDays } from '../../_preferences/period';
 import { AnalyticsShell } from './_components/analytics-shell';
@@ -16,7 +17,7 @@ export default async function AnalyticsPage({
   const { tab } = await searchParams;
   // "principals" (the per-principal drill-down's back link) and "started-by" are the
   // deep-link targets; anything else falls back to the default Overview tab.
-  const initialTab = tab === 'principals' || tab === 'started-by' ? tab : 'overview';
+  const initialTab = isAnalyticsTab(tab) ? tab : 'overview';
 
   const session = await getSession();
 

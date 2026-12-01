@@ -137,6 +137,15 @@ export interface AnalyticsResponse {
 export type AnalyticsDays = 7 | 30 | 90;
 export type AnalyticsGranularity = 'daily' | 'weekly' | 'monthly';
 
+const ANALYTICS_TABS = ['overview', 'principals', 'started-by'] as const;
+
+/** A tab of the Analytics page, also its ?tab= value. */
+export type AnalyticsTabValue = (typeof ANALYTICS_TABS)[number];
+
+export function isAnalyticsTab(value: string | undefined): value is AnalyticsTabValue {
+  return ANALYTICS_TABS.some((tab) => tab === value);
+}
+
 // ── Principal analytics ───────────────────────────────────────────────────────
 
 // Mirrors PrincipalUsageSummary in backend/internal/inferencegw/models.go.

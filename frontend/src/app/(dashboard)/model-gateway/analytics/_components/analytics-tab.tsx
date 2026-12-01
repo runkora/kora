@@ -2,14 +2,13 @@
 
 import { useCallback, useState } from 'react';
 import { NativeSelect, Stack, Tabs, TabsContent, TabsList, TabsTrigger } from '@runkora/hades';
-import type { ModelRow } from '../../_types';
+import { isAnalyticsTab } from '../../_types';
+import type { AnalyticsTabValue, ModelRow } from '../../_types';
 import { useAnalyticsContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
 import { AnalyticsPrincipalsTable } from '../../_components/analytics/analytics-principals-table';
 import { AnalyticsStartedByTable } from '../../_components/analytics/analytics-started-by-table';
 import { PeriodSelector } from '../../_components/analytics/period-selector';
-
-export type AnalyticsTabValue = 'overview' | 'principals' | 'started-by';
 
 interface AnalyticsTabProps {
   models: ModelRow[];
@@ -27,7 +26,8 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
   const [activeTab, setActiveTab] = useState(initialTab);
 
   const handleTabChange = useCallback((value: string) => {
-    setActiveTab(value as AnalyticsTabValue);
+    if (!isAnalyticsTab(value)) return;
+    setActiveTab(value);
     const qs = value === 'overview' ? '' : `?tab=${value}`;
     window.history.replaceState(null, '', `${window.location.pathname}${qs}`);
   }, []);

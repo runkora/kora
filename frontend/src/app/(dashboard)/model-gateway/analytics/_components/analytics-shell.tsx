@@ -2,8 +2,7 @@
 
 import { AnalyticsProvider } from '../../_context/analytics-context';
 import { AnalyticsTab } from './analytics-tab';
-import type { AnalyticsTabValue } from './analytics-tab';
-import type { AnalyticsResponse } from '../../_types';
+import type { AnalyticsResponse, AnalyticsTabValue } from '../../_types';
 import type { ModelRow } from '../../_types';
 
 interface AnalyticsShellProps {
