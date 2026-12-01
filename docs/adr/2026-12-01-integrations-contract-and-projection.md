@@ -618,6 +618,8 @@ The server serves six tools on the Slack Web API:
 
 `limit` on history and replies takes a message count or a time range such as `1d`, `1w` or `30d`. History defaults to `1d`, and replies default to 100 messages from the start of the thread.
 
+A call that Slack rate limits, with a 429 or with `ok: false` and `ratelimited`, returns a tool error with Slack's `Retry-After` in seconds: "Slack rate limited this call. Retry after 30 seconds." The typed Slack client returns `ErrRateLimited` in a `RateLimitError` that carries the value.
+
 The tool names and input fields are those of `github.com/korotovsky/slack-mcp-server` v1.3.0, and grants on `mcp:<server>:<tool>:use` keep their names. The server differs from it in these ways:
 
 *   `channel_id` takes a channel id. A `#name` or `@user` value is refused with a message that points to `channels_list`.

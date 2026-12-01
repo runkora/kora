@@ -56,6 +56,33 @@ func TestOAuthV2Access(t *testing.T) {
 	}
 }
 
+// A 429, and ok false with ratelimited, come back as ErrRateLimited with Slack's Retry-After.
+func TestRateLimitCarriesRetryAfter(t *testing.T) {
+	for name, answer := range map[string]func(w http.ResponseWriter){
+		"429": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+		},
+		"ok false": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			_, _ = w.Write([]byte(`{"ok":false,"error":"ratelimited"}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { answer(w) }))
+			defer server.Close()
+			err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).ReactionsAdd(context.Background(), server.URL, "xoxb-1", "C1", "1.2", "eyes")
+			var limited *RateLimitError
+			if !errors.Is(err, ErrRateLimited) || !errors.As(err, &limited) || limited.RetryAfter != 30*time.Second {
+				t.Fatalf("err = %v, want ErrRateLimited with Retry-After 30s", err)
+			}
+			if got := err.Error(); got != "Slack rate limited this call. Retry after 30 seconds." {
+				t.Errorf("message = %q", got)
+			}
+		})
+	}
+}
+
 // The client identity uses refuses a declared URL that reaches a private address.
 func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	reached := false

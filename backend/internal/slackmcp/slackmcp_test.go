@@ -31,6 +31,8 @@ type fakeSlack struct {
 	mu      sync.Mutex
 	answers map[string]string
 	calls   []slackCall
+	// limited answers every call with 429 and this Retry-After, when set.
+	limited string
 }
 
 func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +41,11 @@ func (f *fakeSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	method := r.URL.Path[len("/api/"):]
 	f.calls = append(f.calls, slackCall{method: method, token: r.Header.Get("Authorization"), args: r.Form})
+	if f.limited != "" {
+		w.Header().Set("Retry-After", f.limited)
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	body, ok := f.answers[method]
 	if !ok {
 		body = `{"ok":false,"error":"unknown_method"}`
@@ -220,6 +227,22 @@ func TestHistoryLimitAndActivity(t *testing.T) {
 	structured(t, res, &out)
 	if got := slack.last().args; got.Get("limit") != "50" || got.Has("oldest") || len(out.Messages) != 3 {
 		t.Errorf("limit %q oldest %q, %d messages, want 50, none and 3", got.Get("limit"), got.Get("oldest"), len(out.Messages))
+	}
+}
+
+// A rate limited call is a tool error the agent reads, with Slack's Retry-After.
+func TestRateLimitIsAToolError(t *testing.T) {
+	endpoint, slack := newServer(t, nil, time.Now())
+	slack.mu.Lock()
+	slack.limited = "30"
+	slack.mu.Unlock()
+	res, err := call(t, endpoint, "xoxb-1", toolReact, map[string]any{"channel_id": "C0123456789", "timestamp": "1.2", "emoji": "eyes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := res.Content[0].(*sdk.TextContent)
+	if !res.IsError || text == nil || text.Text != "Slack rate limited this call. Retry after 30 seconds." {
+		t.Errorf("result = %+v", res.Content)
 	}
 }
 

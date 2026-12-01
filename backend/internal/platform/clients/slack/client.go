@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,7 +31,31 @@ var (
 	ErrRefused = errors.New("slack refused the call")
 	// ErrUserNotFound is returned by UsersInfo for a user id Slack does not know.
 	ErrUserNotFound = errors.New("slack user not found")
+	// ErrRateLimited is returned, inside a RateLimitError, when Slack answers
+	// 429 or ok false with ratelimited.
+	ErrRateLimited = errors.New("slack rate limited the call")
 )
+
+// RateLimitError is a call Slack rate limited. RetryAfter is Slack's
+// Retry-After, or 0 when Slack sent none. Its text is written for an agent to read.
+type RateLimitError struct {
+	RetryAfter time.Duration
+}
+
+func (e *RateLimitError) Error() string {
+	if e.RetryAfter <= 0 {
+		return "Slack rate limited this call. Retry later."
+	}
+	return fmt.Sprintf("Slack rate limited this call. Retry after %d seconds.", int(e.RetryAfter.Seconds()))
+}
+
+func (e *RateLimitError) Unwrap() error { return ErrRateLimited }
+
+// rateLimited reads Slack's Retry-After seconds from resp.
+func rateLimited(resp *http.Response) *RateLimitError {
+	seconds, _ := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+	return &RateLimitError{RetryAfter: time.Duration(max(seconds, 0)) * time.Second}
+}
 
 // Client is a typed Slack Web API client. Every call takes its URL: the
 // endpoints are declared per integration.
@@ -145,6 +170,10 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusTooManyRequests {
+		c.RecordError(span, ErrRateLimited)
+		return rateLimited(resp)
+	}
 	if resp.StatusCode != http.StatusOK {
 		// The body is left unread: an endpoint that echoes the form would put
 		// the client secret in the span and the log.
@@ -153,6 +182,10 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 	resp.Body = http.MaxBytesReader(nil, resp.Body, maxBody)
 	if err := c.DecodeJSON(span, resp, dest); err != nil {
 		return err
+	}
+	if !res.OK && res.Error == "ratelimited" {
+		c.RecordError(span, ErrRateLimited)
+		return rateLimited(resp)
 	}
 	if !res.OK {
 		return fmt.Errorf("%w: %s", c.RecordError(span, ErrRefused), httpclient.ProviderErrorCode(res.Error))
