@@ -16,7 +16,7 @@ The agent runner takes a plain string and the ACP prompt is a list of text block
 
 ### Security and Identity
 
-Who is this agent? The change tells the agent who it is talking to. The sender comes only from the verified token of the request, or for a run's first message from what `StartRun` recorded from the starter's token. No request body field sets it. The header is advisory: authorization still comes from tokens.
+Who is this agent? The change tells the agent who it is talking to. The sender comes only from the verified token of the request, or for a run's first message from what `StartRun` recorded from the starter's token. No request body field sets it. The one body field the header reads is `sender` on a trigger's message or run start: a trigger principal states who caused the delivery, and the trigger line names that sender ([Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md), section 8). It grants nothing. The header is advisory: authorization still comes from tokens.
 
 ## Options
 
