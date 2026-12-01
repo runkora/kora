@@ -73,21 +73,14 @@ func TestSendMessage_JoinedSenderReachesAgent(t *testing.T) {
 	}
 }
 
-// The sender of a joined message is a record. The run keeps its principal and
-// the sender it started with, and the message is not a person's turn.
+// The sender of a joined message is a record, and the message is not a person's
+// turn. TestPostgres_JoinedMessageSender holds the run to its principal and starting sender.
 func TestSendMessage_JoinedSenderChangesNoPrincipal(t *testing.T) {
 	svc, repo, sm := joinedRunSetup(t)
 	ctx := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger-source:src-1")
 	sender := RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
 	if err := svc.run.SendMessage(ctx, "run-1", SendMessageRequest{Content: "x", TriggerID: "trig-1", Sender: &sender}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
-	}
-	run, err := repo.GetRun(context.Background(), "run-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.CreatedBy != "trigger-source:src-1" || run.StartedBy.Sender.UserID != "usr-0" {
-		t.Errorf("run created_by %q started by %+v, want the source principal and the starting sender", run.CreatedBy, run.StartedBy.Sender)
 	}
 	repo.mu.Lock()
 	if m := repo.messages[0]; m.Sender != nil {
