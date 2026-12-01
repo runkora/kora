@@ -81,10 +81,11 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     setChosen(urlTab);
   }
 
-  // A tab whose list the reader cannot read is not shown. Before the session loads, all are.
+  // A tab whose list the reader cannot read is not shown. Until the session loads, none is:
+  // a tab shown and then taken away would have read a list the reader may not see.
   const visible = INTEGRATIONS_TABS.filter((tab) => {
     const scope = TABS[tab].scope;
-    return !loaded || !scope || hasScopeCovering(scopes, scope);
+    return !scope || hasScopeCovering(scopes, scope);
   });
   const selected =
     isTab(chosen) && visible.includes(chosen) ? chosen : (visible[0] ?? 'mcp-servers');
@@ -105,28 +106,32 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
           Events, credentials and tools from the systems your agents use.
         </Text>
       </Stack>
-      <Tabs value={selected} onValueChange={select}>
-        <TabsList>
-          {visible.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
-              {TABS[tab].label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="integrations">
-          <IntegrationsPage />
-        </TabsContent>
-        <TabsContent value="connections">
-          <Suspense fallback={LOADING}>
-            <ConnectionsTab data={connections} />
-          </Suspense>
-        </TabsContent>
-        <TabsContent value="mcp-servers">
-          <Suspense fallback={LOADING}>
-            <McpServersTab data={mcpServers} />
-          </Suspense>
-        </TabsContent>
-      </Tabs>
+      {loaded ? (
+        <Tabs value={selected} onValueChange={select}>
+          <TabsList>
+            {visible.map((tab) => (
+              <TabsTrigger key={tab} value={tab}>
+                {TABS[tab].label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="integrations">
+            <IntegrationsPage />
+          </TabsContent>
+          <TabsContent value="connections">
+            <Suspense fallback={LOADING}>
+              <ConnectionsTab data={connections} />
+            </Suspense>
+          </TabsContent>
+          <TabsContent value="mcp-servers">
+            <Suspense fallback={LOADING}>
+              <McpServersTab data={mcpServers} />
+            </Suspense>
+          </TabsContent>
+        </Tabs>
+      ) : (
+        LOADING
+      )}
     </Stack>
   );
 }

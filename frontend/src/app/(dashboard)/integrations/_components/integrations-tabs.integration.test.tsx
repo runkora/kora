@@ -1,6 +1,6 @@
 /** Integration tests for the Integrations page's tabs, their URL and their scopes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@runkora/test-utils';
@@ -81,6 +81,27 @@ describe('IntegrationsTabs', () => {
 
     await userEvent.click(tab('Integrations'));
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/integrations?from=docs');
+  });
+
+  it('shows no tab and reads no list before the session loads', async () => {
+    let reads = 0;
+    server.use(
+      http.get('/api/integrations', () => {
+        reads += 1;
+        return HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) });
+      }),
+    );
+    // No permissions provider: the session never loads.
+    await act(async () => {
+      render(
+        <IntegrationsTabs
+          connections={Promise.resolve({ rows: [], error: null, usedByError: null })}
+          mcpServers={Promise.resolve({ servers: [], error: null })}
+        />,
+      );
+    });
+    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(reads).toBe(0);
   });
 
   it.each([
