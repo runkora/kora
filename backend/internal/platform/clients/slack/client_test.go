@@ -81,6 +81,17 @@ func TestRateLimitCarriesRetryAfter(t *testing.T) {
 			}
 		})
 	}
+
+	// Without integer seconds the agent is told to retry later.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).ReactionsAdd(context.Background(), server.URL, "xoxb-1", "C1", "1.2", "eyes")
+	if !errors.Is(err, ErrRateLimited) || err.Error() != "Slack rate limited this call. Retry later." {
+		t.Errorf("err = %v, want the retry later text", err)
+	}
 }
 
 // The client identity uses refuses a declared URL that reaches a private address.

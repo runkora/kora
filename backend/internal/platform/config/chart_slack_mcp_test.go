@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -28,10 +29,10 @@ func TestChartSlackMCPReplicas(t *testing.T) {
 		if got := len(pdbs) == 1; got != tc.pdb {
 			t.Errorf("replicas %s: PodDisruptionBudget rendered = %v, want %v", tc.replicas, got, tc.pdb)
 		}
-		if tc.pdb && !strings.Contains(pdbs[0], "minAvailable: 1\n") {
+		if tc.pdb && len(pdbs) == 1 && !strings.Contains(pdbs[0], "minAvailable: 1\n") {
 			t.Errorf("replicas %s: PodDisruptionBudget = %s, want minAvailable 1", tc.replicas, pdbs[0])
 		}
-		if !strings.Contains(out, "provider: slack\n        replicas: "+tc.replicas+"\n") {
+		if !regexp.MustCompile(`deployment: kora-slack-mcp\n(\s+\w+: .*\n)*?\s+replicas: ` + tc.replicas + `\n`).MatchString(out) {
 			t.Errorf("replicas %s: the operator config does not carry the replica count", tc.replicas)
 		}
 	}
