@@ -676,6 +676,12 @@ describe('toDeliveryRow sender', () => {
     expect(deliveryFrom(row)).toBe(from);
     expect(JSON.stringify(row)).not.toContain('U012AB3CD');
   });
+
+  it('has no sender for a delivery without one', () => {
+    const row = toDeliveryRow(API_DELIVERY);
+    expect(row.sender).toBeNull();
+    expect(deliveryFrom(row)).toBeNull();
+  });
 });
 
 describe('toDeliveryRow coalescing', () => {
