@@ -67,7 +67,7 @@ describe('IntegrationsPage', () => {
     renderWithProviders(<IntegrationsPage />);
 
     expect(await screen.findByText('example-org')).toBeVisible();
-    expect(screen.queryByText('People linked')).not.toBeInTheDocument();
+    expect(screen.queryByText('Linked')).not.toBeInTheDocument();
   });
 
   it('says so when there are no integrations', async () => {
