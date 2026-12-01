@@ -36,7 +36,20 @@ describe('DashboardHeader in Integrations', () => {
   it('shows the section, and the integration name on its page', () => {
     renderHeader(APP_ROUTES.integrations.detail('github-example-org'));
 
-    expect(screen.getByText('Integrations')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
+      'href',
+      '/integrations',
+    );
+    expect(screen.getByText('github-example-org')).toBeInTheDocument();
+  });
+
+  it("leads from an MCP server's page back to the MCP servers tab", () => {
+    renderHeader(APP_ROUTES.mcpGateway.server('github-example-org'));
+
+    expect(screen.getByRole('link', { name: 'MCP Servers' })).toHaveAttribute(
+      'href',
+      '/integrations?tab=mcp-servers',
+    );
     expect(screen.getByText('github-example-org')).toBeInTheDocument();
   });
 });
