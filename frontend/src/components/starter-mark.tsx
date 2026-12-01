@@ -18,9 +18,6 @@ import type { RunSource, TriggerKind } from '@runkora/shared/api';
 import { useState } from 'react';
 import { PROVIDER_NAME } from './run-source-chips';
 
-/** Separates overlapped marks, as the run page's People stack does. */
-const RING = '0 0 0 2px var(--color-background)';
-
 const TRIGGER_KIND_ICON: Record<TriggerKind, IconName> = {
   webhook: 'zap',
   scheduled: 'clock',
@@ -64,11 +61,11 @@ function TriggerMark({ kind }: { kind: TriggerKind | null }) {
 
 /**
  * Who started the run: a person's initials or the trigger kind's icon. A trigger's sender matched
- * to a person shows as that person over the trigger's mark, and the two part while the tooltip is
- * open; an unmatched sender is named in the tooltip.
+ * to a person shows as that person over the trigger's mark, and the two slide apart on hover or
+ * focus; an unmatched sender is named in the tooltip.
  */
 export function StarterMark({ row }: StarterMarkProps) {
-  const [open, setOpen] = useState(false);
+  const [apart, setApart] = useState(false);
   const trigger = row.startedByTrigger;
   const sender = trigger?.sender;
   const triggerName = trigger ? (trigger.triggerName ?? trigger.triggerId) : null;
@@ -83,25 +80,30 @@ export function StarterMark({ row }: StarterMarkProps) {
     ? `Started by ${name}`
     : `Started by ${person ?? outside} via ${triggerName}`;
   return (
-    <Tooltip onOpenChange={setOpen}>
+    <Tooltip>
       <TooltipTrigger asChild>
         {/* Focusable, so a keyboard user can open the tooltip the mark stands for. */}
         <Stack
           direction="horizontal"
           align="center"
+          gap="none"
           shrink
           role="img"
           aria-label={tooltip}
           tabIndex={0}
+          onMouseEnter={() => setApart(true)}
+          onMouseLeave={() => setApart(false)}
+          onFocus={() => setApart(true)}
+          onBlur={() => setApart(false)}
         >
           {trigger && person ? (
             <>
-              <Stack
-                style={{ position: 'relative', zIndex: 1, borderRadius: 999, boxShadow: RING }}
-              >
+              <Stack style={{ position: 'relative', zIndex: 1 }}>
                 <Avatar name={person} size="2xs" />
               </Stack>
-              <Stack style={{ marginLeft: open ? 2 : -6, borderRadius: 999, boxShadow: RING }}>
+              <Stack
+                style={{ marginLeft: apart ? 2 : -8, transition: 'margin-left 150ms ease-out' }}
+              >
                 <TriggerMark kind={trigger.triggerKind} />
               </Stack>
             </>
