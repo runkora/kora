@@ -356,7 +356,7 @@ The owner reference and the `runkora.io/integration` label on the source are not
 5.  **Repeats:** A duplicate delivery and a replayed delivery copy the sender of the original delivery and make no resolve call when the original carries a match.
 6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run sends its own sender with its message, and the run keeps the sender it started with.
 
-A trigger's prompt template can read `meta.sender.name`, `meta.sender.user_name` and `meta.sender.match`. `user_name` is the matched person's display name in `user_profiles`. The three fields are empty for a delivery with no sender. The template has no field for the outside user id, the matched user id or an email. A match condition cannot read the three fields. Identity fills a display name from the email or the subject for a person with no name, and the template and the message header leave such a name out.
+A trigger's prompt template can read `meta.sender.name`, `meta.sender.user_name` and `meta.sender.match`. `user_name` is the matched person's display name in `user_profiles`. The three fields are empty for a delivery with no sender. The template has no field for the outside user id, the matched user id or an email. A match condition cannot read the three fields. Identity fills a display name from the email, then the subject, for a person with no name. The template and the message header show an email name and leave a subject name out.
 
 `trigger_deliveries` gains four columns:
 
@@ -437,7 +437,7 @@ The header line of a trigger message ([Message Sender Header](2026-11-27-message
 *   A matched sender appears as the person's display name and the match method.
 *   An unmatched sender and a matched person with no display name appear as the provider and the outside account's name.
 *   A sender with no match and no name adds nothing to the line.
-*   The line carries no outside user id, no kora user id and no email.
+*   The line carries no outside user id and no kora user id. A display name identity filled from the email shows as that email.
 *   The session manager cleans each sender field as it cleans the other header fields.
 
 The first message reads the sender that the run recorded. A joined message reads the sender of its request, and `kora-agents` reads the person's display name from `user_profiles` for the run's tenant.
