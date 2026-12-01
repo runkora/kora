@@ -382,6 +382,8 @@ All four are null for a delivery with no sender, such as a scheduled fire. A `De
 
 `user_name` is the display name in `user_profiles` for the delivery's tenant, read at query time. `match` is absent for a delivery that was not resolved.
 
+The delivery list takes `sender_user=<user id|me>` and keeps the deliveries whose sender was matched to that person. The filter does not combine with `trigger_id` or `agent_type_id`, and the index `idx_trigger_deliveries_tenant_sender_user` on `(tenant_id, sender_user_id, received_at DESC, id DESC)` serves it.
+
 ### 8. Sender on a Run
 
 `StartRunRequest` gains one field on the client and on the server:
@@ -423,7 +425,7 @@ CREATE INDEX idx_runs_tenant_started_by_user ON runs (tenant_id, started_by_user
 
 A run's `started_by` object gains the same `sender` object a delivery carries. The `actor` of a `RunEventSummary` gains an optional `external_id`, the same outside user id, for the GitHub and Slack adapters. A reader compares it with `sender.external_id` to tell that a later event came from the run's sender. Every run read returns it, and `user_name` is read from `user_profiles` for the run's tenant at query time.
 
-`GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. `me` is the token subject. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column.
+`GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. `me` is the token subject. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column. The `q` search of both routes also matches `sender_name` and the matched person's display name.
 
 The header line of a trigger message ([Message Sender Header](2026-11-27-message-sender-header.md)) adds the delivery's sender after the delivery id:
 
