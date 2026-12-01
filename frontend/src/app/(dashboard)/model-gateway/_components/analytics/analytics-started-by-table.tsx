@@ -105,6 +105,8 @@ export function AnalyticsStartedByTable({ days }: { days: AnalyticsDays }) {
           data?: StartedByUsageResponse;
           message?: string;
         };
+        // An answer for a period the table has left must not replace the newer one.
+        if (controller.signal.aborted) return;
         setLoad(
           res.ok
             ? { days, people: body.data?.people ?? [], error: null }
