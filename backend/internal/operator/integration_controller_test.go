@@ -211,7 +211,8 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 		t.Errorf("Connection spec = %+v config = %v", conn.Spec, config)
 	}
 	// The credential is minted from the projected Connection, which carries the Integration's name.
-	if srv.Spec.Endpoint != "https://mcp.example.org/mcp/" || srv.Spec.DisplayName != "example-org" ||
+	if srv.Spec.Endpoint != "https://mcp.example.org/mcp/" || srv.Spec.DisplayName != "GitHub example-org" ||
+		srv.Spec.Description != "GitHub repositories, issues, pull requests and Actions in the example-org organization." ||
 		srv.Spec.Auth == nil || srv.Spec.Auth.Connection != integ.Name || len(srv.Spec.Auth.Headers) != 0 {
 		t.Errorf("MCPServer spec = %+v auth = %+v", srv.Spec, srv.Spec.Auth)
 	}
@@ -268,7 +269,8 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	if err := f.c.Get(ctx, key, srv); err != nil {
 		t.Fatal(err)
 	}
-	if srv.Spec.DisplayName != "Engineering" || srv.Spec.Auth == nil || srv.Spec.Auth.Headers[0].SecretRef.Key != "bot-token" {
+	if srv.Spec.DisplayName != "Slack Engineering" || srv.Spec.Description != "Slack channels, threads and messages in the Engineering workspace." ||
+		srv.Spec.Auth == nil || srv.Spec.Auth.Headers[0].SecretRef.Key != "bot-token" {
 		t.Errorf("MCPServer spec = %+v", srv.Spec)
 	}
 

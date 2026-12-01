@@ -63,6 +63,12 @@ func (definition) DefaultEndpoint(integrations.Spec) string { return "" }
 
 func (definition) MintsFromConnection() bool { return false }
 
+// Server names the projected MCP server after the workspace's display name, the team id when none is declared.
+func (definition) Server(spec integrations.Spec) (string, string) {
+	workspace := spec.DisplayName
+	return "Slack " + workspace, "Slack channels, threads and messages in the " + workspace + " workspace."
+}
+
 func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
 	return integrations.OAuthConfig{
 		AuthorizeURL: cmp.Or(e.OAuthAuthorize, defaultAuthorize),

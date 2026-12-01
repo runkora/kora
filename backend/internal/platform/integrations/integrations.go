@@ -128,6 +128,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
+	// Server returns the display name and description of the projected MCP
+	// server. spec.DisplayName already holds the default account label.
+	Server(spec Spec) (displayName, description string)
 }
 
 // Accounts is the account linking an integration supports.

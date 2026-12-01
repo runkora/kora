@@ -413,7 +413,8 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		return out
 	}
 	if endpoint := cmp.Or(spec.Endpoints.MCP, def.Tools.DefaultEndpoint(spec)); endpoint != "" {
-		out.mcpServer = &MCPServerSpec{DisplayName: spec.DisplayName, Endpoint: endpoint}
+		name, description := def.Tools.Server(spec)
+		out.mcpServer = &MCPServerSpec{DisplayName: name, Description: description, Endpoint: endpoint}
 		switch {
 		case def.Tools.MintsFromConnection() && out.connection != nil:
 			// The projected Connection carries the Integration's name.
