@@ -104,6 +104,8 @@ func linkError(err error) *api.APIError {
 		return api.ConflictError(api.ErrCodeConflict, "Another link is in progress. Try again.", nil)
 	case errors.Is(err, integrations.ErrSignInRefused), errors.Is(err, ErrPlatformTokenReturned):
 		return &api.APIError{Code: "sign_in_failed", Message: "The provider refused the sign-in.", StatusCode: http.StatusBadGateway}
+	case errors.Is(err, ErrSenderLookupFailed):
+		return &api.APIError{Code: "sender_lookup_failed", Message: "The provider did not answer the sender lookup.", StatusCode: http.StatusBadGateway}
 	case errors.Is(err, ErrLinkingUnavailable), errors.Is(err, ErrIntegrationSecretMissing):
 		return api.ServiceUnavailableError("linking_unavailable", "Account linking is not available for this integration.", nil)
 	default:

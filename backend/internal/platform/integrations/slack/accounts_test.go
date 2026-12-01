@@ -63,11 +63,11 @@ func TestAccountReader_VerifiedEmail(t *testing.T) {
 		wantName string
 	}{
 		{"a confirmed member", user(`"team_id":"T1","is_email_confirmed":true,"profile":{"email":"dana@example.org","display_name":"dana-l"}`), true, "dana-l"},
-		{"an unconfirmed email", user(`"team_id":"T1","is_email_confirmed":false,"profile":{"email":"dana@example.org"}`), false, ""},
-		{"a bot", user(`"team_id":"T1","is_bot":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, ""},
-		{"a deactivated account", user(`"team_id":"T1","deleted":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, ""},
-		{"another workspace", user(`"team_id":"T2","is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, ""},
-		{"no email", user(`"team_id":"T1","is_email_confirmed":true,"profile":{}`), false, ""},
+		{"an unconfirmed email", user(`"team_id":"T1","is_email_confirmed":false,"profile":{"email":"dana@example.org"}`), false, "Dana Lee"},
+		{"a bot", user(`"team_id":"T1","is_bot":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, "Dana Lee"},
+		{"a deactivated account", user(`"team_id":"T1","deleted":true,"is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, "Dana Lee"},
+		{"another workspace", user(`"team_id":"T2","is_email_confirmed":true,"profile":{"email":"dana@example.org"}`), false, "Dana Lee"},
+		{"no email", user(`"team_id":"T1","is_email_confirmed":true,"profile":{}`), false, "Dana Lee"},
 		{"an unknown user", `{"ok":false,"error":"user_not_found"}`, false, ""},
 	}
 	for _, tt := range tests {

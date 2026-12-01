@@ -22,9 +22,9 @@ type AccountReader interface {
 // EmailMatcher is implemented by an AccountReader whose outside system reports
 // a verified email for a sender.
 type EmailMatcher interface {
-	// VerifiedEmail returns the sender's confirmed email and display name.
-	// ok is false for a bot, a deactivated account, an account outside the
-	// organization and an unconfirmed email.
+	// VerifiedEmail returns the sender's display name and confirmed email.
+	// ok is false, with no email, for a bot, a deactivated account, an account
+	// outside the organization and an unconfirmed email.
 	VerifiedEmail(ctx context.Context, apiURL, botToken, organization, externalUserID string) (email, displayName string, ok bool, err error)
 }
 

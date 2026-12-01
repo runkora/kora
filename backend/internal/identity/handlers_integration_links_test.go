@@ -259,6 +259,7 @@ func TestLinkError(t *testing.T) {
 		{ErrLinkStateOtherUser, http.StatusForbidden, api.ErrCodeForbidden},
 		{ErrAccountAlreadyLinked, http.StatusConflict, "account_already_linked"},
 		{integrations.ErrSignInRefused, http.StatusBadGateway, "sign_in_failed"},
+		{ErrSenderLookupFailed, http.StatusBadGateway, "sender_lookup_failed"},
 		{ErrIntegrationSecretMissing, http.StatusServiceUnavailable, "linking_unavailable"},
 		{io.ErrUnexpectedEOF, http.StatusInternalServerError, api.ErrCodeInternalError},
 	} {

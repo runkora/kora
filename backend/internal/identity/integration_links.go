@@ -38,6 +38,9 @@ var (
 	// ErrPlatformTokenReturned is returned when a declared token endpoint
 	// answers with a token identity signed. It is never sent on.
 	ErrPlatformTokenReturned = errors.New("the token endpoint returned a platform token")
+	// ErrSenderLookupFailed is returned when email matching cannot read the
+	// sender from the outside system.
+	ErrSenderLookupFailed = errors.New("the outside system did not answer the sender lookup")
 )
 
 // Link states the API reports.
@@ -376,8 +379,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 		return ResolvedSender{}, err
 	}
 	if in.AccountLinking.EmailMatching {
-		sender, err := s.matchByEmail(ctx, in, externalUserID)
-		if err != nil || sender.Method != linkStateNone {
+		if sender, asked, err := s.matchByEmail(ctx, in, externalUserID); err != nil || asked {
 			return sender, err
 		}
 	}
@@ -408,39 +410,47 @@ func (s *LinkService) unmatched(ctx context.Context, in RegisteredIntegration, e
 }
 
 // matchByEmail reads the sender's confirmed email from the outside system and
-// stores a match with the one tenant member who has it.
-func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (ResolvedSender, error) {
+// stores a match with the one tenant member who has it. asked is false when
+// the outside system reports no emails. Otherwise the result is final: the
+// lookup also named an unmatched sender.
+func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (sender ResolvedSender, asked bool, err error) {
 	provider, _ := s.providers(in.Provider, in.Namespace, in.EndpointPins)
 	matcher, ok := provider.Reader.(integrations.EmailMatcher)
 	if !ok {
-		return unresolved, nil
+		return unresolved, false, nil
 	}
 	botToken, err := s.integrations.BotToken(in)
 	if err != nil {
-		return ResolvedSender{}, err
+		return ResolvedSender{}, true, err
 	}
 	email, name, ok, err := matcher.VerifiedEmail(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
 	if err != nil {
-		return ResolvedSender{}, fmt.Errorf("read the sender's verified email: %w", err)
+		return ResolvedSender{}, true, fmt.Errorf("%w: %w", ErrSenderLookupFailed, err)
 	}
+	none := ResolvedSender{Method: linkStateNone, ExternalName: displayName(name)}
 	if !ok {
-		return unresolved, nil
+		return none, true, nil
 	}
 	row, memberName, matched, err := s.links.MatchByEmail(ctx, IntegrationLink{
 		TenantID: in.TenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
 		ExternalUserID: externalUserID, ExternalDisplayName: displayName(name),
 	}, email)
 	if err != nil {
-		return ResolvedSender{}, err
+		return ResolvedSender{}, true, err
 	}
 	if !matched {
 		// Another event from the sender may have stored the match first.
 		row, memberName, err = s.links.ByExternalID(ctx, in.TenantID, in.ref(), externalUserID)
-		if err != nil || !inUse(in, row) {
-			return unresolved, nil
+		switch {
+		case errors.Is(err, ErrLinkNotFound):
+			return none, true, nil
+		case err != nil:
+			return ResolvedSender{}, true, err
+		case !inUse(in, row):
+			return none, true, nil
 		}
 	}
-	return matchedSender(row, memberName), nil
+	return matchedSender(row, memberName), true, nil
 }
 
 // matchedSender is the person a link or an email match names. A profile name

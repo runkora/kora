@@ -57,7 +57,7 @@ func (a *AccountReader) VerifiedEmail(ctx context.Context, apiURL, botToken, org
 		return "", "", false, fmt.Errorf("read slack user: %w", err)
 	}
 	if user.IsBot || user.Deleted || !user.IsEmailConfirmed || user.Profile.Email == "" || user.TeamID != organization {
-		return "", "", false, nil
+		return "", nameOf(user), false, nil
 	}
 	return user.Profile.Email, nameOf(user), true, nil
 }

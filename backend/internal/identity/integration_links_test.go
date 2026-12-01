@@ -20,6 +20,8 @@ type fakeLinkStore struct {
 	kept   []IntegrationRef
 	// linkErr fails every Link.
 	linkErr error
+	// lostMatchErr makes MatchByEmail lose to another event, and the read that follows fail with it.
+	lostMatchErr, readErr error
 }
 
 func (f *fakeLinkStore) Link(_ context.Context, l IntegrationLink) (IntegrationLink, error) {
@@ -32,6 +34,10 @@ func (f *fakeLinkStore) Link(_ context.Context, l IntegrationLink) (IntegrationL
 }
 
 func (f *fakeLinkStore) MatchByEmail(_ context.Context, l IntegrationLink, email string) (IntegrationLink, string, bool, error) {
+	if f.lostMatchErr != nil {
+		f.readErr = f.lostMatchErr
+		return IntegrationLink{}, "", false, nil
+	}
 	member, ok := f.emails[email]
 	if !ok {
 		return IntegrationLink{}, "", false, nil
@@ -67,6 +73,9 @@ func (f *fakeLinkStore) ListForUser(_ context.Context, _, userID string) ([]Inte
 }
 
 func (f *fakeLinkStore) ByExternalID(_ context.Context, _ string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error) {
+	if f.readErr != nil {
+		return IntegrationLink{}, "", f.readErr
+	}
 	for _, row := range f.rows {
 		if row.Integration == in.Name && row.IntegrationUID == in.UID && row.ExternalUserID == externalUserID {
 			return row, "Name of " + row.UserID, nil
@@ -190,6 +199,7 @@ func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization
 
 // DisplayName answers from names.
 func (f *fakeMatcher) DisplayName(_ context.Context, _, botToken, externalUserID string) (string, error) {
+	f.calls++
 	if botToken != "xoxb-test" {
 		return "", nil
 	}
@@ -458,10 +468,13 @@ func TestLinkService_Resolve(t *testing.T) {
 	}{
 		{"a linked account", "slack-engineering", "U1", false, ResolvedSender{UserID: "usr-dana", DisplayName: "Name of usr-dana", Method: "link"}, 0},
 		{"a stored email match", "slack-engineering", "U3", true, ResolvedSender{UserID: "usr-sam", DisplayName: "Name of usr-sam", Method: "email"}, 0},
-		{"a stored email match with email matching off", "slack-engineering", "U3", false, unresolved, 0},
+		{"a stored email match with email matching off", "slack-engineering", "U3", false, unresolved, 1},
 		{"a new sender with a matching verified email", "slack-engineering", "U2", true, ResolvedSender{UserID: "usr-kim", DisplayName: "Kim Wells", Method: "email", ExternalName: "slack-U2"}, 1},
-		{"the same sender with email matching off", "slack-engineering", "U2", false, unresolved, 0},
-		{"an unmatched sender named by Slack", "slack-engineering", "U7", false, ResolvedSender{Method: "none", ExternalName: "Sam Ortiz"}, 0},
+		{"the same sender with email matching off", "slack-engineering", "U2", false, unresolved, 1},
+		{"an unmatched sender named by Slack", "slack-engineering", "U7", false, ResolvedSender{Method: "none", ExternalName: "Sam Ortiz"}, 1},
+		// One read of the sender gives the email and the name.
+		{"a sender with no confirmed email", "slack-engineering", "U7", true, ResolvedSender{Method: "none", ExternalName: "slack-U7"}, 1},
+		{"a confirmed email no member has", "slack-engineering", "U5", true, ResolvedSender{Method: "none", ExternalName: "slack-U5"}, 1},
 		{"an integration with linking off", "no-linking", "U1", true, unresolved, 0},
 	}
 	for _, tt := range tests {
@@ -469,7 +482,7 @@ func TestLinkService_Resolve(t *testing.T) {
 			h := newLinkHarness()
 			h.store.rows = []IntegrationLink{linked, byEmail}
 			h.store.emails = map[string][2]string{"kim.wells@example.org": {"usr-kim", "Kim Wells"}}
-			h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
+			h.slack.emails = map[string]string{"U2": "kim.wells@example.org", "U5": "nobody@example.org"}
 			h.slack.names = map[string]string{"U7": "Sam Ortiz"}
 			for i := range h.source.entries {
 				if al := h.source.entries[i].AccountLinking; al != nil {
@@ -490,8 +503,8 @@ func TestLinkService_Resolve(t *testing.T) {
 	// A failed read, and a missing bot token, are errors and store nothing.
 	h := newLinkHarness()
 	h.slack.err = errors.New("slack is down")
-	if _, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); err == nil {
-		t.Error("Resolve with the outside system down returned no error")
+	if _, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); !errors.Is(err, ErrSenderLookupFailed) {
+		t.Errorf("Resolve with the outside system down = %v, want ErrSenderLookupFailed", err)
 	}
 	delete(h.source.secrets, "slack-engineering.bot-token")
 	if _, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); !errors.Is(err, ErrIntegrationSecretMissing) {
@@ -499,6 +512,14 @@ func TestLinkService_Resolve(t *testing.T) {
 	}
 	if len(h.store.rows) != 0 {
 		t.Errorf("a failed resolve stored %+v", h.store.rows)
+	}
+
+	// A match another event stored first is read again, and a failed read is an error.
+	h = newLinkHarness()
+	h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
+	h.store.lostMatchErr = errStoreDown
+	if _, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U2"); !errors.Is(err, errStoreDown) {
+		t.Errorf("Resolve with the store down after a lost match = %v, want the store's error", err)
 	}
 }
 
