@@ -169,7 +169,7 @@ func TestAuthConnectionAggregation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(servers) != 1 || servers[0].Name != integ.Name || servers[0].TenantID != "example" ||
-		servers[0].AuthConnection != integ.Name || servers[0].IntegrationNamespace != integrationNS {
+		servers[0].AuthConnection != integ.Name || servers[0].IntegrationNamespace != integrationNS || servers[0].Integration != integ.Name {
 		t.Errorf("servers.json = %s", cm.Data[aggregatedMCPServersConfigMapKey])
 	}
 

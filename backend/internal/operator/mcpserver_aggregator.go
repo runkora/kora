@@ -102,9 +102,13 @@ type mcpServerRegistryEntry struct {
 	// EndpointPins is that Integration's status.endpointPins: the verified
 	// address of each in-namespace Service host it declares.
 	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
+	// Integration names the Integration that projects the server with its
+	// current endpoint. The console shows it, and it grants nothing.
+	Integration string `json:"integration,omitempty"`
 
 	namespace string
 	auth      *MCPServerAuth
+	server    *MCPServer
 }
 
 // mcpAuthHeaderEntry is one credential header in servers.json. It never holds
@@ -263,6 +267,13 @@ func (a *MCPServerAggregator) collect(ctx context.Context, nsToTenant map[string
 			return nil, fmt.Errorf("get Integration %s/%s: %w", e.namespace, e.Name, err)
 		}
 		e.EndpointPins = integ.Status.EndpointPins
+		owner, want, err := projection(ctx, a.client, e.server)
+		if err != nil {
+			return nil, err
+		}
+		if owner != nil && want.mcpServer != nil && want.mcpServer.Endpoint == e.Endpoint {
+			e.Integration = owner.Name
+		}
 	}
 	return entries, nil
 }
@@ -320,6 +331,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			AuthConnection:              authConnection,
 			namespace:                   srv.Namespace,
 			auth:                        srv.Spec.Auth,
+			server:                      srv,
 		})
 	}
 
