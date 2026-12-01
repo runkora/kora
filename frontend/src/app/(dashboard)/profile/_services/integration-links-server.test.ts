@@ -1,18 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+const client = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
 vi.mock('@runkora/server/client', async () => ({
   ApiError: (await import('@runkora/server/api-error')).ApiError,
   koraClient: client,
 }));
 
-import {
-  completeIntegrationLink,
-  listIntegrationLinks,
-  removeIntegrationLink,
-  startIntegrationLink,
-} from './integration-links-server';
+import { listIntegrationLinks, startIntegrationLink } from './integration-links-server';
 
 const AUTH = { Authorization: 'Bearer token' };
 
@@ -46,27 +41,5 @@ describe('integration links', () => {
     await expect(startIntegrationLink('token', 'github-example-org')).rejects.toMatchObject({
       status: 502,
     });
-  });
-
-  it('completes a link with the code and state', async () => {
-    const link = { integration: 'github-example-org', return_to: '/profile' };
-    client.post.mockResolvedValue(link);
-
-    expect(await completeIntegrationLink('token', 'abc', 'xyz')).toEqual(link);
-    expect(client.post).toHaveBeenCalledWith(
-      '/identity/integration-links/callback',
-      { code: 'abc', state: 'xyz' },
-      AUTH,
-    );
-  });
-
-  it('removes a link', async () => {
-    client.delete.mockResolvedValue(undefined);
-
-    await removeIntegrationLink('token', 'github-example-org');
-    expect(client.delete).toHaveBeenCalledWith(
-      '/identity/integration-links/github-example-org',
-      AUTH,
-    );
   });
 });

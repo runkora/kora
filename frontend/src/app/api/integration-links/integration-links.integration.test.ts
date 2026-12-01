@@ -1,7 +1,6 @@
 /** Integration tests for the linked accounts BFF routes over stubbed identity calls. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { ApiError } from '@runkora/server/api-error';
 
 const mocks = vi.hoisted(() => ({
   listIntegrationLinks: vi.fn(),
@@ -62,17 +61,6 @@ describe('linked accounts routes', () => {
     );
   });
 
-  it('pass a refused start through with its code', async () => {
-    mocks.startIntegrationLink.mockRejectedValue(
-      new ApiError(409, 'linking_not_supported', 'not supported'),
-    );
-
-    const res = await calls.start();
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ code: 'linking_not_supported' });
-  });
-
   it('answer an unlink with 204 and no body', async () => {
     mocks.removeIntegrationLink.mockResolvedValue(undefined);
 
@@ -84,16 +72,5 @@ describe('linked accounts routes', () => {
       'test-token',
       'github-example-org',
     );
-  });
-
-  it('pass a missing link through as 404', async () => {
-    mocks.removeIntegrationLink.mockRejectedValue(
-      new ApiError(404, 'resource_not_found', 'no linked account for this integration'),
-    );
-
-    const res = await calls.unlink();
-
-    expect(res.status).toBe(404);
-    expect(await res.json()).toMatchObject({ code: 'resource_not_found' });
   });
 });

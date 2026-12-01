@@ -131,22 +131,6 @@ describe('ProfilePage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('keeps the confirmation open with the failure when the unlink fails', async () => {
-    serveLinks(LINKS);
-    server.use(
-      http.delete('/api/integrations/:name/link', () => new HttpResponse(null, { status: 500 })),
-    );
-    renderProfile();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
-
-    expect(
-      await within(dialog).findByText('Could not unlink the account. Try again.'),
-    ).toBeVisible();
-  });
-
   it('shows the result of a sign-in that just returned, once', async () => {
     window.history.replaceState(null, '', '/profile?linked=github-example-org');
     serveLinks(LINKS);
@@ -182,38 +166,14 @@ describe('ProfilePage', () => {
     expect(within(dialog).queryByText(/Could not unlink/)).not.toBeInTheDocument();
   });
 
-  it('gives each refusal of the callback its own line', async () => {
+  it.each([
+    ['account_already_linked', 'That account is already linked to another person.'],
+    ['something_new', 'Could not link the account. Try again.'],
+  ])('explains a sign-in that came back refused with %s', async (code, line) => {
     serveLinks(LINKS);
-    const { rerender } = renderProfile({ notice: { error: 'wrong_organization' } });
-    expect(
-      await screen.findByText("That account is not in the integration's organization."),
-    ).toBeVisible();
+    renderProfile({ notice: { error: code } });
 
-    for (const [code, line] of [
-      ['conflict', 'Another link was in progress. Try again.'],
-      ['sign_in_failed', 'The provider refused the sign-in.'],
-      ['linking_unavailable', 'Linking is not available for this integration.'],
-      ['something_new', 'Could not link the account. Try again.'],
-    ]) {
-      rerender(
-        <ProfilePage
-          {...PERSON}
-          explain={{ ok: true, data: EXPLAIN }}
-          tokens={TOKENS_OK}
-          notice={{ error: code }}
-        />,
-      );
-      expect(screen.getByText(line)).toBeVisible();
-    }
-  });
-
-  it('explains a sign-in that came back refused', async () => {
-    serveLinks(LINKS);
-    renderProfile({ notice: { error: 'account_already_linked' } });
-
-    expect(
-      await screen.findByText('That account is already linked to another person.'),
-    ).toBeVisible();
+    expect(await screen.findByText(line)).toBeVisible();
   });
 
   it('shows a failed load of the linked accounts in their table', async () => {

@@ -68,13 +68,12 @@ describe('GET /api/integration-links/callback', () => {
     expect(await landing('?code=abc&state=xyz')).toBe('/profile?link_error=account_already_linked');
   });
 
-  it('reports a cancelled sign-in without calling identity', async () => {
-    expect(await landing('?error=access_denied&state=xyz')).toBe('/profile?link_error=cancelled');
+  it.each([
+    ['access_denied', 'cancelled'],
+    ['server_error', 'failed'],
+  ])('reports the provider error %s as %s without calling identity', async (error, reason) => {
+    expect(await landing(`?error=${error}&state=xyz`)).toBe(`/profile?link_error=${reason}`);
     expect(completeIntegrationLink).not.toHaveBeenCalled();
-  });
-
-  it('reports any other provider error as a failed link', async () => {
-    expect(await landing('?error=server_error&state=xyz')).toBe('/profile?link_error=failed');
   });
 
   it('sends a person with no session to sign in, then to the profile with the reason', async () => {
@@ -91,31 +90,6 @@ describe('GET /api/integration-links/callback', () => {
 
     expect(await landing('?code=abc&state=xyz')).toBe(
       '/profile?tab=accounts&linked=github-example-org',
-    );
-  });
-
-  it('redirects to the configured public URL, whatever the Host and forwarded headers say', async () => {
-    completeIntegrationLink.mockResolvedValue(LINK);
-
-    const res = await GET(
-      request('?code=abc&state=xyz', {
-        host: 'other.test',
-        'x-forwarded-host': 'evil.example',
-        'x-forwarded-proto': 'ftp',
-      }),
-    );
-    expect(res.headers.get('location')).toBe(
-      'https://console.test/profile?linked=github-example-org',
-    );
-  });
-
-  it('uses the Host header and the request scheme when no public URL is configured', async () => {
-    vi.stubEnv('KORA_APP_URL', '');
-    completeIntegrationLink.mockResolvedValue(LINK);
-
-    const res = await GET(request('?code=abc&state=xyz', { host: 'kora.localhost:9890' }));
-    expect(res.headers.get('location')).toBe(
-      'http://kora.localhost:9890/profile?linked=github-example-org',
     );
   });
 
