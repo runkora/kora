@@ -31,5 +31,5 @@ func registerIntegrationTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 }
 
 type integrationNameArgs struct {
-	Name string `json:"name" jsonschema:"the Integration name, from integrations.list"`
+	Name string `json:"name" jsonschema:"the integration name, from integrations.list"`
 }

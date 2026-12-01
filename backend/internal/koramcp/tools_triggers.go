@@ -62,8 +62,8 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *korajso
 func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Client) {
 	addTool(srv, "triggers.sources.list",
 		"List the trigger sources in the caller's tenant: each source's provider, category (chat or webhook) and "+
-			"enabled state (the signing secret is never returned). A source that an Integration owns carries the "+
-			"Integration's name in integration. Call integrations.get for the Integration.",
+			"enabled state (the signing secret is never returned). A source an integration owns has its name in "+
+			"`integration`; integrations.get reads it.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), sources, "", nil))
 		})
