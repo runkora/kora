@@ -23,6 +23,7 @@ import type { RunStateCounts } from '@runkora/shared/api';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { RUN_FILTER_STATES } from '../_hooks/use-agent-detail';
 import type { RunFilter } from '../_hooks/use-agent-detail';
+import { runRowMatches } from '../../_types';
 import type { RunRow } from '../../_types';
 import { RunListRow } from '../../_components/run-row';
 import { VERDICT_LABEL } from '../../_lib/grades';
@@ -173,13 +174,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           defaultSortDir="desc"
           hideHeader
           columnToggle={false}
-          searchFn={(row, q) =>
-            row.id.toLowerCase().includes(q) ||
-            (row.summary?.toLowerCase().includes(q) ?? false) ||
-            (row.createdByName?.toLowerCase().includes(q) ?? false) ||
-            row.createdBy.toLowerCase().includes(q) ||
-            row.sources.some((s) => s.label.toLowerCase().includes(q))
-          }
+          searchFn={runRowMatches}
           searchPlaceholder="Search runs…"
           quickFilters={
             <SegmentedControl

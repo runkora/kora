@@ -237,6 +237,23 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
   };
 }
 
+/**
+ * Whether a run row matches the agent Runs tab's search: its id, title, starter, trigger, the
+ * person or outside account its trigger's sender names, or a source link.
+ */
+export function runRowMatches(row: RunRow, q: string): boolean {
+  const trigger = row.startedByTrigger;
+  return [
+    row.id,
+    row.summary,
+    row.createdByName,
+    row.createdBy,
+    trigger?.triggerName,
+    trigger?.sender?.name,
+    ...row.sources.map((s) => s.label),
+  ].some((text) => text?.toLowerCase().includes(q) ?? false);
+}
+
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
 export function formatDuration(ms: number | null): string {

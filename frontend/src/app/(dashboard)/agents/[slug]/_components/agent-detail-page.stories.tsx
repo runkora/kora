@@ -216,6 +216,14 @@ export const RunsEmpty: Story = runsStory('empty');
  */
 export const RunsSenders: Story = runsStory('senders');
 
+/** The search finds a run by the person its trigger's sender was matched to. */
+export const RunsSearchBySender: Story = {
+  ...runsStory('senders'),
+  play: async ({ canvasElement }) => {
+    await userEvent.type(await within(canvasElement).findByPlaceholderText('Search runs…'), 'Sam');
+  },
+};
+
 export const Triggers: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   parameters: atQuery({ tab: 'triggers' }),

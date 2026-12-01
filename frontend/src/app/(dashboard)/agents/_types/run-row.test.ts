@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunSender, RunWithAttribution } from '@runkora/shared/api';
-import { indexAgentTypes, toRunRow } from './index';
+import { indexAgentTypes, runRowMatches, toRunRow } from './index';
 
 const run: RunWithAttribution = {
   id: 'run-1',
@@ -80,5 +80,34 @@ describe('toRunRow', () => {
   it('records no sender for a run whose trigger reported none', () => {
     const row = toRunRow({ ...run, started_by: { trigger_id: 't-1' } }, indexAgentTypes([]));
     expect(row.startedByTrigger?.sender).toBeNull();
+  });
+});
+
+describe('runRowMatches', () => {
+  const row = toRunRow(
+    {
+      ...run,
+      started_by: {
+        trigger_id: 't-1',
+        trigger_name: 'review-pull-requests',
+        sender: {
+          external_id: '4821',
+          name: 'dana-example',
+          user_id: 'u-1',
+          user_name: 'Dana Lee',
+          match: 'link',
+        },
+      },
+    },
+    indexAgentTypes([]),
+  );
+
+  it('finds a run by the person its sender was matched to, and by its trigger', () => {
+    expect(runRowMatches(row, 'dana')).toBe(true);
+    expect(runRowMatches(row, 'review-pull')).toBe(true);
+  });
+
+  it('never matches on the outside id', () => {
+    expect(runRowMatches(row, '4821')).toBe(false);
   });
 });
