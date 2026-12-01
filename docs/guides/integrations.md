@@ -75,6 +75,7 @@ spec:
     emailMatching: true
 ```
 
+- **`displayName`:** the workspace name the console shows. A Slack integration requires it.
 - **`slack.teamId`:** the workspace ID.
 - **`slack.signingSecretRef`:** the app's signing secret that kora verifies every request with.
 - **`slack.botTokenRef`:** the app's bot token, with the `users:read` scope. kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.

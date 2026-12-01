@@ -76,8 +76,8 @@ The match is a record. The run's creator stays the trigger, and the matched pers
 The agent reads the sender in the header kora puts before each trigger message:
 
 ```text
-[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (matched by link)]
-[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by slack account dana (no match)]
+[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (linked account)]
+[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by Slack account dana (not linked to a person)]
 ```
 
 A matched sender appears as the person's display name and the match method. An unmatched sender, and a matched person whose display name kora fills from their subject, appear as the provider and the name of the outside account. The sender chooses that name. A Slack sender's name comes from the integration's bot token, and with no `slack.botTokenRef` an unmatched Slack sender adds nothing to the header. The header carries no outside user id and no kora user id.
