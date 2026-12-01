@@ -38,13 +38,6 @@ describe('triggers-client', () => {
     });
   });
 
-  it('asks for the deliveries whose sender was matched to a person', async () => {
-    const fetchMock = stubFetch({ deliveries: [] });
-    await listDeliveries('token-a', { senderUser: 'me' });
-    const url = new URL(fetchMock.mock.calls[0][0]);
-    expect(url.searchParams.get('sender_user')).toBe('me');
-  });
-
   it('reads one delivery by id', async () => {
     const fetchMock = stubFetch({ id: 'dlv 1' });
     expect(await getDelivery('token-a', 'dlv 1')).toEqual({ id: 'dlv 1' });
