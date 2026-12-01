@@ -65,6 +65,21 @@ describe('people on run and delivery events', () => {
     });
     expect(shown.data.changed).toEqual(['state']);
   });
+
+  it("leaves an account link's outside id out of its entity and subject", () => {
+    const shown = withoutOutsideIds(
+      event({
+        type: 'integrations.link.created.v1',
+        subject: 'integration-links/github-example-org/4821',
+        data: {
+          entity: { integration: 'github-example-org', external_user_id: '4821', user_id: 'u1' },
+          occurred_at: '2026-11-06T03:14:07Z',
+        },
+      }),
+    );
+    expect(JSON.stringify(shown)).not.toContain('4821');
+    expect(shown.subject).toBe('integration-links/github-example-org');
+  });
 });
 
 describe('filterParams', () => {

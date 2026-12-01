@@ -12,7 +12,7 @@ import {
   ScopeChipList,
   scopeColumnFilter,
 } from '@runkora/components';
-import { CONNECTION_PARAM } from '@runkora/lib/routing';
+import { CONNECTION_PARAM, INTEGRATIONS_TAB_PARAM } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
 import { ConnectionDetailModal } from './connection-detail-modal';
@@ -46,11 +46,21 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function ConnectionsPage({ rows, error, usedByError = null }: ConnectionsPageProps) {
-  // A link with `?connection=<name>` opens that connection's detail.
-  const linked = useSearchParams().get(CONNECTION_PARAM);
+  // A link to the Connections tab with `?connection=<name>` opens that connection's detail.
+  const params = useSearchParams();
+  const linked =
+    params.get(INTEGRATIONS_TAB_PARAM) === 'connections' ? params.get(CONNECTION_PARAM) : null;
   const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(
     () => rows.find((row) => row.name === linked) ?? null,
   );
+  // Closing drops the param, so a later visit to the page does not open the detail again.
+  const closeDetail = () => {
+    setSelectedConnection(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(CONNECTION_PARAM)) return;
+    url.searchParams.delete(CONNECTION_PARAM);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  };
 
   const columns = useMemo<DataTableColumn<ConnectionRow>[]>(
     () => [
@@ -168,10 +178,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         />
       )}
 
-      <ConnectionDetailModal
-        connection={selectedConnection}
-        onClose={() => setSelectedConnection(null)}
-      />
+      <ConnectionDetailModal connection={selectedConnection} onClose={closeDetail} />
     </Stack>
   );
 }

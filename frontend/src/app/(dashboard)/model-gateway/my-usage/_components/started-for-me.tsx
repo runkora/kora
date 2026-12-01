@@ -51,7 +51,7 @@ export function StartedForMe({ days }: { days: AnalyticsDays }) {
     current === null
       ? '…'
       : 'failed' in current
-        ? '—'
+        ? 'Unavailable'
         : `${current.runs.toLocaleString()}${current.more ? '+' : ''}`;
 
   return (

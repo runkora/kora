@@ -32,9 +32,9 @@ describe('StartedForMe', () => {
     expect(await screen.findByText('200+')).toBeInTheDocument();
   });
 
-  it('shows a dash when the runs could not be read', async () => {
+  it('says the figure is unavailable when the runs could not be read', async () => {
     serve({}, false);
     render(<StartedForMe days={7} />);
-    expect(await screen.findByText('—')).toBeInTheDocument();
+    expect(await screen.findByText('Unavailable')).toBeInTheDocument();
   });
 });

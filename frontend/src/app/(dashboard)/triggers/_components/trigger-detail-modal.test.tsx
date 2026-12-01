@@ -57,8 +57,8 @@ function trigger(overrides: Partial<TriggerRow> = {}): TriggerRow {
 const SOURCES: SourceRow[] = [
   {
     id: 'src-1',
-    name: 'acme/widgets',
-    provider: 'github',
+    name: 'prod-alertmanager',
+    provider: 'alertmanager',
     category: 'webhook',
     enabled: true,
     createdAt: '2026-07-01T00:00:00Z',
@@ -200,11 +200,11 @@ describe('schema catalogue', () => {
     expect(screen.getByText('custom')).toBeTruthy();
     expect(api.fetchEventTypes).toHaveBeenCalledWith('src-1');
     expect(api.fetchProviderEventTypes).not.toHaveBeenCalled();
-    expect(api.fetchProviderFields).toHaveBeenCalledWith('github', 'push');
+    expect(api.fetchProviderFields).toHaveBeenCalledWith('alertmanager', 'push');
 
     fireEvent.click(screen.getByText('issue_comment'));
     expect(screen.getByRole('button', { name: 'Save filters' })).toBeTruthy();
-    expect(api.fetchProviderFields).toHaveBeenCalledWith('github', 'issue_comment');
+    expect(api.fetchProviderFields).toHaveBeenCalledWith('alertmanager', 'issue_comment');
   });
 });
 
@@ -812,6 +812,26 @@ describe('a source an Integration owns', () => {
     expect(screen.getByRole('link', { name: 'Open integration' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
     expect(screen.queryByLabelText(/Signing secret/)).toBeNull();
+  });
+
+  it('offers nothing to rotate on a Slack source no Integration owns, and says why', async () => {
+    renderWithProviders(
+      <TriggerDetailModal
+        window="24h"
+        canRunAgent
+        trigger={trigger()}
+        sources={[{ ...OWNED[0]!, integration: undefined, declared: false }]}
+        ingestHost="local.runkora.io:8443"
+        onClose={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onDelete={vi.fn()}
+        onEdit={vi.fn().mockResolvedValue(null)}
+        onRotateSecret={vi.fn()}
+      />,
+    );
+    await openDangerZone();
+    expect(screen.getByText(/This source takes no deliveries/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
   });
 
   it('says the source is wired through the Integration', async () => {

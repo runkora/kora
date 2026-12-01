@@ -86,6 +86,12 @@ describe('IntegrationsTabs', () => {
     expect(await screen.findByRole('dialog', { name: 'prod-cluster' })).toBeVisible();
   });
 
+  it('opens no connection named in ?connection= on another tab', async () => {
+    nav.search = 'tab=mcp-servers&connection=prod-cluster';
+    await renderPage();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('marks the connection an Integration owns with a link to it', async () => {
     nav.search = 'tab=connections';
     await renderPage();

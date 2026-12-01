@@ -259,15 +259,29 @@ export function shortId(id: string): string {
 }
 
 /** Outside user ids an event's entity carries. They are never shown, so every view leaves them out. */
-const OUTSIDE_ID_FIELDS = new Set(['sender_external_id', 'message_sender_external_id']);
+const OUTSIDE_ID_FIELDS = new Set([
+  'sender_external_id',
+  'message_sender_external_id',
+  'external_user_id',
+]);
 
-/** The event as the page shows it: its entity and changed fields without outside user ids. */
+/**
+ * The event as the page shows it: its entity and changed fields without outside user ids, and an
+ * account link's subject without the outside user id it ends in.
+ */
 export function withoutOutsideIds(e: KoraEvent): KoraEvent {
   const entity = Object.fromEntries(
     Object.entries(e.data.entity).filter(([key]) => !OUTSIDE_ID_FIELDS.has(key)),
   );
   const changed = e.data.changed?.filter((key) => !OUTSIDE_ID_FIELDS.has(key));
-  return { ...e, data: { ...e.data, entity, ...(changed !== undefined && { changed }) } };
+  const [collection, integration] = e.subject.split('/');
+  const subject =
+    collection === 'integration-links' ? `integration-links/${integration ?? ''}` : e.subject;
+  return {
+    ...e,
+    subject,
+    data: { ...e.data, entity, ...(changed !== undefined && { changed }) },
+  };
 }
 
 /** A person a run or delivery event names by id: who started it, and who sent a run its message. */
