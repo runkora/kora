@@ -149,16 +149,22 @@ func TestLinkRoutes_Errors(t *testing.T) {
 // Only a signed-in person reads or changes their links.
 func TestLinkRoutes_SelfServiceNeedsAPerson(t *testing.T) {
 	a := newLinkAPI(t)
-	agent := &Principal{ID: "spiffe://runkora.test/tenant/t1/agent/coder", Type: PrincipalTypeAgent, TenantID: "t1"}
+	callers := map[string]*Principal{
+		"an agent":             {ID: "spiffe://runkora.test/tenant/t1/agent/coder", Type: PrincipalTypeAgent, TenantID: "t1"},
+		"a service":            {ID: "trigger-source:abc", Type: PrincipalTypeService, TenantID: "t1"},
+		"a platform component": component("kora-triggers"),
+	}
 	routes := []struct{ method, path, body string }{
 		{http.MethodGet, "/identity/integration-links", ""},
 		{http.MethodPost, "/identity/integration-links/slack-engineering/start", `{}`},
 		{http.MethodPost, "/identity/integration-links/callback", `{"code":"U1","state":"s"}`},
 		{http.MethodDelete, "/identity/integration-links/slack-engineering", ""},
 	}
-	for _, route := range routes {
-		if status, body := a.call(t, agent, route.method, route.path, route.body); status != http.StatusForbidden {
-			t.Errorf("%s %s as an agent = %d %v, want 403", route.method, route.path, status, body)
+	for name, p := range callers {
+		for _, route := range routes {
+			if status, body := a.call(t, p, route.method, route.path, route.body); status != http.StatusForbidden {
+				t.Errorf("%s %s as %s = %d %v, want 403", route.method, route.path, name, status, body)
+			}
 		}
 	}
 	if status, _ := a.call(t, nil, http.MethodGet, "/identity/integration-links", ""); status != http.StatusUnauthorized {
