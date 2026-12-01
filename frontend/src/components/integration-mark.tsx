@@ -46,8 +46,8 @@ export interface IntegrationsListAnswer {
 let pendingList: Promise<IntegrationsListAnswer> | null = null;
 
 /**
- * Reads GET /api/integrations, once for every caller that asks while a read is in flight, so the
- * marks and a page's own list on one screen share a request.
+ * Reads GET /api/integrations. Every caller that asks while a read is in flight shares it, which
+ * gives the marks and a page's own list on one screen one request.
  */
 export function readIntegrationsList(): Promise<IntegrationsListAnswer> {
   pendingList ??= fetch(ApiRoute.integrations.list(), { cache: 'no-store' })
@@ -105,7 +105,7 @@ export function IntegrationMark({ integration, provider, label }: IntegrationMar
       <Anchor asChild size="sm">
         <Link
           href={APP_ROUTES.integrations.detail(integration)}
-          // In a list every mark reads the same word, so the name tells the links apart.
+          // The Integration's name tells apart list rows whose marks all read "Integration".
           aria-label={label ? undefined : `Open the ${integration} Integration`}
           // A row that opens its own detail must not open it too.
           onClick={(e) => e.stopPropagation()}

@@ -1,8 +1,8 @@
 /**
  * /api/identity/user-names: the display names of people by id, for a page that holds only their
  * ids, such as an event's started_by_user_id. It needs no directory scope. Identity fills an
- * unnamed profile with the email or the subject, and such a person is left out, so no email
- * reaches the browser.
+ * unnamed profile with the email or the subject. Such a person is left out, and no email reaches
+ * the browser.
  *
  * GET ?ids=a,b  200 { data: Record<id, display name> }
  *               401 { code: 'unauthorized', message }

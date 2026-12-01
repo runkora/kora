@@ -80,9 +80,9 @@ const LOADING = <Skeleton shape="block" width="full" size="xl" />;
 
 export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsProps) {
   const { scopes, loaded } = usePermissions();
-  // Read on mount with the Integrations tab's own list, so the two share one request.
+  // Read on mount alongside the Integrations tab's own list, sharing its request.
   const integrations = useIntegrationSummaries();
-  // Next patches history.replaceState, so the page's own tab writes reach useSearchParams too.
+  // The page's own tab writes reach useSearchParams through Next's history.replaceState patch.
   const urlTab = useSearchParams().get(INTEGRATIONS_TAB_PARAM) ?? 'integrations';
 
   // A tab whose list the reader cannot read is not shown. Until the session loads, none is:
@@ -91,7 +91,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     const scope = TABS[tab].scope;
     return !scope || hasScopeCovering(scopes, scope);
   });
-  // MCP servers needs no scope, so visible is never empty.
+  // MCP servers needs no scope and is always visible.
   const selected = isTab(urlTab) && visible.includes(urlTab) ? urlTab : visible[0];
 
   const select = (value: string) => {
