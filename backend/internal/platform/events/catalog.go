@@ -141,8 +141,8 @@ var catalog = map[Type]entry{
 	DelegationIssued: {kind[DelegationPayload](), "A person delegated to an agent."},
 	TenantSwitched:   {kind[TenantSwitchPayload](), "A person switched tenant."},
 
-	IntegrationLinkCreated: {kind[IntegrationLinkPayload](), "An outside account was linked or matched to a person."},
-	IntegrationLinkRemoved: {kind[IntegrationLinkPayload](), "An outside account's link or match to a person was removed."},
+	IntegrationLinkCreated: {kind[IntegrationLinkPayload](), "An outside account was linked to a person."},
+	IntegrationLinkRemoved: {kind[IntegrationLinkPayload](), "An outside account was unlinked from a person."},
 
 	GrantCreated:        {kind[GrantPayload](), "A grant was created."},
 	GrantUpdated:        {kind[GrantPayload](), "A grant was changed."},

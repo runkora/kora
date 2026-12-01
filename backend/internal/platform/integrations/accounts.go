@@ -7,7 +7,7 @@ import (
 
 // ErrSignInRefused is returned by an AccountReader when the outside system
 // refuses the code exchange or the account read.
-var ErrSignInRefused = errors.New("the outside system refused the sign-in")
+var ErrSignInRefused = errors.New("the provider refused the sign-in")
 
 // AccountReader completes the sign-in that Accounts describes. An integration
 // package builds one around its typed client, and identity is its only caller.

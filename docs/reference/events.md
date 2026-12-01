@@ -179,8 +179,8 @@ Category `identity.integration_link`.
 
 | Type | Recorded when |
 | --- | --- |
-| `identity.integration_link.created.v1` | An outside account was linked or matched to a person. |
-| `identity.integration_link.removed.v1` | An outside account's link or match to a person was removed. |
+| `identity.integration_link.created.v1` | An outside account was linked to a person. |
+| `identity.integration_link.removed.v1` | An outside account was unlinked from a person. |
 
 ### Grants
 

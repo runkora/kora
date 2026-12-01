@@ -75,7 +75,7 @@ func (c *LinkController) person(w http.ResponseWriter, r *http.Request) (*token.
 	}
 	if claims.Kora.PrincipalType != token.PrincipalTypeHuman {
 		api.ErrorResponse(ctx, w, c.logger,
-			api.ForbiddenError(api.ErrCodeForbidden, "only a signed-in person can link an account", nil), nil)
+			api.ForbiddenError("person_required", "Sign in as a person to link an account.", nil), nil)
 		return nil, false
 	}
 	return claims, true
@@ -89,23 +89,23 @@ func linkError(err error) *api.APIError {
 	case errors.Is(err, ErrLinkNotFound):
 		return api.NotFoundError(api.ErrCodeResourceNotFound, "no linked account for this integration", nil)
 	case errors.Is(err, ErrLinkingNotSupported):
-		return api.ConflictError("linking_not_supported", "this integration does not support account linking", nil)
+		return api.ConflictError("linking_not_supported", "Account linking is not available for this integration.", nil)
 	case errors.Is(err, ErrInvalidReturnTo):
 		return api.ValidationError(api.ErrCodeInvalidField, "return_to must be a relative path", map[string]any{"field": "return_to"})
 	case errors.Is(err, ErrInvalidLinkState):
-		return api.BadRequestError("invalid_state", "the sign-in has expired or was already completed. Start the link again.", nil)
+		return api.BadRequestError("invalid_state", "The sign-in expired or was already used. Start again.", nil)
 	case errors.Is(err, ErrLinkStateOtherUser):
-		return api.ForbiddenError(api.ErrCodeForbidden, "this sign-in was started by another user", nil)
+		return api.ForbiddenError(api.ErrCodeForbidden, "Someone else started this sign-in.", nil)
 	case errors.Is(err, ErrAccountAlreadyLinked):
-		return api.ConflictError("account_already_linked", "this account is already linked to another user", nil)
+		return api.ConflictError("account_already_linked", "This account is linked to another person.", nil)
 	case errors.Is(err, ErrWrongOrganization):
-		return api.ConflictError("wrong_organization", "this account does not belong to the integration's organization", nil)
+		return api.ConflictError("wrong_organization", "This account is not in the integration's organization.", nil)
 	case errors.Is(err, ErrLinkRaced):
-		return api.ConflictError(api.ErrCodeConflict, "another link is in progress. Try again.", nil)
+		return api.ConflictError(api.ErrCodeConflict, "Another link is in progress. Try again.", nil)
 	case errors.Is(err, integrations.ErrSignInRefused), errors.Is(err, ErrPlatformTokenReturned):
-		return &api.APIError{Code: "sign_in_failed", Message: "the outside system refused the sign-in", StatusCode: http.StatusBadGateway}
+		return &api.APIError{Code: "sign_in_failed", Message: "The provider refused the sign-in.", StatusCode: http.StatusBadGateway}
 	case errors.Is(err, ErrLinkingUnavailable), errors.Is(err, ErrIntegrationSecretMissing):
-		return api.ServiceUnavailableError("linking_unavailable", "account linking is not set up for this integration", nil)
+		return api.ServiceUnavailableError("linking_unavailable", "Account linking is not available for this integration.", nil)
 	default:
 		return api.InternalError(api.ErrCodeInternalError, "account link request failed", nil)
 	}
