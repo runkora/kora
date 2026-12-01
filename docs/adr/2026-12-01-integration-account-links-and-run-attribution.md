@@ -437,7 +437,7 @@ The inference gateway adds one read, `GET /v1/analytics/started-by`, under `plat
 }
 ```
 
-The query joins `inference_usage.run_id` to `runs.id` in the caller's tenant and reads `runs.started_by_user_id`, `agent_types.identity_mode` and `user_profiles.display_name`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits these query-time reads across services. The response holds totals per person and no run id. It leaves out the runs of a delegated agent, the runs with no matched person and a `started_by_user_id` with no `user_profiles` row in the tenant. `display_name` is empty for a person with no display name, and the response carries no email. `inference_usage` gains no column. Budget checks and `GetRunPrincipal` do not change.
+The query joins `inference_usage.run_id` to `runs.id` in the caller's tenant and reads `runs.started_by_user_id`, `agent_types.identity_mode` and `user_profiles.display_name`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits these query-time reads across services. The response holds totals per person and no run id. It leaves out the runs of a delegated agent, the runs with no matched person and a `started_by_user_id` with no `user_profiles` row in the tenant. `display_name` is the person's profile name, empty when identity filled it with the subject. `inference_usage` gains no column. Budget checks and `GetRunPrincipal` do not change.
 
 ### 10. Removal
 
