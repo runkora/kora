@@ -48,6 +48,7 @@ func NewForDeclaredEndpoint(tracerName string, logger logging.Logger, timeout ti
 		httpClient: NewDeclaredEndpointClient(namespace, pins, timeout),
 		logger:     logger,
 		tracer:     otel.Tracer(tracerName),
+		declared:   true,
 	}
 }
 
