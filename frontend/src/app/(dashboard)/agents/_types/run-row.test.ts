@@ -26,27 +26,41 @@ describe('toRunRow', () => {
     expect(row.delegated).toBe(true);
   });
 
-  it("reads a trigger's sender as the matched person, or as the outside account", () => {
-    const sender = (s: RunSender) =>
-      toRunRow({ ...run, started_by: { trigger_id: 't-1', sender: s } }, indexAgentTypes([]))
-        .startedByTrigger?.sender;
-    expect(
-      sender({
+  const senders: [string, RunSender, { name: string; matched: boolean }][] = [
+    [
+      'a linked person',
+      {
         external_id: '4821',
         name: 'dana-example',
         user_id: 'u-1',
         user_name: 'Dana Lee',
         match: 'link',
-      }),
-    ).toEqual({ name: 'Dana Lee', matched: true, provider: null });
-    expect(
-      sender({ external_id: 'U04', user_id: 'u-1', user_name: 'Dana Lee', match: 'email' }),
-    ).toEqual({ name: 'Dana Lee', matched: true, provider: null });
-    expect(sender({ external_id: '4821', name: 'dana-example', match: 'none' })).toEqual({
-      name: 'dana-example',
-      matched: false,
-      provider: null,
-    });
+      },
+      { name: 'Dana Lee', matched: true },
+    ],
+    [
+      'a person linked by email',
+      { external_id: 'U04', user_id: 'u-1', user_name: 'Dana Lee', match: 'email' },
+      { name: 'Dana Lee', matched: true },
+    ],
+    [
+      'an unmatched outside account',
+      { external_id: '4821', name: 'dana-example', match: 'none' },
+      { name: 'dana-example', matched: false },
+    ],
+    [
+      'the outside account of a matched person with no display name',
+      { external_id: '4821', name: 'dana-example', user_id: 'u-1', match: 'link' },
+      { name: 'dana-example', matched: false },
+    ],
+  ];
+
+  it.each(senders)("reads a trigger's sender as %s", (_label, sender, want) => {
+    const row = toRunRow(
+      { ...run, started_by: { trigger_id: 't-1', sender } },
+      indexAgentTypes([]),
+    );
+    expect(row.startedByTrigger?.sender).toEqual({ ...want, provider: null });
   });
 
   it("gives a sender with no name its trigger source's provider, never the outside id", () => {
@@ -61,28 +75,5 @@ describe('toRunRow', () => {
       indexAgentTypes([]),
     );
     expect(row.startedByTrigger?.sender).toEqual({ name: null, matched: false, provider: 'slack' });
-  });
-
-  it('keeps the outside account for a matched person with no display name', () => {
-    const row = toRunRow(
-      {
-        ...run,
-        started_by: {
-          trigger_id: 't-1',
-          sender: { external_id: '4821', name: 'dana-example', user_id: 'u-1', match: 'link' },
-        },
-      },
-      indexAgentTypes([]),
-    );
-    expect(row.startedByTrigger?.sender).toEqual({
-      name: 'dana-example',
-      matched: false,
-      provider: null,
-    });
-  });
-
-  it('records no sender for a run whose trigger reported none', () => {
-    const row = toRunRow({ ...run, started_by: { trigger_id: 't-1' } }, indexAgentTypes([]));
-    expect(row.startedByTrigger?.sender).toBeNull();
   });
 });

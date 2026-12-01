@@ -70,19 +70,13 @@ describe('StarterMark', () => {
     expect(mark).toHaveTextContent(/^$/);
   });
 
-  it('names an unmatched sender with no name by its provider', () => {
-    renderWithProviders(
-      <StarterMark row={triggered({ name: null, matched: false, provider: 'slack' })} />,
-    );
+  it.each([
+    ['slack' as const, 'a Slack account'],
+    [undefined, 'an outside account'],
+  ])('names an unmatched sender with no name and provider %s as %s', (provider, account) => {
+    renderWithProviders(<StarterMark row={triggered({ name: null, matched: false, provider })} />);
     expect(
-      screen.getByRole('img', { name: 'Started by a Slack account through pr-review' }),
-    ).toBeInTheDocument();
-  });
-
-  it('names an unmatched sender with no name and no provider as a sender', () => {
-    renderWithProviders(<StarterMark row={triggered({ name: null, matched: false })} />);
-    expect(
-      screen.getByRole('img', { name: 'Started by an outside account through pr-review' }),
+      screen.getByRole('img', { name: `Started by ${account} through pr-review` }),
     ).toBeInTheDocument();
   });
 
