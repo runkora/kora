@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -369,7 +370,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 		if !inUse(in, row) {
 			return s.unmatched(ctx, in, externalUserID), nil
 		}
-		return ResolvedSender{UserID: row.UserID, DisplayName: name, Method: row.Method, ExternalName: row.ExternalDisplayName}, nil
+		return matchedSender(row, name), nil
 	}
 	if !errors.Is(err, ErrLinkNotFound) {
 		return ResolvedSender{}, err
@@ -439,7 +440,16 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 			return unresolved, nil
 		}
 	}
-	return ResolvedSender{UserID: row.UserID, DisplayName: memberName, Method: row.Method, ExternalName: row.ExternalDisplayName}, nil
+	return matchedSender(row, memberName), nil
+}
+
+// matchedSender is the person a link or an email match names. A profile name
+// that is resolveDisplayName's email or subject fallback is left out.
+func matchedSender(row IntegrationLink, name string) ResolvedSender {
+	return ResolvedSender{
+		UserID: row.UserID, DisplayName: identityclient.ShownPersonName(name, row.UserID),
+		Method: row.Method, ExternalName: row.ExternalDisplayName,
+	}
 }
 
 // displayName bounds the account name an outside system reports.

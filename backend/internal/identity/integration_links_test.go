@@ -17,7 +17,9 @@ type fakeLinkStore struct {
 	rows []IntegrationLink
 	// emails maps a member's email to their user id and display name.
 	emails map[string][2]string
-	kept   []IntegrationRef
+	// names overrides a linked member's display name, "Name of <user id>" by default.
+	names map[string]string
+	kept  []IntegrationRef
 	// linkErr fails every Link.
 	linkErr error
 }
@@ -80,6 +82,9 @@ func (f *fakeLinkStore) ListForUser(_ context.Context, _, userID string) ([]Inte
 func (f *fakeLinkStore) ByExternalID(_ context.Context, _ string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error) {
 	for _, row := range f.rows {
 		if row.Integration == in.Name && row.IntegrationUID == in.UID && row.ExternalUserID == externalUserID {
+			if name, ok := f.names[row.UserID]; ok {
+				return row, name, nil
+			}
 			return row, "Name of " + row.UserID, nil
 		}
 	}
@@ -592,6 +597,33 @@ func TestLinkService_Resolve(t *testing.T) {
 	}
 	if len(h.store.rows) != 0 {
 		t.Errorf("a failed resolve stored %+v", h.store.rows)
+	}
+}
+
+// A member with no profile name of their own is matched with no name: identity
+// fills the profile with the email or the subject, and neither is shown.
+func TestLinkService_ResolveLeavesOutAFallbackName(t *testing.T) {
+	ctx := context.Background()
+	h := newLinkHarness()
+	h.store.rows = []IntegrationLink{
+		{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-dana", Method: LinkMethodLink},
+	}
+	h.store.names = map[string]string{"usr-dana": "dana.lee@example.org"}
+	h.store.emails = map[string][2]string{"kim.wells@example.org": {"usr-kim", "usr-kim"}}
+	h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
+	for i := range h.source.entries {
+		if al := h.source.entries[i].AccountLinking; al != nil {
+			al.EmailMatching = true
+		}
+	}
+
+	for sender, want := range map[string]ResolvedSender{
+		"U1": {UserID: "usr-dana", Method: LinkMethodLink},
+		"U2": {UserID: "usr-kim", Method: LinkMethodEmail, ExternalName: "slack-U2"},
+	} {
+		if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", sender); err != nil || got != want {
+			t.Errorf("Resolve(%s) = %+v, %v, want %+v", sender, got, err, want)
+		}
 	}
 }
 
