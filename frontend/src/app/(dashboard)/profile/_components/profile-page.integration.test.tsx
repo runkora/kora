@@ -124,6 +124,7 @@ describe('ProfilePage', () => {
     expect(removed).toBe('');
 
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/no longer matched to you through this link\.$/)).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
 
     expect(await screen.findByRole('button', { name: 'Link GitHub account' })).toBeVisible();
@@ -169,6 +170,7 @@ describe('ProfilePage', () => {
   it.each([
     ['account_already_linked', 'That account is already linked to another person.'],
     ['something_new', 'Could not link the account. Try again.'],
+    ['__proto__', 'Could not link the account. Try again.'],
   ])('explains a sign-in that came back refused with %s', async (code, line) => {
     serveLinks(LINKS);
     renderProfile({ notice: { error: code } });

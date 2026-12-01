@@ -107,6 +107,19 @@ const LINK_ERRORS: Record<string, string> = {
   cancelled: 'The sign-in was cancelled.',
 };
 
+/** What an unlink changes. A Slack integration can also match a sender by the email Slack confirmed. */
+function unlinkDescription(link: IntegrationLink): string {
+  const unlinked = `Later events from ${link.external_display_name} in ${link.display_name} are no longer matched to you through this link.`;
+  return link.provider === 'slack'
+    ? `${unlinked} If the integration matches by email, they can still be matched to you by email.`
+    : unlinked;
+}
+
+/** The line for a code from the address bar. A code such as `__proto__` is no key of the table. */
+function linkErrorLine(code: string, fallback: string): string {
+  return (Object.hasOwn(LINK_ERRORS, code) ? LINK_ERRORS[code] : undefined) ?? fallback;
+}
+
 /** The result of a sign-in that just came back, or a sign-in that could not start. */
 function LinkNoticeBanner({
   notice,
@@ -120,7 +133,7 @@ function LinkNoticeBanner({
   if (startError !== null) {
     return (
       <Alert variant="error">
-        {LINK_ERRORS[startError] ?? 'Could not start the sign-in. Try again.'}
+        {linkErrorLine(startError, 'Could not start the sign-in. Try again.')}
       </Alert>
     );
   }
@@ -128,7 +141,7 @@ function LinkNoticeBanner({
   if ('error' in notice) {
     return (
       <Alert variant="error">
-        {LINK_ERRORS[notice.error] ?? 'Could not link the account. Try again.'}
+        {linkErrorLine(notice.error, 'Could not link the account. Try again.')}
       </Alert>
     );
   }
@@ -358,7 +371,7 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
     cell: (pat) =>
       pat.scopes.length === 0 ? (
         <Text size="supporting" color="subtle">
-          All of your permissions
+          No scopes
         </Text>
       ) : (
         <ScopeChipList scopes={pat.scopes} maxRows={2} />
@@ -462,11 +475,7 @@ export function ProfilePage({
         open={unlinking !== null}
         onClose={closeUnlink}
         title={unlinking ? `Unlink ${PROVIDER_LABEL[unlinking.provider]} account` : ''}
-        description={
-          unlinking
-            ? `Runs and deliveries from ${unlinking.external_display_name} in ${unlinking.display_name} stop counting as yours.`
-            : ''
-        }
+        description={unlinking ? unlinkDescription(unlinking) : ''}
         confirmLabel="Unlink"
         onConfirm={() => void confirmUnlink()}
         confirming={confirming}
