@@ -18,7 +18,7 @@ const meta: Meta<typeof McpServerDetailShell> = {
   component: McpServerDetailShell,
   parameters: {
     layout: 'fullscreen',
-    nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/github' } },
+    nextjs: { appDirectory: true, navigation: { pathname: `/mcp-gateway/${GITHUB.name}` } },
   },
   decorators: [dashboardPage()],
 };
@@ -26,9 +26,9 @@ const meta: Meta<typeof McpServerDetailShell> = {
 export default meta;
 type Story = StoryObj<typeof McpServerDetailShell>;
 
-/** Delegated identity with a large tool catalog across five domains. */
+/** A GitHub Integration's server with a large tool catalog across five domains. */
 export const ManyTools: Story = {
-  args: { serverSlug: 'github', server: GITHUB, tools: MOCK_TOOLS, error: null },
+  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
 };
 
 export const DelegatedIdentity: Story = {
@@ -57,7 +57,7 @@ export const StaleNoTools: Story = {
 
 export const LoadError: Story = {
   args: {
-    serverSlug: 'github',
+    serverSlug: GITHUB.name,
     server: null,
     tools: GITHUB_TOOLS,
     error: 'Failed to load the MCP server',

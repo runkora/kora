@@ -20,11 +20,18 @@ const server = (
   ...partial,
 });
 
+const GITHUB_SLUG = 'github-example-org';
+
+/**
+ * The server a GitHub Integration projects. It is tenant-scoped, named after the integration,
+ * and calls GitHub as the App installation. The projected server has no description.
+ */
 export const GITHUB = server({
-  name: 'github',
-  display_name: 'GitHub',
-  description:
-    'Read and change repositories, issues, pull requests and Actions runs as the signed-in user.',
+  name: GITHUB_SLUG,
+  display_name: 'example-org',
+  description: '',
+  caller_identity: 'none',
+  global: false,
   tool_count: 24,
   domains: ['repos', 'issues', 'pulls', 'actions', 'search'],
   last_synced: hoursAgo(0.2),
@@ -135,30 +142,34 @@ const tool = (slug: string, name: string, description: string): McpCatalogTool =
 });
 
 export const GITHUB_TOOLS: McpCatalogTool[] = [
-  tool('github', 'repos.get', 'Get repository metadata, default branch and visibility.'),
-  tool('github', 'repos.list', 'List repositories the user can access in an organisation.'),
-  tool('github', 'repos.get_file', 'Read a file or directory listing at a given ref.'),
-  tool('github', 'repos.create_branch', 'Create a branch from an existing ref.'),
-  tool('github', 'repos.push_files', 'Commit one or more file changes to a branch.'),
-  tool('github', 'issues.create', 'Open an issue with labels, assignees and a body.'),
-  tool('github', 'issues.get', 'Fetch an issue with its comments.'),
-  tool('github', 'issues.list', 'List issues filtered by state, label or assignee.'),
-  tool('github', 'issues.update', 'Edit the title, body, labels or state of an issue.'),
-  tool('github', 'issues.comment', 'Add a comment to an issue or pull request.'),
-  tool('github', 'pulls.create', 'Open a pull request from a head branch into a base branch.'),
-  tool('github', 'pulls.get', 'Fetch a pull request with its status and mergeability.'),
-  tool('github', 'pulls.list', 'List pull requests by state, base or author.'),
-  tool('github', 'pulls.get_diff', 'Return the unified diff for a pull request.'),
-  tool('github', 'pulls.review', 'Submit a review with inline comments.'),
-  tool('github', 'pulls.merge', 'Merge a pull request using merge, squash or rebase.'),
-  tool('github', 'actions.list_runs', 'List workflow runs for a repository or workflow.'),
-  tool('github', 'actions.get_run', 'Fetch a workflow run with job and step results.'),
-  tool('github', 'actions.get_logs', 'Download the logs for a failed job.'),
-  tool('github', 'actions.rerun', 'Re-run all or only the failed jobs of a workflow run.'),
-  tool('github', 'search.code', 'Search code across repositories the user can read.'),
-  tool('github', 'search.issues', 'Search issues and pull requests with qualifiers.'),
-  tool('github', 'search.repos', 'Search repositories by name, topic or language.'),
-  tool('github', 'search.users', 'Look up users and organisations.'),
+  tool(GITHUB_SLUG, 'repos.get', 'Get repository metadata, default branch and visibility.'),
+  tool(GITHUB_SLUG, 'repos.list', 'List repositories the App installation can access.'),
+  tool(GITHUB_SLUG, 'repos.get_file', 'Read a file or directory listing at a given ref.'),
+  tool(GITHUB_SLUG, 'repos.create_branch', 'Create a branch from an existing ref.'),
+  tool(GITHUB_SLUG, 'repos.push_files', 'Commit one or more file changes to a branch.'),
+  tool(GITHUB_SLUG, 'issues.create', 'Open an issue with labels, assignees and a body.'),
+  tool(GITHUB_SLUG, 'issues.get', 'Fetch an issue with its comments.'),
+  tool(GITHUB_SLUG, 'issues.list', 'List issues filtered by state, label or assignee.'),
+  tool(GITHUB_SLUG, 'issues.update', 'Edit the title, body, labels or state of an issue.'),
+  tool(GITHUB_SLUG, 'issues.comment', 'Add a comment to an issue or pull request.'),
+  tool(GITHUB_SLUG, 'pulls.create', 'Open a pull request from a head branch into a base branch.'),
+  tool(GITHUB_SLUG, 'pulls.get', 'Fetch a pull request with its status and mergeability.'),
+  tool(GITHUB_SLUG, 'pulls.list', 'List pull requests by state, base or author.'),
+  tool(GITHUB_SLUG, 'pulls.get_diff', 'Return the unified diff for a pull request.'),
+  tool(GITHUB_SLUG, 'pulls.review', 'Submit a review with inline comments.'),
+  tool(GITHUB_SLUG, 'pulls.merge', 'Merge a pull request using merge, squash or rebase.'),
+  tool(GITHUB_SLUG, 'actions.list_runs', 'List workflow runs for a repository or workflow.'),
+  tool(GITHUB_SLUG, 'actions.get_run', 'Fetch a workflow run with job and step results.'),
+  tool(GITHUB_SLUG, 'actions.get_logs', 'Download the logs for a failed job.'),
+  tool(GITHUB_SLUG, 'actions.rerun', 'Re-run all or only the failed jobs of a workflow run.'),
+  tool(
+    GITHUB_SLUG,
+    'search.code',
+    'Search code across repositories the App installation can read.',
+  ),
+  tool(GITHUB_SLUG, 'search.issues', 'Search issues and pull requests with qualifiers.'),
+  tool(GITHUB_SLUG, 'search.repos', 'Search repositories by name, topic or language.'),
+  tool(GITHUB_SLUG, 'search.users', 'Look up users and organisations.'),
 ];
 
 export const SLACK_TOOLS: McpCatalogTool[] = [
