@@ -155,6 +155,17 @@ describe('RunsPage', () => {
     expect(screen.getByRole('button', { name: 'Older' })).toBeEnabled();
   });
 
+  it('opens at the top of the window and scrolls to the top only when the page changes', () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    withFeed({ runs: [run], hasOlder: true });
+    const { rerender } = renderWithProviders(<RunsPage />);
+    expect(scroll).not.toHaveBeenCalled();
+    withFeed({ runs: [run], hasNewer: true, pageIndex: 1 });
+    rerender(<RunsPage />);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
   it('says when the live stream is reconnecting', () => {
     withFeed({ reconnecting: true });
     renderWithProviders(<RunsPage />);
