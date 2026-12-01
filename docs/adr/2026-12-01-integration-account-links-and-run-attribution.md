@@ -172,6 +172,14 @@ type EmailMatcher interface {
 	VerifiedEmail(ctx context.Context, apiURL, botToken, organization, externalUserID string) (email, displayName string, ok bool, err error)
 }
 
+// NameReader is implemented by an AccountReader whose events name a sender by
+// id only, so the console can show a name for a sender no one has linked.
+type NameReader interface {
+	// DisplayName returns the sender's name, "" for an account the outside
+	// system does not know.
+	DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error)
+}
+
 type OAuthConfig struct {
 	AuthorizeURL string
 	TokenURL     string
@@ -206,7 +214,7 @@ type ExternalAccount struct {
 ```
 
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
-*   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`, and `OrganizationParam` is `team`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` with `users.info`.
+*   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`, and `OrganizationParam` is `team`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` and `NameReader` with `users.info`.
 
 The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. Identity builds each client for the integration's namespace with `httpclient.NewForDeclaredEndpoint`. The client follows a redirect only to the same host and checks the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
 
@@ -299,7 +307,7 @@ All routes are under identity's base path `/api/v1/identity`. The self-service r
     ```
 
 *   **`GET /integration-link-counts`:** The counts for the Integrations list, readable with `identity:users:read`. The response is `{"members": 12, "linked": {"github-example-org": 8, "slack-engineering": 10}}`.
-*   **`POST /internal/integration-links/resolve`:** The request is `{"tenant_id": "example", "integration": "github-example-org", "external_user_id": "583231"}`. The response is `{"user_id": "usr_42b7e9c1", "display_name": "Dana Lee", "method": "link"}`, or `{"method": "none"}` for a sender with no match and for an unknown integration. It returns 502 or 503 when email matching cannot read the sender from the outside system. The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "kora-triggers")`.
+*   **`POST /internal/integration-links/resolve`:** The request is `{"tenant_id": "example", "integration": "github-example-org", "external_user_id": "583231"}`. The response is `{"user_id": "usr_42b7e9c1", "display_name": "Dana Lee", "method": "link"}`, or `{"method": "none"}` for a sender with no match and for an unknown integration. It returns 502 or 503 when email matching cannot read the sender from the outside system. The response carries `external_name`, the outside account's name: the name stored with a link or match, or the name `users.info` returns for an unmatched Slack sender. A failed name lookup leaves it out, and the sender still resolves. The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "kora-triggers")`.
 *   **`POST /internal/integration-links/sweep`:** The request is `{"tenant_id": "example", "integrations": [{"name": "github-example-org", "uid": "5f0b1d2e-..."}]}`. Identity deletes the tenant's rows whose name and UID are not in the list and returns `{"removed": 1}`. It returns 400 for a request with no `integrations` list, and an empty list removes every row of the tenant. `mw.RequireSystemCaller(logger, "operator")` limits the route to the operator.
 
 The edge already refuses the `/api/v1/identity/internal/` prefix. `identityRoutes()` in `backend/cmd/identity/main.go` gains the prefixes `/api/v1/identity/integration-links` with an empty scope, and `/api/v1/identity/integrations/` and `/api/v1/identity/integration-link-counts` with `identity:users:read`, and the typed identity client gains `ResolveIntegrationSender` and `SweepIntegrationLinks`.
