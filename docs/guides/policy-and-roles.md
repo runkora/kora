@@ -7,13 +7,13 @@ runkora denies every request unless a grant or a role held by the caller covers 
 A scope has the form `{resource_type}:{path...}:{action}`:
 
 ```
-inference:invoke                           reach the LLM endpoints
-inference:anthropic:use                    every Anthropic model
-agents:runs:coder:write                    start and steer runs of the coder agent
-connection:github-example-org:issues:write write GitHub issues through the github-example-org connection
-mcp:invoke                                 reach the MCP tool gateway
-mcp:gmail:send_email:use                   call one Gmail MCP tool
-platform:grants:write                      manage grants
+inference:invoke                             reach the LLM endpoints
+inference:anthropic:use                      every Anthropic model
+agents:runs:coder:write                      start and steer runs of the coder agent
+connection:github-example-org:issues:write   write GitHub issues through the github-example-org connection
+mcp:invoke                                   reach the MCP tool gateway
+mcp:gmail:send_email:use                     call one Gmail MCP tool
+platform:grants:write                        manage grants
 ```
 
 A scope covers another scope when both have the same resource type and action and its path is a prefix of the other's path. `agents:runs:write` covers `agents:runs:coder:write`. A two-part scope such as `inference:invoke` covers every `inference:...:invoke` scope. There are no wildcards.
