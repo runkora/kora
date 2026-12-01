@@ -283,8 +283,24 @@ func TestUsersSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	structured(t, res, &out)
-	if slack.last().method != "users.list" || len(out.Users) != 1 || out.Users[0].UserID != "U1" || out.Users[0].Email != "dana.lee@example.org" {
+	if slack.last().method != "users.list" || len(out.Users) != 1 || out.Users[0].UserID != "U1" || out.Users[0].Email != "dana.lee@example.org" || out.Truncated {
 		t.Errorf("by name: %s, %+v", slack.last().method, out)
+	}
+}
+
+// A search that stops at its page limit with members left says so.
+func TestUsersSearchReportsThePageLimit(t *testing.T) {
+	endpoint, slack := newServer(t, map[string]string{
+		"users.list": `{"ok":true,"members":[{"id":"U2","name":"kim"}],"response_metadata":{"next_cursor":"more"}}`,
+	}, time.Now())
+	res, err := call(t, endpoint, "xoxb-1", toolUsers, map[string]any{"query": "dana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out usersOut
+	structured(t, res, &out)
+	if len(slack.calls) != maxUserPages || len(out.Users) != 0 || !out.Truncated {
+		t.Errorf("calls %d, %+v, want %d calls and truncated", len(slack.calls), out, maxUserPages)
 	}
 }
 

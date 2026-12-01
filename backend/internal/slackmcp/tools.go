@@ -285,6 +285,8 @@ type user struct {
 
 type usersOut struct {
 	Users []user `json:"users"`
+	// Truncated is set when the search read its last page with members left unread.
+	Truncated bool `json:"truncated,omitempty" jsonschema:"true when the search stopped before reading every member, so a match may be missing"`
 }
 
 func (t tools) users(ctx context.Context, _ *sdk.CallToolRequest, in usersIn) (*sdk.CallToolResult, usersOut, error) {
@@ -324,10 +326,11 @@ func (t tools) users(ctx context.Context, _ *sdk.CallToolRequest, in usersIn) (*
 			}
 		}
 		if next == "" {
-			break
+			return nil, out, nil
 		}
 		cursor = next
 	}
+	out.Truncated = true
 	return nil, out, nil
 }
 

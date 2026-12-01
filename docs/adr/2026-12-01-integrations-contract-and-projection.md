@@ -613,7 +613,7 @@ The server serves six tools on the Slack Web API:
 *   **`conversations_replies`:** `conversations.replies` with `channel_id`, `thread_ts`, `include_activity_messages`, `cursor` and `limit`.
 *   **`conversations_history`:** `conversations.history` with `channel_id`, `include_activity_messages`, `cursor` and `limit`.
 *   **`reactions_add`:** `reactions.add` with `channel_id`, `timestamp` and `emoji`.
-*   **`users_search`:** `users.info` for a user id, and otherwise `users.list` filtered by name, real name, display name and email. It takes `query` and `limit`.
+*   **`users_search`:** `users.info` for a user id, and otherwise `users.list` filtered by name, real name, display name and email. It takes `query` and `limit`. It reads at most 10 pages of 200 members, and sets `truncated` when members are left unread.
 *   **`channels_list`:** `conversations.list` with `channel_types`, `limit`, `cursor` and `query`.
 
 `limit` on history and replies takes a message count or a time range such as `1d`, `1w` or `30d`. History defaults to `1d`, and replies default to 100 messages from the start of the thread.
