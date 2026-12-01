@@ -185,7 +185,7 @@ None at this time.
 ### What Each First Integration Provides
 
 *   **GitHub:** Events from GitHub webhooks, credentials for GitHub calls and git, GitHub tools for agents, and account linking.
-*   **Slack:** Mention and direct message events, account linking and email matching. Slack tools for agents need an MCP server that the admin runs and states in the integration.
+*   **Slack:** Mention and direct message events, Slack tools for agents, account linking and email matching.
 
 ---
 
@@ -244,7 +244,7 @@ None at this time.
 
 **PD13:** The agent editor and the trigger wizard keep their existing lists. An integration's connection, MCP server and source appear in those lists with a mark that states the integration.
 
-**PD14:** The Slack integration provides no agent tools of its own in this release. **Accepted cost:** an admin who wants Slack tools runs a Slack MCP server and states it in the integration.
+**PD14:** The Slack integration gives agents six Slack tools through kora's Slack MCP server with the bot token. **Accepted cost:** kora maintains the Slack tools.
 
 ---
 
