@@ -200,6 +200,16 @@ func TestSender_NotResolved(t *testing.T) {
 			t.Errorf("run start = %+v (started %v), want a run with no sender", call, ok)
 		}
 	})
+	t.Run("ghost", func(t *testing.T) {
+		links := &fakeSenderLinks{}
+		svc, deps, src := senderSetup(t, testIntegration, links)
+
+		d := ingestFrom(t, svc, deps, src, senderBody(10137, "ghost"))
+
+		if links.callCount() != 0 || d.Sender != nil {
+			t.Errorf("ghost: %d lookups, sender %+v, want none", links.callCount(), d.Sender)
+		}
+	})
 	t.Run("no trigger matches", func(t *testing.T) {
 		links := &fakeSenderLinks{}
 		svc, deps := newTestService(t)
