@@ -53,11 +53,31 @@ export interface StarterMarkProps {
 }
 
 /**
- * Cuts the 24px avatar, with a 1px gap, out of the trigger mark it overlaps by 6px. The avatar is
- * translucent, so without the cut the trigger mark shows through it.
+ * Cuts the 24px avatar, with a 1px gap, out of the trigger mark it overlaps. The avatar is
+ * translucent, so without the cut the trigger mark shows through it. The cut sits at 12px in a
+ * 100px mask, and the mask moves with the slide so the cut stays under the avatar.
  */
 const NOTCH =
-  'radial-gradient(circle at -6px 50%, transparent 12.5px, var(--color-foreground) 13px)';
+  'radial-gradient(circle at 12px 50%, transparent 12.5px, var(--color-foreground) 13px)';
+const SLIDE = '150ms ease-out';
+
+/** The trigger mark's style for a margin from the avatar: overlapped when negative. */
+function notched(margin: number): React.CSSProperties {
+  // The avatar's centre is 12px plus the margin left of the trigger mark.
+  const position = `${-24 - margin}px 0`;
+  return {
+    marginLeft: margin,
+    maskImage: NOTCH,
+    WebkitMaskImage: NOTCH,
+    maskSize: '100px 100%',
+    WebkitMaskSize: '100px 100%',
+    maskRepeat: 'no-repeat',
+    WebkitMaskRepeat: 'no-repeat',
+    maskPosition: position,
+    WebkitMaskPosition: position,
+    transition: `margin-left ${SLIDE}, mask-position ${SLIDE}, -webkit-mask-position ${SLIDE}`,
+  };
+}
 
 /** A trigger kind's icon as a round mark. */
 function TriggerMark({ kind }: { kind: TriggerKind | null }) {
@@ -108,13 +128,7 @@ export function StarterMark({ row }: StarterMarkProps) {
               <Stack style={{ position: 'relative', zIndex: 1 }}>
                 <Avatar name={person} size="2xs" />
               </Stack>
-              <Stack
-                style={{
-                  marginLeft: apart ? 2 : -6,
-                  transition: 'margin-left 150ms ease-out',
-                  ...(apart ? {} : { maskImage: NOTCH, WebkitMaskImage: NOTCH }),
-                }}
-              >
+              <Stack style={notched(apart ? 2 : -6)}>
                 <TriggerMark kind={trigger.triggerKind} />
               </Stack>
             </>
