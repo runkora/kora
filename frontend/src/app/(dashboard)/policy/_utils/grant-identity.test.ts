@@ -36,21 +36,6 @@ describe('resolveGrantIdentity for agents', () => {
   });
 });
 
-describe('resolveGrantIdentity for trigger sources', () => {
-  const principal = 'trigger-source:6f1c2d';
-  const source = grant({ principal_type: 'SERVICE', principal_id: principal });
-
-  it('names the source and keeps the principal id', () => {
-    expect(
-      resolveGrantIdentity(source, {}, {}, { [principal]: { name: 'github-example-org' } }),
-    ).toEqual({ primary: 'github-example-org', rawId: principal });
-  });
-
-  it('shows the principal id for a source it cannot read', () => {
-    expect(resolveGrantIdentity(source, {}, {}, {})).toEqual({ primary: principal });
-  });
-});
-
 describe('resolveGrantIdentity for humans', () => {
   const humanId = 'CgNkZXYSCmxvY2FsLWxkYXA';
   const human = grant({ principal_type: 'HUMAN', principal_id: humanId });

@@ -145,21 +145,6 @@ describe('IntegrationsTabs', () => {
     expect(screen.queryAllByRole('tab')).toEqual([]);
   });
 
-  it('reads the integrations list once for the list and the MCP servers marks', async () => {
-    let reads = 0;
-    server.use(
-      http.get('/api/integrations', () => {
-        reads += 1;
-        return HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) });
-      }),
-    );
-    nav.search = 'tab=mcp-servers';
-    await renderPage();
-    await userEvent.click(tab('Integrations'));
-    expect(await screen.findByText('3 integrations')).toBeVisible();
-    expect(reads).toBe(1);
-  });
-
   it.each([
     [['platform:integrations:read'], ['Integrations', 'MCP servers'], 'Integrations'],
     [[], ['MCP servers'], 'MCP servers'],

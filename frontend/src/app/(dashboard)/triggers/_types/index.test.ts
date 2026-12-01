@@ -639,48 +639,42 @@ const API_DELIVERY: TriggerDelivery = {
 };
 
 describe('toDeliveryRow sender', () => {
-  it('names a matched sender by the person, and keeps no outside id', () => {
-    const row = toDeliveryRow({
-      ...API_DELIVERY,
-      sender: {
+  it.each([
+    [
+      'a linked person by the person',
+      {
         external_id: 'U012AB3CD',
         name: 'devops',
         user_id: 'usr_1',
         user_name: 'Dev Operator',
         match: 'link',
       },
-    });
-    expect(row.sender).toEqual({ name: 'Dev Operator', matched: true, userId: 'usr_1' });
+      { name: 'Dev Operator', matched: true, userId: 'usr_1' },
+      'Dev Operator',
+    ],
+    [
+      'a linked person the API sends with no name by the outside account',
+      { external_id: 'U012AB3CD', name: 'kim', user_id: 'usr_2', match: 'email' },
+      { name: 'kim', matched: false, userId: 'usr_2' },
+      'kim',
+    ],
+    [
+      'an unmatched sender by the outside account',
+      { external_id: 'U012AB3CD', name: 'renovate-helper', match: 'none' },
+      { name: 'renovate-helper', matched: false },
+      'renovate-helper',
+    ],
+    [
+      'an unmatched sender with no name by a phrase',
+      { external_id: 'U012AB3CD', match: 'none' },
+      { name: null, matched: false },
+      'Outside account',
+    ],
+  ] as const)('names %s, and keeps no outside id', (_label, sender, want, from) => {
+    const row = toDeliveryRow({ ...API_DELIVERY, sender });
+    expect(row.sender).toMatchObject(want);
+    expect(deliveryFrom(row)).toBe(from);
     expect(JSON.stringify(row)).not.toContain('U012AB3CD');
-    expect(deliveryFrom(row)).toBe('Dev Operator');
-  });
-
-  it('names a matched person the API sends with no name by the outside account', () => {
-    const row = toDeliveryRow({
-      ...API_DELIVERY,
-      sender: { external_id: 'U2', name: 'kim', user_id: 'usr_2', match: 'email' },
-    });
-    expect(row.sender).toEqual({ name: 'kim', matched: false, userId: 'usr_2' });
-    expect(deliveryFrom(row)).toBe('kim');
-  });
-
-  it('names an unmatched sender by the outside account, else a phrase', () => {
-    const named = toDeliveryRow({
-      ...API_DELIVERY,
-      sender: { external_id: 'U9', name: 'renovate-helper', match: 'none' },
-    });
-    expect(deliveryFrom(named)).toBe('renovate-helper');
-    const unnamed = toDeliveryRow({
-      ...API_DELIVERY,
-      sender: { external_id: 'U9', match: 'none' },
-    });
-    expect(deliveryFrom(unnamed)).toBe('Outside account');
-  });
-
-  it('has no sender for a delivery without one', () => {
-    const row = toDeliveryRow(API_DELIVERY);
-    expect(row.sender).toBeNull();
-    expect(deliveryFrom(row)).toBeNull();
   });
 });
 

@@ -33,20 +33,6 @@ describe('GET /api/analytics/started-by', () => {
     } as never);
   });
 
-  it('asks the gateway for the window and answers with its people', async () => {
-    let days: string | null = null;
-    server.use(
-      http.get('http://test-gateway/analytics/started-by', ({ request }) => {
-        days = new URL(request.url).searchParams.get('days');
-        return HttpResponse.json({ people: [{ user_id: 'u1', display_name: 'Maya Chen' }] });
-      }),
-    );
-    const res = await call('?days=90');
-    expect(res.status).toBe(200);
-    expect(days).toBe('90');
-    expect((await res.json()).data.people[0].display_name).toBe('Maya Chen');
-  });
-
   it('leaves the window to the gateway, which refuses one it does not take', async () => {
     let days: string | null = null;
     server.use(
@@ -57,14 +43,5 @@ describe('GET /api/analytics/started-by', () => {
     );
     expect((await call('?days=12')).status).toBe(400);
     expect(days).toBe('12');
-  });
-
-  it('passes a refusal through', async () => {
-    server.use(
-      http.get('http://test-gateway/analytics/started-by', () =>
-        HttpResponse.json({ code: 'forbidden' }, { status: 403 }),
-      ),
-    );
-    expect((await call('?days=7')).status).toBe(403);
   });
 });

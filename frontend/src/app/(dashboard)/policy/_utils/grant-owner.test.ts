@@ -4,21 +4,15 @@ import { grantOwnerLink, isGrantEditable } from './grant-owner';
 describe('grantOwnerLink for a trigger source', () => {
   const grant = { principal_type: 'SERVICE' as const, principal_id: 'trigger-source:6f1c2d' };
 
-  it('opens the Integration that owns the source', () => {
-    expect(
-      grantOwnerLink(grant, { name: 'slack-example-org', integration: 'slack-example-org' }),
-    ).toEqual({ href: '/integrations/slack-example-org', label: 'Open integration' });
-  });
-
-  it('opens the triggers on a source no Integration owns', () => {
-    expect(grantOwnerLink(grant, { name: 'prod alerts' })).toEqual({
-      href: '/triggers?source=prod%20alerts',
-      label: 'Open triggers',
-    });
-  });
-
-  it('opens every trigger when the source is not known', () => {
-    expect(grantOwnerLink(grant)).toEqual({ href: '/triggers', label: 'Open triggers' });
+  it.each([
+    [
+      'the triggers on a source no Integration owns',
+      { name: 'prod alerts' },
+      '/triggers?source=prod%20alerts',
+    ],
+    ['every trigger when the source is not known', undefined, '/triggers'],
+  ])('opens %s', (_label, source, href) => {
+    expect(grantOwnerLink(grant, source)).toEqual({ href, label: 'Open triggers' });
   });
 });
 

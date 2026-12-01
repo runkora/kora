@@ -33,25 +33,28 @@ afterEach(() => {
 });
 
 describe('DashboardHeader in Integrations', () => {
-  it('shows the section, and the integration name on its page', () => {
-    renderHeader(APP_ROUTES.integrations.detail('github-example-org'));
-
-    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
-      'href',
+  it.each([
+    [
+      'an integration',
+      APP_ROUTES.integrations.detail('github-example-org'),
+      'Integrations',
       '/integrations',
-    );
-    expect(screen.getByText('github-example-org')).toBeInTheDocument();
-  });
-
-  it("leads from an MCP server's page back to the MCP servers tab", () => {
-    renderHeader(APP_ROUTES.mcpGateway.server('github-example-org'));
-
-    expect(screen.getByRole('link', { name: 'MCP servers' })).toHaveAttribute(
-      'href',
+    ],
+    [
+      'an MCP server',
+      APP_ROUTES.mcpGateway.server('github-example-org'),
+      'MCP servers',
       '/integrations?tab=mcp-servers',
-    );
-    expect(screen.getByText('github-example-org')).toBeInTheDocument();
-  });
+    ],
+  ])(
+    'leads from the page of %s back to its section, with its name',
+    (_page, path, section, href) => {
+      renderHeader(path);
+
+      expect(screen.getByRole('link', { name: section })).toHaveAttribute('href', href);
+      expect(screen.getByText('github-example-org')).toBeInTheDocument();
+    },
+  );
 });
 
 describe('DashboardHeader in Skills', () => {

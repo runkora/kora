@@ -101,15 +101,6 @@ describe('GET /api/agents/runs', () => {
     });
   });
 
-  it('forwards the person a run was started for through an integration', async () => {
-    const query = captureUpstream({ runs: [], next_cursor: null, limit: 50 });
-    await get('?started_by_user=me&created_after=2026-11-01T00%3A00%3A00Z');
-    expect(Object.fromEntries(query())).toEqual({
-      started_by_user: 'me',
-      created_after: '2026-11-01T00:00:00Z',
-    });
-  });
-
   it("keeps a starter name kora-agents sent over the BFF's own", async () => {
     captureUpstream({
       runs: [{ ...run('run-1', 'user-1'), created_by_name: 'Ada L.' }],

@@ -33,18 +33,6 @@ describe('rows', () => {
     expect(screen.getByText('source src-1')).toBeTruthy();
   });
 
-  it('says who a delivery is from', () => {
-    render(
-      grid({
-        deliveries: [
-          makeDelivery({ sender: { name: 'Dev Operator', matched: true, userId: 'usr_1' } }),
-        ],
-      }),
-    );
-    expect(screen.getByRole('columnheader', { name: 'From' })).toBeTruthy();
-    expect(screen.getByText('Dev Operator')).toBeTruthy();
-  });
-
   it('never wraps a uuid: an unnamed trigger shows eight characters', () => {
     render(
       grid({

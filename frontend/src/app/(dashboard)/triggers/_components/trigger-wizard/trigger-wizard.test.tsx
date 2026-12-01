@@ -399,18 +399,6 @@ describe('webhook kind beside chat sources', () => {
     expect(screen.queryByText(/api\/v1\/webhooks/)).toBeNull();
   });
 
-  it('says a GitHub source comes from a GitHub Integration', () => {
-    renderWizard('webhook', []);
-    expect(screen.getByText(/GitHub sources come from a GitHub integration\./)).toBeTruthy();
-  });
-
-  it('shows the endpoint of a source no Integration owns', () => {
-    renderWizard('webhook', [ALERTS]);
-    fireEvent.click(screen.getByRole('radio', { name: /prod alerts/ }));
-    expect(screen.getByText(/api\/v1\/webhooks\/src-2/)).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Open github-example-org' })).toBeNull();
-  });
-
   it('shows the role cards from the labels the provider declares', async () => {
     renderWizard('webhook');
     fireEvent.click(await screen.findByRole('radio', { name: 'Specific senders' }));

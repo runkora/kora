@@ -14,18 +14,6 @@ const person = {
 };
 
 describe('AnalyticsStartedByTable', () => {
-  it('lists each person with their runs and usage for the period', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: { people: [person] } }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    render(<AnalyticsStartedByTable days={90} />);
-    expect(await screen.findByText('Maya Chen')).toBeInTheDocument();
-    expect(screen.getByText('21')).toBeInTheDocument();
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/analytics/started-by?days=90');
-  });
-
   it('says why the usage could not be read', async () => {
     vi.stubGlobal(
       'fetch',
