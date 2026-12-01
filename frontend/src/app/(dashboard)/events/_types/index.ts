@@ -286,7 +286,7 @@ export function withoutOutsideIds(e: KoraEvent): KoraEvent {
 
 /** A person a run or delivery event names by id: who started it, and who sent a run its message. */
 interface EventPerson {
-  label: 'Started by' | 'Message from';
+  label: 'Started by' | 'From';
   userId: string;
 }
 
@@ -298,7 +298,7 @@ export function eventPeople(e: KoraEvent): EventPerson[] {
   const sent = str(e.data.entity.message_sender_user_id);
   return [
     ...(started ? [{ label: 'Started by' as const, userId: started }] : []),
-    ...(sent ? [{ label: 'Message from' as const, userId: sent }] : []),
+    ...(sent ? [{ label: 'From' as const, userId: sent }] : []),
   ];
 }
 

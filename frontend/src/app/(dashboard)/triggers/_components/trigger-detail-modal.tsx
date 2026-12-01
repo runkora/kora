@@ -115,6 +115,7 @@ import {
   ManagedInGitNotice,
   PermissionHint,
   permissionHintText,
+  useIntegrationSummaries,
 } from '@runkora/components';
 import { managedInGit } from '@runkora/lib/declarative';
 
@@ -419,6 +420,7 @@ function TriggerDetailModalBody({
   // control. Run-shaping edits also need run authority on the bound agent.
   // Firing has its own per-trigger answer from the API.
   const canWrite = useHasScope('triggers:write');
+  const integrations = useIntegrationSummaries();
   // Without events:read, kora-triggers refuses every edit of an event trigger but its name, enablement and admission.
   const canReadEvents = useHasScope('events:read');
   const eventLocked = trigger?.kind === 'event' && !canReadEvents;
@@ -950,6 +952,7 @@ function TriggerDetailModalBody({
                       <IntegrationNote
                         integration={source.integration}
                         provider={source.provider}
+                        displayName={integrations.get(source.integration)?.displayName}
                       />
                     )}
                     <EditActions
@@ -1202,7 +1205,7 @@ function TriggerDetailModalBody({
                       } | null = null;
                       if (hasSigningSecret && source?.integration) {
                         secret = {
-                          description: `The signing secret comes from the ${source.integration} Integration.`,
+                          description: `Set by the ${integrations.get(source.integration)?.displayName || source.integration} integration.`,
                           action: (
                             <IntegrationMark
                               integration={source.integration}
@@ -1214,7 +1217,7 @@ function TriggerDetailModalBody({
                         };
                       } else if (hasSigningSecret && source !== undefined && provider) {
                         secret = {
-                          description: `This source takes no deliveries. A ${providerLabel} source comes from a ${providerLabel} Integration.`,
+                          description: `Not connected to an integration. Deliveries start once a ${providerLabel} integration owns this source.`,
                         };
                       } else if (hasSigningSecret && source !== undefined) {
                         secret = {
@@ -1384,7 +1387,7 @@ function TriggerDetailModalBody({
                             provider={
                               isIntegrationProvider(source.provider) ? source.provider : undefined
                             }
-                            label={`${source.integration} Integration`}
+                            displayName={integrations.get(source.integration)?.displayName}
                           />
                         ) : (
                           source?.declared && <ManagedInGitBadge repository={source.repository} />

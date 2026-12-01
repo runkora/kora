@@ -85,10 +85,7 @@ describe('webhook DoneContent', () => {
         endpoint="https://runkora.test/api/v1/webhooks/src-7"
       />,
     );
-    expect(
-      screen.getByText('Wired through the github-example-org Integration.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open integration' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open github-example-org' })).toHaveAttribute(
       'href',
       '/integrations/github-example-org',
     );
@@ -131,9 +128,7 @@ describe('chat DoneContent', () => {
         endpoint={endpoint}
       />,
     );
-    expect(
-      screen.getByText('Wired through the slack-example-org Integration.'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open slack-example-org' })).toBeInTheDocument();
     expect(screen.getByText(/Invite the bot to the channels/)).toBeInTheDocument();
     expect(screen.queryByText(endpoint)).toBeNull();
     expect(screen.queryByText(/Event Subscriptions/)).toBeNull();

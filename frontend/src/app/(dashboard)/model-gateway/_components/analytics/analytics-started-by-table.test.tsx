@@ -38,7 +38,7 @@ describe('AnalyticsStartedByTable', () => {
 
 describe('startedByName', () => {
   it('names a person the gateway sends with no name', () => {
-    expect(startedByName({ ...person, display_name: '' })).toBe('Unnamed person');
+    expect(startedByName({ ...person, display_name: '' })).toBe('usr_1');
     expect(startedByName(person)).toBe('Maya Chen');
   });
 });

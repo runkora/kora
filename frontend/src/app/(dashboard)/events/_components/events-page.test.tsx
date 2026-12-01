@@ -130,7 +130,7 @@ describe('EventsPage', () => {
     const dialog = screen.getByRole('dialog');
     expect(await within(dialog).findByText('Maya Chen')).toBeInTheDocument();
     expect(within(dialog).getByText('Started by')).toBeInTheDocument();
-    expect(within(dialog).getByText('Message from')).toBeInTheDocument();
+    expect(within(dialog).getByText('From')).toBeInTheDocument();
     expect(within(dialog).getByText('Dev Operator')).toBeInTheDocument();
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/identity/user-names?ids=');
     expect(dialog.textContent).not.toContain('58213');

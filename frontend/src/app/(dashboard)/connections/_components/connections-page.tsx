@@ -12,6 +12,7 @@ import {
   ScopeChipList,
   scopeColumnFilter,
 } from '@runkora/components';
+import type { IntegrationSummary } from '@runkora/components';
 import { CONNECTION_PARAM, INTEGRATIONS_TAB_PARAM } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
@@ -27,7 +28,11 @@ interface ConnectionsPageProps {
   error: string | null;
   /** Why the "used by" column is empty, when the agents could not be read. */
   usedByError?: string | null;
+  /** The integrations by name, for the display name on an owned connection's mark. */
+  integrations?: ReadonlyMap<string, IntegrationSummary>;
 }
+
+const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -45,7 +50,12 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function ConnectionsPage({ rows, error, usedByError = null }: ConnectionsPageProps) {
+export function ConnectionsPage({
+  rows,
+  error,
+  usedByError = null,
+  integrations = NO_INTEGRATIONS,
+}: ConnectionsPageProps) {
   // A link to the Connections tab with `?connection=<name>` opens that connection's detail.
   const params = useSearchParams();
   const linked =
@@ -83,6 +93,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
               <IntegrationMark
                 integration={row.integration}
                 provider={adapterProvider(row.adapter)}
+                displayName={integrations.get(row.integration)?.displayName}
               />
             )}
           </Stack>
@@ -142,7 +153,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         cell: (row) => <UsedByList usages={row.usedBy} />,
       },
     ],
-    [rows],
+    [rows, integrations],
   );
 
   return (
@@ -159,7 +170,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         <EmptyState
           icon="network"
           title="No connections"
-          description="Connections are declared as Connection resources in the configuration repository. A GitHub App connection comes from a GitHub Integration."
+          description="Declare a Connection resource, or add an integration, to add one."
         />
       ) : (
         <DataTable
@@ -178,7 +189,15 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         />
       )}
 
-      <ConnectionDetailModal connection={selectedConnection} onClose={closeDetail} />
+      <ConnectionDetailModal
+        connection={selectedConnection}
+        displayName={
+          selectedConnection?.integration
+            ? integrations.get(selectedConnection.integration)?.displayName
+            : undefined
+        }
+        onClose={closeDetail}
+      />
     </Stack>
   );
 }

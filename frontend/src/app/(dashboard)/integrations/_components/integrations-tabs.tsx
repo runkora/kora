@@ -60,9 +60,22 @@ function isTab(value: string | null): value is IntegrationsTab {
   return INTEGRATIONS_TABS.some((tab) => tab === value);
 }
 
-function ConnectionsTab({ data }: { data: Promise<ConnectionsData> }) {
+function ConnectionsTab({
+  data,
+  integrations,
+}: {
+  data: Promise<ConnectionsData>;
+  integrations: ReadonlyMap<string, IntegrationSummary>;
+}) {
   const { rows, error, usedByError } = use(data);
-  return <ConnectionsPage rows={rows} error={error} usedByError={usedByError} />;
+  return (
+    <ConnectionsPage
+      rows={rows}
+      error={error}
+      usedByError={usedByError}
+      integrations={integrations}
+    />
+  );
 }
 
 function McpServersTab({
@@ -106,7 +119,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
       <Stack gap="tight">
         <Heading variant="title">Integrations</Heading>
         <Text size="supporting" color="muted">
-          Events, credentials and tools from the systems your agents use.
+          Events, credentials and tools from GitHub, Slack and the other systems your agents use.
         </Text>
       </Stack>
       {loaded ? (
@@ -127,7 +140,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
               ) : (
                 <Suspense fallback={LOADING}>
                   {tab === 'connections' ? (
-                    <ConnectionsTab data={connections} />
+                    <ConnectionsTab data={connections} integrations={integrations} />
                   ) : (
                     <McpServersTab data={mcpServers} integrations={integrations} />
                   )}

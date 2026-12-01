@@ -283,7 +283,7 @@ export const WebhookGenericConfigurationDangerZone: Story = {
   play: openTrigger('webhook-generic', 'Configuration', 'Danger zone'),
 };
 
-/** A source an Integration owns: its signing secret comes from that Integration. */
+/** A source an integration owns: its signing secret is set by that integration. */
 export const ChatAgentConfigurationDangerZone: Story = {
   play: openTrigger('chat-agent', 'Configuration', 'Danger zone'),
 };

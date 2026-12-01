@@ -93,24 +93,31 @@ export interface IntegrationMarkProps {
   integration: string;
   /** Its provider, for the logo. */
   provider?: IntegrationProvider;
-  /** The link text. Without one the link reads "Integration" and is named after the Integration. */
+  /** Its display name, when the caller has read it. The name stands in without one. */
+  displayName?: string;
+  /** The link text. Without one the link reads the display name. */
   label?: string;
 }
 
 /** The provider's logo and a small link to the owning Integration's page. */
-export function IntegrationMark({ integration, provider, label }: IntegrationMarkProps) {
+export function IntegrationMark({
+  integration,
+  provider,
+  displayName,
+  label,
+}: IntegrationMarkProps) {
+  const name = displayName || integration;
   return (
     <Stack direction="horizontal" align="center" gap="tight" shrink>
       {provider && <ProviderLogo provider={provider} size="sm" />}
       <Anchor asChild size="sm">
         <Link
           href={APP_ROUTES.integrations.detail(integration)}
-          // The Integration's name tells apart list rows whose marks all read "Integration".
-          aria-label={label ? undefined : `Open the ${integration} Integration`}
+          aria-label={label ? undefined : `Open ${name}`}
           // A row that opens its own detail must not open it too.
           onClick={(e) => e.stopPropagation()}
         >
-          {label ?? 'Integration'}
+          {label ?? name}
         </Link>
       </Anchor>
     </Stack>

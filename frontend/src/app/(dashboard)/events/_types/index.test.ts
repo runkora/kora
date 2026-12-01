@@ -48,7 +48,7 @@ describe('people on run and delivery events', () => {
   it('names who started a run or delivery and who sent its message', () => {
     expect(eventPeople(withPeople('agents.run.message_received.v1'))).toEqual([
       { label: 'Started by', userId: 'usr_1' },
-      { label: 'Message from', userId: 'usr_2' },
+      { label: 'From', userId: 'usr_2' },
     ]);
     expect(eventPeople(withPeople('triggers.delivery.failed.v1'))[0]?.userId).toBe('usr_1');
   });

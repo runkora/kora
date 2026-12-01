@@ -470,13 +470,13 @@ export const WizardChatCommand: Story = {
   },
 };
 
-/** The chat command source step with no chat source: the Integration is named. */
+/** The chat command source step with no chat source: it links to the Integrations page. */
 export const WizardChatCommandNoSource: Story = {
   decorators: frame,
   args: { sources: SOURCES.filter((s) => s.provider !== 'slack') },
   play: async ({ canvasElement }) => {
     await openKind(canvasElement, /Chat command/);
-    await within(document.body).findByText('Declare a Slack Integration to add a chat source.');
+    await within(document.body).findByText(/Add a Slack integration to use chat commands\./);
   },
 };
 
@@ -519,14 +519,14 @@ export const WizardChatDone: Story = {
   },
 };
 
-/** The webhook source step: the GitHub Integration's source is named, with the GitHub Integration hint below. */
+/** The webhook source step: the GitHub integration's source is named, with a link to its integration. */
 export const WizardWebhookIntegrationSource: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {
     await openKind(canvasElement, /Webhook/);
     const body = within(document.body);
     await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
-    await body.findByText('Wired through the github-example-org Integration.');
+    await body.findByRole('link', { name: /^Open .*example-org$/ });
   },
 };
 

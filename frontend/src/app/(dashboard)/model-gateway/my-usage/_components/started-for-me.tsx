@@ -62,7 +62,7 @@ export function StartedForMe({ days }: { days: AnalyticsDays }) {
             <Icon name="zap" size="sm" color="muted" label="" />
             <Stack gap="none">
               <Text size="supporting" color="muted">
-                Runs integrations started for you, last {days} days
+                Runs started by you, last {days} days
               </Text>
               <Text size="supporting" weight="emphasis" mono tabular>
                 {figure}

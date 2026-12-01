@@ -33,7 +33,7 @@ type Story = StoryObj<typeof McpServerDetailShell>;
 
 /**
  * A GitHub Integration's server with a large tool catalog across five domains. The trust card
- * says its credential is minted from the Integration's connection.
+ * names the integration and connection its credential comes from.
  */
 export const ManyTools: Story = {
   args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },

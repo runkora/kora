@@ -53,11 +53,13 @@ export function IntegrationDetailPage({ name }: { name: string }) {
     return (
       <EmptyState
         icon="triangle-alert"
-        title={notFound ? 'Integration not found' : 'Could not load integration'}
+        title={notFound ? 'Integration not found' : `Could not load ${name}`}
         description={
           notFound
-            ? `No integration named ${name} is declared for this tenant.`
-            : loadErrorMessage(load.error.status, 'this integration')
+            ? `${name} is not an integration in this workspace.`
+            : load.error.status === 401 || load.error.status === 403
+              ? loadErrorMessage(load.error.status, name)
+              : 'Try again.'
         }
       />
     );

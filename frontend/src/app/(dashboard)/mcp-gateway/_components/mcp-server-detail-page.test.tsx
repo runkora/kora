@@ -10,12 +10,8 @@ describe('McpServerDetailPage trust card', () => {
     renderWithProviders(
       <McpServerDetailPage serverSlug={GITHUB.name} server={GITHUB} tools={[]} error={null} />,
     );
-    expect(
-      screen.getByText(
-        'The credential is minted from the connection of the github-example-org Integration.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open integration' })).toHaveAttribute(
+    expect(screen.getByText('Credential from')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open github-example-org' })).toHaveAttribute(
       'href',
       '/integrations/github-example-org',
     );
@@ -25,6 +21,6 @@ describe('McpServerDetailPage trust card', () => {
     renderWithProviders(
       <McpServerDetailPage serverSlug={SLACK.name} server={SLACK} tools={[]} error={null} />,
     );
-    expect(screen.queryByText(/minted from/)).toBeNull();
+    expect(screen.queryByText('Credential from')).toBeNull();
   });
 });

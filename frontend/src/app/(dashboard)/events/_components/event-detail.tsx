@@ -202,8 +202,8 @@ export function EventDetail({
           </Fact>
           {people.map((p) => (
             <Fact key={p.label} label={p.label}>
-              <Text size="supporting" weight="emphasis" truncate>
-                {names.get(p.userId) ?? 'A matched person'}
+              <Text size="supporting" weight="emphasis" truncate title={p.userId}>
+                {names.get(p.userId) ?? p.userId}
               </Text>
               <EventPrincipalBadge type="USER" />
             </Fact>

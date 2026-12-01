@@ -91,7 +91,7 @@ describe('the source filter from a link', () => {
     const filter = screen.getByRole('group', { name: 'Filter triggers by kind' });
     expect(filter.textContent).toContain('All2');
 
-    fireEvent.click(screen.getByRole('button', { name: /Show triggers on every source/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear source filter' }));
     expect(screen.getByText('on-push')).toBeTruthy();
   });
 });

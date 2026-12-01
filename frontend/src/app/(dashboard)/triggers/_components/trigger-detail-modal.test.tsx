@@ -799,16 +799,14 @@ describe('a source an Integration owns', () => {
 
   it('names the Integration beside the request URL', () => {
     renderOwned();
-    const link = screen.getByRole('link', { name: 'slack-example-org Integration' });
+    const link = screen.getByRole('link', { name: 'Open slack-example-org' });
     expect(link.getAttribute('href')).toBe('/integrations/slack-example-org');
   });
 
   it('says the signing secret comes from the Integration and offers nothing to paste or rotate', async () => {
     renderOwned();
     await openDangerZone();
-    expect(
-      screen.getByText('The signing secret comes from the slack-example-org Integration.'),
-    ).toBeTruthy();
+    expect(screen.getByText('Set by the slack-example-org integration.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open integration' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
     expect(screen.queryByLabelText(/Signing secret/)).toBeNull();
@@ -830,14 +828,16 @@ describe('a source an Integration owns', () => {
       />,
     );
     await openDangerZone();
-    expect(screen.getByText(/This source takes no deliveries/)).toBeTruthy();
+    expect(screen.getByText(/Not connected to an integration/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Rotate' })).toBeNull();
   });
 
   it('says the source is wired through the Integration', async () => {
     renderOwned();
     await openSection('Trigger');
-    expect(screen.getByText('Wired through the slack-example-org Integration.')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Open slack-example-org' }).length).toBeGreaterThan(
+      0,
+    );
   });
 });
 

@@ -378,7 +378,7 @@ describe('filters and prompt fields', () => {
 describe('webhook kind beside chat sources', () => {
   it('lists only webhook sources, never a chat source', async () => {
     renderWizard('webhook', [...CONTEXT.sources, SLACK]);
-    expect(screen.getByText('github-example-org')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'github-example-org' })).toBeTruthy();
     expect(screen.queryByText('slack-example-org')).toBeNull();
   });
 
@@ -394,21 +394,21 @@ describe('webhook kind beside chat sources', () => {
   it('lists the GitHub Integration source and names its Integration', () => {
     renderWizard('webhook');
     expect(screen.getByRole('radio', { name: 'github-example-org' })).toBeTruthy();
-    expect(screen.getByText('GitHub from the github-example-org Integration')).toBeTruthy();
-    expect(screen.getByText('Wired through the github-example-org Integration.')).toBeTruthy();
+    expect(screen.getByText('From github-example-org')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open github-example-org' })).toBeTruthy();
     expect(screen.queryByText(/api\/v1\/webhooks/)).toBeNull();
   });
 
   it('says a GitHub source comes from a GitHub Integration', () => {
     renderWizard('webhook', []);
-    expect(screen.getByText('Declare a GitHub Integration to add a GitHub source.')).toBeTruthy();
+    expect(screen.getByText(/GitHub sources come from a GitHub integration\./)).toBeTruthy();
   });
 
   it('shows the endpoint of a source no Integration owns', () => {
     renderWizard('webhook', [ALERTS]);
     fireEvent.click(screen.getByRole('radio', { name: /prod alerts/ }));
     expect(screen.getByText(/api\/v1\/webhooks\/src-2/)).toBeTruthy();
-    expect(screen.queryByText(/Wired through/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open github-example-org' })).toBeNull();
   });
 
   it('shows the role cards from the labels the provider declares', async () => {
@@ -429,7 +429,7 @@ describe('chat command kind', () => {
 
   it('lists only chat sources', () => {
     renderWizard('chat', [...CONTEXT.sources, SLACK]);
-    expect(screen.getByText('slack-example-org')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'slack-example-org' })).toBeTruthy();
     expect(screen.queryByText('github-example-org')).toBeNull();
   });
 
@@ -437,14 +437,14 @@ describe('chat command kind', () => {
     renderWizard('chat', CONTEXT.sources);
     expect(screen.queryByText('github-example-org')).toBeNull();
     expect(screen.queryByText('New source')).toBeNull();
-    expect(screen.getByText('Declare a Slack Integration to add a chat source.')).toBeTruthy();
+    expect(screen.getByText(/Add a Slack integration to use chat commands\./)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Continue/ }).hasAttribute('disabled')).toBe(true);
   });
 
   it('offers no new source beside a chat source', () => {
     renderWizard('chat', [SLACK]);
     expect(screen.queryByText('New source')).toBeNull();
-    expect(screen.queryByText('Declare a Slack Integration to add a chat source.')).toBeNull();
+    expect(screen.queryByText(/Add a Slack integration to use chat commands\./)).toBeNull();
   });
 
   it('names a prompt placeholder that is not a chat field before Continue', async () => {

@@ -63,7 +63,9 @@ describe('IntegrationsTabs', () => {
     await renderPage();
     expect(screen.getByRole('heading', { name: 'Integrations' })).toBeVisible();
     expect(
-      screen.getByText('Events, credentials and tools from the systems your agents use.'),
+      screen.getByText(
+        'Events, credentials and tools from GitHub, Slack and the other systems your agents use.',
+      ),
     ).toBeVisible();
     expect(tabNames()).toEqual(['Integrations', 'Connections', 'MCP servers']);
     expect(tab('Integrations')).toHaveAttribute('aria-selected', 'true');
@@ -109,7 +111,7 @@ describe('IntegrationsTabs', () => {
     nav.search = 'tab=connections';
     await renderPage();
     const panel = within(screen.getByRole('tabpanel'));
-    const marks = panel.getAllByRole('link', { name: /^Open the .* Integration$/ });
+    const marks = panel.getAllByRole('link', { name: /^Open .*example-org$/ });
     expect(marks).toHaveLength(1);
     expect(marks[0]).toHaveAttribute('href', '/integrations/github-example-org');
   });

@@ -7,7 +7,9 @@ import { useEffect } from 'react';
  * entries told apart by the source category the API reports. Step, review
  * rows, draft, done block. */
 
+import Link from 'next/link';
 import {
+  Anchor,
   CopyButton,
   FormField,
   Grid,
@@ -21,6 +23,8 @@ import {
   FieldRow,
 } from '@runkora/hades';
 import { useBrand } from '@runkora/theme/brand-provider';
+import { useIntegrationSummaries } from '@runkora/components';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import type { SourceCategory } from '../../../_types';
 import {
   describeMatchCondition,
@@ -152,6 +156,15 @@ function categoryOf(definition: TriggerKindDefinition): SourceCategory {
   return definition.sourceCategory ?? 'webhook';
 }
 
+/** A link to the Integrations page, where GitHub and Slack sources come from. */
+function IntegrationsLink() {
+  return (
+    <Anchor asChild size="inherit">
+      <Link href={APP_ROUTES.integrations.list}>Integrations</Link>
+    </Anchor>
+  );
+}
+
 function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const { ingestHost } = context;
   const category = categoryOf(definition);
@@ -159,6 +172,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
   const sources = ownSources(context, category);
   const chosen = sources.find((s) => s.id === state.sourceChoice);
   const { productName } = useBrand();
+  const integrations = useIntegrationSummaries();
   // A chat source comes from a declared Integration. The wizard creates none.
   const createsSources = category === 'webhook';
   const catalog = useSourceCatalog(
@@ -226,7 +240,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 onSelect={chooseSource}
                 icon={definition.icon}
                 title={s.name}
-                description={sourceDescription(s)}
+                description={sourceDescription(s, integrations)}
               />
             ))}
             {createsSources && (
@@ -241,19 +255,23 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
             )}
           </Grid>
         </RadioGroup>
-        {createsSources ? (
-          <Text size="caption" color="subtle">
-            Declare a GitHub Integration to add a GitHub source.
-          </Text>
-        ) : (
-          sources.length === 0 && (
-            <Text size="caption" color="subtle">
-              Declare a Slack Integration to add a chat source.
-            </Text>
-          )
-        )}
+        {createsSources
+          ? !sources.some((s) => s.provider === 'github') && (
+              <Text size="caption" color="subtle">
+                GitHub sources come from a GitHub integration. <IntegrationsLink />
+              </Text>
+            )
+          : sources.length === 0 && (
+              <Text size="caption" color="subtle">
+                Add a Slack integration to use chat commands. <IntegrationsLink />
+              </Text>
+            )}
         {chosen?.integration ? (
-          <IntegrationNote integration={chosen.integration} provider={chosen.provider} />
+          <IntegrationNote
+            integration={chosen.integration}
+            provider={chosen.provider}
+            displayName={integrations.get(chosen.integration)?.displayName}
+          />
         ) : (
           // A source that does not exist yet has no request URL to show.
           chosen !== undefined && (
@@ -440,9 +458,10 @@ function IntegrationDone({
   provider: string;
   chat: boolean;
 }) {
+  const displayName = useIntegrationSummaries().get(name)?.displayName;
   return (
     <Stack gap="snug" minWidth="prose" maxWidth="prose" align="center">
-      <IntegrationNote integration={name} provider={provider} />
+      <IntegrationNote integration={name} provider={provider} displayName={displayName} />
       {chat && (
         <Text size="caption" color="subtle" align="center">
           Invite the bot to the channels this trigger should hear.
@@ -628,7 +647,7 @@ export const webhookKind: TriggerKindDefinition = {
   title: 'Webhook',
   description: (productName) =>
     `An external service posts a signed event to your ${productName} endpoint.`,
-  example: 'GitHub, Alertmanager, generic',
+  example: 'GitHub, Alertmanager, any signed webhook',
   ...sourceKind('webhook'),
   doneContent: WebhookDoneContent,
 };

@@ -49,10 +49,16 @@ function UsedByPill({ slug, name }: { slug: string; name: string }) {
 
 interface ConnectionDetailModalProps {
   connection: ConnectionRow | null;
+  /** The display name of the integration that owns the connection. */
+  displayName?: string;
   onClose: () => void;
 }
 
-export function ConnectionDetailModal({ connection, onClose }: ConnectionDetailModalProps) {
+export function ConnectionDetailModal({
+  connection,
+  displayName,
+  onClose,
+}: ConnectionDetailModalProps) {
   return (
     <Modal open={!!connection} onClose={onClose} size="lg">
       {connection && (
@@ -65,14 +71,11 @@ export function ConnectionDetailModal({ connection, onClose }: ConnectionDetailM
               <>
                 <Stack padding="snug" gap="tight">
                   <SectionLabel>Integration</SectionLabel>
-                  <Stack direction="horizontal" align="center" gap="snug" paddingInline="snug">
-                    <Text size="supporting">
-                      The {connection.integration} Integration projects this connection.
-                    </Text>
+                  <Stack direction="horizontal" align="center" paddingInline="snug">
                     <IntegrationMark
                       integration={connection.integration}
                       provider={adapterProvider(connection.adapter)}
-                      label="Open integration"
+                      displayName={displayName}
                     />
                   </Stack>
                 </Stack>

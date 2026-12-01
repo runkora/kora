@@ -287,7 +287,7 @@ function ConsentCard(
           }}
         >
           By authorising, {productName} issues a short-lived token that acts as you, bounded by your
-          grants. {p.clientName} re-authorises when it expires.
+          grants. {p.clientName} re-authorizes when it expires.
         </Text>
       </Stack>
     </Stack>

@@ -252,22 +252,22 @@ export interface DeliveryRow {
 }
 
 /**
- * Who caused a delivery, by the run starter convention: the matched person's name, else the
+ * Who caused a delivery, by the run starter convention: the linked person's name, else the
  * outside account's name. The outside id is never kept.
  */
 export interface DeliverySenderRow {
   /** Null for an outside account that reports no name. */
   name: string | null;
-  /** The sender was matched to a person, whose name `name` is. */
+  /** The sender is linked to a person, whose name `name` is. */
   matched: boolean;
-  /** The matched person's id, for the person filter. Never shown. */
+  /** The linked person's id, for the person filter. Never shown. */
   userId: string | null;
 }
 
 /** What a "From" cell reads for a delivery: a name, a phrase for an unnamed sender, or null. */
 export function deliveryFrom(d: Pick<DeliveryRow, 'sender'>): string | null {
   if (d.sender === null) return null;
-  return d.sender.name ?? 'Unrecognized sender';
+  return d.sender.name ?? 'Outside account';
 }
 
 export interface DeliveryCoalesceKeyRow {

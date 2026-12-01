@@ -15,7 +15,7 @@ describe('StartedForMe', () => {
     const fetchMock = serve({ data: [{}, {}, {}], next_cursor: null });
     render(<StartedForMe days={30} />);
     expect(await screen.findByText('3')).toBeInTheDocument();
-    expect(screen.getByText('Runs integrations started for you, last 30 days')).toBeInTheDocument();
+    expect(screen.getByText('Runs started by you, last 30 days')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /View runs/ })).toHaveAttribute(
       'href',
       '/runs?quick=started-by-me',

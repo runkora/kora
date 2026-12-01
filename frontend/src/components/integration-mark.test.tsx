@@ -14,8 +14,8 @@ afterEach(() => vi.unstubAllGlobals());
 describe('IntegrationMark', () => {
   it('links to the owning Integration and shows its provider', () => {
     render(<IntegrationMark integration="github-example-org" provider="github" />);
-    const link = screen.getByRole('link', { name: 'Open the github-example-org Integration' });
-    expect(link).toHaveTextContent('Integration');
+    const link = screen.getByRole('link', { name: 'Open github-example-org' });
+    expect(link).toHaveTextContent('github-example-org');
     expect(link.getAttribute('href')).toBe('/integrations/github-example-org');
     expect(screen.getByRole('img', { name: 'GitHub' })).toBeTruthy();
   });

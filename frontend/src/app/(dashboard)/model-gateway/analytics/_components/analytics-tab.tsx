@@ -54,8 +54,8 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
     <Tabs value={activeTab} onValueChange={handleTabChange}>
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="principals">Principals</TabsTrigger>
-        <TabsTrigger value="started-by">Started by people</TabsTrigger>
+        <TabsTrigger value="principals">Callers</TabsTrigger>
+        <TabsTrigger value="started-by">Started by</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview">

@@ -12,9 +12,9 @@ import { ApiRoute } from '@runkora/lib/routing';
 import { fmtCost, fmtNum } from '@runkora/utils';
 import type { AnalyticsDays, StartedByUsage, StartedByUsageResponse } from '../../_types';
 
-/** The gateway sends no name for a person whose profile name is the subject. */
+/** The gateway sends no name for a person whose profile name is the subject, so the id stands in. */
 export function startedByName(row: StartedByUsage): string {
-  return row.display_name || 'Unnamed person';
+  return row.display_name || row.user_id;
 }
 
 const number = (value: number) => (
@@ -108,12 +108,12 @@ export function AnalyticsStartedByTable({ days }: { days: AnalyticsDays }) {
         setLoad(
           res.ok
             ? { days, people: body.data?.people ?? [], error: null }
-            : { days, people: null, error: body.message ?? 'Could not load the usage.' },
+            : { days, people: null, error: body.message ?? 'Could not load usage. Try again.' },
         );
       })
       .catch(() => {
         if (!controller.signal.aborted)
-          setLoad({ days, people: null, error: 'Could not load the usage.' });
+          setLoad({ days, people: null, error: 'Could not load usage. Try again.' });
       });
     return () => controller.abort();
   }, [days]);
@@ -122,7 +122,7 @@ export function AnalyticsStartedByTable({ days }: { days: AnalyticsDays }) {
   return (
     <Stack gap="comfortable">
       <Text size="supporting" color="muted">
-        Runs an integration&apos;s trigger started, by the person who caused the event.
+        Runs started from an integration, by the linked person.
       </Text>
       {current?.error && (
         <Text size="supporting" color="status-error">

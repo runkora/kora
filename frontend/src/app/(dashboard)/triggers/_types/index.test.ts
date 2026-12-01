@@ -674,7 +674,7 @@ describe('toDeliveryRow sender', () => {
       ...API_DELIVERY,
       sender: { external_id: 'U9', match: 'none' },
     });
-    expect(deliveryFrom(unnamed)).toBe('Unrecognized sender');
+    expect(deliveryFrom(unnamed)).toBe('Outside account');
   });
 
   it('has no sender for a delivery without one', () => {

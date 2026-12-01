@@ -376,33 +376,35 @@ function ConnectCard({ slug, delegated }: { slug: string; delegated: boolean }) 
   );
 }
 
-/** Where an Integration's server gets its credential: minted from that Integration's connection. */
+/** Where an integration's server gets its credential: that integration's connection. */
 function MintedCredential({ integration }: { integration: string }) {
   const summary = useIntegrationSummaries().get(integration);
   const connection = summary?.connection;
   return (
-    <Stack gap="tight">
-      <Text as="span" size="caption" color="muted" style={{ lineHeight: 1.5 }}>
-        {connection
-          ? `The credential is minted from the ${connection} connection of the ${integration} Integration.`
-          : `The credential is minted from the connection of the ${integration} Integration.`}
+    <Stack direction="horizontal" align="center" gap="tight" wrap>
+      <Text as="span" size="caption" color="muted">
+        Credential from
       </Text>
-      <Stack direction="horizontal" align="center" gap="cozy" wrap>
-        <IntegrationMark
-          integration={integration}
-          provider={summary?.provider}
-          label="Open integration"
-        />
-        {connection && (
+      <IntegrationMark
+        integration={integration}
+        provider={summary?.provider}
+        displayName={summary?.displayName}
+      />
+      {connection && (
+        <>
+          <Text as="span" size="caption" color="muted">
+            connection
+          </Text>
           <Anchor asChild size="sm">
             <Link
               href={APP_ROUTES.integrations.tab('connections', { [CONNECTION_PARAM]: connection })}
+              aria-label={`Open connection ${connection}`}
             >
-              Open connection
+              {connection}
             </Link>
           </Anchor>
-        )}
-      </Stack>
+        </>
+      )}
     </Stack>
   );
 }
@@ -416,7 +418,7 @@ function TrustCard({ server }: { server: McpServer }) {
     { k: 'Endpoint', v: mcpServerUrl(server.name), color: 'var(--color-accent)' },
     {
       k: 'Scope',
-      v: server.global ? 'Global, all tenants' : 'Tenant-scoped',
+      v: server.global ? 'All workspaces' : 'Tenant-scoped',
       color: 'var(--color-muted)',
     },
     { k: 'Last synced', v: relativeTime(server.last_synced), color: 'var(--color-muted)' },

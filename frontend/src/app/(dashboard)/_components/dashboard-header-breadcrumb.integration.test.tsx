@@ -46,7 +46,7 @@ describe('DashboardHeader in Integrations', () => {
   it("leads from an MCP server's page back to the MCP servers tab", () => {
     renderHeader(APP_ROUTES.mcpGateway.server('github-example-org'));
 
-    expect(screen.getByRole('link', { name: 'MCP Servers' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'MCP servers' })).toHaveAttribute(
       'href',
       '/integrations?tab=mcp-servers',
     );

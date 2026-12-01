@@ -294,7 +294,7 @@ export function TriggersPage({
                       variant="accent-outline"
                       size="sm"
                       onClick={clearSourceFilter}
-                      aria-label={`Show triggers on every source, not only ${sourceFilter}`}
+                      aria-label="Clear source filter"
                     >
                       Source {sourceFilter}
                       <Icon name="close" size="2xs" />
@@ -407,7 +407,7 @@ export function TriggersPage({
               deliverySender !== ''
                 ? `No deliveries from this person${rangeSuffix(range)}.`
                 : deliveryStatus === 'all'
-                  ? `No deliveries${rangeSuffix(range)}. Arrivals and their outcomes appear here once a source receives events, a schedule ticks, or a trigger is fired.`
+                  ? `No deliveries${rangeSuffix(range)}.`
                   : `No ${deliveryStatus} deliveries${rangeSuffix(range)}.`
             }
           />
