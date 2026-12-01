@@ -12,9 +12,9 @@ import { ApiRoute } from '@runkora/lib/routing';
 import { fmtCost, fmtNum } from '@runkora/utils';
 import type { AnalyticsDays, StartedByUsage, StartedByUsageResponse } from '../../_types';
 
-/** A display name may fall back to an email, which people UI never shows. */
+/** The gateway sends no name for a person with none of their own. */
 export function startedByName(row: StartedByUsage): string {
-  return row.display_name && !row.display_name.includes('@') ? row.display_name : 'Unnamed person';
+  return row.display_name || 'Unnamed person';
 }
 
 const number = (value: number) => (

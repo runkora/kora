@@ -37,8 +37,8 @@ describe('AnalyticsStartedByTable', () => {
 });
 
 describe('startedByName', () => {
-  it('never shows an email as a name', () => {
-    expect(startedByName({ ...person, display_name: 'maya@example.com' })).toBe('Unnamed person');
+  it('names a person the gateway sends with no name', () => {
+    expect(startedByName({ ...person, display_name: '' })).toBe('Unnamed person');
     expect(startedByName(person)).toBe('Maya Chen');
   });
 });

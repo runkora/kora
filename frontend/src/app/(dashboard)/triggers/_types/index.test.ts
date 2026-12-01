@@ -655,6 +655,15 @@ describe('toDeliveryRow sender', () => {
     expect(deliveryFrom(row)).toBe('Dev Operator');
   });
 
+  it('names a matched person the API sends with no name by the outside account', () => {
+    const row = toDeliveryRow({
+      ...API_DELIVERY,
+      sender: { external_id: 'U2', name: 'kim', user_id: 'usr_2', match: 'email' },
+    });
+    expect(row.sender).toEqual({ name: 'kim', matched: false, userId: 'usr_2' });
+    expect(deliveryFrom(row)).toBe('kim');
+  });
+
   it('names an unmatched sender by the outside account, else a phrase', () => {
     const named = toDeliveryRow({
       ...API_DELIVERY,

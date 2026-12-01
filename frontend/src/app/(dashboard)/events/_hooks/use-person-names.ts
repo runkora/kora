@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — events-scoped. The display names of the people an event names by id. A name that is
- * an email is left out, since people UI never shows one.
+ * @tier 3 — events-scoped. The display names of the people an event names by id. The route
+ * leaves out a person with no name of their own, so an email never shows.
  */
 
 import { useEffect, useState } from 'react';
@@ -24,8 +24,7 @@ export function usePersonNames(ids: string[]): ReadonlyMap<string, string> {
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((body: { data?: Record<string, string> } | null) => {
-        const found = Object.entries(body?.data ?? {}).filter(([, name]) => !name.includes('@'));
-        setNames({ key, names: new Map(found) });
+        setNames({ key, names: new Map(Object.entries(body?.data ?? {})) });
       })
       // Without names the facts say a person was matched, and no more.
       .catch(() => undefined);
