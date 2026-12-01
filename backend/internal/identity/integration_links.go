@@ -345,11 +345,13 @@ func (s *LinkService) Counts(ctx context.Context, tenantID string) (int, map[str
 }
 
 // ResolvedSender is the kora user behind an outside account. Method is
-// "none", with no user, for a sender with no match.
+// "none", with no user, for a sender with no match. ExternalName is the outside
+// account's own name, when identity knows it.
 type ResolvedSender struct {
-	UserID      string `json:"user_id,omitempty"`
-	DisplayName string `json:"display_name,omitempty"`
-	Method      string `json:"method"`
+	UserID       string `json:"user_id,omitempty"`
+	DisplayName  string `json:"display_name,omitempty"`
+	Method       string `json:"method"`
+	ExternalName string `json:"external_name,omitempty"`
 }
 
 var unresolved = ResolvedSender{Method: linkStateNone}
@@ -365,17 +367,43 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 	row, name, err := s.links.ByExternalID(ctx, tenantID, in.ref(), externalUserID)
 	if err == nil {
 		if !inUse(in, row) {
-			return unresolved, nil
+			return s.unmatched(ctx, in, externalUserID), nil
 		}
-		return ResolvedSender{UserID: row.UserID, DisplayName: name, Method: row.Method}, nil
+		return ResolvedSender{UserID: row.UserID, DisplayName: name, Method: row.Method, ExternalName: row.ExternalDisplayName}, nil
 	}
 	if !errors.Is(err, ErrLinkNotFound) {
 		return ResolvedSender{}, err
 	}
-	if !in.AccountLinking.EmailMatching {
-		return unresolved, nil
+	if in.AccountLinking.EmailMatching {
+		sender, err := s.matchByEmail(ctx, in, externalUserID)
+		if err != nil || sender.Method != linkStateNone {
+			return sender, err
+		}
 	}
-	return s.matchByEmail(ctx, in, externalUserID)
+	return s.unmatched(ctx, in, externalUserID), nil
+}
+
+// unmatched is a sender no person is matched to, named by the outside system
+// when its reader can look names up. A failed lookup leaves the name out.
+func (s *LinkService) unmatched(ctx context.Context, in RegisteredIntegration, externalUserID string) ResolvedSender {
+	provider, _ := s.providers(in.Provider, in.Namespace, in.EndpointPins)
+	reader, ok := provider.Reader.(integrations.NameReader)
+	if !ok {
+		return unresolved
+	}
+	botToken, err := s.integrations.BotToken(in)
+	if err != nil {
+		return unresolved
+	}
+	name, err := reader.DisplayName(ctx, in.AccountLinking.APIURL, botToken, externalUserID)
+	if err != nil {
+		s.logger.Warn(ctx, "could not read the sender's name",
+			logging.Field{Key: "integration", Value: in.Name},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return unresolved
+	}
+	return ResolvedSender{Method: linkStateNone, ExternalName: displayName(name)}
 }
 
 // matchByEmail reads the sender's confirmed email from the outside system and
@@ -411,7 +439,7 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 			return unresolved, nil
 		}
 	}
-	return ResolvedSender{UserID: row.UserID, DisplayName: memberName, Method: row.Method}, nil
+	return ResolvedSender{UserID: row.UserID, DisplayName: memberName, Method: row.Method, ExternalName: row.ExternalDisplayName}, nil
 }
 
 // displayName bounds the account name an outside system reports.

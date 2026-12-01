@@ -59,12 +59,27 @@ func (a *AccountReader) VerifiedEmail(ctx context.Context, apiURL, botToken, org
 	if user.IsBot || user.Deleted || !user.IsEmailConfirmed || user.Profile.Email == "" || user.TeamID != organization {
 		return "", "", false, nil
 	}
-	name := user.Profile.DisplayName
-	if name == "" {
-		name = user.RealName
+	return user.Profile.Email, nameOf(user), true, nil
+}
+
+// DisplayName reads users.info with the bot token, which needs the scope users:read.
+func (a *AccountReader) DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error) {
+	user, err := a.client.UsersInfo(ctx, apiURL, botToken, externalUserID)
+	if errors.Is(err, slackclient.ErrUserNotFound) {
+		return "", nil
 	}
-	if name == "" {
-		name = user.Name
+	if err != nil {
+		return "", fmt.Errorf("read slack user: %w", err)
 	}
-	return user.Profile.Email, name, true, nil
+	return nameOf(user), nil
+}
+
+// nameOf is the name Slack shows for a member: the display name, else the real name, else the handle.
+func nameOf(user slackclient.User) string {
+	for _, name := range []string{user.Profile.DisplayName, user.RealName, user.Name} {
+		if name != "" {
+			return name
+		}
+	}
+	return ""
 }

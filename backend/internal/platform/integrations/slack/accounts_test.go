@@ -87,6 +87,35 @@ func TestAccountReader_VerifiedEmail(t *testing.T) {
 	}
 }
 
+func TestAccountReader_DisplayName(t *testing.T) {
+	user := func(fields string) string {
+		return `{"ok":true,"user":{"id":"U1","name":"dana"` + fields + `}}`
+	}
+	tests := []struct {
+		name   string
+		answer string
+		want   string
+	}{
+		{"a display name", user(`,"real_name":"Dana Lee","profile":{"display_name":"dana-l"}`), "dana-l"},
+		{"a real name only", user(`,"real_name":"Dana Lee"`), "Dana Lee"},
+		{"a handle only", user(``), "dana"},
+		{"an unknown user", `{"ok":false,"error":"user_not_found"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reader, url := stub(t, map[string]string{"/users.info": tt.answer})
+			if got, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err != nil || got != tt.want {
+				t.Errorf("DisplayName = %q, %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+	reader, url := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
+	if _, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err == nil {
+		t.Error("a refused call returned no error")
+	}
+}
+
 // The matcher is found through the reader, as identity finds it.
 var _ integrations.EmailMatcher = (*AccountReader)(nil)
+var _ integrations.NameReader = (*AccountReader)(nil)
 var _ integrations.AccountReader = (*AccountReader)(nil)

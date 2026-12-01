@@ -28,6 +28,14 @@ type EmailMatcher interface {
 	VerifiedEmail(ctx context.Context, apiURL, botToken, organization, externalUserID string) (email, displayName string, ok bool, err error)
 }
 
+// NameReader is implemented by an AccountReader whose events name a sender by
+// id only, so the console can show a name for a sender no one has linked.
+type NameReader interface {
+	// DisplayName returns the sender's name, "" for an account the outside
+	// system does not know.
+	DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error)
+}
+
 // CodeExchange is one sign-in code and the client that redeems it.
 type CodeExchange struct {
 	TokenURL     string

@@ -186,6 +186,10 @@ type fakeMatcher struct {
 	emails map[string]string
 	calls  int
 	err    error
+	// names are the senders' Slack names.
+	names     map[string]string
+	nameCalls int
+	nameErr   error
 }
 
 func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization, externalUserID string) (string, string, bool, error) {
@@ -195,6 +199,15 @@ func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization
 	}
 	email, ok := f.emails[externalUserID]
 	return email, "slack-" + externalUserID, ok, nil
+}
+
+// DisplayName answers from names. nameErr fails every lookup.
+func (f *fakeMatcher) DisplayName(_ context.Context, _, botToken, externalUserID string) (string, error) {
+	f.nameCalls++
+	if f.nameErr != nil || botToken != "xoxb-test" {
+		return "", f.nameErr
+	}
+	return f.names[externalUserID], nil
 }
 
 type linkHarness struct {
@@ -523,7 +536,7 @@ func TestLinkService_Resolve(t *testing.T) {
 		{"a linked account", "slack-engineering", "U1", false, ResolvedSender{UserID: "usr-dana", DisplayName: "Name of usr-dana", Method: "link"}, 0},
 		{"a stored email match", "slack-engineering", "U3", true, ResolvedSender{UserID: "usr-sam", DisplayName: "Name of usr-sam", Method: "email"}, 0},
 		{"a stored email match with email matching off", "slack-engineering", "U3", false, unresolved, 0},
-		{"a new sender with a matching verified email", "slack-engineering", "U2", true, ResolvedSender{UserID: "usr-kim", DisplayName: "Kim Wells", Method: "email"}, 1},
+		{"a new sender with a matching verified email", "slack-engineering", "U2", true, ResolvedSender{UserID: "usr-kim", DisplayName: "Kim Wells", Method: "email", ExternalName: "slack-U2"}, 1},
 		{"the same sender with email matching off", "slack-engineering", "U2", false, unresolved, 0},
 		{"a sender whose email no member has", "slack-engineering", "U5", true, unresolved, 1},
 		{"a sender with no verified email", "slack-engineering", "U6", true, unresolved, 1},
@@ -579,6 +592,37 @@ func TestLinkService_Resolve(t *testing.T) {
 	}
 	if len(h.store.rows) != 0 {
 		t.Errorf("a failed resolve stored %+v", h.store.rows)
+	}
+}
+
+func TestLinkService_ResolveNamesTheSender(t *testing.T) {
+	ctx := context.Background()
+	linked := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", ExternalDisplayName: "Dana Lee", UserID: "usr-dana", Method: LinkMethodLink}
+
+	h := newLinkHarness()
+	h.store.rows = []IntegrationLink{linked}
+	h.slack.names = map[string]string{"U1": "dana", "U7": "Sam Ortiz"}
+
+	// A linked sender is named by the stored link, with no call to Slack.
+	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U1"); err != nil || got.ExternalName != "Dana Lee" {
+		t.Errorf("linked Resolve = %+v, %v, want ExternalName Dana Lee", got, err)
+	}
+	if h.slack.nameCalls != 0 {
+		t.Errorf("a linked sender read Slack %d times", h.slack.nameCalls)
+	}
+	// An unmatched sender is named by Slack and stays unmatched.
+	want := ResolvedSender{Method: "none", ExternalName: "Sam Ortiz"}
+	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U7"); err != nil || got != want {
+		t.Errorf("unmatched Resolve = %+v, %v, want %+v", got, err, want)
+	}
+	// A failed name lookup still resolves, with no name.
+	h.slack.nameErr = errors.New("slack is down")
+	if got, err := h.svc.Resolve(ctx, "t1", "slack-engineering", "U7"); err != nil || got != unresolved {
+		t.Errorf("Resolve with the name lookup down = %+v, %v, want %+v", got, err, unresolved)
+	}
+	// A GitHub sender is never looked up: its event carries the login.
+	if got, err := h.svc.Resolve(ctx, "t1", "github-example-org", "583231"); err != nil || got != unresolved {
+		t.Errorf("github Resolve = %+v, %v, want %+v", got, err, unresolved)
 	}
 }
 
