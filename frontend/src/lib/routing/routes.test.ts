@@ -28,6 +28,17 @@ describe('APP_ROUTES', () => {
     expect(APP_ROUTES.agents.chatRun('coder', 'run-1')).toBe('/agents/coder/runs/run-1?from=chat');
   });
 
+  it('opens the Integrations page on a tab and keeps other params', () => {
+    expect(APP_ROUTES.integrations.tab('integrations')).toBe('/integrations');
+    expect(APP_ROUTES.integrations.tab('connections')).toBe('/integrations?tab=connections');
+    expect(
+      APP_ROUTES.integrations.tab('integrations', new URLSearchParams('tab=connections&q=a')),
+    ).toBe('/integrations?q=a');
+    expect(
+      APP_ROUTES.integrations.tab('mcp-servers', { q: 'a', tag: ['x', 'y'], none: undefined }),
+    ).toBe('/integrations?q=a&tag=x&tag=y&tab=mcp-servers');
+  });
+
   it('all flat routes start with /', () => {
     for (const [key, value] of Object.entries(APP_ROUTES)) {
       if (typeof value === 'string') {

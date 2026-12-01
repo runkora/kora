@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — mcp-gateway-scoped. MCP server catalog: cards / table, multi-select, config builder. */
+/** @tier 3 — mcp-gateway-scoped. The Integrations page's MCP servers tab: cards or table, multi-select, config builder. */
 
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
@@ -16,7 +16,6 @@ import {
   Checkbox,
   EmptyState,
   Grid,
-  PageSectionHeader,
   Icon,
   Input,
   SegmentedControl,
@@ -151,24 +150,9 @@ export function McpServersPage({ servers, error }: McpServersPageProps) {
   };
   const filters = Object.keys(FILTER_LABELS) as Filter[];
 
+  // Build config is in the tray that appears once a server is selected.
   return (
     <Stack gap="comfortable">
-      <Stack gap="none">
-        <PageSectionHeader
-          title="MCP servers"
-          description="Select the servers you need and copy the generated config into your client."
-          action={
-            <Button size="sm" disabled={selected.size === 0} onClick={() => setPanelOpen(true)}>
-              <Icon name="terminal" />
-              Build config{selected.size > 0 ? ` · ${selected.size}` : ''}
-            </Button>
-          }
-        />
-        <Text size="supporting" color="muted">
-          Connect to every MCP server through one governed endpoint.
-        </Text>
-      </Stack>
-
       {error ? (
         <Alert variant="error">
           <Icon name="triangle-alert" color="status-error" />
@@ -317,6 +301,7 @@ function ServerCard({
   selected: boolean;
   onToggle: () => void;
 }) {
+  const synced = relativeTime(server.last_synced);
   return (
     <Card column interactive selected={selected} selectedVariant="outline" onClick={onToggle}>
       <CardHeader compact>
@@ -356,12 +341,17 @@ function ServerCard({
       </CardContent>
 
       <CardFooter compact justify="between">
-        <Text size="caption" color="muted">
-          <Text as="span" size="caption" weight="strong">
-            {server.tool_count}
-          </Text>{' '}
-          tools · synced {relativeTime(server.last_synced)}
-        </Text>
+        <Stack direction="horizontal" align="center" gap="cozy">
+          <Text size="caption" color="muted">
+            <Text as="span" size="caption" weight="strong">
+              {server.tool_count}
+            </Text>{' '}
+            tools
+          </Text>
+          <Text size="caption" color="muted">
+            {synced === 'never' ? 'Never synced' : `Synced ${synced}`}
+          </Text>
+        </Stack>
         <Button asChild variant="ghost" size="sm" onClick={(e) => e.stopPropagation()}>
           <Link href={APP_ROUTES.mcpGateway.server(server.name)}>
             Details

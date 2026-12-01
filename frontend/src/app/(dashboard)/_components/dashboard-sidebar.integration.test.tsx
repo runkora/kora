@@ -158,40 +158,37 @@ describe('DashboardSidebar', () => {
       expect(screen.getByRole('link', { name: /agents/i })).toBeInTheDocument();
     });
 
-    it('hides Integrations without platform:integrations:read', () => {
+    it('shows Integrations to a reader with no scopes, who still sees the MCP servers tab', () => {
+      vi.mocked(useSession).mockReturnValueOnce({ scopes: [], user: null, loaded: true });
       renderSidebar();
-      expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
+        'href',
+        APP_ROUTES.integrations.list,
+      );
     });
 
-    it('keeps Integrations active on an integration page', () => {
+    it('has no Connections or MCP Servers entries; they are tabs of Integrations', () => {
       vi.mocked(useSession).mockReturnValueOnce({
-        scopes: ['platform:integrations:read'],
+        scopes: ['platform:read'],
         user: null,
         loaded: true,
       });
-      vi.mocked(usePathname).mockReturnValueOnce(
-        APP_ROUTES.integrations.detail('github-example-org'),
-      );
+      renderSidebar();
+      expect(screen.queryByRole('link', { name: /connections/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /mcp servers/i })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['the Integrations page', APP_ROUTES.integrations.list],
+      ['an integration page', APP_ROUTES.integrations.detail('github-example-org')],
+      ['an MCP server page', APP_ROUTES.mcpGateway.server('github-example-org')],
+    ])('keeps Integrations active on %s', (_, pathname) => {
+      vi.mocked(usePathname).mockReturnValueOnce(pathname);
       renderSidebar();
       expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
         'aria-current',
         'page',
       );
-    });
-
-    it('hides Connections without platform:connections:read', () => {
-      renderSidebar();
-      expect(screen.queryByRole('link', { name: /connections/i })).not.toBeInTheDocument();
-    });
-
-    it('shows Connections with platform:connections:read', () => {
-      vi.mocked(useSession).mockReturnValueOnce({
-        scopes: ['platform:connections:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /connections/i })).toBeInTheDocument();
     });
 
     it('hides Agents from a user holding only per-agent write scopes', () => {

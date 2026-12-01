@@ -64,7 +64,7 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
       onClose={onClose}
       icon="terminal"
       title="Build config"
-      subtitle={`${chosen.length} server${chosen.length === 1 ? '' : 's'} · one gateway endpoint`}
+      subtitle={`${chosen.length} server${chosen.length === 1 ? '' : 's'} through one gateway endpoint`}
       rail={
         <Wizard.Rail
           label="Build config"

@@ -1,24 +1,12 @@
-// RSC — fetches the read-only connection catalog and computes per-connection
-// agent usage server-side so the page renders with real data immediately.
+// The connections list is a tab of the Integrations page. Old links land on that tab.
 
-import { getSession, isSessionValid } from '@runkora/server/session';
-import { fetchConnections } from './_services/connections-server';
-import { ConnectionsShell } from './_components/connections-shell';
+import { redirect } from 'next/navigation';
+import { APP_ROUTES } from '@runkora/lib/routing';
 
-export default async function ConnectionsPage() {
-  const session = await getSession();
-  const result = isSessionValid(session)
-    ? await fetchConnections(session.accessToken, session.tenantId)
-    : null;
-
-  const initialRows = result?.ok ? result.rows : [];
-  const initialError = result && !result.ok ? result.message : null;
-
-  return (
-    <ConnectionsShell
-      initialRows={initialRows}
-      initialError={initialError}
-      usedByError={result?.ok ? result.usedByError : null}
-    />
-  );
+export default async function ConnectionsRedirect({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  redirect(APP_ROUTES.integrations.tab('connections', await searchParams));
 }

@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Alert, DataTable, EmptyState, Heading, Skeleton, Stack, Text } from '@runkora/hades';
+import { Alert, DataTable, EmptyState, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
@@ -120,8 +120,6 @@ export function IntegrationsPage() {
 
   return (
     <Stack gap="comfortable">
-      <Heading variant="title">Integrations</Heading>
-
       {load.status === 'loading' ? (
         <Skeleton shape="block" width="full" size="xl" />
       ) : load.status === 'error' ? (

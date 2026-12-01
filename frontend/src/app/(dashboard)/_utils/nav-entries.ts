@@ -28,19 +28,8 @@ const MAIN_NAV: NavEntry[] = [
     requiredScope: 'agents:types:read',
     allowNarrowerScope: true,
   },
-  {
-    label: 'Connections',
-    href: APP_ROUTES.connections,
-    icon: 'network',
-    requiredScope: 'platform:connections:read',
-  },
-  {
-    label: 'Integrations',
-    href: APP_ROUTES.integrations.list,
-    icon: 'webhook',
-    requiredScope: 'platform:integrations:read',
-  },
-  { label: 'MCP Servers', href: APP_ROUTES.mcpGateway.servers, icon: 'server' },
+  // Every reader sees the page's MCP servers tab, so the entry needs no scope.
+  { label: 'Integrations', href: APP_ROUTES.integrations.list, icon: 'webhook' },
   {
     label: 'Environments',
     href: APP_ROUTES.environments,
