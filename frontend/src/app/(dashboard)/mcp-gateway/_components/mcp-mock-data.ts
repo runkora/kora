@@ -116,25 +116,6 @@ export const MOCK_SERVERS: McpServer[] = [
   CUSTOM,
 ];
 
-/** Extra servers so the list exercises scrolling and the grid wrap. */
-export const MANY_SERVERS: McpServer[] = [
-  ...MOCK_SERVERS,
-  ...['Notion', 'Sentry', 'PagerDuty', 'Jira', 'Datadog', 'Stripe', 'Confluence', 'Figma'].map(
-    (display, i) =>
-      server({
-        name: display.toLowerCase(),
-        display_name: display,
-        description: `${display} tools for agents working in your workspace.`,
-        caller_identity: i % 3 === 0 ? 'forward' : 'static',
-        global: i % 2 === 0,
-        tool_count: 4 + i * 3,
-        domains: ['read', 'write', 'search', 'admin'].slice(0, 2 + (i % 3)),
-        last_synced: hoursAgo(i + 1),
-        status: i === 5 ? 'stale' : 'healthy',
-      }),
-  ),
-];
-
 const tool = (slug: string, name: string, description: string): McpCatalogTool => ({
   tenant_id: TENANT,
   server_slug: slug,
