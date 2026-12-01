@@ -72,6 +72,10 @@ type Config struct {
 		// SecretsDir is the mounted kora-mcp-server-secrets Secret holding
 		// the values of servers' auth headers, one file per key.
 		SecretsDir string `yaml:"secretsDir"`
+		// PlatformEndpoints are the endpoints of the MCP servers kora runs in
+		// the system namespace. A server an Integration projects at one of
+		// them is dialed through the mesh without the declared endpoint check.
+		PlatformEndpoints []string `yaml:"platformEndpoints"`
 	} `yaml:"registry"`
 
 	Introspection struct {
