@@ -31,7 +31,8 @@ const (
 const (
 	// maxMessages bounds one page of history or replies.
 	maxMessages = 200
-	// timeRangePage is the page size when limit is a time range.
+	// timeRangePage is the page size when limit is a time range, and of a
+	// thread read with no limit.
 	timeRangePage = 100
 	// usersPage and maxUserPages bound one users_search over users.list.
 	usersPage    = 200
@@ -131,7 +132,7 @@ func (t tools) addMessage(ctx context.Context, _ *sdk.CallToolRequest, in addMes
 type historyIn struct {
 	ChannelID               string `json:"channel_id" jsonschema:"the channel id, such as C0123456789"`
 	IncludeActivityMessages bool   `json:"include_activity_messages,omitempty" jsonschema:"include join and leave messages"`
-	Cursor                  string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous page"`
+	Cursor                  string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous page. Pass the same limit with it"`
 	Limit                   string `json:"limit,omitempty" jsonschema:"a number of messages, such as 50, or a time range, such as 1d, 1w or 30d. Defaults to 1d"`
 }
 
@@ -139,8 +140,8 @@ type repliesIn struct {
 	ChannelID               string `json:"channel_id" jsonschema:"the channel id, such as C0123456789"`
 	ThreadTS                string `json:"thread_ts" jsonschema:"the ts of the thread's parent message or of a reply in it"`
 	IncludeActivityMessages bool   `json:"include_activity_messages,omitempty" jsonschema:"include join and leave messages"`
-	Cursor                  string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous page"`
-	Limit                   string `json:"limit,omitempty" jsonschema:"a number of messages, such as 50, or a time range, such as 1d, 1w or 30d. Defaults to 1d"`
+	Cursor                  string `json:"cursor,omitempty" jsonschema:"next_cursor of the previous page. Pass the same limit with it"`
+	Limit                   string `json:"limit,omitempty" jsonschema:"a number of messages, such as 50, or a time range, such as 1d, 1w or 30d. Defaults to 100 messages from the start of the thread"`
 }
 
 type message struct {
@@ -167,14 +168,15 @@ type messagesOut struct {
 }
 
 func (t tools) history(ctx context.Context, _ *sdk.CallToolRequest, in historyIn) (*sdk.CallToolResult, messagesOut, error) {
-	return t.messages(ctx, t.client.ConversationsHistory, in.ChannelID, "", in.Cursor, in.Limit, in.IncludeActivityMessages)
+	return t.messages(ctx, t.client.ConversationsHistory, in.ChannelID, "", in.Cursor, cmp.Or(in.Limit, "1d"), in.IncludeActivityMessages)
 }
 
 func (t tools) replies(ctx context.Context, _ *sdk.CallToolRequest, in repliesIn) (*sdk.CallToolResult, messagesOut, error) {
 	if in.ThreadTS == "" {
 		return nil, messagesOut{}, fmt.Errorf("%w: thread_ts is required", ErrInvalidInput)
 	}
-	return t.messages(ctx, t.client.ConversationsReplies, in.ChannelID, in.ThreadTS, in.Cursor, in.Limit, in.IncludeActivityMessages)
+	// A thread is read from its start whatever its age.
+	return t.messages(ctx, t.client.ConversationsReplies, in.ChannelID, in.ThreadTS, in.Cursor, cmp.Or(in.Limit, strconv.Itoa(timeRangePage)), in.IncludeActivityMessages)
 }
 
 type readMessages func(ctx context.Context, apiURL, token string, q slackclient.MessagesQuery) ([]slackclient.Message, string, error)
@@ -202,14 +204,9 @@ func (t tools) messages(ctx context.Context, read readMessages, channel, ts, cur
 }
 
 // applyLimit reads limit as a message count or a time range. A time range
-// reads messages since that long ago. A cursor continues the previous page.
+// reads messages since that long ago. Pass the same limit with a cursor to
+// keep a time range on the next page.
 func (t tools) applyLimit(q *slackclient.MessagesQuery, limit string) error {
-	if q.Cursor != "" && limit == "" {
-		return nil
-	}
-	if limit == "" {
-		limit = "1d"
-	}
 	if n, err := strconv.Atoi(limit); err == nil && n > 0 {
 		q.Limit = min(n, maxMessages)
 		return nil

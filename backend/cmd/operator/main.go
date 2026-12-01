@@ -396,13 +396,17 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 	if err := mcpServerReconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
-	// Aggregate once at start: with no MCPServer there is no reconcile, and the
-	// platform MCP servers would keep the replica a new install gives them.
+	// Aggregate once at start: an install with no tenant and no MCPServer has no
+	// reconcile, and the platform MCP servers would keep the replica a new
+	// install gives them. A failure is logged: the next reconcile aggregates again.
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		if !mgr.GetCache().WaitForCacheSync(ctx) {
 			return nil
 		}
-		return mcpAggregator.Sync(ctx)
+		if err := mcpAggregator.Sync(ctx); err != nil {
+			logger.Warn(ctx, "MCP server registry seed failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		return nil
 	})); err != nil {
 		return fmt.Errorf("add MCP server registry seed: %w", err)
 	}

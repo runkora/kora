@@ -616,7 +616,7 @@ The server serves six tools on the Slack Web API:
 *   **`users_search`:** `users.info` for a user id, and otherwise `users.list` filtered by name, real name, display name and email. It takes `query` and `limit`.
 *   **`channels_list`:** `conversations.list` with `channel_types`, `limit`, `cursor` and `query`.
 
-`limit` on history and replies takes a message count or a time range such as `1d`, `1w` or `30d`. The default is `1d`.
+`limit` on history and replies takes a message count or a time range such as `1d`, `1w` or `30d`. History defaults to `1d`, and replies default to 100 messages from the start of the thread.
 
 The tool names and input fields are those of `github.com/korotovsky/slack-mcp-server` v1.3.0, and grants on `mcp:<server>:<tool>:use` keep their names. The server differs from it in these ways:
 

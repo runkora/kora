@@ -223,6 +223,17 @@ func TestHistoryLimitAndActivity(t *testing.T) {
 	}
 }
 
+// A thread is read from its start whatever its age, unless a limit sets a time range.
+func TestRepliesReadTheWholeThread(t *testing.T) {
+	endpoint, slack := newServer(t, map[string]string{"conversations.replies": `{"ok":true,"messages":[{"ts":"1.0","text":"old parent"}]}`}, time.Now())
+	if _, err := call(t, endpoint, "xoxb-1", toolReplies, map[string]any{"channel_id": "C0123456789", "thread_ts": "1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := slack.last().args; got.Get("ts") != "1.0" || got.Has("oldest") || got.Get("limit") != "100" {
+		t.Errorf("replies args = %v, want ts 1.0, limit 100 and no oldest", got)
+	}
+}
+
 // A user id is read with users.info. Any other query filters users.list and
 // leaves out deactivated members.
 func TestUsersSearch(t *testing.T) {
