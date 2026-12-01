@@ -69,15 +69,21 @@ func realMain() error {
 		slackmcp.NewController(srv, logger),
 	)
 
+	serverErr := make(chan error, 1)
 	go func() {
 		logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: httpSrv.Addr})
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error(ctx, "HTTP server error", logging.Field{Key: "error", Value: err.Error()})
+			serverErr <- err
 		}
 	}()
 	metrics.Start(ctx, logger)
 
-	<-ctx.Done()
+	// A server that cannot listen stops the process, and the pod restarts.
+	select {
+	case err := <-serverErr:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
 	logger.Info(ctx, "Shutting down kora-slack-mcp...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), smc.Current.ShutdownTimeout())
