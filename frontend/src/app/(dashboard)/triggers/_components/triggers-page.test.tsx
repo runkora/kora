@@ -165,6 +165,55 @@ describe('the range selector', () => {
   });
 });
 
+describe('the person filter on deliveries', () => {
+  const fromPerson = {
+    id: 'dlv-1',
+    kind: 'webhook',
+    status: 'dispatched',
+    event_type: 'mention',
+    received_at: '2026-07-29T04:00:00Z',
+    sender: {
+      external_id: 'U012AB3CD',
+      user_id: 'usr_9',
+      user_name: 'Maya Chen',
+      match: 'email',
+    },
+    runs: [],
+  };
+
+  it('asks for my deliveries, and offers the people the loaded deliveries came from', async () => {
+    nav.search = 'tab=deliveries';
+    api.listDeliveryPage.mockResolvedValue({
+      deliveries: [fromPerson],
+      nextCursor: null,
+      error: null,
+    });
+    renderPage();
+    const filter = screen.getByRole('combobox', { name: 'Filter deliveries by person' });
+    await waitFor(() =>
+      expect(within(filter).getByRole('option', { name: 'From Maya Chen' })).toBeTruthy(),
+    );
+    expect(screen.getAllByText('Maya Chen').length).toBeGreaterThan(0);
+    expect(screen.queryByText('U012AB3CD')).toBeNull();
+
+    fireEvent.change(filter, { target: { value: 'me' } });
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ senderUser: 'me' }),
+      ),
+    );
+    // A new filter remounts the table and its toolbar, so the control is found again.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter deliveries by person' }), {
+      target: { value: 'usr_9' },
+    });
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ senderUser: 'usr_9' }),
+      ),
+    );
+  });
+});
+
 describe('links from the Events page', () => {
   /** The API's delivery shape, as little of it as the row mapper needs. */
   const raw = (id: string) => ({

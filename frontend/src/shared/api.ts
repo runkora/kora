@@ -1512,11 +1512,30 @@ export interface TriggerDelivery {
   fired_by?: string;
   /** Cron tick time for scheduled trigger deliveries. */
   scheduled_at?: string;
+  /** Who caused a delivery of an Integration's source. Absent for every other delivery. */
+  sender?: TriggerDeliverySender;
   received_at: string;
   /** One entry per matched trigger — the complete per-trigger dispatch record. */
   runs?: TriggerDeliveryRun[];
   /** One entry per coalescing trigger this delivery matched. */
   coalesce_keys?: TriggerDeliveryCoalesceKey[];
+}
+
+/**
+ * Who caused a delivery, as the outside system names them, and the person they were matched to.
+ * Mirrors Go: triggers.DeliverySender.
+ */
+export interface TriggerDeliverySender {
+  /** The account's id in the outside system. Never shown. */
+  external_id: string;
+  /** The account's name in the outside system. */
+  name?: string;
+  /** Set when `match` is link or email. */
+  user_id?: string;
+  /** The matched person's display name. */
+  user_name?: string;
+  /** Empty when no trigger matched the delivery and the sender was not looked up. */
+  match?: 'link' | 'email' | 'none' | '';
 }
 
 /** The coalescing key one trigger rendered for a delivery. */

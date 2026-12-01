@@ -5,6 +5,7 @@ import {
   LIMITS,
   toTriggerUpdateRequest,
   toDeliveryRow,
+  deliveryFrom,
   toTriggerRow,
   toSourceRow,
   consoleKindOf,
@@ -636,6 +637,43 @@ const API_DELIVERY: TriggerDelivery = {
   status: 'dispatched',
   received_at: '2026-07-01T00:00:00Z',
 };
+
+describe('toDeliveryRow sender', () => {
+  it('names a matched sender by the person, and keeps no outside id', () => {
+    const row = toDeliveryRow({
+      ...API_DELIVERY,
+      sender: {
+        external_id: 'U012AB3CD',
+        name: 'devops',
+        user_id: 'usr_1',
+        user_name: 'Dev Operator',
+        match: 'link',
+      },
+    });
+    expect(row.sender).toEqual({ name: 'Dev Operator', matched: true, userId: 'usr_1' });
+    expect(JSON.stringify(row)).not.toContain('U012AB3CD');
+    expect(deliveryFrom(row)).toBe('Dev Operator');
+  });
+
+  it('names an unmatched sender by the outside account, else a phrase', () => {
+    const named = toDeliveryRow({
+      ...API_DELIVERY,
+      sender: { external_id: 'U9', name: 'renovate-helper', match: 'none' },
+    });
+    expect(deliveryFrom(named)).toBe('renovate-helper');
+    const unnamed = toDeliveryRow({
+      ...API_DELIVERY,
+      sender: { external_id: 'U9', match: 'none' },
+    });
+    expect(deliveryFrom(unnamed)).toBe('Unrecognized sender');
+  });
+
+  it('has no sender for a delivery without one', () => {
+    const row = toDeliveryRow(API_DELIVERY);
+    expect(row.sender).toBeNull();
+    expect(deliveryFrom(row)).toBeNull();
+  });
+});
 
 describe('toDeliveryRow coalescing', () => {
   it('maps keys and the too-long flag', () => {

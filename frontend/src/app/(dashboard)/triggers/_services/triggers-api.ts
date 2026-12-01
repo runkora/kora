@@ -116,6 +116,7 @@ export async function listDeliveryPage(opts: {
   triggerId?: string;
   agentTypeId?: string;
   status?: string;
+  senderUser?: string;
   receivedAfter?: string;
   limit: number;
   cursor?: string;

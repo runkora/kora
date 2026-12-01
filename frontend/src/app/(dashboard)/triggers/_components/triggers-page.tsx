@@ -36,6 +36,7 @@ import { STATS_RANGE_OPTIONS, rangeSuffix, statsWindowOf } from '../_types/stats
 import type { StatsRange, TenantStatsRow } from '../_types/stats';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
 import { useLinkedDelivery } from './use-linked-delivery';
+import { useSenderPeople } from './use-sender-people';
 import { useStatsRange } from './use-stats-range';
 import { ingestHostFromWindow } from '../_lib/endpoints';
 import type {
@@ -170,7 +171,14 @@ export function TriggersPage({
 
   // ── Deliveries: status filter ─────────────────────────────────────────────────
   const [deliveryStatus, setDeliveryStatus] = useState('all');
-  const feed = useTriggerDeliveries({ status: deliveryStatus, window: range });
+  // `me` or a person's id; empty for deliveries from anyone.
+  const [deliverySender, setDeliverySender] = useState('');
+  const feed = useTriggerDeliveries({
+    status: deliveryStatus,
+    ...(deliverySender !== '' && { senderUser: deliverySender }),
+    window: range,
+  });
+  const people = useSenderPeople(feed.deliveries);
 
   // A linked delivery is fetched by id, so it opens whatever the page range.
   const linked = useLinkedDelivery(linkedDelivery);
@@ -361,28 +369,45 @@ export function TriggersPage({
         <TabsContent value="deliveries">
           <DeliveryGrid
             quickFilters={
-              <NativeSelect
-                aria-label="Filter deliveries by status"
-                value={deliveryStatus}
-                onChange={(e) => setDeliveryStatus(e.target.value)}
-              >
-                <option value="all">All statuses</option>
-                {DELIVERY_STATUS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Stack direction="horizontal" align="center" gap="snug">
+                <NativeSelect
+                  aria-label="Filter deliveries by person"
+                  value={deliverySender}
+                  onChange={(e) => setDeliverySender(e.target.value)}
+                >
+                  <option value="">From anyone</option>
+                  <option value="me">From me</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      From {p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <NativeSelect
+                  aria-label="Filter deliveries by status"
+                  value={deliveryStatus}
+                  onChange={(e) => setDeliveryStatus(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  {DELIVERY_STATUS_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Stack>
             }
-            resetKey={`${deliveryStatus}/${range}`}
+            resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
             deliveries={feed.deliveries}
             paging={feed}
             sourceName={sourceName}
             onOpen={setDetailDelivery}
             emptyMessage={
-              deliveryStatus === 'all'
-                ? `No deliveries${rangeSuffix(range)}. Arrivals and their outcomes appear here once a source receives events, a schedule ticks, or a trigger is fired.`
-                : `No ${deliveryStatus} deliveries${rangeSuffix(range)}.`
+              deliverySender !== ''
+                ? `No deliveries from this person${rangeSuffix(range)}.`
+                : deliveryStatus === 'all'
+                  ? `No deliveries${rangeSuffix(range)}. Arrivals and their outcomes appear here once a source receives events, a schedule ticks, or a trigger is fired.`
+                  : `No ${deliveryStatus} deliveries${rangeSuffix(range)}.`
             }
           />
         </TabsContent>

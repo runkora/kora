@@ -97,6 +97,31 @@ export const DeliveriesTab: Story = {
   },
 };
 
+/** The Deliveries tab narrowed to the deliveries whose sender was matched to the viewer. */
+export const DeliveriesFromMe: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox', { name: 'Filter deliveries by person' }),
+      'me',
+    );
+  },
+};
+
+/** A delivery from a person, open in the detail modal: the From fact names them. */
+export const DeliveryDetailFromPerson: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
+    const row = (await canvas.findAllByText('Maya Chen'))[0];
+    if (row === undefined) throw new Error('no delivery from Maya Chen');
+    await userEvent.click(row);
+  },
+};
+
 /** A failed delivery open in the detail modal, with its wrapped error chain. */
 export const DeliveryDetailOpen: Story = {
   decorators: frame,

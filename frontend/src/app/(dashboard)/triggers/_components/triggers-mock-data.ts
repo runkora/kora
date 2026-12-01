@@ -469,10 +469,26 @@ function delivery(
     payloadBytes: null,
     payloadPurged: false,
     receivedAt,
+    sender: senderFor(t, deliverySeq),
     runs: [outcome],
     coalesceKeys: [],
     ...extra,
   };
+}
+
+/**
+ * Who caused a delivery of an Integration's source, in turn: a person matched by their linked
+ * account, a person matched by email, and an outside account matched to nobody.
+ */
+function senderFor(t: TriggerRow, seq: number): DeliveryRow['sender'] {
+  const owned = SOURCES.find((s) => s.id === t.sourceId)?.integration !== undefined;
+  if (t.kind !== 'webhook' || !owned) return null;
+  const senders: NonNullable<DeliveryRow['sender']>[] = [
+    { name: 'Dev Operator', matched: true, userId: 'usr_42b7e9' },
+    { name: 'Maya Chen', matched: true, userId: 'usr_9d51a3' },
+    { name: 'renovate-helper', matched: false, userId: null },
+  ];
+  return senders[seq % senders.length] ?? null;
 }
 
 const byName = (name: string): TriggerRow => {

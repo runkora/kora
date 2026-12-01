@@ -33,6 +33,28 @@ describe('rows', () => {
     expect(screen.getByText('source src-1')).toBeTruthy();
   });
 
+  it('says who a delivery is from: the matched person, else the outside account', () => {
+    render(
+      grid({
+        deliveries: [
+          makeDelivery({
+            id: 'd1',
+            sender: { name: 'Dev Operator', matched: true, userId: 'usr_1' },
+          }),
+          makeDelivery({
+            id: 'd2',
+            sender: { name: 'renovate-helper', matched: false, userId: null },
+          }),
+          makeDelivery({ id: 'd3', sender: { name: null, matched: false, userId: null } }),
+        ],
+      }),
+    );
+    expect(screen.getByRole('columnheader', { name: 'From' })).toBeTruthy();
+    expect(screen.getByText('Dev Operator')).toBeTruthy();
+    expect(screen.getByText('renovate-helper')).toBeTruthy();
+    expect(screen.getByText('Unrecognized sender')).toBeTruthy();
+  });
+
   it('never wraps a uuid: an unnamed trigger shows eight characters', () => {
     render(
       grid({

@@ -443,13 +443,15 @@ export const ApiRoute = {
     /**
      * A page of deliveries, newest first. `triggerId` matches every delivery that reached the
      * trigger, and `status` its own outcome there; `agentTypeId` every delivery that reached one
-     * of the agent's triggers. `receivedAfter` bounds every page to the same range. `cursor` is
-     * the previous page's `next_cursor`.
+     * of the agent's triggers. `senderUser` is `me` or a person's id, and keeps the deliveries
+     * whose sender was matched to that person. `receivedAfter` bounds every page to the same
+     * range. `cursor` is the previous page's `next_cursor`.
      */
     page: (opts: {
       triggerId?: string;
       agentTypeId?: string;
       status?: string;
+      senderUser?: string;
       receivedAfter?: string;
       limit: number;
       cursor?: string;
@@ -458,6 +460,7 @@ export const ApiRoute = {
       if (opts.triggerId !== undefined) qs.set('trigger_id', opts.triggerId);
       if (opts.agentTypeId !== undefined) qs.set('agent_type_id', opts.agentTypeId);
       if (opts.status !== undefined) qs.set('status', opts.status);
+      if (opts.senderUser !== undefined) qs.set('sender_user', opts.senderUser);
       if (opts.receivedAfter !== undefined) qs.set('received_after', opts.receivedAfter);
       if (opts.cursor !== undefined) qs.set('cursor', opts.cursor);
       return `${API_BASE}/trigger-deliveries?${qs.toString()}`;

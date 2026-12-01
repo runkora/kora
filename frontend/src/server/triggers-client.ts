@@ -289,6 +289,8 @@ export async function listDeliveries(
     triggerId?: string;
     agentTypeId?: string;
     status?: string;
+    /** `me` or a person's id: only deliveries whose sender was matched to that person. */
+    senderUser?: string;
     receivedAfter?: string;
     cursor?: string;
     limit?: number;
@@ -301,6 +303,7 @@ export async function listDeliveries(
     trigger_id: opts.triggerId,
     agent_type_id: opts.agentTypeId,
     status: opts.status,
+    sender_user: opts.senderUser,
     received_after: opts.receivedAfter,
     cursor: opts.cursor,
     limit: opts.limit,

@@ -19,7 +19,8 @@ import {
   Text,
 } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { deliveryDotStatus, dispatchDuration } from '../_types';
+import { deliveryDotStatus, deliveryFrom, dispatchDuration } from '../_types';
+import { DeliveryFrom } from './delivery-from';
 import type { DeliveryRow } from '../_types';
 import { rangeSuffix } from '../_types/stats';
 import type { StatsRange, TriggerStatsRow } from '../_types/stats';
@@ -90,7 +91,7 @@ interface DeliveryListProps {
   agents?: RoutingAgentName[];
   /** Where a run id links to. Omit when the run's agent is not known. */
   runHref?: (runId: string) => string;
-  /** What the empty state says deliveries come from, e.g. `acme-github`. */
+  /** What the empty state says deliveries come from, e.g. `github-example-org`. */
   sourceName?: string;
   /** The event the trigger listens for, for the empty state's sentence. */
   eventType?: string;
@@ -184,6 +185,13 @@ export function DeliveryList({
             </Text>
           </Stack>
         ),
+      },
+      {
+        id: 'from',
+        header: 'From',
+        gridWidth: 'minmax(0, 1fr)',
+        minWidth: '6rem',
+        cell: ({ d }) => <DeliveryFrom delivery={d} />,
       },
       {
         id: 'event',
@@ -304,6 +312,7 @@ export function DeliveryList({
         searchFn={({ d, status }, q) =>
           d.id.toLowerCase().includes(q) ||
           (d.eventType || d.kind).toLowerCase().includes(q) ||
+          (deliveryFrom(d)?.toLowerCase().includes(q) ?? false) ||
           status.toLowerCase().includes(q)
         }
         rowLabel={({ d }) => `Show payload for delivery ${d.id}`}

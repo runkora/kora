@@ -13,8 +13,10 @@
 import { useMemo } from 'react';
 import { Badge, DataTable, Stack, StatusDot, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
+import { DeliveryFrom } from './delivery-from';
 import {
   deliveryDotStatus,
+  deliveryFrom,
   deliveryDuration,
   deliverySummary,
   deliveryTriggerIdentity,
@@ -114,6 +116,13 @@ function makeColumns(sourceName: (id: string) => string): DataTableColumn<Delive
       ),
     },
     {
+      id: 'from',
+      header: 'From',
+      gridWidth: 'minmax(0, 0.8fr)',
+      minWidth: '7rem',
+      cell: (row) => <DeliveryFrom delivery={row} />,
+    },
+    {
       id: 'event',
       header: 'Event',
       gridWidth: '148px',
@@ -183,6 +192,7 @@ function deliveryMatchesSearch(row: DeliveryDisplayRow, q: string): boolean {
     row.eventType.toLowerCase().includes(q) ||
     row.status.toLowerCase().includes(q) ||
     (row.identity.kind !== 'none' && row.identity.label.toLowerCase().includes(q)) ||
+    (deliveryFrom(row)?.toLowerCase().includes(q) ?? false) ||
     row.arrivedVia.toLowerCase().includes(q)
   );
 }

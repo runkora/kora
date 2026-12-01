@@ -243,10 +243,31 @@ export interface DeliveryRow {
   payloadBytes: number | null;
   payloadPurged: boolean;
   receivedAt: string;
+  /** Who caused a delivery of an Integration's source. Null for every other delivery. */
+  sender: DeliverySenderRow | null;
   /** Full per-trigger dispatch fan-out for this delivery. */
   runs: DeliveryRunRow[];
   /** The coalescing key each matched coalescing trigger rendered for this delivery. */
   coalesceKeys: DeliveryCoalesceKeyRow[];
+}
+
+/**
+ * Who caused a delivery, by the run starter convention: the matched person's name, else the
+ * outside account's name. The outside id is never kept.
+ */
+export interface DeliverySenderRow {
+  /** Null for an outside account that reports no name. */
+  name: string | null;
+  /** The sender was matched to a person, whose name `name` is. */
+  matched: boolean;
+  /** The matched person's id, for the person filter. Never shown. */
+  userId: string | null;
+}
+
+/** What a "From" cell reads for a delivery: a name, a phrase for an unnamed sender, or null. */
+export function deliveryFrom(d: Pick<DeliveryRow, 'sender'>): string | null {
+  if (d.sender === null) return null;
+  return d.sender.name ?? 'Unrecognized sender';
 }
 
 export interface DeliveryCoalesceKeyRow {
@@ -415,6 +436,14 @@ export function toDeliveryRow(d: TriggerDelivery): DeliveryRow {
     payloadBytes: d.payload_bytes ?? null,
     payloadPurged: d.payload_purged ?? false,
     receivedAt: d.received_at,
+    sender: d.sender
+      ? {
+          // The outside id is not a name and is not shown.
+          name: d.sender.user_name ?? d.sender.name ?? null,
+          matched: Boolean(d.sender.user_name),
+          userId: d.sender.user_id ?? null,
+        }
+      : null,
     runs: (d.runs ?? []).map((r) => ({
       triggerId: r.trigger_id,
       triggerName: r.trigger_name ?? null,

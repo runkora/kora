@@ -22,6 +22,8 @@ export interface DeliveryQuery {
   agentTypeId?: string;
   /** A `status` filter value; omitted or `all` for every status. */
   status?: string;
+  /** `me` or a person's id: only deliveries whose sender was matched to that person. */
+  senderUser?: string;
   /** Bounds every page to deliveries received in this range. */
   window?: StatsRange;
 }
@@ -60,13 +62,13 @@ function normalize(query: DeliveryQuery | null): DeliveryQuery {
 /** What the rows answer; empty when nothing is open, which fetches nothing. */
 function queryKey(query: DeliveryQuery | null, q: DeliveryQuery): string {
   if (query === null || q.triggerId === '' || q.agentTypeId === '') return '';
-  return `${q.triggerId ?? ''}/${q.agentTypeId ?? ''}/${q.status ?? ''}/${q.window ?? ''}`;
+  return `${q.triggerId ?? ''}/${q.agentTypeId ?? ''}/${q.status ?? ''}/${q.senderUser ?? ''}/${q.window ?? ''}`;
 }
 
 /** `query` null, or naming an empty trigger or agent id, fetches nothing. */
 export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDeliveries {
   const normalized = normalize(query);
-  const { triggerId, agentTypeId, status, window: range } = normalized;
+  const { triggerId, agentTypeId, status, senderUser, window: range } = normalized;
   const key = queryKey(query, normalized);
   const [state, setState] = useState<State>({ key, ...EMPTY });
   const [attempt, setAttempt] = useState(0);
@@ -87,11 +89,12 @@ export function useTriggerDeliveries(query: DeliveryQuery | null): TriggerDelive
         ...(triggerId !== undefined && { triggerId }),
         ...(agentTypeId !== undefined && { agentTypeId }),
         ...(status !== undefined && { status }),
+        ...(senderUser !== undefined && { senderUser }),
         ...(after.current !== undefined && { receivedAfter: after.current }),
         limit: DELIVERY_PAGE_SIZE,
         ...(cursor !== undefined && { cursor }),
       }),
-    [triggerId, agentTypeId, status],
+    [triggerId, agentTypeId, status, senderUser],
   );
 
   useEffect(() => {

@@ -46,6 +46,7 @@ import {
 import type { DeliveryRow, TriggerRow } from '../_types';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { RoutingAgentName } from './delivery-routing';
+import { DeliveryFrom } from './delivery-from';
 
 /**
  * One fact about the delivery: the label on the left, its value on the right.
@@ -217,6 +218,11 @@ export function DeliveryDetailPanel({
           <FactRow label="Arrived via">
             <Text size="supporting">{via}</Text>
           </FactRow>
+          {delivery.sender !== null && (
+            <FactRow label="From">
+              <DeliveryFrom delivery={delivery} />
+            </FactRow>
+          )}
           <FactRow label="Received">
             <Text size="supporting">{formatTimestampUtc(delivery.receivedAt)}</Text>
           </FactRow>
