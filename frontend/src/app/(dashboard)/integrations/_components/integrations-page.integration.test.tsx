@@ -129,7 +129,7 @@ describe('IntegrationDetailPage', () => {
     serveDetail(SLACK);
     renderWithProviders(<IntegrationDetailPage name="slack-engineering" />);
 
-    expect((await screen.findAllByText(/^by email, /)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/ by email$/)).length).toBeGreaterThan(0);
   });
 
   it('shows the fault of an integration that needs action', async () => {
@@ -159,7 +159,7 @@ describe('IntegrationDetailPage', () => {
     server.use(http.get('/api/integrations/:name/members', refused));
     renderWithProviders(<IntegrationDetailPage name="github-example-org" />);
 
-    expect(await screen.findByText('People unavailable')).toBeVisible();
+    expect(await screen.findByText('No access')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'example-org' })).toBeVisible();
     expect(screen.queryByPlaceholderText('Search people…')).not.toBeInTheDocument();
   });

@@ -68,8 +68,8 @@ function memberColumns(
       cell: (m) =>
         m.method === null || !m.linked_at ? null : (
           <Text size="supporting" color="muted">
-            {m.method === 'email' ? 'by email, ' : ''}
             {relativeTime(m.linked_at)}
+            {m.method === 'email' ? ' by email' : ''}
           </Text>
         ),
     },
@@ -94,8 +94,8 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
     return (
       <EmptyState
         icon="lock"
-        title="People unavailable"
-        description={loadErrorMessage(403, "this tenant's people")}
+        title="No access"
+        description="You need permission to read people to see who linked an account."
       />
     );
   }
@@ -129,12 +129,12 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
       searchPlaceholder="Search people…"
       searchQuery={people.search}
       onSearchChange={people.setSearch}
-      emptyMessage="This tenant has no members."
-      filteredEmptyMessage="No one matches your search."
+      emptyMessage="No people."
+      filteredEmptyMessage="No people match your search."
       error={
         error && (
           <Text size="supporting" color="status-error" align="center">
-            {loadErrorMessage(error.status, "this tenant's people")}
+            {loadErrorMessage(error.status, 'people')}
           </Text>
         )
       }
