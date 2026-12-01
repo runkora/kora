@@ -376,6 +376,9 @@ type DeliveryFilter struct {
 	// recordedStatuses. It does not combine with SourceID or Kind.
 	TriggerIDs []string
 	Kind       string
+	// SenderUserID matches deliveries whose sender was matched to this person.
+	// It does not combine with TriggerIDs.
+	SenderUserID string
 	// ReceivedAfter bounds received_at, inclusive. Zero means unbounded.
 	ReceivedAfter time.Time
 	// OmitPayload leaves the full payload out of each delivery. The excerpt,

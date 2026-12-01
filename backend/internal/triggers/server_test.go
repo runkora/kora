@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -464,6 +465,38 @@ func TestHandleListDeliveries_Cursor(t *testing.T) {
 	}
 	if w := call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?received_before=2026-11-01T00:00:00Z", nil, nil); w.Code != http.StatusBadRequest {
 		t.Errorf("received_before: status %d, want 400", w.Code)
+	}
+}
+
+// sender_user= keeps the deliveries whose sender was matched to the person, the caller for me.
+func TestHandleListDeliveries_SenderUser(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	for id, user := range map[string]string{"d-alice": "usr-alice", "d-bob": "usr-bob"} {
+		_, _ = deps.repo.InsertDelivery(context.Background(), &Delivery{ID: id, TenantID: testTenant, Status: StatusSkipped,
+			Sender: &DeliverySender{ExternalID: "x-" + id, UserID: user, Match: "link"}})
+	}
+	_, _ = deps.repo.InsertDelivery(context.Background(), &Delivery{ID: "d-none", TenantID: testTenant, Status: StatusSkipped})
+	type page struct {
+		Deliveries []Delivery `json:"deliveries"`
+	}
+	asAlice := func(target string) *httptest.ResponseRecorder {
+		req := newRequest(t, http.MethodGet, target, nil, nil)
+		ctx := token.WithClaims(req.Context(), &token.PlatformClaims{
+			RegisteredClaims: jwt.RegisteredClaims{Subject: "usr-alice"}, Kora: token.KoraClaims{TenantID: testTenant}})
+		return invoke(c.handleListDeliveries, req.WithContext(ctx))
+	}
+	for target, want := range map[string]string{"/trigger-deliveries?sender_user=me": "d-alice", "/trigger-deliveries?sender_user=usr-bob": "d-bob"} {
+		if got := decode[page](t, asAlice(target)); len(got.Deliveries) != 1 || got.Deliveries[0].ID != want {
+			t.Errorf("%s = %+v, want only %s", target, got.Deliveries, want)
+		}
+	}
+	for _, q := range []string{"sender_user=" + strings.Repeat("u", 256), "sender_user=me&trigger_id=t1"} {
+		if w := asAlice("/trigger-deliveries?" + q); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", q[:20], w.Code)
+		}
+	}
+	if w := call(t, c.handleListDeliveries, http.MethodGet, "/trigger-deliveries?sender_user=me", nil, nil); w.Code != http.StatusBadRequest {
+		t.Errorf("me with no subject: status %d, want 400", w.Code)
 	}
 }
 

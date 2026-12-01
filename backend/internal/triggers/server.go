@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
@@ -487,10 +488,17 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: []Delivery{}})
 		return
 	}
+	senderUser, err := deliverySenderUser(ctx, q.Get("sender_user"))
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.BadRequestError(api.ErrCodeInvalidField, err.Error(), map[string]any{"field": "sender_user"}), nil)
+		return
+	}
 	filter := DeliveryFilter{
-		SourceID:    q.Get("source_id"),
-		TriggerIDs:  triggerIDs,
-		Kind:        q.Get("kind"),
+		SourceID:     q.Get("source_id"),
+		TriggerIDs:   triggerIDs,
+		Kind:         q.Get("kind"),
+		SenderUserID: senderUser,
 		OmitPayload: q.Get("omit_payload") == "true",
 		Status:      q.Get("status"),
 		Limit:       limit,
@@ -514,6 +522,24 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		withoutEvents(deliveries)
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: deliveries, NextCursor: nextCursor})
+}
+
+// errSenderUserInvalid refuses a sender_user that is neither me nor a user id.
+var errSenderUserInvalid = errors.New("sender_user must be me or a user id of at most 255 characters")
+
+// deliverySenderUser is the person the sender_user filter names: the caller for me, else the id given.
+func deliverySenderUser(ctx context.Context, raw string) (string, error) {
+	if utf8.RuneCountInString(raw) > agentsclient.MaxRunSenderFieldRunes {
+		return "", errSenderUserInvalid
+	}
+	if raw != "me" {
+		return raw, nil
+	}
+	claims, ok := token.ClaimsFromContext(ctx)
+	if !ok || claims == nil || claims.Subject == "" {
+		return "", errSenderUserInvalid
+	}
+	return claims.Subject, nil
 }
 
 // handleGetDelivery returns one delivery, redacted like a listing for a caller without events:read.

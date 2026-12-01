@@ -306,8 +306,8 @@ func (s *Service) attachRunsAndKeys(ctx context.Context, tenantID string, delive
 // validateDeliveryFilter rejects a ?status= value the list cannot match, and a
 // trigger scope combined with filters only the tenant-wide list applies.
 func validateDeliveryFilter(filter DeliveryFilter) error {
-	if len(filter.TriggerIDs) > 0 && (filter.SourceID != "" || filter.Kind != "") {
-		return fmt.Errorf("%w: trigger_id and agent_type_id do not combine with source_id or kind", ErrValidation)
+	if len(filter.TriggerIDs) > 0 && (filter.SourceID != "" || filter.Kind != "" || filter.SenderUserID != "") {
+		return fmt.Errorf("%w: trigger_id and agent_type_id do not combine with source_id, kind or sender_user", ErrValidation)
 	}
 	if filter.Status == "" {
 		return nil

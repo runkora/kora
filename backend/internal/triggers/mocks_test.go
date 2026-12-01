@@ -595,6 +595,9 @@ func (m *mockRepository) ListDeliveries(_ context.Context, tenantID string, filt
 		if filter.Status != "" && d.Status != filter.Status {
 			continue
 		}
+		if filter.SenderUserID != "" && (d.Sender == nil || d.Sender.UserID != filter.SenderUserID) {
+			continue
+		}
 		if len(filter.TriggerIDs) > 0 && (d.TriggerID == nil || !slices.Contains(filter.TriggerIDs, *d.TriggerID)) {
 			continue
 		}
