@@ -167,6 +167,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [kora MCP — Platform Management MCP Server](2026-06-30-orbit-mcp.md) — `Accepted` · 2026-06-30
 - [Tenant MCP Servers as a Recognised Workload Class](2026-09-17-mcp-workload-class.md) — `Proposed` · 2026-09-17
 - [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) — `Accepted (Amended 2026-12-01)` · 2026-10-22
+- [Omni MCP and aifx](2026-12-01-omni-mcp-and-aifx.md) — `Proposed` · 2026-12-01
 
 ### Service Mesh, Operator & Deployment
 
@@ -370,4 +371,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted | — |
+| 2026-12-01 | [Omni MCP and aifx](2026-12-01-omni-mcp-and-aifx.md) | Proposed | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
