@@ -23,6 +23,7 @@ export const PROVIDER_ICON: Record<NonNullable<RunSource['provider']>, IconName>
   github: 'github',
   slack: 'hash',
   alertmanager: 'prometheus',
+  plane: 'plane',
 };
 
 /** The name of the system a run source points into. */
@@ -30,6 +31,7 @@ export const PROVIDER_NAME: Record<NonNullable<RunSource['provider']>, string> =
   github: 'GitHub',
   slack: 'Slack',
   alertmanager: 'Alertmanager',
+  plane: 'Plane',
 };
 
 /** A source's icon: a folder for a repository, a branch, or its provider's mark. */

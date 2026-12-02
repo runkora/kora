@@ -40,7 +40,7 @@ export const PROVIDERS: { id: string; name: string; description: string; icon: I
     id: 'plane',
     name: 'Plane',
     description: 'Work item, comment, cycle, module and page events from a Plane workspace.',
-    icon: 'layout-list',
+    icon: 'plane',
   },
 ];
 

@@ -36,11 +36,7 @@ export function ProviderLogo({ provider, size = 'md' }: ProviderLogoProps) {
   const label = PROVIDER_LABEL[provider];
   return (
     <IconTile size={size}>
-      {provider === 'github' ? (
-        <Icon name="github" size={ICON_SIZE[size]} label={label} />
-      ) : provider === 'plane' ? (
-        <Icon name="layout-list" size={ICON_SIZE[size]} label={label} />
-      ) : (
+      {provider === 'slack' ? (
         <svg
           viewBox="0 0 24 24"
           width={MARK_PX[size]}
@@ -51,6 +47,8 @@ export function ProviderLogo({ provider, size = 'md' }: ProviderLogoProps) {
         >
           <path d={SLACK_PATH} />
         </svg>
+      ) : (
+        <Icon name={provider} size={ICON_SIZE[size]} label={label} />
       )}
     </IconTile>
   );

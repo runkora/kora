@@ -447,7 +447,7 @@ export interface RunSource {
   url: string;
   label: string;
   /** The system the link points into; picks the chip's icon. */
-  provider?: 'github' | 'slack' | 'alertmanager';
+  provider?: 'github' | 'slack' | 'alertmanager' | 'plane';
 }
 
 /** The person or agent who sent a message to a run. Absent on trigger messages and older runs. */
