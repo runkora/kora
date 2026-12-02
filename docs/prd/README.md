@@ -65,4 +65,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Runs Tab](runs-tab.md) | Approved | [runs-list-live-stream](../adr/2026-11-25-runs-list-live-stream.md) |
 | [Chat Page](chat-page.md) | Approved | [chat-page](../adr/2026-11-26-chat-page.md) |
 | [Integrations](integrations.md) | Approved | [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md), [integration-account-links-and-run-attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md) |
+| [Omni MCP and aifx](omni-mcp-and-aifx.md) | Draft | [omni-mcp-and-aifx](../adr/2026-12-01-omni-mcp-and-aifx.md) |
 
