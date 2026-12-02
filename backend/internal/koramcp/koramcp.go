@@ -202,8 +202,6 @@ func cutOnRune(s string, max int) string {
 // truncateString cuts s to at most max bytes on a rune boundary and appends a
 // marker holding the original size. A string already within max is returned
 // unchanged. The marker is extra to max.
-//
-//nolint:unused // used by the agents and runs tools in FAC-167, FAC-168 and FAC-169
 func truncateString(s string, max int) string {
 	if len(s) <= max {
 		return s
@@ -218,12 +216,8 @@ func capResponse(body string) string {
 	if len(body) <= maxResponseBytes {
 		return body
 	}
-	marker := fmt.Sprintf("\n[truncated: response was %d bytes, limit is %d. Narrow it with limit, cursor or filters.]", len(body), maxResponseBytes)
-	room := maxResponseBytes - truncationMarkerRoom
-	if room < 0 {
-		room = 0
-	}
-	return cutOnRune(body, room) + marker
+	return truncateString(body, maxResponseBytes-truncationMarkerRoom) +
+		fmt.Sprintf("\n[response limit is %d bytes. Narrow it with limit, cursor or filters.]", maxResponseBytes)
 }
 
 func toolError(err error) *sdk.CallToolResult {
