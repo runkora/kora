@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -308,7 +309,7 @@ func parseRunFilters(q url.Values) (RunListQuery, []string, *api.APIError) {
 	}
 	switch q.Get("mine") {
 	case "":
-	case "true":
+	case strconv.FormatBool(true):
 		p.Mine = true
 	default:
 		return invalid("mine", "mine must be true")
