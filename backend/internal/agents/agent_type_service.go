@@ -217,9 +217,6 @@ func (s *AgentTypeService) validateConnectors(ctx context.Context, tenantID stri
 	return s.scopeResolver().ValidateConnectorActions(ctx, tenantID, connectors)
 }
 
-// validateAgentTypeUpdate runs the partial-update field validations
-// (connectivity posture, connectors, environment reference). Extracted from
-// UpdateAgentType to keep that method's cyclomatic complexity in check.
 // validateRunLimits checks the run ceiling and idle timeout an update sets.
 func validateRunLimits(req UpdateAgentTypeRequest) error {
 	if req.MaxConcurrentRuns != nil && *req.MaxConcurrentRuns < 1 {
@@ -231,6 +228,9 @@ func validateRunLimits(req UpdateAgentTypeRequest) error {
 	return nil
 }
 
+// validateAgentTypeUpdate runs the partial-update field validations
+// (connectivity posture, connectors, environment reference). Extracted from
+// UpdateAgentType to keep that method's cyclomatic complexity in check.
 func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
 	if err := validateIdentityModeUpdate(at, req.IdentityMode); err != nil {
 		return err
