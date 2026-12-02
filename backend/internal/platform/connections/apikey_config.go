@@ -104,9 +104,9 @@ type APIKeyConfig struct {
 	// raw so that null and an empty string are refused by ValidatePlaceholderEnv
 	// and not read as absent.
 	PlaceholderEnv json.RawMessage `json:"placeholderEnv"`
-	// GitBasicUser, when set, sends the secret as the HTTP Basic password of
-	// this user on git smart-HTTP requests. Git hosts such as GitLab refuse a
-	// bearer token there.
+	// GitBasicUser, when set, classifies git smart-HTTP requests and sends the
+	// secret on them as the HTTP Basic password of this user. Git hosts such as
+	// GitLab refuse a bearer token there.
 	GitBasicUser string `json:"gitBasicUser"`
 }
 

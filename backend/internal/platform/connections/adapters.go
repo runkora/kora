@@ -204,8 +204,8 @@ var registry = map[string]adapterMeta{
 	},
 	AdapterAPIKey: {
 		actions: []ActionMeta{
-			{Action: ActionAPIKeyRead, Description: "Read access to the host: GET and HEAD requests, and git fetch"},
-			{Action: ActionAPIKeyWrite, Description: "Write access to the host: POST, PUT, PATCH and DELETE requests, and git push"},
+			{Action: ActionAPIKeyRead, Description: "Read access to the host: GET and HEAD requests, and git fetch on a git connection"},
+			{Action: ActionAPIKeyWrite, Description: "Write access to the host: POST, PUT, PATCH and DELETE requests, and git push on a git connection"},
 		},
 		// An apikey connection serves exactly its declared host. It has no
 		// qualifier and no baseline actions.

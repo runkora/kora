@@ -7,8 +7,9 @@
 // placeholder.
 //
 // Authorization is coarse: GET and HEAD are "read", POST, PUT, PATCH and
-// DELETE are "write". A git smart-HTTP fetch is "read" and a push is "write".
-// There is no other path categorization and no qualifier. See
+// DELETE are "write". On a connection that sets gitBasicUser, a git smart-HTTP
+// fetch is "read" and a push is "write". There is no other path
+// categorization and no qualifier. See
 // docs/adr/2026-11-11-apikey-connection-adapter.md.
 //
 // Rotation is a Secret update, picked up on the next resolve, as for
@@ -86,8 +87,8 @@ type connector struct {
 	gitBasicUser string
 }
 
-// Classify maps a git smart-HTTP request to read for a fetch and write for a
-// push, and any other request by its HTTP method. Anything else, including
+// Classify maps a request by its HTTP method. On a connection with
+// gitBasicUser, a git smart-HTTP fetch is read and a push is write. Anything else, including
 // OPTIONS and protocol upgrades, is unsupported.
 func (c *connector) Classify(req *http.Request) (credentials.Classification, error) {
 	if req == nil {
@@ -96,8 +97,10 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 	if isUpgradeRequest(req) {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
-	if action, ok := gitAction(req); ok {
-		return credentials.Classification{Action: action, Git: true}, nil
+	if c.gitBasicUser != "" {
+		if action, ok := gitAction(req); ok {
+			return credentials.Classification{Action: action, Git: true}, nil
+		}
 	}
 	switch strings.ToUpper(req.Method) {
 	case http.MethodGet, http.MethodHead:
@@ -109,16 +112,22 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 	}
 }
 
-// gitAction classifies the git smart-HTTP requests: ref discovery and the
-// pack exchange of a fetch (git-upload-pack) and of a push (git-receive-pack).
-// ok is false for any other request.
+// gitAction classifies the git smart-HTTP requests of a connection that opts
+// in with gitBasicUser: ref discovery and the pack exchange of a fetch
+// (git-upload-pack) and of a push (git-receive-pack). A fetch POST is read
+// only with git's request content type, and a path with an encoded separator
+// is not git. ok is false for any other request, which the method rule takes.
 func gitAction(req *http.Request) (action string, ok bool) {
-	path := req.URL.Path
+	path := req.URL.EscapedPath()
+	if lower := strings.ToLower(path); strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+		return "", false
+	}
 	service := ""
 	switch {
 	case req.Method == http.MethodGet && strings.HasSuffix(path, "/info/refs"):
 		service = req.URL.Query().Get("service")
-	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-upload-pack"):
+	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-upload-pack") &&
+		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
 		service = "git-upload-pack"
 	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-receive-pack"):
 		service = "git-receive-pack"

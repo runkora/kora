@@ -194,6 +194,7 @@ func TestProxy_APIKey_GitFetchWithReadGrant(t *testing.T) {
 	post := func(path string) int {
 		req, _ := http.NewRequest(http.MethodPost, f.gateway.URL+path, strings.NewReader("0000"))
 		req.Host = f.servedHost
+		req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("call: %v", err)

@@ -236,27 +236,36 @@ func TestMint_EmptyTokenFails(t *testing.T) {
 }
 
 func TestClassify_GitSmartHTTP(t *testing.T) {
-	c := mustOpen(t, "")
+	const uploadType = "application/x-git-upload-pack-request"
+	opted := mustOpen(t, `{"gitBasicUser":"git"}`)
+	plain := mustOpen(t, "")
 	tests := []struct {
+		name        string
+		conn        credentials.Connector
 		method, url string
+		contentType string
 		want        string
+		git         bool
 	}{
-		{http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack", apikey.ActionRead},
-		{http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", apikey.ActionRead},
-		{http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-receive-pack", apikey.ActionWrite},
-		{http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack", apikey.ActionWrite},
+		{"fetch discovery", opted, http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack", "", apikey.ActionRead, true},
+		{"fetch", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionRead, true},
+		{"push discovery", opted, http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-receive-pack", "", apikey.ActionWrite, true},
+		{"push", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack", "", apikey.ActionWrite, true},
+		{"fetch with another content type", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", "application/json", apikey.ActionWrite, false},
+		{"encoded slash", opted, http.MethodGet, "https://gitlab.com/g%2Fp.git/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
+		{"encoded backslash", opted, http.MethodPost, "https://gitlab.com/g/p%5c/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"REST", opted, http.MethodGet, "https://gitlab.com/api/v4/projects/1", "", apikey.ActionRead, false},
+		{"connection without gitBasicUser", plain, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionWrite, false},
 	}
 	for _, tt := range tests {
 		req, _ := http.NewRequest(tt.method, tt.url, nil)
-		got, err := c.Classify(req)
-		if err != nil || got.Action != tt.want || !got.Git {
-			t.Errorf("Classify(%s %s) = %+v, %v; want %q marked git", tt.method, tt.url, got, err, tt.want)
+		if tt.contentType != "" {
+			req.Header.Set("Content-Type", tt.contentType)
 		}
-	}
-	// A REST call is classified by method and is not marked git.
-	req, _ := http.NewRequest(http.MethodGet, "https://gitlab.com/api/v4/projects/1", nil)
-	if got, _ := c.Classify(req); got.Git || got.Action != apikey.ActionRead {
-		t.Errorf("Classify(REST) = %+v, want read and not git", got)
+		got, err := tt.conn.Classify(req)
+		if err != nil || got.Action != tt.want || got.Git != tt.git {
+			t.Errorf("%s: Classify = %+v, %v; want %q, git %v", tt.name, got, err, tt.want, tt.git)
+		}
 	}
 }
 

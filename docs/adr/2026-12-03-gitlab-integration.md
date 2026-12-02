@@ -71,8 +71,8 @@ GitLab facts the decision rests on:
 
 ### Decision 7: Classifying Git Requests
 
-*   **Option A (chosen):** The `apikey` adapter classifies the git smart-HTTP requests of every `apikey` connection: a fetch is `read` and a push is `write`.
-*   **Option B (rejected):** A config key turns git classification on per connection. The change only makes push discovery a `write` and a fetch a `read`, and a key would add config for no other effect.
+*   **Option A (rejected):** The `apikey` adapter classifies the git smart-HTTP requests of every `apikey` connection: a fetch is `read` and a push is `write`. A classification that turns a `POST` into `read` must not apply to an upstream that is not a git host, where a route ending in `/git-upload-pack` can write.
+*   **Option B (chosen):** Git classification applies only to a connection that sets `gitBasicUser`. Every other `apikey` connection keeps the method rule.
 *   **Option C (rejected):** A `gitlab_token` adapter with route categories and a project qualifier. It is a new adapter of the size of `github_app`.
 
 ### Decision 8: The MCP Server
@@ -95,7 +95,7 @@ GitLab facts the decision rests on:
 
 ## Decision
 
-**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A, Decision 9 A, Decision 10 A.
+**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 B, Decision 8 A, Decision 9 A, Decision 10 A.
 
 ### 1. Spec
 
@@ -134,13 +134,14 @@ The GitLab definition projects a `Connection` with adapter `apikey` and the Secr
 
 The projected connection's config is `{"gitBasicUser": "git"}`. A git smart-HTTP request through it carries `Authorization: Basic` with the user `git` and the token as the password.
 
-The `apikey` adapter classifies git smart-HTTP requests before the method rule:
+On a connection that sets `gitBasicUser`, the `apikey` adapter classifies git smart-HTTP requests before the method rule:
 
-*   `GET .../info/refs?service=git-upload-pack` and `POST .../git-upload-pack` are `read`.
+*   `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request`.
 *   `GET .../info/refs?service=git-receive-pack` and `POST .../git-receive-pack` are `write`.
+*   The adapter matches the escaped path, and a path with an encoded `/` or `\` is not git.
 *   The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
 
-Every `apikey` connection takes the optional `gitBasicUser`, and a git request on a connection without it carries the configured headers. [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) records both changes.
+[API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) records both changes.
 
 ### 4. Events
 
@@ -179,7 +180,7 @@ A `TriggerSource` with provider `gitlab` exists only as an `Integration`'s child
 
 ### Positive
 
-*   An agent with a read grant on any `apikey` connection can clone over git smart-HTTP and cannot push.
+*   An agent with a read grant on an `apikey` connection that sets `gitBasicUser` can clone over git smart-HTTP and cannot push.
 *   A Free group and a Premium group connect with the same resource.
 
 ### Negative

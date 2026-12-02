@@ -92,6 +92,6 @@ spec:
 - `config.placeholderEnv`: optional name of an environment variable the sandbox sets to a placeholder, so a client such as npm (`_authToken=${NPM_TOKEN}`) sends the header at all. The gateway replaces the placeholder with the real secret. The name is an identifier of at most 128 characters and cannot be a loader or process variable such as `PATH` or `LD_PRELOAD`, or start with `KORA_`.
 - `config.gitBasicUser`: optional user name for git over HTTPS. A git clone, fetch or push through the connection then sends the secret as the HTTP Basic password of this user, and every other request sends the configured headers. Use it for a git host that refuses a bearer token on git, such as GitLab. The name has at most 64 printable characters and no colon.
 
-Other keys under `config` are rejected. The connection grants `connection:<name>:read` for `GET` and `HEAD` and `connection:<name>:write` for `POST`, `PUT`, `PATCH` and `DELETE`. A git fetch or clone needs `read`, and a git push needs `write`. To rotate the token, update the Secret.
+Other keys under `config` are rejected. The connection grants `connection:<name>:read` for `GET` and `HEAD` and `connection:<name>:write` for `POST`, `PUT`, `PATCH` and `DELETE`. On a connection with `gitBasicUser`, a git fetch or clone needs `read`, and a git push needs `write`. To rotate the token, update the Secret.
 
 See [connectivity](../architecture/connectivity.md) and [egress gateway](../architecture/egress-gateway.md) for how credentials are brokered.
