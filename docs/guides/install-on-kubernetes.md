@@ -117,7 +117,7 @@ Tenant admins declare their own [GitHub, Slack and Plane integrations](integrati
 - `identity.config.integrationLinksCallbackURL`: the console route an outside system redirects to after an account link sign-in. Empty builds `/api/integration-links/callback` on `frontend.config.nextPublicAppUrl`, or on `https://<frontendHost>` when that value is empty. Admins register the same URL in their GitHub App and Slack app.
 - `integrations.allowInNamespaceProviderEndpoints`: lets an integration declare a Service in its own namespace as its API or sign-in endpoint. Leave it off in production. With it on, identity and the egress gateway can reach tenant namespaces and send an integration's credentials to that Service.
 
-Under `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `github.com` and `slack.com` in the `kora-integration-sign-in` ServiceEntry, and the operator registers each MCP endpoint host. Add a ServiceEntry in `kora-system` for an API or sign-in host that an integration overrides.
+Under `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `github.com`, `slack.com` and `api.plane.so` in the `kora-integration-sign-in` ServiceEntry, and the operator registers each MCP endpoint host. Add a ServiceEntry in `kora-system` for an API or sign-in host that an integration overrides.
 
 ## Run behind an existing gateway
 

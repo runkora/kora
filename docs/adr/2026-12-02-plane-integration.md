@@ -102,7 +102,7 @@ The `plane` adapter lives in `backend/internal/platform/integrations/plane`:
 
 ### 5. Sender Names
 
-The Plane `AccountReader` implements `NameReader`. It reads `display_name` from `GET /api/v1/workspaces/{slug}/members/` with the workspace token, and falls back to the first and last name. `NameReader.DisplayName` gains the `organization` argument, and identity passes the integration's external account. The operator copies `plane.apiTokenRef` to the `kora-integration-secrets` key `<namespace>.<name>.bot-token`, and identity reads it as it reads the Slack bot token. The typed client is `backend/internal/platform/clients/plane`.
+The Plane `AccountReader` implements `NameReader`. It reads `display_name` from `GET /api/v1/workspaces/{slug}/members/` with the workspace token, and falls back to the first and last name. `NameReader.DisplayName` gains the `organization` argument, and identity passes the integration's external account. For an integration that declares `accountLinking`, the operator copies `plane.apiTokenRef` to the `kora-integration-secrets` key `<namespace>.<name>.bot-token`, and identity reads it as it reads the Slack bot token. The typed client is `backend/internal/platform/clients/plane`.
 
 ### 6. Account Linking
 
@@ -160,7 +160,7 @@ A `TriggerSource` with provider `plane` exists only as an `Integration`'s child.
 
 *   The workspace token acts as the person who created it. Agent actions through the token appear in Plane as that person.
 *   The token is shared by agent calls through the connection, tool calls and identity's member reads, against Plane's limit of 60 requests per minute per key.
-*   A name read lists every workspace member and finds the sender in the list.
+*   A name read and a membership check each list every workspace member and find the sender in the list. The client reads at most 1 MiB of members, and a larger member list fails both reads.
 *   A sender's name is read only for an integration that declares `accountLinking`. This is the existing rule of `LinkService.Resolve`.
 *   A static header value is stored in the `kora-mcp-servers` ConfigMap.
 *   Plane v1 payloads have no `event_id` and are refused.
