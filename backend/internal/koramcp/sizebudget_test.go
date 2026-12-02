@@ -34,7 +34,7 @@ var sizeBudgets = []sizeBudget{
 	{tool: "agents.get", args: map[string]any{"agent_type_id": "at-1"}, budget: 15_000},
 	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
-	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes, pending: "FAC-169"},
+	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes - 1_000},
 }
 
 func fixtureAgents(n int) []map[string]any {
@@ -67,8 +67,8 @@ func fixtureEvents(n int) []map[string]any {
 	out := make([]map[string]any, n)
 	for i := range out {
 		out[i] = map[string]any{
-			"sequence_no": i + 1, "type": "tool_result",
-			"payload": map[string]any{"content": strings.Repeat("r", 28_000)},
+			"sequence_no": i + 1, "event_type": "tool_result", "created_at": "2026-12-02T08:00:00Z",
+			"payload": map[string]any{"tool_use_id": "t", "content": strings.Repeat("r", 28_000), "is_error": false},
 		}
 	}
 	return out
