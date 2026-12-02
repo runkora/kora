@@ -57,6 +57,10 @@ type User struct {
 	DisplayName string `json:"display_name"`
 	FirstName   string `json:"first_name"`
 	LastName    string `json:"last_name"`
+	// IsActive and IsBot are reported for workspace members only. A missing
+	// is_active reads as active.
+	IsActive *bool `json:"is_active"`
+	IsBot    bool  `json:"is_bot"`
 }
 
 // ExchangeCode redeems a sign-in code at tokenURL with the authorization_code

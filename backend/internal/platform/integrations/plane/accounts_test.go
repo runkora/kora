@@ -14,8 +14,11 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-const members = `[{"id":"AAAA0000-0000-4000-8000-000000000001","display_name":"dana","first_name":"Dana","last_name":"Lee","email":"dana@example.org","role":20},` +
-	`{"id":"bbbb0000-0000-4000-8000-000000000002","display_name":"","first_name":"Sam","last_name":"Ortiz","role":15}]`
+// members has the shape of GET /api/v1/workspaces/{slug}/members/.
+const members = `[{"id":"AAAA0000-0000-4000-8000-000000000001","display_name":"dana","first_name":"Dana","last_name":"Lee","email":"dana@example.org","role":20,"is_active":true,"is_bot":false},` +
+	`{"id":"bbbb0000-0000-4000-8000-000000000002","display_name":"","first_name":"Sam","last_name":"Ortiz","role":15},` +
+	`{"id":"dddd0000-0000-4000-8000-000000000004","display_name":"left","is_active":false,"is_bot":false},` +
+	`{"id":"eeee0000-0000-4000-8000-000000000005","display_name":"kora-bot","is_active":true,"is_bot":true}]`
 
 // stub answers each path with its body, 404 for any other, and records each request.
 func stub(t *testing.T, answers map[string]string) (*AccountReader, string, *[]*http.Request) {
@@ -82,6 +85,9 @@ func TestAccountReader_Members(t *testing.T) {
 		{"a member with a display name", "aaaa0000-0000-4000-8000-000000000001", true, "dana"},
 		{"a member with a full name only", "BBBB0000-0000-4000-8000-000000000002", true, "Sam Ortiz"},
 		{"someone outside the workspace", "cccc0000-0000-4000-8000-000000000003", false, ""},
+		// A deactivated member and a bot keep their names and cannot be linked.
+		{"a deactivated member", "dddd0000-0000-4000-8000-000000000004", false, "left"},
+		{"a bot", "eeee0000-0000-4000-8000-000000000005", false, "kora-bot"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

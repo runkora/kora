@@ -43,10 +43,10 @@ func (a *AccountReader) Account(ctx context.Context, apiURL string, token integr
 	return integrations.ExternalAccount{ID: strings.ToLower(user.ID), DisplayName: nameOf(user)}, nil
 }
 
-// IsMember reports whether the user is a member of the workspace.
+// IsMember reports whether the user is an active, human member of the workspace.
 func (a *AccountReader) IsMember(ctx context.Context, apiURL, apiToken, workspace, externalUserID string) (bool, error) {
-	_, ok, err := a.member(ctx, apiURL, apiToken, workspace, externalUserID)
-	return ok, err
+	m, ok, err := a.member(ctx, apiURL, apiToken, workspace, externalUserID)
+	return ok && !m.IsBot && (m.IsActive == nil || *m.IsActive), err
 }
 
 // DisplayName reads the member's name from the workspace members.
