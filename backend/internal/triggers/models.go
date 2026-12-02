@@ -759,7 +759,8 @@ type AdmissionSettings struct {
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty"`
 	// IdleTimeoutSecs is how long a run the trigger starts may stay idle, at
-	// least 1. Omitted, the run takes the install's trigger idle timeout.
+	// least 1. Omitted, the stored value is left as it is. 0 clears it, so the run
+	// takes the install's trigger idle timeout.
 	IdleTimeoutSecs *int `json:"idle_timeout_secs,omitempty"`
 }
 

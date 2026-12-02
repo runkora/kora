@@ -339,8 +339,8 @@ func (a AdmissionSettings) Validate() error {
 	if err := inRange("max_queue_depth", a.MaxQueueDepth, minQueueDepth, maxQueueDepth); err != nil {
 		return err
 	}
-	if a.IdleTimeoutSecs != nil && (*a.IdleTimeoutSecs < minIdleTimeoutSecs || *a.IdleTimeoutSecs > maxIdleTimeoutSecs) {
-		return fmt.Errorf("%w: idle_timeout_secs must be between %d and %d", ErrValidation, minIdleTimeoutSecs, maxIdleTimeoutSecs)
+	if a.IdleTimeoutSecs != nil && *a.IdleTimeoutSecs != 0 && (*a.IdleTimeoutSecs < minIdleTimeoutSecs || *a.IdleTimeoutSecs > maxIdleTimeoutSecs) {
+		return fmt.Errorf("%w: idle_timeout_secs must be 0 to use the install timeout, or between %d and %d", ErrValidation, minIdleTimeoutSecs, maxIdleTimeoutSecs)
 	}
 	return inRange("timeout_seconds", a.TimeoutSeconds, minTimeoutSeconds, maxTimeoutSeconds)
 }
@@ -362,7 +362,11 @@ func (a AdmissionSettings) applyTo(t *Trigger) {
 		t.TimeoutSeconds = *a.TimeoutSeconds
 	}
 	if a.IdleTimeoutSecs != nil {
-		t.IdleTimeout = new(*a.IdleTimeoutSecs)
+		if *a.IdleTimeoutSecs == 0 {
+			t.IdleTimeout = nil // explicit clear: back to the install's timeout
+		} else {
+			t.IdleTimeout = new(*a.IdleTimeoutSecs)
+		}
 	}
 	if a.DedupeEnabled != nil {
 		t.DedupeEnabled = *a.DedupeEnabled

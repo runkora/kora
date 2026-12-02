@@ -371,7 +371,7 @@ func TestCreateTrigger_AdmissionRejected(t *testing.T) {
 		{"max_queue_depth above ceiling", func(r *CreateTriggerRequest) { r.MaxQueueDepth = new(int16(501)) }},
 		{"timeout below floor", func(r *CreateTriggerRequest) { r.TimeoutSeconds = new(int16(4)) }},
 		{"timeout above ceiling", func(r *CreateTriggerRequest) { r.TimeoutSeconds = new(int16(601)) }},
-		{"idle timeout zero", func(r *CreateTriggerRequest) { r.IdleTimeoutSecs = new(0) }},
+		{"idle timeout negative", func(r *CreateTriggerRequest) { r.IdleTimeoutSecs = new(-1) }},
 		{"idle timeout above ceiling", func(r *CreateTriggerRequest) { r.IdleTimeoutSecs = new(maxIdleTimeoutSecs + 1) }},
 		{"unknown overflow", func(r *CreateTriggerRequest) { r.Overflow = new("drop") }},
 	}
@@ -952,5 +952,15 @@ func TestTrigger_IdleTimeoutSecs(t *testing.T) {
 	}
 	if got := renamed.IdleTimeoutSecs(); got != 60 {
 		t.Errorf("a rename changed IdleTimeoutSecs to %d, want 60 kept", got)
+	}
+
+	cleared, err := deps.triggers.UpdateTrigger(context.Background(), testTenant, tr.ID, nil, UpdateTriggerRequest{
+		AdmissionSettings: AdmissionSettings{IdleTimeoutSecs: new(0)},
+	})
+	if err != nil {
+		t.Fatalf("UpdateTrigger clear: %v", err)
+	}
+	if got := cleared.IdleTimeoutSecs(); got != 0 {
+		t.Errorf("after idle_timeout_secs 0: IdleTimeoutSecs = %d, want 0 so the install's timeout applies", got)
 	}
 }
