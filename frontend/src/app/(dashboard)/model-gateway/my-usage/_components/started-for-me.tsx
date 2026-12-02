@@ -15,7 +15,7 @@ import type { AnalyticsDays } from '../../_types';
 const STARTED_FOR_ME_LIMIT = 200;
 
 /** The runs list keeps the quick filter in `quick`. */
-const STARTED_BY_ME_RUNS = `${APP_ROUTES.runs}?quick=started-by-me`;
+const STARTED_BY_ME_RUNS = `${APP_ROUTES.runs}?quick=mine`;
 
 type Count =
   { days: AnalyticsDays; runs: number; more: boolean } | { days: AnalyticsDays; failed: true };

@@ -481,8 +481,8 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, status, run)
 }
 
-// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.
-// agent_type_id, state and trigger_kind may repeat; started_by=trigger keeps runs a trigger started, and started_by_user keeps runs whose sender was matched to that user id, or to the caller for me.
+// handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&mine=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.
+// agent_type_id, state and trigger_kind may repeat; started_by=trigger keeps runs a trigger started, mine=true keeps runs the caller created or whose sender was matched to the caller, and started_by_user keeps runs whose sender was matched to that user id, or to the caller for me.
 func (c *Controller) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()

@@ -5,18 +5,16 @@ import type { RunState } from '@runkora/shared/api';
 /** Runs per page; kora-agents serves at most 200. */
 export const RUNS_PAGE_SIZE = 50;
 
-export type QuickFilter = 'all' | 'waiting' | 'mine' | 'started-by-me' | 'active' | 'failed';
+export type QuickFilter = 'all' | 'waiting' | 'mine' | 'active' | 'failed';
 
 /**
- * The quick filters in chip order, with the run states each keeps. Mine is the runs I started
- * here; Started by me is the runs an integration's trigger started for me. The API takes the two
- * as separate filters that narrow together, so they are separate chips.
+ * The quick filters in chip order, with the run states each keeps. Mine is every run I
+ * started: in the console or the API, or through an integration trigger that matched me.
  */
 export const QUICK_FILTERS: { value: QuickFilter; label: string; states?: RunState[] }[] = [
   { value: 'all', label: 'All' },
   { value: 'waiting', label: 'Waiting', states: ['idle'] },
   { value: 'mine', label: 'Mine' },
-  { value: 'started-by-me', label: 'Started by me' },
   { value: 'active', label: 'Active', states: ['pending', 'starting', 'active', 'completing'] },
   { value: 'failed', label: 'Failed', states: ['failed', 'budget_exhausted'] },
 ];
@@ -52,8 +50,7 @@ export function runFilterParams(filters: RunFilters): URLSearchParams {
   const params = new URLSearchParams();
   const states = QUICK_FILTERS.find((f) => f.value === filters.quick)?.states;
   if (states) params.set('state', states.join(','));
-  if (filters.quick === 'mine') params.set('created_by', 'me');
-  if (filters.quick === 'started-by-me') params.set('started_by_user', 'me');
+  if (filters.quick === 'mine') params.set('mine', 'true');
   if (filters.agentTypeId) params.set('agent_type_id', filters.agentTypeId);
   if (filters.source) params.set('trigger_kind', filters.source);
   const q = filters.query.trim();

@@ -124,11 +124,12 @@ describe('RunsPage', () => {
     expect(nav.push).not.toHaveBeenCalled();
   });
 
-  it('offers Started by me beside Mine, and keeps it in the URL', () => {
+  it('offers Mine and no Started by me chip', () => {
     renderWithProviders(<RunsPage />);
     expect(screen.getByRole('button', { name: /^Mine/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Started by me/ }));
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?quick=started-by-me');
+    expect(screen.queryByRole('button', { name: /^Started by me/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Mine/ }));
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?quick=mine');
   });
 
   it('keeps query params it does not own', () => {

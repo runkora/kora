@@ -229,6 +229,9 @@ func TestParseRunFilters(t *testing.T) {
 			t.Errorf("trigger_kind=%s gave %v, %v", kind, p.TriggerKinds, apiErr)
 		}
 	}
+	if p, _, apiErr := parseRunFilters(url.Values{"mine": {"true"}}); apiErr != nil || !p.Mine {
+		t.Errorf("mine=true gave %v, %v", p.Mine, apiErr)
+	}
 	for _, user := range []string{"me", "usr-1"} {
 		if p, _, apiErr := parseRunFilters(url.Values{"started_by_user": {user}}); apiErr != nil || p.StartedByUser != user {
 			t.Errorf("started_by_user=%s gave %q, %v", user, p.StartedByUser, apiErr)
@@ -251,6 +254,7 @@ func TestHandleListRuns_BadFilterNamesItsField(t *testing.T) {
 		"limit=ten":                          "limit",
 		"cursor=%21%21":                      "cursor",
 		"created_by=user-1":                  "created_by",
+		"mine=false":                         "mine",
 		"started_by_user=" + strings.Repeat("x", 256): "started_by_user",
 	} {
 		w := getRequest(t, c.handleListRuns, query)
@@ -520,6 +524,11 @@ func TestMatchesRun_Filters(t *testing.T) {
 		run  Run
 		want bool
 	}{
+		{"mine, a run the caller created", RunListQuery{Scope: asAlice, Mine: true}, alice, true},
+		{"mine, the caller's event", RunListQuery{Scope: asAlice, Mine: true}, sent("alice", "link"), true},
+		{"mine, another person's event", RunListQuery{Scope: asAlice, Mine: true}, sent("bob", "email"), false},
+		{"mine, another's run", RunListQuery{Scope: asAlice, Mine: true}, hook, false},
+		{"mine, no subject", RunListQuery{Mine: true}, sent("", "none"), false},
 		{"started_by_user=me, the caller's event", RunListQuery{Scope: asAlice, StartedByUser: "me"}, sent("alice", "link"), true},
 		{"started_by_user=me, another person's event", RunListQuery{Scope: asAlice, StartedByUser: "me"}, sent("bob", "email"), false},
 		{"started_by_user=me, a run the caller created", RunListQuery{Scope: asAlice, StartedByUser: "me"}, alice, false},
