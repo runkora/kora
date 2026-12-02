@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -169,7 +170,58 @@ func jsonResult(body json.RawMessage, err error) (*sdk.CallToolResult, error) {
 	if err != nil {
 		return toolError(err), nil
 	}
-	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(body)}}}, nil
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: capResponse(string(body))}}}, nil
+}
+
+// maxResponseBytes is the backstop cap on one tool response, marker included.
+// Tools that shape their own output stay well under it; it only stops an
+// unshaped or unexpectedly large body from overflowing the caller's tool-result
+// limit. See docs/adr/2026-12-02-mcp-response-cap-and-compact-defaults.md.
+const maxResponseBytes = 25_000
+
+// truncationMarkerRoom is the space reserved inside the cap for the marker that
+// capResponse appends, so the whole response stays within maxResponseBytes.
+const truncationMarkerRoom = 300
+
+// cutOnRune returns the longest prefix of s that is at most max bytes and ends
+// on a UTF-8 rune boundary.
+func cutOnRune(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// truncateString cuts s to at most max bytes on a rune boundary and appends a
+// marker holding the original size. A string already within max is returned
+// unchanged. The marker is extra to max.
+func truncateString(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return cutOnRune(s, max) + fmt.Sprintf("… [truncated: original %d bytes]", len(s))
+}
+
+// capResponse applies the response cap. A body over the cap is cut on a rune
+// boundary and a marker follows the cut text, outside any JSON. The result is
+// truncated text, not parseable JSON.
+func capResponse(body string) string {
+	if len(body) <= maxResponseBytes {
+		return body
+	}
+	marker := fmt.Sprintf("\n[truncated: response was %d bytes, limit is %d. Narrow it with limit, cursor or filters.]", len(body), maxResponseBytes)
+	room := maxResponseBytes - truncationMarkerRoom
+	if room < 0 {
+		room = 0
+	}
+	return cutOnRune(body, room) + marker
 }
 
 func toolError(err error) *sdk.CallToolResult {
