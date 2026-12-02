@@ -792,6 +792,17 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	return at, nil
 }
 
+// ReconcileGrant rewrites the policy-service grant of at from its stored spec. A declared agent
+// is applied again on every operator resync, so a scope that left the vocabulary and came back
+// is restored without an Agent change. EnsureAgentGrant is idempotent: a grant that already
+// matches causes no create or delete.
+func (s *AgentTypeService) ReconcileGrant(ctx context.Context, at AgentType) error {
+	if err := s.k8s.EnsureAgentGrant(ctx, at, s.cfg.TenantNamespaceFn(at.TenantID)); err != nil {
+		return fmt.Errorf("reconcile agent grant: %w", err)
+	}
+	return nil
+}
+
 // grantAffected reports whether req changes a field compiled into the grant.
 func grantAffected(req UpdateAgentTypeRequest) bool {
 	return req.GrantScopes != nil || req.ModelID != nil || req.Budget != nil || req.Connectivity != nil || req.Connectors != nil || req.MCPTools != nil || req.Environments != nil
