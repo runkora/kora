@@ -1,6 +1,6 @@
 # Integration Account Links and Run Attribution
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-02)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). A person links their GitHub or Slack account to their kora account, and a run started by that person's event records them.
@@ -184,8 +184,16 @@ type EmailMatcher interface {
 // id only, so the console can show a name for a sender no one has linked.
 type NameReader interface {
 	// DisplayName returns the sender's name, "" for an account the outside
-	// system does not know.
-	DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error)
+	// system does not know. organization is the outside account the
+	// integration connects.
+	DisplayName(ctx context.Context, apiURL, botToken, organization, externalUserID string) (string, error)
+}
+
+// MemberChecker is implemented by an AccountReader whose sign-in does not
+// report the outside account the person signed in to. Identity stores a link
+// only for a member of the integration's outside account.
+type MemberChecker interface {
+	IsMember(ctx context.Context, apiURL, botToken, organization, externalUserID string) (bool, error)
 }
 
 type OAuthConfig struct {
@@ -230,6 +238,7 @@ type ExternalAccount struct {
 
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
 *   **Slack:** The sign-in is Slack's OAuth v2 flow. The authorize URL carries the user scope `users:read` in `user_scope` and no bot scope, and `OrganizationParam` is `team`. `Exchange` calls `oauth.v2.access` and returns the user token with `authed_user.id` and `team.id`. `Account` calls `users.info` for that user with the user token and returns the user id, the display name (else the real name, else the handle) and the team id. Slack implements `EmailMatcher` and `NameReader` with `users.info` and the bot token.
+*   **Plane:** [Plane Integration](2026-12-02-plane-integration.md) defines the sign-in. Plane implements `NameReader` and `MemberChecker` with the workspace members API and the workspace API token. Before it stores a link, identity calls `IsMember` and answers `wrong_organization` for a person outside the workspace.
 
 `users:read` is the scope `users.info` requires (https://docs.slack.dev/reference/methods/users.info). It reads member profiles without their email. Acting as the person will add user scopes to the same authorize URL. Slack adds the requested scopes to the ones the person already granted (https://docs.slack.dev/authentication/installing-with-oauth/), and the link flow and the link row do not change.
 
