@@ -2,10 +2,11 @@
 
 <!-- Filename: 2026-10-15-same-host-connection-selection.md -->
 
-**Status:** Accepted (the qualified-grants lookup rule superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md))  
+**Status:** Accepted (the qualified-grants lookup rule superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md), Amended 2026-12-01)  
 **Date:** 2026-10-15  
 **Deciders:** Justin Wilkin  
-**Technical Story:** Two GitHub App connections for different GitHub organizations in one tenant.
+**Technical Story:** Two GitHub App connections for different GitHub organizations in one tenant.  
+**Amended by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 10 (2026-12-01). Each GitHub App connection is the child of the GitHub `Integration` for its organization. The Connection webhook's conflict rule ignores a `github_app` connection with no `Integration` owner, and the aggregator leaves that connection out of `connections.json`.
 
 ---
 

@@ -67,11 +67,11 @@ spec:
   size: { cpu: "2", memory: 4Gi, disk: 10Gi }
   egressHosts: [proxy.golang.org]
   connectors:
-    - connection: github
+    - connection: github-example-org
       actions: [read]
 ```
 
-`sandboxImage` and each `connection` name a `SandboxImage` or a `Connection` in the same namespace. See [Create an environment](create-an-environment.md) for images and sizes.
+`sandboxImage` and each `connection` name a `SandboxImage` or a `Connection` in the same namespace. The `github-example-org` connection is the one the GitHub `Integration` of that name projects. See [Create an environment](create-an-environment.md) for images and sizes.
 
 ## Create an agent
 
@@ -93,22 +93,22 @@ spec:
     - name: go-build
       default: true
   connectors:
-    - connection: github
+    - connection: github-example-org
       actions: [read, write]
   mcpTools:
-    - server: github
+    - server: github-example-org
       tools: [create_review]
   budget: { limitUSD: 50, resetCadence: monthly }
 ```
 
 - `model`: the family and name of a `VirtualModel`.
 - `environments`: the `Environment` resources the agent can use. Mark one as the default.
-- `mcpTools`: the tools the agent can call on each `MCPServer` in the tenant or system namespace.
+- `mcpTools`: the tools the agent can call on each `MCPServer` in the tenant or system namespace, including the MCP server an [`Integration`](integrations.md) projects under its own name.
 - `identityMode`: fixed once the agent exists. To change it, delete and recreate the `Agent`.
 - `framework`: `claude-code` (default), `codex` or `opencode`.
 - `connectivity`: `mode` is `none` (default), `whitelist` or `open`. `hosts` lists the hosts allowed in `whitelist` mode.
 - `scopes`: extra scopes on the agent's grant.
-- `maxConcurrentRuns`: the agent's concurrent run limit. Unset uses the install default.
+- `maxConcurrentRuns`: the agent's concurrent run limit, or the install default when unset.
 - `guardrails`: the loop guard's `repeatedCallWarn`, `repeatedCallPause`, `waitRearmWarn` and `waitRearmPause`. Each pause must be above its warn.
 - `budget`: `limitUSD`, `perRunLimitUSD` and `resetCadence` (`weekly` or `monthly`, `monthly` by default).
 

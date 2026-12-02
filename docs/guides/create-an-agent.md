@@ -23,7 +23,7 @@ Write the system instructions that describe how the agent works, then choose the
 
 The agent can only reach what you grant here. Every request is checked against these grants before it runs.
 
-- **MCP servers:** grant a whole server or individual tools. Each tool you grant becomes a scope such as `mcp:github:create_issue:use`.
+- **MCP servers:** grant a whole server or individual tools. Each tool you grant becomes a scope such as `mcp:github-example-org:create_issue:use`.
 - **Connections:** grant the actions the agent may take on each connected system. For systems such as GitHub, you can narrow the grant to selected repositories. The agent never sees the connection's credential.
 - **Network egress:** choose `None` for platform services only, `Allowlist` for the hosts you list, or `Open` for any host. Credentialed systems are still reached only through connections.
 - **Environments:** attach the [environments](../concepts/sandboxes.md) the agent may run its sandboxes in. The first one becomes the default. An agent with none runs on the `kora-base` image at the default size.

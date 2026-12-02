@@ -27,9 +27,9 @@ The two take different paths through kora. MCP calls go from the agent runtime p
 
 ## MCP servers
 
-Platform teams can [register an MCP server](../guides/register-mcp-server.md) with the tool gateway to provide access to the systems agents require.
+Platform teams can [register an MCP server](../guides/register-mcp-server.md) with the tool gateway to provide access to the systems agents require. A GitHub [integration](../guides/integrations.md) projects the MCP server for GitHub's tools. The tool gateway sends that server a token that the egress gateway mints from the integration's connection.
 
-The tool gateway routes every MCP call and serves an `OAuth 2.1` protected endpoint for humans and agents alike. On a configurable interval, the gateway introspects each server's tools and publishes a scope per tool, such as `mcp:github:create_issue:use`. This allows platform teams to grant an agent the tools it needs from a server and nothing more. When an MCP client or agent calls the MCP `tools/list`, it is provided only the tools it has access to, even if the server has more tools available.
+The tool gateway routes every MCP call and serves an `OAuth 2.1` protected endpoint for humans and agents alike. On a configurable interval, the gateway introspects each server's tools and publishes a scope per tool, such as `mcp:github-example-org:create_issue:use`. This allows platform teams to grant an agent the tools it needs from a server and nothing more. When an MCP client or agent calls the MCP `tools/list`, it is provided only the tools it has access to, even if the server has more tools available.
 
 ## Connections
 
@@ -45,3 +45,4 @@ Each environment also lists hosts its sandboxes may reach without a connection, 
 - [JIT credential brokering in the egress gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md)
 - [Agent pod egress lockdown](../adr/2026-09-30-agent-pod-egress-lockdown.md)
 - [Sandbox environments](../adr/2026-10-03-sandbox-environments.md)
+- [Integrations: contract and projection](../adr/2026-12-01-integrations-contract-and-projection.md)

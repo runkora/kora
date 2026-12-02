@@ -1,9 +1,9 @@
 # A GitHub Integration with its labeled Secret, a webhook trigger on it and a scheduled trigger.
-# The Integration projects the gitops-github trigger source and connection.
+# The Integration is named after its GitHub organization and projects the github-example-org trigger source and connection.
 apiVersion: v1
 kind: Secret
 metadata:
-  name: gitops-github
+  name: github-example-org
   namespace: kora-tenant-example
   labels:
     runkora.io/trigger-source: "true"
@@ -17,7 +17,7 @@ stringData:
 apiVersion: runkora.io/v1alpha1
 kind: Integration
 metadata:
-  name: gitops-github
+  name: github-example-org
   namespace: kora-tenant-example
   annotations:
     runkora.io/repository: github.com/runkora/kora
@@ -27,8 +27,8 @@ spec:
     appId: "1"
     installationId: 1
     owner: example-org
-    privateKeyRef: {name: gitops-github, key: private-key.pem}
-    webhookSecretRef: {name: gitops-github, key: webhook-secret}
+    privateKeyRef: {name: github-example-org, key: private-key.pem}
+    webhookSecretRef: {name: github-example-org, key: webhook-secret}
   # No MCP server: GitHub's hosted server needs a token from a real App.
   tools:
     enabled: false
@@ -42,7 +42,7 @@ metadata:
     runkora.io/repository: github.com/runkora/kora
 spec:
   kind: webhook
-  integration: gitops-github
+  integration: github-example-org
   eventType: pull_request
   match:
     action: [opened]

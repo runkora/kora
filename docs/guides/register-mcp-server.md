@@ -4,6 +4,8 @@ An MCP server exposes tools an agent can call. Registering it as an `MCPServer` 
 
 An `MCPServer` in `kora-system` is registered as platform-global, its tools become available to every tenant, like the kora MCP. When registered in a tenant namespace, it belongs to that tenant alone.
 
+GitHub's MCP server comes from a GitHub `Integration`, and a Slack `Integration` declares a Slack MCP server with `endpoints.mcp`. See [Connect GitHub and Slack](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
+
 The following guide assumes kora is already installed. See [Deploying runkora](deployment.md) for the install.
 
 ## Registering an MCP server
@@ -14,12 +16,12 @@ kora runs on a BYO MCP server model. You can register that MCP using the `MCPSer
 apiVersion: runkora.io/v1alpha1
 kind: MCPServer
 metadata:
-  name: github
+  name: tracker
   namespace: kora-tenant-example
 spec:
-  displayName: GitHub
-  description: GitHub issues, pull requests, and repositories.
-  endpoint: http://github-mcp.kora-tenant-example.svc:8000/mcp
+  displayName: Tracker
+  description: Issues and projects in the team's issue tracker.
+  endpoint: http://tracker-mcp.kora-tenant-example.svc:8000/mcp
   transport: streamable-http
   reintrospectIntervalSeconds: 900
   callerIdentity: none
@@ -28,10 +30,10 @@ spec:
 - `endpoint`: the URL of the MCP server, either its in-cluster Service or an external HTTPS URL. The operator marks a CR `Invalid` when the URL contains userinfo or a query string. The tool-gateway does not follow redirects from the endpoint.
 - `displayName` and `description`: shown in the tool catalog.
 - `transport`: `streamable-http`, the default and only supported transport.
-- `reintrospectIntervalSeconds`: how often the tool-gateway re-introspects the tool surface. `0` re-introspects on registry reload only, once the server has been reached. A server the gateway has never reached is retried on a short backoff whatever this is set to, because it has no tools to serve until it answers.
+- `reintrospectIntervalSeconds`: how often the tool-gateway re-introspects the tool surface. `0` re-introspects on registry reload only, once the server has been reached. A server the gateway has never reached is retried on a short backoff whatever this is set to.
 - `callerIdentity`: `none` (the default) has the server act as itself with its own credential. `forward` passes the caller's bearer token, letting the server act as the caller against first-party kora APIs. For a delegated run it also passes the run's delegation token. `forward` is allowed only on a global (`kora-system`) server. A tenant-namespaced CR that sets it is rejected with status `Invalid`. Every server, whatever its `callerIdentity`, receives the run an agent calls from in the `X-Kora-Run-Id` header.
 - `workload.selector`: the labels of the pods serving `endpoint`, in this CR's namespace. Naming them lets kora skip the injection those pods must not carry and generate the policies that let the tool-gateway reach them. Omit it for a global server, or one reached at an external URL.
-- `auth.headers`: the credential headers the tool-gateway sends to the server. See [Servers that need a credential](#servers-that-need-a-credential).
+- `auth`: static `headers` read from a Secret, or a `connection` that mints a token. See [Servers that need a credential](#servers-that-need-a-credential).
 
 An `MCPServer` is declarative, applied the way you manage the rest of your cluster. Commit it to your GitOps repository, or `kubectl apply` it for a quick start. Check its status:
 
@@ -49,22 +51,22 @@ The `MCPServer` CR is only the registration into kora's tool-gateway. You deploy
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: github-mcp
+  name: tracker-mcp
   namespace: kora-tenant-example
 spec:
   selector:
     matchLabels:
-      app: github-mcp
+      app: tracker-mcp
   template:
     metadata:
       labels:
-        app: github-mcp                      # matched by spec.workload.selector
+        app: tracker-mcp                     # matched by spec.workload.selector
     spec:
       securityContext:                       # tenant namespaces enforce the restricted Pod Security Standard
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: github-mcp
+        - name: tracker-mcp
           image: <your MCP server image, serving Streamable HTTP>
           securityContext:
             runAsNonRoot: true
@@ -74,20 +76,20 @@ spec:
           ports:
             - containerPort: 8000
           env:                               # the server authenticates upstream itself
-            - name: GITHUB_APP_PRIVATE_KEY
+            - name: TRACKER_API_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: github-app-key
-                  key: key.pem
+                  name: tracker-api-token
+                  key: token
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: github-mcp
+  name: tracker-mcp
   namespace: kora-tenant-example
 spec:
   selector:
-    app: github-mcp
+    app: tracker-mcp
   ports:
     - name: http               # Istio reads the protocol from this
       appProtocol: http
@@ -99,7 +101,7 @@ Name the Service port `http` and set `appProtocol: http`. Istio derives a port's
 
 Point `spec.workload.selector` at those pod labels and kora handles the rest. It generates a `NetworkPolicy` admitting only the tool-gateway on the endpoint's port, and an Istio `AuthorizationPolicy` admitting only the tool-gateway's workload identity.
 
-A tool's scope only lets a caller call the tool. The tool-gateway ignores `_meta["kora/requires"]` on tools from a tenant server, so a tenant server's tools confer no other scope.
+A tool's scope only lets a caller call the tool. The tool-gateway ignores `_meta["kora/requires"]` on tools from a tenant server, and a tenant server's tools confer no other scope.
 
 The MCP endpoint has no authentication of its own and holds whatever upstream credential the server uses. The generated policies and scope vocabulary are what control access to the server via the tool-gateway.
 
@@ -138,6 +140,12 @@ spec:
 With this configuration the tool-gateway sends `Authorization: Bearer <key>` on introspection and on every tool call. Tool scopes still decide which agents and users can call each tool.
 
 A server can list up to eight headers. A header name uses letters, digits and hyphens and is at most 64 characters long. The operator rejects headers that HTTP, MCP or kora already set, such as `Host`, `Content-Type`, `Mcp-Session-Id`, `X-Forwarded-*` and `X-Envoy-*`. A server with `spec.auth` cannot also set `callerIdentity: forward`.
+
+### Credentials minted from a connection
+
+`spec.auth` takes exactly one of `headers` and `connection`. `auth.connection` names a `Connection` in the server's namespace, and the tool-gateway sends a token minted from that connection as `Authorization: Bearer <token>`. The tool-gateway asks the egress gateway for the token on each upstream session and keeps no copy.
+
+The operator accepts `auth.connection` only on the MCP server an `Integration` projects beside that connection. Both must be children of the same `Integration` and match what it projects now. The operator marks any other server that sets `auth.connection` as `Invalid` and leaves it out of the registry. A GitHub integration sets `auth.connection` on its MCP server for you.
 
 ### Rotating a credential
 

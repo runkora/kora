@@ -2,7 +2,7 @@
 
 **Status:** Draft
 **Created:** 2026-05-11
-**Last Updated:** 2026-05-11
+**Last Updated:** 2026-12-01
 **Owner:** Frontend Team
 **Stakeholders:** Frontend Engineering, Platform Engineering
 
@@ -318,6 +318,8 @@ The profile page shows the person as the page header: name, email, principal ID 
 
 - [ADR-0037](../adr/2026-04-14-frontend-policy-projection.md) - Frontend policy projection
 - [Personal Access Tokens PRD](./personal-access-tokens.md) - PAT backend API (consumed by this feature)
+- [Profile Page Architecture](../adr/2026-05-13-profile-page-architecture.md) - The page's server-side fetches
+- [Integration Account Links and Run Attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md) - The linked accounts table and the link routes it calls
 
 ### References
 

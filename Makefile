@@ -778,7 +778,7 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@if [ -f secrets/kora-github-app.pem ]; then \
 		kubectl create secret generic github-app-key -n kora-tenant-example --from-file=key.pem=secrets/kora-github-app.pem --dry-run=client -o yaml | kubectl label --local -f - runkora.io/trigger-source=true -o yaml | kubectl apply -f - ; \
 		kubectl apply -f deploy/local/integrations/github.yaml ; \
-		echo "  ✓ GitHub integration declared from secrets/kora-github-app.pem"; \
+		echo "  ✓ GitHub integration github-clear-route declared from secrets/kora-github-app.pem"; \
 	else \
 		echo "  (no secrets/kora-github-app.pem — skipping the GitHub integration; it is optional)"; \
 	fi

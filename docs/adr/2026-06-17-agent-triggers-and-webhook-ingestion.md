@@ -2,10 +2,12 @@
 
 <!-- Filename: 2026-06-17-agent-triggers-and-webhook-ingestion.md -->
 
-**Status:** Accepted (Decision item 3 superseded in part by [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) 2026-09-29; Amended 2026-10-31)
+**Status:** Accepted (Decision item 3 superseded in part by [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) 2026-09-29; Amended 2026-10-31; GitHub adapter location and API-created GitHub sources superseded in part by [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) 2026-12-01)
 **Date:** 2026-06-17
 **Deciders:** Justin Wilkin, Platform Engineering
 **Technical Story:** [PRD: Agent Triggers](../prd/agent-webhook-triggers.md) — start agent runs automatically in response to external events (first use case: trigger agents on GitHub pull requests).
+
+> **Superseded in part (2026-12-01).** The GitHub webhook adapter lives in `backend/internal/platform/integrations/github`. A GitHub trigger source exists only as the child of a GitHub `Integration`, and `POST /api/v1/trigger-sources` refuses the provider `github`. [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 1 and 10, defines both.
 
 ---
 

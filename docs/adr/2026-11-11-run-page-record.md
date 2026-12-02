@@ -1,9 +1,10 @@
 # Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops
 
-**Status:** Accepted (generic webhook summary superseded in part 2026-11-23)  
+**Status:** Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01)  
 **Date:** 2026-11-11  
 **Deciders:** Platform Team  
-**Technical Story:** The run page redesign (`docs/prd/run-page.md`)
+**Technical Story:** The run page redesign (`docs/prd/run-page.md`)  
+**Amended by:** [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md), section 8 (2026-12-01). The `actor` of a `RunEventSummary` gains an optional `external_id`, the outside user id the GitHub and Slack adapters read.
 
 ---
 

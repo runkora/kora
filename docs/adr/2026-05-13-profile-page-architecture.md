@@ -1,6 +1,6 @@
 # Profile Page Architecture
 
-**Status:** Proposed
+**Status:** Proposed (page composition superseded in part 2026-12-01)
 **Date:** 2026-05-13
 **Deciders:** Frontend Team, Platform Engineering
 **Technical Story:** [Profile Page PRD](../prd/profile-page.md) — kora has no centralised view where users can inspect their identity, permissions, or API tokens. The profile page gives every authenticated user a single screen answering "who am I, what can I do, and what tokens have I issued?" — accessible from a popover menu in the sidebar footer.

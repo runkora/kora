@@ -1,6 +1,6 @@
 kora CRDs installed: koratenants, connections, oauthclients, mcpservers, inferenceproviders, sandboximages,
 virtualmodels, environments, agents, triggersources, triggers, policyroles,
-graders, skillmarketplaces (runkora.io).
+graders, skillmarketplaces, integrations (runkora.io).
 
 Install the kora chart next, into the namespace kora will run in:
 

@@ -7,13 +7,13 @@ runkora denies every request unless a grant or a role held by the caller covers 
 A scope has the form `{resource_type}:{path...}:{action}`:
 
 ```
-inference:invoke                       reach the LLM endpoints
-inference:anthropic:use                every Anthropic model
-agents:runs:coder:write                start and steer runs of the coder agent
-connection:github:issues:write         write GitHub issues through the github connection
-mcp:invoke                             reach the MCP tool gateway
-mcp:gmail:send_email:use               call one Gmail MCP tool
-platform:grants:write                  manage grants
+inference:invoke                             reach the LLM endpoints
+inference:anthropic:use                      every Anthropic model
+agents:runs:coder:write                      start and steer runs of the coder agent
+connection:github-example-org:issues:write   write GitHub issues through the github-example-org connection
+mcp:invoke                                   reach the MCP tool gateway
+mcp:gmail:send_email:use                     call one Gmail MCP tool
+platform:grants:write                        manage grants
 ```
 
 A scope covers another scope when both have the same resource type and action and its path is a prefix of the other's path. `agents:runs:write` covers `agents:runs:coder:write`. A two-part scope such as `inference:invoke` covers every `inference:...:invoke` scope. There are no wildcards.
@@ -150,7 +150,7 @@ PUT /api/v1/policy/roles
 }
 ```
 
-The `scopes` list replaces the role's scopes in full. Every scope must be in the vocabulary. A repository-qualified connection scope such as `connection:github:issues:kora:write` is accepted when its unqualified base is registered. A role accepts `egress:connect` and rejects per-host (`egress:<host>:connect`) and connector egress scopes. Those scopes belong in agent grants.
+The `scopes` list replaces the role's scopes in full. Every scope must be in the vocabulary. A repository-qualified connection scope such as `connection:github-example-org:issues:kora:write` is accepted when its unqualified base is registered. A role accepts `egress:connect` and rejects per-host (`egress:<host>:connect`) and connector egress scopes. Those scopes belong in agent grants.
 
 **Change a Role's Budget:**
 

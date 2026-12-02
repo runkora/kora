@@ -67,6 +67,23 @@ A run started by a [trigger](../guides/create-a-trigger.md) links back to the ev
 
 Only kora can add links to a run.
 
+## Who started a run
+
+A run a person starts records that person. A run a trigger starts records the trigger and the delivery that started it. When the trigger listens on an [integration](../guides/integrations.md)'s source, the run also records the sender: the GitHub or Slack account that caused the event, the kora user it was matched to, and the match method (`link`, `email` or `none`). A later event that joins the run records its own sender on its message, and the run keeps the sender it started with.
+
+The match is a record. The run's creator stays the trigger, and the matched person gains no access to the run and is charged no budget.
+
+The agent reads the sender in the header kora puts before each trigger message:
+
+```text
+[kora: from trigger pr-review (id 3f9c2a71), delivery 7b21e0d4, sent by Dana Lee (linked account)]
+[kora: from trigger slack-mentions (id 51ad9e02), delivery 0e4f6c13, sent by Slack account dana (not linked to a person)]
+```
+
+A linked sender appears as the person's display name and how the account was linked. An unmatched sender, and a matched person whose display name kora fills from their subject, appear as the provider and the name of the outside account. The sender chooses that name. A Slack sender's name comes from the integration's bot token, and with no `slack.botTokenRef` an unmatched Slack sender adds nothing to the header. The header carries no outside user id and no kora user id.
+
+`GET /api/v1/runs` and `GET /api/v1/runs/stream` take `started_by_user`, a user id or `me`, and keep the runs the caller can already read whose sender was matched to that person. Their `q` search also matches the sender's name and the matched person's display name. `GET /v1/analytics/started-by` totals the model usage of trigger-started runs for each matched person and needs `platform:analytics:read`. In the kora MCP server, `runs.list` takes the same `started_by_user` argument and `analytics.started_by` reads the same usage.
+
 ## Grades
 
 A run of an agent that has [Graders](graders.md) is graded when it ends. Each Grader gives the run a verdict of `pass`, `fail` or `uncertain`, or a status such as `not_applicable` when it does not apply. A run that has not ended has no grade. The run page shows the grades in its rail, and the agent's Runs tab can filter runs by grade.
@@ -82,3 +99,5 @@ When a run ends, its [sandbox](sandboxes.md) and anything installed or cached in
 - [Run sources](../adr/2026-11-07-run-sources.md)
 - [Graders](../adr/2026-11-19-graders.md)
 - [Agent cold tier](../adr/2026-11-22-agent-cold-tier.md)
+- [Message sender header](../adr/2026-11-27-message-sender-header.md)
+- [Integration account links and run attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md)
