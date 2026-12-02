@@ -1,4 +1,14 @@
-import type { Integration, IntegrationFault, IntegrationProvider, MemberRow } from '../_types';
+import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
+import type {
+  Integration,
+  IntegrationFault,
+  IntegrationLinkCounts,
+  IntegrationMember,
+  IntegrationMembersResponse,
+  IntegrationProvider,
+} from '@runkora/shared/api';
+import { MEMBERS_PAGE_SIZE } from '../_types';
+import type { IntegrationsList } from '../_types';
 
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
@@ -69,7 +79,13 @@ export interface IntegrationParams {
   triggers?: boolean;
 }
 
-/** One integration, from the few things the stories vary. */
+/** An integration as the API returns it, with the tenant's members and their link to it. */
+export interface MockIntegration {
+  integration: Integration;
+  people: { members: IntegrationMember[]; linked: number };
+}
+
+/** One integration and its people, from the few things the stories vary. */
 export function buildIntegration({
   name,
   provider,
@@ -78,30 +94,35 @@ export function buildIntegration({
   linked = provider === 'github' ? 8 : 10,
   byEmail = 0,
   triggers = true,
-}: IntegrationParams): Integration {
-  const members = PEOPLE.map((person, i): MemberRow => {
+}: IntegrationParams): MockIntegration {
+  const members = PEOPLE.map((person, i): IntegrationMember => {
     const handle = person.toLowerCase().replace(' ', '.');
-    const isLinked = i < linked;
-    // GitHub shows a login. Slack shows the display name, never the user id.
-    const outsideName = provider === 'github' ? handle.replace('.', '-') : person;
+    const member = { id: `usr_${handle}`, email: `${handle}@example.org`, display_name: person };
+    if (i >= linked) return { ...member, method: null };
     return {
-      name: person,
-      email: `${handle}@example.org`,
-      account: isLinked ? outsideName : null,
-      method: !isLinked ? null : i >= linked - byEmail ? 'email' : 'link',
-      linkedAt: isLinked
-        ? new Date(Date.now() - (i * 5 + 2) * DAY - i * 3 * HOUR).toISOString()
-        : null,
+      ...member,
+      // GitHub shows a login. Slack shows the display name, never the user id.
+      external_display_name: provider === 'github' ? handle.replace('.', '-') : person,
+      method: i >= linked - byEmail ? 'email' : 'link',
+      linked_at: new Date(Date.now() - (i * 5 + 2) * DAY - i * 3 * HOUR).toISOString(),
     };
   });
   return {
-    name,
-    provider,
-    account,
-    ...(fault !== undefined && { fault: faultOf(fault, name) }),
-    triggers: triggers ? USED_BY[provider].triggers : 0,
-    agents: USED_BY[provider].agents,
-    members,
+    integration: {
+      name,
+      provider,
+      display_name: account,
+      repository: 'github.com/example-org/platform-config',
+      trigger_source: name,
+      connection: provider === 'github' ? name : '',
+      mcp_server: provider === 'github' ? name : '',
+      webhook_path: '/api/v1/webhooks/0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11',
+      account_linking: { enabled: true, email_matching: byEmail > 0 },
+      triggers: triggers ? USED_BY[provider].triggers : 0,
+      agents: USED_BY[provider].agents,
+      ...(fault !== undefined && { fault: faultOf(fault, name) }),
+    },
+    people: { members, linked: Math.min(linked, PEOPLE.length) },
   };
 }
 
@@ -118,20 +139,20 @@ export const SLACK_NEEDS_SETUP = buildIntegration({
   linked: 0,
 });
 
-export const DEFAULT_INTEGRATIONS: Integration[] = [GITHUB, SLACK, SLACK_NEEDS_SETUP];
+export const DEFAULT_INTEGRATIONS: MockIntegration[] = [GITHUB, SLACK, SLACK_NEEDS_SETUP];
 
 function many(
   name: string,
   account: string,
   linked: number,
   fault?: IntegrationFault['kind'],
-): Integration {
+): MockIntegration {
   const provider = name.startsWith('github') ? 'github' : 'slack';
   return buildIntegration({ name, provider, account, linked, fault });
 }
 
 /** Twelve integrations with long names and every fault. */
-export const MANY_INTEGRATIONS: Integration[] = [
+export const MANY_INTEGRATIONS: MockIntegration[] = [
   GITHUB,
   many('github-example-org-open-source-and-community-repositories', 'example-org-oss', 6),
   many('github-sandbox', 'example-org-sandbox', 9),
@@ -145,3 +166,54 @@ export const MANY_INTEGRATIONS: Integration[] = [
   many('github-infrastructure-live', 'example-org-infra', 10, 'out_of_sync'),
   many('slack-partners', 'Partners', 4),
 ];
+
+/** The list the BFF returns for these integrations. `people: false` is a reader who cannot see the tenant's people. */
+export function listOf(rows: MockIntegration[], people = true): IntegrationsList {
+  const linkCounts: IntegrationLinkCounts = {
+    members: PEOPLE.length,
+    linked: Object.fromEntries(rows.map((row) => [row.integration.name, row.people.linked])),
+  };
+  return {
+    integrations: rows.map((row) => row.integration),
+    linkCounts: people ? linkCounts : null,
+  };
+}
+
+/** A BFF failure with the status a story needs. */
+export function failure(status: number): Response {
+  return new Response(JSON.stringify({ code: 'error', message: 'error' }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+/** One page of members as identity answers it: searched, filtered, in name order. */
+export function membersPage(
+  { people }: MockIntegration,
+  query: URLSearchParams,
+): IntegrationMembersResponse {
+  const search = (query.get('search') ?? '').toLowerCase();
+  const state = query.get('state');
+  const page = Number(query.get('page') ?? '1');
+  const matches = people.members
+    .filter((m) => `${m.display_name} ${m.email}`.toLowerCase().includes(search))
+    .filter((m) => !state || (state === 'linked') === (m.method !== null))
+    .sort((a, b) => a.display_name.localeCompare(b.display_name));
+  return {
+    members: matches.slice((page - 1) * MEMBERS_PAGE_SIZE, page * MEMBERS_PAGE_SIZE),
+    total: matches.length,
+    linked: people.linked,
+    page,
+    limit: MEMBERS_PAGE_SIZE,
+  };
+}
+
+/** The BFF routes of one integration's page. */
+export function detailRoutes(mock: MockIntegration): MockRoutes {
+  return {
+    'GET /api/integrations/:name': { data: mock.integration },
+    'GET /api/integrations/:name/members': ({ url }: MockRequest) => ({
+      data: membersPage(mock, url.searchParams),
+    }),
+  };
+}

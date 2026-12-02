@@ -158,6 +158,27 @@ describe('DashboardSidebar', () => {
       expect(screen.getByRole('link', { name: /agents/i })).toBeInTheDocument();
     });
 
+    it('hides Integrations without platform:integrations:read', () => {
+      renderSidebar();
+      expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument();
+    });
+
+    it('keeps Integrations active on an integration page', () => {
+      vi.mocked(useSession).mockReturnValueOnce({
+        scopes: ['platform:integrations:read'],
+        user: null,
+        loaded: true,
+      });
+      vi.mocked(usePathname).mockReturnValueOnce(
+        APP_ROUTES.integrations.detail('github-example-org'),
+      );
+      renderSidebar();
+      expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+    });
+
     it('hides Connections without platform:connections:read', () => {
       renderSidebar();
       expect(screen.queryByRole('link', { name: /connections/i })).not.toBeInTheDocument();

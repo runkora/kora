@@ -544,6 +544,23 @@ export const ApiRoute = {
       `${API_BASE}/events/stream?${params.toString()}`,
   },
 
+  /** The declared integrations, one integration, and its tenant members with their link state. */
+  integrations: {
+    list: (): `${typeof API_BASE}/integrations` => `${API_BASE}/integrations`,
+    detail: (name: string): `${typeof API_BASE}/integrations/${string}` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}`,
+    /** One page of members. An empty `search` or `state` is left out. */
+    members: (
+      name: string,
+      query: { search: string; state: string; page: number },
+    ): `${typeof API_BASE}/integrations/${string}/members?${string}` => {
+      const qs = new URLSearchParams({ page: String(query.page) });
+      if (query.search) qs.set('search', query.search);
+      if (query.state) qs.set('state', query.state);
+      return `${API_BASE}/integrations/${encodeURIComponent(name)}/members?${qs.toString()}`;
+    },
+  },
+
   /**
    * `/api/skills`
    *
@@ -610,6 +627,9 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['usage']['GET']>
   | ReturnType<(typeof ApiRoute)['events']['page']>
   | ReturnType<(typeof ApiRoute)['events']['stream']>
+  | ReturnType<(typeof ApiRoute)['integrations']['list']>
+  | ReturnType<(typeof ApiRoute)['integrations']['detail']>
+  | ReturnType<(typeof ApiRoute)['integrations']['members']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>
   | ReturnType<(typeof ApiRoute)['skillFile']['GET']>
   | ReturnType<(typeof ApiRoute)['usageBudget']['GET']>

@@ -1,7 +1,7 @@
 /**
- * Integration tests for the header of DashboardHeader in Skills.
+ * Integration tests for the header of DashboardHeader in Integrations and Skills.
  *
- * The overview shows the section title; a skill page shows the section and the
+ * An integration page shows the section and the integration's name. The Skills overview shows the section title; a skill page shows the section and the
  * skill's folder name, following the Agents detail pattern.
  *
  * `next/navigation` is mocked, so each test controls the path.
@@ -30,6 +30,15 @@ function renderHeader(pathname: string) {
 
 afterEach(() => {
   vi.mocked(usePathname).mockReset();
+});
+
+describe('DashboardHeader in Integrations', () => {
+  it('shows the section, and the integration name on its page', () => {
+    renderHeader(APP_ROUTES.integrations.detail('github-example-org'));
+
+    expect(screen.getByText('Integrations')).toBeInTheDocument();
+    expect(screen.getByText('github-example-org')).toBeInTheDocument();
+  });
 });
 
 describe('DashboardHeader in Skills', () => {

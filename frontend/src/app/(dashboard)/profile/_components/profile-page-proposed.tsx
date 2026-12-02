@@ -9,9 +9,8 @@
 import { Avatar, Button, CopyButton, DataTable, Heading, Icon, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import { fmtExpiry, isExpired } from '@runkora/utils';
-import { ProviderLogo } from '../../integrations/_components/provider-logo';
-import { ACCOUNT_KIND, PROVIDER_LABEL } from '../../integrations/_types';
-import type { IntegrationProvider } from '../../integrations/_types';
+import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
+import type { IntegrationProvider } from '@runkora/shared/api';
 import type { PAT, ScopesExplainResponse } from '../_types';
 import { ScopeList } from './scope-list';
 

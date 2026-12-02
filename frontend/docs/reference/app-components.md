@@ -143,3 +143,15 @@ const dot = RUN_STATE_DISPLAY[run.state];
 ```tsx
 <StarterMark row={run} />
 ```
+
+---
+
+## ProviderLogo
+
+**Import:** `import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components'`
+
+**When to use:** The mark of the outside system an integration connects, beside the account's name. `PROVIDER_LABEL` is the provider's name and `ACCOUNT_KIND` is its noun for the account.
+
+```tsx
+<ProviderLogo provider={integration.provider} size="lg" />
+```

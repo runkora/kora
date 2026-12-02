@@ -1,70 +1,69 @@
 'use client';
 
 /**
- * @tier 3: integrations-scoped. One integration: the account it connects, a
+ * @tier 3 — integrations-scoped. One integration: the account it connects, a
  * fault if it has one, the way to the triggers and agents that use it, and
  * the people who have linked an account. Read-only.
  */
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { Alert, EmptyState, Heading, Icon, Stack, Text } from '@runkora/hades';
-import { ACCOUNT_KIND, triggersHref } from '../_types';
-import type { Integration } from '../_types';
-import { faultVariant } from './integration-bits';
+import Link from 'next/link';
+import { Alert, EmptyState, Heading, Icon, Skeleton, Stack, Text } from '@runkora/hades';
+import { ACCOUNT_KIND, ProviderLogo } from '@runkora/components';
+import { loadErrorMessage } from '@runkora/lib/load-error';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { useLoad } from '../_hooks/use-load';
+import { fetchIntegration } from '../_services/integrations-api';
+import { faultVariant } from '../_types';
 import { IntegrationPeopleTab } from './integration-people-tab';
-import { ProviderLogo } from './provider-logo';
-
-interface IntegrationDetailPageProps {
-  name: string;
-  integration: Integration | null;
-  error: string | null;
-}
 
 const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
 
 /** A link in the header's meta line: the line's own colour, underlined only under the pointer or the keyboard. */
 function MetaLink({ href, children }: { href: string; children: string }) {
-  const router = useRouter();
-  const navigate = (to: string) => router.push(to);
-  const [active, setActive] = useState(false);
   return (
-    <Stack
-      role="link"
-      tabIndex={0}
-      onClick={() => navigate(href)}
-      onKeyDown={(event: React.KeyboardEvent) => {
-        if (event.key === 'Enter') navigate(href);
-      }}
-      onMouseEnter={() => setActive(true)}
-      onMouseLeave={() => setActive(false)}
-      onFocus={() => setActive(true)}
-      onBlur={() => setActive(false)}
-      style={{
-        cursor: 'pointer',
-        textDecoration: active ? 'underline' : 'none',
-        textDecorationColor: 'var(--color-subtle)',
-        textUnderlineOffset: '3px',
-      }}
+    <Link
+      href={href}
+      className="rounded-sm text-sm leading-normal tabular-nums text-muted decoration-subtle underline-offset-[3px] hover:text-foreground hover:underline focus-visible:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     >
-      <Text as="span" size="supporting" color={active ? 'foreground' : 'muted'} tabular>
-        {children}
-      </Text>
-    </Stack>
+      {children}
+    </Link>
   );
 }
 
-export function IntegrationDetailPage({ name, integration, error }: IntegrationDetailPageProps) {
-  if (error !== null || integration === null) {
+export function IntegrationDetailPage({ name }: { name: string }) {
+  const load = useLoad(name, fetchIntegration);
+
+  if (load.status === 'loading') {
+    return (
+      <Stack gap="comfortable">
+        <Stack direction="horizontal" align="center" gap="cozy">
+          <Skeleton shape="circle" size="lg" />
+          <Stack gap="tight" grow>
+            <Skeleton shape="line" width="quarter" size="lg" />
+            <Skeleton shape="line" width="third" size="xs" />
+          </Stack>
+        </Stack>
+        <Skeleton shape="block" width="full" size="xl" />
+      </Stack>
+    );
+  }
+
+  if (load.status === 'error') {
+    const notFound = load.error.status === 404;
     return (
       <EmptyState
         icon="triangle-alert"
-        title={error !== null ? 'Could not load integration' : 'Integration not found'}
-        description={error ?? `No integration named ${name} is declared for this tenant.`}
+        title={notFound ? 'Integration not found' : 'Could not load integration'}
+        description={
+          notFound
+            ? `No integration named ${name} is declared for this tenant.`
+            : loadErrorMessage(load.error.status, 'this integration')
+        }
       />
     );
   }
 
+  const integration = load.data;
   const { fault } = integration;
 
   return (
@@ -73,7 +72,7 @@ export function IntegrationDetailPage({ name, integration, error }: IntegrationD
       <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
         <ProviderLogo provider={integration.provider} size="lg" />
         <Stack gap="tight" minWidth="none">
-          <Heading variant="title">{integration.account}</Heading>
+          <Heading variant="title">{integration.display_name}</Heading>
           {/* Each fact has its own mark and the gap between them does the separating. */}
           <Stack direction="horizontal" align="center" gap="comfortable" wrap>
             <Text as="span" size="supporting" color="subtle">
@@ -81,13 +80,15 @@ export function IntegrationDetailPage({ name, integration, error }: IntegrationD
             </Text>
             <Stack direction="horizontal" align="center" gap="tight">
               <Icon name="zap" size="xs" color="subtle" label="" />
-              <MetaLink href={triggersHref(integration.name)}>
+              <MetaLink href={APP_ROUTES.triggers}>
                 {plural(integration.triggers, 'trigger')}
               </MetaLink>
             </Stack>
             <Stack direction="horizontal" align="center" gap="tight">
               <Icon name="bot" size="xs" color="subtle" label="" />
-              <MetaLink href="/agents">{plural(integration.agents, 'agent')}</MetaLink>
+              <MetaLink href={APP_ROUTES.agents.list}>
+                {plural(integration.agents, 'agent')}
+              </MetaLink>
             </Stack>
           </Stack>
         </Stack>
@@ -95,7 +96,9 @@ export function IntegrationDetailPage({ name, integration, error }: IntegrationD
 
       {fault !== undefined && <Alert variant={faultVariant(fault)}>{fault.message}</Alert>}
 
-      <IntegrationPeopleTab integration={integration} />
+      {integration.account_linking.enabled && (
+        <IntegrationPeopleTab name={integration.name} provider={integration.provider} />
+      )}
     </Stack>
   );
 }

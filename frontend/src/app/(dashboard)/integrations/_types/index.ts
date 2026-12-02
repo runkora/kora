@@ -1,61 +1,35 @@
-/** View types for the proposed Integrations pages. No API backs these yet. */
+/** View types for the Integrations pages. The wire types are in `@runkora/shared/api`. */
 
-export type IntegrationProvider = 'github' | 'slack';
+import type { Integration, IntegrationFault, IntegrationLinkCounts } from '@runkora/shared/api';
 
-export const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
-  github: 'GitHub',
-  slack: 'Slack',
-};
-
-/** What the connected account is, in the provider's own words. */
-export const ACCOUNT_KIND: Record<IntegrationProvider, string> = {
-  github: 'GitHub organization',
-  slack: 'Slack workspace',
-};
-
-/** Something an admin must act on. An integration that works has none. */
-export interface IntegrationFault {
-  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing';
-  /** A few words for a table cell. */
-  reason: string;
-  /** One line naming the resource at fault and the cause. */
-  message: string;
+/** The list page's data. `linkCounts` is null when the caller cannot read the tenant's people. */
+export interface IntegrationsList {
+  integrations: Integration[];
+  linkCounts: IntegrationLinkCounts | null;
 }
 
-/** A tenant member, linked to an account in the outside system or not. */
-export interface MemberRow {
-  name: string;
-  email: string;
-  /** Their name in the outside system. Null when not linked. */
-  account: string | null;
-  /** `link`: they signed in to the outside system. `email`: matched by a verified email. */
-  method: 'link' | 'email' | null;
-  linkedAt: string | null;
+/** The People table's largest page: one read fills a page at any size the table offers. */
+export const MEMBERS_PAGE_SIZE = 50;
+
+/**
+ * The page sizes the People table offers. Each divides `MEMBERS_PAGE_SIZE`, so a page never
+ * straddles two reads and the next page starts where the last read ended.
+ */
+export const PEOPLE_PAGE_SIZES = [10, 25, 50];
+
+/** One read of the People table. `state` is left out for everyone. */
+export interface MembersQuery {
+  search: string;
+  state: 'linked' | 'not_linked' | '';
+  page: number;
 }
 
-export interface Integration {
-  name: string;
-  provider: IntegrationProvider;
-  /** The outside account in the provider's noun, e.g. "example-org" or "Engineering". */
-  account: string;
-  fault?: IntegrationFault;
-  /** How many triggers name the integration as their source. */
-  triggers: number;
-  /** How many agents hold its connection or its tools. */
-  agents: number;
-  /** Every tenant member, linked ones first. */
-  members: MemberRow[];
+/** A failed load: the HTTP status, and 0 when the server was not reached. */
+export interface LoadError {
+  status: number;
 }
 
-export function linkedOf(integration: Integration): MemberRow[] {
-  return integration.members.filter((m) => m.method !== null);
-}
-
-export function integrationHref(name: string): string {
-  return `/integrations/${name}`;
-}
-
-/** The Triggers page filtered to one integration. */
-export function triggersHref(integration: string): string {
-  return `/triggers?${new URLSearchParams({ source: integration }).toString()}`;
+/** A fault that stops the integration is an error. One that leaves it running is a warning. */
+export function faultVariant(fault: IntegrationFault): 'error' | 'warning' {
+  return fault.kind === 'failing' || fault.kind === 'invalid_manifest' ? 'error' : 'warning';
 }

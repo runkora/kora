@@ -1,26 +1,32 @@
 'use client';
 
-/** @tier 3: integrations-scoped. Every member and the outside account linked to them. */
+/** @tier 3 — integrations-scoped. Every member and the outside account linked to them. */
 
-import { DataTable, Stack, Text } from '@runkora/hades';
+import { useMemo } from 'react';
+import { DataTable, EmptyState, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
+import { PROVIDER_LABEL } from '@runkora/components';
+import { loadErrorMessage } from '@runkora/lib/load-error';
 import { relativeTime } from '@runkora/lib/relative-time';
-import { PROVIDER_LABEL, linkedOf } from '../_types';
-import type { Integration, MemberRow } from '../_types';
+import type { IntegrationMember, IntegrationProvider } from '@runkora/shared/api';
+import { useIntegrationPeople } from '../_hooks/use-integration-people';
+import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
+import { PEOPLE_PAGE_SIZES } from '../_types';
 
-function memberColumns(label: string): DataTableColumn<MemberRow>[] {
+function memberColumns(
+  label: string,
+  people: Pick<IntegrationPeopleState, 'filter' | 'setFilter'>,
+): DataTableColumn<IntegrationMember>[] {
   return [
     {
       id: 'person',
       header: 'Person',
       locked: true,
-      sortable: true,
-      sortAccessor: (m) => m.name,
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '11rem',
       cell: (m) => (
-        <Text size="supporting" weight="emphasis" truncate title={m.email}>
-          {m.name}
+        <Text size="supporting" weight="emphasis" truncate title={m.display_name}>
+          {m.display_name}
         </Text>
       ),
     },
@@ -30,23 +36,26 @@ function memberColumns(label: string): DataTableColumn<MemberRow>[] {
       locked: true,
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '9rem',
+      // Identity filters by one state: choosing the other option replaces the first.
       filter: {
-        mode: 'client',
+        mode: 'server',
         options: [
           { value: 'linked', label: 'Linked' },
           { value: 'not_linked', label: 'Not linked' },
         ],
-        filterFn: (m, selected) =>
-          selected.size === 0 || selected.has(m.account === null ? 'not_linked' : 'linked'),
+        selected: new Set(people.filter ? [people.filter] : []),
+        onToggle: (value) =>
+          people.setFilter(value === people.filter ? '' : (value as 'linked' | 'not_linked')),
+        onClear: () => people.setFilter(''),
       },
       cell: (m) =>
-        m.account === null ? (
+        m.method === null ? (
           <Text size="supporting" color="subtle">
             Not linked
           </Text>
         ) : (
-          <Text size="supporting" mono truncate title={m.account}>
-            {m.account}
+          <Text size="supporting" mono truncate title={m.external_display_name}>
+            {m.external_display_name}
           </Text>
         ),
     },
@@ -58,42 +67,79 @@ function memberColumns(label: string): DataTableColumn<MemberRow>[] {
       gridWidth: '8rem',
       minWidth: '6rem',
       cell: (m) =>
-        m.linkedAt === null ? null : (
+        m.method === null || !m.linked_at ? null : (
           <Text size="supporting" color="muted">
-            {m.method === 'email' ? 'by email, ' : ''}
-            {relativeTime(m.linkedAt)}
+            {relativeTime(m.linked_at)}
+            {m.method === 'email' ? ' by email' : ''}
           </Text>
         ),
     },
   ];
 }
 
-export function IntegrationPeopleTab({ integration }: { integration: Integration }) {
-  const { members } = integration;
+interface IntegrationPeopleTabProps {
+  name: string;
+  provider: IntegrationProvider;
+}
+
+/** Reads the members itself: a page that does not show the table asks for none. */
+export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabProps) {
+  const people = useIntegrationPeople(name);
+  const { filter, setFilter, counts, error } = people;
+  const columns = useMemo(
+    () => memberColumns(PROVIDER_LABEL[provider], { filter, setFilter }),
+    [provider, filter, setFilter],
+  );
+
+  if (error?.status === 403) {
+    return (
+      <EmptyState
+        icon="lock"
+        title="No access"
+        description="You need permission to read people to see who linked an account."
+      />
+    );
+  }
+
   return (
     <DataTable
-      data={members}
-      columns={memberColumns(PROVIDER_LABEL[integration.provider])}
-      getRowKey={(m) => m.email}
+      data={people.members}
+      columns={columns}
+      getRowKey={(m) => m.id}
       noun="people"
       columnToggle={false}
-      pagination={{ pageSizeOptions: [10, 20, 50], defaultPageSize: 10 }}
+      pagination={{
+        pageSizeOptions: PEOPLE_PAGE_SIZES,
+        defaultPageSize: 10,
+        hasMore: people.hasMore,
+        onLoadMore: people.loadMore,
+        loadingMore: people.loadingMore,
+      }}
       toolbarTitle={
         <Stack direction="horizontal" align="baseline" gap="snug">
           <Text size="supporting" weight="emphasis">
             People
           </Text>
-          <Text as="span" size="caption" color="subtle" tabular>
-            {linkedOf(integration).length} of {members.length} linked
-          </Text>
+          {counts && (
+            <Text as="span" size="caption" color="subtle" tabular>
+              {counts.linked} of {counts.everyone} linked
+            </Text>
+          )}
         </Stack>
       }
       searchPlaceholder="Search people…"
-      searchFn={(m, q) =>
-        `${m.name} ${m.email} ${m.account ?? ''}`.toLowerCase().includes(q.toLowerCase())
+      searchQuery={people.search}
+      onSearchChange={people.setSearch}
+      emptyMessage="No people."
+      filteredEmptyMessage="No people match your search."
+      error={
+        error && (
+          <Text size="supporting" color="status-error" align="center">
+            {loadErrorMessage(error.status, 'people')}
+          </Text>
+        )
       }
-      emptyMessage="This tenant has no members."
-      filteredEmptyMessage="No one matches your search."
+      bodyState={people.loading ? <Skeleton shape="block" width="full" size="xl" /> : undefined}
     />
   );
 }
