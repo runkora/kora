@@ -106,3 +106,13 @@ func TestApply_GitLabSigningNeedsAKey(t *testing.T) {
 		t.Errorf("token source: outcome %q (%s), want projected", res.Outcome, res.Message)
 	}
 }
+
+// A declared generic Standard Webhooks source with a key that does not decode
+// reports one validation prefix.
+func TestApply_StandardWebhooksSecretMessage(t *testing.T) {
+	_, deps := newTestService(t)
+	_, res := applySource(t, deps.sources, ProviderGeneric, "generic-std", `{"verification":{"method":"standard_webhooks"}}`, "plain-secret!!")
+	if want := "validation failed: signing_secret must be base64, with an optional whsec_ prefix"; res.Message != want {
+		t.Errorf("message = %q, want %q", res.Message, want)
+	}
+}

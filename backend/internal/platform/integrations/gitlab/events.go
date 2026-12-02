@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"cmp"
 	"crypto/hmac"
 	_ "embed"
 	"encoding/json"
@@ -51,7 +52,7 @@ func (a *gitlabAdapter) ForSource(config map[string]any) (integrations.EventAdap
 }
 
 // Verify checks the delivery with the source's mode, then refuses a delivery
-// from a project outside the group with ErrOutsideAccount.
+// whose project or group path is outside the group with ErrOutsideAccount.
 func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) error {
 	switch a.verification {
 	case VerificationSigning:
@@ -70,16 +71,34 @@ func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) 
 	default:
 		return integrations.ErrSignatureInvalid
 	}
+	if !a.insideGroup(body) {
+		return integrations.ErrOutsideAccount
+	}
+	return nil
+}
+
+// insideGroup reports whether the first path the payload names is the group
+// or under it. A project event names its project, and a group-level event its
+// group or subgroup. A group-level event that names no path comes from the
+// group's own webhook and is inside. A body that is not a JSON object is not.
+func (a *gitlabAdapter) insideGroup(body []byte) bool {
 	var envelope struct {
 		Project struct {
 			PathWithNamespace string `json:"path_with_namespace"`
 		} `json:"project"`
+		PathWithNamespace string `json:"path_with_namespace"`
+		GroupPath         string `json:"group_path"`
+		FullPath          string `json:"full_path"`
 	}
-	_ = json.Unmarshal(body, &envelope)
-	if !strings.HasPrefix(strings.ToLower(envelope.Project.PathWithNamespace), strings.ToLower(a.group)+"/") {
-		return integrations.ErrOutsideAccount
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return false
 	}
-	return nil
+	path := cmp.Or(envelope.Project.PathWithNamespace, envelope.PathWithNamespace, envelope.GroupPath, envelope.FullPath)
+	if path == "" {
+		return true
+	}
+	path, group := strings.ToLower(path), strings.ToLower(a.group)
+	return path == group || strings.HasPrefix(path, group+"/")
 }
 
 // CheckSuppliedSecret refuses a signing source's secret that is not a
@@ -103,18 +122,20 @@ func (a *gitlabAdapter) DeliveryID(headers http.Header, _ []byte) string {
 	return headers.Get("Idempotency-Key")
 }
 
-// EventType is the body's object_kind, such as note. A confidential issue or
-// comment keeps its own type, so a trigger opts in to confidential content.
+// EventType is the body's object_kind, such as note, else the event_name of a
+// group-level event. A confidential issue or comment keeps its own type, so a
+// trigger opts in to confidential content.
 func (a *gitlabAdapter) EventType(_ http.Header, body []byte) string {
 	var envelope struct {
 		ObjectKind string `json:"object_kind"`
 		EventType  string `json:"event_type"`
+		EventName  string `json:"event_name"`
 	}
 	_ = json.Unmarshal(body, &envelope)
 	if envelope.EventType == "confidential_issue" || envelope.EventType == "confidential_note" {
 		return envelope.EventType
 	}
-	return envelope.ObjectKind
+	return cmp.Or(envelope.ObjectKind, envelope.EventName)
 }
 
 //go:embed schemas/gitlab.json

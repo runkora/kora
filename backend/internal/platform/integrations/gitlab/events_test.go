@@ -95,15 +95,26 @@ func TestVerify_OutsideGroup(t *testing.T) {
 	for _, body := range []string{
 		`{"object_kind":"issue","project":{"path_with_namespace":"other-org/outside"}}`,
 		`{"object_kind":"issue","project":{"path_with_namespace":"example-orgx/platform"}}`,
-		`{"object_kind":"issue"}`,
+		`{"event_name":"user_add_to_group","group_path":"other-org"}`,
+		`{"event_name":"subgroup_create","full_path":"example-orgx/team"}`,
+		`not json`,
 	} {
 		if err := a.Verify("s", h, []byte(body)); !errors.Is(err, integrations.ErrOutsideAccount) {
 			t.Errorf("Verify(%s) = %v, want ErrOutsideAccount", body, err)
 		}
 	}
-	// A subgroup's project and a path in another case are inside.
-	if err := a.Verify("s", h, []byte(`{"project":{"path_with_namespace":"Example-Org/team/api"}}`)); err != nil {
-		t.Errorf("Verify(subgroup) = %v", err)
+	// A subgroup's project, a path in another case, the group's own group-level
+	// events and a group-level event that names no path are inside.
+	for _, body := range []string{
+		`{"project":{"path_with_namespace":"Example-Org/team/api"}}`,
+		`{"event_name":"user_add_to_group","group_path":"example-org","user_id":1}`,
+		`{"event_name":"subgroup_create","full_path":"example-org/team"}`,
+		`{"event_name":"project_create","path_with_namespace":"example-org/new"}`,
+		`{"event_name":"member_access_granted"}`,
+	} {
+		if err := a.Verify("s", h, []byte(body)); err != nil {
+			t.Errorf("Verify(%s) = %v, want inside", body, err)
+		}
 	}
 }
 
@@ -135,6 +146,7 @@ func TestDeliveryIDAndEventType(t *testing.T) {
 	for body, want := range map[string]string{
 		issuePayload: "issue", mrNotePayload: "note", pushPayload: "push", confidentialNotePayload: "confidential_note",
 		`{"object_kind":"issue","event_type":"confidential_issue"}`: "confidential_issue",
+		`{"event_name":"user_add_to_group","group_path":"example-org"}`: "user_add_to_group",
 	} {
 		if got := a.EventType(nil, []byte(body)); got != want {
 			t.Errorf("EventType = %q, want %q", got, want)

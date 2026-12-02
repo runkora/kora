@@ -167,7 +167,7 @@ Point each webhook at the trigger source's URL and enable issue, merge request, 
 The OAuth application's redirect URI is the one a GitHub App uses. The tool gateway sends the token as `Authorization: Bearer` to the GitLab MCP server at `<endpoints.api origin>/api/v4/mcp` or `https://gitlab.com/api/v4/mcp`.
 
 - A GitLab retry carries the same `webhook-id` or `Idempotency-Key` and starts no second run.
-- kora refuses a delivery from a project outside the group, and the source records the reason.
+- kora refuses a delivery from a project or group outside the group, and the source records the reason. A group webhook's member and subgroup events are accepted under their `event_name`, such as `user_add_to_group`.
 - A trigger listens for `issue`, `merge_request`, `note` or `push`. A confidential issue arrives as `confidential_issue` and a comment on one as `confidential_note`.
 - A run started from an issue, a merge request or a comment on either links it by its reference, such as `example-org/platform!12` or `example-org/platform#7`.
 - The sender is the GitLab user in the payload. Its name is the username.

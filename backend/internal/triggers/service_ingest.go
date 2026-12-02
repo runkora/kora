@@ -70,8 +70,8 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	if verifyErr := adapter.Verify(secret, headers, body); verifyErr != nil {
 		// The most common real cause is a mismatched signing secret, and until
 		// now it presented as silence. Counted on the source rather than
-		// recorded as a delivery: this request is unauthenticated, so a row per
-		// request would be an attacker-controlled write (ADR Decision 4).
+		// recorded as a delivery: a refused request is usually unauthenticated,
+		// so a row per request would be an attacker-controlled write (ADR Decision 4).
 		s.recordSourceRejection(ctx, src.ID, verifyRejection(verifyErr))
 		return IngestResult{}, ErrSignatureInvalid
 	}
