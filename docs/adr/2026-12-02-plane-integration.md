@@ -46,7 +46,7 @@ The contract cannot express Plane's MCP server. `Tools.DefaultCredential` sends 
 
 ### Decision 2: The MCP Workspace Header
 
-*   **Option A (chosen):** A definition returns non-secret static headers built from the spec, and `MCPServer` gains `spec.headers` for literal values. The definition also sets the header name and prefix of its MCP credential.
+*   **Option A (chosen):** A definition returns non-secret static headers built from the spec, and `MCPServer` gains `spec.headers` for literal values.
 *   **Option B (rejected):** The admin declares `spec.tools.auth.headers` with the slug in a Secret. Every Plane integration would hand-write a second header and store a non-secret value in a Secret.
 *   **Option C (rejected):** kora runs a Plane MCP server that adds the header. It is a new workload to build, ship and patch.
 
@@ -79,11 +79,10 @@ The Plane definition projects a `Connection` with adapter `apikey`, config `{"he
 
 The default MCP endpoint is `https://mcp.plane.so/http/api-key/mcp`, and an integration that sets `spec.endpoints.api` gets `<endpoints.api origin>/mcp/http/api-key/mcp`. A declared `spec.endpoints.mcp` replaces either default. The self-hosted default sends the token only to the origin that issued it.
 
-### 3. MCP Credential and Static Headers
+### 3. Static MCP Headers
 
 The contract changes are recorded in [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 13:
 
-*   `Tools.DefaultCredential` returns an `MCPCredential` with the Secret key, a header name and a prefix. An empty header name means `Authorization` with the prefix `Bearer `.
 *   `Tools.StaticHeaders` returns non-secret headers built from the spec. The projected `MCPServer` carries them in `spec.headers`.
 *   `MCPServer.spec.headers` is a list of `{name, value}`. The operator refuses `Authorization`, `Cookie`, a reserved header and a name that `spec.auth.headers` also sets.
 
@@ -100,8 +99,8 @@ The `plane` adapter lives in `backend/internal/platform/integrations/plane`:
 *   **Sender:** The sender is `data.comment.actor_id` for `workitem.comment.created`, `data.created_by_id` for any other `*.created` and `data.updated_by_id` for any other `*.updated`. A comment's `actor_id` is its author, and Plane documents no editor field on a comment payload. A comment update, a comment delete and any other delete have no sender. An empty id and the string `None` give no sender. Ids are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/plane.json` covers the v2 envelope and the work item, comment, cycle, module and page events. It lists the fields triggers read, including `data.project_id`, `data.state_id`, `data.sequence_id`, `data.name`, `data.comment.comment_html` and `previous_attributes.state_id`.
 *   **Run source link:** A run started from a work item or comment event links the work item. A v2 payload carries `data.project_id`, `data.id` and `data.sequence_id` and no project identifier or workspace slug. The URL is `<workspace URL>/projects/<project_id>/issues/<id>/`, the route Plane's web app serves from ids. With the new optional interface `SourceConfigurer`, the Plane definition writes `workspace_url` to the projected `TriggerSource` config: `https://app.plane.so/<slug>` on Cloud, and `<endpoints.api origin>/<slug>` on a self-hosted Plane. The adapter reads it per source and refuses a source without it. `kora-agents` accepts the run source provider `plane`.
-*   **Work item key:** The label is the work item's key, such as `FAC-161`. `kora-triggers` asks identity for the project's identifier through `POST /identity/internal/integration-links/object-key` at fan-out. Identity reads it from `GET /api/v1/workspaces/{slug}/projects/{project_id}/` with the workspace token and keeps it for an hour, at most 1024 keys. A failed read is not kept. An account reader that reads keys implements `ObjectKeyReader`, and an adapter whose label takes a key implements `keyedLinker` in `kora-triggers`. When identity answers no key or fails, the label is `Plane work item <sequence_id>`.
-*   **Where the token is read:** Identity is the one component that reads the project identifier. It already holds the workspace token for sender names, and `kora-triggers` already calls it for every integration delivery. `kora-triggers` and the Plane adapter hold no token, and copying one there would put the workspace credential in a third service. The token reaches identity only for an integration that declares `accountLinking`, and without it the label is `Plane work item <sequence_id>`.
+*   **Work item key:** The label is the work item's key, such as `FAC-161`. After a trigger matches the delivery, `kora-triggers` asks identity for the project's identifier through `POST /identity/internal/integration-links/object-key`, within the 2-second bound of the sender lookup. The route takes a UUID object only, and a failed read answers 502 with the code `object_key_lookup_failed`. Identity reads it from `GET /api/v1/workspaces/{slug}/projects/{project_id}/` with the workspace token and keeps it for an hour, at most 1024 keys. A failed read is not kept. An account reader that reads keys implements `ObjectKeyReader`, and an adapter whose label takes a key implements `keyedLinker` in `kora-triggers`. When identity answers no key or fails, the label is `Plane work item <sequence_id>`.
+*   **Where the token is read:** Identity reads the project identifier with the workspace token it holds for sender names. `kora-triggers` and the Plane adapter hold no token. The token reaches identity only for an integration that declares `accountLinking`, and without it the label is `Plane work item <sequence_id>`.
 
 ### 5. Sender Names
 
@@ -164,7 +163,7 @@ A `TriggerSource` with provider `plane` exists only as an `Integration`'s child.
 *   The workspace token acts as the person who created it. Agent actions through the token appear in Plane as that person.
 *   The token is shared by agent calls through the connection, tool calls and identity's member reads, against Plane's limit of 60 requests per minute per key.
 *   A name read and a membership check each list every workspace member and find the sender in the list. The client reads at most 1 MiB of members, and a larger member list fails both reads.
-*   A sender's name is read only for an integration that declares `accountLinking`. This is the existing rule of `LinkService.Resolve`.
+*   A sender's name is read only for an integration that declares `accountLinking`.
 *   A static header value is stored in the `kora-mcp-servers` ConfigMap.
 *   Plane v1 payloads have no `event_id` and are refused.
 *   Without `accountLinking`, a run source link shows the work item's number without its project identifier, such as `Plane work item 157` for `FAC-157`. A renamed project identifier shows in labels after at most an hour.

@@ -227,9 +227,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
-	// DefaultCredential is the credential the tool gateway sends to the
-	// default endpoint, or nil.
-	DefaultCredential(spec Spec) *MCPCredential
+	// DefaultCredential is the Secret key the tool gateway sends as
+	// Authorization: Bearer to the default endpoint, or nil.
+	DefaultCredential(spec Spec) *SecretKeyRef
 	// StaticHeaders are the headers with no secret value the tool gateway
 	// sends on every call to the projected MCP server, or nil.
 	StaticHeaders(spec Spec) []Header
@@ -365,7 +365,7 @@ The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
 *   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
-*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true. Otherwise `auth.headers` is `spec.tools.auth.headers` when the resource sets it, and else the header of `Tools.DefaultCredential` when the endpoint is the default (section 13). No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
+*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true. Otherwise `auth.headers` is `spec.tools.auth.headers` when the resource sets it, and else an `Authorization` header with the prefix `Bearer ` from `Tools.DefaultCredential` when the endpoint is the default. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
 
@@ -633,19 +633,11 @@ The tool names and input fields are those of `github.com/korotovsky/slack-mcp-se
 
 The bot token needs `chat:write`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `reactions:write`, `users:read`, `users:read.email`, `channels:read`, `groups:read`, `im:read` and `mpim:read` for all six tools.
 
-### 13. MCP Credential Header and Static Headers
+### 13. Static MCP Headers
 
-An outside system's MCP server can need a credential in a header other than `Authorization` and a non-secret header on every call. [Plane Integration](2026-12-02-plane-integration.md) is the first such system.
+An outside system's MCP server can need a non-secret header on every call. [Plane Integration](2026-12-02-plane-integration.md) is the first such system.
 
 ```go
-// MCPCredential is the Secret value the tool gateway sends to the default MCP
-// endpoint. An empty Header means Authorization with the prefix "Bearer ".
-type MCPCredential struct {
-	Secret SecretKeyRef
-	Header string
-	Prefix string
-}
-
 // Header is one request header whose value is not secret.
 type Header struct {
 	Name  string
@@ -653,7 +645,6 @@ type Header struct {
 }
 ```
 
-*   `Tools.DefaultCredential` returns an `MCPCredential`. The projected `auth.headers` entry takes its header name and prefix.
 *   `Tools.StaticHeaders` returns headers built from the spec. The operator writes them to the projected `MCPServer`'s `spec.headers` and leaves out a header that `spec.tools.auth.headers` also sets.
 *   `MCPServer.spec.headers` is an optional list of `{name, value}`, at most 8 entries. A name uses letters, digits and hyphens, and a value is at most 1024 characters with no control character. The operator marks `Invalid` a server whose `spec.headers` lists `Authorization`, `Cookie`, a reserved header, a name that `spec.auth.headers` sets, or one name twice.
 *   The MCP server aggregator writes the list to the `servers.json` entry as `headers`. The values sit in the `kora-mcp-servers` ConfigMap.
@@ -661,7 +652,7 @@ type Header struct {
 
 An `Events` that also implements `SourceConfigurer` returns the projected `TriggerSource`'s `config` from `SourceConfig`, and its adapter reads the config per source. Plane uses it for the workspace URL its run source links need.
 
-GitHub returns no credential and no static headers. Slack returns the bot token with the default header and no static headers.
+GitHub and Slack return no static headers.
 
 ### Rationale
 
