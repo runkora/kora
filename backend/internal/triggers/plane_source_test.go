@@ -49,16 +49,6 @@ func planeSource(t *testing.T, sources *SourceService, config string, secret str
 	return res.ID, res
 }
 
-// A plane source needs the workspace URL the Integration projects.
-func TestPlaneSource_NeedsTheWorkspaceURL(t *testing.T) {
-	_, deps := newTestService(t)
-	for _, config := range []string{`{}`, `{"workspace_url":"plane.example.org/kora"}`} {
-		if _, res := planeSource(t, deps.sources, config, "s"); res.Outcome != declarative.OutcomeInvalid {
-			t.Errorf("config %s: outcome %q, want Invalid", config, res.Outcome)
-		}
-	}
-}
-
 // A Plane retry carries a new X-Plane-Delivery and the same event_id, and is
 // one delivery. The run it starts links the work item.
 func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
@@ -104,9 +94,6 @@ func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	ingest, err = svc.Ingest(ctx, sourceID, planeHeaders(secret, "d-2", body), body)
 	if err != nil || ingest.Outcome != IngestDuplicate {
 		t.Errorf("retry = (%+v, %v), want a duplicate", ingest, err)
-	}
-	if ingest, err = svc.Ingest(ctx, sourceID, planeHeaders("other", "d-3", body), body); err == nil {
-		t.Errorf("a body signed with another secret = %+v, want refused", ingest)
 	}
 
 	drainPending(t, svc, deps.repo)

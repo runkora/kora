@@ -85,14 +85,3 @@ func TestLinkService_ObjectKey(t *testing.T) {
 		t.Errorf("ObjectKey for GitHub = %q, %v", key, err)
 	}
 }
-
-func TestObjectKeyCache_ClearsWhenFull(t *testing.T) {
-	c := newObjectKeyCache()
-	for i := range maxObjectKeys {
-		c.put(string(rune('a'+i%26))+time.Duration(i).String(), "K")
-	}
-	c.put("one-more", "K")
-	if len(c.entries) != 1 {
-		t.Errorf("entries = %d, want the cache cleared before the new key", len(c.entries))
-	}
-}

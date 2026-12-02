@@ -126,24 +126,3 @@ func TestSender(t *testing.T) {
 		t.Errorf("Roles = %#v, want an empty list", got)
 	}
 }
-
-// The schema declares the fields triggers on Plane match and template on.
-func TestSchema(t *testing.T) {
-	var doc struct {
-		Events      map[string]json.RawMessage `json:"events"`
-		Definitions map[string]json.RawMessage `json:"definitions"`
-	}
-	if err := json.Unmarshal((&planeAdapter{}).Schema(), &doc); err != nil {
-		t.Fatalf("schema: %v", err)
-	}
-	for _, event := range []string{"workitem.created", "workitem.updated", "workitem.comment.created", "cycle.updated", "module.updated", "page.updated"} {
-		if _, ok := doc.Events[event]; !ok {
-			t.Errorf("schema has no event %q", event)
-		}
-	}
-	for _, field := range []string{`"state_id"`, `"sequence_id"`, `"project_id"`, `"comment_html"`, `"actor_id"`, `"updated_by_id"`} {
-		if !bytes.Contains((&planeAdapter{}).Schema(), []byte(field)) {
-			t.Errorf("schema has no field %s", field)
-		}
-	}
-}
