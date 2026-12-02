@@ -5,7 +5,7 @@
  * servers lists as tabs.
  */
 
-import { Suspense, use, useState } from 'react';
+import { Suspense, use } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Heading,
@@ -17,6 +17,8 @@ import {
   TabsTrigger,
   Text,
 } from '@runkora/hades';
+import { useIntegrationSummaries } from '@runkora/components';
+import type { IntegrationSummary } from '@runkora/components';
 import { hasScopeCovering } from '@runkora/lib/permissions';
 import {
   APP_ROUTES,
@@ -58,28 +60,43 @@ function isTab(value: string | null): value is IntegrationsTab {
   return INTEGRATIONS_TABS.some((tab) => tab === value);
 }
 
-function ConnectionsTab({ data }: { data: Promise<ConnectionsData> }) {
+function ConnectionsTab({
+  data,
+  integrations,
+}: {
+  data: Promise<ConnectionsData>;
+  integrations: ReadonlyMap<string, IntegrationSummary>;
+}) {
   const { rows, error, usedByError } = use(data);
-  return <ConnectionsPage rows={rows} error={error} usedByError={usedByError} />;
+  return (
+    <ConnectionsPage
+      rows={rows}
+      error={error}
+      usedByError={usedByError}
+      integrations={integrations}
+    />
+  );
 }
 
-function McpServersTab({ data }: { data: Promise<McpServersData> }) {
+function McpServersTab({
+  data,
+  integrations,
+}: {
+  data: Promise<McpServersData>;
+  integrations: ReadonlyMap<string, IntegrationSummary>;
+}) {
   const { servers, error } = use(data);
-  return <McpServersPage servers={servers} error={error} />;
+  return <McpServersPage servers={servers} error={error} integrations={integrations} />;
 }
 
 const LOADING = <Skeleton shape="block" width="full" size="xl" />;
 
 export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsProps) {
   const { scopes, loaded } = usePermissions();
+  // Read on mount alongside the Integrations tab's own list, sharing its request.
+  const integrations = useIntegrationSummaries();
+  // The page's own tab writes reach useSearchParams through Next's history.replaceState patch.
   const urlTab = useSearchParams().get(INTEGRATIONS_TAB_PARAM) ?? 'integrations';
-  const [chosen, setChosen] = useState(urlTab);
-  // A link to another tab of this page moves the selection; the page's own writes do not.
-  const [seenUrlTab, setSeenUrlTab] = useState(urlTab);
-  if (urlTab !== seenUrlTab) {
-    setSeenUrlTab(urlTab);
-    setChosen(urlTab);
-  }
 
   // A tab whose list the reader cannot read is not shown. Until the session loads, none is:
   // a tab shown and then taken away would have read a list the reader may not see.
@@ -87,12 +104,11 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     const scope = TABS[tab].scope;
     return !scope || hasScopeCovering(scopes, scope);
   });
-  const selected =
-    isTab(chosen) && visible.includes(chosen) ? chosen : (visible[0] ?? 'mcp-servers');
+  // MCP servers needs no scope and is always visible.
+  const selected = isTab(urlTab) && visible.includes(urlTab) ? urlTab : visible[0];
 
   const select = (value: string) => {
     if (!isTab(value)) return;
-    setChosen(value);
     // Replace keeps tab changes out of the history and skips a server render of the page.
     const href = APP_ROUTES.integrations.tab(value, new URLSearchParams(window.location.search));
     window.history.replaceState(null, '', href);
@@ -103,7 +119,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
       <Stack gap="tight">
         <Heading variant="title">Integrations</Heading>
         <Text size="supporting" color="muted">
-          Events, credentials and tools from the systems your agents use.
+          Events, credentials and tools from GitHub, Slack and the other systems your agents use.
         </Text>
       </Stack>
       {loaded ? (
@@ -115,19 +131,23 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
               </TabsTrigger>
             ))}
           </TabsList>
-          <TabsContent value="integrations">
-            <IntegrationsPage />
-          </TabsContent>
-          <TabsContent value="connections">
-            <Suspense fallback={LOADING}>
-              <ConnectionsTab data={connections} />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="mcp-servers">
-            <Suspense fallback={LOADING}>
-              <McpServersTab data={mcpServers} />
-            </Suspense>
-          </TabsContent>
+          {/* Every visible tab stays mounted and only the selected one shows, so a search
+              or a selection on one tab survives a visit to another. */}
+          {visible.map((tab) => (
+            <TabsContent key={tab} value={tab} forceMount hidden={selected !== tab}>
+              {tab === 'integrations' ? (
+                <IntegrationsPage />
+              ) : (
+                <Suspense fallback={LOADING}>
+                  {tab === 'connections' ? (
+                    <ConnectionsTab data={connections} integrations={integrations} />
+                  ) : (
+                    <McpServersTab data={mcpServers} integrations={integrations} />
+                  )}
+                </Suspense>
+              )}
+            </TabsContent>
+          ))}
         </Tabs>
       ) : (
         LOADING

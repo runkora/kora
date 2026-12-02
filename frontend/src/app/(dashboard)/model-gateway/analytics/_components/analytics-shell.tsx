@@ -2,7 +2,7 @@
 
 import { AnalyticsProvider } from '../../_context/analytics-context';
 import { AnalyticsTab } from './analytics-tab';
-import type { AnalyticsResponse } from '../../_types';
+import type { AnalyticsResponse, AnalyticsTabValue } from '../../_types';
 import type { ModelRow } from '../../_types';
 
 interface AnalyticsShellProps {
@@ -10,7 +10,7 @@ interface AnalyticsShellProps {
   initialError: string | null;
   models: ModelRow[];
   /** Deep-linked tab, e.g. `?tab=principals` from the principal drill-down's back link. */
-  initialTab?: 'overview' | 'principals';
+  initialTab?: AnalyticsTabValue;
 }
 
 export function AnalyticsShell({

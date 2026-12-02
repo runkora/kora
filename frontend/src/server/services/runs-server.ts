@@ -5,10 +5,25 @@ import { resolveUserDisplayNames } from '@runkora/server/services/identity-serve
 import type { RunsPageResponse } from '@runkora/shared/api';
 
 /** The run list filters the list and the live stream share; kora-agents validates them. */
-const FILTER_PARAMS = ['agent_type_id', 'state', 'created_by', 'trigger_kind', 'q'] as const;
+const FILTER_PARAMS = [
+  'agent_type_id',
+  'state',
+  'created_by',
+  'started_by_user',
+  'trigger_kind',
+  'q',
+] as const;
 
 /** The run list params a BFF route passes through to kora-agents. */
-const PAGE_PARAMS = [...FILTER_PARAMS, 'limit', 'cursor', 'grader', 'question', 'verdict'] as const;
+const PAGE_PARAMS = [
+  ...FILTER_PARAMS,
+  'created_after',
+  'limit',
+  'cursor',
+  'grader',
+  'question',
+  'verdict',
+] as const;
 
 function pick(incoming: URLSearchParams, keys: readonly string[]): URLSearchParams {
   const params = new URLSearchParams();

@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { config } from '@runkora/server/config';
-import type { AnalyticsResponse, PrincipalUsageSummary } from '../_types';
+import type { AnalyticsResponse, PrincipalUsageSummary, StartedByUsageResponse } from '../_types';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 
 // ── Shared params ─────────────────────────────────────────────────────────────
@@ -31,19 +31,15 @@ export interface RawPrincipalsResponse {
 export type AnalyticsPrincipalsRawResult =
   { ok: true; data: RawPrincipalsResponse } | { ok: false; status: number; message: string };
 
-// ── Internal helper ───────────────────────────────────────────────────────────
+// ── Internal helpers ──────────────────────────────────────────────────────────
 
-async function fetchAnalytics(
+type GatewayResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };
+
+async function getFromGateway<T>(
   accessToken: string,
   path: string,
-  params: AnalyticsParams,
-): Promise<AnalyticsResult> {
-  const qs = new URLSearchParams();
-  if (params.days !== undefined) qs.set('days', String(params.days));
-  if (params.granularity) qs.set('granularity', params.granularity);
-  if (params.tokenId) qs.set('token_id', params.tokenId);
-  if (params.modelId) qs.set('model_id', params.modelId);
-
+  qs: URLSearchParams,
+): Promise<GatewayResult<T>> {
   const url = `${config.inferenceGatewayUrl}${path}${qs.size > 0 ? `?${qs.toString()}` : ''}`;
 
   let res: Response;
@@ -69,12 +65,25 @@ async function fetchAnalytics(
   }
 
   try {
-    const data = (await res.json()) as AnalyticsResponse;
+    const data = (await res.json()) as T;
     return { ok: true, data };
   } catch {
     console.error(`[fetchAnalytics] ${path} failed to parse response as JSON`);
     return { ok: false, status: 502, message: 'Invalid response from inference gateway' };
   }
+}
+
+function fetchAnalytics(
+  accessToken: string,
+  path: string,
+  params: AnalyticsParams,
+): Promise<AnalyticsResult> {
+  const qs = new URLSearchParams();
+  if (params.days !== undefined) qs.set('days', String(params.days));
+  if (params.granularity) qs.set('granularity', params.granularity);
+  if (params.tokenId) qs.set('token_id', params.tokenId);
+  if (params.modelId) qs.set('model_id', params.modelId);
+  return getFromGateway<AnalyticsResponse>(accessToken, path, qs);
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -152,4 +161,28 @@ export async function fetchAnalyticsPrincipalsFromGateway(
   } catch {
     return { ok: false, status: 502, message: 'Invalid response from inference gateway' };
   }
+}
+
+// ── Started by ────────────────────────────────────────────────────────────────
+
+export type StartedByResult =
+  { ok: true; data: StartedByUsageResponse } | { ok: false; status: number; message: string };
+
+/**
+ * The usage of trigger-started runs per person their sender was matched to, over the last
+ * `days`, which the inference gateway checks. Requires platform:analytics:read, which the
+ * gateway enforces.
+ */
+export async function fetchStartedByFromGateway(
+  accessToken: string,
+  days: string | null,
+): Promise<StartedByResult> {
+  const qs = new URLSearchParams();
+  if (days) qs.set('days', days);
+  const result = await getFromGateway<StartedByUsageResponse>(
+    accessToken,
+    '/analytics/started-by',
+    qs,
+  );
+  return result.ok ? { ok: true, data: { people: result.data.people ?? [] } } : result;
 }

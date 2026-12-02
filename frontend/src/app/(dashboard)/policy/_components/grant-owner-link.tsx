@@ -9,14 +9,18 @@
 import NextLink from 'next/link';
 import { Anchor, Text } from '@runkora/hades';
 import type { Grant } from '../_types';
+import type { GrantSource } from '../_utils/grant-identity';
 import { grantOwnerLink } from '../_utils/grant-owner';
 
 export function GrantOwnerLink({
   grant,
+  source,
 }: {
   grant: Pick<Grant, 'principal_type' | 'principal_id'>;
+  /** The trigger source behind a `trigger-source:<id>` principal, when the page has read it. */
+  source?: GrantSource;
 }) {
-  const link = grantOwnerLink(grant);
+  const link = grantOwnerLink(grant, source);
   if (!link) {
     return (
       <Text size="caption" color="subtle">

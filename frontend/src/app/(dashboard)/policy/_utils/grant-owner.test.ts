@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { grantOwnerLink, isGrantEditable } from './grant-owner';
 
+describe('grantOwnerLink for a trigger source', () => {
+  const grant = { principal_type: 'SERVICE' as const, principal_id: 'trigger-source:6f1c2d' };
+
+  it.each([
+    [
+      'the triggers on a source no Integration owns',
+      { name: 'prod alerts' },
+      '/triggers?source=prod%20alerts',
+    ],
+    ['every trigger when the source is not known', undefined, '/triggers'],
+  ])('opens %s', (_label, source, href) => {
+    expect(grantOwnerLink(grant, source)).toEqual({ href, label: 'Open triggers' });
+  });
+});
+
 describe('grantOwnerLink', () => {
   it('links an agent grant to the agent named by its SPIFFE ID', () => {
     expect(

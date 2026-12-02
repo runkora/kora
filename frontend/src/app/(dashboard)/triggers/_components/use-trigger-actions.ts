@@ -90,18 +90,13 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
 
   /**
    * Rotates a webhook trigger's source secret; the modal shows it once. A
-   * provider that issues the secret takes `signingSecret` and returns none, so
-   * success resolves with an empty string. `firstSecret` sets the first secret
-   * of a source that is waiting for one, which needs no rotation.
+   * secret the sender issued comes in as `signingSecret` and is never returned,
+   * so success resolves with an empty string.
    */
   const rotateSecret = useCallback(
-    async (
-      row: TriggerRow,
-      signingSecret?: string,
-      firstSecret = false,
-    ): Promise<string | null> => {
+    async (row: TriggerRow, signingSecret?: string): Promise<string | null> => {
       const result = await updateSource(row.sourceId, {
-        ...(!firstSecret && { rotate_secret: true }),
+        rotate_secret: true,
         ...(signingSecret !== undefined && { signing_secret: signingSecret }),
       });
       if (result.error || (signingSecret === undefined && !result.source?.secret)) {
@@ -111,8 +106,7 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
         });
         return null;
       }
-      // Without this the row keeps signingSecretSet=false, so the modal keeps
-      // waiting and a second save would omit rotate_secret and be rejected.
+      // The rotation changed the source, so the page reads it again.
       refresh();
       return result.source?.secret ?? '';
     },

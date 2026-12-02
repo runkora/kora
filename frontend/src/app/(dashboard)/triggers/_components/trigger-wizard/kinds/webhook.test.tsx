@@ -9,8 +9,18 @@ import type { TriggerWizardSource, WizardContext } from '../types';
 
 const CONTEXT: WizardContext = {
   agents: [{ id: 'at-1', slug: 'coder', name: 'Coder' }],
-  sources: [{ id: 'src-1', name: 'acme/widgets', provider: 'github', category: 'webhook' }],
+  sources: [
+    { id: 'src-1', name: 'prod-alertmanager', provider: 'alertmanager', category: 'webhook' },
+  ],
   ingestHost: 'local.runkora.io:8443',
+};
+
+const GITHUB_SOURCE: TriggerWizardSource = {
+  id: 'src-7',
+  name: 'github-example-org',
+  provider: 'github',
+  category: 'webhook',
+  integration: 'github-example-org',
 };
 
 function renderDone(props: { endpoint?: string; secret?: string }) {
@@ -79,31 +89,48 @@ const CHAT_PATHS = [
 
 const SLACK_SOURCE: TriggerWizardSource = {
   id: 'src-9',
-  name: 'acme-slack',
+  name: 'slack-example-org',
   provider: 'slack',
   category: 'chat',
+  integration: 'slack-example-org',
 };
+
+describe('DoneContent of an Integration source', () => {
+  it.each([
+    ['webhook', webhookKind, GITHUB_SOURCE, [], [/application\/json/, /webhook settings/]],
+    [
+      'chat',
+      chatKind,
+      SLACK_SOURCE,
+      [/Invite the bot to the channels/],
+      [/Event Subscriptions/, /secret/],
+    ],
+  ])(
+    'links the %s source to its Integration and asks for no URL or secret',
+    (_name, kind, source, shown, absent) => {
+      const DoneContent = kind.doneContent;
+      const endpoint = `https://runkora.test/api/v1/webhooks/${source.id}`;
+      render(
+        <DoneContent
+          state={{ ...initialState(kind, [source]), sourceChoice: source.id }}
+          context={{ ...CONTEXT, sources: [source] }}
+          triggerId="trg-1"
+          endpoint={endpoint}
+        />,
+      );
+      expect(screen.getByRole('link', { name: `Open ${source.name}` })).toHaveAttribute(
+        'href',
+        `/integrations/${source.integration}`,
+      );
+      expect(screen.queryByText(endpoint)).toBeNull();
+      for (const text of shown) expect(screen.getByText(text)).toBeInTheDocument();
+      for (const text of absent) expect(screen.queryByText(text)).toBeNull();
+    },
+  );
+});
 
 describe('chat DoneContent', () => {
   const DoneContent = chatKind.doneContent;
-  const endpoint = 'https://runkora.test/api/v1/webhooks/src-9';
-
-  it('shows the request URL for an existing Slack source', () => {
-    const sources = [SLACK_SOURCE];
-    render(
-      <DoneContent
-        state={{ ...initialState(chatKind, sources), sourceChoice: 'src-9' }}
-        context={{ ...CONTEXT, sources }}
-        triggerId="trg-1"
-        endpoint={endpoint}
-      />,
-    );
-    expect(screen.getByText(endpoint)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy request URL' })).toBeInTheDocument();
-    expect(screen.getByText(/set under Event Subscriptions in its Slack app/)).toBeInTheDocument();
-    expect(screen.queryByText('application/json')).toBeNull();
-    expect(screen.queryByText(/secret/)).toBeNull();
-  });
 
   it('renders nothing without an endpoint', () => {
     const { container } = render(

@@ -7,6 +7,7 @@ import { MODEL_ROWS } from './model-mock-data';
 import {
   EMPTY_PRINCIPALS_PAGE,
   PRINCIPALS_PAGE,
+  STARTED_BY_PEOPLE,
   TENANT_ANALYTICS_7D,
   analyticsResponse,
   emptyAnalytics,
@@ -19,6 +20,7 @@ const routes = (empty: boolean): MockRoutes => ({
     return empty ? emptyAnalytics('tenant', days) : analyticsResponse('tenant', days, 12_800);
   },
   'GET /api/analytics/principals': empty ? EMPTY_PRINCIPALS_PAGE : PRINCIPALS_PAGE,
+  'GET /api/analytics/started-by': { data: { people: empty ? [] : STARTED_BY_PEOPLE } },
   'PUT /api/preferences': {},
 });
 
@@ -49,6 +51,17 @@ export const Overview: Story = { args: populated, decorators: [page] };
 export const Principals: Story = {
   decorators: [page],
   args: { ...populated, initialTab: 'principals' },
+};
+
+/** The runs integrations started, by the person their sender was matched to. */
+export const StartedByPeople: Story = {
+  decorators: [page],
+  args: { ...populated, initialTab: 'started-by' },
+};
+
+export const StartedByPeopleEmpty: Story = {
+  decorators: [emptyPage],
+  args: { ...populated, initialTab: 'started-by' },
 };
 
 export const EmptyPeriod: Story = {

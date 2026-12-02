@@ -3,8 +3,11 @@
 /** @tier 3 — mcp-gateway-scoped. One server: tools-by-domain + Connect + Trust sidebar (spec-exact). */
 
 import { useState } from 'react';
+import Link from 'next/link';
 import type { McpCatalogTool } from '@runkora/shared/api';
-import { Icon, SidebarLayout, Stack, Text, EmptyState } from '@runkora/hades';
+import { Anchor, Icon, SidebarLayout, Stack, Text, EmptyState } from '@runkora/hades';
+import { IntegrationMark, useIntegrationSummaries } from '@runkora/components';
+import { APP_ROUTES, CONNECTION_PARAM } from '@runkora/lib/routing';
 import { useBrand } from '@runkora/theme/brand-provider';
 import {
   MCP_CLIENTS,
@@ -373,6 +376,39 @@ function ConnectCard({ slug, delegated }: { slug: string; delegated: boolean }) 
   );
 }
 
+/** Where an integration's server gets its credential: that integration's connection. */
+function MintedCredential({ integration }: { integration: string }) {
+  const summary = useIntegrationSummaries().get(integration);
+  const connection = summary?.connection;
+  return (
+    <Stack direction="horizontal" align="center" gap="tight" wrap>
+      <Text as="span" size="caption" color="muted">
+        Credential from
+      </Text>
+      <IntegrationMark
+        integration={integration}
+        provider={summary?.provider}
+        displayName={summary?.displayName}
+      />
+      {connection && (
+        <>
+          <Text as="span" size="caption" color="muted">
+            connection
+          </Text>
+          <Anchor asChild size="sm">
+            <Link
+              href={APP_ROUTES.integrations.tab('connections', { [CONNECTION_PARAM]: connection })}
+              aria-label={`Open connection ${connection}`}
+            >
+              {connection}
+            </Link>
+          </Anchor>
+        </>
+      )}
+    </Stack>
+  );
+}
+
 function TrustCard({ server }: { server: McpServer }) {
   const { productName } = useBrand();
   const delegated = server.caller_identity === 'forward';
@@ -382,7 +418,7 @@ function TrustCard({ server }: { server: McpServer }) {
     { k: 'Endpoint', v: mcpServerUrl(server.name), color: 'var(--color-accent)' },
     {
       k: 'Scope',
-      v: server.global ? 'Global, all tenants' : 'Tenant-scoped',
+      v: server.global ? 'All workspaces' : 'Tenant-scoped',
       color: 'var(--color-muted)',
     },
     { k: 'Last synced', v: relativeTime(server.last_synced), color: 'var(--color-muted)' },
@@ -437,6 +473,8 @@ function TrustCard({ server }: { server: McpServer }) {
             </Text>
           </Stack>
         </Stack>
+
+        {server.integration && <MintedCredential integration={server.integration} />}
 
         <Stack style={{ height: 1, background: 'var(--color-border-subtle)' }} />
 

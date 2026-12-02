@@ -22,6 +22,8 @@ import { ApiRoute } from './api-routes';
 /** The Triggers page query keys that open one trigger's or one delivery's modal. */
 export const TRIGGER_LINK = {
   trigger: 'trigger',
+  /** Lists only the triggers on the source of this name. */
+  source: 'source',
   tab: 'tab',
   deliveriesTab: 'deliveries',
   delivery: 'delivery',
@@ -37,6 +39,8 @@ export const PROFILE_LINK = {
 export const INTEGRATIONS_TABS = ['integrations', 'connections', 'mcp-servers'] as const;
 export type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
 export const INTEGRATIONS_TAB_PARAM = 'tab';
+/** The Connections tab query key that opens one connection's detail. */
+export const CONNECTION_PARAM = 'connection';
 
 /** A query as a page reads it, or as the browser holds it. */
 type Query = URLSearchParams | Record<string, string | string[] | undefined>;
@@ -99,6 +103,9 @@ export const APP_ROUTES = {
   },
   environments: '/environments',
   triggers: '/triggers',
+  /** The Triggers page listing only the triggers on one source, by its name. */
+  triggersOnSource: (name: string) =>
+    `/triggers?${TRIGGER_LINK.source}=${encodeURIComponent(name)}` as const,
   /** Opens the Triggers page on one trigger's modal. */
   trigger: (id: string) => `/triggers?${TRIGGER_LINK.trigger}=${encodeURIComponent(id)}` as const,
   /** Opens the Triggers page's Deliveries tab on one delivery's modal. */

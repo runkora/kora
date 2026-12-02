@@ -22,6 +22,7 @@ import type {
   InferenceUsageStatus,
   PrincipalIdentity,
   PrincipalUsageRow,
+  StartedByUsage,
 } from '../_types';
 import { COST_BY_MODEL } from './model-mock-data';
 
@@ -618,6 +619,34 @@ export const PRINCIPALS_PAGE: AnalyticsPrincipalsPageResponse = {
   page: 1,
   limit: 25,
 };
+
+/** The usage of runs integrations started, by the person each sender was matched to. */
+export const STARTED_BY_PEOPLE: StartedByUsage[] = [
+  {
+    user_id: 'usr_42b7e9',
+    display_name: 'Dev Operator',
+    run_count: 38,
+    request_count: 1_204,
+    total_tokens: 3_418_920,
+    estimated_cost_usd: 41.82,
+  },
+  {
+    user_id: 'usr_9d51a3',
+    display_name: 'Maya Chen',
+    run_count: 21,
+    request_count: 655,
+    total_tokens: 1_902_311,
+    estimated_cost_usd: 23.4,
+  },
+  {
+    user_id: 'usr_3d9a51',
+    display_name: 'Sam Okafor',
+    run_count: 4,
+    request_count: 97,
+    total_tokens: 210_480,
+    estimated_cost_usd: 2.61,
+  },
+];
 
 export const EMPTY_PRINCIPALS_PAGE: AnalyticsPrincipalsPageResponse = {
   data: [],

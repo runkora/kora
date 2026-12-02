@@ -64,6 +64,16 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/identity/user-names?ids=`
+   *
+   * The display names of people by id. Needs no directory scope.
+   */
+  identityUserNames: {
+    GET: (ids: string[]): `${typeof API_BASE}/identity/user-names?${string}` =>
+      `${API_BASE}/identity/user-names?${new URLSearchParams({ ids: ids.join(',') }).toString()}`,
+  },
+
+  /**
    * `/api/auth/logout`
    *
    * Revokes the kora tokens server-side (best-effort) and destroys the
@@ -287,6 +297,17 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/analytics/started-by`
+   *
+   * GET — the usage of runs an integration's trigger started, per person its sender was matched
+   *       to, over `days` (7 | 30 | 90). Requires `platform:analytics:read`.
+   */
+  analyticsStartedBy: {
+    GET: (days: number): `${typeof API_BASE}/analytics/started-by?days=${number}` =>
+      `${API_BASE}/analytics/started-by?days=${days}`,
+  },
+
+  /**
    * `/api/analytics/principals/{id}`
    *
    * GET — proxies to the Go inference gateway `GET /v1/analytics/principals/{id}`
@@ -443,13 +464,15 @@ export const ApiRoute = {
     /**
      * A page of deliveries, newest first. `triggerId` matches every delivery that reached the
      * trigger, and `status` its own outcome there; `agentTypeId` every delivery that reached one
-     * of the agent's triggers. `receivedAfter` bounds every page to the same range. `cursor` is
-     * the previous page's `next_cursor`.
+     * of the agent's triggers. `senderUser` is `me` or a person's id, and keeps the deliveries
+     * whose sender was matched to that person. `receivedAfter` bounds every page to the same
+     * range. `cursor` is the previous page's `next_cursor`.
      */
     page: (opts: {
       triggerId?: string;
       agentTypeId?: string;
       status?: string;
+      senderUser?: string;
       receivedAfter?: string;
       limit: number;
       cursor?: string;
@@ -458,6 +481,7 @@ export const ApiRoute = {
       if (opts.triggerId !== undefined) qs.set('trigger_id', opts.triggerId);
       if (opts.agentTypeId !== undefined) qs.set('agent_type_id', opts.agentTypeId);
       if (opts.status !== undefined) qs.set('status', opts.status);
+      if (opts.senderUser !== undefined) qs.set('sender_user', opts.senderUser);
       if (opts.receivedAfter !== undefined) qs.set('received_after', opts.receivedAfter);
       if (opts.cursor !== undefined) qs.set('cursor', opts.cursor);
       return `${API_BASE}/trigger-deliveries?${qs.toString()}`;

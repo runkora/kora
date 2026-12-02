@@ -20,6 +20,8 @@ export interface ConnectionRow {
   actions: string[];
   /** Agents that attach this connection via one of their connectors. */
   usedBy: ConnectionUsage[];
+  /** The Integration that owns the connection. */
+  integration?: string;
 }
 
 // ── Builder ───────────────────────────────────────────────────────────────────
@@ -48,6 +50,7 @@ export function buildConnectionRows(
       adapter: conn.adapter,
       actions: conn.actions,
       usedBy,
+      ...(conn.integration && { integration: conn.integration }),
     };
   });
 }

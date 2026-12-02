@@ -29,6 +29,7 @@ import { relativeTime } from '@runkora/lib/relative-time';
 import {
   bareType,
   deliveryIdOf,
+  eventPeople,
   eventSummary,
   eventTone,
   formatUtc,
@@ -38,8 +39,10 @@ import {
   traceHref,
   traceIdOf,
   triggerIdsOf,
+  withoutOutsideIds,
 } from '../_types';
 import type { EventPrincipalType, KoraEvent, SeenPrincipal } from '../_types';
+import { usePersonNames } from '../_hooks/use-person-names';
 import { EventPrincipalBadge } from './event-parts';
 
 /** A trigger's name from the principals the feed has seen, or its short id. */
@@ -150,13 +153,17 @@ export interface EventDetailProps {
 }
 
 export function EventDetail({
-  event,
+  event: received,
   principals,
   traceUrlTemplate,
   cause,
   effects,
   onOpenEvent,
 }: EventDetailProps) {
+  // Outside user ids are never shown, in the facts or in the JSON.
+  const event = withoutOutsideIds(received);
+  const people = eventPeople(event);
+  const names = usePersonNames(people.map((p) => p.userId));
   const delegator =
     event.koradelegator === undefined
       ? undefined
@@ -193,6 +200,14 @@ export function EventDetail({
               type={event.koraprincipaltype}
             />
           </Fact>
+          {people.map((p) => (
+            <Fact key={p.label} label={p.label}>
+              <Text size="supporting" weight="emphasis" truncate title={p.userId}>
+                {names.get(p.userId) ?? p.userId}
+              </Text>
+              <EventPrincipalBadge type="USER" />
+            </Fact>
+          ))}
           {event.koradelegator !== undefined && (
             <Fact label="On behalf of">
               <PrincipalValue
@@ -350,7 +365,7 @@ export function EventDetail({
               <CollapsibleTrigger asChild>
                 <Button size="xs" variant="ghost">
                   <Icon name="braces" size="2xs" />
-                  Full event as the API returns it
+                  Full event
                   <Icon name="chevron-down" size="2xs" />
                 </Button>
               </CollapsibleTrigger>

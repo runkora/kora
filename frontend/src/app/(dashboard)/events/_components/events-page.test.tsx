@@ -118,6 +118,26 @@ describe('EventsPage', () => {
     );
   });
 
+  it('names who started and who messaged a run, and never shows an outside id', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: { usr_8c1f20: 'Maya Chen', usr_42b7e9: 'Dev Operator' } }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const joined = EVENTS.find((e) => e.data.entity.message_sender_user_id !== undefined)!;
+    renderPage(feed({ events: [joined] }));
+    fireEvent.click(screen.getByRole('row', { name: /^Open event/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('Maya Chen')).toBeInTheDocument();
+    expect(within(dialog).getByText('Started by')).toBeInTheDocument();
+    expect(within(dialog).getByText('From')).toBeInTheDocument();
+    expect(within(dialog).getByText('Dev Operator')).toBeInTheDocument();
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/api/identity/user-names?ids=');
+    expect(dialog.textContent).not.toContain('58213');
+    expect(dialog.textContent).not.toContain('77104');
+    vi.unstubAllGlobals();
+  });
+
   it('steps to the next older event without closing', () => {
     renderPage(feed());
     fireEvent.click(screen.getAllByRole('row', { name: /^Open event/ })[0] as HTMLElement);

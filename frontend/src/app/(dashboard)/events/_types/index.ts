@@ -258,6 +258,50 @@ export function shortId(id: string): string {
   return id.length === 36 ? id.slice(0, 8) : id;
 }
 
+/** Outside user ids an event's entity carries. They are never shown, so every view leaves them out. */
+const OUTSIDE_ID_FIELDS = new Set([
+  'sender_external_id',
+  'message_sender_external_id',
+  'external_user_id',
+]);
+
+/**
+ * The event as the page shows it: its entity and changed fields without outside user ids, and an
+ * account link's subject without the outside user id it ends in.
+ */
+export function withoutOutsideIds(e: KoraEvent): KoraEvent {
+  const entity = Object.fromEntries(
+    Object.entries(e.data.entity).filter(([key]) => !OUTSIDE_ID_FIELDS.has(key)),
+  );
+  const changed = e.data.changed?.filter((key) => !OUTSIDE_ID_FIELDS.has(key));
+  const [collection, integration] = e.subject.split('/');
+  const subject =
+    collection === 'integration-links' ? `integration-links/${integration ?? ''}` : e.subject;
+  return {
+    ...e,
+    subject,
+    data: { ...e.data, entity, ...(changed !== undefined && { changed }) },
+  };
+}
+
+/** A person a run or delivery event names by id: who started it, and who sent a run its message. */
+interface EventPerson {
+  label: 'Started by' | 'From';
+  userId: string;
+}
+
+/** The people a run or delivery event names. The principal of such an event is a trigger's token. */
+export function eventPeople(e: KoraEvent): EventPerson[] {
+  const category = categoryOf(e.type);
+  if (category !== 'agents.run' && category !== 'triggers.delivery') return [];
+  const started = str(e.data.entity.started_by_user_id);
+  const sent = str(e.data.entity.message_sender_user_id);
+  return [
+    ...(started ? [{ label: 'Started by' as const, userId: started }] : []),
+    ...(sent ? [{ label: 'From' as const, userId: sent }] : []),
+  ];
+}
+
 /** The principal's display name, or its subject when the event carries none. */
 export function principalName(e: KoraEvent): string {
   return e.koraprincipalname || e.koraprincipal;

@@ -89,7 +89,32 @@ export const ConnectionDetailOpen: Story = {
   },
 };
 
+/** The GitHub Integration's connection opened from a link on the Integration's page. */
+export const ConnectionLinkedFromIntegration: Story = {
+  decorators: [withList()],
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: {
+        pathname: '/integrations',
+        query: { tab: 'connections', connection: 'github-example-org' },
+      },
+    },
+  },
+};
+
+/** The GitHub Integration's server carries its logo and a link to the Integration. */
 export const McpServers: Story = { decorators: [withList()], parameters: onTab('mcp-servers') };
+
+/** The table view, where the Integration's server is marked beside its name. */
+export const McpServersTable: Story = {
+  decorators: [withList()],
+  parameters: onTab('mcp-servers'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'List view' }));
+  },
+};
 
 export const McpServersEmpty: Story = {
   decorators: [withList()],
@@ -109,7 +134,7 @@ export const BuildConfigOpen: Story = {
   parameters: onTab('mcp-servers'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByLabelText('Select example-org'));
+    await userEvent.click(await canvas.findByLabelText('Select GitHub example-org'));
     await userEvent.click(await canvas.findByLabelText('Select Slack'));
     await userEvent.click(await canvas.findByRole('button', { name: /Build config/ }));
     await expect(await within(document.body).findByText('Selected servers')).toBeTruthy();

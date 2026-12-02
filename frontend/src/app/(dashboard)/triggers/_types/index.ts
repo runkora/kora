@@ -139,8 +139,8 @@ export interface SourceRow {
   /** `chat` for a chat platform's source, else `webhook`. */
   category: SourceCategory;
   enabled: boolean;
-  /** False for a source whose provider issues its secret and that is still waiting for it. */
-  signingSecretSet: boolean;
+  /** The Integration that owns the source and supplies its signing secret. */
+  integration?: string;
   /** The provider's settings for this source; only a generic source has any. */
   config?: Record<string, unknown>;
   createdAt: string;
@@ -243,10 +243,31 @@ export interface DeliveryRow {
   payloadBytes: number | null;
   payloadPurged: boolean;
   receivedAt: string;
+  /** Who caused a delivery of an Integration's source. Null for every other delivery. */
+  sender: DeliverySenderRow | null;
   /** Full per-trigger dispatch fan-out for this delivery. */
   runs: DeliveryRunRow[];
   /** The coalescing key each matched coalescing trigger rendered for this delivery. */
   coalesceKeys: DeliveryCoalesceKeyRow[];
+}
+
+/**
+ * Who caused a delivery, by the run starter convention: the linked person's name, else the
+ * outside account's name. The outside id is never kept.
+ */
+export interface DeliverySenderRow {
+  /** Null for an outside account that reports no name. */
+  name: string | null;
+  /** The sender is linked to a person, whose name `name` is. */
+  matched: boolean;
+  /** The linked person's id, for the person filter. Never shown. */
+  userId: string | null;
+}
+
+/** What a "From" cell reads for a delivery: a name, a phrase for an unnamed sender, or null. */
+export function deliveryFrom(d: Pick<DeliveryRow, 'sender'>): string | null {
+  if (d.sender === null) return null;
+  return d.sender.name ?? 'Outside account';
 }
 
 export interface DeliveryCoalesceKeyRow {
@@ -324,7 +345,7 @@ export function toSourceRow(s: WebhookSource): SourceRow {
     // A backend that predates categories has only webhook sources.
     category: s.category ?? 'webhook',
     enabled: s.enabled,
-    signingSecretSet: s.signing_secret_set ?? true,
+    ...(s.integration && { integration: s.integration }),
     ...(s.config !== undefined && { config: s.config }),
     createdAt: s.created_at,
     rejectionCount: s.rejection_count ?? 0,
@@ -415,6 +436,14 @@ export function toDeliveryRow(d: TriggerDelivery): DeliveryRow {
     payloadBytes: d.payload_bytes ?? null,
     payloadPurged: d.payload_purged ?? false,
     receivedAt: d.received_at,
+    sender: d.sender
+      ? {
+          // The outside id is not a name and is not shown.
+          name: d.sender.user_name ?? d.sender.name ?? null,
+          matched: Boolean(d.sender.user_name),
+          userId: d.sender.user_id ?? null,
+        }
+      : null,
     runs: (d.runs ?? []).map((r) => ({
       triggerId: r.trigger_id,
       triggerName: r.trigger_name ?? null,

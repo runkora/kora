@@ -91,8 +91,19 @@ describe('IntegrationDetailPage', () => {
     renderWithProviders(<IntegrationDetailPage name="github-example-org" />);
 
     expect(await screen.findByRole('heading', { name: 'example-org' })).toBeVisible();
-    expect(screen.getByRole('link', { name: '5 triggers' })).toHaveAttribute('href', '/triggers');
+    expect(screen.getByRole('link', { name: '5 triggers' })).toHaveAttribute(
+      'href',
+      '/triggers?source=github-example-org',
+    );
     expect(screen.getByRole('link', { name: '5 agents' })).toHaveAttribute('href', '/agents');
+    expect(screen.getByRole('link', { name: 'Connection github-example-org' })).toHaveAttribute(
+      'href',
+      '/integrations?connection=github-example-org&tab=connections',
+    );
+    expect(screen.getByRole('link', { name: 'MCP server github-example-org' })).toHaveAttribute(
+      'href',
+      '/mcp-gateway/github-example-org',
+    );
     expect(await screen.findByText('8 of 12 linked')).toBeVisible();
     expect(screen.getByText('dana-lee')).toBeVisible();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

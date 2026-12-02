@@ -4,6 +4,7 @@ import {
   budgetRun,
   doneRun,
   eventStartedRun,
+  joinedByPersonRun,
   runStory,
   runningRun,
 } from '../_lib/run-page-mock-data';
@@ -36,6 +37,15 @@ const args = (run: ReturnType<typeof runningRun>) => ({
 
 /** Mid-run: a GitHub mention has joined the working run. */
 export const Running: Story = { args: args(runningRun()), decorators: runStory([runningRun()]) };
+
+/**
+ * A comment joined the run from a person the GitHub Integration matched: the message names them
+ * like the first one, "Maya Chen (pat-reviewer)", and they join the People list.
+ */
+export const JoinedByPerson: Story = {
+  args: args(joinedByPersonRun()),
+  decorators: runStory([joinedByPersonRun()]),
+};
 
 /** Opened from the Runs page: the back link returns there. */
 export const FromRunsPage: Story = {

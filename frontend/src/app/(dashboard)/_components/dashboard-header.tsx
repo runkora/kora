@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Badge, Button, Icon, Show, Stack, Text } from '@runkora/hades';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import { ThemeToggle } from './theme-toggle';
 import { useSidebarState } from './sidebar-state';
 
@@ -11,6 +13,8 @@ import { useSidebarState } from './sidebar-state';
  */
 interface SectionHeader {
   title: string;
+  /** Where the section title leads from one of its detail pages. */
+  href?: string;
 }
 
 const SECTIONS: Record<string, SectionHeader> = {
@@ -18,8 +22,9 @@ const SECTIONS: Record<string, SectionHeader> = {
   agents: { title: 'Agents' },
   policy: { title: 'Policy' },
   'model-gateway': { title: 'Model Gateway' },
-  'mcp-gateway': { title: 'MCP Servers' },
-  integrations: { title: 'Integrations' },
+  // A server's detail page sits under the Integrations page's MCP servers tab.
+  'mcp-gateway': { title: 'MCP servers', href: APP_ROUTES.integrations.tab('mcp-servers') },
+  integrations: { title: 'Integrations', href: APP_ROUTES.integrations.list },
   chat: { title: 'Chat' },
   skills: { title: 'Skills' },
 };
@@ -61,8 +66,8 @@ export function DashboardHeader() {
         {isDetail && header ? (
           // Detail: breadcrumb trail (section › item).
           <Stack direction="horizontal" align="center" style={{ gap: 10 }}>
-            <Text as="span" style={{ fontSize: 13, color: 'var(--color-subtle)' }}>
-              {header.title}
+            <Text asChild={!!header.href} as="span" size="caption" color="subtle">
+              {header.href ? <Link href={header.href}>{header.title}</Link> : header.title}
             </Text>
             <Icon name="chevron-right" size="xs" color="subtle" />
             <Text

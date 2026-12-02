@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RunSender, RunWithAttribution } from '@runkora/shared/api';
-import { indexAgentTypes, toRunRow } from './index';
+import { indexAgentTypes, runRowMatches, toRunRow } from './index';
 
 const run: RunWithAttribution = {
   id: 'run-1',
@@ -48,6 +48,7 @@ describe('toRunRow', () => {
       { external_id: '4821', name: 'dana-example', match: 'none' },
       { name: 'dana-example', matched: false },
     ],
+    // The API sends no name for a person whose profile holds only the subject.
     [
       'the outside account of a matched person with no display name',
       { external_id: '4821', name: 'dana-example', user_id: 'u-1', match: 'link' },
@@ -60,7 +61,7 @@ describe('toRunRow', () => {
       { ...run, started_by: { trigger_id: 't-1', sender } },
       indexAgentTypes([]),
     );
-    expect(row.startedByTrigger?.sender).toEqual({ ...want, provider: null });
+    expect(row.startedByTrigger?.sender).toMatchObject({ ...want, provider: null });
   });
 
   it("gives a sender with no name its trigger source's provider, never the outside id", () => {
@@ -80,5 +81,35 @@ describe('toRunRow', () => {
   it('records no sender for a run whose trigger reported none', () => {
     const row = toRunRow({ ...run, started_by: { trigger_id: 't-1' } }, indexAgentTypes([]));
     expect(row.startedByTrigger?.sender).toBeNull();
+  });
+});
+
+describe('runRowMatches', () => {
+  const row = toRunRow(
+    {
+      ...run,
+      started_by: {
+        trigger_id: 't-1',
+        trigger_name: 'review-pull-requests',
+        sender: {
+          external_id: '4821',
+          name: 'dana-example',
+          user_id: 'u-1',
+          user_name: 'Dana Lee',
+          match: 'link',
+        },
+      },
+    },
+    indexAgentTypes([]),
+  );
+
+  it('finds a run by the person its sender was matched to, their outside account, and its trigger', () => {
+    expect(runRowMatches(row, 'lee')).toBe(true);
+    expect(runRowMatches(row, 'example')).toBe(true);
+    expect(runRowMatches(row, 'review-pull')).toBe(true);
+  });
+
+  it('never matches on the outside id', () => {
+    expect(runRowMatches(row, '4821')).toBe(false);
   });
 });

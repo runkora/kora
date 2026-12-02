@@ -124,6 +124,13 @@ describe('RunsPage', () => {
     expect(nav.push).not.toHaveBeenCalled();
   });
 
+  it('offers Started by me beside Mine, and keeps it in the URL', () => {
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByRole('button', { name: /^Mine/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Started by me/ }));
+    expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?quick=started-by-me');
+  });
+
   it('keeps query params it does not own', () => {
     nav.search = 'agent=new';
     renderWithProviders(<RunsPage />);

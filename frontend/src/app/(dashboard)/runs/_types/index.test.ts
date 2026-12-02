@@ -36,6 +36,7 @@ describe('runFilterParams', () => {
     ['all', ''],
     ['waiting', 'state=idle'],
     ['mine', 'created_by=me'],
+    ['started-by-me', 'started_by_user=me'],
     ['active', 'state=pending%2Cstarting%2Cactive%2Ccompleting'],
     ['failed', 'state=failed%2Cbudget_exhausted'],
   ] as const)('sends the %s quick filter as %j', (quick, expected) => {

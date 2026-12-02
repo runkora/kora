@@ -1,7 +1,7 @@
 /**
  * /api/agents/runs/stream: SSE proxy for the live run list.
  *
- * GET ?agent_type_id=&state=&created_by=&trigger_kind=&q=&after=<seq>
+ * GET ?agent_type_id=&state=&created_by=&started_by_user=&trigger_kind=&q=&after=<seq>
  */
 import 'server-only';
 

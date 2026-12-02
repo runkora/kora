@@ -137,6 +137,15 @@ export interface AnalyticsResponse {
 export type AnalyticsDays = 7 | 30 | 90;
 export type AnalyticsGranularity = 'daily' | 'weekly' | 'monthly';
 
+const ANALYTICS_TABS = ['overview', 'principals', 'started-by'] as const;
+
+/** A tab of the Analytics page, also its ?tab= value. */
+export type AnalyticsTabValue = (typeof ANALYTICS_TABS)[number];
+
+export function isAnalyticsTab(value: string | undefined): value is AnalyticsTabValue {
+  return ANALYTICS_TABS.some((tab) => tab === value);
+}
+
 // ── Principal analytics ───────────────────────────────────────────────────────
 
 // Mirrors PrincipalUsageSummary in backend/internal/inferencegw/models.go.
@@ -166,6 +175,24 @@ export interface AnalyticsPrincipalsPageResponse {
   total: number;
   page: number;
   limit: number;
+}
+
+/**
+ * The usage of runs an integration's trigger started, for one person its sender was matched to.
+ * Mirrors Go: inferencegw.StartedByUsage.
+ */
+export interface StartedByUsage {
+  user_id: string;
+  display_name: string;
+  run_count: number;
+  request_count: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+/** GET /api/analytics/started-by */
+export interface StartedByUsageResponse {
+  people: StartedByUsage[];
 }
 
 // ── Budget ─────────────────────────────────────────────────────────────────────

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   NO_FILTERS,
   deliveryIdOf,
+  eventPeople,
   eventSummary,
+  withoutOutsideIds,
   filterParams,
   principalName,
   resourceOf,
@@ -25,6 +27,59 @@ const event = (over: Partial<KoraEvent> = {}): KoraEvent => ({
   korachaindepth: 0,
   data: { entity: { error: 'sandbox_lost' }, occurred_at: '2026-11-06T03:14:07Z' },
   ...over,
+});
+
+describe('people on run and delivery events', () => {
+  const withPeople = (type: string) =>
+    event({
+      type,
+      data: {
+        entity: {
+          started_by_user_id: 'usr_1',
+          sender_external_id: 'U01',
+          message_sender_user_id: 'usr_2',
+          message_sender_external_id: 'U02',
+        },
+        changed: ['state', 'sender_external_id'],
+        occurred_at: '2026-11-06T03:14:07Z',
+      },
+    });
+
+  it('names who started a run or delivery and who sent its message', () => {
+    expect(eventPeople(withPeople('agents.run.message_received.v1'))).toEqual([
+      { label: 'Started by', userId: 'usr_1' },
+      { label: 'From', userId: 'usr_2' },
+    ]);
+    expect(eventPeople(withPeople('triggers.delivery.failed.v1'))[0]?.userId).toBe('usr_1');
+  });
+
+  it('names nobody on any other event', () => {
+    expect(eventPeople(withPeople('policy.grant.updated.v1'))).toEqual([]);
+  });
+
+  it('leaves the outside ids out of the entity and the changed fields', () => {
+    const shown = withoutOutsideIds(withPeople('agents.run.created.v1'));
+    expect(shown.data.entity).toEqual({
+      started_by_user_id: 'usr_1',
+      message_sender_user_id: 'usr_2',
+    });
+    expect(shown.data.changed).toEqual(['state']);
+  });
+
+  it("leaves an account link's outside id out of its entity and subject", () => {
+    const shown = withoutOutsideIds(
+      event({
+        type: 'integrations.link.created.v1',
+        subject: 'integration-links/github-example-org/4821',
+        data: {
+          entity: { integration: 'github-example-org', external_user_id: '4821', user_id: 'u1' },
+          occurred_at: '2026-11-06T03:14:07Z',
+        },
+      }),
+    );
+    expect(JSON.stringify(shown)).not.toContain('4821');
+    expect(shown.subject).toBe('integration-links/github-example-org');
+  });
 });
 
 describe('filterParams', () => {

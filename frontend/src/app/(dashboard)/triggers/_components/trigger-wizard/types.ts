@@ -101,8 +101,8 @@ export interface TriggerWizardSource {
   provider: string;
   /** Read from the API; a kind lists only the sources of its own category. */
   category: SourceCategory;
-  /** False for a source still waiting for the signing secret its provider issues. */
-  signingSecretSet?: boolean;
+  /** The Integration that owns the source. */
+  integration?: string;
   /** The provider's settings for this source; only a generic source has any. */
   config?: Record<string, unknown>;
 }

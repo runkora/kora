@@ -155,3 +155,18 @@ const dot = RUN_STATE_DISPLAY[run.state];
 ```tsx
 <ProviderLogo provider={integration.provider} size="lg" />
 ```
+
+---
+
+## IntegrationMark
+
+**Import:** `import { IntegrationMark, useIntegrationSummaries } from '@runkora/components'`
+
+**When to use:** Beside a connection, MCP server or trigger source an Integration owns. It shows the provider's logo and links to the Integration's page. In a list the link reads "Integration", and its accessible name names the Integration. A detail view passes its own `label`. `useIntegrationSummaries` maps each integration name to its provider, account and connection. Read it once per page and pass the provider down.
+
+```tsx
+<IntegrationMark
+  integration={row.integration}
+  provider={summaries.get(row.integration)?.provider}
+/>
+```

@@ -20,7 +20,7 @@ describe('BuildConfigWizard', () => {
   it('starts on the selected servers step', () => {
     open();
     expect(screen.getByText('Selected servers')).toBeTruthy();
-    expect(screen.getByText('example-org')).toBeTruthy();
+    expect(screen.getByText('GitHub example-org')).toBeTruthy();
     expect(screen.getByText('Slack')).toBeTruthy();
     expect(document.body.textContent).toContain(
       `This config will connect 2 MCP servers to your client through the ${defaultTheme.productName} gateway.`,

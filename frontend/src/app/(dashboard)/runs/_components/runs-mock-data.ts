@@ -194,15 +194,15 @@ export function buildRuns({
 }
 
 /**
- * Senders by template: a linked GitHub account, a Slack account matched by email, an unmatched
- * GitHub login, and an unmatched Slack account that reports no name.
+ * Senders by template: the signed-in person's linked GitHub account, a Slack account matched by
+ * email, an unmatched GitHub login, and an unmatched Slack account that reports no name.
  */
 const SENDERS: Record<number, RunSender> = {
   3: {
     external_id: '4821',
-    name: 'dana-example',
-    user_id: 'usr_dana',
-    user_name: 'Dana Lee',
+    name: 'devop-example',
+    user_id: ME.id,
+    user_name: ME.name,
     match: 'link',
   },
   4: {
@@ -232,6 +232,7 @@ function passes(r: RunWithAttribution, q: URLSearchParams): boolean {
   return (
     (!states || states.includes(r.state)) &&
     (q.get('created_by') !== 'me' || r.created_by === ME.id) &&
+    (q.get('started_by_user') !== 'me' || r.started_by?.sender?.user_id === ME.id) &&
     (!q.get('agent_type_id') || r.agent_type_id === q.get('agent_type_id')) &&
     (!kind || (kind === 'none' ? !r.started_by : r.started_by?.trigger_kind === kind)) &&
     (!text ||

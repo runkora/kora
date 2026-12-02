@@ -228,7 +228,7 @@ describe('GET /api/agents/runs/stream', () => {
     );
 
     const res = await stream(
-      '?state=idle&created_by=me&trigger_kind=none&q=retry&agent_type_id=at-1&cursor=c&limit=5&grader=g&after=42',
+      '?state=idle&created_by=me&started_by_user=me&trigger_kind=none&q=retry&agent_type_id=at-1&cursor=c&limit=5&grader=g&after=42',
     );
 
     expect(res.status).toBe(200);
@@ -238,6 +238,7 @@ describe('GET /api/agents/runs/stream', () => {
       agent_type_id: 'at-1',
       state: 'idle',
       created_by: 'me',
+      started_by_user: 'me',
       trigger_kind: 'none',
       q: 'retry',
     });

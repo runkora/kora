@@ -31,18 +31,13 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
     // The connection the GitHub Integration github-example-org projects.
     name: 'github-example-org',
     adapter: 'github_app',
+    integration: 'github-example-org',
     actions: GITHUB_ACTIONS,
     usedBy: [
       { slug: 'code-reviewer', name: 'Code Reviewer' },
       { slug: 'coder', name: 'Coder' },
       { slug: 'security-reviewer', name: 'Security Reviewer' },
     ],
-  },
-  {
-    name: 'github-oss',
-    adapter: 'github_app',
-    actions: ['metadata:read', 'contents:read', 'pulls:read', 'issues:read', 'issues:write'],
-    usedBy: [{ slug: 'issue-triager', name: 'Issue Triager' }],
   },
   {
     name: 'linear-product',
@@ -74,18 +69,4 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
     actions: [],
     usedBy: [],
   },
-];
-
-/** Enough rows to exercise scrolling, search and sorting. */
-export const MANY_CONNECTIONS: ConnectionRow[] = [
-  ...MOCK_CONNECTIONS,
-  ...Array.from({ length: 22 }, (_, i): ConnectionRow => {
-    const n = String(i + 1).padStart(2, '0');
-    return {
-      name: `github-team-${n}`,
-      adapter: 'github_app',
-      actions: GITHUB_ACTIONS.slice(0, 2 + (i % 8)),
-      usedBy: i % 3 === 0 ? [{ slug: 'coder', name: 'Coder' }] : [],
-    };
-  }),
 ];

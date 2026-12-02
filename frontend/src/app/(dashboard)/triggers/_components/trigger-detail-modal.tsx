@@ -17,7 +17,6 @@ import {
   CopyButton,
   CopyField,
   Alert,
-  Badge,
   Button,
   Card,
   DangerZone,
@@ -50,7 +49,8 @@ import { consoleKindOf, triggerToggleOpen } from '../_types';
 import type { DeliveryRow, Senders, SourceRow, TriggerCoalesce, TriggerRow } from '../_types';
 import { endpointFor } from '../_lib/endpoints';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
-import { providerName, SENDER_ID_EXAMPLE, SLACK_PROVIDER } from '../_lib/providers';
+import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
+import { IntegrationNote } from './integration-source';
 import {
   attributionDraftOf,
   attributionFrom,
@@ -109,10 +109,13 @@ import { ManagedSectionNotice, managedFooterMessage } from './managed-section-no
 import { useEditableSection } from './use-editable-section';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import {
+  IntegrationMark,
+  isIntegrationProvider,
   ManagedInGitBadge,
   ManagedInGitNotice,
   PermissionHint,
   permissionHintText,
+  useIntegrationSummaries,
 } from '@runkora/components';
 import { managedInGit } from '@runkora/lib/declarative';
 
@@ -164,16 +167,11 @@ interface TriggerDetailModalProps {
   ) => Promise<{ deliveryId: string | null; error: string | null }>;
   /**
    * Rotates the webhook source's signing secret and resolves with the new one,
-   * which is shown once here and never again, or null on failure. For a
-   * provider that issues the secret, it stores `signingSecret` and resolves
-   * with an empty string. `firstSecret` sets the first secret of a source that
-   * is waiting for one, without rotating. Absent for read-only callers.
+   * which is shown once here and never again, or null on failure. With
+   * `signingSecret`, a secret the sender issued, it stores that and resolves
+   * with an empty string. Absent for read-only callers.
    */
-  onRotateSecret?: (
-    t: TriggerRow,
-    signingSecret?: string,
-    firstSecret?: boolean,
-  ) => Promise<string | null>;
+  onRotateSecret?: (t: TriggerRow, signingSecret?: string) => Promise<string | null>;
   /**
    * Replaces the attribution of the trigger's generic source, resolving with the
    * error or null. `{}` removes it. Absent for read-only callers.
@@ -268,19 +266,16 @@ function EditActions({
 }
 
 /**
- * The secret for a source whose provider issues the signing secret. The admin
- * regenerates it in the provider's app and pastes the new value here; nothing
- * is shown back. It owns the draft but not the layout: the caller places the
- * field in its section and the save actions after the screen's last content.
+ * A secret the sender of a generic source issued. The admin pastes the new
+ * value here; nothing is shown back. It owns the draft but not the layout: the
+ * caller places the field in its section and the save actions after the
+ * screen's last content.
  */
 function IssuedSecret({
-  waiting = false,
   placeholder,
   onReplace,
   children,
 }: {
-  /** The source has no secret yet: the first one is set, not replaced. */
-  waiting?: boolean;
   /** Replaces the stored-secret placeholder, for a sender that may also be given a generated one. */
   placeholder?: string;
   onReplace?: (secret: string) => Promise<boolean>;
@@ -289,8 +284,7 @@ function IssuedSecret({
   const id = useId();
   const [value, setValue] = useState('');
   const [pending, setPending] = useState(false);
-  // What the last save did, fixed at save time: the source stops waiting once it is saved.
-  const [saved, setSaved] = useState<'first' | 'replaced' | null>(null);
+  const [saved, setSaved] = useState(false);
 
   const save = () => {
     if (onReplace === undefined) return;
@@ -299,7 +293,7 @@ function IssuedSecret({
       setPending(false);
       if (!ok) return;
       setValue('');
-      setSaved(waiting ? 'first' : 'replaced');
+      setSaved(true);
     });
   };
 
@@ -314,17 +308,12 @@ function IssuedSecret({
         value={value}
         disabled={onReplace === undefined || pending}
         onChange={(e) => setValue(e.target.value)}
-        placeholder={
-          placeholder ??
-          (waiting ? 'Paste the signing secret' : 'Stored. Paste a new secret to replace it.')
-        }
+        placeholder={placeholder ?? 'Stored. Paste a new secret to replace it.'}
         maxLength={256}
       />
-      {saved !== null && (
+      {saved && (
         <Text size="caption" color="subtle">
-          {saved === 'first'
-            ? 'The signing secret is stored. The source now accepts events.'
-            : 'The new secret is stored. Requests signed with the old one are rejected.'}
+          The new secret is stored. Requests signed with the old one are rejected.
         </Text>
       )}
     </Stack>
@@ -334,12 +323,23 @@ function IssuedSecret({
       dirty={value.trim() !== ''}
       pending={pending}
       error={null}
-      saveLabel={waiting ? 'Set secret' : 'Replace secret'}
+      saveLabel="Replace secret"
       onSave={save}
       onDiscard={() => setValue('')}
     />
   );
   return <>{children({ field, actions })}</>;
+}
+
+/** Requests that failed authentication. They never become deliveries, so a wrong secret shows only here. */
+function RejectedRequests({ source }: { source: SourceRow }) {
+  if (source.rejectionCount === 0) return null;
+  return (
+    <Text size="caption" color="status-error">
+      {source.rejectionCount} rejected
+      {source.lastRejectionReason !== null ? `: ${source.lastRejectionReason}` : ''}
+    </Text>
+  );
 }
 
 /** Why the signing secret matters: what is checked on every delivery, and what happens to failures. */
@@ -420,6 +420,7 @@ function TriggerDetailModalBody({
   // control. Run-shaping edits also need run authority on the bound agent.
   // Firing has its own per-trigger answer from the API.
   const canWrite = useHasScope('triggers:write');
+  const integrations = useIntegrationSummaries();
   // Without events:read, kora-triggers refuses every edit of an event trigger but its name, enablement and admission.
   const canReadEvents = useHasScope('events:read');
   const eventLocked = trigger?.kind === 'event' && !canReadEvents;
@@ -947,6 +948,13 @@ function TriggerDetailModalBody({
                         />
                       </SectionField>
                     )}
+                    {source?.integration && (
+                      <IntegrationNote
+                        integration={source.integration}
+                        provider={source.provider}
+                        displayName={integrations.get(source.integration)?.displayName}
+                      />
+                    )}
                     <EditActions
                       dirty={name.dirty}
                       pending={name.pending}
@@ -1160,7 +1168,6 @@ function TriggerDetailModalBody({
                 {activeSection.id === 'danger' && (
                   <IssuedSecret
                     key={trigger.id}
-                    waiting={source !== undefined && !source.signingSecretSet}
                     placeholder={
                       genericMethod !== undefined
                         ? 'Or paste a secret your sender issued. It replaces the stored one and is never shown back.'
@@ -1169,7 +1176,7 @@ function TriggerDetailModalBody({
                     onReplace={
                       onRotateSecret !== undefined && source !== undefined
                         ? (secret) =>
-                            onRotateSecret(trigger, secret, !source.signingSecretSet).then((r) => {
+                            onRotateSecret(trigger, secret).then((r) => {
                               if (r === null) return false;
                               // A generated secret shown earlier stopped working when this one landed.
                               setRotatedSecret(null);
@@ -1179,61 +1186,71 @@ function TriggerDetailModalBody({
                     }
                   >
                     {({ field, actions }) => {
-                      // Slack's secret is only ever pasted; a generic HMAC or Standard
-                      // Webhooks sender may issue its own, or be given a generated one.
-                      const slack = source?.provider === SLACK_PROVIDER;
-                      const pastes = slack || takesPastedSecret(genericMethod ?? '');
-                      return (
-                        <Stack gap="comfortable">
-                          {hasSigningSecret && source !== undefined && (
-                            <DangerZone
-                              tone="warning"
-                              title={
-                                <Stack direction="horizontal" gap="tight" align="center">
-                                  <Text as="span" size="supporting" weight="emphasis">
-                                    Signing secret
-                                  </Text>
-                                  <SigningInfo
-                                    note={
-                                      genericMethod === undefined
-                                        ? undefined
-                                        : verificationNote(genericMethod)
-                                    }
-                                  />
-                                  {slack && !source.signingSecretSet && (
-                                    <Badge variant="degraded" size="sm" shape="pill">
-                                      Waiting for signing secret
-                                    </Badge>
-                                  )}
-                                </Stack>
+                      // A generic HMAC or Standard Webhooks sender may issue its own
+                      // secret, or be given a generated one.
+                      const pastes = takesPastedSecret(genericMethod ?? '');
+                      const providerLabel = providerName(source?.provider ?? '');
+                      const provider =
+                        source !== undefined && isIntegrationProvider(source.provider)
+                          ? source.provider
+                          : undefined;
+                      // An Integration's source takes its secret from the Integration. A GitHub
+                      // or Slack source no Integration owns takes no deliveries, so it has no
+                      // secret to rotate. Any other source rotates its own.
+                      let secret: {
+                        info?: ReactNode;
+                        description: string;
+                        action?: ReactNode;
+                        body?: ReactNode;
+                      } | null = null;
+                      if (hasSigningSecret && source?.integration) {
+                        secret = {
+                          description: `Set by the ${integrations.get(source.integration)?.displayName || source.integration} integration.`,
+                          action: (
+                            <IntegrationMark
+                              integration={source.integration}
+                              provider={provider}
+                              label="Open integration"
+                            />
+                          ),
+                          body: <RejectedRequests source={source} />,
+                        };
+                      } else if (hasSigningSecret && source !== undefined && provider) {
+                        secret = {
+                          description: `Not connected to an integration. Deliveries start once a ${providerLabel} integration owns this source.`,
+                        };
+                      } else if (hasSigningSecret && source !== undefined) {
+                        secret = {
+                          info: (
+                            <SigningInfo
+                              note={
+                                genericMethod === undefined
+                                  ? undefined
+                                  : verificationNote(genericMethod)
                               }
-                              description={
-                                slack
-                                  ? !source.signingSecretSet
-                                    ? `Waiting for the signing secret. Copy it from your ${providerName(source.provider)} app's Basic Information page and paste it here.`
-                                    : `Regenerate it in your ${providerName(source.provider)} app, then paste the new secret here.`
-                                  : genericMethod !== undefined
-                                    ? `${verificationNote(genericMethod)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
-                                    : 'Replaces the secret deliveries are signed with. The old one stops working the moment you rotate.'
-                              }
-                              action={
-                                slack ? undefined : (
-                                  <Button
-                                    variant="warning"
-                                    size="sm"
-                                    disabled={onRotateSecret === undefined || rotating}
-                                    onClick={() => setRotateOpen(true)}
-                                  >
-                                    {rotating ? 'Rotating…' : 'Rotate'}
-                                  </Button>
-                                )
-                              }
+                            />
+                          ),
+                          description:
+                            genericMethod !== undefined
+                              ? `${verificationNote(genericMethod)} Rotating replaces the secret deliveries are signed with; the old one stops working the moment you rotate.`
+                              : 'Replaces the secret deliveries are signed with. The old one stops working the moment you rotate.',
+                          action: (
+                            <Button
+                              variant="warning"
+                              size="sm"
+                              disabled={onRotateSecret === undefined || rotating}
+                              onClick={() => setRotateOpen(true)}
                             >
-                              {/* A secret the provider issues is pasted in, never generated here. */}
+                              {rotating ? 'Rotating…' : 'Rotate'}
+                            </Button>
+                          ),
+                          body: (
+                            <>
+                              {/* A secret the sender issued is pasted in, never generated here. */}
                               {pastes && field}
-                              {/* The stored secret is write-once and never returned on
-                              reads; only a rotation mints something to show. */}
-                              {!slack && rotatedSecret !== null && (
+                              {/* The stored secret is write-once and never returned on reads;
+                              only a rotation mints something to show. */}
+                              {rotatedSecret !== null && (
                                 <Stack gap="snug">
                                   <PlainRow
                                     actions={<CopyButton value={rotatedSecret} label="Copy" />}
@@ -1248,16 +1265,28 @@ function TriggerDetailModalBody({
                                   </Text>
                                 </Stack>
                               )}
-                              {/* Requests that fail authentication never become deliveries;
-                              this counter is the only place a wrong secret shows up. */}
-                              {source.rejectionCount > 0 && (
-                                <Text size="caption" color="status-error">
-                                  {source.rejectionCount} rejected
-                                  {source.lastRejectionReason !== null
-                                    ? `: ${source.lastRejectionReason}`
-                                    : ''}
-                                </Text>
-                              )}
+                              <RejectedRequests source={source} />
+                            </>
+                          ),
+                        };
+                      }
+                      return (
+                        <Stack gap="comfortable">
+                          {secret && (
+                            <DangerZone
+                              tone="warning"
+                              title={
+                                <Stack direction="horizontal" gap="tight" align="center">
+                                  <Text as="span" size="supporting" weight="emphasis">
+                                    Signing secret
+                                  </Text>
+                                  {secret.info}
+                                </Stack>
+                              }
+                              description={secret.description}
+                              action={secret.action}
+                            >
+                              {secret.body}
                             </DangerZone>
                           )}
                           {!managed && (
@@ -1280,9 +1309,9 @@ function TriggerDetailModalBody({
                               }
                             />
                           )}
-                          {/* Last, like every save row in the modal: Slack's secret is the one
+                          {/* Last, like every save row in the modal: a pasted secret is the one
                           field here with something to save. */}
-                          {hasSigningSecret && pastes && actions}
+                          {hasSigningSecret && !source?.integration && pastes && actions}
                         </Stack>
                       );
                     }}
@@ -1352,7 +1381,17 @@ function TriggerDetailModalBody({
                     <Stack gap="snug">
                       <Stack direction="horizontal" gap="snug" align="center">
                         <SectionLabel>{kind === 'chat' ? 'Request URL' : 'Endpoint'}</SectionLabel>
-                        {source?.declared && <ManagedInGitBadge repository={source.repository} />}
+                        {source?.integration ? (
+                          <IntegrationMark
+                            integration={source.integration}
+                            provider={
+                              isIntegrationProvider(source.provider) ? source.provider : undefined
+                            }
+                            displayName={integrations.get(source.integration)?.displayName}
+                          />
+                        ) : (
+                          source?.declared && <ManagedInGitBadge repository={source.repository} />
+                        )}
                       </Stack>
                       <Card subtle border="subtle">
                         <Stack paddingInline="cozy">

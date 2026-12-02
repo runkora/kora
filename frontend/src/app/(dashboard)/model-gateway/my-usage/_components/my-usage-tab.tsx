@@ -7,6 +7,7 @@ import { fmtCost } from '@runkora/utils';
 import { useAnalyticsMeContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
 import type { BudgetCeilingStatus, BudgetStatus } from '../../_types';
+import { StartedForMe } from './started-for-me';
 
 interface MyUsageTabProps {
   pats: PAT[];
@@ -119,6 +120,7 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
   return (
     <Stack gap="comfortable">
       {initialBudget && <BudgetBanner budget={initialBudget} />}
+      <StartedForMe days={days} />
       <AnalyticsDashboard
         title="My Usage"
         description="Your personal inference activity: spend, tokens, and request volume."

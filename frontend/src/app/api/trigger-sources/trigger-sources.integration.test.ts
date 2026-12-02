@@ -24,6 +24,11 @@ import { getSession } from '@runkora/server/session';
 
 const SOURCES_URL = 'http://test-triggers-svc/trigger-sources';
 
+/** A generic source whose sender signs with HMAC and may issue its own secret. */
+const GENERIC_HMAC = {
+  verification: { method: 'hmac_sha256', header: 'X-Signature', encoding: 'hex' },
+};
+
 function makeSession() {
   return {
     user: { sub: 'test-sub', email: 'test@runkora.test', name: 'Test' },
@@ -59,19 +64,20 @@ describe('trigger source routes', () => {
 
     const res = await POST(
       makeRequest('POST', 'http://localhost/api/trigger-sources', {
-        name: 'acme-slack',
-        provider: 'slack',
-        signing_secret: 'slack-secret',
+        name: 'issue-tracker',
+        provider: 'generic',
+        config: GENERIC_HMAC,
+        signing_secret: 'sender-secret',
       }),
       { params: Promise.resolve({}) } as never,
     );
 
     expect(res.status).toBe(201);
     expect(received).toEqual({
-      name: 'acme-slack',
-      provider: 'slack',
-      config: {},
-      signing_secret: 'slack-secret',
+      name: 'issue-tracker',
+      provider: 'generic',
+      config: GENERIC_HMAC,
+      signing_secret: 'sender-secret',
     });
   });
 
@@ -86,8 +92,8 @@ describe('trigger source routes', () => {
 
     await POST(
       makeRequest('POST', 'http://localhost/api/trigger-sources', {
-        name: 'acme/widgets',
-        provider: 'github',
+        name: 'prod-alertmanager',
+        provider: 'alertmanager',
       }),
       { params: Promise.resolve({}) } as never,
     );
@@ -107,13 +113,13 @@ describe('trigger source routes', () => {
     const res = await PATCH(
       makeRequest('PATCH', 'http://localhost/api/trigger-sources/src-1', {
         rotate_secret: true,
-        signing_secret: 'new-slack-secret',
+        signing_secret: 'new-sender-secret',
       }),
       { params: Promise.resolve({ id: 'src-1' }) } as never,
     );
 
     expect(res.status).toBe(200);
-    expect(received).toEqual({ rotate_secret: true, signing_secret: 'new-slack-secret' });
+    expect(received).toEqual({ rotate_secret: true, signing_secret: 'new-sender-secret' });
   });
 
   it('forwards an attribution block, including the empty one that removes it', async () => {

@@ -60,6 +60,7 @@ export function makeDelivery(overrides: Partial<DeliveryRow> = {}): DeliveryRow 
     payloadBytes: null,
     payloadPurged: false,
     receivedAt: '2026-07-29T04:24:55Z',
+    sender: null,
     runs: [],
     coalesceKeys: [],
     ...overrides,

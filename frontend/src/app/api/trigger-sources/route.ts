@@ -11,8 +11,8 @@ export const GET = withAuth(async (_req, session) => {
 });
 
 // POST /api/trigger-sources — register a webhook source (201). The response
-// carries the webhook path and, unless the provider issued the secret the
-// request supplied, the one-time signing secret.
+// carries the webhook path and, unless the request supplied a secret its
+// sender issued, the one-time signing secret.
 export const POST = withAuth(async (req: NextRequest, session) => {
   const body = (await req.json()) as WebhookSourceCreateRequest;
   if (!body.name?.trim()) {

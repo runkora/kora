@@ -3,6 +3,7 @@ import type {
   RunBudgetStop,
   RunEventSummary,
   RunMessageSender,
+  RunSender,
   RunWithAttribution,
   SandboxEnvironmentPayload,
 } from '@runkora/shared/api';
@@ -37,6 +38,8 @@ export interface HumanTurn {
    * trigger's name, or its id when the name is unknown.
    */
   fromTrigger?: string;
+  /** Who caused the delivery a trigger sent this message for, when its source belongs to an integration. */
+  triggerSender?: RunSender;
   /** Who sent it, when the run recorded a sender. */
   sender?: RunMessageSender;
   /** The event behind a trigger's message, when its adapter summarized one. */

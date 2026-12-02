@@ -44,6 +44,17 @@ export const Senders: Story = {
   decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
 };
 
+/** The Started by me chip: the runs an integration's trigger started for the signed-in person. */
+export const StartedByMe: Story = {
+  decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/runs', query: { quick: 'started-by-me' } },
+    },
+  },
+};
+
 /** Two pages of runs, with Newer and Older below the list. */
 export const ManyRuns: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns({ runs: 80 }))), quiet],

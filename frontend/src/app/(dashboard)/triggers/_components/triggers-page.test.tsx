@@ -21,7 +21,6 @@ import { makeTrigger } from '../_types/fixtures';
 
 const SOURCE: Omit<SourceRow, 'id' | 'name' | 'provider' | 'category'> = {
   enabled: true,
-  signingSecretSet: true,
   createdAt: '2026-07-01T00:00:00Z',
   rejectionCount: 0,
   lastRejectionAt: null,
@@ -30,7 +29,7 @@ const SOURCE: Omit<SourceRow, 'id' | 'name' | 'provider' | 'category'> = {
 };
 const SOURCES: SourceRow[] = [
   { ...SOURCE, id: 'gh', name: 'acme/widgets', provider: 'github', category: 'webhook' },
-  { ...SOURCE, id: 'sl', name: 'acme-slack', provider: 'slack', category: 'chat' },
+  { ...SOURCE, id: 'sl', name: 'slack-example-org', provider: 'slack', category: 'chat' },
 ];
 const TRIGGERS = [
   makeTrigger({ id: 'w1', name: 'on-push', sourceId: 'gh', eventType: 'push' }),
@@ -82,25 +81,18 @@ describe('the kind filter', () => {
   });
 });
 
-describe('a chat source waiting for its signing secret', () => {
-  it('marks its triggers and no others', () => {
-    const waiting = SOURCES.map((s) => (s.id === 'sl' ? { ...s, signingSecretSet: false } : s));
-    renderWithProviders(
-      <TriggersPage
-        sources={waiting}
-        triggers={TRIGGERS}
-        stats={null}
-        range="24h"
-        agents={[]}
-        error={null}
-      />,
-    );
-    expect(screen.getAllByText('Waiting for signing secret')).toHaveLength(2);
-  });
-
-  it('marks nothing when every source holds its secret', () => {
+describe('the source filter from a link', () => {
+  it('lists only the triggers on the named source, and clears', () => {
+    nav.search = 'source=slack-example-org';
     renderPage();
-    expect(screen.queryByText('Waiting for signing secret')).toBeNull();
+    expect(screen.getByText('answer-mentions')).toBeTruthy();
+    expect(screen.getByText('dm-helper')).toBeTruthy();
+    expect(screen.queryByText('on-push')).toBeNull();
+    const filter = screen.getByRole('group', { name: 'Filter triggers by kind' });
+    expect(filter.textContent).toContain('All2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear source filter' }));
+    expect(screen.getByText('on-push')).toBeTruthy();
   });
 });
 
@@ -170,6 +162,55 @@ describe('the range selector', () => {
       within(screen.getByRole('group', { name: 'Period' })).getByRole('button', { name: 'All' }),
     );
     expect(nav.replace).toHaveBeenCalledWith('/triggers?window=all', { scroll: false });
+  });
+});
+
+describe('the person filter on deliveries', () => {
+  const fromPerson = {
+    id: 'dlv-1',
+    kind: 'webhook',
+    status: 'dispatched',
+    event_type: 'mention',
+    received_at: '2026-07-29T04:00:00Z',
+    sender: {
+      external_id: 'U012AB3CD',
+      user_id: 'usr_9',
+      user_name: 'Maya Chen',
+      match: 'email',
+    },
+    runs: [],
+  };
+
+  it('asks for my deliveries, and offers the people the loaded deliveries came from', async () => {
+    nav.search = 'tab=deliveries';
+    api.listDeliveryPage.mockResolvedValue({
+      deliveries: [fromPerson],
+      nextCursor: null,
+      error: null,
+    });
+    renderPage();
+    const filter = screen.getByRole('combobox', { name: 'Filter deliveries by person' });
+    await waitFor(() =>
+      expect(within(filter).getByRole('option', { name: 'From Maya Chen' })).toBeTruthy(),
+    );
+    expect(screen.getAllByText('Maya Chen').length).toBeGreaterThan(0);
+    expect(screen.queryByText('U012AB3CD')).toBeNull();
+
+    fireEvent.change(filter, { target: { value: 'me' } });
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ senderUser: 'me' }),
+      ),
+    );
+    // A new filter remounts the table and its toolbar, so the control is found again.
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter deliveries by person' }), {
+      target: { value: 'usr_9' },
+    });
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ senderUser: 'usr_9' }),
+      ),
+    );
   });
 });
 

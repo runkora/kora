@@ -27,6 +27,7 @@ import type {
 } from '../../model-gateway/_services/tokens-server';
 import type { BudgetAssignment, Grant, PrincipalType } from '../_types';
 import { resolveGrantIdentity } from '../_utils/grant-identity';
+import type { GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
 
 // budgetSummary renders "$50.00/mo · $5.00/run" for a grant budget.
@@ -64,8 +65,9 @@ function grantMatches(
   q: string,
   patAttribution: Record<string, PATGrantAttribution>,
   userAttribution: Record<string, PATAttributionEntry>,
+  sources: Record<string, GrantSource>,
 ): boolean {
-  const identity = resolveGrantIdentity(g, patAttribution, userAttribution);
+  const identity = resolveGrantIdentity(g, patAttribution, userAttribution, sources);
   return (
     identity.primary.toLowerCase().includes(q) ||
     (identity.email?.toLowerCase().includes(q) ?? false) ||
@@ -87,11 +89,15 @@ interface GrantsTabProps {
   scopeOptions?: ScopeOption[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
+  /** The trigger source behind each `trigger-source:<id>` principal. */
+  sourceAttribution?: Record<string, GrantSource>;
   initialError: string | null;
   page: number;
   limit: number;
   total: number;
 }
+
+const NO_SOURCES: Record<string, GrantSource> = {};
 
 // ── Component ────────────────────────────────────────────────────────────────
 
@@ -101,6 +107,7 @@ export function GrantsTab({
   scopeOptions,
   patAttribution,
   userAttribution,
+  sourceAttribution = NO_SOURCES,
   initialError,
   page,
   limit,
@@ -144,10 +151,12 @@ export function GrantsTab({
     }
     if (search) {
       const q = search.toLowerCase();
-      result = result.filter((g) => grantMatches(g, q, patAttribution, userAttribution));
+      result = result.filter((g) =>
+        grantMatches(g, q, patAttribution, userAttribution, sourceAttribution),
+      );
     }
     return result;
-  }, [grants, search, typeFilter, patAttribution, userAttribution]);
+  }, [grants, search, typeFilter, patAttribution, userAttribution, sourceAttribution]);
 
   const handleDeleteConfirm = useCallback(
     async (id: string) => {
@@ -234,7 +243,7 @@ export function GrantsTab({
               ))}
             </Stack>
             <Text size="caption" color="subtle">
-              {filtered.length} shown · {total} total
+              {filtered.length} shown, {total} total
             </Text>
           </Stack>
         </>
@@ -269,6 +278,7 @@ export function GrantsTab({
             grants={filtered}
             patAttribution={patAttribution}
             userAttribution={userAttribution}
+            sources={sourceAttribution}
             onDelete={setDeleteCandidate}
             canWrite={canWrite}
           />
@@ -278,6 +288,7 @@ export function GrantsTab({
           grants={grants}
           patAttribution={patAttribution}
           userAttribution={userAttribution}
+          sources={sourceAttribution}
           onSelect={setSelectedGrant}
           onDelete={setDeleteCandidate}
           canWrite={canWrite}
@@ -328,9 +339,15 @@ export function GrantsTab({
         grant={selectedGrant}
         identity={
           selectedGrant
-            ? resolveGrantIdentity(selectedGrant, patAttribution, userAttribution)
+            ? resolveGrantIdentity(
+                selectedGrant,
+                patAttribution,
+                userAttribution,
+                sourceAttribution,
+              )
             : null
         }
+        source={selectedGrant ? sourceAttribution[selectedGrant.principal_id] : undefined}
         onClose={() => setSelectedGrant(null)}
       />
 
@@ -392,19 +409,21 @@ function GrantCardGrid({
   grants,
   patAttribution,
   userAttribution,
+  sources,
   onDelete,
   canWrite,
 }: {
   grants: Grant[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
+  sources: Record<string, GrantSource>;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
 }) {
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
       {grants.map((grant) => {
-        const identity = resolveGrantIdentity(grant, patAttribution, userAttribution);
+        const identity = resolveGrantIdentity(grant, patAttribution, userAttribution, sources);
         return (
           <Card key={grant.id} column>
             <CardHeader compact>
@@ -469,7 +488,7 @@ function GrantCardGrid({
                     </Button>
                   </PermissionHint>
                 ) : (
-                  <GrantOwnerLink grant={grant} />
+                  <GrantOwnerLink grant={grant} source={sources[grant.principal_id]} />
                 )}
               </Stack>
             </CardFooter>
@@ -488,6 +507,7 @@ function GrantTable({
   grants,
   patAttribution,
   userAttribution,
+  sources,
   onSelect,
   onDelete,
   canWrite,
@@ -496,6 +516,7 @@ function GrantTable({
   grants: Grant[];
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
+  sources: Record<string, GrantSource>;
   onSelect: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
@@ -510,9 +531,10 @@ function GrantTable({
         gridWidth: 'minmax(0, 2fr)',
         locked: true,
         sortable: true,
-        sortAccessor: (g) => resolveGrantIdentity(g, patAttribution, userAttribution).primary,
+        sortAccessor: (g) =>
+          resolveGrantIdentity(g, patAttribution, userAttribution, sources).primary,
         cell: (g) => {
-          const identity = resolveGrantIdentity(g, patAttribution, userAttribution);
+          const identity = resolveGrantIdentity(g, patAttribution, userAttribution, sources);
           return (
             <Stack gap="none">
               <Text size="caption" mono={g.principal_type !== 'HUMAN'} weight="emphasis">
@@ -540,7 +562,12 @@ function GrantTable({
         minWidth: '5rem',
         gridWidth: 'minmax(0, 1.2fr)',
         cell: (g) => {
-          const { rawId, primary } = resolveGrantIdentity(g, patAttribution, userAttribution);
+          const { rawId, primary } = resolveGrantIdentity(
+            g,
+            patAttribution,
+            userAttribution,
+            sources,
+          );
           const id = rawId ?? primary;
           return (
             <Stack noWrap>
@@ -628,11 +655,11 @@ function GrantTable({
               </Button>
             </PermissionHint>
           ) : (
-            <GrantOwnerLink grant={g} />
+            <GrantOwnerLink grant={g} source={sources[g.principal_id]} />
           ),
       },
     ],
-    [onDelete, canWrite, patAttribution, userAttribution, grants],
+    [onDelete, canWrite, patAttribution, userAttribution, sources, grants],
   );
 
   return (
@@ -644,10 +671,10 @@ function GrantTable({
       noun="grants"
       onRowClick={onSelect}
       rowLabel={(g) =>
-        `View details for ${resolveGrantIdentity(g, patAttribution, userAttribution).primary}`
+        `View details for ${resolveGrantIdentity(g, patAttribution, userAttribution, sources).primary}`
       }
       searchPlaceholder="Search grants…"
-      searchFn={(g, q) => grantMatches(g, q, patAttribution, userAttribution)}
+      searchFn={(g, q) => grantMatches(g, q, patAttribution, userAttribution, sources)}
       defaultSortId="principal"
       defaultSortDir="asc"
       emptyMessage="No grants yet."

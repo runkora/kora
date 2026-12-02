@@ -102,6 +102,8 @@ export interface RunRow {
       name: string | null;
       matched: boolean;
       provider: RunSource['provider'] | null;
+      /** The outside account's own name, which the search also reads for a matched person. */
+      accountName?: string;
     } | null;
   } | null;
   /** Links to what started the run; empty when none recorded. */
@@ -220,6 +222,7 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
                 name: sender.user_name ?? sender.name ?? null,
                 // A matched person with no display name has nothing to show but the outside account.
                 matched: Boolean(sender.user_name),
+                accountName: sender.name,
                 provider: r.sources?.find((s) => s.kind === 'trigger')?.provider ?? null,
               }
             : null,
@@ -235,6 +238,24 @@ export function toRunRow(r: RunWithAttribution, agentTypeById: Map<string, Agent
     costUsd: r.usage?.cost_usd ?? null,
     summary: r.summary ?? null,
   };
+}
+
+/**
+ * Whether a run row matches the agent Runs tab's search: its id, title, starter, trigger, the
+ * person or outside account its trigger's sender names, or a source link.
+ */
+export function runRowMatches(row: RunRow, q: string): boolean {
+  const trigger = row.startedByTrigger;
+  return [
+    row.id,
+    row.summary,
+    row.createdByName,
+    row.createdBy,
+    trigger?.triggerName,
+    trigger?.sender?.name,
+    trigger?.sender?.accountName,
+    ...row.sources.map((s) => s.label),
+  ].some((text) => text?.toLowerCase().includes(q) ?? false);
 }
 
 // ── Utilities ─────────────────────────────────────────────────────────────────

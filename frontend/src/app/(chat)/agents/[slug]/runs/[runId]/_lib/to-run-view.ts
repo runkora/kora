@@ -192,6 +192,14 @@ function triggerProvider(sources: RunSource[]): RunSource['provider'] {
   return sources.find((s) => s.kind === 'trigger')?.provider;
 }
 
+/** The provider a sender records, when it is one the console names. Older records have none. */
+function senderProvider(sender: RunSender | undefined): RunSource['provider'] {
+  const provider = sender?.provider;
+  return provider && Object.hasOwn(PROVIDER_NAME, provider)
+    ? (provider as keyof typeof PROVIDER_NAME)
+    : undefined;
+}
+
 /**
  * A message to the run. A trigger_message is a trigger joining the run; the first message of a
  * trigger-started run is the trigger's own; any other is a person's, named by its sender.
@@ -202,16 +210,17 @@ function messageEntry(
   run: RunWithAttribution | null,
 ): Extract<Entry, { type: 'message' }> {
   const time = t.timestamp.slice(0, 5);
-  const provider = triggerProvider(run?.sources ?? []);
   const started = run?.started_by;
   if (t.fromTrigger || (first && started && !t.sender)) {
+    // The run records the sender of the delivery that started it; a joined message carries its own.
+    const s = t.fromTrigger ? t.triggerSender : started?.sender;
+    // A message's own sender names its provider: a Slack message can join a run GitHub started.
+    const provider = senderProvider(s) ?? triggerProvider(run?.sources ?? []);
     const origin: TriggerOrigin = {
       via: t.fromTrigger ? undefined : started?.trigger_kind,
       provider,
     };
     const name = t.fromTrigger ?? started?.trigger_name ?? 'Trigger';
-    // The run records a sender for the delivery that started it, not for one that joined.
-    const s = t.fromTrigger ? undefined : started?.sender;
     const named = s?.user_name ?? s?.name;
     // The outside id is not a name. A Slack event names its person by that id, so the event is no source either.
     const sender = s && {
@@ -230,9 +239,10 @@ function messageEntry(
       ...(t.fromTrigger ? { joined: true } : {}),
       ...(t.event
         ? {
+            // A joined message from before its sender was recorded may still be the starter's account.
             event: withMatchedPerson(
               eventSummaryOf(t.event, origin),
-              started?.sender,
+              s ?? started?.sender,
               !t.fromTrigger,
             ),
           }

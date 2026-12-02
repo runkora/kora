@@ -36,6 +36,7 @@ import { STATS_RANGE_OPTIONS, rangeSuffix, statsWindowOf } from '../_types/stats
 import type { StatsRange, TenantStatsRow } from '../_types/stats';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
 import { useLinkedDelivery } from './use-linked-delivery';
+import { useSenderPeople } from './use-sender-people';
 import { useStatsRange } from './use-stats-range';
 import { ingestHostFromWindow } from '../_lib/endpoints';
 import type {
@@ -46,7 +47,7 @@ import type {
   SourceRow,
   TriggerRow,
 } from '../_types';
-import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { useHasScope, useSession, useTenantLocked } from '../../_components/permissions-provider';
 import { ManagedInGitCallout, PermissionHint } from '@runkora/components';
 import { APP_ROUTES, TRIGGER_LINK } from '@runkora/lib/routing';
 
@@ -131,24 +132,6 @@ export function TriggersPage({
     return (id: string) => map.get(id);
   }, [sources]);
 
-  const sourceWaiting = useMemo(() => {
-    const waiting = new Set(sources.filter((s) => !s.signingSecretSet).map((s) => s.id));
-    return (id: string) => waiting.has(id);
-  }, [sources]);
-
-  const wizardSources = useMemo(
-    () =>
-      sources.map((s) => ({
-        id: s.id,
-        name: s.name,
-        provider: s.provider,
-        category: s.category,
-        signingSecretSet: s.signingSecretSet,
-        config: s.config,
-      })),
-    [sources],
-  );
-
   // ── Modal + dialog state ─────────────────────────────────────────────────────
   const [wizardOpen, setWizardOpen] = useState(false);
   const [modalTrigger, setModalTrigger] = useState<TriggerRow | null>(
@@ -159,25 +142,44 @@ export function TriggersPage({
   // asked is "what did this delivery do", not "how is that trigger set up".
   const [detailDelivery, setDetailDelivery] = useState<DeliveryRow | null>(null);
   const [kindFilter, setKindFilter] = useState<ConsoleKind | 'all'>('all');
+  // `?source=<name>` lists only the triggers on that source, as an Integration's page links it.
+  const [sourceFilter, setSourceFilter] = useState(() => searchParams.get(TRIGGER_LINK.source));
+  const onSource = useMemo(() => {
+    const ids = new Set(sources.filter((s) => s.name === sourceFilter).map((s) => s.id));
+    return (t: TriggerRow) => sourceFilter === null || ids.has(t.sourceId);
+  }, [sources, sourceFilter]);
+  const clearSourceFilter = () => {
+    setSourceFilter(null);
+    window.history.replaceState(null, '', APP_ROUTES.triggers);
+  };
 
   // Filter by how a trigger starts. Triggers are the front door for starting
   // work, so the kind is the primary way to slice them, and the counts are part
   // of the answer rather than decoration.
   // A chat command is a webhook trigger on a chat source, so it is counted
   // under Chat command and never under Webhook.
+  const sourceTriggers = useMemo(() => triggers.filter(onSource), [triggers, onSource]);
   const kindCount = (kind: ConsoleKind) =>
-    triggers.filter((t) => consoleKindOf(t, sourceCategory) === kind).length;
+    sourceTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kind).length;
   const visibleTriggers = useMemo(
     () =>
       kindFilter === 'all'
-        ? triggers
-        : triggers.filter((t) => consoleKindOf(t, sourceCategory) === kindFilter),
-    [triggers, kindFilter, sourceCategory],
+        ? sourceTriggers
+        : sourceTriggers.filter((t) => consoleKindOf(t, sourceCategory) === kindFilter),
+    [sourceTriggers, kindFilter, sourceCategory],
   );
 
   // ── Deliveries: status filter ─────────────────────────────────────────────────
   const [deliveryStatus, setDeliveryStatus] = useState('all');
-  const feed = useTriggerDeliveries({ status: deliveryStatus, window: range });
+  // `me` or a person's id; empty for deliveries from anyone.
+  const [deliverySender, setDeliverySender] = useState('');
+  const feed = useTriggerDeliveries({
+    status: deliveryStatus,
+    ...(deliverySender !== '' && { senderUser: deliverySender }),
+    window: range,
+  });
+  const { user } = useSession();
+  const people = useSenderPeople(feed.deliveries, user?.sub);
 
   // A linked delivery is fetched by id, so it opens whatever the page range.
   const linked = useLinkedDelivery(linkedDelivery);
@@ -286,43 +288,56 @@ export function TriggersPage({
           <Stack gap="comfortable">
             <TriggerList
               quickFilters={
-                <SegmentedControl
-                  aria-label="Filter triggers by kind"
-                  value={kindFilter}
-                  onChange={(v) => setKindFilter(v as ConsoleKind | 'all')}
-                  options={[
-                    {
-                      value: 'all',
-                      label: 'All',
-                      icon: <Icon name="layers" size="2xs" />,
-                      count: triggers.length,
-                    },
-                    {
-                      value: 'webhook',
-                      label: 'Webhook',
-                      icon: <Icon name="webhook" size="2xs" />,
-                      count: kindCount('webhook'),
-                    },
-                    {
-                      value: 'chat',
-                      label: 'Chat command',
-                      icon: <Icon name="send" size="2xs" />,
-                      count: kindCount('chat'),
-                    },
-                    {
-                      value: 'scheduled',
-                      label: 'Schedule',
-                      icon: <Icon name="clock" size="2xs" />,
-                      count: kindCount('scheduled'),
-                    },
-                    {
-                      value: 'manual',
-                      label: 'Manual',
-                      icon: <Icon name="play" size="2xs" />,
-                      count: kindCount('manual'),
-                    },
-                  ]}
-                />
+                <Stack direction="horizontal" align="center" gap="snug">
+                  {sourceFilter !== null && (
+                    <Button
+                      variant="accent-outline"
+                      size="sm"
+                      onClick={clearSourceFilter}
+                      aria-label="Clear source filter"
+                    >
+                      Source {sourceFilter}
+                      <Icon name="close" size="2xs" />
+                    </Button>
+                  )}
+                  <SegmentedControl
+                    aria-label="Filter triggers by kind"
+                    value={kindFilter}
+                    onChange={(v) => setKindFilter(v as ConsoleKind | 'all')}
+                    options={[
+                      {
+                        value: 'all',
+                        label: 'All',
+                        icon: <Icon name="layers" size="2xs" />,
+                        count: sourceTriggers.length,
+                      },
+                      {
+                        value: 'webhook',
+                        label: 'Webhook',
+                        icon: <Icon name="webhook" size="2xs" />,
+                        count: kindCount('webhook'),
+                      },
+                      {
+                        value: 'chat',
+                        label: 'Chat command',
+                        icon: <Icon name="send" size="2xs" />,
+                        count: kindCount('chat'),
+                      },
+                      {
+                        value: 'scheduled',
+                        label: 'Schedule',
+                        icon: <Icon name="clock" size="2xs" />,
+                        count: kindCount('scheduled'),
+                      },
+                      {
+                        value: 'manual',
+                        label: 'Manual',
+                        icon: <Icon name="play" size="2xs" />,
+                        count: kindCount('manual'),
+                      },
+                    ]}
+                  />
+                </Stack>
               }
               toolbarActions={
                 locked ? undefined : (
@@ -334,19 +349,18 @@ export function TriggersPage({
                   </PermissionHint>
                 )
               }
-              resetKey={kindFilter}
+              resetKey={`${kindFilter}/${sourceFilter ?? ''}`}
               window={statsWindowOf(range)}
               triggers={visibleTriggers}
               sourceName={sourceName}
               sourceCategory={sourceCategory}
-              sourceWaiting={sourceWaiting}
               onOpen={setModalTrigger}
               onToggle={(t) => void toggleTrigger(t)}
               canRunAgent={canRunAgent}
               emptyMessage={
                 triggers.length === 0
                   ? 'No triggers yet.'
-                  : `No ${kindFilter === 'all' ? '' : KIND_FILTER_NOUN[kindFilter] + ' '}triggers.`
+                  : `No ${kindFilter === 'all' ? '' : KIND_FILTER_NOUN[kindFilter] + ' '}triggers${sourceFilter === null ? '' : ` on ${sourceFilter}`}.`
               }
             />
           </Stack>
@@ -356,28 +370,45 @@ export function TriggersPage({
         <TabsContent value="deliveries">
           <DeliveryGrid
             quickFilters={
-              <NativeSelect
-                aria-label="Filter deliveries by status"
-                value={deliveryStatus}
-                onChange={(e) => setDeliveryStatus(e.target.value)}
-              >
-                <option value="all">All statuses</option>
-                {DELIVERY_STATUS_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Stack direction="horizontal" align="center" gap="snug">
+                <NativeSelect
+                  aria-label="Filter deliveries by person"
+                  value={deliverySender}
+                  onChange={(e) => setDeliverySender(e.target.value)}
+                >
+                  <option value="">From anyone</option>
+                  <option value="me">From me</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      From {p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <NativeSelect
+                  aria-label="Filter deliveries by status"
+                  value={deliveryStatus}
+                  onChange={(e) => setDeliveryStatus(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  {DELIVERY_STATUS_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Stack>
             }
-            resetKey={`${deliveryStatus}/${range}`}
+            resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
             deliveries={feed.deliveries}
             paging={feed}
             sourceName={sourceName}
             onOpen={setDetailDelivery}
             emptyMessage={
-              deliveryStatus === 'all'
-                ? `No deliveries${rangeSuffix(range)}. Arrivals and their outcomes appear here once a source receives events, a schedule ticks, or a trigger is fired.`
-                : `No ${deliveryStatus} deliveries${rangeSuffix(range)}.`
+              deliverySender !== ''
+                ? `No deliveries from this person${rangeSuffix(range)}.`
+                : deliveryStatus === 'all'
+                  ? `No deliveries${rangeSuffix(range)}.`
+                  : `No ${deliveryStatus} deliveries${rangeSuffix(range)}.`
             }
           />
         </TabsContent>
@@ -441,7 +472,7 @@ export function TriggersPage({
         <TriggerWizard
           agents={agents}
           agentsError={agentsError}
-          sources={wizardSources}
+          sources={sources}
           ingestHost={ingestHost}
           allowRouting
           onCreate={createFromWizard}

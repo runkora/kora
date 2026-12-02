@@ -1,5 +1,6 @@
 // Client-side fetch helpers for the /api/integrations BFF routes. Never calls a backend service directly.
 
+import { readIntegrationsList } from '@runkora/components';
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
 import type { Integration, IntegrationMembersResponse } from '@runkora/shared/api';
 import type { IntegrationsList, LoadError, MembersQuery } from '../_types';
@@ -18,12 +19,15 @@ async function getData<T>(url: string, signal?: AbortSignal): Promise<FetchResul
   }
 }
 
-/** The list has no name; the first argument keeps the shape `useLoad` calls. */
-export function fetchIntegrations(
-  _all: string,
-  signal: AbortSignal,
-): Promise<FetchResult<IntegrationsList>> {
-  return getData(ApiRoute.integrations.list(), signal);
+/**
+ * The list has no name; the arguments keep the shape `useLoad` calls. It shares its request with
+ * the Integration marks on the same page, so it is not aborted.
+ */
+export async function fetchIntegrations(): Promise<FetchResult<IntegrationsList>> {
+  const { ok, status, body } = await readIntegrationsList();
+  const data = (body as { data?: IntegrationsList }).data;
+  if (ok && data) return { data, error: null };
+  return { data: null, error: { status } };
 }
 
 export function fetchIntegration(

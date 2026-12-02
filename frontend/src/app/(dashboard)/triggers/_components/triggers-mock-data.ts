@@ -72,16 +72,16 @@ const agent = (slug: string): AgentOption => {
 export const SOURCES: SourceRow[] = [
   {
     id: 'src_4d1f9a7c',
-    name: 'acme-github',
+    name: 'github-example-org',
     provider: 'github',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     createdAt: ago(41 * DAY),
     rejectionCount: 0,
     lastRejectionAt: null,
     lastRejectionReason: null,
     declared: true,
+    integration: 'github-example-org',
   },
   {
     id: 'src_b82e3016',
@@ -89,7 +89,6 @@ export const SOURCES: SourceRow[] = [
     provider: 'sentry',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     createdAt: ago(27 * DAY),
     rejectionCount: 3,
     lastRejectionAt: ago(2 * HOUR),
@@ -102,7 +101,6 @@ export const SOURCES: SourceRow[] = [
     provider: 'linear',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     createdAt: ago(19 * DAY),
     rejectionCount: 0,
     lastRejectionAt: null,
@@ -111,16 +109,16 @@ export const SOURCES: SourceRow[] = [
   },
   {
     id: 'src_7c3e51b9',
-    name: 'acme-slack',
+    name: 'slack-example-org',
     provider: 'slack',
     category: 'chat',
     enabled: true,
-    signingSecretSet: true,
     createdAt: ago(6 * DAY),
     rejectionCount: 0,
     lastRejectionAt: null,
     lastRejectionReason: null,
     declared: true,
+    integration: 'slack-example-org',
   },
   {
     id: 'src_9e2b4c61',
@@ -128,7 +126,6 @@ export const SOURCES: SourceRow[] = [
     provider: 'generic',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     config: {
       verification: { method: 'hmac_sha256', header: 'X-Signature', encoding: 'hex' },
       event_type: { header: 'X-Event' },
@@ -159,7 +156,6 @@ export const SOURCES: SourceRow[] = [
     provider: 'generic',
     category: 'webhook',
     enabled: true,
-    signingSecretSet: true,
     config: {
       verification: { method: 'bearer' },
       attribution: {
@@ -473,10 +469,26 @@ function delivery(
     payloadBytes: null,
     payloadPurged: false,
     receivedAt,
+    sender: senderFor(t, deliverySeq),
     runs: [outcome],
     coalesceKeys: [],
     ...extra,
   };
+}
+
+/**
+ * Who caused a delivery of an Integration's source, in turn: a person matched by their linked
+ * account, a person matched by email, and an outside account matched to nobody.
+ */
+function senderFor(t: TriggerRow, seq: number): DeliveryRow['sender'] {
+  const owned = SOURCES.find((s) => s.id === t.sourceId)?.integration !== undefined;
+  if (t.kind !== 'webhook' || !owned) return null;
+  const senders: NonNullable<DeliveryRow['sender']>[] = [
+    { name: 'Dev Operator', matched: true, userId: 'usr_42b7e9' },
+    { name: 'Maya Chen', matched: true, userId: 'usr_9d51a3' },
+    { name: 'renovate-helper', matched: false, userId: null },
+  ];
+  return senders[seq % senders.length] ?? null;
 }
 
 const byName = (name: string): TriggerRow => {
@@ -1090,8 +1102,7 @@ export function routedDelivery(c: RoutingCase): DeliveryRow {
 //
 //   kind    webhook · chat · scheduled · manual
 //   target  agent (one fixed agent) · routed (kora chooses; webhook, chat and event only)
-//   state   unfiltered · auto-paused · source-deleted · waiting-for-secret ·
-//           managed-in-git
+//   state   unfiltered · auto-paused · source-deleted · managed-in-git
 //
 // Kind decides the Overview (endpoint and secret, run form, or neither) and the
 // Configuration sections (event filters and senders, schedule, or neither).
@@ -1220,13 +1231,6 @@ const WEBHOOK_AGENT_SOURCE_DELETED = {
   sourceMissing: true,
 };
 
-/** A chat command on a source that is still waiting for the signing secret Slack issues. */
-const CHAT_AGENT_WAITING_FOR_SECRET = {
-  ...CHAT_AGENT,
-  id: 'trg_perm_chat_waiting',
-  name: 'chat-agent-waiting-for-secret',
-};
-
 /** A webhook trigger declared in the configuration repository: read-only here. */
 const WEBHOOK_AGENT_MANAGED_IN_GIT = {
   ...WEBHOOK_AGENT,
@@ -1274,7 +1278,6 @@ export const PERMUTATION_TRIGGERS: TriggerRow[] = [
   MANUAL_AGENT,
   SCHEDULED_AGENT_AUTO_PAUSED,
   WEBHOOK_AGENT_SOURCE_DELETED,
-  CHAT_AGENT_WAITING_FOR_SECRET,
   WEBHOOK_AGENT_MANAGED_IN_GIT,
   WEBHOOK_GENERIC,
   WEBHOOK_GENERIC_DECLARED_SOURCE,

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Badge, Modal, ModalBody, ModalHeader, Separator, Stack, Text } from '@runkora/hades';
+import { adapterProvider, IntegrationMark } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
@@ -48,10 +49,16 @@ function UsedByPill({ slug, name }: { slug: string; name: string }) {
 
 interface ConnectionDetailModalProps {
   connection: ConnectionRow | null;
+  /** The display name of the integration that owns the connection. */
+  displayName?: string;
   onClose: () => void;
 }
 
-export function ConnectionDetailModal({ connection, onClose }: ConnectionDetailModalProps) {
+export function ConnectionDetailModal({
+  connection,
+  displayName,
+  onClose,
+}: ConnectionDetailModalProps) {
   return (
     <Modal open={!!connection} onClose={onClose} size="lg">
       {connection && (
@@ -60,6 +67,21 @@ export function ConnectionDetailModal({ connection, onClose }: ConnectionDetailM
           <Separator />
 
           <ModalBody flush gapless constrained>
+            {connection.integration && (
+              <>
+                <Stack padding="snug" gap="tight">
+                  <SectionLabel>Integration</SectionLabel>
+                  <Stack direction="horizontal" align="center" paddingInline="snug">
+                    <IntegrationMark
+                      integration={connection.integration}
+                      provider={adapterProvider(connection.adapter)}
+                      displayName={displayName}
+                    />
+                  </Stack>
+                </Stack>
+                <Separator />
+              </>
+            )}
             <Stack padding="snug" gap="tight">
               <SectionLabel>Grantable actions</SectionLabel>
               {connection.actions.length > 0 ? (

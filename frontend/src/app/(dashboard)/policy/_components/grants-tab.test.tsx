@@ -104,6 +104,32 @@ describe('GrantsTab', () => {
     expect(screen.getAllByText('Read-only').length).toBe(2);
   });
 
+  it('names a source grant and opens the Integration that owns its source', () => {
+    const principal = 'trigger-source:6f1c2d';
+    renderWithProviders(
+      <GrantsTab
+        initialGrants={[grant('g7', 'SERVICE', principal)]}
+        availableScopes={['agents:read']}
+        patAttribution={{}}
+        userAttribution={{}}
+        sourceAttribution={{
+          [principal]: { name: 'slack-example-org', integration: 'slack-example-org' },
+        }}
+        initialError={null}
+        page={1}
+        limit={50}
+        total={1}
+      />,
+      { scopes: ['platform:grants:read'] },
+    );
+    expect(screen.getByText('slack-example-org')).toBeInTheDocument();
+    expect(screen.getByText(principal)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open integration' })).toHaveAttribute(
+      'href',
+      '/integrations/slack-example-org',
+    );
+  });
+
   it('opens the human-only wizard from Create Grant', () => {
     renderTab();
     fireEvent.click(screen.getByRole('button', { name: /create grant/i }));

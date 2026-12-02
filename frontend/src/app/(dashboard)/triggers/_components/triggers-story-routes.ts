@@ -1,5 +1,5 @@
 import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
-import type { TriggerDelivery } from '@runkora/shared/api';
+import type { TriggerDelivery, TriggerDeliverySender } from '@runkora/shared/api';
 import { deliveryDotStatus } from '../_types';
 import type { DeliveryRow } from '../_types';
 import {
@@ -29,6 +29,14 @@ function providerEventTypes(provider: string) {
  * A delivery as the API returns it, from the row the stories already hold. A routed decision is
  * left out: the modal's list only needs the outcome, and the routing stories seed the page.
  */
+/** The sender as the API sends it: a matched person by name, an unmatched account by its own. */
+function toWireSender(s: NonNullable<DeliveryRow['sender']>): TriggerDeliverySender {
+  const external_id = `U0${(s.name ?? 'anon').length.toString(16).toUpperCase()}7K2Q`;
+  return s.matched && s.userId !== null
+    ? { external_id, user_id: s.userId, user_name: s.name ?? undefined, match: 'link' }
+    : { external_id, ...(s.name !== null && { name: s.name }), match: 'none' };
+}
+
 function toWireDelivery(d: DeliveryRow): TriggerDelivery {
   return {
     id: d.id,
@@ -47,6 +55,7 @@ function toWireDelivery(d: DeliveryRow): TriggerDelivery {
     ...(d.reason !== null && { reason: d.reason }),
     ...(d.firedBy !== null && { fired_by: d.firedBy }),
     ...(d.scheduledAt !== null && { scheduled_at: d.scheduledAt }),
+    ...(d.sender !== null && { sender: toWireSender(d.sender) }),
     received_at: d.receivedAt,
     runs: d.runs.map((r, i) => ({
       id: `${d.id}_run${i}`,
@@ -98,6 +107,8 @@ export function deliveryRoutes(rows: DeliveryRow[]): MockRoutes {
       const q = req.url.searchParams;
       const triggerId = q.get('trigger_id');
       const status = q.get('status');
+      // The story's viewer is Dev Operator, so `me` is their id.
+      const senderUser = q.get('sender_user') === 'me' ? 'usr_42b7e9' : q.get('sender_user');
       const after = Date.parse(q.get('received_after') ?? '');
       const offset = Number(q.get('cursor') ?? 0);
       const limit = Number(q.get('limit')) || 100;
@@ -108,6 +119,7 @@ export function deliveryRoutes(rows: DeliveryRow[]): MockRoutes {
             d.triggerId === triggerId ||
             d.runs.some((r) => r.triggerId === triggerId),
         )
+        .filter((d) => senderUser === null || d.sender?.userId === senderUser)
         .filter((d) => Number.isNaN(after) || Date.parse(d.receivedAt) >= after)
         .filter((d) => {
           if (status === null) return true;

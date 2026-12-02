@@ -607,6 +607,15 @@ export const CONNECTIONS: ConnectionCatalogEntry[] = [
     baseline: [],
     qualifier: null,
   },
+  {
+    // The connection the GitHub Integration github-example-org projects.
+    name: 'github-example-org',
+    adapter: 'github_app',
+    actions: ['contents:read', 'issues:read', 'issues:write', 'pulls:write'],
+    baseline: ['metadata:read'],
+    qualifier: { name: 'repository', description: 'Limit access to specific repositories.' },
+    integration: 'github-example-org',
+  },
 ];
 
 export const MCP_SERVERS: McpServer[] = [
@@ -636,6 +645,22 @@ export const MCP_SERVERS: McpServer[] = [
     last_synced: ago(5 * HOUR),
     status: 'healthy',
   },
+  {
+    // The server the GitHub Integration github-example-org projects.
+    name: 'github-example-org',
+    display_name: 'GitHub example-org',
+    description:
+      'GitHub repositories, issues, pull requests and Actions in the example-org organization.',
+    transport: 'streamable-http',
+    caller_identity: 'none',
+    endpoint: '',
+    global: false,
+    integration: 'github-example-org',
+    tool_count: 2,
+    domains: ['issues'],
+    last_synced: ago(1 * HOUR),
+    status: 'healthy',
+  },
 ];
 
 const tool = (server: string, name: string, description: string): McpCatalogTool => ({
@@ -654,6 +679,8 @@ export const MCP_CATALOG: McpCatalogTool[] = [
   tool('linear', 'issues.get', 'Fetch a ticket.'),
   tool('linear', 'issues.update', 'Update a ticket status or assignee.'),
   tool('linear', 'issues.create', 'Create a ticket.'),
+  tool('github-example-org', 'issues.get', 'Fetch an issue and its comments.'),
+  tool('github-example-org', 'issues.comment', 'Comment on an issue.'),
 ];
 
 export const ENVIRONMENTS: Environment[] = [

@@ -148,11 +148,6 @@ export function AgentTriggersTab() {
     return (id: string) => map.get(id);
   }, [sources]);
 
-  const sourceWaiting = useMemo(() => {
-    const waiting = new Set(sources.filter((s) => !s.signingSecretSet).map((s) => s.id));
-    return (id: string) => waiting.has(id);
-  }, [sources]);
-
   /**
    * Creates from the wizard's draft, then reloads this page's lists.
    *
@@ -252,7 +247,6 @@ export function AgentTriggersTab() {
           triggers={triggers}
           sourceName={sourceName}
           sourceCategory={sourceCategory}
-          sourceWaiting={sourceWaiting}
           onOpen={setModalTrigger}
           onToggle={(t) => void toggleTrigger(t)}
           canRunAgent={canRunAgent}
@@ -330,13 +324,7 @@ export function AgentTriggersTab() {
               canRun: agent.canRun,
             },
           ]}
-          sources={sources.map((src) => ({
-            id: src.id,
-            name: src.name,
-            provider: src.provider,
-            category: src.category,
-            config: src.config,
-          }))}
+          sources={sources}
           ingestHost={ingestHost}
           onCreate={createTriggerForAgent}
           onClose={() => {

@@ -1,11 +1,19 @@
 'use client';
 
-/** @tier 3 — connections-scoped. The read-only connections list on the Integrations page's Connections tab. */
+/** @tier 3 — connections-scoped, used by integrations-tabs. The read-only connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Alert, DataTable, EmptyState, Stack, Text, TruncatingBadge } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
+import {
+  adapterProvider,
+  IntegrationMark,
+  ScopeChipList,
+  scopeColumnFilter,
+} from '@runkora/components';
+import type { IntegrationSummary } from '@runkora/components';
+import { CONNECTION_PARAM, INTEGRATIONS_TAB_PARAM } from '@runkora/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
 import { ConnectionDetailModal } from './connection-detail-modal';
@@ -20,7 +28,11 @@ interface ConnectionsPageProps {
   error: string | null;
   /** Why the "used by" column is empty, when the agents could not be read. */
   usedByError?: string | null;
+  /** The integrations by name, for the display name on an owned connection's mark. */
+  integrations?: ReadonlyMap<string, IntegrationSummary>;
 }
+
+const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -28,6 +40,7 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
   const lower = q.toLowerCase();
   return (
     row.name.toLowerCase().includes(lower) ||
+    (row.integration?.toLowerCase().includes(lower) ?? false) ||
     row.adapter.toLowerCase().includes(lower) ||
     adapterLabel(row.adapter).toLowerCase().includes(lower) ||
     row.actions.some((a) => a.toLowerCase().includes(lower)) ||
@@ -37,8 +50,35 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function ConnectionsPage({ rows, error, usedByError = null }: ConnectionsPageProps) {
-  const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(null);
+export function ConnectionsPage({
+  rows,
+  error,
+  usedByError = null,
+  integrations = NO_INTEGRATIONS,
+}: ConnectionsPageProps) {
+  // A link to the Connections tab with `?connection=<name>` opens that connection's detail.
+  const params = useSearchParams();
+  const linked =
+    params.get(INTEGRATIONS_TAB_PARAM) === 'connections' ? params.get(CONNECTION_PARAM) : null;
+  const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(
+    () => rows.find((row) => row.name === linked) ?? null,
+  );
+  // A link that arrives while the page waits on another tab opens its detail too.
+  // A row picked by hand stays open when no link arrives.
+  const [seenLinked, setSeenLinked] = useState(linked);
+  if (linked !== seenLinked) {
+    setSeenLinked(linked);
+    const row = rows.find((r) => r.name === linked);
+    if (row) setSelectedConnection(row);
+  }
+  // Closing drops the param, so a later visit to the page does not open the detail again.
+  const closeDetail = () => {
+    setSelectedConnection(null);
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(CONNECTION_PARAM)) return;
+    url.searchParams.delete(CONNECTION_PARAM);
+    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+  };
 
   const columns = useMemo<DataTableColumn<ConnectionRow>[]>(
     () => [
@@ -53,9 +93,18 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         gridWidth: '19rem',
         minWidth: '8rem', // shrinks toward this only when the viewport is too narrow
         cell: (row) => (
-          <Text mono size="supporting" weight="emphasis">
-            {row.name}
-          </Text>
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
+              {row.name}
+            </Text>
+            {row.integration && (
+              <IntegrationMark
+                integration={row.integration}
+                provider={adapterProvider(row.adapter)}
+                displayName={integrations.get(row.integration)?.displayName}
+              />
+            )}
+          </Stack>
         ),
       },
       {
@@ -112,7 +161,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         cell: (row) => <UsedByList usages={row.usedBy} />,
       },
     ],
-    [rows],
+    [rows, integrations],
   );
 
   return (
@@ -129,7 +178,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         <EmptyState
           icon="network"
           title="No connections"
-          description="Connections are declared as Connection resources in the configuration repository. A GitHub App connection comes from a GitHub Integration."
+          description="Declare a Connection resource, or add an integration, to add one."
         />
       ) : (
         <DataTable
@@ -150,7 +199,12 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
 
       <ConnectionDetailModal
         connection={selectedConnection}
-        onClose={() => setSelectedConnection(null)}
+        displayName={
+          selectedConnection?.integration
+            ? integrations.get(selectedConnection.integration)?.displayName
+            : undefined
+        }
+        onClose={closeDetail}
       />
     </Stack>
   );

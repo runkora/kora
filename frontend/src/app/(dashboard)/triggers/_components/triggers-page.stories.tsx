@@ -50,13 +50,19 @@ const frameWith = (rows: typeof DELIVERIES) => [
   dashboardPage({ ...catalogRoutes, ...deliveryRoutes(rows) }),
 ];
 
-/** The mock fleet with its Slack source still waiting for the signing secret. */
-const WAITING_SOURCES = SOURCES.map((s) =>
-  s.provider === 'slack' ? { ...s, signingSecretSet: false } : s,
-);
-
 /** A busy fleet: healthy, degraded and failing triggers of every kind, with a day of deliveries. */
 export const Default: Story = { decorators: frame };
+
+/** Opened from the GitHub Integration's page: only the triggers on its source, with a way back to all. */
+export const SourceFromIntegration: Story = {
+  decorators: frame,
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/triggers', query: { source: 'github-example-org' } },
+    },
+  },
+};
 
 /** A new workspace with nothing configured. */
 export const Empty: Story = {
@@ -88,6 +94,31 @@ export const DeliveriesTab: Story = {
   decorators: frame,
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Deliveries' }));
+  },
+};
+
+/** The Deliveries tab narrowed to the deliveries whose sender was matched to the viewer. */
+export const DeliveriesFromMe: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox', { name: 'Filter deliveries by person' }),
+      'me',
+    );
+  },
+};
+
+/** A delivery from a person, open in the detail modal: the From fact names them. */
+export const DeliveryDetailFromPerson: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
+    const row = (await canvas.findAllByText('Maya Chen'))[0];
+    if (row === undefined) throw new Error('no delivery from Maya Chen');
+    await userEvent.click(row);
   },
 };
 
@@ -439,13 +470,13 @@ export const WizardChatCommand: Story = {
   },
 };
 
-/** The chat command source step with no chat source: the Integration is named. */
+/** The chat command source step with no chat source: it links to the Integrations page. */
 export const WizardChatCommandNoSource: Story = {
   decorators: frame,
   args: { sources: SOURCES.filter((s) => s.provider !== 'slack') },
   play: async ({ canvasElement }) => {
     await openKind(canvasElement, /Chat command/);
-    await within(document.body).findByText('Declare a Slack Integration to add a chat source.');
+    await within(document.body).findByText(/Add a Slack integration to use chat commands\./);
   },
 };
 
@@ -488,12 +519,37 @@ export const WizardChatDone: Story = {
   },
 };
 
-/** The triggers page with a chat source still waiting for its signing secret. */
-export const ChatSourceWaitingForSecret: Story = {
+/** The webhook source step: the GitHub integration's source is named, with a link to its integration. */
+export const WizardWebhookIntegrationSource: Story = {
   decorators: frame,
-  args: { sources: WAITING_SOURCES },
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findAllByText('Waiting for signing secret');
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
+    await body.findByRole('link', { name: /^Open .*example-org$/ });
+  },
+};
+
+/** The done step for a webhook trigger on the GitHub Integration's source: nothing to set up. */
+export const WizardWebhookIntegrationDone: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.type(await body.findByLabelText(/Trigger name/), 'review-pull-requests');
+    await userEvent.click(await body.findByRole('radio', { name: /github-example-org/ }));
+    await userEvent.click(await body.findByRole('button', { name: 'Event type' }));
+    const options = await body.findAllByText('issue_comment');
+    const option = options[options.length - 1];
+    if (option === undefined) throw new Error('no issue_comment event');
+    await userEvent.click(option);
+    await userEvent.type(await body.findByLabelText('Prompt'), 'Answer the comment.');
+    await next(body);
+    await userEvent.click(await body.findByRole('radio', { name: 'Triage Bot' }));
+    await next(body);
+    await next(body);
+    await userEvent.click(await body.findByRole('button', { name: /Create trigger/ }));
+    await body.findByText('Trigger created');
   },
 };
 

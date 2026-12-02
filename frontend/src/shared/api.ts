@@ -261,6 +261,8 @@ export interface ConnectionCatalogEntry {
   actions: string[];
   baseline: string[];
   qualifier?: ConnectionQualifierEntry | null;
+  /** The Integration that owns the connection. Absent for a standalone connection. */
+  integration?: string;
 }
 
 /**
@@ -289,6 +291,8 @@ export interface McpServer {
   caller_identity: string;
   endpoint: string;
   global: boolean;
+  /** The Integration that owns the server. Absent for a standalone server. */
+  integration?: string;
   tool_count: number;
   /** The distinct tool domains (first path segment), e.g. ["agents","policy"]. */
   domains: string[];
@@ -467,6 +471,8 @@ export interface RunSender {
   /** The matched person's display name. */
   user_name?: string;
   match: 'link' | 'email' | 'none';
+  /** The provider of the source's integration, such as github or slack. */
+  provider?: string;
 }
 
 /**
@@ -520,6 +526,8 @@ export interface TriggerMessagePayload {
   trigger_id?: string;
   trigger_name?: string;
   event?: RunEventSummary;
+  /** Who caused that delivery, with the matched person's name. Set when its source belongs to an integration. */
+  sender?: RunSender;
 }
 
 /** Payload of a `run_state` run event. */
@@ -1004,14 +1012,15 @@ export interface UpdateAgentTypeRequest {
 // See docs/adr/2026-06-20-extended-trigger-types.md.
 
 /**
- * A webhook source is a registered inbound origin of webhook deliveries (e.g. a
- * GitHub repository). Mirrors Go: triggers.WebhookSource.
+ * A webhook source is a registered inbound origin of webhook deliveries, such as
+ * an Alertmanager or a generic sender. A GitHub or Slack source comes from an
+ * Integration. Mirrors Go: triggers.WebhookSource.
  */
 export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id, e.g. "github". */
+  /** Source adapter id: alertmanager, generic, or github and slack for an Integration's source. */
   provider: string;
   /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
   category?: SourceCategory;
@@ -1026,14 +1035,14 @@ export interface WebhookSource {
    * here so an admin with a wrong signing secret can still see it.
    */
   rejection_count?: number;
-  /** False for a source of a provider that issues its own secret and is still waiting for it. */
-  signing_secret_set?: boolean;
   last_rejection_at?: string;
   last_rejection_reason?: string;
   /** "crd" when the item is declared in the configuration repository and read-only here. */
   source?: ResourceSource;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
+  /** The Integration that owns the source. Its signing secret comes from that Integration. */
+  integration?: string;
 }
 
 /**
@@ -1052,7 +1061,7 @@ export interface WebhookSourceCreateRequest {
   name: string;
   provider: string;
   config?: Record<string, unknown>;
-  /** Write-only. Optional for a provider that issues its own secret, e.g. Slack; refused otherwise. */
+  /** Write-only. A generic source with HMAC or Standard Webhooks may take a secret its sender issued. */
   signing_secret?: string;
 }
 
@@ -1060,7 +1069,7 @@ export interface WebhookSourceCreateRequest {
 export interface WebhookSourceUpdateRequest {
   enabled?: boolean;
   rotate_secret?: boolean;
-  /** Write-only. The first secret of a source that has none, or the new secret with `rotate_secret`. */
+  /** Write-only. With `rotate_secret`, a secret the sender of a generic source issued. */
   signing_secret?: string;
   /** A generic source's attribution block. Replaces the stored one; `{}` removes it. */
   attribution?: Record<string, unknown>;
@@ -1507,11 +1516,30 @@ export interface TriggerDelivery {
   fired_by?: string;
   /** Cron tick time for scheduled trigger deliveries. */
   scheduled_at?: string;
+  /** Who caused a delivery of an Integration's source. Absent for every other delivery. */
+  sender?: TriggerDeliverySender;
   received_at: string;
   /** One entry per matched trigger — the complete per-trigger dispatch record. */
   runs?: TriggerDeliveryRun[];
   /** One entry per coalescing trigger this delivery matched. */
   coalesce_keys?: TriggerDeliveryCoalesceKey[];
+}
+
+/**
+ * Who caused a delivery, as the outside system names them, and the person they were matched to.
+ * Mirrors Go: triggers.DeliverySender.
+ */
+export interface TriggerDeliverySender {
+  /** The account's id in the outside system. Never shown. */
+  external_id: string;
+  /** The account's name in the outside system. */
+  name?: string;
+  /** Set when `match` is link or email. */
+  user_id?: string;
+  /** The matched person's display name. */
+  user_name?: string;
+  /** Empty when no trigger matched the delivery and the sender was not looked up. */
+  match?: 'link' | 'email' | 'none' | '';
 }
 
 /** The coalescing key one trigger rendered for a delivery. */

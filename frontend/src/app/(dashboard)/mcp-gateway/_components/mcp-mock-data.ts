@@ -24,14 +24,16 @@ const GITHUB_SLUG = 'github-example-org';
 
 /**
  * The server a GitHub Integration projects. It is tenant-scoped, named after the integration,
- * and calls GitHub as the App installation. The projected server has no description.
+ * and calls GitHub as the App installation.
  */
 export const GITHUB = server({
   name: GITHUB_SLUG,
-  display_name: 'example-org',
-  description: '',
+  display_name: 'GitHub example-org',
+  description:
+    'GitHub repositories, issues, pull requests and Actions in the example-org organization.',
   caller_identity: 'none',
   global: false,
+  integration: GITHUB_SLUG,
   tool_count: 24,
   domains: ['repos', 'issues', 'pulls', 'actions', 'search'],
   last_synced: hoursAgo(0.2),
@@ -112,25 +114,6 @@ export const MOCK_SERVERS: McpServer[] = [
   POSTGRES,
   FILESYSTEM,
   CUSTOM,
-];
-
-/** Extra servers so the list exercises scrolling and the grid wrap. */
-export const MANY_SERVERS: McpServer[] = [
-  ...MOCK_SERVERS,
-  ...['Notion', 'Sentry', 'PagerDuty', 'Jira', 'Datadog', 'Stripe', 'Confluence', 'Figma'].map(
-    (display, i) =>
-      server({
-        name: display.toLowerCase(),
-        display_name: display,
-        description: `${display} tools for agents working in your workspace.`,
-        caller_identity: i % 3 === 0 ? 'forward' : 'static',
-        global: i % 2 === 0,
-        tool_count: 4 + i * 3,
-        domains: ['read', 'write', 'search', 'admin'].slice(0, 2 + (i % 3)),
-        last_synced: hoursAgo(i + 1),
-        status: i === 5 ? 'stale' : 'healthy',
-      }),
-  ),
 ];
 
 const tool = (slug: string, name: string, description: string): McpCatalogTool => ({
