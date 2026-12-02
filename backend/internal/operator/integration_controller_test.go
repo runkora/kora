@@ -223,7 +223,7 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reconcile(t, integ)
-	if err := f.c.Get(ctx, key, srv); err != nil || srv.Spec.Endpoint != "https://api.githubcopilot.com/mcp/" {
+	if err := f.c.Get(ctx, key, srv); err != nil || srv.Spec.Endpoint != "https://api.githubcopilot.com/mcp/x/all" {
 		t.Errorf("default endpoint = %q, err %v", srv.Spec.Endpoint, err)
 	}
 

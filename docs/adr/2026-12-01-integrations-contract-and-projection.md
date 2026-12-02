@@ -497,7 +497,7 @@ The API and the console keep referring to a source by id. The projected source i
 
 ### 8. MCP Endpoint and Credential
 
-**GitHub.** The GitHub definition's default MCP endpoint is GitHub's hosted server, `https://api.githubcopilot.com/mcp/`. The minted credential is a GitHub App installation token, sent as `Authorization: Bearer <token>`.
+**GitHub.** The GitHub definition's default MCP endpoint is GitHub's hosted server with every toolset, `https://api.githubcopilot.com/mcp/x/all`. Per-tool grants decide which tools an agent may call. The minted credential is a GitHub App installation token, sent as `Authorization: Bearer <token>`.
 
 *   GitHub does not host an MCP server for GitHub Enterprise Server, and GitHub Enterprise Cloud with data residency has its own host. Both set `spec.endpoints.mcp`.
 *   The default endpoint applies only to an integration with no `spec.endpoints.api`. An integration that sets `spec.endpoints.api` and no `spec.endpoints.mcp` projects no `MCPServer`. A token minted at a declared API is never sent to GitHub's hosted server.

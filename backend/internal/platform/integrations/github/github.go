@@ -18,7 +18,8 @@ const (
 	defaultAPI       = "https://api.github.com"
 	defaultAuthorize = "https://github.com/login/oauth/authorize"
 	defaultToken     = "https://github.com/login/oauth/access_token"
-	defaultMCP       = "https://api.githubcopilot.com/mcp/"
+	// Every toolset. Per-tool grants decide what an agent may call.
+	defaultMCP = "https://api.githubcopilot.com/mcp/x/all"
 )
 
 var (

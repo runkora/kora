@@ -48,7 +48,7 @@ spec:
 
 Set the App's webhook URL to the path in `status.webhookPath` on the API host. Set its callback URL to `https://<console host>/api/integration-links/callback` for account linking. The chart builds this URL from `frontend.config.nextPublicAppUrl`, or from `https://<frontendHost>` when that value is empty. Set the chart value `identity.config.integrationLinksCallbackURL` to replace the whole URL.
 
-The GitHub MCP server is GitHub's hosted server at `https://api.githubcopilot.com/mcp/`. kora sends it a token minted from the integration's own GitHub App. The token carries no user, and tools that act for a user do not work under it. Set `endpoints.mcp` to use another server, such as one you run for GitHub Enterprise Server.
+The GitHub MCP server is GitHub's hosted server at `https://api.githubcopilot.com/mcp/x/all`. It lists every toolset, and an agent calls only the tools it is granted. kora sends it a token minted from the integration's own GitHub App. The token carries no user, and tools that act for a user do not work under it. Set `endpoints.mcp` to use another server, such as one you run for GitHub Enterprise Server.
 
 A tenant can declare one GitHub integration for each organization. A request to GitHub uses the connection of the integration whose `owner` the request names. A second GitHub integration with the same `owner` reports `ChildNotReady`.
 
