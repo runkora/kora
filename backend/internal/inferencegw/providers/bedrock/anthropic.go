@@ -13,13 +13,14 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// AnthropicMessages is the zero-translation path for POST /v1/messages.
-// It takes native SDK params directly (decoded by the handler from the wire)
-// and returns a native *anthropic.Message, so no information is lost.
+// AnthropicMessages serves POST /v1/messages. Claude models take native SDK
+// params and return a native *anthropic.Message with no translation, so nothing
+// is lost.
 // Bedrock always streams internally; we accumulate into a single Message.
 //
-// Only Anthropic/Claude models are supported on this endpoint. Non-Anthropic
-// models must use POST /v1/chat/completions via the OpenAI dialect.
+// Models on the allow-list in messages_models.go go through the bifrost bridge
+// to the OpenAI Responses API; any other model is refused with
+// MODEL_NOT_SUPPORTED and must use POST /v1/chat/completions.
 func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.MessageNewParams) (*anthropic.Message, error) {
 	c.logger.Debug(ctx, "bedrock: AnthropicMessages start",
 		logging.Field{Key: "model", Value: params.Model},
@@ -28,16 +29,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	)
 
 	if c.dispatchBackend(params.Model) != backendAnthropic {
-		return nil, &inferencegw.ConnectorError{
-			Provider:  inferencegw.ProviderBedrock,
-			Code:      "MODEL_NOT_SUPPORTED",
-			Retryable: false,
-			Underlying: fmt.Errorf(
-				"model %q is not supported on the Anthropic Messages API endpoint; "+
-					"only Anthropic/Claude models are supported — use POST /v1/chat/completions for this model",
-				params.Model,
-			),
-		}
+		return c.bridgeMessagesOrRefuse(ctx, params)
 	}
 
 	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params), inferencegw.ProviderBedrock)
@@ -56,14 +48,11 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	return accumulated, nil
 }
 
-// AnthropicMessagesStream is the zero-translation streaming path for POST /v1/messages.
-// Events are forwarded raw from the Bedrock SSE stream so the handler can
-// re-serialize them verbatim to the client without any intermediate conversion.
+// AnthropicMessagesStream is the streaming path for POST /v1/messages. For
+// Claude models, events are forwarded raw from the Bedrock SSE stream so the
+// handler can re-serialize them verbatim.
 // Mid-stream errors are delivered as AnthropicStreamEvent{Err: ...} before the
-// channel is closed.
-//
-// Only Anthropic/Claude models are supported on this endpoint. Non-Anthropic
-// models must use POST /v1/chat/completions via the OpenAI dialect.
+// channel is closed. Non-Claude models behave as in AnthropicMessages.
 func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropic.MessageNewParams) (<-chan inferencegw.AnthropicStreamEvent, error) {
 	c.logger.Debug(ctx, "bedrock: AnthropicMessagesStream start",
 		logging.Field{Key: "model", Value: params.Model},
@@ -72,16 +61,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	)
 
 	if c.dispatchBackend(params.Model) != backendAnthropic {
-		return nil, &inferencegw.ConnectorError{
-			Provider:  inferencegw.ProviderBedrock,
-			Code:      "MODEL_NOT_SUPPORTED",
-			Retryable: false,
-			Underlying: fmt.Errorf(
-				"model %q is not supported on the Anthropic Messages API endpoint; "+
-					"only Anthropic/Claude models are supported — use POST /v1/chat/completions for this model",
-				params.Model,
-			),
-		}
+		return c.bridgeMessagesStreamOrRefuse(ctx, params)
 	}
 
 	stream := c.anthropicClient.Messages.NewStreaming(ctx, params)
