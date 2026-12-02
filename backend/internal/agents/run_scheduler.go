@@ -27,6 +27,9 @@ const (
 	startAttemptTimeout = 30 * time.Second
 	// initialMessageAttempts is how many times the run's first message is sent before the run fails.
 	initialMessageAttempts = 3
+	// initialMessageWindow bounds the delivery of a run's first message once its session exists. It runs past
+	// startAttemptTimeout, so a session that took long to create does not use up the time to deliver the task.
+	initialMessageWindow = 60 * time.Second
 	// staleRunClaimWindow outlasts an attempt, so only a dead worker's claim goes stale.
 	staleRunClaimWindow = 2 * startAttemptTimeout
 	// reclaimEvery is how many polls pass between stale-claim sweeps.

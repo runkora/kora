@@ -939,13 +939,18 @@ func (s *RunService) appendJoinedSources(ctx context.Context, span trace.Span, r
 // to initialMessageAttempts tries, and the last error is returned. A send that
 // reached the pod but lost its reply may be delivered twice. Session-manager
 // sends are not idempotent, and a duplicated task is far less harmful than a
-// run with no task. Retries stop when ctx ends.
+// run with no task. Retries stop when ctx is canceled. The attempt deadline does not cut them short: the
+// session already exists, and a slow session-manager gets initialMessageWindow to take the message.
 func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanager.Pod, run Run) error {
 	runID, msg := run.ID, run.InitialMessage
 	if msg == "" {
 		return nil
 	}
 	from := s.initialSender(ctx, run)
+	// The attempt deadline may have been spent creating a slow session.
+	parent := ctx
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), initialMessageWindow)
+	defer cancel()
 	var err error
 	backoff := initialMessageBackoff
 	for attempt := 1; attempt <= initialMessageAttempts; attempt++ {
@@ -953,7 +958,7 @@ func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanage
 		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from); err == nil {
 			return nil
 		}
-		if ctx.Err() != nil || attempt == initialMessageAttempts {
+		if ctx.Err() != nil || errors.Is(parent.Err(), context.Canceled) || attempt == initialMessageAttempts {
 			break
 		}
 		s.logger.Warn(ctx, "failed to send initial message; retrying",
