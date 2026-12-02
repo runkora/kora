@@ -951,6 +951,12 @@ func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanage
 	parent := ctx
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), initialMessageWindow)
 	defer cancel()
+	// Cancellation of the caller stops the delivery. Only its deadline is ignored.
+	defer context.AfterFunc(parent, func() {
+		if errors.Is(parent.Err(), context.Canceled) {
+			cancel()
+		}
+	})()
 	var err error
 	backoff := initialMessageBackoff
 	for attempt := 1; attempt <= initialMessageAttempts; attempt++ {
