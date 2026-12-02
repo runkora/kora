@@ -513,6 +513,10 @@ type Trigger struct {
 	TimeoutSeconds   int16 `json:"timeout_seconds"`
 	DedupeEnabled    bool  `json:"dedupe_enabled"`
 	AutopauseEnabled bool  `json:"autopause_enabled"`
+	// IdleTimeout is how long, in seconds, a run this trigger starts may stay
+	// idle before its session closes. Nil takes the install's
+	// agents.idleTimeout.triggerSecs.
+	IdleTimeout *int `json:"idle_timeout_secs,omitempty"`
 	// ConsecutiveFailures counts failures since the last success. A policy
 	// denial counts; an admission rejection does not.
 	ConsecutiveFailures int `json:"consecutive_failures"`
@@ -754,6 +758,9 @@ type AdmissionSettings struct {
 	TimeoutSeconds   *int16  `json:"timeout_seconds,omitempty"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty"`
+	// IdleTimeoutSecs is how long a run the trigger starts may stay idle, at
+	// least 1. Omitted, the run takes the install's trigger idle timeout.
+	IdleTimeoutSecs *int `json:"idle_timeout_secs,omitempty"`
 }
 
 // UpdateTriggerRequest is the body for PATCH /api/v1/triggers/{id}. The agent
@@ -1010,4 +1017,13 @@ type SchedulePreviewResponse struct {
 type SchedulePreviewFire struct {
 	At    time.Time `json:"at"`
 	Label string    `json:"label"`
+}
+
+// IdleTimeoutSecs is the idle timeout the trigger sets on the runs it starts,
+// or zero when it leaves the choice to the install.
+func (t Trigger) IdleTimeoutSecs() int {
+	if t.IdleTimeout == nil {
+		return 0
+	}
+	return *t.IdleTimeout
 }

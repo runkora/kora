@@ -471,9 +471,15 @@ type TriggerSpec struct {
 	MaxQueueDepth *int16 `json:"maxQueueDepth,omitempty"`
 	// +kubebuilder:validation:Minimum=5
 	// +kubebuilder:validation:Maximum=600
-	TimeoutSeconds   *int16 `json:"timeoutSeconds,omitempty"`
-	DedupeEnabled    *bool  `json:"dedupeEnabled,omitempty"`
-	AutopauseEnabled *bool  `json:"autopauseEnabled,omitempty"`
+	TimeoutSeconds *int16 `json:"timeoutSeconds,omitempty"`
+	// IdleTimeoutSecs is how long a run this trigger starts may stay idle
+	// before its session closes. Unset takes the install's
+	// agents.idleTimeout.triggerSecs.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=86400
+	IdleTimeoutSecs  *int  `json:"idleTimeoutSecs,omitempty"`
+	DedupeEnabled    *bool `json:"dedupeEnabled,omitempty"`
+	AutopauseEnabled *bool `json:"autopauseEnabled,omitempty"`
 	// +optional
 	// +kubebuilder:default=true
 	Enabled bool `json:"enabled"`

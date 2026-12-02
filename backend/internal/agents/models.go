@@ -668,6 +668,8 @@ type StartedByTrigger struct {
 	TriggerName string `json:"trigger_name,omitempty"`
 	TriggerKind string `json:"trigger_kind,omitempty"`
 	DeliveryID  string `json:"delivery_id,omitempty"`
+	// IdleTimeoutSecs is the idle timeout the trigger asked for, a snapshot at start time. Zero takes the install's trigger timeout.
+	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Sender is who caused the delivery, when its source belongs to an integration.
 	Sender *RunSender `json:"sender,omitempty"`
 }

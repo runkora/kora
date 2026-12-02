@@ -371,6 +371,8 @@ func TestCreateTrigger_AdmissionRejected(t *testing.T) {
 		{"max_queue_depth above ceiling", func(r *CreateTriggerRequest) { r.MaxQueueDepth = new(int16(501)) }},
 		{"timeout below floor", func(r *CreateTriggerRequest) { r.TimeoutSeconds = new(int16(4)) }},
 		{"timeout above ceiling", func(r *CreateTriggerRequest) { r.TimeoutSeconds = new(int16(601)) }},
+		{"idle timeout zero", func(r *CreateTriggerRequest) { r.IdleTimeoutSecs = new(0) }},
+		{"idle timeout above ceiling", func(r *CreateTriggerRequest) { r.IdleTimeoutSecs = new(maxIdleTimeoutSecs + 1) }},
 		{"unknown overflow", func(r *CreateTriggerRequest) { r.Overflow = new("drop") }},
 	}
 	for _, kind := range []string{KindWebhook, KindScheduled, KindManual} {
@@ -911,5 +913,44 @@ func TestDeleteTrigger_PendingFiresAreCancelled(t *testing.T) {
 		if len(runs) != 1 || runs[0].Status != RunStatusCancelled {
 			t.Errorf("delivery %s outcomes = %+v, want one cancelled", id, runs)
 		}
+	}
+}
+
+func TestTrigger_IdleTimeoutSecs(t *testing.T) {
+	_, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+
+	plain := mustTrigger(t, deps.triggers, src.ID, nil, "p")
+	if got := deps.repo.triggers[plain.ID].IdleTimeoutSecs(); got != 0 {
+		t.Errorf("a trigger without idle_timeout_secs: IdleTimeoutSecs = %d, want 0 so the install's timeout applies", got)
+	}
+
+	req := validReq(KindWebhook)
+	req.SourceID = src.ID
+	req.IdleTimeoutSecs = new(1800)
+	tr, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, req)
+	if err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	if got := deps.repo.triggers[tr.ID].IdleTimeoutSecs(); got != 1800 {
+		t.Errorf("created IdleTimeoutSecs = %d, want 1800", got)
+	}
+
+	upd, err := deps.triggers.UpdateTrigger(context.Background(), testTenant, tr.ID, nil, UpdateTriggerRequest{
+		AdmissionSettings: AdmissionSettings{IdleTimeoutSecs: new(60)},
+	})
+	if err != nil {
+		t.Fatalf("UpdateTrigger: %v", err)
+	}
+	if got := upd.IdleTimeoutSecs(); got != 60 {
+		t.Errorf("updated IdleTimeoutSecs = %d, want 60", got)
+	}
+
+	renamed, err := deps.triggers.UpdateTrigger(context.Background(), testTenant, tr.ID, nil, UpdateTriggerRequest{Name: new("renamed")})
+	if err != nil {
+		t.Fatalf("UpdateTrigger rename: %v", err)
+	}
+	if got := renamed.IdleTimeoutSecs(); got != 60 {
+		t.Errorf("a rename changed IdleTimeoutSecs to %d, want 60 kept", got)
 	}
 }

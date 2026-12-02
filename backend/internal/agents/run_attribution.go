@@ -43,6 +43,9 @@ var ErrTriggerAttributionIncomplete = errors.New("trigger attribution requires a
 // than one of triggerKinds.
 var ErrTriggerKindInvalid = errors.New("invalid trigger_kind")
 
+// ErrTriggerIdleTimeoutInvalid is returned when a trigger's idle timeout is negative.
+var ErrTriggerIdleTimeoutInvalid = errors.New("invalid trigger_idle_timeout_secs")
+
 // triggerKinds are the trigger kinds a run may record. They are the triggers
 // feature's kind values, repeated here because features do not import each other.
 var triggerKinds = []string{"webhook", "scheduled", "manual", "event"}
@@ -105,7 +108,15 @@ func (s *RunService) authorizeAttribution(ctx context.Context, span trace.Span, 
 // the alternative is a trigger id stamped into the minted token's claims, which
 // is the durable fix (see the ADR's Future Work).
 func authorizeTriggerAttribution(ctx context.Context, req StartRunRequest) (*StartedByTrigger, error) {
+	if req.TriggerIdleTimeoutSecs < 0 {
+		return nil, fmt.Errorf("%w: must not be negative", ErrTriggerIdleTimeoutInvalid)
+	}
 	startedBy, err := authorizeTriggerClaim(ctx, req.TriggerID, req.TriggerName, req.TriggerKind, req.DeliveryID)
+	if err == nil && startedBy != nil {
+		startedBy.IdleTimeoutSecs = req.TriggerIdleTimeoutSecs
+	} else if err == nil && req.TriggerIdleTimeoutSecs != 0 {
+		return nil, ErrTriggerAttributionIncomplete
+	}
 	if err != nil || req.Sender == nil {
 		return startedBy, err
 	}

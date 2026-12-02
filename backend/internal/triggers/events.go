@@ -22,7 +22,7 @@ func newTriggerEntity(t *Trigger) events.TriggerPayload {
 		AgentTypeID: t.AgentTypeID, AgentSlug: t.AgentSlug, EventType: t.EventType, IgnoreOwnRuns: t.IgnoreOwnRuns,
 		Schedule: schedule, GrantID: t.GrantID, Enabled: t.Enabled, AutoPausedAt: t.AutoPausedAt,
 		MaxParallel: t.MaxParallel, Overflow: t.Overflow, MaxQueueDepth: t.MaxQueueDepth,
-		TimeoutSeconds: t.TimeoutSeconds, DedupeEnabled: t.DedupeEnabled, AutopauseEnabled: t.AutopauseEnabled,
+		TimeoutSeconds: t.TimeoutSeconds, IdleTimeoutSecs: t.IdleTimeout, DedupeEnabled: t.DedupeEnabled, AutopauseEnabled: t.AutopauseEnabled,
 		Source: t.Source, Repository: t.Repository,
 	}
 }
