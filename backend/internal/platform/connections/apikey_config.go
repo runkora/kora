@@ -114,7 +114,7 @@ type APIKeyConfig struct {
 const maxGitBasicUserLength = 64
 
 // validGitBasicUser accepts up to 64 printable ASCII characters other than a
-// colon, which ends the user name in HTTP Basic.
+// colon, which ends the user name in HTTP Basic. An empty value is unset.
 func validGitBasicUser(user string) bool {
 	if len(user) > maxGitBasicUserLength {
 		return false
@@ -161,34 +161,42 @@ func ParseAPIKeyConfig(raw json.RawMessage) (APIKeyConfig, error) {
 	if dec.More() {
 		return APIKeyConfig{}, fmt.Errorf("%w: trailing data", ErrInvalidAPIKeyConfig)
 	}
-	if cfg.GitBasicUser != "" && !validGitBasicUser(cfg.GitBasicUser) {
-		return APIKeyConfig{}, fmt.Errorf("%w: gitBasicUser must be 1 to %d printable characters with no colon", ErrInvalidAPIKeyConfig, maxGitBasicUserLength)
+	if !validGitBasicUser(cfg.GitBasicUser) {
+		return APIKeyConfig{}, fmt.Errorf("%w: gitBasicUser must be at most %d printable characters with no colon", ErrInvalidAPIKeyConfig, maxGitBasicUserLength)
 	}
 	if cfg.Headers == nil {
 		cfg.Headers = defaults
 		return cfg, nil
 	}
-	if n := len(cfg.Headers); n == 0 || n > MaxAPIKeyHeaders {
-		return APIKeyConfig{}, fmt.Errorf("%w: headers must list 1 to %d entries", ErrInvalidAPIKeyConfig, MaxAPIKeyHeaders)
+	if err := validateAPIKeyHeaders(cfg.Headers); err != nil {
+		return APIKeyConfig{}, err
 	}
-	seen := make(map[string]bool, len(cfg.Headers))
-	for _, h := range cfg.Headers {
+	return cfg, nil
+}
+
+// validateAPIKeyHeaders checks the count, names and prefixes of the headers.
+func validateAPIKeyHeaders(headers []APIKeyHeader) error {
+	if n := len(headers); n == 0 || n > MaxAPIKeyHeaders {
+		return fmt.Errorf("%w: headers must list 1 to %d entries", ErrInvalidAPIKeyConfig, MaxAPIKeyHeaders)
+	}
+	seen := make(map[string]bool, len(headers))
+	for _, h := range headers {
 		lower := strings.ToLower(h.Name)
 		switch {
 		case len(h.Name) > MaxHeaderNameLength:
-			return APIKeyConfig{}, fmt.Errorf("%w: a header name is over %d characters", ErrInvalidAPIKeyConfig, MaxHeaderNameLength)
+			return fmt.Errorf("%w: a header name is over %d characters", ErrInvalidAPIKeyConfig, MaxHeaderNameLength)
 		case !IsHeaderName(h.Name):
-			return APIKeyConfig{}, fmt.Errorf("%w: %q must use only letters, digits and hyphens", ErrInvalidAPIKeyConfig, h.Name)
+			return fmt.Errorf("%w: %q must use only letters, digits and hyphens", ErrInvalidAPIKeyConfig, h.Name)
 		case IsReservedHeader(h.Name):
-			return APIKeyConfig{}, fmt.Errorf("%w: header %q is reserved", ErrInvalidAPIKeyConfig, h.Name)
+			return fmt.Errorf("%w: header %q is reserved", ErrInvalidAPIKeyConfig, h.Name)
 		case seen[lower]:
-			return APIKeyConfig{}, fmt.Errorf("%w: header %q is listed twice", ErrInvalidAPIKeyConfig, h.Name)
+			return fmt.Errorf("%w: header %q is listed twice", ErrInvalidAPIKeyConfig, h.Name)
 		case len(h.Prefix) > MaxHeaderPrefixLength:
-			return APIKeyConfig{}, fmt.Errorf("%w: the prefix of %q is over %d characters", ErrInvalidAPIKeyConfig, h.Name, MaxHeaderPrefixLength)
+			return fmt.Errorf("%w: the prefix of %q is over %d characters", ErrInvalidAPIKeyConfig, h.Name, MaxHeaderPrefixLength)
 		case !IsHeaderValue([]byte(h.Prefix)):
-			return APIKeyConfig{}, fmt.Errorf("%w: the prefix of %q contains a control character", ErrInvalidAPIKeyConfig, h.Name)
+			return fmt.Errorf("%w: the prefix of %q contains a control character", ErrInvalidAPIKeyConfig, h.Name)
 		}
 		seen[lower] = true
 	}
-	return cfg, nil
+	return nil
 }
