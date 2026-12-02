@@ -358,6 +358,7 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 			TimeoutSeconds:   spec.TimeoutSeconds,
 			DedupeEnabled:    spec.DedupeEnabled,
 			AutopauseEnabled: spec.AutopauseEnabled,
+			IdleTimeoutSecs:  spec.IdleTimeoutSecs,
 		},
 	}
 	if req.Kind == "" {

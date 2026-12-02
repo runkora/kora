@@ -1023,6 +1023,11 @@ func (in *TriggerSpec) DeepCopyInto(out *TriggerSpec) {
 		*out = new(int16)
 		**out = **in
 	}
+	if in.IdleTimeoutSecs != nil {
+		in, out := &in.IdleTimeoutSecs, &out.IdleTimeoutSecs
+		*out = new(int)
+		**out = **in
+	}
 	if in.DedupeEnabled != nil {
 		in, out := &in.DedupeEnabled, &out.DedupeEnabled
 		*out = new(bool)

@@ -11,10 +11,13 @@ type IdleTimeouts struct {
 	Trigger int
 }
 
-// ForRun is the timeout a run starts with: the trigger's when a trigger started
-// it, the manual one otherwise.
+// ForRun is the timeout a run starts with: the one its trigger set, else the
+// install's trigger timeout, when a trigger started it, and the manual one otherwise.
 func (t IdleTimeouts) ForRun(startedBy *StartedByTrigger) int {
 	if startedBy != nil {
+		if startedBy.IdleTimeoutSecs > 0 {
+			return startedBy.IdleTimeoutSecs
+		}
 		return t.Trigger
 	}
 	return t.Manual

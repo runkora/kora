@@ -225,6 +225,8 @@ type StartRunRequest struct {
 	TriggerName string `json:"trigger_name,omitempty"`
 	TriggerKind string `json:"trigger_kind,omitempty"`
 	DeliveryID  string `json:"delivery_id,omitempty"`
+	// TriggerIdleTimeoutSecs is how long the trigger lets the run stay idle. Zero takes the install's trigger timeout.
+	TriggerIdleTimeoutSecs int `json:"trigger_idle_timeout_secs,omitempty"`
 
 	// CausedBy is the event id that led the trigger to fire, and ChainDepth
 	// that event's depth plus one. kora-agents keeps them on the run.

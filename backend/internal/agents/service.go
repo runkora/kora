@@ -124,6 +124,9 @@ type StartRunRequest struct {
 	TriggerName string `json:"trigger_name,omitempty"`
 	TriggerKind string `json:"trigger_kind,omitempty"`
 	DeliveryID  string `json:"delivery_id,omitempty"`
+	// TriggerIdleTimeoutSecs is how long the trigger lets the run stay idle. Zero leaves it to the install's
+	// agents.idleTimeout.triggerSecs. Only a trigger may set it, and only with a trigger_id.
+	TriggerIdleTimeoutSecs int `json:"trigger_idle_timeout_secs,omitempty"`
 
 	// CausedBy is the event that led a trigger to send this, and ChainDepth that
 	// event's depth plus one. Only a trigger may set them (docs/adr/2026-11-06-event-spine.md, section 7).

@@ -97,6 +97,14 @@ spec:
                   platform event type of an event trigger.
                 minLength: 1
                 type: string
+              idleTimeoutSecs:
+                description: |-
+                  IdleTimeoutSecs is how long a run this trigger starts may stay idle
+                  before its session closes. Unset takes the install's
+                  agents.idleTimeout.triggerSecs.
+                maximum: 86400
+                minimum: 1
+                type: integer
               ignoreOwnRuns:
                 description: |-
                   IgnoreOwnRuns skips an event about a run this trigger started or

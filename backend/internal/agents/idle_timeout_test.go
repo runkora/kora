@@ -18,6 +18,7 @@ func TestIdleTimeouts_ForRun(t *testing.T) {
 	}{
 		{name: "a run a person started takes the manual timeout", startedBy: nil, want: 1200},
 		{name: "a run a trigger started takes the trigger timeout", startedBy: &StartedByTrigger{TriggerID: "trig-1"}, want: 300},
+		{name: "a trigger's own idle timeout wins over the install's", startedBy: &StartedByTrigger{TriggerID: "trig-1", IdleTimeoutSecs: 1800}, want: 1800},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,6 +54,20 @@ func TestStartRun_SendsIdleTimeoutByOrigin(t *testing.T) {
 		defer sm.mu.Unlock()
 		if len(sm.sessions) != 1 || sm.sessions[0].IdleTimeoutSecs != 300 || !sm.sessions[0].Triggered {
 			t.Errorf("sessions = %+v, want one triggered session with idle_timeout_secs 300", sm.sessions)
+		}
+	})
+	t.Run("trigger run with its own idle timeout", func(t *testing.T) {
+		f, repo, _, sm := newTestService(t)
+		f.run.cfg.IdleTimeouts = testIdleTimeouts
+		at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+		ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-1")
+		if _, err := startAndSchedule(ctx, f.run, StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", TriggerIdleTimeoutSecs: 60}); err != nil {
+			t.Fatalf("startAndSchedule: %v", err)
+		}
+		sm.mu.Lock()
+		defer sm.mu.Unlock()
+		if len(sm.sessions) != 1 || sm.sessions[0].IdleTimeoutSecs != 60 || !sm.sessions[0].Triggered {
+			t.Errorf("sessions = %+v, want one triggered session with idle_timeout_secs 60", sm.sessions)
 		}
 	})
 	t.Run("manual run", func(t *testing.T) {
@@ -205,5 +220,19 @@ func TestSendMessage_RefusesTriggerAttribution(t *testing.T) {
 				t.Errorf("sent %v, want nothing sent", sm.sentMessages)
 			}
 		})
+	}
+}
+
+func TestAuthorizeTriggerAttribution_IdleTimeout(t *testing.T) {
+	ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-1")
+	got, err := authorizeTriggerAttribution(ctx, StartRunRequest{TriggerID: "trig-1", TriggerIdleTimeoutSecs: 90})
+	if err != nil || got == nil || got.IdleTimeoutSecs != 90 {
+		t.Errorf("attribution = %+v, err = %v, want idle timeout 90 recorded", got, err)
+	}
+	if _, err := authorizeTriggerAttribution(ctx, StartRunRequest{TriggerID: "trig-1", TriggerIdleTimeoutSecs: -1}); !errors.Is(err, ErrTriggerIdleTimeoutInvalid) {
+		t.Errorf("negative idle timeout: err = %v, want ErrTriggerIdleTimeoutInvalid", err)
+	}
+	if _, err := authorizeTriggerAttribution(ctx, StartRunRequest{TriggerIdleTimeoutSecs: 90}); !errors.Is(err, ErrTriggerAttributionIncomplete) {
+		t.Errorf("idle timeout without trigger: err = %v, want ErrTriggerAttributionIncomplete", err)
 	}
 }

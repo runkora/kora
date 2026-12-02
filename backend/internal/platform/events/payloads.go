@@ -168,6 +168,7 @@ type TriggerPayload struct {
 	Overflow         string           `json:"overflow" doc:"What a fire does when the trigger is at its limit." enum:"overflow"`
 	MaxQueueDepth    int16            `json:"max_queue_depth" doc:"How many fires may wait."`
 	TimeoutSeconds   int16            `json:"timeout_seconds" doc:"How long a start may take."`
+	IdleTimeoutSecs  *int             `json:"idle_timeout_secs,omitempty" doc:"How long a run the trigger starts may stay idle, in seconds."`
 	DedupeEnabled    bool             `json:"dedupe_enabled" doc:"Whether a repeated delivery is dropped."`
 	AutopauseEnabled bool             `json:"autopause_enabled" doc:"Whether the trigger pauses after repeated failures."`
 	Source           string           `json:"source" doc:"Whether the trigger was made through the API or declared." enum:"resource_source"`

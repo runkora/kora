@@ -237,6 +237,9 @@ const (
 	maxQueueDepth      int16 = 500
 	minTimeoutSeconds  int16 = 5
 	maxTimeoutSeconds  int16 = 600
+	// A run's idle timeout, in seconds. The ceiling is one day.
+	minIdleTimeoutSecs = 1
+	maxIdleTimeoutSecs = 24 * 60 * 60
 )
 
 // What a trigger gets when the caller tunes nothing. These are business policy,
@@ -337,6 +340,9 @@ func (a AdmissionSettings) Validate() error {
 	if err := inRange("max_queue_depth", a.MaxQueueDepth, minQueueDepth, maxQueueDepth); err != nil {
 		return err
 	}
+	if a.IdleTimeoutSecs != nil && *a.IdleTimeoutSecs != 0 && (*a.IdleTimeoutSecs < minIdleTimeoutSecs || *a.IdleTimeoutSecs > maxIdleTimeoutSecs) {
+		return fmt.Errorf("%w: idle_timeout_secs must be 0 to use the install timeout, or between %d and %d", ErrValidation, minIdleTimeoutSecs, maxIdleTimeoutSecs)
+	}
 	return inRange("timeout_seconds", a.TimeoutSeconds, minTimeoutSeconds, maxTimeoutSeconds)
 }
 
@@ -355,6 +361,13 @@ func (a AdmissionSettings) applyTo(t *Trigger) {
 	}
 	if a.TimeoutSeconds != nil {
 		t.TimeoutSeconds = *a.TimeoutSeconds
+	}
+	if a.IdleTimeoutSecs != nil {
+		if *a.IdleTimeoutSecs == 0 {
+			t.IdleTimeout = nil // explicit clear: back to the install's timeout
+		} else {
+			t.IdleTimeout = new(*a.IdleTimeoutSecs)
+		}
 	}
 	if a.DedupeEnabled != nil {
 		t.DedupeEnabled = *a.DedupeEnabled

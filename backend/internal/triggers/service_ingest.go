@@ -600,11 +600,13 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		TriggerName: t.Name,
 		TriggerKind: t.Kind,
 		DeliveryID:  deliveryID,
-		CausedBy:    chain.causedBy,
-		ChainDepth:  chain.depth,
-		Sources:     sources,
-		Event:       event,
-		Sender:      sender,
+
+		TriggerIdleTimeoutSecs: t.IdleTimeoutSecs(),
+		CausedBy:               chain.causedBy,
+		ChainDepth:             chain.depth,
+		Sources:                sources,
+		Event:                  event,
+		Sender:                 sender,
 	}
 
 	var run agentsclient.StartRunResponse
