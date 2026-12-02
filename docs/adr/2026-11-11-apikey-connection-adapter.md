@@ -68,7 +68,7 @@ Add an `apikey` adapter type under `backend/internal/credentials/adapters/apikey
 
 - `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request` and no query.
 - `GET .../info/refs?service=git-receive-pack` and `POST .../git-receive-pack` are `write`.
-- The adapter matches the escaped path, and a path under `/api/` or with an encoded `/` or `\` is not git.
+- Only a canonical escaped path with no percent-encoding is git, and a path under `/api/` is not.
 - The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
 
 A connection without `gitBasicUser` keeps the method rule for every request. A classification that turns a `POST` into `read` must not apply to an upstream that is not a git host.
@@ -79,7 +79,7 @@ A connection without `gitBasicUser` keeps the method rule for every request. A c
 
 - `headers` lists 1 to 8 headers to inject, and defaults to `[{"name":"Authorization","prefix":"Bearer "}]` when omitted. Each item in the list has a `name` and an optional `prefix`. A name uses letters, digits and hyphens, has at most 64 characters, is not reserved, and appears once (case-insensitive). A prefix has at most 256 characters and is empty by default, and an empty prefix sends the raw token. The injected value is the prefix followed by the Connection's secret.
 - `placeholderEnv` names a sandbox env var. The agents service sets it to the placeholder. Clients such as npm (`_authToken=${NPM_TOKEN}`) send a header only when the variable has a value. The name is an identifier of letters, digits and underscores, does not start with a digit, and has at most 128 characters. Loader and process variables are reserved: `PATH`, `HOME`, `USER`, `SHELL`, `PWD`, `IFS`, `ENV`, `BASH_ENV`, `PYTHONPATH`, `NODE_OPTIONS`, `KUBECONFIG`, and every name starting with `LD_`, `DYLD_` or `KORA_`. The value is the fixed placeholder `placeholder-credential-injected-by-kora-egress-gateway`, the same value written into rendered kubeconfigs. The agents service reads the name through the connection catalog. The adapter ignores it.
-- `gitBasicUser` is a user name of at most 64 printable characters with no colon, and an empty value is unset. It turns on git classification for the connection. A git request on the connection carries only `Authorization: Basic` with this user and the secret as the password. Every other request carries the configured headers.
+- `gitBasicUser` is a user name of at most 64 printable ASCII characters with no space or colon, and an empty value is unset. It turns on git classification for the connection. A git request on the connection carries only `Authorization: Basic` with this user and the secret as the password. Every other request carries the configured headers.
 
 The header rules reuse the MCPServer limits and reserved-header list. They live in `internal/platform/connections`. The adapter, the operator webhook and the MCPServer validation import them from there. No feature package imports another.
 

@@ -113,7 +113,7 @@ type APIKeyConfig struct {
 // maxGitBasicUserLength bounds the gitBasicUser config value.
 const maxGitBasicUserLength = 64
 
-// validGitBasicUser accepts up to 64 printable ASCII characters other than a
+// validGitBasicUser accepts up to 64 printable ASCII characters other than space and
 // colon, which ends the user name in HTTP Basic. An empty value is unset.
 func validGitBasicUser(user string) bool {
 	if len(user) > maxGitBasicUserLength {
@@ -162,7 +162,7 @@ func ParseAPIKeyConfig(raw json.RawMessage) (APIKeyConfig, error) {
 		return APIKeyConfig{}, fmt.Errorf("%w: trailing data", ErrInvalidAPIKeyConfig)
 	}
 	if !validGitBasicUser(cfg.GitBasicUser) {
-		return APIKeyConfig{}, fmt.Errorf("%w: gitBasicUser must be at most %d printable characters with no colon", ErrInvalidAPIKeyConfig, maxGitBasicUserLength)
+		return APIKeyConfig{}, fmt.Errorf("%w: gitBasicUser must be at most %d printable ASCII characters with no space or colon", ErrInvalidAPIKeyConfig, maxGitBasicUserLength)
 	}
 	if cfg.Headers == nil {
 		cfg.Headers = defaults

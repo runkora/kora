@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	pathpkg "path"
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/credentials"
@@ -115,13 +116,13 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 // gitAction classifies the git smart-HTTP requests of a connection that opts
 // in with gitBasicUser: ref discovery and the pack exchange of a fetch
 // (git-upload-pack) and of a push (git-receive-pack). A fetch POST is read
-// only with git's request content type and no query. A path under /api/ or
-// with an encoded separator is not git. ok is false for any other request,
+// only with git's request content type and no query. Only a canonical path
+// with no percent-encoding is git, so a path under /api/ cannot pass as one
+// through //, dot segments or encoding. ok is false for any other request,
 // which the method rule takes.
 func gitAction(req *http.Request) (action string, ok bool) {
 	path := req.URL.EscapedPath()
-	lower := strings.ToLower(path)
-	if strings.HasPrefix(lower, "/api/") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+	if path != pathpkg.Clean(path) || strings.Contains(path, "%") || strings.HasPrefix(strings.ToLower(path), "/api/") {
 		return "", false
 	}
 	service := ""

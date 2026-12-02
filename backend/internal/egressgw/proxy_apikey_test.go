@@ -212,4 +212,14 @@ func TestProxy_APIKey_GitFetchWithReadGrant(t *testing.T) {
 	if got := post("/g/p.git/git-receive-pack"); got != http.StatusForbidden {
 		t.Errorf("push status = %d, want 403", got)
 	}
+	discovery, _ := http.NewRequest(http.MethodGet, f.gateway.URL+"/g/p.git/info/refs?service=git-receive-pack", nil)
+	discovery.Host = f.servedHost
+	resp, err := http.DefaultClient.Do(discovery)
+	if err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("push discovery status = %d, want 403", resp.StatusCode)
+	}
 }

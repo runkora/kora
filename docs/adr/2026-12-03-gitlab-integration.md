@@ -138,7 +138,7 @@ On a connection that sets `gitBasicUser`, the `apikey` adapter classifies git sm
 
 *   `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request` and no query.
 *   `GET .../info/refs?service=git-receive-pack` and `POST .../git-receive-pack` are `write`.
-*   The adapter matches the escaped path. A path under `/api/` and a path with an encoded `/` or `\` are not git.
+*   Only a canonical escaped path with no percent-encoding is git, and a path under `/api/` is not.
 *   A path needs no `.git` suffix. GitLab CE 19.6.2 redirects `info/refs` on a path without `.git` to the `.git` path.
 *   The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
 
@@ -152,7 +152,7 @@ The `gitlab` adapter lives in `backend/internal/platform/integrations/gitlab`. T
 *   **Group:** After the signature check, the adapter refuses a delivery whose `project.path_with_namespace` does not start with `<group>/`, compared in lower case. It returns `integrations.ErrOutsideAccount`, and `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
 *   **Delivery id:** `webhook-id`, else `Idempotency-Key`.
 *   **Event type:** The body's `event_type` when it is `confidential_issue` or `confidential_note`, else the body's `object_kind`. A trigger on `note` does not receive a confidential comment.
-*   **Secret:** The adapter implements `IssuedSecret`.
+*   **Secret:** The adapter implements `IssuedSecret`. A `signing` source refuses a secret that is not a Standard Webhooks key when it is applied.
 *   **Sender:** `user.id`, else `user_id`, is the `ExternalID`. `user.username`, else `user_username`, is the `ID` and the `Name`. Usernames are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/gitlab.json` covers the issue, merge request, note and push events and their confidential variants.
 *   **Run source link:** A run started from an issue, a merge request or a comment on either links the issue or merge request with its URL from the payload. The label is its reference: `example-org/platform!12` for a merge request and `example-org/platform#12` for an issue. A push links nothing. `kora-agents` accepts the run source provider `gitlab`.
@@ -167,7 +167,7 @@ The default MCP endpoint is `<endpoints.api origin>/api/v4/mcp`, and `https://gi
 
 *   The authorize URL is `<api origin>/oauth/authorize` and the token URL is `<api origin>/oauth/token`, with scope `read_user`. `spec.endpoints.oauthAuthorize` and `spec.endpoints.oauthToken` replace them.
 *   The reader exchanges the code with the `authorization_code` grant and reads `GET /api/v4/user`. The link key is the numeric `id`, and the display name is the `username`. A `bot` account and an account whose `state` is not `active` are refused.
-*   The reader implements `MemberChecker`. `IsMember` reads the group membership with the integration's token and accepts a member whose `state` is `active`. A person outside the group gets `ErrWrongOrganization`. The token needs the `read_member` permission for the check.
+*   The reader implements `MemberChecker`. `IsMember` reads the group membership with the integration's token and accepts a member whose `state` is `active` and whose `membership_state` is empty or `active`. A person outside the group gets `ErrWrongOrganization`. The token needs the `read_member` permission for the check.
 *   For an integration that declares `accountLinking`, the operator copies `gitlab.tokenRef` to the `kora-integration-secrets` key `<namespace>.<name>.bot-token`.
 *   The typed client is `backend/internal/platform/clients/gitlab`.
 
@@ -193,6 +193,7 @@ A `TriggerSource` with provider `gitlab` exists only as an `Integration`'s child
 *   A renamed or moved group refuses deliveries until `gitlab.group` is updated.
 *   A Free group needs a webhook on each project, and a new project sends no events until an admin adds its webhook.
 *   Agent traffic through the connection reaches only the API host. A self-managed instance that serves git on another host is not served.
+*   Git LFS requests are not git smart-HTTP. A read grant cannot download LFS objects, and an LFS request carries the bearer token.
 *   The `apikey` read and write split covers the REST API by method only. A read grant cannot narrow REST calls to a project.
 *   On a `REGISTRY_ONLY` mesh a self-managed host needs its own ServiceEntry.
 

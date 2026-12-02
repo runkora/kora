@@ -259,6 +259,11 @@ func TestClassify_GitSmartHTTP(t *testing.T) {
 		{"fetch with a query", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack?x=1", uploadType, apikey.ActionWrite, false},
 		{"fetch path under /api/", opted, http.MethodPost, "https://gitlab.com/api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
 		{"discovery path under /api/", opted, http.MethodGet, "https://gitlab.com/API/v4/x/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
+		{"fetch under //api/", opted, http.MethodPost, "https://gitlab.com//api/v4/projects/1/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through ./", opted, http.MethodPost, "https://gitlab.com/./api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through ../", opted, http.MethodPost, "https://gitlab.com/x/../api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through encoded ..", opted, http.MethodPost, "https://gitlab.com/x/%2e%2e/api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"push discovery through ../", opted, http.MethodGet, "https://gitlab.com/x/../g/p.git/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
 		{"REST", opted, http.MethodGet, "https://gitlab.com/api/v4/projects/1", "", apikey.ActionRead, false},
 		{"connection without gitBasicUser", plain, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionWrite, false},
 	}
@@ -295,5 +300,16 @@ func TestMint_GitBasicUser(t *testing.T) {
 	plain, _ := mustOpen(t, "").Mint(context.Background(), credentials.CallerIdentity{Git: true})
 	if got := hdrs(plain); got != "Authorization: Bearer "+secretToken {
 		t.Errorf("Mint(git, no gitBasicUser) = %q", got)
+	}
+}
+
+// A git request on a connection with custom headers carries only HTTP Basic.
+func TestMint_GitBasicUserReplacesCustomHeaders(t *testing.T) {
+	cred, err := mustOpen(t, `{"gitBasicUser":"git","headers":[{"name":"PRIVATE-TOKEN"},{"name":"x-api-key"}]}`).Mint(context.Background(), credentials.CallerIdentity{Git: true})
+	if err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if got, want := hdrs(cred), "Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("git:"+secretToken)); got != want {
+		t.Errorf("Mint(git) = %q, want only %q", got, want)
 	}
 }
