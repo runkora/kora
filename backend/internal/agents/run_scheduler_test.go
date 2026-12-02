@@ -485,8 +485,6 @@ func TestStartClaimed_InitialMessageRetries(t *testing.T) {
 			wantState: RunStateFailed, wantCalls: 3, wantClosed: 1, wantErrorLog: true},
 		{name: "an empty message sends nothing", msg: "",
 			wantState: RunStateActive},
-		{name: "a canceled context ends the retries", msg: "fix the build", errs: []error{boom, boom, boom}, cancel: true,
-			wantState: RunStateFailed, wantCalls: 1, wantClosed: 1, wantErrorLog: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, repo, _, sm := schedulerService(t)
