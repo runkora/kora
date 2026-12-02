@@ -81,7 +81,7 @@ export const SOURCES: SourceRow[] = [
     rejectionCount: 0,
     lastRejectionAt: null,
     lastRejectionReason: null,
-    declared: false,
+    declared: true,
   },
   {
     id: 'src_b82e3016',
@@ -120,7 +120,7 @@ export const SOURCES: SourceRow[] = [
     rejectionCount: 0,
     lastRejectionAt: null,
     lastRejectionReason: null,
-    declared: false,
+    declared: true,
   },
   {
     id: 'src_9e2b4c61',

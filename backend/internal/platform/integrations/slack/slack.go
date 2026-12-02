@@ -1,5 +1,5 @@
-// Package slack is the Slack integration: mention and direct message events
-// and account linking. It ships no MCP endpoint and no connection.
+// Package slack is the Slack integration: mention and direct message events,
+// their adapter and account linking. It ships no MCP endpoint and no connection.
 package slack
 
 import (
@@ -51,6 +51,8 @@ func (definition) Account(spec integrations.Spec) string {
 }
 
 func (definition) TriggerProvider() string { return Provider }
+
+func (definition) Adapter() integrations.EventAdapter { return &slackAdapter{} }
 
 func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRef {
 	return spec.Slack.SigningSecretRef

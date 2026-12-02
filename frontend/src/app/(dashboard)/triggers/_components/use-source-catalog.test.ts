@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../_services/triggers-api', () => api);
 
-import { useProviderCategories, useSourceCatalog } from './use-source-catalog';
+import { useSourceCatalog } from './use-source-catalog';
 
 /** A promise the test resolves by hand, to control response order. */
 function deferred<T>() {
@@ -107,38 +107,6 @@ describe('useSourceCatalog', () => {
     renderHook(() => useSourceCatalog('github', 'src-1', ''));
     expect(api.fetchEventTypes).toHaveBeenCalledWith('src-1');
     expect(api.fetchProviderEventTypes).not.toHaveBeenCalled();
-  });
-});
-
-describe('useProviderCategories', () => {
-  it('maps each provider to the category its event types report', async () => {
-    api.fetchProviderEventTypes.mockImplementation(async (provider: string) => ({
-      eventTypes: { declared: [], category: provider === 'slack' ? 'chat' : 'webhook' },
-      error: null,
-    }));
-    const { result } = renderHook(() => useProviderCategories(['github', 'slack']));
-    expect(result.current.pending).toEqual(['github', 'slack']);
-    await act(async () => {});
-    expect(result.current).toEqual({
-      categories: { github: 'webhook', slack: 'chat' },
-      pending: [],
-      failed: [],
-    });
-  });
-
-  it('reports a provider whose request failed', async () => {
-    api.fetchProviderEventTypes.mockImplementation(async (provider: string) =>
-      provider === 'slack'
-        ? { eventTypes: null, error: 'unavailable' }
-        : { eventTypes: { declared: [], category: 'webhook' }, error: null },
-    );
-    const { result } = renderHook(() => useProviderCategories(['github', 'slack']));
-    await act(async () => {});
-    expect(result.current).toEqual({
-      categories: { github: 'webhook' },
-      pending: [],
-      failed: ['slack'],
-    });
   });
 });
 

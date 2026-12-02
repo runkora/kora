@@ -151,6 +151,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | `brand` | The product name (`productName`, default `kora`) every speaking service reads for the text people or agents see; chart-rendered, `KORA_PRODUCT_NAME` on session pods |
 | `clients` | Typed service-to-service HTTP clients; `httpclient.Base` owns OTel spans + W3C trace propagation + structured logging |
 | `config` | Generic YAML loaders: `Load[T]` / `MustLoad[T]` and the service variants `LoadService[T]` / `MustLoadService[T]`, keyed by `APP_ENV`, with the chart-rendered file merged last |
+| `integrations` | The integration contract and one package per integration (`github`, `slack`): its definition, its webhook adapter and its account linking |
 | `logging` | `Logger` interface + implementation; injected via constructors, never global |
 | `middleware` | Request logging, OTel trace injection, platform scope enforcement |
 | `observability` | OTel `TracerProvider` + `MeterProvider` + OTLP exporter setup |

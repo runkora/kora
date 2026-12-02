@@ -92,7 +92,7 @@ func TestHandleCreateSource(t *testing.T) {
 	c, _, _ := newTestController(t)
 
 	w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil,
-		CreateSourceRequest{Name: "gh", Provider: ProviderGitHub})
+		CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager})
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201 (body: %s)", w.Code, w.Body.String())
@@ -103,11 +103,29 @@ func TestHandleCreateSource(t *testing.T) {
 	}
 }
 
+// GitHub and Slack sources come only from an Integration. The refusal says what to declare.
+func TestHandleCreateSource_IntegrationOnlyProviderIsRefused(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
+		w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil,
+			CreateSourceRequest{Name: "standalone", Provider: provider, SigningSecret: "s3cret"})
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400 (body: %s)", provider, w.Code, w.Body.String())
+		}
+		if want := "Declare an Integration with spec.provider " + provider; !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: body = %s, want it to say %q", provider, w.Body.String(), want)
+		}
+	}
+	if len(deps.repo.sources) != 0 || deps.policy.counter != 0 {
+		t.Error("a refused create must store no source and create no grant")
+	}
+}
+
 func TestHandleCreateSource_ValidationError(t *testing.T) {
 	c, _, _ := newTestController(t)
 
 	w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil,
-		CreateSourceRequest{Provider: ProviderGitHub}) // no name
+		CreateSourceRequest{Provider: ProviderAlertmanager}) // no name
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", w.Code)
@@ -119,7 +137,7 @@ func TestHandleCreateSource_NameTaken(t *testing.T) {
 	deps.repo.createSourceErr = ErrSourceNameTaken
 
 	w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil,
-		CreateSourceRequest{Name: "gh", Provider: ProviderGitHub})
+		CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager})
 
 	if w.Code != http.StatusConflict {
 		t.Fatalf("status = %d, want 409 (body: %s)", w.Code, w.Body.String())
@@ -343,7 +361,7 @@ func TestHandleGetSource(t *testing.T) {
 
 func TestHandleUpdateAndDeleteSource(t *testing.T) {
 	c, deps, _ := newTestController(t)
-	src := mustSource(t, deps.sources)
+	src := apiSource(t, deps.sources)
 
 	w := call(t, c.handleUpdateSource, http.MethodPatch, "/trigger-sources/"+src.ID,
 		map[string]string{"id": src.ID}, UpdateSourceRequest{Enabled: new(false)})

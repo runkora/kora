@@ -1,17 +1,21 @@
-# A GitHub webhook source with its labeled signing Secret, a webhook trigger and a scheduled trigger.
+# A GitHub Integration with its labeled Secret, a webhook trigger on it and a scheduled trigger.
+# The Integration projects the gitops-github trigger source and connection.
 apiVersion: v1
 kind: Secret
 metadata:
-  name: gitops-github-webhook
+  name: gitops-github
   namespace: kora-tenant-example
   labels:
     runkora.io/trigger-source: "true"
-# A local placeholder value. The local cluster runs no secrets controller. Keep real values out of Git.
+# Local placeholder values. The local cluster runs no secrets controller. Keep real values out of Git.
+# The source verifies deliveries signed with webhook-secret. The connection mints no token until
+# the Integration names a real GitHub App and private-key.pem holds its key.
 stringData:
-  secret: local-only-webhook-secret
+  webhook-secret: local-only-webhook-secret
+  private-key.pem: local-only-placeholder
 ---
 apiVersion: runkora.io/v1alpha1
-kind: TriggerSource
+kind: Integration
 metadata:
   name: gitops-github
   namespace: kora-tenant-example
@@ -19,7 +23,15 @@ metadata:
     runkora.io/repository: github.com/runkora/kora
 spec:
   provider: github
-  signingSecretRef: {name: gitops-github-webhook, key: secret}
+  github:
+    appId: "1"
+    installationId: 1
+    owner: example-org
+    privateKeyRef: {name: gitops-github, key: private-key.pem}
+    webhookSecretRef: {name: gitops-github, key: webhook-secret}
+  # No MCP server: GitHub's hosted server needs a token from a real App.
+  tools:
+    enabled: false
 ---
 apiVersion: runkora.io/v1alpha1
 kind: Trigger
@@ -30,7 +42,7 @@ metadata:
     runkora.io/repository: github.com/runkora/kora
 spec:
   kind: webhook
-  source: gitops-github
+  integration: gitops-github
   eventType: pull_request
   match:
     action: [opened]

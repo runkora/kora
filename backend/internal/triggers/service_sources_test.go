@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 func TestCreateSource_Success(t *testing.T) {
@@ -51,7 +53,7 @@ func TestCreateSource_Success(t *testing.T) {
 
 func TestCreateSource_Validation(t *testing.T) {
 	_, deps := newTestService(t)
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Provider: ProviderGitHub}); !errors.Is(err, ErrValidation) {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Provider: ProviderAlertmanager}); !errors.Is(err, ErrValidation) {
 		t.Errorf("empty name: got %v, want ErrValidation", err)
 	}
 	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "x", Provider: "gitlab"}); !errors.Is(err, ErrUnknownProvider) {
@@ -63,7 +65,7 @@ func TestCreateSource_GrantCleanupOnRepoFailure(t *testing.T) {
 	_, deps := newTestService(t)
 	deps.repo.createSourceErr = errors.New("db down")
 
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "gh", Provider: ProviderGitHub}); err == nil {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager}); err == nil {
 		t.Fatal("expected error when persistence fails")
 	}
 	if deps.policy.deletedCount() != 1 {
@@ -88,7 +90,7 @@ func TestListSources_RedactsSecret(t *testing.T) {
 
 func TestUpdateSource_DisableAndRotate(t *testing.T) {
 	_, deps := newTestService(t)
-	resp := mustSource(t, deps.sources)
+	resp := apiSource(t, deps.sources)
 
 	disabled := false
 	if _, err := deps.sources.UpdateSource(context.Background(), testTenant, resp.ID, UpdateSourceRequest{Enabled: &disabled}); err != nil {
@@ -109,7 +111,7 @@ func TestUpdateSource_DisableAndRotate(t *testing.T) {
 
 func TestDeleteSource_CleansGrants(t *testing.T) {
 	_, deps := newTestService(t)
-	resp := mustSource(t, deps.sources)
+	resp := apiSource(t, deps.sources)
 	mustTrigger(t, deps.triggers, resp.ID, nil, "review")
 
 	if err := deps.sources.DeleteSource(context.Background(), testTenant, resp.ID); err != nil {
@@ -214,7 +216,7 @@ func TestUpdateSource_RunAccess(t *testing.T) {
 		for _, allow := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/allow=%v", tc.name, allow), func(t *testing.T) {
 				_, deps := newTestService(t)
-				src := mustSource(t, deps.sources)
+				src := apiSource(t, deps.sources)
 				if !tc.noTriggers {
 					mustWebhookTrigger(t, deps.triggers, src.ID, "on-source", true)
 				}
@@ -256,7 +258,7 @@ func TestUpdateSource_RunAccess(t *testing.T) {
 // An agent the caller cannot see refuses a rotation as forbidden; the caller named a source, not the agent.
 func TestUpdateSource_UnreadableAgentIsForbidden(t *testing.T) {
 	_, deps := newTestService(t)
-	src := mustSource(t, deps.sources)
+	src := apiSource(t, deps.sources)
 	mustWebhookTrigger(t, deps.triggers, src.ID, "on-source", true)
 	deps.agents.callerStatus = http.StatusNotFound
 
@@ -264,5 +266,42 @@ func TestUpdateSource_UnreadableAgentIsForbidden(t *testing.T) {
 
 	if !errors.Is(err, ErrBindForbidden) {
 		t.Fatalf("got %v, want ErrBindForbidden", err)
+	}
+}
+
+// A GitHub or Slack source the API created takes no change. Deleting it is the one left.
+func TestUpdateSource_StandaloneIsRefused(t *testing.T) {
+	_, deps := newTestService(t)
+	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
+		src := integrationSource(t, deps.sources, "standalone-"+provider, provider, "s3cret")
+		deps.repo.sources[src.ID].Source = declarative.SourceAPI
+		for name, req := range map[string]UpdateSourceRequest{
+			"disable": {Enabled: new(false)},
+			"rotate":  {RotateSecret: true},
+		} {
+			if _, err := deps.sources.UpdateSource(context.Background(), testTenant, src.ID, req); !errors.Is(err, ErrValidation) {
+				t.Errorf("%s %s: err = %v, want ErrValidation", name, provider, err)
+			}
+		}
+	}
+}
+
+// A tenant with API authoring off can still delete a GitHub source the API
+// created, which holds the name an Integration needs. Other sources stay locked.
+func TestDeleteSource_StandaloneInLockedTenant(t *testing.T) {
+	_, deps := newTestService(t)
+	gh := mustSource(t, deps.sources)
+	deps.repo.sources[gh.ID].Source = declarative.SourceAPI
+	am := apiSource(t, deps.sources)
+	deps.sources.tenants = openTenants{locked: map[string]bool{testTenant: true}}
+
+	if err := deps.sources.DeleteSource(context.Background(), testTenant, am.ID); !errors.Is(err, declarative.ErrAPIAuthoringDisabled) {
+		t.Errorf("alertmanager source: err = %v, want ErrAPIAuthoringDisabled", err)
+	}
+	if err := deps.sources.DeleteSource(context.Background(), testTenant, gh.ID); err != nil {
+		t.Fatalf("standalone github source: %v", err)
+	}
+	if _, ok := deps.repo.sources[gh.ID]; ok {
+		t.Error("the standalone source should be deleted")
 	}
 }

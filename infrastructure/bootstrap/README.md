@@ -46,7 +46,7 @@ See [docs/contributing/local-development.md](../../docs/contributing/local-devel
 |---------|----------|
 | Create / delete k3d cluster | `infrastructure/bootstrap/` (here) |
 | Helmfile, values and environments | `deploy/reference/` |
-| Tenant and connection resources | `deploy/local/tenants/`, `deploy/local/connections/` |
+| Tenant, connection and integration resources | `deploy/local/tenants/`, `deploy/local/connections/`, `deploy/local/integrations/` |
 | Non-Helm fixtures (example tenant) | `deploy/local/fixtures/` |
 
 ## Tear down

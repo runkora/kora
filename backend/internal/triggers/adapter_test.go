@@ -96,3 +96,39 @@ func TestMatchesContains(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubAdapter_Schema(t *testing.T) {
+	a, _ := mustRegistry().Get(ProviderGitHub)
+	c, err := BuildCatalog(a.Schema())
+	if err != nil {
+		t.Fatalf("BuildCatalog: %v", err)
+	}
+	types := c.EventTypes()
+	for _, want := range []string{"issue_comment", "issues", "pull_request", "pull_request_review", "push", "workflow_run"} {
+		if !slices.Contains(types, want) {
+			t.Errorf("event types are missing %s", want)
+		}
+	}
+	fields := map[string]Field{}
+	for _, f := range c.Fields("issue_comment") {
+		fields[f.Path] = f
+	}
+	if f := fields["comment.body"]; f.Group != "comment" {
+		t.Errorf("comment.body = %+v, want it in the comment group", f)
+	}
+	action := fields["action"]
+	if action.Group != eventGroup {
+		t.Errorf("action group = %q, want %q", action.Group, eventGroup)
+	}
+	for _, want := range []string{"created", "edited", "deleted"} {
+		if !slices.Contains(action.Enum, want) {
+			t.Errorf("action enum %v is missing %q", action.Enum, want)
+		}
+	}
+	if _, ok := fields["comment.reactions.+1"]; ok {
+		t.Error("a key outside the field grammar must be skipped")
+	}
+	if _, ok := fields[metaEventType]; !ok {
+		t.Error("meta fields must be appended")
+	}
+}

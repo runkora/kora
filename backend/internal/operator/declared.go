@@ -121,6 +121,7 @@ func (r *DeclaredReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			ts.Status.WebhookPath = "/api/v1/webhooks/" + res.ID
 		}
 	}
+	r.sweepStandaloneSource(ctx, obj)
 	if err := r.Status().Patch(ctx, obj, client.MergeFrom(before)); err != nil {
 		return ctrl.Result{}, fmt.Errorf("patch %s %s status: %w", r.kind.kind, req.NamespacedName, err)
 	}
@@ -227,6 +228,23 @@ func setResult(status *dv1.Status, gen int64, res declarative.Result) bool {
 		setConditions(status, gen, condFalse(reasonInvalid, res.Message), resolved, notProjected)
 	}
 	return false
+}
+
+// sweepStandaloneSource removes the row a refused standalone GitHub or Slack
+// TriggerSource projected, as a deleted resource's row is removed. The status
+// keeps the id until the row is gone, and the next reconcile tries again.
+func (r *DeclaredReconciler) sweepStandaloneSource(ctx context.Context, obj client.Object) {
+	ts, ok := obj.(*dv1.TriggerSource)
+	if !ok || !standaloneSource(ts) || ts.Status.ID == "" {
+		return
+	}
+	deferred, err := r.sweepNamespace(ctx, obj.GetNamespace())
+	if err != nil || deferred {
+		r.Logger.Warn(ctx, "the row of a refused standalone TriggerSource is not removed yet",
+			logging.Field{Key: "namespace", Value: ts.Namespace}, logging.Field{Key: "name", Value: ts.Name})
+		return
+	}
+	ts.Status.ID, ts.Status.WebhookPath = "", ""
 }
 
 // SetupWithManager registers one controller for the kind. Spec and annotation
@@ -364,6 +382,11 @@ func (r *DeclaredReconciler) heldItems(ctx context.Context) (heldItems, error) {
 		obj := o.(client.Object)
 		tenantID := byNamespace[obj.GetNamespace()]
 		switch v := obj.(type) {
+		case *dv1.TriggerSource:
+			// A refused standalone source holds no row.
+			if standaloneSource(v) {
+				return nil
+			}
 		case *dv1.VirtualModel:
 			tenantID = declarative.PlatformTenant
 		case *dv1.PolicyRole:

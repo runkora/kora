@@ -14,23 +14,23 @@ A connection is defined using the `Connection` CRD. The operator folds it into t
 apiVersion: runkora.io/v1alpha1
 kind: Connection
 metadata:
-  name: github
+  name: prod-cluster
   namespace: kora-tenant-example
 spec:
-  adapter: github_app
-  baseHost: github.com
-  secretRef: github-app-key
-  secretKey: key.pem
-  config:
-    app_id: "123456"
-    installation_id: 12345678
-    owner: runkora
+  adapter: kubernetes
+  baseHost: k8s.example.com
+  secretRef: prod-cluster-token
+  secretKey: token
+  caCert: |
+    -----BEGIN CERTIFICATE-----
+    ...
+    -----END CERTIFICATE-----
 ```
 
 - `adapter`: selects the credential mechanism. See [Adapters](#adapters) for the available adapters and their config.
-- `baseHost`: the upstream host the gateway terminates and re-originates, such as `github.com`.
+- `baseHost`: the upstream host the gateway terminates and re-originates, such as `k8s.example.com`.
 - `secretRef`: the name of a Secret in the same namespace holding the credential material. `secretKey` is used to target a key within the Secret when there is more than one key.
-- `config`: adapter-specific settings that are passed to the adapter as written. Key names follow each adapter's own convention, for example `installation_id` for `github_app` and `placeholderEnv` for `apikey`. Each adapter's keys are listed under [Adapters](#adapters).
+- `config`: adapter-specific settings that are passed to the adapter as written. Key names follow each adapter's own convention, for example `placeholderEnv` for `apikey`. Each adapter's keys are listed under [Adapters](#adapters).
 
 A `Connection` is declarative, applied the way you manage the rest of your cluster. Commit it to your GitOps repository, or `kubectl apply` it for a quick start. To list what a tenant has:
 
@@ -44,19 +44,11 @@ The `adapter` selects how the gateway obtains the upstream credential. kora prov
 
 ### github_app
 
-Authenticates an agent to GitHub as a GitHub App installation. `secretRef` should hold the App's private key PEM.
+Authenticates an agent to GitHub as a GitHub App installation. A `github_app` connection comes from a GitHub `Integration`, which holds the App's ID, installation, owner and permission ceiling. See [Connect GitHub and Slack](integrations.md). A `Connection` with this adapter that you declare yourself is refused.
 
-```yaml
-config:
-  app_id: (string) the GitHub App's ID.
-  installation_id: (number) the installation on your organisation or repositories.
-  owner: (string) the org or user the App is installed on. kora rejects requests addressed to any other owner.
-  permissions: (map) optional ceiling, intersected with the permissions each action derives.
-```
+The connection has the integration's name. It does not name repositories. An agent is narrowed to specific repositories when a connector is attached to it, which compiles to a qualified grant; the App installation bounds everything beyond that.
 
-The connection does not name repositories. An agent is narrowed to specific repositories when a connector is attached to it, which compiles to a qualified grant; the App installation bounds everything beyond that.
-
-A tenant can hold one `github_app` connection per GitHub organization, each with its own `owner`. A request whose path names an owner, such as a clone or `/repos/{owner}/...`, uses the connection with that `owner`. A GraphQL request uses the connection of the owners its document names, or of the objects its node ids identify. A search request uses the connection of its `repo:`, `org:` or `user:` qualifiers. A request tied to no owner, such as a `viewer` query, uses the one connection the agent is granted. An agent granted several of them is denied that request with the reason `connection_unresolved`, and the denial states which part could not be tied to an owner. The operator rejects a second `github_app` connection on the same host that has no `owner` or repeats one, and a connection of another adapter on a host an existing connection already serves.
+A tenant can hold one GitHub integration, and so one `github_app` connection, per GitHub organization, each with its own `owner`. A request whose path names an owner, such as a clone or `/repos/{owner}/...`, uses the connection with that `owner`. A GraphQL request uses the connection of the owners its document names, or of the objects its node ids identify. A search request uses the connection of its `repo:`, `org:` or `user:` qualifiers. A request tied to no owner, such as a `viewer` query, uses the one connection the agent is granted. An agent granted several of them is denied that request with the reason `connection_unresolved`, and the denial states which part could not be tied to an owner. The operator rejects a second `github_app` connection on the same host that repeats an `owner`, and a connection of another adapter on a host an existing connection already serves.
 
 ### kubernetes
 

@@ -1,6 +1,6 @@
 # Trigger schemas
 
-Webhook triggers take their event types and fields from a per-provider schema embedded in `backend/internal/triggers/schemas/`. See the [trigger payload templating ADR](../../docs/adr/2026-09-28-trigger-payload-templating.md) for the format.
+Webhook triggers take their event types and fields from a per-provider schema embedded beside its adapter: `backend/internal/platform/integrations/github/schemas/` for GitHub and `backend/internal/triggers/schemas/` for the others. See the [trigger payload templating ADR](../../docs/adr/2026-09-28-trigger-payload-templating.md) for the format.
 
 ## GitHub
 

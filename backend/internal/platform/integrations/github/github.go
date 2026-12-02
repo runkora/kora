@@ -1,5 +1,5 @@
-// Package github is the GitHub integration: webhook events, a GitHub App
-// connection, an MCP server and account linking.
+// Package github is the GitHub integration: webhook events and their adapter,
+// a GitHub App connection, an MCP server and account linking.
 package github
 
 import (
@@ -65,6 +65,8 @@ func (definition) Account(spec integrations.Spec) string {
 }
 
 func (definition) TriggerProvider() string { return Provider }
+
+func (definition) Adapter() integrations.EventAdapter { return &githubAdapter{} }
 
 func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRef {
 	return spec.GitHub.WebhookSecretRef

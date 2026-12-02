@@ -773,14 +773,14 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	fi
 	@echo "$(COLOR_YELLOW)Creating tenant secrets...$(COLOR_RESET)"
 	@bash scripts/cluster/create-secrets.sh kora-tenant-example
-	@echo "$(COLOR_YELLOW)Registering tenant connections...$(COLOR_RESET)"
+	@echo "$(COLOR_YELLOW)Registering tenant connections and integrations...$(COLOR_RESET)"
 	@kubectl get secret kora-local-token -n kora-tenant-example &>/dev/null && kubectl apply -f deploy/local/connections/kubernetes.yaml || echo "  (no kora-local-token; run 'make cluster-k8s-connection' to register the local cluster as a connection)"
 	@if [ -f secrets/kora-github-app.pem ]; then \
-		kubectl create secret generic github-app-key -n kora-tenant-example --from-file=key.pem=secrets/kora-github-app.pem --dry-run=client -o yaml | kubectl apply -f - ; \
-		kubectl apply -f deploy/local/connections/github.yaml ; \
-		echo "  ✓ GitHub connection registered from secrets/kora-github-app.pem"; \
+		kubectl create secret generic github-app-key -n kora-tenant-example --from-file=key.pem=secrets/kora-github-app.pem --dry-run=client -o yaml | kubectl label --local -f - runkora.io/trigger-source=true -o yaml | kubectl apply -f - ; \
+		kubectl apply -f deploy/local/integrations/github.yaml ; \
+		echo "  ✓ GitHub integration declared from secrets/kora-github-app.pem"; \
 	else \
-		echo "  (no secrets/kora-github-app.pem — skipping GitHub connection; it is optional)"; \
+		echo "  (no secrets/kora-github-app.pem — skipping the GitHub integration; it is optional)"; \
 	fi
 	@echo "$(COLOR_YELLOW)Applying tenant workload fixtures...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/fixtures/

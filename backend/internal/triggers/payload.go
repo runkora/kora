@@ -9,8 +9,9 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // fieldKeyPattern is the grammar for a field key in templates and match conditions.
@@ -75,49 +76,10 @@ func triggerFields(t Trigger, doc any, meta map[string]string) map[string]string
 }
 
 // resolvePath returns the value at a dotted path as a string. A missing path resolves empty.
-func resolvePath(doc any, key string) string {
-	return strings.ReplaceAll(stringValue(resolveNode(doc, key)), "\x00", "")
-}
+func resolvePath(doc any, key string) string { return integrations.ResolvePath(doc, key) }
 
 // resolveNode returns the decoded value at a dotted path, nil when the path is missing.
-func resolveNode(doc any, key string) any {
-	node := doc
-	for seg := range strings.SplitSeq(key, ".") {
-		switch n := node.(type) {
-		case map[string]any:
-			node = n[seg]
-		case []any:
-			i, err := strconv.Atoi(seg)
-			if err != nil || i < 0 || i >= len(n) {
-				return nil
-			}
-			node = n[i]
-		default:
-			return nil
-		}
-	}
-	return node
-}
-
-// stringValue converts a decoded JSON value to the string a field resolves to.
-func stringValue(v any) string {
-	switch v := v.(type) {
-	case nil:
-		return ""
-	case string:
-		return v
-	case json.Number:
-		return v.String()
-	case bool:
-		return strconv.FormatBool(v)
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return ""
-		}
-		return string(b)
-	}
-}
+func resolveNode(doc any, key string) any { return integrations.ResolveNode(doc, key) }
 
 // validateFieldKeys checks the keys a webhook trigger's prompt and match
 // condition name against the key grammar and the known meta fields.

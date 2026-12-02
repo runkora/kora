@@ -26,8 +26,14 @@ type admission struct {
 // server does. A request the match conditions skip is admitted.
 func admissionPolicy(t *testing.T, name string) func(admission) bool {
 	t.Helper()
+	return admissionPolicyIn(t, "templates/agents/bind-policy.yaml", name)
+}
+
+// admissionPolicyIn is admissionPolicy for a policy in another template.
+func admissionPolicyIn(t *testing.T, template, name string) func(admission) bool {
+	t.Helper()
 	var policy map[string]any
-	for _, doc := range renderDocs(t, "templates/agents/bind-policy.yaml") {
+	for _, doc := range renderDocs(t, template) {
 		if doc["kind"] == "ValidatingAdmissionPolicy" && field(doc, "metadata", "name") == name {
 			policy = doc
 		}

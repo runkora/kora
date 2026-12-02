@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 import { chatKind, webhookKind } from './webhook';
 import { initialState } from '../wizard-state';
@@ -90,20 +88,6 @@ describe('chat DoneContent', () => {
   const DoneContent = chatKind.doneContent;
   const endpoint = 'https://runkora.test/api/v1/webhooks/src-9';
 
-  it('shows a new Slack source its request URL and the next steps in Slack', () => {
-    const state = {
-      ...initialState(chatKind, CONTEXT.sources),
-      sourceChoice: NEW_SOURCE,
-      newSourceProvider: 'slack',
-    };
-    render(<DoneContent state={state} context={CONTEXT} triggerId="trg-1" endpoint={endpoint} />);
-    expect(screen.getByText(endpoint)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy request URL' })).toBeInTheDocument();
-    expect(screen.getByText(/request URL is set up in your Slack app/)).toBeInTheDocument();
-    expect(screen.queryByText('application/json')).toBeNull();
-    expect(screen.queryByText(/secret/)).toBeNull();
-  });
-
   it('shows the request URL for an existing Slack source', () => {
     const sources = [SLACK_SOURCE];
     render(
@@ -114,8 +98,11 @@ describe('chat DoneContent', () => {
         endpoint={endpoint}
       />,
     );
+    expect(screen.getByText(endpoint)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy request URL' })).toBeInTheDocument();
     expect(screen.getByText(/set under Event Subscriptions in its Slack app/)).toBeInTheDocument();
+    expect(screen.queryByText('application/json')).toBeNull();
+    expect(screen.queryByText(/secret/)).toBeNull();
   });
 
   it('renders nothing without an endpoint', () => {
@@ -194,52 +181,16 @@ describe('chat validation, review and draft', () => {
     ).toBe(true);
   });
 
-  it('asks for a platform for a new source', () => {
-    expect(
-      validate({ ...ready, sourceChoice: NEW_SOURCE, newSourceName: 'acme-slack' }, CONTEXT),
-    ).toEqual({ valid: false, hint: 'Choose a platform.' });
+  it('asks for a source when none is chosen', () => {
+    expect(validate({ ...ready, sourceChoice: '' }, CONTEXT)).toEqual({
+      valid: false,
+      hint: 'Choose where messages come from.',
+    });
   });
 
-  it('holds a new Slack source until it is created and its signing secret is saved', () => {
-    const slack = {
-      ...ready,
-      eventType: 'mention',
-      sourceChoice: NEW_SOURCE,
-      newSourceName: 'acme',
-      newSourceProvider: 'slack',
-    };
-    expect(validate(slack, CONTEXT)).toEqual({
-      valid: false,
-      hint: 'Create the source to get its request URL.',
-    });
-    const created = {
-      ...slack,
-      newSourceCreated: { id: 'src-1', name: 'acme', provider: 'slack' },
-    };
-    expect(validate(created, CONTEXT)).toEqual({
-      valid: false,
-      hint: 'Save the signing secret from your Slack app.',
-    });
-    const saved = { ...created, newSourceSecretSaved: true };
-    expect(validate(saved, CONTEXT).valid).toBe(true);
-    expect(chatKind.draftPatch(saved).source).toEqual({ existingId: 'src-1' });
-  });
-
-  it('shows the event by its label and the platform by name on review', () => {
-    const rows = chatKind.summarize(
-      {
-        ...ready,
-        eventType: 'direct_message',
-        sourceChoice: NEW_SOURCE,
-        newSourceName: 'acme',
-        newSourceProvider: 'slack',
-      },
-      CONTEXT,
-    );
-    expect(rows).toEqual([
-      { key: 'Source', value: 'acme (new, Slack)' },
-      { key: 'Event', value: 'Direct message' },
-    ]);
+  it('shows the event by its label on review', () => {
+    const rows = chatKind.summarize({ ...ready, eventType: 'direct_message' }, CONTEXT);
+    expect(rows).toEqual(expect.arrayContaining([{ key: 'Event', value: 'Direct message' }]));
   });
 
   it('puts sender ids on the draft', () => {
@@ -302,17 +253,17 @@ describe('webhook validation and draft', () => {
   });
 
   it('never sends a signing secret for a provider that generates one', () => {
-    const github = {
+    const alerts = {
       ...ready,
-      eventType: 'push',
+      eventType: 'alert.firing',
       sourceChoice: NEW_SOURCE,
-      newSourceName: 'acme/widgets',
-      newSourceProvider: 'github',
+      newSourceName: 'prod alerts',
+      newSourceProvider: 'alertmanager',
       newSourceSecret: 'left over',
     };
-    expect(webhookKind.draftPatch(github).source).toEqual({
-      newName: 'acme/widgets',
-      provider: 'github',
+    expect(webhookKind.draftPatch(alerts).source).toEqual({
+      newName: 'prod alerts',
+      provider: 'alertmanager',
     });
   });
 

@@ -35,7 +35,7 @@ func (capAdapter) EventType(h http.Header, _ []byte) string  { return h.Get("X-C
 // Schema is never read: a chat adapter takes the shared chat catalog.
 func (capAdapter) Schema() []byte { return nil }
 
-func (capAdapter) providerIssuesSecret() {}
+func (capAdapter) ProviderIssuesSecret() {}
 
 func (capAdapter) Handshake(body []byte) (map[string]string, bool) {
 	doc := decodeBody(body)
@@ -752,8 +752,8 @@ func TestCreateSource_WithoutSecret(t *testing.T) {
 	if !read.SigningSecretSet {
 		t.Error("a source with a secret must report signing_secret_set")
 	}
-	if github, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "g", Provider: ProviderGitHub}); err != nil || !github.SigningSecretSet {
-		t.Errorf("github create: err %v, signing_secret_set must be true", err)
+	if am, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "g", Provider: ProviderAlertmanager}); err != nil || !am.SigningSecretSet {
+		t.Errorf("alertmanager create: err %v, signing_secret_set must be true", err)
 	}
 }
 

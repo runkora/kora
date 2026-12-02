@@ -348,6 +348,10 @@ func prepareTriggerSource(ctx context.Context, r *DeclaredReconciler, obj client
 	if err != nil || p.refusal != nil {
 		return p, err
 	}
+	if standaloneSource(ts) {
+		p.refusal = refusal(reasonInvalid, standaloneSourceMessage(ts))
+		return p, nil
+	}
 	ref := ts.Spec.SigningSecretRef
 	secret := &corev1.Secret{}
 	ok, err := r.exists(ctx, client.ObjectKey{Namespace: ts.Namespace, Name: ref.Name}, secret)

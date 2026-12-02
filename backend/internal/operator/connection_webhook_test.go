@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
@@ -24,7 +25,19 @@ const connTestNS = "kora-tenant-acme"
 var connTestEpoch = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 
 // testConnection builds a Connection created age minutes after connTestEpoch.
+// A github_app connection carries the controller reference of the Integration
+// that projects it.
 func testConnection(name, adapter, baseHost, owner string, age int) *Connection {
+	c := standaloneTestConnection(name, adapter, baseHost, owner, age)
+	if adapter == "github_app" {
+		yes := true
+		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: GroupVersion.String(), Kind: "Integration", Name: name, UID: "uid-" + types.UID(name), Controller: &yes}}
+	}
+	return c
+}
+
+// standaloneTestConnection builds a Connection no Integration controls.
+func standaloneTestConnection(name, adapter, baseHost, owner string, age int) *Connection {
 	cfg := map[string]any{"app_id": "1", "installation_id": 1}
 	if owner != "" {
 		cfg["owner"] = owner
@@ -83,6 +96,7 @@ func TestConnectionValidator(t *testing.T) {
 		{"update of the earlier connection keeping its conflict allowed", existingGitHub, existingGitHub, []client.Object{existingGitHub, laterDup}, true, ""},
 		{"update introducing a conflict with a later connection rejected", testConnection("prod-cluster", "kubernetes", "b.example:443", "", 0), existingKube, []client.Object{existingKube, testConnection("b-cluster", "kubernetes", "b.example:443", "", 5)}, false, "b-cluster"},
 		{"update dropping the owner rejected", testConnection("fabrikam-github", "github_app", "github.com", "", 5), testConnection("fabrikam-github", "github_app", "github.com", "fabrikam", 5), []client.Object{existingGitHub}, false, "contoso-github"},
+		{"standalone github connection of the same owner does not conflict", testConnection("contoso", "github_app", "github.com", "contoso", 5), nil, []client.Object{standaloneTestConnection("old-github", "github_app", "github.com", "contoso", 0)}, true, ""},
 		{"update compared with itself allowed", testConnection("contoso-github", "github_app", "github.com", "", 0), existingGitHub, []client.Object{existingGitHub}, true, ""},
 	}
 	for _, tc := range tests {
@@ -106,6 +120,9 @@ func TestConnectionValidator(t *testing.T) {
 func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T) {
 	objs := []client.Object{
 		testConnection("b-later-dup", "github_app", "github.com", "contoso", 5),
+		// A GitHub App connection no Integration controls is left out, whatever its age.
+		standaloneTestConnection("a-standalone-github", "github_app", "github.com", "northwind", 0),
+		standaloneTestConnection("apikey-registry", "apikey", "registry.example.com", "", 4),
 		testConnection("contoso-github", "github_app", "github.com", "contoso", 0),
 		testConnection("fabrikam-github", "github_app", "github.com", "fabrikam", 3),
 		testConnection("a-same-time", "kubernetes", "k8s.example:443", "", 1),
@@ -132,7 +149,7 @@ func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T)
 	for _, e := range entries {
 		names = append(names, e.Name)
 	}
-	if got, want := strings.Join(names, ","), "a-same-time,contoso-github,fabrikam-github"; got != want {
+	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github"; got != want {
 		t.Errorf("rendered %s, want %s", got, want)
 	}
 
@@ -155,7 +172,7 @@ func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T)
 	for _, e := range entries {
 		names = append(names, e.Name)
 	}
-	if got, want := strings.Join(names, ","), "a-same-time,contoso-github,fabrikam-github"; got != want {
+	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github"; got != want {
 		t.Errorf("rendered %s, want %s", got, want)
 	}
 }

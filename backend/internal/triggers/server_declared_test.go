@@ -55,9 +55,9 @@ func TestHandlers_DeclaredRowsAreReadOnly(t *testing.T) {
 
 func TestHandlers_LockedTenant(t *testing.T) {
 	c, deps, _ := newTestController(t)
-	src := mustSource(t, deps.sources)
+	src := apiSource(t, deps.sources)
 	tr, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, CreateTriggerRequest{
-		SourceID: src.ID, Name: "rev", AgentTypeID: "at-1", EventType: "pull_request", PromptTemplate: "p",
+		SourceID: src.ID, Name: "rev", AgentTypeID: "at-1", EventType: "alert.firing", PromptTemplate: "p",
 	})
 	if err != nil {
 		t.Fatalf("seed: %v", err)
@@ -67,10 +67,10 @@ func TestHandlers_LockedTenant(t *testing.T) {
 	srcPath, trPath := map[string]string{"id": src.ID}, map[string]string{"id": tr.ID}
 
 	for name, w := range map[string]*httptest.ResponseRecorder{
-		"source create":  call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil, CreateSourceRequest{Name: "gh2", Provider: ProviderGitHub}),
+		"source create":  call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil, CreateSourceRequest{Name: "am2", Provider: ProviderAlertmanager}),
 		"source disable": call(t, c.handleUpdateSource, http.MethodPatch, "/trigger-sources/x", srcPath, UpdateSourceRequest{Enabled: new(false)}),
 		"source delete":  call(t, c.handleDeleteSource, http.MethodDelete, "/trigger-sources/x", srcPath, nil),
-		"trigger create": call(t, c.handleCreateTrigger, http.MethodPost, "/triggers", nil, CreateTriggerRequest{SourceID: src.ID, Name: "rev2", AgentTypeID: "at-1", EventType: "pull_request", PromptTemplate: "p"}),
+		"trigger create": call(t, c.handleCreateTrigger, http.MethodPost, "/triggers", nil, CreateTriggerRequest{SourceID: src.ID, Name: "rev2", AgentTypeID: "at-1", EventType: "alert.firing", PromptTemplate: "p"}),
 		"trigger update": call(t, c.handleUpdateTrigger, http.MethodPatch, "/triggers/x", trPath, UpdateTriggerRequest{Name: new("renamed")}),
 		"trigger delete": call(t, c.handleDeleteTrigger, http.MethodDelete, "/triggers/x", trPath, nil),
 	} {

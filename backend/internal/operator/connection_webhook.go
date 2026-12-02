@@ -47,7 +47,8 @@ func (v *ConnectionValidator) Handle(ctx context.Context, req admission.Request)
 	}
 	for i := range list.Items {
 		other := &list.Items[i]
-		if other.Name == conn.Name || !connectionsConflict(conn, other) {
+		// A standalone github_app connection is left out of the registry and conflicts with nothing.
+		if other.Name == conn.Name || standaloneConnection(other) || !connectionsConflict(conn, other) {
 			continue
 		}
 		if old != nil && connectionsConflict(old, other) {

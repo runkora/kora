@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 func TestIngest_SourceNotFound(t *testing.T) {
@@ -19,8 +21,7 @@ func TestIngest_SourceNotFound(t *testing.T) {
 func TestIngest_Disabled(t *testing.T) {
 	svc, deps := newTestService(t)
 	src := mustSource(t, deps.sources)
-	disabled := false
-	_, _ = deps.sources.UpdateSource(context.Background(), testTenant, src.ID, UpdateSourceRequest{Enabled: &disabled})
+	deps.repo.sources[src.ID].Enabled = false
 
 	body := prBody("opened", "main")
 	if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); !errors.Is(err, ErrSourceDisabled) {
@@ -776,3 +777,26 @@ func TestIngest_EnqueuesBeforeAcknowledging(t *testing.T) {
 		t.Errorf("pending rows the instant Ingest returned = %d, want 1: the fire must be durable before the 202", n)
 	}
 }
+
+// A GitHub or Slack source the API created before these providers moved to
+// Integrations takes no deliveries, signed or not. The answer is the one a
+// disabled source gives, and the source records the reason.
+func TestIngest_StandaloneIntegrationProviderSourceIsRefused(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	stored := deps.repo.sources[src.ID]
+	stored.Source, stored.ResourceUID = declarative.SourceAPI, ""
+
+	body := prBody("opened", "main")
+	if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); !errors.Is(err, ErrSourceDisabled) {
+		t.Fatalf("err = %v, want ErrSourceDisabled", err)
+	}
+	if len(deps.repo.deliveries) != 0 || stored.AcceptedCount != 0 {
+		t.Errorf("deliveries=%d accepted=%d, want none", len(deps.repo.deliveries), stored.AcceptedCount)
+	}
+	if stored.LastRejectionReason != "source is not part of an Integration" {
+		t.Errorf("reason = %q", stored.LastRejectionReason)
+	}
+}
+
+// An Alertmanager source the API created keeps taking deliveries.

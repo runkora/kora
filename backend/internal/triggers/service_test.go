@@ -2,10 +2,17 @@ package triggers
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 )
 
 const testTenant = "t-1"
@@ -17,13 +24,49 @@ func prBody(action, baseRef string) []byte {
 		"repository":{"full_name":"acme/widgets"},"sender":{"login":"bob"}}`, action, baseRef)
 }
 
-func mustSource(t *testing.T, sources *SourceService) *SourceResponse {
+// githubSig signs body the way GitHub does.
+func githubSig(secret string, body []byte) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// integrationSource projects a source the way an Integration's TriggerSource is
+// applied. GitHub and Slack sources exist only this way.
+func integrationSource(t *testing.T, sources *SourceService, name, provider, secret string) *SourceResponse {
 	t.Helper()
-	resp, err := sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "gh", Provider: ProviderGitHub})
+	spec, err := json.Marshal(v1alpha1.TriggerSourceSpec{
+		Provider: provider, Enabled: true, SigningSecretRef: v1alpha1.SecretKeyRef{Name: name, Key: "secret"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	res, err := sources.Apply(ctx, declarative.Item{TenantID: testTenant, Name: name, UID: "uid-" + name, Generation: 1, Spec: spec, Secret: []byte(secret)})
+	if err != nil || res.Outcome != declarative.OutcomeProjected {
+		t.Fatalf("Apply %s source: outcome %q (%s), err %v", provider, res.Outcome, res.Message, err)
+	}
+	src, err := sources.GetSource(ctx, testTenant, res.ID)
+	if err != nil {
+		t.Fatalf("GetSource: %v", err)
+	}
+	return &SourceResponse{WebhookSource: *src, WebhookPath: sources.WebhookPath(src.ID), Secret: secret}
+}
+
+// apiSource creates a source through the API. Alertmanager stands for the
+// providers that stay plain sources.
+func apiSource(t *testing.T, sources *SourceService) *SourceResponse {
+	t.Helper()
+	resp, err := sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "am", Provider: ProviderAlertmanager})
 	if err != nil {
 		t.Fatalf("CreateSource: %v", err)
 	}
 	return resp
+}
+
+func mustSource(t *testing.T, sources *SourceService) *SourceResponse {
+	t.Helper()
+	return integrationSource(t, sources, "gh", ProviderGitHub, "gh-signing-secret")
 }
 
 func mustTrigger(t *testing.T, triggers *TriggerService, sourceID string, cond map[string][]string, prompt string) *Trigger {

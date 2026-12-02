@@ -345,7 +345,7 @@ func TestPolicyRoleRules(t *testing.T) {
 
 func TestTriggerSourceSecret(t *testing.T) {
 	ns := "kora-tenant-acme"
-	src := &dv1.TriggerSource{ObjectMeta: meta0(ns, "gh", 0), Spec: dv1.TriggerSourceSpec{Provider: "github", SigningSecretRef: dv1.SecretKeyRef{Name: "hook", Key: "secret"}}}
+	src := &dv1.TriggerSource{ObjectMeta: meta0(ns, "gh", 0), Spec: dv1.TriggerSourceSpec{Provider: "alertmanager", SigningSecretRef: dv1.SecretKeyRef{Name: "hook", Key: "secret"}}}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "hook"}, Data: map[string][]byte{"secret": []byte("s3cret")}}
 	h := newHarness(t, src, secret)
 

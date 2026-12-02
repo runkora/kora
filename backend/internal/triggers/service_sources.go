@@ -84,15 +84,17 @@ func (s *SourceService) WebhookPath(sourceID string) string { return s.webhookBa
 // CreateSource registers a webhook source: it provisions a mapped SERVICE
 // principal with a policy grant for the generic run scopes, generates and
 // encrypts a signing secret, and persists the record. The raw secret and webhook
-// path are returned ONCE in the response. A provider that issues its own secret
-// takes it from the request, and the response does not echo it. It may omit the
-// secret on create: the source is stored without one and answers only the
-// provider handshake until an admin sets it.
+// path are returned ONCE in the response. A GitHub or Slack source is refused:
+// it comes from an Integration. An adapter that issues its own secret takes it
+// from the request. No provider the API creates does so today.
 func (s *SourceService) CreateSource(ctx context.Context, tenantID string, req CreateSourceRequest) (*SourceResponse, error) {
 	if !s.tenants.APIAuthoringEnabled(tenantID) {
 		return nil, declarative.ErrAPIAuthoringDisabled
 	}
 	name := strings.TrimSpace(req.Name)
+	if s.registry.IntegrationOnly(req.Provider) {
+		return nil, fmt.Errorf("%w: a %s source is part of an Integration. Declare an Integration with spec.provider %s", ErrValidation, req.Provider, req.Provider)
+	}
 	if err := s.validateSourceCreate(name, req.Provider, req.Config); err != nil {
 		return nil, err
 	}
@@ -315,6 +317,10 @@ func (s *SourceService) replaceAttribution(src *WebhookSource, raw json.RawMessa
 // tenant it allows secret rotation on an API source and nothing else. The
 // lock is reported first, as the other services do.
 func (s *SourceService) refuseUpdate(src *WebhookSource, req UpdateSourceRequest) error {
+	// It takes no deliveries, and deleting it is the one change left.
+	if s.registry.standalone(src) {
+		return fmt.Errorf("%w: a %s source is part of an Integration. Delete this source and declare an Integration with spec.provider %s", ErrValidation, src.Provider, src.Provider)
+	}
 	declared := src.Source == declarative.SourceCRD
 	toggles := req.Enabled != nil && *req.Enabled != src.Enabled
 	if !s.tenants.APIAuthoringEnabled(src.TenantID) && (declared || toggles || req.Attribution != nil) {
@@ -409,7 +415,8 @@ func (s *SourceService) DeleteSource(ctx context.Context, tenantID, id string) e
 	if err != nil {
 		return err
 	}
-	if !s.tenants.APIAuthoringEnabled(tenantID) {
+	// A standalone GitHub or Slack source can always be deleted: it holds the name an Integration needs.
+	if !s.tenants.APIAuthoringEnabled(tenantID) && !s.registry.standalone(src) {
 		return declarative.ErrAPIAuthoringDisabled
 	}
 	if src.Source == declarative.SourceCRD {

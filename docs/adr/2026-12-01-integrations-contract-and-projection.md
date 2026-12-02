@@ -224,7 +224,11 @@ func ByProvider(provider string) (Definition, bool)
 
 A `Validator` refuses `accountLinking.emailMatching` for an integration whose outside system reports no verified email. The Slack validator requires `slack.botTokenRef` with it.
 
-`EventAdapter` is the webhook adapter contract that `backend/internal/triggers/adapter.go` defines today as `SourceAdapter` with its optional interfaces and the `Sender` type. The contract and the GitHub and Slack adapters move to the contract package and the two integration packages. `triggers` builds its adapter registry from `integrations.All()` and its own Alertmanager and generic adapters.
+`EventAdapter` is the webhook adapter contract: `Provider`, `Verify`, `DeliveryID`, `EventType` and `Schema`. The contract package also holds the `Sender` and `SenderRole` types, the optional interfaces `SenderIdentifier`, `ChatAdapter`, `IssuedSecret` and `Handshaker`, and the payload path helpers the adapters read fields with.
+
+*   The GitHub and Slack adapters live in the two integration packages, each with its event summary, its run source links and its tests. The GitHub webhook schema is embedded from `backend/internal/platform/integrations/github/schemas`.
+*   `triggers` builds its adapter registry from `integrations.All()` and its own Alertmanager and generic adapters. It keeps the chat catalog, and the interfaces only the generic adapter implements.
+*   The event summary and run source link interfaces stay in `triggers`. Their methods return types of the `kora-agents` client, and the contract package cannot import that client: the client's base imports the contract package for the declared endpoint check.
 
 The GitHub App connection adapter stays in `backend/internal/credentials/adapters/githubapp` and is selected by the adapter type that `Credentials.Connection` returns. The adapter depends on the types in `backend/internal/credentials/adapter.go`, and the platform layer cannot import that package.
 
@@ -549,16 +553,18 @@ The MCP server aggregator creates a ServiceEntry for the external host of every 
 
 GitHub and Slack trigger sources and GitHub App connections exist only as children of an `Integration`:
 
-*   `kora-triggers` refuses `POST /api/v1/trigger-sources` with provider `github` or `slack`. The console's source setup for both providers is removed.
-*   A ValidatingAdmissionPolicy in `charts/kora/templates/operator/` refuses a `TriggerSource` whose `spec.provider` is `github` or `slack`, and a `Connection` whose `spec.adapter` is `github_app`, unless `metadata.ownerReferences` holds a controller reference of kind `Integration` in `runkora.io`. It applies to `CREATE` and `UPDATE` with `failurePolicy: Fail`.
-*   A `TriggerSource` that exists with provider `github` or `slack` and no `Integration` owner reports `Accepted=False` with reason `Invalid`, and the operator removes its projected row as it does for a deleted resource.
-*   The connection aggregator leaves a `github_app` `Connection` with no `Integration` owner out of `connections.json`.
-*   `kora-triggers` refuses deliveries to a `github` or `slack` source row with `source = 'api'`.
+*   `kora-triggers` refuses `POST /api/v1/trigger-sources` with provider `github` or `slack`, with a validation error that names the `Integration` to declare. It takes the set of providers from the definitions that have `Events`. The console's source setup for both providers is removed, and the `triggers.sources.create` tool describes the refusal.
+*   The ValidatingAdmissionPolicy `kora-integration-children` in `charts/kora/templates/operator/` refuses a `TriggerSource` whose `spec.provider` is `github` or `slack`, and a `Connection` whose `spec.adapter` is `github_app`, unless `metadata.ownerReferences` holds a controller reference of kind `Integration` in `runkora.io` with the resource's own name. It applies to `CREATE` and `UPDATE` with `failurePolicy: Fail`. An update of a resource that has a deletion timestamp passes, and a finalizer can still be removed from a standalone resource. An update of a resource that carried the reference passes: deleting an `Integration` with orphaned children takes the reference off each child, and the operator then refuses the child as it refuses any standalone resource.
+*   An `Integration` owner, in the three rules below, is that same controller reference (`integrationOwner`).
+*   A `TriggerSource` that exists with provider `github` or `slack` and no `Integration` owner reports `Accepted=False` with reason `Invalid`, and the operator removes its projected row as it does for a deleted resource. Its triggers stay and stop firing. The operator enforces this rule: `kora-triggers` cannot tell that row from a projected one, and the source takes deliveries until the operator has removed the row.
+*   The connection aggregator leaves a `github_app` `Connection` with no `Integration` owner out of `connections.json`. The Connection webhook's conflict rule ignores such a connection, and an `Integration` for the same GitHub owner projects its connection beside it.
+*   `kora-triggers` refuses deliveries to a `github` or `slack` source row with `source = 'api'`. The sender gets the answer a disabled source gives, and the source records the reason. A stored delivery of such a source cannot be replayed. The API deletes such a source in a tenant with API authoring off as well.
 *   kora converts no existing resource. A standalone resource with the name an `Integration` needs produces `NameConflict` until it is deleted.
 
-The refusals in this section ship in one change, after the integration path works end to end. Until then a standalone GitHub or Slack resource and an integration can exist side by side.
-
 The policy is a guard against a hand-written child. Anyone who can write the tenant namespace can also create an `Integration`, and the policy is not a tenant boundary.
+
+*   The policy reads the reference and cannot read the `Integration`. Kubernetes garbage collection deletes a resource whose reference names an `Integration` that does not exist or has another UID.
+*   A hand-written resource passes when it carries the name and the UID of an `Integration` that projects no child of that kind, such as a `github_app` `Connection` under a Slack integration. It runs as a standalone resource did. The minted MCP credential still requires the same-owner rule of section 8, and a source maps senders to people only when its `Integration` projects it.
 
 ### 11. Access
 
@@ -628,6 +634,8 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   The operator gains write access to three resource kinds in tenant namespaces.
 
 *   A person who can write EndpointSlices in the tenant namespace, or recreate a Service under a reused cluster IP, can redirect an integration's in-namespace MCP endpoint. The same holds for a standalone `MCPServer` today. An admission policy on hand-written EndpointSlices in tenant namespaces is the follow-up, and this decision adds no EndpointSlice check.
+
+*   A standalone GitHub or Slack trigger source, and a standalone GitHub App connection, stop working when the rules of section 10 take effect. Their triggers stop firing and agents lose GitHub access through the connection until an admin declares the integration.
 
 ### Neutral
 

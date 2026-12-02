@@ -188,9 +188,13 @@ describe('toDraft', () => {
   it('asks for a new source when one was requested', () => {
     const draft = toDraft(
       TRIGGER_KINDS.webhook,
-      state({ sourceChoice: NEW_SOURCE, newSourceName: ' acme ', newSourceProvider: 'github' }),
+      state({
+        sourceChoice: NEW_SOURCE,
+        newSourceName: ' acme ',
+        newSourceProvider: 'alertmanager',
+      }),
     );
-    expect(draft.source).toEqual({ newName: 'acme', provider: 'github' });
+    expect(draft.source).toEqual({ newName: 'acme', provider: 'alertmanager' });
   });
 
   it.each([

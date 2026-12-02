@@ -173,6 +173,14 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 		for j := range list.Items {
 			conn := &list.Items[j]
 
+			if standaloneConnection(conn) {
+				a.logger.Warn(ctx, "github_app connection is not part of an Integration, skipping",
+					logging.Field{Key: "connection", Value: conn.Name},
+					logging.Field{Key: "namespace", Value: ns},
+				)
+				continue
+			}
+
 			if err := platformconns.ValidateBaseHost(conn.Spec.Adapter, conn.Spec.BaseHost); err != nil {
 				a.logger.Warn(ctx, "connection has invalid base_host, skipping",
 					logging.Field{Key: "connection", Value: conn.Name},

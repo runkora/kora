@@ -109,6 +109,8 @@ type Events interface {
 	TriggerProvider() string
 	// SigningSecret is the Secret key that verifies deliveries.
 	SigningSecret(spec Spec) SecretKeyRef
+	// Adapter verifies and reads the provider's deliveries.
+	Adapter() EventAdapter
 }
 
 // Credentials is the connection an integration projects.
