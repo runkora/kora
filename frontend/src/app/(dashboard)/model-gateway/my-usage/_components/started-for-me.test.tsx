@@ -16,7 +16,7 @@ describe('StartedForMe', () => {
     render(<StartedForMe days={30} />);
     expect(await screen.findByText('3')).toBeInTheDocument();
     expect(screen.getByText('Runs started by you, last 30 days')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /View runs/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /View all my runs/ })).toHaveAttribute(
       'href',
       '/runs?quick=mine',
     );
