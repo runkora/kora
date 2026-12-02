@@ -158,3 +158,35 @@ func TestOAuthEndpoints(t *testing.T) {
 		t.Errorf("slack overrides = %+v", over)
 	}
 }
+
+type fakeAccounts struct{ cfg integrations.OAuthConfig }
+
+func (f fakeAccounts) OAuth(integrations.Endpoints) integrations.OAuthConfig { return f.cfg }
+
+func TestRegisterRefusesReservedExtraParams(t *testing.T) {
+	good := integrations.OAuthConfig{ExtraParams: map[string]string{"audience": "api.atlassian.com", "prompt": "consent"}}
+	if err := integrations.ValidateOAuth(good); err != nil {
+		t.Fatalf("ValidateOAuth(good) = %v", err)
+	}
+	for _, key := range []string{"state", "client_id", "redirect_uri", "response_type", "scope", "code_challenge", "code_challenge_method", "code_verifier", "team"} {
+		cfg := integrations.OAuthConfig{OrganizationParam: "team", ExtraParams: map[string]string{key: "x"}}
+		if err := integrations.ValidateOAuth(cfg); !errors.Is(err, integrations.ErrInvalid) {
+			t.Errorf("ValidateOAuth with extra %q = %v, want ErrInvalid", key, err)
+		}
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Register with extra %q did not panic", key)
+				}
+			}()
+			integrations.Register(integrations.Definition{Provider: "zz-bad", Accounts: fakeAccounts{cfg}})
+		}()
+	}
+	// A custom scope parameter frees "scope" and reserves the custom name.
+	if err := integrations.ValidateOAuth(integrations.OAuthConfig{ScopeParam: "user_scope", ExtraParams: map[string]string{"scope": "x"}}); err != nil {
+		t.Errorf("scope with custom scope param = %v, want nil", err)
+	}
+	if err := integrations.ValidateOAuth(integrations.OAuthConfig{ScopeParam: "user_scope", ExtraParams: map[string]string{"user_scope": "x"}}); err == nil {
+		t.Error("custom scope param as extra = nil, want error")
+	}
+}

@@ -112,6 +112,11 @@ type OAuthConfig struct {
 	// OrganizationParam is the authorize query parameter that names the outside
 	// account to sign in to, or "" when the outside system has none.
 	OrganizationParam string
+	// ExtraParams are fixed authorize query parameters the provider requires,
+	// such as audience or prompt. A key that the sign-in itself sets (client_id,
+	// redirect_uri, state, response_type, the scope parameter and the PKCE
+	// parameters) is refused when the definition registers.
+	ExtraParams map[string]string
 }
 
 // Validator is set on every Definition.
@@ -177,9 +182,39 @@ type Accounts interface {
 var definitions []Definition
 
 // Register adds a Definition. Integration packages call it from init.
+// It panics when the definition's OAuth config sets an extra authorize
+// parameter the sign-in sets itself, so a bad definition fails at start-up
+// and in CI.
 func Register(d Definition) {
+	if d.Accounts != nil {
+		if err := ValidateOAuth(d.Accounts.OAuth(Endpoints{})); err != nil {
+			panic(fmt.Sprintf("integrations: provider %q: %v", d.Provider, err))
+		}
+	}
 	definitions = append(definitions, d)
 	slices.SortFunc(definitions, func(a, b Definition) int { return strings.Compare(a.Provider, b.Provider) })
+}
+
+// reservedAuthorizeParams are the authorize query parameters the sign-in sets
+// itself. A provider's extra parameters never replace them.
+var reservedAuthorizeParams = []string{
+	"client_id", "redirect_uri", "state", "response_type",
+	"code_challenge", "code_challenge_method", "code_verifier",
+}
+
+// ValidateOAuth refuses an extra authorize parameter that the sign-in sets
+// itself: a reserved key, the scope parameter or the organization parameter.
+func ValidateOAuth(cfg OAuthConfig) error {
+	scopeParam := cfg.ScopeParam
+	if scopeParam == "" {
+		scopeParam = "scope"
+	}
+	for key := range cfg.ExtraParams {
+		if slices.Contains(reservedAuthorizeParams, key) || key == scopeParam || (cfg.OrganizationParam != "" && key == cfg.OrganizationParam) {
+			return fmt.Errorf("%w: extra parameter %q is set by the sign-in", ErrInvalid, key)
+		}
+	}
+	return nil
 }
 
 // All returns every registered Definition, sorted by provider.

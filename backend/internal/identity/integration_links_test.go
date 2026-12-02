@@ -321,6 +321,26 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 	}
 }
 
+func TestLinkService_StartSendsExtraParams(t *testing.T) {
+	h := newLinkHarness()
+	ctx := context.Background()
+	set := func(extra map[string]string) {
+		h.svc.providers = func(p, _ string, _ map[string]string) (LinkProvider, bool) {
+			return LinkProvider{OAuth: integrations.OAuthConfig{Scopes: []string{"read"}, ExtraParams: extra, OrganizationParam: "team"}, Reader: h.github}, true
+		}
+	}
+
+	set(map[string]string{"audience": "api.atlassian.com", "prompt": "consent"})
+	raw, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile")
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	u, _ := url.Parse(raw)
+	if u.Query().Get("audience") != "api.atlassian.com" || u.Query().Get("prompt") != "consent" || u.Query().Get("client_id") != "Iv1.abc" {
+		t.Errorf("authorize URL = %q, want audience and prompt added and client_id kept", raw)
+	}
+}
+
 var errStoreDown = errors.New("store is down")
 
 // failingStates refuses every state.

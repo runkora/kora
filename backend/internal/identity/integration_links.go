@@ -208,6 +208,8 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	if err != nil || authorize.Host == "" || !webScheme.MatchString(authorize.Scheme) || s.callbackURL == "" {
 		return "", ErrLinkingUnavailable
 	}
+	cfg := provider.OAuth
+	scopeParam := cmp.Or(cfg.ScopeParam, "scope")
 	state, err := randomToken(32)
 	if err != nil {
 		return "", err
@@ -218,20 +220,28 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 		return "", err
 	}
 
-	cfg := provider.OAuth
 	q := authorize.Query()
 	q.Set("response_type", "code")
 	q.Set("client_id", in.AccountLinking.ClientID)
 	q.Set("redirect_uri", s.callbackURL)
 	q.Set("state", state)
 	if len(cfg.Scopes) > 0 {
-		q.Set(cmp.Or(cfg.ScopeParam, "scope"), strings.Join(cfg.Scopes, " "))
+		q.Set(scopeParam, strings.Join(cfg.Scopes, " "))
 	}
 	if cfg.OrganizationParam != "" && in.AccountLinking.ExternalAccount != "" {
 		q.Set(cfg.OrganizationParam, in.AccountLinking.ExternalAccount)
 	}
+	setExtraParams(q, cfg.ExtraParams)
 	authorize.RawQuery = q.Encode()
 	return authorize.String(), nil
+}
+
+// setExtraParams adds a provider's extra authorize parameters to q. The
+// integrations package refuses a reserved key when the definition registers.
+func setExtraParams(q url.Values, extra map[string]string) {
+	for key, value := range extra {
+		q.Set(key, value)
+	}
 }
 
 // isRelativePath reports whether p is a path on the console and nothing a
