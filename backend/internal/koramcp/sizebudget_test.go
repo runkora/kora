@@ -181,7 +181,7 @@ func TestCapResponseCutsOnRuneBoundary(t *testing.T) {
 	if !utf8.ValidString(got) {
 		t.Error("capped response is not valid UTF-8")
 	}
-	i := strings.Index(got, "\n[truncated:")
+	i := strings.Index(got, "… [truncated:")
 	if i < 0 {
 		t.Fatalf("no marker in %q", got[len(got)-120:])
 	}
@@ -204,7 +204,7 @@ func TestJSONResultCapsOversizedBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := res.Content[0].(*sdk.TextContent).Text
-	if len(text) > maxResponseBytes || !utf8.ValidString(text) || !strings.Contains(text, "[truncated:") {
+	if len(text) > maxResponseBytes || !utf8.ValidString(text) || !strings.Contains(text, "[truncated: original") {
 		t.Errorf("oversized body not capped on a rune boundary: %d bytes", len(text))
 	}
 	small := json.RawMessage(`{"ok":true}`)
