@@ -67,6 +67,32 @@ type SecretKeyRef struct {
 	Key  string
 }
 
+// CredentialHeader is the header the tool gateway sends a Secret value in. An
+// empty Name means Authorization, and an empty Name with an empty Prefix means
+// "Bearer ". Set Name and leave Prefix empty for a provider with no prefix.
+type CredentialHeader struct {
+	Name   string
+	Prefix string
+	Secret SecretKeyRef
+}
+
+// Resolved returns the header with the defaults applied.
+func (c CredentialHeader) Resolved() CredentialHeader {
+	if c.Name == "" {
+		c.Name = "Authorization"
+		if c.Prefix == "" {
+			c.Prefix = "Bearer "
+		}
+	}
+	return c
+}
+
+// Header is one non-secret header every call to an integration's MCP server carries.
+type Header struct {
+	Name  string
+	Value string
+}
+
 // Endpoints are the declared overrides. An empty field means the default.
 type Endpoints struct {
 	API            string
@@ -134,9 +160,12 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
-	// DefaultCredential is the Secret key the tool gateway sends as
-	// Authorization: Bearer to the default endpoint, or nil.
-	DefaultCredential(spec Spec) *SecretKeyRef
+	// DefaultCredential is the header and Secret key the tool gateway sends
+	// to the default endpoint, or nil. See CredentialHeader for the defaults.
+	DefaultCredential(spec Spec) *CredentialHeader
+	// StaticHeaders are non-secret headers every call to the default
+	// endpoint carries, or nil.
+	StaticHeaders(spec Spec) []Header
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.

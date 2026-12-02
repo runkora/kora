@@ -109,7 +109,10 @@ func (definition) DefaultEndpoint(spec integrations.Spec) string {
 func (definition) MintsFromConnection() bool { return true }
 
 // DefaultCredential is nil: the tool gateway mints the credential from the connection.
-func (definition) DefaultCredential(integrations.Spec) *integrations.SecretKeyRef { return nil }
+func (definition) DefaultCredential(integrations.Spec) *integrations.CredentialHeader { return nil }
+
+// StaticHeaders is nil: GitHub sends no extra headers.
+func (definition) StaticHeaders(integrations.Spec) []integrations.Header { return nil }
 
 // Server names the projected MCP server after the GitHub owner the App is installed on.
 func (definition) Server(spec integrations.Spec) (string, string) {

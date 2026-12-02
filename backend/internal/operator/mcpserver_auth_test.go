@@ -84,6 +84,58 @@ func TestValidateMCPServerAuth(t *testing.T) {
 	}
 }
 
+func TestValidateMCPServerHeaders(t *testing.T) {
+	hdr := func(name, value string) MCPServerHeader { return MCPServerHeader{Name: name, Value: value} }
+	auth := &MCPServerAuth{Headers: []MCPServerAuthHeader{{Name: "x-api-key", SecretRef: MCPServerSecretRef{Name: "exa", Key: "key"}}}}
+	cases := []struct {
+		name    string
+		spec    MCPServerSpec
+		wantErr error
+	}{
+		{"valid", MCPServerSpec{Headers: []MCPServerHeader{hdr("X-Test", "abc"), hdr("x-workspace-slug", "acme")}}, nil},
+		{"beside auth", MCPServerSpec{Auth: auth, Headers: []MCPServerHeader{hdr("X-Test", "abc")}}, nil},
+		{"authorization", MCPServerSpec{Headers: []MCPServerHeader{hdr("Authorization", "x")}}, ErrMCPServerBadHeader},
+		{"cookie", MCPServerSpec{Headers: []MCPServerHeader{hdr("cookie", "x")}}, ErrMCPServerBadHeader},
+		{"reserved", MCPServerSpec{Headers: []MCPServerHeader{hdr("Host", "x")}}, ErrMCPServerBadHeader},
+		{"duplicate", MCPServerSpec{Headers: []MCPServerHeader{hdr("X-Test", "a"), hdr("x-test", "b")}}, ErrMCPServerBadHeader},
+		{"same as an auth header", MCPServerSpec{Auth: auth, Headers: []MCPServerHeader{hdr("X-API-Key", "x")}}, ErrMCPServerBadHeader},
+		{"not a token", MCPServerSpec{Headers: []MCPServerHeader{hdr("x test", "a")}}, ErrMCPServerBadHeader},
+		{"empty value", MCPServerSpec{Headers: []MCPServerHeader{hdr("X-Test", "")}}, ErrMCPServerBadHeader},
+		{"CRLF in value", MCPServerSpec{Headers: []MCPServerHeader{hdr("X-Test", "a\r\nX-Injected: 1")}}, ErrMCPServerBadHeader},
+		{"value too long", MCPServerSpec{Headers: []MCPServerHeader{hdr("X-Test", strings.Repeat("a", 1025))}}, ErrMCPServerBadHeader},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.spec.Endpoint = "https://mcp.example.com/mcp"
+			err := validateMCPServerSpec(tc.spec, "exa", systemNamespace)
+			if !errors.Is(err, tc.wantErr) {
+				t.Errorf("validateMCPServerSpec = %v, want %v", err, tc.wantErr)
+			}
+			if err != nil && strings.Contains(err.Error(), "X-Injected") {
+				t.Errorf("error carries a value: %v", err)
+			}
+		})
+	}
+}
+
+func TestBuildMCPRegistry_Headers(t *testing.T) {
+	srv := MCPServer{
+		ObjectMeta: metav1.ObjectMeta{Name: "echo", Namespace: systemNamespace},
+		Spec:       MCPServerSpec{Endpoint: "https://mcp.example.com/mcp", Headers: []MCPServerHeader{{Name: "X-Test", Value: "abc"}}},
+	}
+	entries, skipped := buildMCPRegistry([]MCPServer{srv}, nil)
+	if len(skipped) != 0 || len(entries) != 1 {
+		t.Fatalf("entries %+v, skipped %+v", entries, skipped)
+	}
+	raw, err := json.Marshal(entries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"headers":[{"name":"X-Test","value":"abc"}]`) {
+		t.Errorf("servers.json entry = %s", raw)
+	}
+}
+
 func TestKoraHeadersMatchMiddleware(t *testing.T) {
 	for _, name := range []string{mw.DelegationTokenHeader, mw.RunIDHeader} {
 		if !platformconns.IsReservedHeader(name) {

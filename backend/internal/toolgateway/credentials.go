@@ -87,6 +87,13 @@ func (u upstreamCredentials) Headers(ctx context.Context, srv Server, caller *Ca
 	if err != nil {
 		return nil, err
 	}
+	// A static header never replaces a credential header. Validation makes a
+	// clash impossible, so skip one defensively.
+	for _, sh := range srv.Headers {
+		if len(h.Values(sh.Name)) == 0 {
+			h.Set(sh.Name, sh.Value)
+		}
+	}
 	if caller != nil && caller.RunID != "" {
 		h.Set(mw.RunIDHeader, caller.RunID)
 	}

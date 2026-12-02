@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -415,18 +416,42 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 	if endpoint := cmp.Or(spec.Endpoints.MCP, def.Tools.DefaultEndpoint(spec)); endpoint != "" {
 		name, description := def.Tools.Server(spec)
 		out.mcpServer = &MCPServerSpec{DisplayName: name, Description: description, Endpoint: endpoint}
-		switch {
-		case def.Tools.MintsFromConnection() && out.connection != nil:
-			// The projected Connection carries the Integration's name.
-			out.mcpServer.Auth = &MCPServerAuth{Connection: i.Name}
-		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
-			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
-		case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
-			ref := def.Tools.DefaultCredential(spec)
-			out.mcpServer.Auth = &MCPServerAuth{Headers: []MCPServerAuthHeader{{
-				Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: ref.Name, Key: ref.Key},
-			}}}
+		out.mcpServer.Auth = i.mcpAuth(def, spec, out.connection != nil)
+		// Static headers belong to the default endpoint, like the default credential.
+		if spec.Endpoints.MCP == "" {
+			out.mcpServer.Headers = projectStaticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 		}
+	}
+	return out
+}
+
+// mcpAuth returns the credential the projected MCPServer sends, or nil.
+func (i *Integration) mcpAuth(def integrations.Definition, spec integrations.Spec, hasConnection bool) *MCPServerAuth {
+	tools := i.Spec.Tools
+	switch {
+	case def.Tools.MintsFromConnection() && hasConnection:
+		// The projected Connection carries the Integration's name.
+		return &MCPServerAuth{Connection: i.Name}
+	case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
+		return &MCPServerAuth{Headers: tools.Auth.Headers}
+	case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
+		cred := def.Tools.DefaultCredential(spec).Resolved()
+		return &MCPServerAuth{Headers: []MCPServerAuthHeader{{
+			Name: cred.Name, Prefix: cred.Prefix, SecretRef: MCPServerSecretRef{Name: cred.Secret.Name, Key: cred.Secret.Key},
+		}}}
+	}
+	return nil
+}
+
+// projectStaticHeaders converts a definition's static headers, dropping any
+// that share a name with a credential header in auth.
+func projectStaticHeaders(headers []integrations.Header, auth *MCPServerAuth) []MCPServerHeader {
+	var out []MCPServerHeader
+	for _, h := range headers {
+		if auth != nil && slices.ContainsFunc(auth.Headers, func(a MCPServerAuthHeader) bool { return strings.EqualFold(a.Name, h.Name) }) {
+			continue
+		}
+		out = append(out, MCPServerHeader{Name: h.Name, Value: h.Value})
 	}
 	return out
 }

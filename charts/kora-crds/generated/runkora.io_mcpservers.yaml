@@ -133,6 +133,33 @@ spec:
                 description: Endpoint is the URL of the MCP server (Streamable HTTP).
                 minLength: 1
                 type: string
+              headers:
+                description: |-
+                  Headers are non-secret headers the tool-gateway sends on every request.
+                  Their values are readable by anyone who can read this MCPServer, so
+                  never put a credential here: use spec.auth. Authorization, Cookie and
+                  any name used by spec.auth.headers are refused.
+                items:
+                  description: 'MCPServerHeader is one non-secret header sent as Name:
+                    Value.'
+                  properties:
+                    name:
+                      description: Name is the header name. Letters, digits and hyphens
+                        only.
+                      maxLength: 64
+                      pattern: ^[A-Za-z0-9-]+$
+                      type: string
+                    value:
+                      description: Value is the header value, sent as is.
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  - value
+                  type: object
+                maxItems: 8
+                type: array
               reintrospectIntervalSeconds:
                 description: |-
                   ReintrospectIntervalSeconds is read by the gateway's introspection worker

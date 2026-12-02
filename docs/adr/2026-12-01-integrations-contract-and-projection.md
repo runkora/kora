@@ -227,9 +227,13 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
-	// DefaultCredential is the Secret key the tool gateway sends as
-	// Authorization: Bearer to the default endpoint, or nil.
-	DefaultCredential(spec Spec) *SecretKeyRef
+	// DefaultCredential is the header and Secret key the tool gateway sends
+	// to the default endpoint, or nil. An empty Name means Authorization, and
+	// an empty Name with an empty Prefix means "Bearer ".
+	DefaultCredential(spec Spec) *CredentialHeader
+	// StaticHeaders are non-secret headers every call to the default
+	// endpoint carries, or nil.
+	StaticHeaders(spec Spec) []Header
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.
@@ -362,7 +366,7 @@ The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
 *   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
-*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true. Otherwise `auth.headers` is `spec.tools.auth.headers` when the resource sets it, and else an `Authorization` header with the prefix `Bearer ` from `Tools.DefaultCredential` when the endpoint is the default. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
+*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true. Otherwise `auth.headers` is `spec.tools.auth.headers` when the resource sets it, and else the header name and prefix of `Tools.DefaultCredential` (`Authorization` and `Bearer ` unless the definition sets them) when the endpoint is the default. `spec.headers` is `Tools.StaticHeaders` when the endpoint is the default, in every auth case. A static header with the name of a declared `spec.tools.auth.headers` entry is dropped. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
 
