@@ -18,6 +18,8 @@ func TestSourceLinks(t *testing.T) {
 		{"issue", "issue", issuePayload, []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/work_items/1", Label: "example-org/platform#1", Provider: Provider}}},
 		{"comment on a merge request", "note", mrNotePayload, []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/merge_requests/1", Label: "example-org/platform!1", Provider: Provider}}},
 		{"comment on an issue", "note", issueNote, []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/work_items/7", Label: "example-org/platform#7", Provider: Provider}}},
+		{"confidential issue", "confidential_issue", issuePayload, []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/work_items/1", Label: "example-org/platform#1", Provider: Provider}}},
+		{"comment on a confidential issue", "confidential_note", issueNote, []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/work_items/7", Label: "example-org/platform#7", Provider: Provider}}},
 		{"push", "push", pushPayload, nil},
 		{"http url", "issue", strings.Replace(issuePayload, "https://", "http://", 1), nil},
 	}

@@ -32,7 +32,7 @@ func TestValidate(t *testing.T) {
 		{"toolsets", func(s *integrations.Spec) { s.GitLab.MCPToolsets = []string{"core", "wikis"} }, ""},
 		{"self-managed origin", func(s *integrations.Spec) { s.Endpoints.API = "https://gitlab.example.org" }, ""},
 		{"no gitlab block", func(s *integrations.Spec) { s.GitLab = nil }, "spec.gitlab is required"},
-		{"numeric id", func(s *integrations.Spec) { s.GitLab.Group = "example-org/" }, "full path"},
+		{"trailing slash", func(s *integrations.Spec) { s.GitLab.Group = "example-org/" }, "full path"},
 		{"group with a space", func(s *integrations.Spec) { s.GitLab.Group = "example org" }, "full path"},
 		{"group over 255 characters", func(s *integrations.Spec) { s.GitLab.Group = strings.Repeat("a", 256) }, "full path"},
 		{"no token key", func(s *integrations.Spec) { s.GitLab.TokenRef.Key = "" }, "tokenRef"},
@@ -40,6 +40,7 @@ func TestValidate(t *testing.T) {
 		{"unknown verification", func(s *integrations.Spec) { s.GitLab.WebhookVerification = "hmac" }, "webhookVerification"},
 		{"toolset with a comma", func(s *integrations.Spec) { s.GitLab.MCPToolsets = []string{"core,ci"} }, "mcpToolsets"},
 		{"email matching", func(s *integrations.Spec) { s.EmailMatching = true }, "emailMatching is not available"},
+		{"api endpoint with a query", func(s *integrations.Spec) { s.Endpoints.API = "https://gitlab.example.org/?x=1" }, "GitLab origin"},
 		{"api endpoint with a path", func(s *integrations.Spec) { s.Endpoints.API = "https://gitlab.example.org/api/v4" }, "GitLab origin"},
 	}
 	for _, tt := range tests {

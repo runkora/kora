@@ -26,19 +26,13 @@ func planeHeaders(secret, delivery string, body []byte) http.Header {
 	}
 }
 
-// planeSource applies a plane source with the config a Plane Integration projects.
-func planeSource(t *testing.T, sources *SourceService, config string, secret string) (string, declarative.Result) {
-	t.Helper()
-	return applySource(t, sources, ProviderPlane, "plane-kora", config, secret)
-}
-
 // A Plane retry carries a new X-Plane-Delivery and the same event_id, and is
 // one delivery. The run it starts links the work item.
 func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	svc, deps := newTestService(t)
 	ctx := context.Background()
 	const secret = "plane_wh_secret"
-	sourceID, res := planeSource(t, deps.sources, `{"workspace_url":"https://plane.example.org/kora"}`, secret)
+	sourceID, res := applySource(t, deps.sources, ProviderPlane, "plane-kora", `{"workspace_url":"https://plane.example.org/kora"}`, secret)
 	if res.Outcome != declarative.OutcomeProjected {
 		t.Fatalf("Apply plane source: outcome %q (%s)", res.Outcome, res.Message)
 	}

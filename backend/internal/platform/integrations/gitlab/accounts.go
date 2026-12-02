@@ -49,7 +49,8 @@ func (a *AccountReader) Account(ctx context.Context, apiURL string, token integr
 }
 
 // IsMember reports whether the user is an active member of the group,
-// directly or through a parent group.
+// directly or through a parent group. GitLab's member read carries no bot
+// flag, so Account refuses a bot at sign-in.
 func (a *AccountReader) IsMember(ctx context.Context, apiURL, token, group, externalUserID string) (bool, error) {
 	id, err := strconv.ParseInt(externalUserID, 10, 64)
 	if err != nil || id <= 0 {
