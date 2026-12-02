@@ -21,7 +21,7 @@ import { isSafeUrl } from '@runkora/lib/safe-url';
 /** The icon of the system a run source points into. */
 export const PROVIDER_ICON: Record<NonNullable<RunSource['provider']>, IconName> = {
   github: 'github',
-  slack: 'hash',
+  slack: 'slack',
   alertmanager: 'prometheus',
   plane: 'plane',
 };
