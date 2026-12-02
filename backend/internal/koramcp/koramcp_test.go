@@ -643,6 +643,10 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 		gotBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agent-types" {
+			_, _ = w.Write([]byte(`{"agent_types":[{"id":"at-rep","slug":"reporter","state":"active"},{"id":"at-old","slug":"retired","state":"archived"}]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":"run-1"}`))
 	}))
 	defer backend.Close()
@@ -652,6 +656,38 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 	defer gw.Close()
 	call := mcpCaller(t, gw.URL)
 	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	t.Run("start by agent_slug forwards the resolved id", func(t *testing.T) {
+		gotMethod, gotPath, gotBody = "", "", nil
+		resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_slug": "reporter", "initial_message": "hi"}})
+		if gotMethod != http.MethodPost || gotPath != "/api/v1/runs" {
+			t.Fatalf("start hit %s %s (%v)", gotMethod, gotPath, resp)
+		}
+		if gotBody["agent_type_id"] != "at-rep" || gotBody["initial_message"] != "hi" {
+			t.Errorf("body = %v", gotBody)
+		}
+		if _, ok := gotBody["agent_slug"]; ok {
+			t.Errorf("slug leaked to backend: %v", gotBody)
+		}
+	})
+
+	for name, args := range map[string]map[string]any{
+		"unknown slug":     {"agent_slug": "ghost"},
+		"archived slug":    {"agent_slug": "retired"},
+		"both arguments":   {"agent_slug": "reporter", "agent_type_id": "at-9"},
+		"neither argument": {"initial_message": "hi"},
+	} {
+		t.Run("start rejects "+name, func(t *testing.T) {
+			gotMethod, gotPath = "", ""
+			resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": args})
+			if res, _ := resp["result"].(map[string]any); res["isError"] != true {
+				t.Errorf("want a tool error, got %v", resp)
+			}
+			if gotMethod == http.MethodPost {
+				t.Errorf("start POSTed despite invalid arguments")
+			}
+		})
+	}
 
 	t.Run("start POSTs agent_type_id", func(t *testing.T) {
 		call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_type_id": "at-9", "initial_message": "hi"}})
