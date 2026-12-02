@@ -136,9 +136,10 @@ The projected connection's config is `{"gitBasicUser": "git"}`. A git smart-HTTP
 
 On a connection that sets `gitBasicUser`, the `apikey` adapter classifies git smart-HTTP requests before the method rule:
 
-*   `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request`.
+*   `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request` and no query.
 *   `GET .../info/refs?service=git-receive-pack` and `POST .../git-receive-pack` are `write`.
-*   The adapter matches the escaped path, and a path with an encoded `/` or `\` is not git.
+*   The adapter matches the escaped path. A path under `/api/` and a path with an encoded `/` or `\` are not git.
+*   A path needs no `.git` suffix. GitLab CE 19.6.2 redirects `info/refs` on a path without `.git` to the `.git` path.
 *   The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
 
 [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) records both changes.

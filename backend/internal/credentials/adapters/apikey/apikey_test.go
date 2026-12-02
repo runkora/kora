@@ -254,6 +254,11 @@ func TestClassify_GitSmartHTTP(t *testing.T) {
 		{"fetch with another content type", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", "application/json", apikey.ActionWrite, false},
 		{"encoded slash", opted, http.MethodGet, "https://gitlab.com/g%2Fp.git/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
 		{"encoded backslash", opted, http.MethodPost, "https://gitlab.com/g/p%5c/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch without .git", opted, http.MethodPost, "https://gitlab.com/g/p/git-upload-pack", uploadType, apikey.ActionRead, true},
+		{"push discovery without .git", opted, http.MethodGet, "https://gitlab.com/g/p/info/refs?service=git-receive-pack", "", apikey.ActionWrite, true},
+		{"fetch with a query", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack?x=1", uploadType, apikey.ActionWrite, false},
+		{"fetch path under /api/", opted, http.MethodPost, "https://gitlab.com/api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"discovery path under /api/", opted, http.MethodGet, "https://gitlab.com/API/v4/x/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
 		{"REST", opted, http.MethodGet, "https://gitlab.com/api/v4/projects/1", "", apikey.ActionRead, false},
 		{"connection without gitBasicUser", plain, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionWrite, false},
 	}

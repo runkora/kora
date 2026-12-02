@@ -115,18 +115,20 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 // gitAction classifies the git smart-HTTP requests of a connection that opts
 // in with gitBasicUser: ref discovery and the pack exchange of a fetch
 // (git-upload-pack) and of a push (git-receive-pack). A fetch POST is read
-// only with git's request content type, and a path with an encoded separator
-// is not git. ok is false for any other request, which the method rule takes.
+// only with git's request content type and no query. A path under /api/ or
+// with an encoded separator is not git. ok is false for any other request,
+// which the method rule takes.
 func gitAction(req *http.Request) (action string, ok bool) {
 	path := req.URL.EscapedPath()
-	if lower := strings.ToLower(path); strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+	lower := strings.ToLower(path)
+	if strings.HasPrefix(lower, "/api/") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
 		return "", false
 	}
 	service := ""
 	switch {
 	case req.Method == http.MethodGet && strings.HasSuffix(path, "/info/refs"):
 		service = req.URL.Query().Get("service")
-	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-upload-pack") &&
+	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-upload-pack") && req.URL.RawQuery == "" &&
 		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
 		service = "git-upload-pack"
 	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-receive-pack"):
