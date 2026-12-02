@@ -191,8 +191,8 @@ func TestProxy_APIKey_UnservedHostFallsThroughToPassthrough(t *testing.T) {
 // A read grant fetches over git smart-HTTP with HTTP Basic and cannot push.
 func TestProxy_APIKey_GitFetchWithReadGrant(t *testing.T) {
 	f := newAPIKeyFixture(t, heldScopes{"npm:read"}, `{"gitBasicUser":"git"}`)
-	post := func(path string) int {
-		req, _ := http.NewRequest(http.MethodPost, f.gateway.URL+path, strings.NewReader("0000"))
+	call := func(method, path string) int {
+		req, _ := http.NewRequest(method, f.gateway.URL+path, strings.NewReader("0000"))
 		req.Host = f.servedHost
 		req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 		resp, err := http.DefaultClient.Do(req)
@@ -202,24 +202,17 @@ func TestProxy_APIKey_GitFetchWithReadGrant(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if got := post("/g/p.git/git-upload-pack"); got != http.StatusOK {
+	if got := call(http.MethodPost, "/g/p.git/git-upload-pack"); got != http.StatusOK {
 		t.Fatalf("fetch status = %d, want 200", got)
 	}
 	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+apikeyRealToken))
 	if got := f.header(f.servedHost, "Authorization"); got != want {
 		t.Errorf("upstream Authorization = %q, want %q", got, want)
 	}
-	if got := post("/g/p.git/git-receive-pack"); got != http.StatusForbidden {
+	if got := call(http.MethodPost, "/g/p.git/git-receive-pack"); got != http.StatusForbidden {
 		t.Errorf("push status = %d, want 403", got)
 	}
-	discovery, _ := http.NewRequest(http.MethodGet, f.gateway.URL+"/g/p.git/info/refs?service=git-receive-pack", nil)
-	discovery.Host = f.servedHost
-	resp, err := http.DefaultClient.Do(discovery)
-	if err != nil {
-		t.Fatalf("call: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("push discovery status = %d, want 403", resp.StatusCode)
+	if got := call(http.MethodGet, "/g/p.git/info/refs?service=git-receive-pack"); got != http.StatusForbidden {
+		t.Errorf("push discovery status = %d, want 403", got)
 	}
 }

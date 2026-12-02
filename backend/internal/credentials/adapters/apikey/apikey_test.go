@@ -280,36 +280,22 @@ func TestClassify_GitSmartHTTP(t *testing.T) {
 }
 
 func TestMint_GitBasicUser(t *testing.T) {
-	c := mustOpen(t, `{"gitBasicUser":"git"}`)
-	git, err := c.Mint(context.Background(), credentials.CallerIdentity{Git: true})
-	if err != nil {
-		t.Fatalf("Mint(git): %v", err)
+	basic := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+secretToken))
+	bearer := "Authorization: Bearer " + secretToken
+	tests := []struct {
+		name, cfg string
+		git       bool
+		want      string
+	}{
+		{"git request", `{"gitBasicUser":"git"}`, true, basic},
+		{"REST request", `{"gitBasicUser":"git"}`, false, bearer},
+		{"git request with custom headers", `{"gitBasicUser":"git","headers":[{"name":"PRIVATE-TOKEN"},{"name":"x-api-key"}]}`, true, basic},
+		{"git request without gitBasicUser", "", true, bearer},
 	}
-	want := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+secretToken))
-	if got := hdrs(git); got != want {
-		t.Errorf("Mint(git) = %q, want %q", got, want)
-	}
-	rest, err := c.Mint(context.Background(), credentials.CallerIdentity{})
-	if err != nil {
-		t.Fatalf("Mint(rest): %v", err)
-	}
-	if got := hdrs(rest); got != "Authorization: Bearer "+secretToken {
-		t.Errorf("Mint(rest) = %q, want the configured header", got)
-	}
-	// Without gitBasicUser a git request carries the configured headers.
-	plain, _ := mustOpen(t, "").Mint(context.Background(), credentials.CallerIdentity{Git: true})
-	if got := hdrs(plain); got != "Authorization: Bearer "+secretToken {
-		t.Errorf("Mint(git, no gitBasicUser) = %q", got)
-	}
-}
-
-// A git request on a connection with custom headers carries only HTTP Basic.
-func TestMint_GitBasicUserReplacesCustomHeaders(t *testing.T) {
-	cred, err := mustOpen(t, `{"gitBasicUser":"git","headers":[{"name":"PRIVATE-TOKEN"},{"name":"x-api-key"}]}`).Mint(context.Background(), credentials.CallerIdentity{Git: true})
-	if err != nil {
-		t.Fatalf("Mint: %v", err)
-	}
-	if got, want := hdrs(cred), "Authorization: Basic "+base64.StdEncoding.EncodeToString([]byte("git:"+secretToken)); got != want {
-		t.Errorf("Mint(git) = %q, want only %q", got, want)
+	for _, tt := range tests {
+		cred, err := mustOpen(t, tt.cfg).Mint(context.Background(), credentials.CallerIdentity{Git: tt.git})
+		if err != nil || hdrs(cred) != tt.want {
+			t.Errorf("%s: Mint = %q, %v; want %q", tt.name, hdrs(cred), err, tt.want)
+		}
 	}
 }
