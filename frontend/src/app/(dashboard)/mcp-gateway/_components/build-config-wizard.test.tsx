@@ -8,7 +8,9 @@ import { GITHUB, SLACK } from './mcp-mock-data';
 const SERVERS = [GITHUB, SLACK];
 
 function open(onClose = vi.fn()) {
-  render(<BuildConfigWizard servers={SERVERS} selected={['github', 'slack']} onClose={onClose} />);
+  render(
+    <BuildConfigWizard servers={SERVERS} selected={[GITHUB.name, SLACK.name]} onClose={onClose} />,
+  );
   return onClose;
 }
 
@@ -18,7 +20,7 @@ describe('BuildConfigWizard', () => {
   it('starts on the selected servers step', () => {
     open();
     expect(screen.getByText('Selected servers')).toBeTruthy();
-    expect(screen.getByText('GitHub')).toBeTruthy();
+    expect(screen.getByText('example-org')).toBeTruthy();
     expect(screen.getByText('Slack')).toBeTruthy();
     expect(document.body.textContent).toContain(
       `This config will connect 2 MCP servers to your client through the ${defaultTheme.productName} gateway.`,

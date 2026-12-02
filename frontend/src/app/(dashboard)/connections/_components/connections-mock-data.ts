@@ -28,7 +28,8 @@ const GITHUB_ACTIONS = [
 /** A realistic catalog: a few adapters, one connection with no actions and one nobody attaches. */
 export const MOCK_CONNECTIONS: ConnectionRow[] = [
   {
-    name: 'github-orbital',
+    // The connection the GitHub Integration github-example-org projects.
+    name: 'github-example-org',
     adapter: 'github_app',
     actions: GITHUB_ACTIONS,
     usedBy: [
@@ -42,15 +43,6 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
     adapter: 'github_app',
     actions: ['metadata:read', 'contents:read', 'pulls:read', 'issues:read', 'issues:write'],
     usedBy: [{ slug: 'issue-triager', name: 'Issue Triager' }],
-  },
-  {
-    name: 'slack-engineering',
-    adapter: 'slack',
-    actions: ['chat:post', 'chat:read', 'channels:read', 'reactions:write'],
-    usedBy: [
-      { slug: 'incident-responder', name: 'Incident Responder' },
-      { slug: 'code-reviewer', name: 'Code Reviewer' },
-    ],
   },
   {
     name: 'linear-product',

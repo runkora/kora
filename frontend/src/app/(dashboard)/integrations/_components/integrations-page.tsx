@@ -4,7 +4,7 @@
 
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Alert, DataTable, EmptyState, Heading, Skeleton, Stack, Text } from '@runkora/hades';
+import { Alert, DataTable, EmptyState, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@runkora/components';
 import { loadErrorMessage } from '@runkora/lib/load-error';
@@ -53,7 +53,6 @@ const COLUMNS: DataTableColumn<Integration>[] = [
                 size="caption"
                 color={faultVariant(fault) === 'error' ? 'status-error' : 'status-degraded'}
                 truncate
-                title={fault.message}
               >
                 {fault.reason}
               </Text>
@@ -90,14 +89,14 @@ const COLUMNS: DataTableColumn<Integration>[] = [
 function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integration> {
   return {
     id: 'people',
-    header: 'People linked',
+    header: 'Linked',
     locked: true,
     align: 'right',
     gridWidth: '9rem',
     minWidth: '7rem',
     cell: (row) => {
-      // An integration with account linking off has no people to count.
-      if (!row.account_linking.enabled) return <Count value={0} />;
+      // An integration with account linking off leaves the cell empty.
+      if (!row.account_linking.enabled) return null;
       const linked = counts.linked[row.name] ?? 0;
       return (
         <Text size="supporting" tabular color={linked === 0 ? 'subtle' : 'foreground'}>
@@ -120,8 +119,6 @@ export function IntegrationsPage() {
 
   return (
     <Stack gap="comfortable">
-      <Heading variant="title">Integrations</Heading>
-
       {load.status === 'loading' ? (
         <Skeleton shape="block" width="full" size="xl" />
       ) : load.status === 'error' ? (
@@ -130,7 +127,7 @@ export function IntegrationsPage() {
         <EmptyState
           icon="network"
           title="No integrations"
-          description="Integrations are declared as Integration resources in the configuration repository."
+          description="Declare an Integration resource in your configuration repository to add one."
         />
       ) : (
         <DataTable
@@ -148,7 +145,6 @@ export function IntegrationsPage() {
           searchPlaceholder="Search integrations…"
           searchFn={integrationMatchesSearch}
           columnToggle={false}
-          emptyMessage="No integrations."
           filteredEmptyMessage="No integrations match your search."
           onRowClick={(row) => router.push(APP_ROUTES.integrations.detail(row.name))}
           rowLabel={(row) => `Open ${row.name}`}

@@ -33,6 +33,27 @@ export const PROFILE_LINK = {
   error: 'link_error',
 } as const;
 
+/** The Integrations page's tabs. The selected tab is in the `tab` query; none is Integrations. */
+export const INTEGRATIONS_TABS = ['integrations', 'connections', 'mcp-servers'] as const;
+export type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
+export const INTEGRATIONS_TAB_PARAM = 'tab';
+
+/** A query as a page reads it, or as the browser holds it. */
+type Query = URLSearchParams | Record<string, string | string[] | undefined>;
+
+/** The Integrations page on one tab. Other params in `query` are kept. */
+function integrationsTab(tab: IntegrationsTab, query: Query = {}): string {
+  const params = new URLSearchParams();
+  const entries = query instanceof URLSearchParams ? query.entries() : Object.entries(query);
+  for (const [key, value] of entries) {
+    for (const v of [value ?? []].flat()) params.append(key, v);
+  }
+  if (tab === 'integrations') params.delete(INTEGRATIONS_TAB_PARAM);
+  else params.set(INTEGRATIONS_TAB_PARAM, tab);
+  const search = params.toString();
+  return search ? `/integrations?${search}` : '/integrations';
+}
+
 /** A run's own page. */
 const runPath = (slug: string, runId: string) => `/agents/${slug}/runs/${runId}` as const;
 
@@ -71,9 +92,9 @@ export const APP_ROUTES = {
     /** A run opened from the chat page: its left pane lists the viewer's own runs. */
     chatRun: (slug: string, runId: string) => `${runPath(slug, runId)}?from=chat` as const,
   },
-  connections: '/connections',
   integrations: {
     list: '/integrations',
+    tab: integrationsTab,
     detail: (name: string) => `/integrations/${encodeURIComponent(name)}` as const,
   },
   environments: '/environments',
@@ -85,7 +106,6 @@ export const APP_ROUTES = {
     `/triggers?${TRIGGER_LINK.tab}=${TRIGGER_LINK.deliveriesTab}&${TRIGGER_LINK.delivery}=${encodeURIComponent(id)}` as const,
   events: '/events',
   mcpGateway: {
-    servers: '/mcp-gateway',
     server: (slug: string) => `/mcp-gateway/${slug}` as const,
   },
   skills: {

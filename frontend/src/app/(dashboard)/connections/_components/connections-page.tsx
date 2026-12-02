@@ -1,17 +1,9 @@
 'use client';
 
-/** @tier 3 — connections-scoped. Read-only UI for the /connections list page. */
+/** @tier 3 — connections-scoped. The read-only connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
-import {
-  Alert,
-  DataTable,
-  EmptyState,
-  Heading,
-  Stack,
-  Text,
-  TruncatingBadge,
-} from '@runkora/hades';
+import { Alert, DataTable, EmptyState, Stack, Text, TruncatingBadge } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
 import { adapterLabel } from '../_types';
@@ -125,15 +117,6 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
 
   return (
     <Stack gap="comfortable">
-      {/* Page header */}
-      <Stack gap="tight">
-        <Heading variant="title">Connections</Heading>
-        <Text size="supporting" color="muted">
-          Connections are defined as Connection custom resources (GitOps) and reconciled by the
-          operator. This view is read-only.
-        </Text>
-      </Stack>
-
       {!error && usedByError && (
         <Alert variant="info">
           <Text size="caption">Agent usage is not shown. {usedByError}</Text>
@@ -146,7 +129,7 @@ export function ConnectionsPage({ rows, error, usedByError = null }: Connections
         <EmptyState
           icon="network"
           title="No connections"
-          description="Connections are registered as Connection custom resources via GitOps and reconciled by the operator. None are registered for this tenant yet."
+          description="Connections are declared as Connection resources in the configuration repository. A GitHub App connection comes from a GitHub Integration."
         />
       ) : (
         <DataTable
