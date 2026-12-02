@@ -584,7 +584,7 @@ func TestNewDeclaredReconcilers_WatchesByKind(t *testing.T) {
 	h := newHarness(t)
 	want := map[string][]string{
 		declarative.KindTriggerSources: {"*v1.Secret"},
-		declarative.KindTriggers:       {"*v1alpha1.Agent", "*v1alpha1.TriggerSource", "*v1alpha1.VirtualModel"},
+		declarative.KindTriggers:       {"*v1alpha1.Agent", "*v1alpha1.TriggerSource", "*operator.Integration", "*v1alpha1.VirtualModel"},
 		declarative.KindGraders:        {"*v1alpha1.Agent", "*v1alpha1.VirtualModel"},
 	}
 	for kind, r := range h.recs {

@@ -53,6 +53,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.image.registry | string | `""` |  |
 | agents.image.repository | string | `"kora-agents"` |  |
 | agents.image.tag | string | `""` |  |
+| agents.integrationsConfigMap | string | `"kora-integrations"` | Operator-owned integration registry ConfigMap; the service reads it to list the tenant's integrations. |
 | agents.landlock | string | `"enforce"` | Landlock confinement of agent runs: `enforce` or `bestEffort`. With `enforce`, an agent pod on a node whose kernel lacks Landlock ABI v2 fails readiness and its session-manager log names this setting. `bestEffort` runs agents with whatever confinement the kernel supports, down to none. Use it only where the node kernel has no Landlock, such as some local VMs. |
 | agents.manifestPatches | object | `{}` |  |
 | agents.nodeSelector | object | `{}` |  |
@@ -334,6 +335,7 @@ Kubernetes: `>=1.34.0-0`
 | ingressGateway.volumes[0].csi.driver | string | `"csi.spiffe.io"` |  |
 | ingressGateway.volumes[0].csi.readOnly | bool | `true` |  |
 | ingressGateway.volumes[0].name | string | `"workload-socket"` |  |
+| integrations.allowInNamespaceProviderEndpoints | bool | `false` | Lets an Integration name a Service of its own namespace as its API or sign-in endpoint (`spec.endpoints.api`, `oauthAuthorize`, `oauthToken`). For development and test clusters only, where a stand-in provider runs in the tenant namespace. With it on, the platform sends the integration's credentials to that Service. |
 | istio.namespace | string | `"istio-system"` |  |
 | istio.outboundTrafficPolicy | string | `"ALLOW_ANY"` |  |
 | istio.revision | string | `""` |  |

@@ -137,6 +137,8 @@ spec:
             prefix: /api/v1/sandbox-images
         - uri:
             prefix: /api/v1/environment-sizes
+        - uri:
+            prefix: /api/v1/integrations
       timeout: 3600s # Run event streams stay open for the life of a run.
       {{- include "kora.edgeHeaders" . | nindent 6 }}
       route:

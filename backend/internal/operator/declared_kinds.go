@@ -101,6 +101,7 @@ func NewDeclaredReconcilers(c client.Client, reader client.Reader, clients Decla
 	triggers.kind.watches = []declaredWatch{
 		{obj: &dv1.Agent{}, mapper: triggers.enqueueNamespace(&dv1.TriggerList{})},
 		{obj: &dv1.TriggerSource{}, mapper: triggers.enqueueNamespace(&dv1.TriggerList{})},
+		{obj: &Integration{}, mapper: triggers.enqueueNamespace(&dv1.TriggerList{})},
 		{obj: &dv1.VirtualModel{}, mapper: triggers.enqueueModelUsers(&dv1.TriggerList{}, triggerModel)},
 	}
 	graders.kind.watches = []declaredWatch{
@@ -148,8 +149,12 @@ func refusal(reason, message string) *metav1.Condition {
 
 // servedNamespaces maps each namespace held by an active tenant to that tenant.
 func (r *DeclaredReconciler) servedNamespaces(ctx context.Context) (map[string]string, error) {
+	return servedNamespaces(ctx, r.Client)
+}
+
+func servedNamespaces(ctx context.Context, c client.Reader) (map[string]string, error) {
 	list := &KoraTenantList{}
-	if err := r.List(ctx, list); err != nil {
+	if err := c.List(ctx, list); err != nil {
 		return nil, fmt.Errorf("list KoraTenants: %w", err)
 	}
 	out := map[string]string{}
@@ -364,8 +369,21 @@ func prepareTrigger(ctx context.Context, r *DeclaredReconciler, obj client.Objec
 		return p, err
 	}
 	var f refs
-	if t.Spec.Source != "" {
-		if err := f.declared(ctx, r, "TriggerSource", declarative.RefSource(t.Spec.Source), t.Namespace, t.Spec.Source, &dv1.TriggerSource{}); err != nil {
+	spec := t.Spec
+	if spec.Integration != "" {
+		source, id, err := r.integrationSource(ctx, t.Namespace, spec.Integration)
+		if err != nil {
+			return p, err
+		}
+		if id == "" {
+			f.miss("Integration", spec.Integration)
+		} else {
+			f.ids = map[string]string{declarative.RefSource(source): id}
+		}
+		// kora-triggers reads the source by name and knows no integration.
+		spec.Source, spec.Integration = source, ""
+	} else if spec.Source != "" {
+		if err := f.declared(ctx, r, "TriggerSource", declarative.RefSource(spec.Source), t.Namespace, spec.Source, &dv1.TriggerSource{}); err != nil {
 			return p, err
 		}
 	}
@@ -379,8 +397,21 @@ func prepareTrigger(ctx context.Context, r *DeclaredReconciler, obj client.Objec
 			return p, err
 		}
 	}
-	p.missing, p.refs, p.spec = f.missing, f.ids, t.Spec
+	p.missing, p.refs, p.spec = f.missing, f.ids, spec
 	return p, nil
+}
+
+// integrationSource returns the name and id of the TriggerSource an
+// Integration projects. The id is "" until that source is Ready.
+func (r *DeclaredReconciler) integrationSource(ctx context.Context, namespace, name string) (source, id string, err error) {
+	integ := &Integration{}
+	ok, err := r.exists(ctx, client.ObjectKey{Namespace: namespace, Name: name}, integ)
+	if err != nil || !ok || integ.Status.Children.TriggerSource == "" {
+		return "", "", err
+	}
+	source = integ.Status.Children.TriggerSource
+	id, err = r.readyID(ctx, client.ObjectKey{Namespace: namespace, Name: source}, &dv1.TriggerSource{})
+	return source, id, err
 }
 
 func prepareGrader(ctx context.Context, r *DeclaredReconciler, obj client.Object) (prepared, error) {

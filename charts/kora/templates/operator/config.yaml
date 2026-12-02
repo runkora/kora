@@ -52,6 +52,7 @@ cmd/operator:
       bundled: {{ include "kora.bundledSandboxImages" . }}
       registryMirrors: {{ .Values.agents.sandboxImages.registryMirrors | toJson }}
       warmerPlacement: {{ toJson $placement }}
+    allowInNamespaceProviderEndpoints: {{ .Values.integrations.allowInNamespaceProviderEndpoints | toJson }}
     preflight:
       supportedIstioMinors: {{ .Values.operator.preflight.supportedIstioMinors | toJson }}
       intervalSeconds: {{ .Values.operator.preflight.intervalSeconds | int }}

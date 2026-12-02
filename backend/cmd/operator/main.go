@@ -400,6 +400,28 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 	if err := marketplaceReconciler.SetupWithManager(mgr); err != nil {
 		return err
 	}
+
+	integrationAggregator := operator.NewIntegrationAggregator(mgr.GetClient(), logger)
+	integrationReconciler := &operator.IntegrationReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Registry: integrationAggregator,
+		Logger:   logger,
+
+		AllowInNamespaceProviderEndpoints: install.AllowInNamespaceProviderEndpoints,
+	}
+	if err := integrationReconciler.SetupWithManager(mgr); err != nil {
+		return err
+	}
+	// Render once at start: an Integration deleted while the operator was down leaves no event.
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return nil
+		}
+		return integrationAggregator.Sync(ctx, nil)
+	})); err != nil {
+		return fmt.Errorf("add integration registry seed: %w", err)
+	}
 	return initDeclared(mgr, logger)
 }
 

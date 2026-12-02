@@ -29,6 +29,7 @@ func TestBuiltinRoleScopes(t *testing.T) {
 		entry("inference:list"),
 		entry("inference:invoke"),
 		entry("platform:connections:read"),
+		entry("platform:integrations:read"),
 		entry("skills:read"),
 		entry("platform:grants:write"),
 	}

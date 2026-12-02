@@ -105,11 +105,17 @@ Option A applies to GitHub. Slack's hosted MCP server issues user tokens through
 *   **Option B (rejected):** `spec.source` becomes an object with one of `integration` and `triggerSource`. An object-typed `source` breaks every declared `Trigger`, including those on Alertmanager and generic webhook sources.
 *   **Option C (rejected):** A trigger puts the projected `TriggerSource` name in `spec.source`. The manifest would not say that the trigger depends on an integration, and the trigger would report a missing source when the integration is at fault.
 
+### Decision 8: Which Endpoints May Name a Service in the Tenant Namespace
+
+*   **Option A (chosen):** The MCP endpoint may name a Service in the integration's namespace. The API and sign-in endpoints may name one only when the install sets a chart value that is off by default.
+*   **Option B (rejected):** Every endpoint may name a Service in the namespace. Identity and the egress gateway would send an integration's credentials into a tenant namespace on every install, and both would need a network path there.
+*   **Option C (rejected):** No endpoint may name a Service in the namespace. A tenant could not run its own MCP server for an integration, and a test cluster could not stand in for the outside system.
+
 ---
 
 ## Decision
 
-**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A.
+**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A.
 
 ### Architecture
 
@@ -157,7 +163,9 @@ type Spec struct {
 	DisplayName string
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
-	Endpoints   Endpoints
+	// EmailMatching is accountLinking.emailMatching.
+	EmailMatching bool
+	Endpoints     Endpoints
 }
 
 // Endpoints are the declared overrides. An empty field means the default.
@@ -204,12 +212,17 @@ type Tools interface {
 	MintsFromConnection() bool
 }
 
+// Register adds a Definition. Each integration package calls it from init.
+func Register(d Definition)
+
 // All returns every registered Definition. ByProvider returns one.
 func All() []Definition
 func ByProvider(provider string) (Definition, bool)
 ```
 
-`Accounts` is the account linking capability and is defined with account links.
+`Accounts` is the account linking capability. Its `OAuth` method returns the sign-in endpoints and the API URL after the declared overrides, and the operator writes them to the registry file. Account links define the rest of the capability.
+
+A `Validator` refuses `accountLinking.emailMatching` for an integration whose outside system reports no verified email. The Slack validator requires `slack.botTokenRef` with it.
 
 `EventAdapter` is the webhook adapter contract that `backend/internal/triggers/adapter.go` defines today as `SourceAdapter` with its optional interfaces and the `Sender` type. The contract and the GitHub and Slack adapters move to the contract package and the two integration packages. `triggers` builds its adapter registry from `integrations.All()` and its own Alertmanager and generic adapters.
 
@@ -289,7 +302,7 @@ The spec fields are:
 *   **`accountLinking`:** `clientId`, `clientSecretRef` and `emailMatching` (default false). Omitting the block turns account linking off.
 *   **`endpoints`:** The overrides in section 9.
 
-Every Secret reference is a `{name, key}` pair in the integration's namespace. The Secret that holds the webhook signing secret carries the label `runkora.io/trigger-source=true`, as a `TriggerSource` requires today.
+Every Secret reference is a `{name, key}` pair in the integration's namespace. Every Secret an `Integration` references carries the label `runkora.io/trigger-source=true`, the label a `TriggerSource` requires today. The operator reads and copies no Secret without the label. A person who can declare an `Integration` and cannot read Secrets cannot send another Secret of the namespace to an endpoint they choose.
 
 The status is:
 
@@ -313,20 +326,22 @@ status:
       reason: Ready
 ```
 
+A faulty integration also carries `status.fault` with the `kind`, `reason` and `message` of section 4. A working integration has no `status.fault`.
+
 ### 3. Projection
 
 A new `IntegrationReconciler` in `backend/internal/operator` reconciles each `Integration`:
 
 1.  It resolves the tenant from the namespace as the declared kinds do. An unknown namespace sets `Accepted=False` with reason `UnknownTenant`.
 2.  It looks up the `Definition` for `spec.provider` and calls `Validate`. A refusal sets `Accepted=False` with reason `Invalid` and the error text. The reconciler then stops and leaves the children as they are.
-3.  It checks that each referenced Secret and key exists. A missing one sets `Projected=False` with reason `SecretNotFound` and the Secret name and key.
-4.  It creates or patches the children the definition provides.
+3.  It checks that each referenced Secret exists, carries the `runkora.io/trigger-source=true` label and holds the key. A failed check sets `Projected=False` with reason `SecretNotFound` and the Secret name and key. The reconciler then stops and leaves the children as they are.
+4.  It creates or patches the children the definition provides. It deletes an `MCPServer` it owns when the integration no longer projects one.
 5.  It reads each child's status and sets `Projected`, `Ready`, `status.children` and `status.webhookPath`.
 
 The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
-*   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner`, `permissions` and the API base URL.
+*   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
 *   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` is the integration's display name. `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
@@ -336,7 +351,9 @@ Each child:
 *   Carries the labels `app.kubernetes.io/managed-by: kora-operator` and `runkora.io/integration: <name>`.
 *   Carries the `Integration`'s `runkora.io/repository` annotation.
 
-The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets an `Integration` references.
+The reconciler never adopts a resource. A child name held by a resource with no owner reference to this `Integration` sets `Projected=False` with reason `NameConflict` and the child's kind and name, and `status.children` stops naming that child. The reconciler writes children with `Create` and a merge patch under the `kora-operator` field owner (see `MCPServerReconciler.apply`). It watches the three child kinds through their owner references and the Secrets that carry the `runkora.io/trigger-source=true` label.
+
+The API server can refuse a child. The Connection webhook refuses a `github_app` connection that shares its owner with another connection on the same host. A refused child sets `Projected=False` with reason `ChildNotReady` and the refusal text.
 
 Deleting an `Integration` deletes its children through Kubernetes garbage collection. The declared sweep then removes the `webhook_sources` row, and the aggregators drop the connection and the MCP server on their next pass. Triggers that referred to the integration report `ResolvedRefs=False`.
 
@@ -357,7 +374,7 @@ The console shows at most one fault per integration. The first matching rule dec
 3.  **`out_of_sync`:** `Projected=False` with reason `NameConflict` or `ChildNotReady`.
 4.  **`failing`:** The integration projects an MCP server, has been `Ready` for longer than 15 minutes, and no row in `mcp_tools` for that server has a `discovered_at` in the last 15 minutes. The tool gateway reports a server as stale after the same interval (`serverFreshWindow` in `backend/internal/toolgateway/catalog_controller.go`).
 
-The operator computes the first three and writes `kind`, `reason` and `message` into the registry entry in section 5. `reason` is a few words for a table cell. `message` is one sentence that states the resource and the cause. `kora-agents` computes `failing` at read time.
+The operator computes the first three and writes `kind`, `reason` and `message` to `status.fault` and to the registry entry in section 5. `reason` is a few words for a table cell. `message` is one sentence that states the resource and the cause. `kora-agents` computes `failing` at read time.
 
 ### 5. Registry File
 
@@ -366,6 +383,7 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
 ```json
 {
   "tenant_id": "example",
+  "namespace": "kora-tenant-example",
   "name": "github-example-org",
   "uid": "5f0b1d2e-3c4a-4b6d-8e9f-0a1b2c3d4e5f",
   "provider": "github",
@@ -375,6 +393,7 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
   "connection": "github-example-org",
   "mcp_server": "github-example-org",
   "webhook_path": "/api/v1/webhooks/0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11",
+  "endpoint_pins": null,
   "ready_since": "2026-12-01T09:30:00Z",
   "fault": null,
   "account_linking": {
@@ -388,14 +407,14 @@ The operator aggregates every `Integration` into the key `integrations.json` of 
 }
 ```
 
-A child the integration does not project is an empty string. `account_linking` is null when the spec has no `accountLinking` block. The registry holds no secret value.
+A child the integration does not project is an empty string. `endpoint_pins` maps each Service host in `spec.endpoints` to its verified cluster IP (section 9). `account_linking` is null when the spec has no `accountLinking` block, and when the spec is not accepted. The operator copies no secret for a refused spec. `namespace` and `name` form the keys of the integration's values in the `kora-integration-secrets` Secret. The registry holds no secret value. An `Integration` that is being deleted has no entry.
 
 ### 6. Read API
 
 `kora-agents` serves two routes under `/api/v1` from a controller in `backend/internal/agents`. Both use `AuthMiddleware` and `ScopeEnforcementMiddleware` as the connection catalog does.
 
 *   `GET /api/v1/integrations` returns `{"integrations": [Integration]}` for the caller's tenant, sorted by name. The list is not paginated.
-*   `GET /api/v1/integrations/{name}` returns one `Integration`. An unknown name returns 404 with code `not_found`.
+*   `GET /api/v1/integrations/{name}` returns one `Integration`. An unknown name returns 404 with code `resource_not_found`.
 
 Both need the new scope `platform:integrations:read` (`ResourceType` `platform`, `PathSegments` `["integrations"]`, `Action` `read`). `kora-agents` declares it in `agentScopes()` and binds it in its route scope table for the `GET` prefix `/api/v1/integrations`. The built-in `kora-viewer` role gains the scope, and no write scope exists.
 
@@ -422,8 +441,8 @@ An `Integration` is:
 }
 ```
 
-*   **`triggers`:** The count of rows in `triggers` whose source is the `webhook_sources` row with the tenant and the name in `trigger_source`.
-*   **`agents`:** The count of live rows in `agent_types` whose `connectors` hold the connection name or whose `mcp_tools` hold a scope of the form `mcp:<mcp_server>:<tool>:use`.
+*   **`triggers`:** The count of rows in `triggers` whose source is the declared `webhook_sources` row with the tenant and the name in `trigger_source`.
+*   **`agents`:** The count of live rows in `agent_types` whose `connectors` hold the connection name or whose `mcp_tools` hold a `use` scope on the MCP server, such as `mcp:<mcp_server>:<tool>:use`.
 *   **`fault`:** Omitted for an integration with no fault. `kind` is `needs_setup`, `invalid_manifest`, `out_of_sync` or `failing`.
 
 The trigger count is a query-time read of tables that `kora-triggers` owns, and the `failing` check reads `mcp_tools`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits query-time reads across services. The counts of people who have linked an account come from identity and need `identity:users:read`. The console hides the people column for a caller without that scope.
@@ -445,7 +464,7 @@ spec:
 
 *   `spec.source` stays a string that holds a `TriggerSource` name in the namespace, and it resolves as it does today.
 *   `spec.integration` is an `Integration` name in the namespace. The operator reads that integration's `status.children.triggerSource` and resolves that `TriggerSource` to its `status.id`.
-*   A webhook trigger sets exactly one of `spec.source` and `spec.integration`. The CEL rule that requires `source` on a webhook trigger accepts either field, and a second rule refuses both together. `integration` applies to webhook triggers only.
+*   A webhook trigger sets exactly one of `spec.source` and `spec.integration`. The CEL rule that requires `source` on a webhook trigger accepts either field, and a second rule refuses both together. `integration` applies to webhook triggers only. A chat command trigger is stored as a webhook trigger on a chat source ([Chat Command Triggers](2026-10-20-chat-command-triggers.md)), and a trigger on a Slack integration sets `kind: webhook` with `spec.integration`.
 *   The trigger reports `ResolvedRefs=False` with reason `RefNotFound` until the integration's trigger source is `Ready`. The message states the integration.
 *   The operator sends `kora-triggers` the resolved source id under `source/<name>` and a spec whose `source` is the resolved `TriggerSource` name with `integration` cleared. The `/internal/declared/triggers` contract stays as it is.
 *   A change to an `Integration` enqueues the triggers in its namespace.
@@ -476,7 +495,32 @@ The API and the console keep referring to a source by id. The projected source i
 
 ### 9. Endpoint Overrides
 
-`spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional and must be an absolute `https` URL, or an `http` URL whose host is a cluster-local service name.
+`spec.endpoints` is the setting for self-hosted, enterprise and data-residency endpoints. Every field is optional. A value is one of two forms:
+
+*   An `https` URL to a public host name. The host is compared in lower case without a trailing dot. Every label is a DNS label, and the last label is alphabetic with at least two characters. An IP literal in any notation, a single-label name and a name under `.localhost`, `.svc`, `.cluster.local`, `.internal` or `.local` are refused. A URL with user information is refused.
+*   An `http` or `https` URL to a Service in the integration's own namespace. The host is `<service>.<namespace>.svc` or `<service>.<namespace>.svc.cluster.local`, and a Service in any other namespace is refused. `mcp` always accepts this form, while `api`, `oauthAuthorize` and `oauthToken` accept it only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`.
+
+`ValidateEndpoints` in the contract package applies the rule, and a refused value sets `Accepted=False`.
+
+This admission check is the first layer. A public host name can resolve to an internal address. The control is the address check at connection time. Every call to a declared endpoint goes through one helper in `backend/internal/platform/clients/httpclient`: identity for the sign-in and API calls, the egress gateway for the API base URL and the tool gateway for the MCP endpoint. `NewForDeclaredEndpoint` returns the typed client base and `NewDeclaredEndpointClient` the `*http.Client` for an SDK. Both take the integration's namespace.
+
+*   The check runs in the dialer on the address the socket connects to, after name resolution.
+*   A host outside the integration's namespace must resolve to a global unicast address. Loopback, private, link-local, shared, reserved, documentation and multicast addresses are refused. An IPv4-mapped, NAT64, 6to4 or Teredo address is judged by the IPv4 address it carries.
+*   A Service in the integration's namespace is dialled only at its pinned address. The address may be private. A loopback, link-local, unspecified or multicast address and a cloud metadata address are refused. A host with no pin is refused.
+*   The client follows a redirect only to the same scheme and host, and the dialer checks that connection too. It uses no proxy and opens a connection for each call.
+
+`PublicAddress` and `CheckAddress` in the contract package hold the address rules.
+
+The operator verifies each Service a declared endpoint names before any call reaches it. A person who can write the tenant namespace can create an ExternalName Service, or a Service with hand-written endpoints, that points the name at another namespace.
+
+*   The operator reads the Service and accepts it only when its type is `ClusterIP`, it has a selector and it has a cluster IP. Kubernetes then chooses its endpoints among the pods of the namespace.
+*   Any other Service, and a Service that does not exist, sets `Accepted=False` with reason `Invalid` and a message that names the Service.
+*   The operator writes the verified cluster IP to `status.endpointPins` and to the registry entry as `endpoint_pins`, keyed by host. Callers pass the pins to the helper.
+*   The operator watches Services. A Service that is recreated or changes type loses its pin until the operator verifies it again.
+
+`integrations.allowInNamespaceProviderEndpoints` is off by default and exists for development and test clusters, where a stand-in provider runs in the tenant namespace. With it off, an in-namespace value for `api`, `oauthAuthorize` or `oauthToken` sets `Accepted=False` with reason `Invalid` and a message that names the setting. Identity and the egress gateway gain a network path into tenant namespaces only when the value is on. A default install sends the integration's credentials to public hosts only.
+
+The MCP endpoint keeps the in-namespace form. The tool gateway already calls a standalone `MCPServer` in a tenant namespace, and an integration's MCP endpoint has the same trust.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
 *   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
@@ -504,7 +548,7 @@ The policy is a guard against a hand-written child. Anyone who can write the ten
 
 ### 11. Access
 
-*   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`.
+*   The operator ClusterRole gains `get`, `list` and `watch` on `integrations`, `get` and `patch` on `integrations/status`, `update` on `integrations/finalizers`, and `create`, `patch` and `delete` on `triggersources`, `connections` and `mcpservers`. It gains `get`, `list` and `watch` on Services.
 *   `kora-agents` and identity mount the `kora-integrations` ConfigMap and gain no Kubernetes access.
 *   The tool gateway gains a mesh route to the egress gateway's admin listener. It does not mount the connection registry or the connection Secrets.
 
@@ -567,6 +611,8 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   The read API in `kora-agents` reads tables owned by `kora-triggers` and the tool gateway.
 *   An admin without access to the configuration repository cannot connect a system.
 *   The operator gains write access to three resource kinds in tenant namespaces.
+
+*   A person who can write EndpointSlices in the tenant namespace, or recreate a Service under a reused cluster IP, can redirect an integration's in-namespace MCP endpoint. The same holds for a standalone `MCPServer` today. An admission policy on hand-written EndpointSlices in tenant namespaces is the follow-up, and this decision adds no EndpointSlice check.
 
 ### Neutral
 

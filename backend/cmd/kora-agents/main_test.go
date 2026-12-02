@@ -160,3 +160,12 @@ func TestConnectionCatalogRouteNeedsConnectionsRead(t *testing.T) {
 		t.Errorf("GET /api/v1/connections resolves to %q (matched %v), want platform:connections:read", got, ok)
 	}
 }
+
+func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
+	for _, path := range []string{"/api/v1/integrations", "/api/v1/integrations/github-example-org"} {
+		got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", path)
+		if !ok || got != "platform:integrations:read" {
+			t.Errorf("GET %s resolves to %q (matched %v), want platform:integrations:read", path, got, ok)
+		}
+	}
+}

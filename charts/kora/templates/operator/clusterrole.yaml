@@ -62,6 +62,25 @@ rules:
   - apiGroups: ["runkora.io"]
     resources: ["virtualmodels/status", "environments/status", "agents/status", "triggersources/status", "triggers/status", "policyroles/status", "graders/status"]
     verbs: ["get", "patch"]
+  # An Integration is projected into a TriggerSource, a Connection and an
+  # MCPServer it owns (docs/adr/2026-12-01-integrations-contract-and-projection.md).
+  - apiGroups: ["runkora.io"]
+    resources: ["integrations"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["runkora.io"]
+    resources: ["integrations/status"]
+    verbs: ["get", "patch"]
+  # The children's owner references set blockOwnerDeletion.
+  - apiGroups: ["runkora.io"]
+    resources: ["integrations/finalizers"]
+    verbs: ["update"]
+  - apiGroups: ["runkora.io"]
+    resources: ["triggersources", "connections", "mcpservers"]
+    verbs: ["create", "patch", "delete"]
+  # A Service an Integration's endpoint names is verified before any call reaches it.
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
   # Status conditions. Connection and OAuthClient have none.
   - apiGroups: ["runkora.io"]
     resources: ["koratenants/status", "mcpservers/status", "sandboximages/status", "skillmarketplaces/status"]

@@ -92,9 +92,13 @@ var celCases = map[string]map[string]celCase{
 			accept: `{metadata: {name: t}, spec: {kind: manual, agent: a}}`,
 			reject: `{metadata: {name: t}, spec: {kind: manual}}`,
 		},
-		"self.kind != 'webhook' || (has(self.source) && has(self.eventType))": {
+		"self.kind != 'webhook' || ((has(self.source) || has(self.integration)) && has(self.eventType))": {
+			accept: `{metadata: {name: t}, spec: {kind: webhook, agent: a, integration: i, eventType: e}}`,
+			reject: `{metadata: {name: t}, spec: {kind: webhook, agent: a, eventType: e}}`,
+		},
+		"!(has(self.source) && has(self.integration))": {
 			accept: `{metadata: {name: t}, spec: {kind: webhook, agent: a, source: s, eventType: e}}`,
-			reject: `{metadata: {name: t}, spec: {kind: webhook, agent: a, source: s}}`,
+			reject: `{metadata: {name: t}, spec: {kind: webhook, agent: a, source: s, integration: i, eventType: e}}`,
 		},
 		"self.kind != 'scheduled' || has(self.schedule)": {
 			accept: `{metadata: {name: t}, spec: {kind: scheduled, agent: a, schedule: {cronExpression: '0 9 * * 1'}}}`,
@@ -104,9 +108,9 @@ var celCases = map[string]map[string]celCase{
 			accept: `{metadata: {name: t}, spec: {kind: event, agent: a, eventType: e}}`,
 			reject: `{metadata: {name: t}, spec: {kind: event, agent: a}}`,
 		},
-		"self.kind == 'webhook' || !(has(self.source) || has(self.senderRestriction))": {
+		"self.kind == 'webhook' || !(has(self.source) || has(self.integration) || has(self.senderRestriction))": {
 			accept: `{metadata: {name: t}, spec: {kind: event, agent: a, eventType: e}}`,
-			reject: `{metadata: {name: t}, spec: {kind: event, agent: a, eventType: e, source: s}}`,
+			reject: `{metadata: {name: t}, spec: {kind: event, agent: a, eventType: e, integration: i}}`,
 		},
 		"self.kind in ['webhook', 'event'] || !(has(self.eventType) || has(self.match) || has(self.matchContains) || has(self.coalesce) || has(self.routing))": {
 			accept: `{metadata: {name: t}, spec: {kind: event, agent: a, eventType: e, match: {koraagent: [a]}}}`,
@@ -308,6 +312,47 @@ func TestConnectionAPIKeyRules(t *testing.T) {
 				want := c.refusal != "" && strings.HasPrefix(msg, c.refusal)
 				if got := refusedBy(t, s, rule, c.obj, ""); got != want {
 					t.Errorf("rule %q refused=%v, want %v", msg, got, want)
+				}
+			}
+		})
+	}
+}
+
+// TestIntegrationRules covers the Integration rules: the provider's block is
+// required and the other refused, the provider is immutable and the name is a
+// DNS label of at most 52 characters.
+func TestIntegrationRules(t *testing.T) {
+	const file = "generated/runkora.io_integrations.yaml"
+	const (
+		githubBlock = "set spec.github for the github provider and for no other."
+		slackBlock  = "set spec.slack for the slack provider and for no other."
+		immutable   = "provider is immutable."
+		name        = "metadata.name must be a DNS label of at most 52 characters."
+	)
+	s, all := structural(t, file)
+	if len(all) != 4 {
+		t.Fatalf("%s has %d rules, want the 4 this test covers", file, len(all))
+	}
+	github := `{metadata: {name: github-example-org}, spec: {provider: github, github: {owner: example-org}}}`
+	for _, c := range []struct {
+		name, obj, old string
+		refusals       []string
+	}{
+		{"github", github, "", nil},
+		{"slack", `{metadata: {name: s}, spec: {provider: slack, slack: {teamId: T1}}}`, "", nil},
+		{"github without its block", `{metadata: {name: g}, spec: {provider: github}}`, "", []string{githubBlock}},
+		{"github with the slack block", `{metadata: {name: g}, spec: {provider: github, slack: {teamId: T1}}}`, "", []string{githubBlock, slackBlock}},
+		{"both blocks", `{metadata: {name: g}, spec: {provider: slack, slack: {teamId: T1}, github: {owner: o}}}`, "", []string{githubBlock}},
+		{"unchanged provider", github, github, nil},
+		{"changed provider", `{metadata: {name: github-example-org}, spec: {provider: slack, slack: {teamId: T1}}}`, github, []string{immutable}},
+		{"name of 53 characters", `{metadata: {name: ` + strings.Repeat("a", 53) + `}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
+		{"name with a dot", `{metadata: {name: github.example}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, rule := range all {
+				want := slices.Contains(c.refusals, rule.Message)
+				if got := refusedBy(t, s, rule, c.obj, c.old); got != want {
+					t.Errorf("rule %q refused=%v, want %v", rule.Message, got, want)
 				}
 			}
 		})

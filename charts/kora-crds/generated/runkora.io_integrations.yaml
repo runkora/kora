@@ -1,0 +1,402 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: integrations.runkora.io
+spec:
+  group: runkora.io
+  names:
+    kind: Integration
+    listKind: IntegrationList
+    plural: integrations
+    shortNames:
+    - kint
+    singular: integration
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.provider
+      name: Provider
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Accepted")].status
+      name: Accepted
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.fault.kind
+      name: Fault
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          Integration connects the tenant whose namespace holds it to one GitHub
+          organization or one Slack workspace. The operator projects it into a
+          TriggerSource, a Connection and an MCPServer of the same name.
+
+          See docs/adr/2026-12-01-integrations-contract-and-projection.md.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              IntegrationSpec declares the outside account and the Secrets that hold its
+              credentials. Every Secret reference names a Secret in this namespace that
+              carries the label runkora.io/trigger-source=true.
+            properties:
+              accountLinking:
+                description: |-
+                  AccountLinking is the sign-in client people link their account with.
+                  Omitting it turns account linking off.
+                properties:
+                  clientId:
+                    minLength: 1
+                    type: string
+                  clientSecretRef:
+                    description: SecretKeyRef names one key of a Secret in the resource's
+                      namespace.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  emailMatching:
+                    description: EmailMatching matches an unlinked sender by verified
+                      email.
+                    type: boolean
+                required:
+                - clientId
+                - clientSecretRef
+                type: object
+              displayName:
+                description: |-
+                  DisplayName is the account label the console shows. It defaults to
+                  github.owner or slack.teamId.
+                maxLength: 128
+                type: string
+              endpoints:
+                description: |-
+                  IntegrationEndpoints overrides the outside system's endpoints for
+                  self-hosted, enterprise and data-residency installs. Each is an https URL
+                  to a public host name, or a URL to a Service in this namespace.
+                properties:
+                  api:
+                    type: string
+                  mcp:
+                    type: string
+                  oauthAuthorize:
+                    type: string
+                  oauthToken:
+                    type: string
+                type: object
+              github:
+                description: IntegrationGitHub is a GitHub App installation on one
+                  organization or user.
+                properties:
+                  appId:
+                    minLength: 1
+                    type: string
+                  installationId:
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  owner:
+                    minLength: 1
+                    type: string
+                  permissions:
+                    additionalProperties:
+                      type: string
+                    description: Permissions is the ceiling on the installation tokens
+                      the connection mints.
+                    type: object
+                  privateKeyRef:
+                    description: SecretKeyRef names one key of a Secret in the resource's
+                      namespace.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  webhookSecretRef:
+                    description: SecretKeyRef names one key of a Secret in the resource's
+                      namespace.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                required:
+                - appId
+                - installationId
+                - owner
+                - privateKeyRef
+                - webhookSecretRef
+                type: object
+              provider:
+                enum:
+                - github
+                - slack
+                type: string
+              slack:
+                description: IntegrationSlack is a Slack app installed in one workspace.
+                properties:
+                  botTokenRef:
+                    description: BotTokenRef is required when accountLinking.emailMatching
+                      is true.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  signingSecretRef:
+                    description: SecretKeyRef names one key of a Secret in the resource's
+                      namespace.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  teamId:
+                    minLength: 1
+                    type: string
+                required:
+                - signingSecretRef
+                - teamId
+                type: object
+              tools:
+                description: IntegrationTools configures the projected MCPServer.
+                properties:
+                  auth:
+                    description: Auth is the static credential the tool gateway sends
+                      to the MCP server.
+                    properties:
+                      headers:
+                        description: Headers are the request headers, each set to
+                          the prefix followed by a Secret value.
+                        items:
+                          description: MCPServerAuthHeader is one header set to Prefix
+                            followed by a Secret value.
+                          properties:
+                            name:
+                              description: Name is the header name, e.g. Authorization
+                                or x-api-key. Letters, digits and hyphens only.
+                              maxLength: 64
+                              pattern: ^[A-Za-z0-9-]+$
+                              type: string
+                            prefix:
+                              description: Prefix is sent before the value, e.g. "Bearer
+                                ".
+                              maxLength: 256
+                              type: string
+                            secretRef:
+                              description: SecretRef is the Secret and key holding
+                                the value, in the CR's namespace.
+                              properties:
+                                key:
+                                  maxLength: 253
+                                  pattern: ^[-._a-zA-Z0-9]+$
+                                  type: string
+                                name:
+                                  maxLength: 253
+                                  pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                                  type: string
+                              required:
+                              - key
+                              - name
+                              type: object
+                          required:
+                          - name
+                          - secretRef
+                          type: object
+                        maxItems: 8
+                        minItems: 1
+                        type: array
+                    required:
+                    - headers
+                    type: object
+                  enabled:
+                    default: true
+                    description: Enabled false projects no MCPServer.
+                    type: boolean
+                type: object
+            required:
+            - provider
+            type: object
+            x-kubernetes-validations:
+            - message: provider is immutable.
+              rule: self.provider == oldSelf.provider
+            - message: set spec.github for the github provider and for no other.
+              rule: has(self.github) == (self.provider == 'github')
+            - message: set spec.slack for the slack provider and for no other.
+              rule: has(self.slack) == (self.provider == 'slack')
+          status:
+            description: IntegrationStatus is what the operator reports after projecting
+              the children.
+            properties:
+              children:
+                description: |-
+                  IntegrationChildren names the projected resources. An empty name means the
+                  integration projects no resource of that kind.
+                properties:
+                  connection:
+                    type: string
+                  mcpServer:
+                    type: string
+                  triggerSource:
+                    type: string
+                type: object
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              endpointPins:
+                additionalProperties:
+                  type: string
+                description: |-
+                  EndpointPins maps each Service host in spec.endpoints to the ClusterIP
+                  the operator verified. A caller reaches that host at this address only.
+                type: object
+              fault:
+                description: Fault is the one problem the console shows. It is unset
+                  on a working integration.
+                properties:
+                  kind:
+                    description: Kind is needs_setup, invalid_manifest or out_of_sync.
+                    type: string
+                  message:
+                    description: Message is one sentence that states the resource
+                      and the cause.
+                    type: string
+                  reason:
+                    description: Reason is a few words for a table cell.
+                    type: string
+                required:
+                - kind
+                - message
+                - reason
+                type: object
+              observedGeneration:
+                format: int64
+                type: integer
+              webhookPath:
+                description: WebhookPath is the ingest path to configure in the outside
+                  system.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: metadata.name must be a DNS label of at most 52 characters.
+          rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name)
+            <= 52
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -26,6 +26,8 @@ func AddToScheme(s *runtime.Scheme) error {
 		&OAuthClientList{},
 		&SkillMarketplace{},
 		&SkillMarketplaceList{},
+		&Integration{},
+		&IntegrationList{},
 	)
 
 	// Wire up metav1 types (ListOptions, WatchEvent, etc.) to our group version.

@@ -101,6 +101,7 @@ agents:
     warmAfterSecs: 300
     coldAfterSecs: 1800
   connectionRegistryPath: "/var/run/kora/connections/connections.json"
+  integrationRegistryPath: "/var/run/kora/integrations/integrations.json"
   # Where the chart mounts the manifest patches ConfigMap.
   manifestPatchDir: /etc/kora/manifest-patches
   # Where the chart mounts the workload customization ConfigMap (placement, pod

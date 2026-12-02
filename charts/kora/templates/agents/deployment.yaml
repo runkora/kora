@@ -47,6 +47,12 @@ spec:
           configMap:
             name: {{ .Values.agents.tenantConnectionsConfigMapName }}
             optional: true
+        # Integration registry rendered by the operator; optional so the pod
+        # starts before the operator has written it.
+        - name: integrations
+          configMap:
+            name: {{ .Values.agents.integrationsConfigMap }}
+            optional: true
         # Kustomize-style manifest patches applied to every provisioned
         # resource (docs/adr/2026-09-15-manifest-patches-configmap.md).
         - name: manifest-patches
@@ -107,6 +113,9 @@ spec:
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}
             - name: tenant-connections
               mountPath: /var/run/kora/connections
+              readOnly: true
+            - name: integrations
+              mountPath: /var/run/kora/integrations
               readOnly: true
             - name: manifest-patches
               mountPath: /etc/kora/manifest-patches

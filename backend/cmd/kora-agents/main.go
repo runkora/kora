@@ -317,6 +317,10 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
 	catalogController := agents.NewConnectionCatalogController(catalog, verifier, eval, connectionCatalogRoutes(), cfg.Server.BasePath, logger)
 
+	// Read-only integration list and detail, from the registry the operator renders.
+	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger)
+	integrationController := agents.NewIntegrationController(integrationSvc, verifier, eval, agentRoutes(), cfg.Server.BasePath, logger)
+
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.
 	resolver := agents.NewScopeResolver(repo, catalog)
@@ -369,6 +373,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		),
 		controller,
 		catalogController,
+		integrationController,
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader).WithEvents(pool),
 	)
 	scaler := agents.NewScaler(repo, k8s, sm, agents.ScalerConfig{
@@ -500,6 +505,8 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environments/", Method: "DELETE", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
+		// Integrations are declared resources. The list and detail are the only routes.
+		{PathPrefix: "/api/v1/integrations", Method: "GET", RequiredScope: "platform:integrations:read"},
 		// Starting a run is authenticated-only at the route layer, on the same
 		// reasoning as the agent-type writes above: the scope that governs it is
 		// per-agent (agents:runs:{slug}:write), and the slug comes from the agent
@@ -553,6 +560,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:delegated:read", ResourceType: "agents", PathSegments: []string{"delegated"}, Action: "read", Description: "View the runs of delegated agents that other people started, with their messages, events and outputs"},
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
+		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View the tenant's integrations, the triggers and agents that use each, and any fault"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,
