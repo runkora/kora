@@ -14,7 +14,9 @@ import {
   TooltipTrigger,
   type IconName,
 } from '@runkora/hades';
-import type { TriggerKind } from '@runkora/shared/api';
+import type { RunSource, TriggerKind } from '@runkora/shared/api';
+import { useState } from 'react';
+import { PROVIDER_NAME } from './run-source-chips';
 
 const TRIGGER_KIND_ICON: Record<TriggerKind, IconName> = {
   webhook: 'zap',
@@ -36,6 +38,13 @@ export interface StarterMarkRun {
     triggerId: string;
     triggerName: string | null;
     triggerKind: TriggerKind | null;
+    /** Who caused the trigger's delivery, when the run records it. */
+    sender?: {
+      /** Null for an outside account that reports no name. */
+      name: string | null;
+      matched: boolean;
+      provider?: RunSource['provider'] | null;
+    } | null;
   } | null;
 }
 
@@ -43,26 +52,86 @@ export interface StarterMarkProps {
   row: StarterMarkRun;
 }
 
-/** Who started the run as one round mark: a person's initials or the trigger kind's icon. */
+/**
+ * Cuts the 24px avatar, with a 1px gap, out of the trigger mark it overlaps. The avatar is
+ * translucent, so without the cut the trigger mark shows through it. The cut sits at 12px in a
+ * 100px mask, and the mask moves with the slide so the cut stays under the avatar.
+ */
+const NOTCH =
+  'radial-gradient(circle at 12px 50%, transparent 12.5px, var(--color-foreground) 13px)';
+const SLIDE = '150ms ease-out';
+
+/** The trigger mark's style for a margin from the avatar: overlapped when negative. */
+function notched(margin: number): React.CSSProperties {
+  // The avatar's centre is 12px plus the margin left of the trigger mark.
+  const position = `${-24 - margin}px 0`;
+  return {
+    marginLeft: margin,
+    maskImage: NOTCH,
+    WebkitMaskImage: NOTCH,
+    maskSize: '100px 100%',
+    WebkitMaskSize: '100px 100%',
+    maskRepeat: 'no-repeat',
+    WebkitMaskRepeat: 'no-repeat',
+    maskPosition: position,
+    WebkitMaskPosition: position,
+    transition: `margin-left ${SLIDE}, mask-position ${SLIDE}, -webkit-mask-position ${SLIDE}`,
+  };
+}
+
+/** A trigger kind's icon as a round mark. */
+function TriggerMark({ kind }: { kind: TriggerKind | null }) {
+  return (
+    <Icon name={triggerKindIcon(kind)} size="2xs" container circle containerVariant="accent" />
+  );
+}
+
+/**
+ * Who started the run: a person's initials or the trigger kind's icon. A trigger's sender linked
+ * to a person shows as that person over the trigger's mark, and the two slide apart on hover or
+ * focus; an outside account no person is linked to is named in the tooltip.
+ */
 export function StarterMark({ row }: StarterMarkProps) {
+  const [apart, setApart] = useState(false);
   const trigger = row.startedByTrigger;
-  const name = trigger
-    ? (trigger.triggerName ?? trigger.triggerId)
-    : (row.createdByName ?? row.createdBy);
-  const tooltip = `Started by ${name}`;
+  const sender = trigger?.sender;
+  const triggerName = trigger ? (trigger.triggerName ?? trigger.triggerId) : null;
+  const person = sender?.matched ? sender.name : null;
+  const name = person ?? triggerName ?? row.createdByName ?? row.createdBy;
+  const outside =
+    sender?.name ??
+    (sender?.provider ? `a ${PROVIDER_NAME[sender.provider]} account` : 'an outside account');
+  const tooltip = !sender
+    ? `Started by ${name}`
+    : `Started by ${person ?? outside} through ${triggerName}`;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         {/* Focusable, so a keyboard user can open the tooltip the mark stands for. */}
-        <Stack shrink role="img" aria-label={tooltip} tabIndex={0}>
-          {trigger ? (
-            <Icon
-              name={triggerKindIcon(trigger.triggerKind)}
-              size="2xs"
-              container
-              circle
-              containerVariant="accent"
-            />
+        <Stack
+          direction="horizontal"
+          align="center"
+          gap="none"
+          shrink
+          role="img"
+          aria-label={tooltip}
+          tabIndex={0}
+          onMouseEnter={() => setApart(true)}
+          onMouseLeave={() => setApart(false)}
+          onFocus={() => setApart(true)}
+          onBlur={() => setApart(false)}
+        >
+          {trigger && person ? (
+            <>
+              <Stack style={{ position: 'relative', zIndex: 1 }}>
+                <Avatar name={person} size="2xs" />
+              </Stack>
+              <Stack style={notched(apart ? 2 : -6)}>
+                <TriggerMark kind={trigger.triggerKind} />
+              </Stack>
+            </>
+          ) : trigger ? (
+            <TriggerMark kind={trigger.triggerKind} />
           ) : (
             <Avatar name={name} size="2xs" />
           )}

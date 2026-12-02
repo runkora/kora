@@ -92,7 +92,7 @@ export { AuthCardShell } from './auth-card-shell';
 export { CODE_LINE_HEIGHT, InstructionsMarkdown } from './instructions-markdown';
 
 /** Chips linking to what started a run: one per delivery, the rest behind "+N". */
-export { PROVIDER_ICON, RunSourceChips, sourceIcon } from './run-source-chips';
+export { PROVIDER_ICON, PROVIDER_NAME, RunSourceChips, sourceIcon } from './run-source-chips';
 export type { RunSourceChipsProps } from './run-source-chips';
 
 /** A run's state as one icon. */

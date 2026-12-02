@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunEventSummary, RunWithAttribution } from '@runkora/shared/api';
+import type { RunEventSummary, RunSender, RunWithAttribution } from '@runkora/shared/api';
 import type { UseRunReturn } from '../_hooks/use-run';
 import type { HumanTurn, ToolCall, Turn } from '../_types';
 import { triggerEventOf } from '../_components/trigger-event';
@@ -59,7 +59,7 @@ describe('messages', () => {
       [human('h1', 'hi', { sender: { id: 'u2', type: 'USER', name: 'Grace Hopper' } })],
       RUN,
     );
-    expect(m.author).toEqual({ kind: 'person', name: 'Grace Hopper' });
+    expect(m.author).toEqual({ kind: 'person', name: 'Grace Hopper', id: 'u2' });
   });
 
   it('names the first message without a sender by the run starter, and later ones as unknown', () => {
@@ -310,7 +310,7 @@ describe('agents and previews', () => {
       ],
       RUN,
     );
-    expect(m.author).toEqual({ kind: 'agent', name: 'Planner' });
+    expect(m.author).toEqual({ kind: 'agent', name: 'Planner', id: 'a1' });
   });
 
   it('draws no preview that only repeats the object', () => {
@@ -380,11 +380,240 @@ describe('people', () => {
     ];
     const view = toRunView(hookState({ runState: 'active', turns, run: TRIGGERED }));
     expect(participantsOf(view)).toEqual([
-      { name: 'dev-reviewer', kind: 'person', detail: 'Started it via GitHub' },
-      { name: 'Grace Hopper', kind: 'person', detail: '2 messages' },
-      { name: 'ci-failed', kind: 'trigger', detail: '1 message · via GitHub' },
-      { name: 'Planner', kind: 'agent', detail: '1 message' },
+      {
+        id: 'actor:dev-reviewer',
+        name: 'dev-reviewer',
+        kind: 'person',
+        details: ['Started the run from GitHub'],
+        outside: 'GitHub',
+      },
+      { id: 'id:u2', name: 'Grace Hopper', kind: 'person', details: ['2 messages'] },
+      {
+        id: 'trigger:ci-failed',
+        name: 'ci-failed',
+        kind: 'trigger',
+        details: ['1 message from GitHub'],
+      },
+      { id: 'id:a1', name: 'Planner', kind: 'agent', details: ['1 message'] },
     ]);
+  });
+
+  /** An event a person named `actor` caused. */
+  const eventBy = (actor: string): RunEventSummary => ({
+    ...EVENT,
+    actor: { name: actor, kind: 'person' },
+  });
+
+  /** The people of a run the sender started with `first`, followed by `later` messages. */
+  const people = (sender: RunSender, first: RunEventSummary | null, later: Turn[] = []) => {
+    const run = { ...TRIGGERED, started_by: { ...TRIGGERED.started_by!, sender } };
+    const turns: Turn[] = [human('h1', 'start', first ? { event: first } : {}), ...later];
+    return participantsOf(toRunView(hookState({ runState: 'active', turns, run })));
+  };
+  const joined = (id: string, actor: string) =>
+    human(id, 'again', { fromTrigger: 'review-pr', event: eventBy(actor) });
+  const DANA = { external_id: 'U04', name: 'dana', user_id: 'u9', user_name: 'Dana Lee' };
+
+  const startedFromGitHub = { kind: 'person', details: ['Started the run from GitHub'] };
+  const starters: [string, RunSender, RunEventSummary | null, object][] = [
+    [
+      'a linked sender by its person',
+      { ...DANA, match: 'link' },
+      eventBy('U04'),
+      { id: 'id:u9', name: 'Dana Lee', ...startedFromGitHub },
+    ],
+    [
+      'a sender linked by email by its person',
+      { ...DANA, match: 'email' },
+      eventBy('U04'),
+      { id: 'id:u9', name: 'Dana Lee', ...startedFromGitHub },
+    ],
+    [
+      'an unmatched sender by its outside name and account',
+      { external_id: 'U04', name: 'dana', match: 'none' },
+      eventBy('U04'),
+      { id: 'ext:U04', name: 'dana', ...startedFromGitHub, outside: 'GitHub' },
+    ],
+    [
+      'a matched person with no display name by the outside account',
+      { external_id: 'U04', name: 'dana', user_id: 'u9', match: 'link' },
+      null,
+      { id: 'id:u9', name: 'dana', ...startedFromGitHub },
+    ],
+  ];
+
+  it.each(starters)('names %s as who started the run', (_label, sender, first, want) => {
+    expect(people(sender, first)).toEqual([want]);
+  });
+
+  it('names a sender with no name by its provider, never by the outside id', () => {
+    const sender: RunSender = { external_id: 'U04DANA01', match: 'none' };
+    const slack = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender },
+      sources: [
+        { kind: 'trigger', url: 'https://example.slack.com/1', label: 't', provider: 'slack' },
+      ],
+    } as RunWithAttribution;
+    // A later Slack event that carries the starter's id counts as the starter.
+    const turns: Turn[] = [
+      human('h1', 'start', { event: eventBy('U04DANA01') }),
+      human('h2', 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name: 'U04DANA01', kind: 'person', external_id: 'U04DANA01' } },
+      }),
+    ];
+    const ps = participantsOf(toRunView(hookState({ runState: 'active', turns, run: slack })));
+    expect(ps).toEqual([
+      {
+        id: 'ext:U04DANA01',
+        name: 'Slack account',
+        kind: 'person',
+        details: ['Started the run from Slack', '2 messages'],
+        unnamed: true,
+        outside: 'Slack',
+      },
+    ]);
+    expect(people(sender, EVENT)[0]?.name).toBe('GitHub account');
+    const noProvider = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender },
+      sources: [],
+    };
+    expect(
+      participantsOf(
+        toRunView(
+          hookState({ runState: 'active', turns: [human('h1', 'start')], run: noProvider }),
+        ),
+      )[0]?.name,
+    ).toBe('Outside account');
+  });
+
+  it('names a joined Slack account with no recorded sender by its provider, never its id', () => {
+    const slack = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender: { ...DANA, match: 'link' } },
+      sources: [
+        { kind: 'trigger', url: 'https://example.slack.com/1', label: 't', provider: 'slack' },
+      ],
+    } as RunWithAttribution;
+    const joinedBy = (id: string, actor: RunEventSummary['actor']) =>
+      human(id, 'again', { fromTrigger: 'review-pr', event: { ...EVENT, actor } });
+    const turns: Turn[] = [
+      human('h1', 'start', { event: eventBy('U04') }),
+      joinedBy('h2', { name: 'U05GRACE', kind: 'person', external_id: 'U05GRACE' }),
+      joinedBy('h3', { name: 'U06ALAN', kind: 'person' }),
+    ];
+    const ps = participantsOf(toRunView(hookState({ runState: 'active', turns, run: slack })));
+    expect(ps.slice(1).map((p) => [p.name, p.unnamed, p.outside])).toEqual([
+      ['Slack account', true, 'Slack'],
+      ['Slack account', true, 'Slack'],
+    ]);
+  });
+
+  it("counts a later event that carries the starter's outside id as the starter, whatever its name", () => {
+    const by = (name: string, external_id?: string) =>
+      human(`h-${name}-${external_id}`, 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name, kind: 'person', external_id } },
+      });
+    const sender: RunSender = {
+      external_id: '4821',
+      name: 'dana-example',
+      user_id: 'u9',
+      user_name: 'Dana Lee',
+      match: 'link',
+    };
+    const ps = people(sender, EVENT, [by('dana-renamed', '4821'), by('4821', '9377'), by('4821')]);
+    expect(ps).toEqual([
+      {
+        id: 'id:u9',
+        name: 'Dana Lee',
+        kind: 'person',
+        details: ['Started the run from GitHub', '2 messages'],
+      },
+      // Named like the starter's id, and a different account by its own.
+      {
+        id: 'ext:9377',
+        name: '4821',
+        kind: 'person',
+        details: ['1 message from GitHub'],
+        outside: 'GitHub',
+      },
+      // Named like the starter's id with no id of its own: not the starter.
+      {
+        id: 'actor:4821',
+        name: '4821',
+        kind: 'person',
+        details: ['1 message from GitHub'],
+        outside: 'GitHub',
+      },
+    ]);
+  });
+
+  it('keeps an outside account named like a person apart from them, and unrecognized', () => {
+    const dana = { id: 'u9', type: 'USER', name: 'Dana Lee' };
+    const ps = people({ external_id: 'U77', name: 'Dana Lee', match: 'none' }, eventBy('U77'), [
+      human('h2', 'steer', { sender: dana }),
+      joined('h3', 'Dana Lee'),
+    ]);
+    expect(ps).toEqual([
+      {
+        id: 'ext:U77',
+        name: 'Dana Lee',
+        kind: 'person',
+        details: ['Started the run from GitHub'],
+        outside: 'GitHub',
+      },
+      { id: 'id:u9', name: 'Dana Lee', kind: 'person', details: ['1 message'] },
+      {
+        id: 'actor:Dana Lee',
+        name: 'Dana Lee',
+        kind: 'person',
+        details: ['1 message from GitHub'],
+        outside: 'GitHub',
+      },
+    ]);
+  });
+
+  it('counts a matched person steering from the page as the same person', () => {
+    const ps = people({ ...DANA, match: 'link' }, null, [
+      human('h2', 'steer', { sender: { id: 'u9', type: 'USER', name: 'Dana Lee' } }),
+    ]);
+    expect(ps).toEqual([
+      {
+        id: 'id:u9',
+        name: 'Dana Lee',
+        kind: 'person',
+        details: ['Started the run from GitHub', '2 messages'],
+      },
+    ]);
+  });
+
+  it('names the matched person first on the events of their outside account', () => {
+    const run = {
+      ...TRIGGERED,
+      started_by: { ...TRIGGERED.started_by!, sender: { ...DANA, match: 'link' as const } },
+    };
+    const by = (id: string, external_id?: string) =>
+      human(id, 'again', {
+        fromTrigger: 'review-pr',
+        event: { ...EVENT, actor: { name: 'dana', kind: 'person', external_id } },
+      });
+    const [first, same, other, unknown] = messages(
+      [
+        human('h1', 'start', { event: eventBy('dana') }),
+        by('h2', 'U04'),
+        by('h3', 'U99'),
+        by('h4'),
+      ],
+      run,
+    );
+    expect(first.event?.actor.name).toBe('Dana Lee (dana)');
+    expect(same.event?.actor.name).toBe('Dana Lee (dana)');
+    // Another account, and a later event with no account id, keep the outside name.
+    expect(other.event?.actor.name).toBe('dana');
+    expect(unknown.event?.actor.name).toBe('dana');
   });
 });
 

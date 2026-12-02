@@ -7,6 +7,7 @@
 import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
 import type { MockStreamEvent } from '@runkora/storybook/mock-event-source';
 import type {
+  RunSender,
   RunSource,
   RunState,
   RunStreamMessage,
@@ -190,6 +191,37 @@ export function buildRuns({
   now = Date.now(),
 } = {}): RunWithAttribution[] {
   return Array.from({ length: runs }, (_, i) => toRun(TEMPLATES[i % TEMPLATES.length]!, i, now));
+}
+
+/**
+ * Senders by template: a linked GitHub account, a Slack account matched by email, an unmatched
+ * GitHub login, and an unmatched Slack account that reports no name.
+ */
+const SENDERS: Record<number, RunSender> = {
+  3: {
+    external_id: '4821',
+    name: 'dana-example',
+    user_id: 'usr_dana',
+    user_name: 'Dana Lee',
+    match: 'link',
+  },
+  4: {
+    external_id: 'U04ABCD12',
+    name: 'ana',
+    user_id: ANA.id,
+    user_name: ANA.name,
+    match: 'email',
+  },
+  9: { external_id: '9377', name: 'pat-reviewer', match: 'none' },
+  11: { external_id: 'U07WXYZ34', match: 'none' },
+};
+
+/** The default runs, with a sender on two pull request runs and two Slack runs. */
+export function buildRunsWithSenders(): RunWithAttribution[] {
+  return buildRuns().map((r, i) => {
+    const sender = SENDERS[i];
+    return sender && r.started_by ? { ...r, started_by: { ...r.started_by, sender } } : r;
+  });
 }
 
 /** Whether a run passes the list's filters, as kora-agents decides. */

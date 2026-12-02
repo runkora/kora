@@ -50,8 +50,9 @@ function Label({ children, aside }: { children: React.ReactNode; aside?: string 
 
 // ── People: everyone who started or steered the run ─────────────────────────
 
-/** A participant's mark: a person's avatar, a bot for an agent, a bolt for a trigger. */
+/** A participant's mark: a person's avatar, a plain figure for an account with no name, a bot for an agent, a bolt for a trigger. */
 function Mark({ p }: { p: Participant }) {
+  if (p.unnamed) return <SystemMark icon="user" size={24} />;
   if (p.kind === 'person') return <Avatar name={p.name} size="xs" />;
   return <SystemMark icon={p.kind === 'agent' ? 'bot' : 'zap'} size={24} />;
 }
@@ -62,7 +63,22 @@ const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? 
 function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
-  const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k).length;
+  const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
+  // Outside accounts no person is linked to are counted by provider, never as people.
+  const providers = [...new Set(ps.flatMap((p) => (p.outside ? [p.outside] : [])))];
+  const outside = providers.map((provider) =>
+    plural(
+      ps.filter((p) => p.outside === provider).length,
+      `${provider} account`,
+      `${provider} accounts`,
+    ),
+  );
+  const facts = [
+    plural(count('person'), 'person', 'people'),
+    ...outside,
+    plural(count('agent'), 'agent', 'agents'),
+    plural(count('trigger'), 'trigger', 'triggers'),
+  ].filter(Boolean);
   return (
     <Stack gap="cozy">
       <Label>People</Label>
@@ -78,7 +94,7 @@ function PeopleStack({ run }: { run: RunView }) {
               <Stack direction="horizontal">
                 {ps.map((p, i) => (
                   <Stack
-                    key={p.name}
+                    key={p.id}
                     style={{
                       marginLeft: i ? -6 : 0,
                       borderRadius: 999,
@@ -89,28 +105,30 @@ function PeopleStack({ run }: { run: RunView }) {
                   </Stack>
                 ))}
               </Stack>
-              <Text as="span" size="caption" color="muted">
-                {[
-                  plural(count('person'), 'person', 'people'),
-                  plural(count('agent'), 'agent', 'agents'),
-                  plural(count('trigger'), 'trigger', 'triggers'),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                {facts.map((fact) => (
+                  <Text key={fact} as="span" size="caption" color="muted">
+                    {fact}
+                  </Text>
+                ))}
+              </Stack>
             </Stack>
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start">
           <Stack gap="snug" padding="tight">
             {ps.map((p) => (
-              <Stack key={p.name} direction="horizontal" align="center" gap="snug">
+              <Stack key={p.id} direction="horizontal" align="center" gap="snug">
                 <Mark p={p} />
                 <Stack gap="none" minWidth="none">
                   <Text size="supporting">{p.name}</Text>
-                  <Text size="caption" color="subtle">
-                    {p.detail}
-                  </Text>
+                  <Stack direction="horizontal" gap="snug" wrap>
+                    {p.details.map((detail) => (
+                      <Text key={detail} size="caption" color="subtle">
+                        {detail}
+                      </Text>
+                    ))}
+                  </Stack>
                 </Stack>
               </Stack>
             ))}

@@ -4,7 +4,8 @@
  * page renders Claude Code, Codex and OpenCode runs the same way. `toRunView` builds it.
  */
 import type { IconName } from '@runkora/hades';
-import type { RunSource, TriggerKind } from '@runkora/shared/api';
+import type { RunSender, RunSource, TriggerKind } from '@runkora/shared/api';
+import { PROVIDER_NAME } from '@runkora/components';
 import { FRAMEWORK_LABELS } from '@runkora/shared/agent-frameworks';
 import type { RunState } from '../_types';
 
@@ -114,7 +115,14 @@ export interface Plan {
 /** Who did what to which object, and a preview of that object, for a trigger's message. */
 export interface TriggerEventSummary {
   /** Who caused it: a person, a bot such as GitHub Actions, or the platform itself. */
-  actor: { name: string; kind: 'person' | 'bot' | 'system'; icon?: IconName; url?: string };
+  actor: {
+    name: string;
+    kind: 'person' | 'bot' | 'system';
+    icon?: IconName;
+    url?: string;
+    /** The account's id in the outside system. Never shown. */
+    external_id?: string;
+  };
   /** "commented on", "opened", "failed on". */
   verb: string;
   object: { label: string; url?: string };
@@ -148,6 +156,19 @@ export type Entry =
         kind: 'person' | 'agent' | 'trigger';
         name: string;
         unrecorded?: boolean;
+        /** Who caused the delivery that started the run: the matched person, or the outside account. */
+        /** A platform principal's id. */
+        id?: string;
+        sender?: {
+          name: string;
+          match: RunSender['match'];
+          /** The matched user, or the outside account for an unmatched sender. */
+          key: string;
+          /** The account's id in the outside system. Never shown. */
+          externalId: string;
+          /** The run records no name for the account; `name` is a phrase for its provider. */
+          unnamed?: true;
+        };
       } & TriggerOrigin;
       text: string;
       /** A trigger_message: a trigger that sent this to a run already working. */
@@ -511,28 +532,38 @@ export function quietSummary(steps: Step[]): string {
 // ── People ───────────────────────────────────────────────────────────────────
 
 export interface Participant {
+  /** One per identity; two participants may share a name. */
+  id: string;
   name: string;
   kind: 'person' | 'agent' | 'trigger';
-  /** How they took part: "Started it via Slack", "2 messages", "1 message · by hand". */
-  detail: string;
+  /** How they took part, one fact each: "Started the run from Slack", "2 messages". */
+  details: string[];
+  /** An outside account with no name to show, drawn with a neutral mark. */
+  unnamed?: true;
+  /** The provider of an outside account no person is linked to: "GitHub". */
+  outside?: string;
 }
 
-const PROVIDER_NAME: Record<string, string> = {
-  github: 'GitHub',
-  slack: 'Slack',
-  alertmanager: 'Alertmanager',
-};
-
 /**
- * Everyone involved, from the run's messages: people by their recorded sender, people outside
- * the platform by the event a trigger carried (a GitHub login), and triggers with no person behind them.
+ * Everyone involved, from the run's messages, one entry per identity: a platform principal by its
+ * id, the sender of the delivery that started the run by its matched user or its outside account,
+ * a person an event names by that name, and a trigger with no person behind it.
  */
 export function participantsOf(run: RunView): Participant[] {
   const by = new Map<
     string,
-    { kind: Participant['kind']; messages: number; started: boolean; via?: string }
+    {
+      name: string;
+      kind: Participant['kind'];
+      messages: number;
+      started: boolean;
+      via?: string;
+      unnamed?: true;
+      outside?: string;
+    }
   >();
   let first = true;
+  let starter: Extract<Entry, { type: 'message' }>['author']['sender'];
   for (const e of run.entries) {
     if (e.type !== 'message') continue;
     // A sender the run never recorded is nobody the rail can name.
@@ -541,36 +572,77 @@ export function participantsOf(run: RunView): Participant[] {
       continue;
     }
     const actor = e.event?.actor;
-    const person = e.author.kind === 'person' || actor?.kind === 'person';
+    const sender = e.author.sender;
+    const person = e.author.kind === 'person' || actor?.kind === 'person' || sender !== undefined;
     const kind: Participant['kind'] = person
       ? 'person'
       : e.author.kind === 'agent'
         ? 'agent'
         : 'trigger';
-    const name =
-      e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : e.author.name;
-    const prev = by.get(name);
+    if (sender) starter = sender;
+    const outside =
+      e.author.kind === 'trigger' && actor?.kind === 'person' ? actor.name : undefined;
+    // An event is the starter's only when it carries the starter's outside id. A name is never
+    // an id: a GitHub login can read like another account's numeric id.
+    const account = outside !== undefined ? actor?.external_id : undefined;
+    const again = account !== undefined && account === starter?.externalId ? starter : undefined;
+    const id =
+      (sender ?? again)?.key ??
+      (outside !== undefined
+        ? actor?.external_id
+          ? `ext:${actor.external_id}`
+          : `actor:${outside}`
+        : e.author.kind === 'trigger'
+          ? `trigger:${e.author.name}`
+          : e.author.id
+            ? `id:${e.author.id}`
+            : `name:${e.author.name}`);
+    const prev = by.get(id);
+    const providerName = (e.author.provider && PROVIDER_NAME[e.author.provider]) || undefined;
     // How they reached the run: by hand, or through a provider's trigger.
     const via =
       e.author.kind !== 'trigger'
         ? undefined
         : e.author.via === 'manual'
           ? 'by hand'
-          : `via ${(e.author.provider && PROVIDER_NAME[e.author.provider]) || e.author.name}`;
-    by.set(name, {
-      kind,
+          : providerName
+            ? `from ${providerName}`
+            : `through ${e.author.name}`;
+    // An outside account no person is linked to is not counted as a person.
+    const known = sender ?? again;
+    const unmatched = known ? known.match === 'none' : outside !== undefined;
+    const provider = unmatched ? (providerName ?? 'outside') : undefined;
+    // A name that is the outside id is no name: Slack names its person by that id.
+    const idOnly =
+      outside !== undefined &&
+      (actor?.external_id ? outside === actor.external_id : e.author.provider === 'slack');
+    const outsideName = idOnly ? `${providerName ?? 'Outside'} account` : outside;
+    by.set(id, {
+      ...((prev?.outside ?? provider) ? { outside: prev?.outside ?? provider } : {}),
+      name: prev?.name ?? sender?.name ?? outsideName ?? e.author.name,
+      kind: prev?.kind ?? kind,
       messages: (prev?.messages ?? 0) + 1,
       started: prev?.started ?? first,
       via: prev?.via ?? via,
+      ...(prev?.unnamed || sender?.unnamed || (!prev && !sender && idOnly)
+        ? { unnamed: true }
+        : {}),
     });
     first = false;
   }
-  return [...by].map(([name, p]) => {
+  return [...by].map(([id, p]) => {
     const count = `${p.messages} ${p.messages === 1 ? 'message' : 'messages'}`;
-    const parts = p.started
-      ? [p.via ? `Started it ${p.via}` : 'Started it', p.messages > 1 ? count : '']
-      : [count, p.via ?? ''];
-    return { name, kind: p.kind, detail: parts.filter(Boolean).join(' · ') };
+    const details = p.started
+      ? [p.via ? `Started the run ${p.via}` : 'Started the run', p.messages > 1 ? count : '']
+      : [p.via === 'by hand' ? `${count}, sent by hand` : p.via ? `${count} ${p.via}` : count];
+    return {
+      id,
+      name: p.name,
+      kind: p.kind,
+      details: details.filter(Boolean),
+      ...(p.unnamed ? { unnamed: true } : {}),
+      ...(p.outside ? { outside: p.outside } : {}),
+    };
   });
 }
 

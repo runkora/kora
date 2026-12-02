@@ -73,6 +73,33 @@ describe('event display', () => {
     expect(eventSummary(e('out'))).toBe('Switched to another tenant');
   });
 
+  it('lists account link events under Identity and names them', () => {
+    expect(filterParams({ ...NO_FILTERS, tab: 'identity' }).getAll('category')).toContain(
+      'identity.integration_link',
+    );
+    const e = event({
+      type: 'identity.integration_link.removed.v1',
+      data: { entity: { integration: 'github-example-org', method: 'link' }, occurred_at: '' },
+    });
+    expect(eventSummary(e)).toBe('Account link removed');
+  });
+
+  // With no account name in the payload the label is the integration alone.
+  it.each([
+    [{ integration: 'github-example-org', external_user_id: '4821' }, 'github-example-org'],
+    [
+      { integration: 'slack-engineering', external_user_id: '4821', external_display_name: 'dana' },
+      'slack-engineering/dana',
+    ],
+  ])('names an account link as %o, never by the outside id', (entity, label) => {
+    const e = event({
+      type: 'identity.integration_link.created.v1',
+      subject: `integration-links/${entity.integration}/4821`,
+      data: { entity, occurred_at: '' },
+    });
+    expect(resourceOf(e)).toEqual({ kind: 'Account link', label });
+  });
+
   it('reads a run sandbox subject as the sandbox', () => {
     const e = event({ subject: 'runs/2b4e8c1d-5f7a-4c2e-9b1d-0e6f3a8c7d21/sandbox' });
     expect(resourceOf(e)).toEqual({ kind: 'Sandbox', label: '2b4e8c1d' });

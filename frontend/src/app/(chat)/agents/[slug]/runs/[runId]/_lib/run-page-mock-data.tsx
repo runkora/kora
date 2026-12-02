@@ -8,6 +8,7 @@ import type {
   AgentType,
   RunEventSummary,
   RunGrade,
+  RunSender,
   RunSource,
   RunWithAttribution,
 } from '@runkora/shared/api';
@@ -331,9 +332,10 @@ export const eventStartedRun = (): MockRun => {
 
 /**
  * A long Slack session. Slack messages reach the run as trigger messages named by the Slack user
- * ID; two people also steered it from the page.
+ * ID; two people also steered it from the page. `sender` is who the starting delivery recorded,
+ * when the trigger's source belongs to an integration.
  */
-export const slackRun = (): MockRun => {
+export const slackRun = (sender?: RunSender): MockRun => {
   const start = '2026-10-16T01:04:00Z';
   const e = at(start);
   const thread = { label: 'Slack thread', url: 'https://app.slack.com/client/T0/C0/thread/C0-1' };
@@ -357,6 +359,7 @@ export const slackRun = (): MockRun => {
           trigger_id: '5f6e7d8c',
           trigger_name: 'help-thread',
           trigger_kind: 'webhook',
+          ...(sender ? { sender } : {}),
         },
         sources: [{ kind: 'trigger', url: thread.url, label: 'Slack thread', provider: 'slack' }],
         usage: {
@@ -410,7 +413,7 @@ export const slackRun = (): MockRun => {
       }),
       e(92, 'tool_result', { tool_use_id: 'l3', content: 'ok' }),
       slack(4_520, 'replied in', 'Only the evaluation agents, not the whole tenant.'),
-      person(7_800, 'Priya Nair', 'Use a role instead of one grant per agent; there are five.'),
+      person(7_800, 'Ana Ruiz', 'Use a role instead of one grant per agent; there are five.'),
       person(11_160, 'Alex Chen', 'Open the pull request against main when ready.'),
       e(11_200, 'tool_use', { id: 'l13', name: 'Bash', input: { command: 'gh pr create --fill' } }),
     ],

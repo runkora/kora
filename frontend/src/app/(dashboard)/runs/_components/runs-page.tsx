@@ -253,9 +253,12 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
     });
   }, []);
 
-  // A new page starts at its top, where the new runs bar shows.
+  // A new page starts at its top, where the new runs bar shows. The first load is already there.
   const top = useRef<HTMLDivElement>(null);
+  const shownPage = useRef(feed.pageIndex);
   useEffect(() => {
+    if (shownPage.current === feed.pageIndex) return;
+    shownPage.current = feed.pageIndex;
     top.current?.scrollIntoView?.({ block: 'start' });
   }, [feed.pageIndex]);
 

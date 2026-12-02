@@ -4,10 +4,11 @@
  * input, and are read into ACP's shape here so every harness renders the same way.
  */
 import type { IconName } from '@runkora/hades';
-import { PROVIDER_ICON } from '@runkora/components';
+import { PROVIDER_ICON, PROVIDER_NAME } from '@runkora/components';
 import type {
   RunBudgetStop,
   RunEventSummary,
+  RunSender,
   RunSource,
   RunWithAttribution,
 } from '@runkora/shared/api';
@@ -169,6 +170,23 @@ export function eventSummaryOf(e: RunEventSummary, origin: TriggerOrigin): Trigg
   };
 }
 
+/**
+ * An event by the run's matched sender names the person first: "Dev (justinwilkin)". An event
+ * with no outside id is the sender's only when it started the run.
+ */
+function withMatchedPerson(
+  event: TriggerEventSummary,
+  sender: RunSender | undefined,
+  starting: boolean,
+): TriggerEventSummary {
+  const actor = event.actor;
+  if (!sender?.user_name || sender.match === 'none' || actor.kind !== 'person') return event;
+  const same = actor.external_id ? actor.external_id === sender.external_id : starting;
+  if (!same) return event;
+  const name = sender.name ? `${sender.user_name} (${sender.name})` : sender.user_name;
+  return { ...event, actor: { ...actor, name } };
+}
+
 /** The provider of the delivery that started the run, from its trigger link. */
 function triggerProvider(sources: RunSource[]): RunSource['provider'] {
   return sources.find((s) => s.kind === 'trigger')?.provider;
@@ -192,23 +210,47 @@ function messageEntry(
       provider,
     };
     const name = t.fromTrigger ?? started?.trigger_name ?? 'Trigger';
+    // The run records a sender for the delivery that started it, not for one that joined.
+    const s = t.fromTrigger ? undefined : started?.sender;
+    const named = s?.user_name ?? s?.name;
+    // The outside id is not a name. A Slack event names its person by that id, so the event is no source either.
+    const sender = s && {
+      name: named ?? (provider ? `${PROVIDER_NAME[provider]} account` : 'Outside account'),
+      ...(named ? {} : { unnamed: true as const }),
+      match: s.match,
+      key: s.match !== 'none' && s.user_id ? `id:${s.user_id}` : `ext:${s.external_id}`,
+      externalId: s.external_id,
+    };
     return {
       type: 'message',
       id: t.id,
       time,
-      author: { kind: 'trigger', name, ...origin },
+      author: { kind: 'trigger', name, ...origin, ...(sender ? { sender } : {}) },
       text: t.content,
       ...(t.fromTrigger ? { joined: true } : {}),
-      ...(t.event ? { event: eventSummaryOf(t.event, origin) } : {}),
+      ...(t.event
+        ? {
+            event: withMatchedPerson(
+              eventSummaryOf(t.event, origin),
+              started?.sender,
+              !t.fromTrigger,
+            ),
+          }
+        : {}),
     };
   }
   const name = t.sender?.name || (first && run?.created_by_name) || '';
+  const principal = t.sender?.id ?? (first ? run?.created_by : undefined);
   return {
     type: 'message',
     id: t.id,
     time,
     author: name
-      ? { kind: t.sender?.type === 'AGENT' ? 'agent' : 'person', name }
+      ? {
+          kind: t.sender?.type === 'AGENT' ? 'agent' : 'person',
+          name,
+          ...(principal ? { id: principal } : {}),
+        }
       : { kind: 'person', name: '', unrecorded: true },
     text: t.content,
     ...(t.delivery === 'failed' ? { error: t.error ?? 'The message was not sent.' } : {}),

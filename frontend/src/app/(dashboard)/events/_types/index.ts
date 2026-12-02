@@ -35,7 +35,13 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'identity',
     label: 'Identity',
-    categories: ['identity.session', 'identity.pat', 'identity.delegation', 'identity.tenant'],
+    categories: [
+      'identity.session',
+      'identity.pat',
+      'identity.delegation',
+      'identity.tenant',
+      'identity.integration_link',
+    ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
   { value: 'declared', label: 'Declared', categories: ['declarative.resource'] },
@@ -126,6 +132,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
+  'identity.integration_link': 'Account link',
 };
 
 /** One short sentence saying what happened, without the principal. */
@@ -222,6 +229,7 @@ const RESOURCE_KIND: Record<string, string> = {
   sessions: 'Session',
   pats: 'Access token',
   delegations: 'Delegation',
+  'integration-links': 'Account link',
   grants: 'Grant',
   roles: 'Role',
   tenant_budgets: 'Tenant budget',
@@ -236,6 +244,11 @@ export function resourceOf(e: KoraEvent): { kind: string; label: string } {
   if (collection === 'runs' && rest[1] === 'sandbox')
     return { kind: 'Sandbox', label: shortId(rest[0] ?? '') };
   const kind = RESOURCE_KIND[collection] ?? collection;
+  // The subject ends in the outside user id, which is not shown: the integration and the account's name stand for it.
+  if (collection === 'integration-links') {
+    const account = str(e.data.entity.external_display_name);
+    return { kind, label: [rest[0] ?? '', account].filter(Boolean).join('/') };
+  }
   const name = str(e.data.entity.name);
   return { kind, label: name ?? rest.map(shortId).join('/') };
 }

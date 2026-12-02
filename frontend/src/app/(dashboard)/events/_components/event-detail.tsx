@@ -204,7 +204,13 @@ export function EventDetail({
           )}
           {!subjectShown && (
             <Fact label={resource.kind}>
-              <Text size="supporting" mono truncate title={event.subject}>
+              {/* An account link's subject ends in the outside user id, which is not shown. */}
+              <Text
+                size="supporting"
+                mono
+                truncate
+                title={resource.kind === 'Account link' ? resource.label : event.subject}
+              >
                 {resource.label}
               </Text>
             </Fact>
