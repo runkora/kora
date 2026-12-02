@@ -1020,7 +1020,7 @@ export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id: alertmanager, generic, or github and slack for an Integration's source. */
+  /** Source adapter id: alertmanager, generic, or github, slack and plane for an Integration's source. */
   provider: string;
   /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
   category?: SourceCategory;
@@ -1730,7 +1730,7 @@ export interface EventPage {
 // Integrations domain  (kora-agents read API, identity account links)
 // ---------------------------------------------------------------------------
 
-export type IntegrationProvider = 'github' | 'slack';
+export type IntegrationProvider = 'github' | 'slack' | 'plane';
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
