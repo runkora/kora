@@ -89,6 +89,8 @@ type CallerIdentity struct {
 	// Permissions is the classification's per-action upstream permissions, for
 	// adapters that mint exactly what the request needs.
 	Permissions map[string]map[string]string
+	// Git is the classification's git smart-HTTP mark.
+	Git bool
 }
 
 // Sentinel errors. Callers may test for these with errors.Is.

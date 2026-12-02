@@ -104,6 +104,27 @@ type APIKeyConfig struct {
 	// raw so that null and an empty string are refused by ValidatePlaceholderEnv
 	// and not read as absent.
 	PlaceholderEnv json.RawMessage `json:"placeholderEnv"`
+	// GitBasicUser, when set, sends the secret as the HTTP Basic password of
+	// this user on git smart-HTTP requests. Git hosts such as GitLab refuse a
+	// bearer token there.
+	GitBasicUser string `json:"gitBasicUser"`
+}
+
+// maxGitBasicUserLength bounds the gitBasicUser config value.
+const maxGitBasicUserLength = 64
+
+// validGitBasicUser accepts up to 64 printable ASCII characters other than a
+// colon, which ends the user name in HTTP Basic.
+func validGitBasicUser(user string) bool {
+	if len(user) > maxGitBasicUserLength {
+		return false
+	}
+	for i := 0; i < len(user); i++ {
+		if c := user[i]; c <= ' ' || c > '~' || c == ':' {
+			return false
+		}
+	}
+	return true
 }
 
 // ErrInvalidPlaceholderEnv is returned by ValidatePlaceholderEnv.
@@ -139,6 +160,9 @@ func ParseAPIKeyConfig(raw json.RawMessage) (APIKeyConfig, error) {
 	}
 	if dec.More() {
 		return APIKeyConfig{}, fmt.Errorf("%w: trailing data", ErrInvalidAPIKeyConfig)
+	}
+	if cfg.GitBasicUser != "" && !validGitBasicUser(cfg.GitBasicUser) {
+		return APIKeyConfig{}, fmt.Errorf("%w: gitBasicUser must be 1 to %d printable characters with no colon", ErrInvalidAPIKeyConfig, maxGitBasicUserLength)
 	}
 	if cfg.Headers == nil {
 		cfg.Headers = defaults

@@ -166,6 +166,7 @@ func (b *Broker) Authorize(ctx context.Context, claims *token.PlatformClaims, re
 		Qualifier:      cls.Qualifier,
 		AlsoAuthorized: also,
 		Permissions:    cls.Permissions,
+		Git:            cls.Git,
 	}
 	cred, err := connector.Mint(ctx, identity)
 	if err != nil {

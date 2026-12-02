@@ -3,6 +3,7 @@ package apikey_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -231,5 +232,54 @@ func TestMint_EmptyTokenFails(t *testing.T) {
 		if _, err := c.Mint(context.Background(), credentials.CallerIdentity{}); !errors.Is(err, apikey.ErrEmptySecret) {
 			t.Errorf("Mint(%q) err = %v, want ErrEmptySecret", raw, err)
 		}
+	}
+}
+
+func TestClassify_GitSmartHTTP(t *testing.T) {
+	c := mustOpen(t, "")
+	tests := []struct {
+		method, url string
+		want        string
+	}{
+		{http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack", apikey.ActionRead},
+		{http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", apikey.ActionRead},
+		{http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-receive-pack", apikey.ActionWrite},
+		{http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack", apikey.ActionWrite},
+	}
+	for _, tt := range tests {
+		req, _ := http.NewRequest(tt.method, tt.url, nil)
+		got, err := c.Classify(req)
+		if err != nil || got.Action != tt.want || !got.Git {
+			t.Errorf("Classify(%s %s) = %+v, %v; want %q marked git", tt.method, tt.url, got, err, tt.want)
+		}
+	}
+	// A REST call is classified by method and is not marked git.
+	req, _ := http.NewRequest(http.MethodGet, "https://gitlab.com/api/v4/projects/1", nil)
+	if got, _ := c.Classify(req); got.Git || got.Action != apikey.ActionRead {
+		t.Errorf("Classify(REST) = %+v, want read and not git", got)
+	}
+}
+
+func TestMint_GitBasicUser(t *testing.T) {
+	c := mustOpen(t, `{"gitBasicUser":"git"}`)
+	git, err := c.Mint(context.Background(), credentials.CallerIdentity{Git: true})
+	if err != nil {
+		t.Fatalf("Mint(git): %v", err)
+	}
+	want := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+secretToken))
+	if got := hdrs(git); got != want {
+		t.Errorf("Mint(git) = %q, want %q", got, want)
+	}
+	rest, err := c.Mint(context.Background(), credentials.CallerIdentity{})
+	if err != nil {
+		t.Fatalf("Mint(rest): %v", err)
+	}
+	if got := hdrs(rest); got != "Authorization: Bearer "+secretToken {
+		t.Errorf("Mint(rest) = %q, want the configured header", got)
+	}
+	// Without gitBasicUser a git request carries the configured headers.
+	plain, _ := mustOpen(t, "").Mint(context.Background(), credentials.CallerIdentity{Git: true})
+	if got := hdrs(plain); got != "Authorization: Bearer "+secretToken {
+		t.Errorf("Mint(git, no gitBasicUser) = %q", got)
 	}
 }

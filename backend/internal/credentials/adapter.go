@@ -152,6 +152,9 @@ type Classification struct {
 	// than everything the action's category covers. The broker passes it to
 	// Mint unchanged.
 	Permissions map[string]map[string]string
+	// Git marks a git smart-HTTP request. The broker passes it to Mint for an
+	// adapter whose upstream takes git credentials in another form.
+	Git bool
 }
 
 // ActionDeclaration describes one action an adapter can classify. The Action
