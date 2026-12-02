@@ -132,7 +132,7 @@ func TestGitHubChildren(t *testing.T) {
 	if conn.Adapter != "github_app" || conn.BaseHost != "github.com" || conn.Secret != spec.GitHub.PrivateKeyRef || !reflect.DeepEqual(conn.Config, want) {
 		t.Errorf("connection = %+v", conn)
 	}
-	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "https://api.githubcopilot.com/mcp/" || !d.Tools.MintsFromConnection() {
+	if d.Validator.Account(spec) != "example-org" || d.Tools.DefaultEndpoint(spec) != "https://api.githubcopilot.com/mcp/x/all" || !d.Tools.MintsFromConnection() {
 		t.Errorf("account %q, default endpoint %q, mints %v", d.Validator.Account(spec), d.Tools.DefaultEndpoint(spec), d.Tools.MintsFromConnection())
 	}
 	spec.Endpoints.API = "https://ghe.example.org/api/v3"
