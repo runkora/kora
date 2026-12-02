@@ -93,7 +93,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [GitHub GraphQL Authorised by the Granular Actions of Selected Fields](2026-09-29-github-graphql-field-classification.md) — `Superseded by [github-connector-route-coverage](2026-11-15-github-connector-route-coverage.md)` · 2026-09-29
 - [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) — `Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01)` · 2026-10-15
 - [Release Asset Downloads Without Connection Selection](2026-10-26-release-asset-downloads-without-connection-selection.md) — `Proposed (release-assets fallback superseded 2026-11-15)` · 2026-10-26
-- [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) — `Accepted` · 2026-11-11
+- [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) — `Accepted (Amended 2026-12-03)` · 2026-11-11
 - [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) — `Accepted` · 2026-11-15
 - [Agent Sandbox Toolchain and Connectivity Environments](2026-06-14-agent-sandbox-toolchain-and-connectivity-environments.md) — `Superseded by [sandbox-environments](2026-10-03-sandbox-environments.md)` · 2026-06-14
 - [Sandbox Environments](2026-10-03-sandbox-environments.md) — `Accepted (Amended 2026-10-08)` · 2026-10-03
@@ -180,8 +180,9 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01)` · 2026-10-24
-- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-02)` · 2026-12-01
+- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03)` · 2026-12-01
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
+- [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 
 ### Frontend & Design System
 
@@ -361,7 +362,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-08 | [StartRun Idempotent on Trigger Delivery](2026-11-08-start-run-idempotent-on-delivery.md) | Accepted | — |
 | 2026-11-09 | [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) | Accepted (Amended 2026-11-22; StatefulSet replicas, surge partition and per-agent PDB superseded in part 2026-11-23) | — |
 | 2026-11-11 | [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) | Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01) | — |
-| 2026-11-11 | [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) | Accepted | — |
+| 2026-11-11 | [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) | Accepted (Amended 2026-12-03) | — |
 | 2026-11-15 | [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) | Accepted | — |
 | 2026-11-19 | [Graders](2026-11-19-graders.md) | Proposed | — |
 | 2026-11-22 | [Agent Cold Tier](2026-11-22-agent-cold-tier.md) | Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size) | — |
@@ -369,7 +370,8 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
-| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-02) | — |
+| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |
 | 2026-12-02 | [Plane Integration](2026-12-02-plane-integration.md) | Accepted | — |
+| 2026-12-03 | [GitLab Integration](2026-12-03-gitlab-integration.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
