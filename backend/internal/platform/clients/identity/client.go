@@ -487,6 +487,17 @@ func (c *Client) ResolveIntegrationSender(ctx context.Context, bearer, tenantID,
 	return out, err
 }
 
+// ResolveObjectKey returns the key of an outside object in an integration,
+// such as a Plane project's identifier, or "" when identity cannot read it.
+func (c *Client) ResolveObjectKey(ctx context.Context, bearer, tenantID, integration, object string) (string, error) {
+	var out struct {
+		Key string `json:"key"`
+	}
+	err := c.postInternal(ctx, bearer, "/api/v1/identity/internal/integration-links/object-key",
+		map[string]string{"tenant_id": tenantID, "integration": integration, "object": object}, &out)
+	return out.Key, err
+}
+
 // SweepIntegrationLinks tells identity which integrations the tenant has.
 // Identity removes the links of every other one. bearer is the operator's own
 // platform token, and identity admits no other caller.

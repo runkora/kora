@@ -37,6 +37,14 @@ type NameReader interface {
 	DisplayName(ctx context.Context, apiURL, botToken, organization, externalUserID string) (string, error)
 }
 
+// ObjectKeyReader is implemented by an AccountReader whose events name an
+// outside object by id where its run source label shows a key.
+type ObjectKeyReader interface {
+	// ObjectKey returns the key of an object in organization, such as the
+	// identifier of a project, read with the integration's bot token.
+	ObjectKey(ctx context.Context, apiURL, botToken, organization, object string) (string, error)
+}
+
 // MemberChecker is implemented by an AccountReader whose sign-in does not
 // report the outside account the person signed in to. Identity stores a link
 // only for a member of the integration's outside account.

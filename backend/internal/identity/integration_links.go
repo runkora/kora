@@ -108,6 +108,7 @@ type LinkService struct {
 	// isPlatformToken reports whether identity signed the token.
 	isPlatformToken func(raw string) bool
 	logger          logging.Logger
+	objectKeys      *objectKeyCache
 }
 
 // NewLinkService returns the link service. callbackURL is the console route
@@ -117,6 +118,7 @@ func NewLinkService(source integrationSource, providers LinkProviders, states li
 	return &LinkService{
 		integrations: source, providers: providers, states: states, links: links,
 		callbackURL: callbackURL, isPlatformToken: isPlatformToken, logger: logger,
+		objectKeys: newObjectKeyCache(),
 	}
 }
 

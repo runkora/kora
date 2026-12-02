@@ -136,6 +136,7 @@ type Service struct {
 	// this binary's SYSTEM token. Unset records every sender as unmatched.
 	senderLinks senderLinks
 	senderToken func(context.Context) (string, error)
+	objectKeys  objectKeys
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run

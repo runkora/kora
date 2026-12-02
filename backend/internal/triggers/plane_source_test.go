@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"testing"
@@ -38,7 +39,9 @@ func planeSource(t *testing.T, sources *SourceService, config string, secret str
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := sources.Apply(context.Background(), declarative.Item{TenantID: testTenant, Name: "plane-kora", UID: "uid-plane", Generation: 1, Spec: spec, Secret: []byte(secret)})
+	res, err := sources.Apply(context.Background(), declarative.Item{
+		TenantID: testTenant, Name: "plane-kora", UID: "uid-plane", Generation: 1, Spec: spec, Secret: []byte(secret), Integration: "plane-kora",
+	})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -101,8 +104,66 @@ func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	if !ok {
 		t.Fatal("no run was started")
 	}
+	// No identity call is wired, so the label is the adapter's own.
 	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://plane.example.org/kora/projects/p-1/issues/wi-1/", Label: "Plane work item 42", Provider: "plane"}}
 	if !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v, want %+v", call.sources, want)
+	}
+}
+
+// fakeObjectKeys answers project identifiers and records each ask.
+type fakeObjectKeys struct {
+	keys  map[string]string
+	err   error
+	asked []string
+}
+
+func (f *fakeObjectKeys) ResolveObjectKey(_ context.Context, bearer, tenantID, integration, object string) (string, error) {
+	f.asked = append(f.asked, bearer+" "+tenantID+" "+integration+" "+object)
+	return f.keys[object], f.err
+}
+
+// A Plane link shows the work item key identity reads, and keeps the adapter's
+// label when identity answers no key or fails.
+func TestDeliveryLinks_PlaneKey(t *testing.T) {
+	svc, deps := newTestService(t)
+	adapter, err := deps.sources.registry.ForSource(WebhookSource{Provider: ProviderPlane, Config: map[string]any{"workspace_url": "https://plane.example.org/kora"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := WebhookSource{ID: "src-1", TenantID: testTenant, Provider: ProviderPlane, Integration: "plane-kora"}
+	doc := decodeBody([]byte(`{"data":{"id":"wi-1","project_id":"p-1","sequence_id":161}}`))
+	label := func() string {
+		links := svc.deliveryLinks(context.Background(), src, adapter, "workitem.updated", doc)
+		if len(links) != 1 {
+			t.Fatalf("links = %+v", links)
+		}
+		return links[0].Label
+	}
+	token := func(context.Context) (string, error) { return "system-token", nil }
+
+	keys := &fakeObjectKeys{keys: map[string]string{"p-1": "FAC"}}
+	svc.SetSenderLinks(nil, token)
+	svc.SetObjectKeys(keys)
+	if got := label(); got != "FAC-161" {
+		t.Errorf("label = %q, want FAC-161", got)
+	}
+	if len(keys.asked) != 1 || keys.asked[0] != "system-token "+testTenant+" plane-kora p-1" {
+		t.Errorf("asked = %q, want one ask for the project", keys.asked)
+	}
+
+	keys.err = errors.New("identity is down")
+	if got := label(); got != "Plane work item 161" {
+		t.Errorf("label on a failed lookup = %q, want the fallback", got)
+	}
+	keys.err, keys.keys = nil, nil
+	if got := label(); got != "Plane work item 161" {
+		t.Errorf("label with no key = %q, want the fallback", got)
+	}
+	// A source no Integration owns is never looked up.
+	keys.asked = nil
+	src.Integration = ""
+	if got := label(); got != "Plane work item 161" || len(keys.asked) != 0 {
+		t.Errorf("standalone source: label %q after %d asks", got, len(keys.asked))
 	}
 }

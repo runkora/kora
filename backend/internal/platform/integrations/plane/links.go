@@ -39,18 +39,38 @@ func workspaceURL(config map[string]any) (string, error) {
 	return strings.TrimRight(raw, "/"), nil
 }
 
-// SourceLinks links the work item a work item or comment event is about. A
-// payload carries the project id and the sequence number but not the
-// project's identifier, so the label is "Plane work item <number>" and the URL
-// is the one Plane's web app serves from ids.
+// SourceLinks links the work item a work item or comment event is about, with
+// the label "Plane work item <number>".
 func (a *planeAdapter) SourceLinks(eventType string, doc any) []agentsclient.RunSource {
+	return a.KeyedSourceLinks(eventType, doc, "")
+}
+
+// LinkKeyObject is the project whose identifier the link label takes. A
+// payload carries the project id and the sequence number but not the
+// project's identifier.
+func (a *planeAdapter) LinkKeyObject(eventType string, doc any) string {
+	if a.workspaceURL == "" || !strings.HasPrefix(eventType, "workitem.") || integrations.ResolvePath(doc, "data.id") == "" ||
+		integrations.ResolvePath(doc, "data.sequence_id") == "" {
+		return ""
+	}
+	return integrations.ResolvePath(doc, "data.project_id")
+}
+
+// KeyedSourceLinks links the work item, labeled <identifier>-<number> such as
+// FAC-161 when the project's identifier is known. The URL is the one Plane's
+// web app serves from ids.
+func (a *planeAdapter) KeyedSourceLinks(eventType string, doc any, identifier string) []agentsclient.RunSource {
 	project := integrations.ResolvePath(doc, "data.project_id")
 	item := integrations.ResolvePath(doc, "data.id")
 	if a.workspaceURL == "" || !strings.HasPrefix(eventType, "workitem.") || project == "" || item == "" {
 		return nil
 	}
+	seq := integrations.ResolvePath(doc, "data.sequence_id")
 	label := "Plane work item"
-	if seq := integrations.ResolvePath(doc, "data.sequence_id"); seq != "" {
+	switch {
+	case identifier != "" && seq != "":
+		label = identifier + "-" + seq
+	case seq != "":
 		label += " " + seq
 	}
 	return []agentsclient.RunSource{{

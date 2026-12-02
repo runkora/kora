@@ -124,7 +124,7 @@ Set the Plane webhook's URL and the OAuth app's redirect URI as for a GitHub App
 The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-key/mcp`, or `<endpoints.api>/mcp/http/api-key/mcp` on a self-hosted Commercial Edition. The tool gateway sends it the token as `Authorization: Bearer` and the slug as `x-workspace-slug`. Community Edition has no MCP server and no OAuth apps: set `tools.enabled: false` and leave out `accountLinking`.
 
 - kora deduplicates a delivery by the body's `event_id`. A Plane retry starts no second run.
-- A run started from a work item or comment event links the work item as `Plane work item <number>`. The payload carries no project identifier.
+- A run started from a work item or comment event links the work item by its key, such as `FAC-161`. kora reads the project identifier with the workspace token when the integration declares `accountLinking`, and labels the link `Plane work item <number>` otherwise.
 - kora reads the sender of a work item event from `data.created_by_id` or `data.updated_by_id`, and of a new comment from `data.comment.actor_id`. A comment update or delete has no sender. With `accountLinking`, it reads an unmatched sender's name from the workspace members.
 - The workspace token acts as the Plane user who created it. Changes an agent makes through it appear in Plane under that user.
 - Declare one integration for each tenant that uses a workspace. Each integration needs its own Plane webhook.

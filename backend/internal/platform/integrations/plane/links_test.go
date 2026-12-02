@@ -1,11 +1,13 @@
 package plane
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	planeclient "github.com/runkora/kora/backend/internal/platform/clients/plane"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
@@ -68,4 +70,35 @@ func TestSourceLinks(t *testing.T) {
 	if len(noSeq) != 1 || noSeq[0].Label != "Plane work item" {
 		t.Errorf("SourceLinks with no sequence id = %+v", noSeq)
 	}
+
+	// With the project's identifier the label is the work item's key.
+	doc := decodeBody(workItem)
+	if got := a.LinkKeyObject("workitem.updated", doc); got != "77682e5c-f82b-4331-9c7e-bd806e14f27f" {
+		t.Errorf("LinkKeyObject = %q, want the project id", got)
+	}
+	keyed := a.KeyedSourceLinks("workitem.updated", doc, "CON")
+	if len(keyed) != 1 || keyed[0].Label != "CON-250" || keyed[0].URL != link.URL {
+		t.Errorf("KeyedSourceLinks = %+v, want CON-250 at the same URL", keyed)
+	}
+	for _, tt := range []struct{ eventType, body string }{
+		{"cycle.updated", workItem},
+		{"workitem.created", `{"data":{"id":"i","project_id":"p"}}`},
+	} {
+		if got := a.LinkKeyObject(tt.eventType, decodeBody(tt.body)); got != "" {
+			t.Errorf("LinkKeyObject(%s) = %q, want none", tt.eventType, got)
+		}
+	}
 }
+
+func TestAccountReader_ObjectKey(t *testing.T) {
+	reader, url, seen := stub(t, map[string]string{"/api/v1/workspaces/kora/projects/p-1/": `{"id":"p-1","identifier":"FAC","name":"Factory"}`})
+	key, err := reader.ObjectKey(context.Background(), url, "plane_api_token", "kora", "p-1")
+	if err != nil || key != "FAC" || (*seen)[0].Header.Get("X-API-Key") != "plane_api_token" {
+		t.Errorf("ObjectKey = %q, %v", key, err)
+	}
+	if _, err := reader.ObjectKey(context.Background(), url, "plane_api_token", "kora", "p-2"); !errors.Is(err, planeclient.ErrNotFound) {
+		t.Errorf("ObjectKey of an unknown project = %v, want ErrNotFound", err)
+	}
+}
+
+var _ integrations.ObjectKeyReader = (*AccountReader)(nil)

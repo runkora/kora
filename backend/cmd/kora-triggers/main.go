@@ -245,6 +245,8 @@ func initController(
 	svc.SetRunChains(agentsClient, selfToken)
 	// Identity names the person behind the sender of an integration's delivery.
 	svc.SetSenderLinks(identityClient, selfToken)
+	// Identity reads the key a source link shows, such as a Plane project's identifier.
+	svc.SetObjectKeys(identityClient)
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
 	consumer.Start(ctx)
 

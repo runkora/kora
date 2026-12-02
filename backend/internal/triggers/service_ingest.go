@@ -312,7 +312,7 @@ func (s *Service) fanOut(
 		return
 	}
 
-	addSourceLinks(meta, adapter, eventType, doc)
+	addSourceLinks(meta, s.deliveryLinks(ctx, src, adapter, eventType, doc))
 	addEventSummary(meta, adapter, eventType, doc)
 
 	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)

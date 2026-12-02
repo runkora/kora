@@ -55,6 +55,15 @@ func (a *AccountReader) DisplayName(ctx context.Context, apiURL, apiToken, works
 	return nameOf(user), err
 }
 
+// ObjectKey reads the identifier of the project object names.
+func (a *AccountReader) ObjectKey(ctx context.Context, apiURL, apiToken, workspace, object string) (string, error) {
+	identifier, err := a.client.ProjectIdentifier(ctx, apiURL, apiToken, workspace, object)
+	if err != nil {
+		return "", fmt.Errorf("read plane project: %w", err)
+	}
+	return identifier, nil
+}
+
 // member finds one user among the workspace members. Plane has no read of a
 // single member by user id.
 func (a *AccountReader) member(ctx context.Context, apiURL, apiToken, workspace, externalUserID string) (planeclient.User, bool, error) {

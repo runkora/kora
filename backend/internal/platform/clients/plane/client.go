@@ -119,6 +119,21 @@ func (c *Client) WorkspaceMembers(ctx context.Context, apiURL, apiToken, slug st
 	return members, err
 }
 
+// ProjectIdentifier reads a project's identifier, such as FAC, from
+// GET /api/v1/workspaces/{slug}/projects/{id}/ with a workspace API token.
+func (c *Client) ProjectIdentifier(ctx context.Context, apiURL, apiToken, slug, projectID string) (string, error) {
+	header := http.Header{}
+	header.Set("X-API-Key", apiToken)
+	var project struct {
+		Identifier string `json:"identifier"`
+	}
+	_, err := c.call(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v1/workspaces/{slug}/projects/{id}/",
+		Params: []string{slug, projectID}, Header: header,
+	}, &project)
+	return project.Identifier, err
+}
+
 // call sends one request and decodes a 200 answer into dest. It returns the
 // status Plane answered with, or 0 when no answer came.
 func (c *Client) call(ctx context.Context, req httpclient.Request, dest any) (int, error) {

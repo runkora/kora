@@ -1,9 +1,11 @@
 package triggers
 
 import (
+	"context"
 	"encoding/json"
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // metaSourceLinks is the reserved meta key that carries a delivery's run source
@@ -23,6 +25,52 @@ const sourceProviderAlertmanager = "alertmanager"
 type sourceLinker interface {
 	// SourceLinks returns the links the delivery names, or nil when it names none.
 	SourceLinks(eventType string, doc any) []agentsclient.RunSource
+}
+
+// keyedLinker is implemented by adapters whose link label shows a key of an
+// outside object the payload names by id only, such as a Plane project's
+// identifier. Identity reads the key with the integration's bot token.
+type keyedLinker interface {
+	// LinkKeyObject returns the object whose key the label shows, "" for none.
+	LinkKeyObject(eventType string, doc any) string
+	// KeyedSourceLinks returns the links with the label built from key. An
+	// empty key gives the label SourceLinks gives.
+	KeyedSourceLinks(eventType string, doc any, key string) []agentsclient.RunSource
+}
+
+// objectKeys is the identity call that reads an object's key.
+type objectKeys interface {
+	ResolveObjectKey(ctx context.Context, bearer, tenantID, integration, object string) (string, error)
+}
+
+// SetObjectKeys turns keyed link labels on. It uses the token SetSenderLinks sets.
+func (s *Service) SetObjectKeys(keys objectKeys) { s.objectKeys = keys }
+
+// deliveryLinks returns a delivery's links. An integration's source asks
+// identity for the key a label shows. Without the key, a failed lookup or a
+// slow one, the label is the adapter's own.
+func (s *Service) deliveryLinks(ctx context.Context, src WebhookSource, adapter SourceAdapter, eventType string, doc any) []agentsclient.RunSource {
+	kl, ok := adapter.(keyedLinker)
+	if !ok || doc == nil || src.Integration == "" || s.objectKeys == nil || s.senderToken == nil {
+		return sourceLinks(adapter, eventType, doc)
+	}
+	object := kl.LinkKeyObject(eventType, doc)
+	if object == "" {
+		return sourceLinks(adapter, eventType, doc)
+	}
+	ctx, cancel := context.WithTimeout(ctx, senderResolveTimeout)
+	defer cancel()
+	key := ""
+	tok, err := s.senderToken(ctx)
+	if err == nil {
+		key, err = s.objectKeys.ResolveObjectKey(ctx, tok, src.TenantID, src.Integration, object)
+	}
+	if err != nil {
+		key = ""
+		s.logger.Warn(ctx, "could not read the key a source link shows",
+			logging.Field{Key: "source_id", Value: src.ID}, logging.Field{Key: "error", Value: err.Error()})
+	}
+	return kl.KeyedSourceLinks(eventType, doc, key)
 }
 
 // sourceLinks asks the adapter for a delivery's links.
@@ -91,8 +139,8 @@ func (a *genericAdapter) SourceLinks(_ string, doc any) []agentsclient.RunSource
 }
 
 // addSourceLinks records the delivery's links in meta, when it has any.
-func addSourceLinks(meta map[string]string, adapter SourceAdapter, eventType string, doc any) {
-	if encoded := encodeSourceLinks(sourceLinks(adapter, eventType, doc)); encoded != "" {
+func addSourceLinks(meta map[string]string, links []agentsclient.RunSource) {
+	if encoded := encodeSourceLinks(links); encoded != "" {
 		meta[metaSourceLinks] = encoded
 	}
 }

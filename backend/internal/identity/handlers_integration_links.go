@@ -46,6 +46,7 @@ func (c *LinkController) Middleware() mw.MiddlewareHandler { return nil }
 //	GET    /identity/integrations/{integration}/members    Tenant members with their link (identity:users:read).
 //	GET    /identity/integration-link-counts               Linked members per integration (identity:users:read).
 //	POST   /identity/internal/integration-links/resolve    The user behind a sender (kora-triggers only).
+//	POST   /identity/internal/integration-links/object-key The key of an object a run source label shows (kora-triggers only).
 //	POST   /identity/internal/integration-links/sweep      Remove links of deleted integrations (operator only).
 func (c *LinkController) Boot(mux *api.Mux) {
 	auth := c.base.authChain()
@@ -61,6 +62,7 @@ func (c *LinkController) Boot(mux *api.Mux) {
 		return mw.MiddlewareChain(c.base.svc.AuthMiddleware(c.logger), mw.RequireSystemCaller(c.logger, component))
 	}
 	mux.HandleWithMiddleware("POST /internal/integration-links/resolve", internal(triggersComponent), c.handleResolveSender)
+	mux.HandleWithMiddleware("POST /internal/integration-links/object-key", internal(triggersComponent), c.handleObjectKey)
 	mux.HandleWithMiddleware("POST /internal/integration-links/sweep", internal(declarative.OperatorComponent), c.handleSweepLinks)
 }
 
@@ -323,6 +325,33 @@ func (c *LinkController) handleResolveSender(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, sender)
+}
+
+type objectKeyRequest struct {
+	TenantID    string `json:"tenant_id"`
+	Integration string `json:"integration"`
+	Object      string `json:"object"`
+}
+
+// handleObjectKey returns the key a run source label shows for an outside
+// object, "" when identity cannot read it.
+func (c *LinkController) handleObjectKey(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req objectKeyRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	if req.TenantID == "" || req.Integration == "" || req.Object == "" {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeMissingField, "tenant_id, integration and object are required", nil), nil)
+		return
+	}
+	key, err := c.links.ObjectKey(ctx, req.TenantID, req.Integration, req.Object)
+	if err != nil {
+		c.fail(w, r, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]string{"key": key})
 }
 
 type sweepLinksRequest struct {
