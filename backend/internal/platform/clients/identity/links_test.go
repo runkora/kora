@@ -42,6 +42,31 @@ func TestResolveIntegrationSender(t *testing.T) {
 	}
 }
 
+func TestResolveObjectKey(t *testing.T) {
+	status := http.StatusOK
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if r.URL.Path != "/api/v1/identity/internal/integration-links/object-key" || r.Header.Get("Authorization") != "Bearer system-token" ||
+			body["tenant_id"] != "example" || body["integration"] != "plane-example" || body["object"] != "p-1" {
+			t.Errorf("request = %s %v, Authorization %q", r.URL.Path, body, r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"key":"FAC"}`))
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, logging.NewLogger())
+	if key, err := client.ResolveObjectKey(context.Background(), "system-token", "example", "plane-example", "p-1"); err != nil || key != "FAC" {
+		t.Errorf("ResolveObjectKey = %q, %v", key, err)
+	}
+	status = http.StatusBadGateway
+	if _, err := client.ResolveObjectKey(context.Background(), "system-token", "example", "plane-example", "p-1"); !errors.Is(err, ErrUnexpectedStatus) {
+		t.Errorf("a failed lookup = %v, want ErrUnexpectedStatus", err)
+	}
+}
+
 func TestSweepIntegrationLinks(t *testing.T) {
 	var got struct {
 		TenantID     string           `json:"tenant_id"`

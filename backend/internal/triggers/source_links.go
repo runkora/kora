@@ -43,12 +43,13 @@ type objectKeys interface {
 	ResolveObjectKey(ctx context.Context, bearer, tenantID, integration, object string) (string, error)
 }
 
-// SetObjectKeys turns keyed link labels on. It uses the token SetSenderLinks sets.
+// SetObjectKeys turns keyed link labels on. It needs the token source
+// SetSenderLinks sets, and without it every label is the adapter's own.
 func (s *Service) SetObjectKeys(keys objectKeys) { s.objectKeys = keys }
 
-// deliveryLinks returns a delivery's links. An integration's source asks
-// identity for the key a label shows. Without the key, a failed lookup or a
-// slow one, the label is the adapter's own.
+// deliveryLinks returns a matched delivery's links. An integration's source
+// asks identity for the key a label shows. Without the key, a failed lookup or
+// a slow one, the label is the adapter's own.
 func (s *Service) deliveryLinks(ctx context.Context, src WebhookSource, adapter SourceAdapter, eventType string, doc any) []agentsclient.RunSource {
 	kl, ok := adapter.(keyedLinker)
 	if !ok || doc == nil || src.Integration == "" || s.objectKeys == nil || s.senderToken == nil {
@@ -58,15 +59,10 @@ func (s *Service) deliveryLinks(ctx context.Context, src WebhookSource, adapter 
 	if object == "" {
 		return sourceLinks(adapter, eventType, doc)
 	}
-	ctx, cancel := context.WithTimeout(ctx, senderResolveTimeout)
-	defer cancel()
-	key := ""
-	tok, err := s.senderToken(ctx)
-	if err == nil {
-		key, err = s.objectKeys.ResolveObjectKey(ctx, tok, src.TenantID, src.Integration, object)
-	}
+	key, err := askIdentity(ctx, s.senderToken, func(ctx context.Context, tok string) (string, error) {
+		return s.objectKeys.ResolveObjectKey(ctx, tok, src.TenantID, src.Integration, object)
+	})
 	if err != nil {
-		key = ""
 		s.logger.Warn(ctx, "could not read the key a source link shows",
 			logging.Field{Key: "source_id", Value: src.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
@@ -136,11 +132,4 @@ func (a *genericAdapter) SourceLinks(_ string, doc any) []agentsclient.RunSource
 		out = append(out, agentsclient.RunSource{Kind: sourceKindTrigger, URL: link, Label: label})
 	}
 	return out
-}
-
-// addSourceLinks records the delivery's links in meta, when it has any.
-func addSourceLinks(meta map[string]string, links []agentsclient.RunSource) {
-	if encoded := encodeSourceLinks(links); encoded != "" {
-		meta[metaSourceLinks] = encoded
-	}
 }

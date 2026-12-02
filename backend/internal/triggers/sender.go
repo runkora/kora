@@ -121,31 +121,43 @@ func (s *Service) resolveSender(ctx context.Context, src WebhookSource, delivery
 	return sender
 }
 
-// lookUpSender fetches the token and makes the identity call, and returns
-// after senderResolveTimeout whatever either is doing. The token source can
-// wait on a lock that does not watch the context.
+// lookUpSender asks identity who the sender is.
 func (s *Service) lookUpSender(ctx context.Context, src WebhookSource, externalID string) (identityclient.ResolvedSender, error) {
+	return askIdentity(ctx, s.senderToken, func(ctx context.Context, tok string) (identityclient.ResolvedSender, error) {
+		return s.senderLinks.ResolveIntegrationSender(ctx, tok, src.TenantID, src.Integration, externalID)
+	})
+}
+
+// askIdentity fetches the token and makes one identity call, and returns
+// after senderResolveTimeout whatever either is doing. The token source can
+// wait on a lock that does not watch the context. A failed call returns the
+// zero value.
+func askIdentity[T any](ctx context.Context, token func(context.Context) (string, error), call func(context.Context, string) (T, error)) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, senderResolveTimeout)
 	defer cancel()
 	type answer struct {
-		sender identityclient.ResolvedSender
-		err    error
+		value T
+		err   error
 	}
 	done := make(chan answer, 1)
 	go func() {
-		tok, err := s.senderToken(ctx)
+		tok, err := token(ctx)
 		if err != nil {
 			done <- answer{err: err}
 			return
 		}
-		sender, err := s.senderLinks.ResolveIntegrationSender(ctx, tok, src.TenantID, src.Integration, externalID)
-		done <- answer{sender, err}
+		v, err := call(ctx, tok)
+		done <- answer{v, err}
 	}()
+	var zero T
 	select {
 	case a := <-done:
-		return a.sender, a.err
+		if a.err != nil {
+			return zero, a.err
+		}
+		return a.value, nil
 	case <-ctx.Done():
-		return identityclient.ResolvedSender{}, ctx.Err()
+		return zero, ctx.Err()
 	}
 }
 

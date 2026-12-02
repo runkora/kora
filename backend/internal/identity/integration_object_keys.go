@@ -79,7 +79,7 @@ func (s *LinkService) ObjectKey(ctx context.Context, tenantID, integration, obje
 	}
 	key, err := reader.ObjectKey(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, object)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrSenderLookupFailed, err)
+		return "", fmt.Errorf("%w: %w", ErrObjectKeyLookupFailed, err)
 	}
 	s.objectKeys.put(cacheID, key)
 	return key, nil

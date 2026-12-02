@@ -42,6 +42,9 @@ var (
 	// ErrSenderLookupFailed is returned when email matching cannot read the
 	// sender from the outside system.
 	ErrSenderLookupFailed = errors.New("the outside system did not answer the sender lookup")
+	// ErrObjectKeyLookupFailed is returned when the outside system does not
+	// answer the read of an object's key.
+	ErrObjectKeyLookupFailed = errors.New("the outside system did not answer the object key lookup")
 )
 
 // Link states the API reports.

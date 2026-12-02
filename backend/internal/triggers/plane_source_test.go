@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -79,6 +80,15 @@ func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
+	keys := &fakeObjectKeys{keys: map[string]string{"p-1": "FAC"}}
+	svc.SetSenderLinks(nil, func(context.Context) (string, error) { return "system-token", nil })
+	svc.SetObjectKeys(keys)
+
+	// A delivery no trigger matches asks identity for no key.
+	unmatched := []byte(`{"version":"v2","event_id":"ev-0","event":"workitem.updated","data":{"id":"wi-0","project_id":"p-1","sequence_id":41,"state_id":"s-open"}}`)
+	if ingest, err := svc.Ingest(ctx, sourceID, planeHeaders(secret, "d-0", unmatched), unmatched); err != nil || ingest.Outcome != IngestAccepted {
+		t.Fatalf("unmatched delivery = (%+v, %v)", ingest, err)
+	}
 
 	body := []byte(`{"version":"v2","delivery_id":"d-1","event_id":"ev-1","event":"workitem.updated",` +
 		`"data":{"id":"wi-1","project_id":"p-1","name":"Fix the login","sequence_id":42,"state_id":"s-done","updated_by_id":"u-1"},"previous_attributes":{"state_id":"s-open"}}`)
@@ -104,10 +114,12 @@ func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	if !ok {
 		t.Fatal("no run was started")
 	}
-	// No identity call is wired, so the label is the adapter's own.
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://plane.example.org/kora/projects/p-1/issues/wi-1/", Label: "Plane work item 42", Provider: "plane"}}
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://plane.example.org/kora/projects/p-1/issues/wi-1/", Label: "FAC-42", Provider: "plane"}}
 	if !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v, want %+v", call.sources, want)
+	}
+	if len(keys.asked) != 1 {
+		t.Errorf("identity asked %d times, want once for the matched delivery", len(keys.asked))
 	}
 }
 
@@ -160,7 +172,18 @@ func TestDeliveryLinks_PlaneKey(t *testing.T) {
 	if got := label(); got != "Plane work item 161" {
 		t.Errorf("label with no key = %q, want the fallback", got)
 	}
+	// A token source that does not watch the context still ends at the timeout.
+	release := make(chan struct{})
+	defer close(release)
+	svc.SetSenderLinks(nil, func(context.Context) (string, error) { <-release; return "late", nil })
+	keys.keys = map[string]string{"p-1": "FAC"}
+	start := time.Now()
+	if got := label(); got != "Plane work item 161" || time.Since(start) > senderResolveTimeout+time.Second {
+		t.Errorf("blocked token: label %q after %v, want the fallback within the timeout", got, time.Since(start))
+	}
+
 	// A source no Integration owns is never looked up.
+	svc.SetSenderLinks(nil, token)
 	keys.asked = nil
 	src.Integration = ""
 	if got := label(); got != "Plane work item 161" || len(keys.asked) != 0 {

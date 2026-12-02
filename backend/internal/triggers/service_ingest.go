@@ -312,7 +312,6 @@ func (s *Service) fanOut(
 		return
 	}
 
-	addSourceLinks(meta, s.deliveryLinks(ctx, src, adapter, eventType, doc))
 	addEventSummary(meta, adapter, eventType, doc)
 
 	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)
@@ -367,12 +366,11 @@ func (s *Service) fanOut(
 		s.outcomes.derive(ctx, deliveryID)
 		return
 	}
-	// Identity is asked only about a delivery that a trigger matched.
-	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != nil {
-		for _, m := range matched {
-			addSenderFields(m.fields, src.Provider, *sender)
-		}
+	fields := make([]map[string]string, len(matched))
+	for i, m := range matched {
+		fields[i] = m.fields
 	}
+	s.addMatchedContext(ctx, src, deliveryID, a.sender, adapter, eventType, doc, fields)
 
 	// Record an outcome for every matched trigger, then derive the delivery's
 	// summary once. The summary is never written inside this loop: doing so
@@ -390,6 +388,23 @@ func (s *Service) fanOut(
 	if queued == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
+	}
+}
+
+// addMatchedContext puts the sender and the source links of a delivery a
+// trigger matched into each matched trigger's fields. Identity is asked only
+// about a matched delivery.
+func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender,
+	adapter SourceAdapter, eventType string, doc any, fields []map[string]string) {
+	if who := s.attributeSender(ctx, src, deliveryID, sender); who != nil {
+		for _, f := range fields {
+			addSenderFields(f, src.Provider, *who)
+		}
+	}
+	if links := encodeSourceLinks(s.deliveryLinks(ctx, src, adapter, eventType, doc)); links != "" {
+		for _, f := range fields {
+			f[metaSourceLinks] = links
+		}
 	}
 }
 

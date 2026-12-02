@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -108,6 +110,8 @@ func linkError(err error) *api.APIError {
 		return &api.APIError{Code: "sign_in_failed", Message: "The provider refused the sign-in.", StatusCode: http.StatusBadGateway}
 	case errors.Is(err, ErrSenderLookupFailed):
 		return &api.APIError{Code: "sender_lookup_failed", Message: "The provider did not answer the sender lookup.", StatusCode: http.StatusBadGateway}
+	case errors.Is(err, ErrObjectKeyLookupFailed):
+		return &api.APIError{Code: "object_key_lookup_failed", Message: "The provider did not answer the object key lookup.", StatusCode: http.StatusBadGateway}
 	case errors.Is(err, ErrLinkingUnavailable), errors.Is(err, ErrIntegrationSecretMissing):
 		return api.ServiceUnavailableError("linking_unavailable", "Account linking is not available for this integration.", nil)
 	default:
@@ -344,6 +348,12 @@ func (c *LinkController) handleObjectKey(w http.ResponseWriter, r *http.Request)
 	if req.TenantID == "" || req.Integration == "" || req.Object == "" {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ValidationError(api.ErrCodeMissingField, "tenant_id, integration and object are required", nil), nil)
+		return
+	}
+	// The object becomes a path segment of the outside system's API.
+	if _, err := uuid.Parse(req.Object); err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeInvalidField, "object must be a UUID", nil), nil)
 		return
 	}
 	key, err := c.links.ObjectKey(ctx, req.TenantID, req.Integration, req.Object)

@@ -30,6 +30,10 @@ func objectKeyHarness(linking bool) (*linkHarness, *fakeKeys) {
 	}
 	h.source.entries = append(h.source.entries, in)
 	h.svc.providers = func(p, _ string, _ map[string]string) (LinkProvider, bool) {
+		if p == "github" {
+			// A reader that reads no keys.
+			return LinkProvider{Reader: &fakeReader{}}, true
+		}
 		return LinkProvider{Reader: reader}, p == "plane"
 	}
 	return h, reader
@@ -63,7 +67,7 @@ func TestLinkService_ObjectKey(t *testing.T) {
 	h, reader = objectKeyHarness(true)
 	reader.err = errors.New("plane is down")
 	for range 2 {
-		if key, err := h.svc.ObjectKey(ctx, "t1", "plane-kora", "p-fac"); !errors.Is(err, ErrSenderLookupFailed) || key != "" {
+		if key, err := h.svc.ObjectKey(ctx, "t1", "plane-kora", "p-fac"); !errors.Is(err, ErrObjectKeyLookupFailed) || key != "" {
 			t.Errorf("ObjectKey on a failed read = %q, %v", key, err)
 		}
 	}
