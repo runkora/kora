@@ -64,6 +64,14 @@ func (p *Proxy) CallTool(ctx context.Context, srv Server, toolName string, args 
 		}
 	}()
 
+	// The SDK sends a tool's Mcp-Param headers only for a tool listed in the
+	// session, and servers such as GitHub's refuse a call without them.
+	for _, lerr := range session.Tools(cctx, nil) {
+		if lerr != nil {
+			return nil, fmt.Errorf("list upstream tools %q: %w", srv.Name, upstream.upstreamError(lerr))
+		}
+	}
+
 	var arguments any
 	if len(args) > 0 {
 		if uerr := json.Unmarshal(args, &arguments); uerr != nil {
