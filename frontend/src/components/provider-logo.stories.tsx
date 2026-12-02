@@ -19,6 +19,8 @@ export const Slack: Story = { args: { provider: 'slack' } };
 
 export const Plane: Story = { args: { provider: 'plane' } };
 
+export const GitLab: Story = { args: { provider: 'gitlab' } };
+
 export const Sizes: Story = {
   render: () => (
     <Stack direction="horizontal" align="center" gap="snug">

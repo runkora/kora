@@ -447,7 +447,7 @@ export interface RunSource {
   url: string;
   label: string;
   /** The system the link points into; picks the chip's icon. */
-  provider?: 'github' | 'slack' | 'alertmanager' | 'plane';
+  provider?: 'github' | 'slack' | 'alertmanager' | 'plane' | 'gitlab';
 }
 
 /** The person or agent who sent a message to a run. Absent on trigger messages and older runs. */
@@ -1013,14 +1013,14 @@ export interface UpdateAgentTypeRequest {
 
 /**
  * A webhook source is a registered inbound origin of webhook deliveries, such as
- * an Alertmanager or a generic sender. A GitHub, Slack or Plane source comes
+ * an Alertmanager or a generic sender. A GitHub, Slack, Plane or GitLab source comes
  * from an Integration. Mirrors Go: triggers.WebhookSource.
  */
 export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id: alertmanager, generic, or github, slack and plane for an Integration's source. */
+  /** Source adapter id: alertmanager, generic, or github, slack, plane and gitlab for an Integration's source. */
   provider: string;
   /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
   category?: SourceCategory;
@@ -1730,7 +1730,7 @@ export interface EventPage {
 // Integrations domain  (kora-agents read API, identity account links)
 // ---------------------------------------------------------------------------
 
-export type IntegrationProvider = 'github' | 'slack' | 'plane';
+export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab';
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
