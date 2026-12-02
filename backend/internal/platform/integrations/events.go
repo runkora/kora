@@ -19,9 +19,9 @@ var (
 	// ErrOutsideAccount is returned by Verify for an authentic delivery from
 	// outside the integration's account, such as a project outside its group.
 	ErrOutsideAccount = errors.New("delivery from outside the integration's account")
-	// ErrStandardWebhooksKey is returned for a Standard Webhooks secret that
+	// errStandardWebhooksKey is returned for a Standard Webhooks secret that
 	// does not decode to a key.
-	ErrStandardWebhooksKey = errors.New("a Standard Webhooks secret must be base64, with an optional whsec_ prefix")
+	errStandardWebhooksKey = errors.New("a Standard Webhooks secret must be base64, with an optional whsec_ prefix")
 )
 
 // Standard Webhooks constants. The window bounds how far a delivery's
@@ -35,7 +35,7 @@ const (
 func StandardWebhooksKey(secret string) ([]byte, error) {
 	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, StandardWebhooksSecretPrefix))
 	if err != nil || len(key) == 0 {
-		return nil, ErrStandardWebhooksKey
+		return nil, errStandardWebhooksKey
 	}
 	return key, nil
 }

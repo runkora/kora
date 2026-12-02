@@ -16,6 +16,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -182,12 +183,12 @@ func TestGenericVerify_StandardWebhooks(t *testing.T) {
 	good := standardSignature(key, "msg_1", ts, body)
 	bad := standardSignature([]byte("another key entirely"), "msg_1", ts, body)
 
-	for _, secret := range []string{standardWebhooksSecretPrefix + encoded, encoded} {
+	for _, secret := range []string{integrations.StandardWebhooksSecretPrefix + encoded, encoded} {
 		if err := a.Verify(secret, standardHeaders("msg_1", ts, good), body); err != nil {
 			t.Errorf("secret %q: Verify = %v, want nil", secret[:6], err)
 		}
 	}
-	secret := standardWebhooksSecretPrefix + encoded
+	secret := integrations.StandardWebhooksSecretPrefix + encoded
 	cases := map[string]struct {
 		headers http.Header
 		ok      bool
@@ -371,7 +372,7 @@ func TestCreateSource_GenericSecrets(t *testing.T) {
 		}
 	}
 	std, _ := createGeneric(t, deps.sources, methodConfig(genericStandardWebhooks), "")
-	key, ok := strings.CutPrefix(std.Secret, standardWebhooksSecretPrefix)
+	key, ok := strings.CutPrefix(std.Secret, integrations.StandardWebhooksSecretPrefix)
 	if raw, err := base64.StdEncoding.DecodeString(key); !ok || err != nil || len(raw) != 32 {
 		t.Errorf("generated Standard Webhooks secret %q, want whsec_ and 32 base64 bytes", std.Secret)
 	}
@@ -658,7 +659,7 @@ func TestIngest_GenericBearerAndStandardWebhooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(std.Secret, standardWebhooksSecretPrefix))
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(std.Secret, integrations.StandardWebhooksSecretPrefix))
 	if err != nil {
 		t.Fatal(err)
 	}

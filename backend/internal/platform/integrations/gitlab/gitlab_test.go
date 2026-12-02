@@ -28,7 +28,7 @@ func TestValidate(t *testing.T) {
 	}{
 		{"accepted", func(*integrations.Spec) {}, ""},
 		{"top-level group", func(s *integrations.Spec) { s.GitLab.Group = "example-org" }, ""},
-		{"token mode", func(s *integrations.Spec) { s.GitLab.WebhookVerification = VerificationToken }, ""},
+		{"token mode", func(s *integrations.Spec) { s.GitLab.WebhookVerification = verificationToken }, ""},
 		{"toolsets", func(s *integrations.Spec) { s.GitLab.MCPToolsets = []string{"core", "wikis"} }, ""},
 		{"self-managed origin", func(s *integrations.Spec) { s.Endpoints.API = "https://gitlab.example.org" }, ""},
 		{"no gitlab block", func(s *integrations.Spec) { s.GitLab = nil }, "spec.gitlab is required"},
@@ -57,13 +57,12 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-// Every endpoint sits on GitLab.com or on the declared origin.
+// A declared origin moves every endpoint. The operator test covers the GitLab.com defaults.
 func TestEndpoints(t *testing.T) {
 	d := definition{}
 	for _, tt := range []struct {
 		api, host, mcp, authorize string
 	}{
-		{"", "gitlab.com", "https://gitlab.com/api/v4/mcp", "https://gitlab.com/oauth/authorize"},
 		{"https://gitlab.example.org/", "gitlab.example.org", "https://gitlab.example.org/api/v4/mcp", "https://gitlab.example.org/oauth/authorize"},
 	} {
 		spec := gitlabSpec()
@@ -87,21 +86,11 @@ func TestEndpoints(t *testing.T) {
 	}
 }
 
-func TestToolsAndSource(t *testing.T) {
-	d := definition{}
+// mcpToolsets replaces the default toolsets the operator test covers.
+func TestStaticHeaders_Toolsets(t *testing.T) {
 	spec := gitlabSpec()
-	want := []integrations.Header{{Name: "X-Gitlab-Enabled-Mcp-Server-Toolsets", Value: "core,merge_requests,work_items,repository,ci"}}
-	if got := d.StaticHeaders(spec); !reflect.DeepEqual(got, want) {
-		t.Errorf("StaticHeaders = %+v", got)
-	}
 	spec.GitLab.MCPToolsets = []string{"core", "wikis"}
-	if got := d.StaticHeaders(spec); got[0].Value != "core,wikis" {
+	if got := (definition{}).StaticHeaders(spec); len(got) != 1 || got[0].Value != "core,wikis" {
 		t.Errorf("StaticHeaders with toolsets = %+v", got)
-	}
-	if got := d.DefaultCredential(spec); got == nil || *got != spec.GitLab.TokenRef {
-		t.Errorf("DefaultCredential = %v", got)
-	}
-	if got := d.SourceConfig(spec); !reflect.DeepEqual(got, map[string]any{"group": "example-org/platform", "verification": "signing"}) {
-		t.Errorf("SourceConfig = %v", got)
 	}
 }

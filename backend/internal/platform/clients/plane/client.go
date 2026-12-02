@@ -5,9 +5,7 @@ package plane
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -18,8 +16,6 @@ import (
 const (
 	tracerName    = "github.com/runkora/kora/backend/internal/platform/clients/plane"
 	clientTimeout = 10 * time.Second
-	// maxBody bounds an answer from an endpoint an Integration declares.
-	maxBody = 1 << 20
 )
 
 var (
@@ -30,6 +26,9 @@ var (
 	// ErrRefused is returned when Plane refuses a code exchange.
 	ErrRefused = errors.New("plane refused the oauth code")
 )
+
+// providerErrors are the sentinels the shared provider calls return.
+var providerErrors = httpclient.ProviderErrors{NotFound: ErrNotFound, Unexpected: ErrUnexpectedStatus, Refused: ErrRefused}
 
 // Client is a typed Plane API client. Every call takes its URL: the endpoints
 // are declared per integration.
@@ -66,33 +65,7 @@ type User struct {
 // ExchangeCode redeems a sign-in code at tokenURL with the authorization_code
 // grant and returns the user access token.
 func (c *Client) ExchangeCode(ctx context.Context, tokenURL, clientID, clientSecret, code, redirectURI string) (string, error) {
-	u, err := url.Parse(tokenURL)
-	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("%w: %q is not an absolute URL", httpclient.ErrBuildRequest, tokenURL)
-	}
-	form := url.Values{
-		"grant_type": {"authorization_code"}, "client_id": {clientID}, "client_secret": {clientSecret},
-		"code": {code}, "redirect_uri": {redirectURI},
-	}
-	header := http.Header{}
-	header.Set("Content-Type", "application/x-www-form-urlencoded")
-	header.Set("Accept", "application/json")
-	var out struct {
-		AccessToken string `json:"access_token"`
-		Error       string `json:"error"`
-	}
-	status, err := c.call(ctx, httpclient.Request{
-		Method: http.MethodPost, BaseURL: u.Scheme + "://" + u.Host, Path: u.Path, Header: header, Body: strings.NewReader(form.Encode()),
-	}, &out)
-	switch {
-	case status == http.StatusBadRequest || status == http.StatusUnauthorized:
-		return "", fmt.Errorf("%w: status %d", ErrRefused, status)
-	case err != nil:
-		return "", err
-	case out.AccessToken == "":
-		return "", fmt.Errorf("%w: %s", ErrRefused, httpclient.ProviderErrorCode(out.Error))
-	}
-	return out.AccessToken, nil
+	return c.ExchangeAuthorizationCode(ctx, tokenURL, clientID, clientSecret, code, redirectURI, providerErrors)
 }
 
 // CurrentUser reads GET /api/v1/users/me/ with a user access token.
@@ -134,24 +107,7 @@ func (c *Client) ProjectIdentifier(ctx context.Context, apiURL, apiToken, slug, 
 	return project.Identifier, err
 }
 
-// call sends one request and decodes a 200 answer into dest. It returns the
-// status Plane answered with, or 0 when no answer came.
+// call sends one request and decodes a 200 answer into dest.
 func (c *Client) call(ctx context.Context, req httpclient.Request, dest any) (int, error) {
-	_, span, resp, err := c.Do(ctx, req)
-	defer span.End()
-	if err != nil {
-		return 0, fmt.Errorf("plane %s call: %w", req.Path, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return resp.StatusCode, c.RecordError(span, ErrNotFound)
-	default:
-		// The body is left unread: an endpoint that echoes the request would
-		// put the client secret or the token in the span and the log.
-		return resp.StatusCode, fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
-	}
-	resp.Body = http.MaxBytesReader(nil, resp.Body, maxBody)
-	return resp.StatusCode, c.DecodeJSON(span, resp, dest)
+	return c.CallJSON(ctx, req, dest, providerErrors)
 }

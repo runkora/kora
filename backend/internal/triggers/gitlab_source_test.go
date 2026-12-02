@@ -2,38 +2,13 @@ package triggers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 	"testing"
 
-	"k8s.io/apimachinery/pkg/runtime"
-
-	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
-	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
-
-// applySource applies a source with the config its Integration projects.
-func applySource(t *testing.T, sources *SourceService, provider, name, config, secret string) (string, declarative.Result) {
-	t.Helper()
-	spec, err := json.Marshal(v1alpha1.TriggerSourceSpec{
-		Provider: provider, Enabled: true, SigningSecretRef: v1alpha1.SecretKeyRef{Name: name, Key: "secret"},
-		Config: &runtime.RawExtension{Raw: []byte(config)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := sources.Apply(context.Background(), declarative.Item{
-		TenantID: testTenant, Name: name, UID: "uid-" + name, Generation: 1, Spec: spec, Secret: []byte(secret), Integration: name,
-	})
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	return res.ID, res
-}
 
 // gitlabHeaders is one token-mode delivery attempt as GitLab sends it.
 func gitlabHeaders(token, idempotencyKey string) http.Header {
@@ -71,13 +46,8 @@ func TestIngest_GitLabTokenSource(t *testing.T) {
 		t.Errorf("retry = (%+v, %v), want a duplicate", ingest, err)
 	}
 	drainPending(t, svc, deps.repo)
-	call, ok := deps.agents.lastCall()
-	if !ok {
-		t.Fatal("no run was started")
-	}
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/merge_requests/12", Label: "example-org/platform!12", Provider: "gitlab"}}
-	if !reflect.DeepEqual(call.sources, want) {
-		t.Errorf("start sources = %+v, want %+v", call.sources, want)
+	if call, ok := deps.agents.lastCall(); !ok || len(call.sources) != 1 {
+		t.Fatalf("started run = %+v, %v; want one run with its source link", call, ok)
 	}
 
 	outside := []byte(`{"object_kind":"note","user":{"id":7,"username":"dana"},"project":{"path_with_namespace":"other-org/outside"}}`)

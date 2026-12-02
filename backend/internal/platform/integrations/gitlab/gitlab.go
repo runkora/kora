@@ -34,8 +34,8 @@ const (
 
 // Verification modes of spec.gitlab.webhookVerification.
 const (
-	VerificationSigning = "signing"
-	VerificationToken   = "token"
+	verificationSigning = "signing"
+	verificationToken   = "token"
 )
 
 // defaultToolsets leaves out duo_agent_platform, whose tools start GitLab Duo
@@ -84,7 +84,7 @@ func validateBlock(g *integrations.GitLabSpec) error {
 		return fmt.Errorf("%w: spec.gitlab.tokenRef needs a name and a key", integrations.ErrInvalid)
 	case g.WebhookSecretRef.Name == "" || g.WebhookSecretRef.Key == "":
 		return fmt.Errorf("%w: spec.gitlab.webhookSecretRef needs a name and a key", integrations.ErrInvalid)
-	case g.WebhookVerification != "" && g.WebhookVerification != VerificationSigning && g.WebhookVerification != VerificationToken:
+	case g.WebhookVerification != "" && g.WebhookVerification != verificationSigning && g.WebhookVerification != verificationToken:
 		return fmt.Errorf("%w: spec.gitlab.webhookVerification must be signing or token", integrations.ErrInvalid)
 	}
 	for _, ts := range g.MCPToolsets {
@@ -115,7 +115,7 @@ func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRe
 func (definition) SourceConfig(spec integrations.Spec) map[string]any {
 	return map[string]any{
 		groupKey:        spec.GitLab.Group,
-		verificationKey: cmp.Or(spec.GitLab.WebhookVerification, VerificationSigning),
+		verificationKey: cmp.Or(spec.GitLab.WebhookVerification, verificationSigning),
 	}
 }
 

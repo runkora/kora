@@ -40,9 +40,6 @@ const genericEventTypeDefault = "webhook"
 // maxGenericPrefixBytes bounds the signature prefix an hmac_sha256 source strips.
 const maxGenericPrefixBytes = 32
 
-// standardWebhooksSecretPrefix marks a Standard Webhooks secret. It is optional on a supplied secret.
-const standardWebhooksSecretPrefix = integrations.StandardWebhooksSecretPrefix
-
 // headerNamePattern is the RFC 9110 token grammar an HTTP header name follows.
 var headerNamePattern = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 
@@ -394,15 +391,6 @@ func (a *genericAdapter) verifyStandardWebhooks(secret string, headers http.Head
 	return integrations.VerifyStandardWebhooks(secret, headers, body, now())
 }
 
-// standardWebhooksKey decodes a Standard Webhooks secret into its HMAC key.
-func standardWebhooksKey(secret string) ([]byte, error) {
-	key, err := integrations.StandardWebhooksKey(secret)
-	if err != nil {
-		return nil, fmt.Errorf("%w: signing_secret must be base64, with an optional %s prefix", ErrValidation, standardWebhooksSecretPrefix)
-	}
-	return key, nil
-}
-
 // DeliveryID is the hex SHA-256 of the body. An empty body has no id and is refused.
 func (a *genericAdapter) DeliveryID(_ http.Header, body []byte) string {
 	if len(body) == 0 {
@@ -432,8 +420,9 @@ func (a *genericAdapter) Schema() []byte { return nil }
 // CheckSuppliedSecret refuses a supplied secret the method cannot use.
 func (a *genericSuppliedAdapter) CheckSuppliedSecret(secret string) error {
 	if a.cfg.Verification.Method == genericStandardWebhooks {
-		_, err := standardWebhooksKey(secret)
-		return err
+		if _, err := integrations.StandardWebhooksKey(secret); err != nil {
+			return fmt.Errorf("%w: signing_secret must be base64, with an optional %s prefix", ErrValidation, integrations.StandardWebhooksSecretPrefix)
+		}
 	}
 	return nil
 }
@@ -447,5 +436,5 @@ func (a *genericSuppliedAdapter) GenerateSecret() (string, error) {
 	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
 		return "", fmt.Errorf("generate secret: %w", err)
 	}
-	return standardWebhooksSecretPrefix + base64.StdEncoding.EncodeToString(buf), nil
+	return integrations.StandardWebhooksSecretPrefix + base64.StdEncoding.EncodeToString(buf), nil
 }

@@ -29,8 +29,6 @@ type gitlabAdapter struct {
 	// for the registered adapter, which refuses every delivery.
 	group        string
 	verification string
-	// now is the clock for the signing window. nil means time.Now.
-	now func() time.Time
 }
 
 func (a *gitlabAdapter) Provider() string { return Provider }
@@ -45,25 +43,21 @@ func (a *gitlabAdapter) ValidateConfig(config map[string]any) error {
 func (a *gitlabAdapter) ForSource(config map[string]any) (integrations.EventAdapter, error) {
 	group, _ := config[groupKey].(string)
 	verification, _ := config[verificationKey].(string)
-	if !groupPattern.MatchString(group) || (verification != VerificationSigning && verification != VerificationToken) {
+	if !groupPattern.MatchString(group) || (verification != verificationSigning && verification != verificationToken) {
 		return nil, ErrInvalidConfig
 	}
-	return &gitlabAdapter{group: group, verification: verification, now: a.now}, nil
+	return &gitlabAdapter{group: group, verification: verification}, nil
 }
 
 // Verify checks the delivery with the source's mode, then refuses a delivery
 // whose project or group path is outside the group with ErrOutsideAccount.
 func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) error {
 	switch a.verification {
-	case VerificationSigning:
-		now := time.Now
-		if a.now != nil {
-			now = a.now
-		}
-		if err := integrations.VerifyStandardWebhooks(secret, headers, body, now()); err != nil {
+	case verificationSigning:
+		if err := integrations.VerifyStandardWebhooks(secret, headers, body, time.Now()); err != nil {
 			return err
 		}
-	case VerificationToken:
+	case verificationToken:
 		token := headers.Get("X-Gitlab-Token")
 		if token == "" || !hmac.Equal([]byte(token), []byte(secret)) {
 			return integrations.ErrSignatureInvalid
@@ -104,7 +98,7 @@ func (a *gitlabAdapter) insideGroup(body []byte) bool {
 // CheckSuppliedSecret refuses a signing source's secret that is not a
 // Standard Webhooks key. Such a source would refuse every delivery.
 func (a *gitlabAdapter) CheckSuppliedSecret(secret string) error {
-	if a.verification != VerificationSigning {
+	if a.verification != verificationSigning {
 		return nil
 	}
 	if _, err := integrations.StandardWebhooksKey(secret); err != nil {

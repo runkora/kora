@@ -29,9 +29,9 @@ const (
 		`"project":{"path_with_namespace":"example-org/platform"}}`
 )
 
-func sourceAdapter(t *testing.T, verification string, now time.Time) *gitlabAdapter {
+func sourceAdapter(t *testing.T, verification string) *gitlabAdapter {
 	t.Helper()
-	a, err := (&gitlabAdapter{now: func() time.Time { return now }}).ForSource(map[string]any{"group": "example-org", "verification": verification})
+	a, err := (&gitlabAdapter{}).ForSource(map[string]any{"group": "example-org", "verification": verification})
 	if err != nil {
 		t.Fatalf("ForSource: %v", err)
 	}
@@ -50,19 +50,13 @@ func sign(key []byte, id string, ts time.Time, body string) http.Header {
 }
 
 func TestVerify_Signing(t *testing.T) {
-	now := time.Unix(1796223182, 0)
 	key := []byte("0123456789abcdef0123456789abcdef")
 	secret := integrations.StandardWebhooksSecretPrefix + base64.StdEncoding.EncodeToString(key)
-	a := sourceAdapter(t, VerificationSigning, now)
+	a := sourceAdapter(t, verificationSigning)
 
-	if err := a.Verify(secret, sign(key, "d-1", now, issuePayload), []byte(issuePayload)); err != nil {
+	// The shared check's window and key cases are tested with the generic adapter.
+	if err := a.Verify(secret, sign(key, "d-1", time.Now(), issuePayload), []byte(issuePayload)); err != nil {
 		t.Errorf("Verify(signed) = %v", err)
-	}
-	if err := a.Verify(secret, sign([]byte("another key of thirty-two bytes!"), "d-1", now, issuePayload), []byte(issuePayload)); !errors.Is(err, integrations.ErrSignatureInvalid) {
-		t.Errorf("Verify(other key) = %v", err)
-	}
-	if err := a.Verify(secret, sign(key, "d-1", now.Add(-10*time.Minute), issuePayload), []byte(issuePayload)); !errors.Is(err, integrations.ErrSignatureInvalid) {
-		t.Errorf("Verify(stale) = %v", err)
 	}
 	// A token header does not pass a signing source.
 	h := http.Header{}
@@ -73,7 +67,7 @@ func TestVerify_Signing(t *testing.T) {
 }
 
 func TestVerify_Token(t *testing.T) {
-	a := sourceAdapter(t, VerificationToken, time.Now())
+	a := sourceAdapter(t, verificationToken)
 	h := http.Header{}
 	h.Set("X-Gitlab-Token", "shared-secret")
 	if err := a.Verify("shared-secret", h, []byte(issuePayload)); err != nil {
@@ -89,7 +83,7 @@ func TestVerify_Token(t *testing.T) {
 
 // An authentic delivery from a project outside the group is refused.
 func TestVerify_OutsideGroup(t *testing.T) {
-	a := sourceAdapter(t, VerificationToken, time.Now())
+	a := sourceAdapter(t, verificationToken)
 	h := http.Header{}
 	h.Set("X-Gitlab-Token", "s")
 	for _, body := range []string{
@@ -145,7 +139,7 @@ func TestDeliveryIDAndEventType(t *testing.T) {
 	}
 	for body, want := range map[string]string{
 		issuePayload: "issue", mrNotePayload: "note", pushPayload: "push", confidentialNotePayload: "confidential_note",
-		`{"object_kind":"issue","event_type":"confidential_issue"}`: "confidential_issue",
+		`{"object_kind":"issue","event_type":"confidential_issue"}`:     "confidential_issue",
 		`{"event_name":"user_add_to_group","group_path":"example-org"}`: "user_add_to_group",
 	} {
 		if got := a.EventType(nil, []byte(body)); got != want {
