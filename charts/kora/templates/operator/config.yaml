@@ -53,6 +53,14 @@ cmd/operator:
       registryMirrors: {{ .Values.agents.sandboxImages.registryMirrors | toJson }}
       warmerPlacement: {{ toJson $placement }}
     allowInNamespaceProviderEndpoints: {{ .Values.integrations.allowInNamespaceProviderEndpoints | toJson }}
+    {{- /* The Slack MCP server: Slack integrations project onto it, and the operator scales it. */}}
+    platformMCPServers:
+      {{- if .Values.slackMcp.enabled }}
+      - provider: slack
+        endpoint: {{ include "kora.slackMcp.endpoint" . | toJson }}
+        deployment: kora-slack-mcp
+        replicas: {{ .Values.slackMcp.replicas | int }}
+      {{- end }}
     preflight:
       supportedIstioMinors: {{ .Values.operator.preflight.supportedIstioMinors | toJson }}
       intervalSeconds: {{ .Values.operator.preflight.intervalSeconds | int }}

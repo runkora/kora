@@ -38,6 +38,9 @@ type Spec struct {
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
+	// PlatformMCP is the endpoint of the MCP server kora runs for the
+	// provider, from the operator's config, or "" when the install runs none.
+	PlatformMCP string
 }
 
 // GitHubSpec is the github block of an Integration.
@@ -89,6 +92,9 @@ type OAuthConfig struct {
 	// APIURL is the base URL kora reads a person's account from.
 	APIURL string
 	Scopes []string
+	// ScopeParam is the authorize query parameter that carries Scopes, or
+	// "" for scope.
+	ScopeParam string
 	// OrganizationParam is the authorize query parameter that names the outside
 	// account to sign in to, or "" when the outside system has none.
 	OrganizationParam string
@@ -128,6 +134,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
+	// DefaultCredential is the Secret key the tool gateway sends as
+	// Authorization: Bearer to the default endpoint, or nil.
+	DefaultCredential(spec Spec) *SecretKeyRef
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.

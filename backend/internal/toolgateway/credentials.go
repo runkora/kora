@@ -97,7 +97,7 @@ func (u upstreamCredentials) Headers(ctx context.Context, srv Server, caller *Ca
 // resolves to an address kora must not call. It runs before a credential is
 // fetched. The dial checks the connected address again.
 func (s Server) checkEndpoint(ctx context.Context) error {
-	if s.IntegrationNamespace == "" {
+	if !s.declaredEndpoint() {
 		return nil
 	}
 	u, err := url.Parse(s.Endpoint)
@@ -167,7 +167,7 @@ func (u upstreamCredentials) read(key string) (string, bool) {
 // A followed redirect would carry the headers to another host.
 func upstreamClient(timeout time.Duration, headers http.Header, srv Server) (*http.Client, *headerTransport) {
 	t := &headerTransport{headers: headers, base: http.DefaultTransport}
-	if srv.IntegrationNamespace != "" {
+	if srv.declaredEndpoint() {
 		// An Integration declared the endpoint. Each connection is checked on
 		// the address it resolves to, and none is kept for a later call.
 		t.base = &http.Transport{

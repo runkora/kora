@@ -14,26 +14,31 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// stub serves one body per Web API method.
-func stub(t *testing.T, answers map[string]string) (*AccountReader, string) {
+// stub serves one body per Web API method and records each request.
+func stub(t *testing.T, answers map[string]string) (*AccountReader, string, *[]*http.Request) {
 	t.Helper()
+	var seen []*http.Request
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r)
 		_, _ = w.Write([]byte(answers[r.URL.Path]))
 	}))
 	t.Cleanup(server.Close)
-	return NewAccountReader(slackclient.NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))), server.URL
+	return NewAccountReader(slackclient.NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))), server.URL, &seen
 }
 
+// The person comes from authed_user and the workspace from team. The
+// top-level access_token is a bot token and is never used to read the person.
 func TestAccountReader_SignIn(t *testing.T) {
 	answers := map[string]string{
-		"/openid.connect.token":    `{"ok":true,"access_token":"xoxp-1"}`,
-		"/openid.connect.userInfo": `{"ok":true,"https://slack.com/user_id":"u04abc","https://slack.com/team_id":"T1","name":"Dana Lee"}`,
+		"/oauth.v2.access": `{"ok":true,"access_token":"xoxb-bot","bot_user_id":"UBOT","team":{"id":"T1","name":"Example"},
+			"authed_user":{"id":"u04abc","scope":"users:read","access_token":"xoxp-user","token_type":"user"}}`,
+		"/users.info": `{"ok":true,"user":{"id":"U04ABC","team_id":"T1","name":"dana","real_name":"Dana Lee","profile":{"display_name":""}}}`,
 	}
-	reader, url := stub(t, answers)
+	reader, url, seen := stub(t, answers)
 	ctx := context.Background()
 
-	tok, err := reader.Exchange(ctx, integrations.CodeExchange{TokenURL: url + "/openid.connect.token", Code: "c"})
-	if err != nil || tok.AccessToken != "xoxp-1" {
+	tok, err := reader.Exchange(ctx, integrations.CodeExchange{TokenURL: url + "/oauth.v2.access", Code: "c"})
+	if err != nil || tok != (integrations.OAuthToken{AccessToken: "xoxp-user", UserID: "u04abc", Organization: "T1"}) {
 		t.Fatalf("Exchange = %+v, %v", tok, err)
 	}
 	// The id is stored in upper case, as events carry it.
@@ -41,14 +46,23 @@ func TestAccountReader_SignIn(t *testing.T) {
 	if err != nil || account != (integrations.ExternalAccount{ID: "U04ABC", DisplayName: "Dana Lee", Organization: "T1"}) {
 		t.Errorf("Account = %+v, %v", account, err)
 	}
+	info := (*seen)[len(*seen)-1]
+	if info.URL.Query().Get("user") != "u04abc" || info.Header.Get("Authorization") != "Bearer xoxp-user" {
+		t.Errorf("users.info read %q with %q, want the authed user with the user token", info.URL.Query().Get("user"), info.Header.Get("Authorization"))
+	}
 
-	answers["/openid.connect.token"] = `{"ok":false,"error":"invalid_code"}`
-	if _, err := reader.Exchange(ctx, integrations.CodeExchange{TokenURL: url + "/openid.connect.token", Code: "c"}); !errors.Is(err, integrations.ErrSignInRefused) {
+	// A response that grants only a bot token names no person.
+	answers["/oauth.v2.access"] = `{"ok":true,"access_token":"xoxb-bot","team":{"id":"T1"}}`
+	if _, err := reader.Exchange(ctx, integrations.CodeExchange{TokenURL: url + "/oauth.v2.access", Code: "c"}); !errors.Is(err, integrations.ErrSignInRefused) {
+		t.Errorf("a grant with no authed user = %v, want ErrSignInRefused", err)
+	}
+	answers["/oauth.v2.access"] = `{"ok":false,"error":"invalid_code"}`
+	if _, err := reader.Exchange(ctx, integrations.CodeExchange{TokenURL: url + "/oauth.v2.access", Code: "c"}); !errors.Is(err, integrations.ErrSignInRefused) {
 		t.Errorf("a refused code = %v, want ErrSignInRefused", err)
 	}
-	answers["/openid.connect.userInfo"] = `{"ok":true}`
+	answers["/users.info"] = `{"ok":false,"error":"missing_scope"}`
 	if _, err := reader.Account(ctx, url, tok); !errors.Is(err, integrations.ErrSignInRefused) {
-		t.Errorf("an account with no id = %v, want ErrSignInRefused", err)
+		t.Errorf("a refused users.info = %v, want ErrSignInRefused", err)
 	}
 }
 
@@ -72,7 +86,7 @@ func TestAccountReader_VerifiedEmail(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reader, url := stub(t, map[string]string{"/users.info": tt.answer})
+			reader, url, _ := stub(t, map[string]string{"/users.info": tt.answer})
 			email, name, ok, err := reader.VerifiedEmail(context.Background(), url, "xoxb-1", "T1", "U1")
 			if err != nil || ok != tt.wantOK || name != tt.wantName || (ok && email != "dana@example.org") || (!ok && email != "") {
 				t.Errorf("VerifiedEmail = %q, %q, %v, %v", email, name, ok, err)
@@ -80,7 +94,7 @@ func TestAccountReader_VerifiedEmail(t *testing.T) {
 		})
 	}
 	// A call Slack refuses is an error, not an unmatched sender.
-	reader, url := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
+	reader, url, _ := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
 	if _, _, ok, err := reader.VerifiedEmail(context.Background(), url, "xoxb-1", "T1", "U1"); err == nil || ok {
 		t.Errorf("a refused call = %v, %v, want an error", ok, err)
 	}
@@ -102,13 +116,13 @@ func TestAccountReader_DisplayName(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reader, url := stub(t, map[string]string{"/users.info": tt.answer})
+			reader, url, _ := stub(t, map[string]string{"/users.info": tt.answer})
 			if got, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err != nil || got != tt.want {
 				t.Errorf("DisplayName = %q, %v, want %q", got, err, tt.want)
 			}
 		})
 	}
-	reader, url := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
+	reader, url, _ := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
 	if _, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err == nil {
 		t.Error("a refused call returned no error")
 	}

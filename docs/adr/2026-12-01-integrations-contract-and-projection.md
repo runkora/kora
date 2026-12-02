@@ -44,7 +44,8 @@ The tool gateway has one place that decides the headers a request to an MCP serv
 *   Projecting triggers from an integration.
 *   Kubernetes and API key connections, custom MCP servers, and Alertmanager and generic webhook sources as integrations.
 *   A Slack connection adapter.
-*   Deploying an MCP server workload.
+*   An MCP server workload per integration.
+*   A person's Slack user token on a tool call.
 *   Per-tool approval levels.
 *   Counters for agent calls or denied calls per integration.
 
@@ -86,7 +87,9 @@ The tool gateway has one place that decides the headers a request to an MCP serv
 *   **Option B (rejected):** kora deploys an MCP server per integration. The operator would gain a workload to build, ship, scale and patch for each system.
 *   **Option C (rejected):** The admin registers an MCP server with a static token in a Secret for every integration. GitHub would need a long-lived token beside the GitHub App, and the App's rotation and repository selection would not apply to tool calls.
 
-Option A applies to GitHub. Slack's hosted MCP server issues user tokens through a per-user OAuth sign-in and accepts only directory-published or internal apps. kora has no Slack connection to mint from. The Slack definition has no default endpoint.
+*   **Option D (chosen for Slack):** kora runs one MCP server for the outside system in the system namespace. The server holds no credential and calls the outside system with the token the tool gateway sends on each call.
+
+Option A applies to GitHub and Option D to Slack. Slack's hosted MCP server issues user tokens through a per-user OAuth sign-in and accepts only directory-published or internal apps. kora has no Slack connection to mint from.
 
 ### Decision 5: Where the MCP Credential Is Minted
 
@@ -111,11 +114,22 @@ Option A applies to GitHub. Slack's hosted MCP server issues user tokens through
 *   **Option B (rejected):** Every endpoint may name a Service in the namespace. Identity and the egress gateway would send an integration's credentials into a tenant namespace on every install, and both would need a network path there.
 *   **Option C (rejected):** No endpoint may name a Service in the namespace. A tenant could not run its own MCP server for an integration, and a test cluster could not stand in for the outside system.
 
+### Decision 9: How the Slack Bot Token Reaches the Slack MCP Server
+
+*   **Option A (chosen):** The projected `MCPServer` carries `auth.headers` with an `Authorization: Bearer` header read from `slack.botTokenRef`. The tool gateway sends it through the static header path of [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md).
+*   **Option B (rejected):** The tool gateway mints the bot token from a Slack connection that the server references in `auth.connection`. Slack would need a connection adapter whose mint returns the stored bot token unchanged, the egress gateway would mount the bot token, and every upstream session would add a mint call.
+
+### Decision 10: How the Tool Gateway Admits the Platform Endpoint
+
+*   **Option A (chosen):** The chart renders the Slack MCP server's URL into the operator's config and the tool gateway's config. The tool gateway skips the declared endpoint address check for a server whose endpoint equals that URL exactly.
+*   **Option B (rejected):** The MCP server aggregator writes no `integration_namespace` for a server at the platform endpoint. The exemption would rest on the registry file alone, and the tool gateway could not tell the platform endpoint from a hand-declared one.
+*   **Option C (rejected):** The address check admits every address in the system namespace. A public host name that resolves to the cluster IP of a system Service would reach that Service with an integration's credential.
+
 ---
 
 ## Decision
 
-**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A.
+**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A for GitHub and D for Slack, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A, Decision 9 A, Decision 10 A.
 
 ### Architecture
 
@@ -166,6 +180,9 @@ type Spec struct {
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
+	// PlatformMCP is the endpoint of the MCP server kora runs for the
+	// provider, from the operator's config, or "" when the install runs none.
+	PlatformMCP string
 }
 
 // Endpoints are the declared overrides. An empty field means the default.
@@ -210,6 +227,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
+	// DefaultCredential is the Secret key the tool gateway sends as
+	// Authorization: Bearer to the default endpoint, or nil.
+	DefaultCredential(spec Spec) *SecretKeyRef
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.
@@ -239,7 +259,7 @@ The GitHub App connection adapter stays in `backend/internal/credentials/adapter
 The capabilities of the first two integrations are:
 
 *   **GitHub:** `Events`, `Credentials`, `Tools` with a default endpoint and a minted credential, and `Accounts`.
-*   **Slack:** `Events`, `Tools` with no default endpoint, and `Accounts` with email matching.
+*   **Slack:** `Events`, `Tools` served by kora's own Slack MCP server, and `Accounts` with email matching.
 
 ### 2. The Integration Resource
 
@@ -286,14 +306,6 @@ spec:
     teamId: T04E8R1LP
     signingSecretRef: { name: slack-engineering, key: signing-secret }
     botTokenRef: { name: slack-engineering, key: bot-token }
-  endpoints:
-    mcp: http://slack-mcp.kora-tenant-example.svc:8080/mcp
-  tools:
-    auth:
-      headers:
-        - name: Authorization
-          prefix: "Bearer "
-          secretRef: { name: slack-engineering, key: bot-token }
   accountLinking:
     clientId: "4012345678.5012345678"
     clientSecretRef: { name: slack-engineering, key: client-secret }
@@ -350,7 +362,7 @@ The children are:
 
 *   **`TriggerSource`:** `provider` from `Events.TriggerProvider`, `signingSecretRef` from `Events.SigningSecret`, `enabled: true`.
 *   **`Connection`:** `adapter`, `config`, `secretRef` and `secretKey` from `Credentials.Connection`. For GitHub the adapter is `github_app` and the config carries `app_id`, `installation_id`, `owner` and `permissions`. It carries `api_base_url` when the resource sets `spec.endpoints.api`.
-*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true, and `auth.headers` is `spec.tools.auth.headers` in every other case. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
+*   **`MCPServer`:** `endpoint` is `spec.endpoints.mcp` or the definition's default, and `displayName` and `description` come from `Tools.Server`. GitHub sets `GitHub <owner>` and "GitHub repositories, issues, pull requests and Actions for `<owner>`." Slack sets `Slack <display name>` and "Slack channels, threads and messages in the `<display name>` workspace." `auth.connection` is the projected connection when `Tools.MintsFromConnection` is true. Otherwise `auth.headers` is `spec.tools.auth.headers` when the resource sets it, and else an `Authorization` header with the prefix `Bearer ` from `Tools.DefaultCredential` when the endpoint is the default. No `MCPServer` is projected when there is no endpoint or `spec.tools.enabled` is false.
 
 Each child:
 
@@ -492,7 +504,7 @@ The API and the console keep referring to a source by id. The projected source i
 *   An installation token has no user. Tools that act for a user do not work under it. The integration's tool list is what introspection returns under the installation token.
 *   The declared endpoint selects a toolset or read-only mode by path (`/x/{toolset}`, `/readonly`, `/x/{toolset}/readonly`). Every `MCPServer` header value comes from a Secret, and the hosted server's `X-MCP-Toolsets` header cannot be declared.
 
-**Slack.** A Slack integration provides events, account linking and email matching. It projects an `MCPServer` only when the resource sets `spec.endpoints.mcp`, authenticated with `spec.tools.auth.headers` through the existing static header path of [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md).
+**Slack.** The Slack definition's default MCP endpoint is the Slack MCP server of section 12, and its credential is the bot token. The default applies only to an integration that sets `slack.botTokenRef` and no `spec.endpoints.api`. A declared `spec.endpoints.mcp` replaces it and is authenticated with `spec.tools.auth.headers` through the static header path of [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md).
 
 **Registration.** `MCPServer.spec.auth` gains the field `connection`, a reference by name to a `Connection` beside the server. Exactly one of `auth.headers` and `auth.connection` is set, and the operator marks a server that sets both or neither `Invalid`. A CEL rule on the `Integration` CRD requires `spec.tools.auth.headers` and refuses `spec.tools.auth.connection`.
 
@@ -547,13 +559,13 @@ The operator verifies each Service a declared endpoint names before any call rea
 The MCP endpoint keeps the in-namespace form. The tool gateway already calls a standalone `MCPServer` in a tenant namespace, and an integration's MCP endpoint has the same trust.
 
 *   **`api`:** The base URL of the outside system's API. Defaults: `https://api.github.com` and `https://slack.com/api`. kora uses it to mint installation tokens and to read a person's account during linking and email matching.
-*   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
-*   **`oauthToken`:** The token endpoint that identity calls to exchange the sign-in code. Defaults: `https://github.com/login/oauth/access_token` and `https://slack.com/api/openid.connect.token`.
+*   **`oauthAuthorize`:** The sign-in page a person is sent to. Defaults: `https://github.com/login/oauth/authorize` and `https://slack.com/oauth/v2/authorize`.
+*   **`oauthToken`:** The token endpoint that identity calls to exchange the sign-in code. Defaults: `https://github.com/login/oauth/access_token` and `https://slack.com/api/oauth.v2.access`.
 *   **`mcp`:** The MCP server endpoint.
 
 The adapter config key for the override is `api_base_url`. The GitHub App adapter builds a GitHub client for that URL through `NewForDeclaredEndpoint`, with the namespace and the pins of the connection's registry entry. The single client built with `ghclient.DefaultBaseURL` in `newAdapterRegistry` (`backend/cmd/egress-gateway/main.go`) becomes the default for a connection with no `api_base_url`. The adapter refuses `api_base_url` on a connection whose registry entry has no `integration`. Only the `Integration` validates the URL.
 
-The tool gateway applies the address check to a server whose `servers.json` entry carries `integration_namespace`, with that entry's `endpoint_pins`. It resolves the endpoint host and checks every address before it reads or mints a credential, and its dialer checks the connected address again. A server with no `integration_namespace` is a hand-declared `MCPServer` and is dialed as before.
+The tool gateway applies the address check to a server whose `servers.json` entry carries `integration_namespace`, with that entry's `endpoint_pins`. It resolves the endpoint host and checks every address before it reads or mints a credential, and its dialer checks the connected address again. A server with no `integration_namespace` is a hand-declared `MCPServer` and is dialed as before. A server at the Slack MCP server's URL is the one exception of section 12.
 
 The MCP server aggregator creates a ServiceEntry for the external host of every registered `MCPServer` endpoint (see `backend/internal/operator/mcpserver_serviceentry.go`). The default and the declared MCP endpoint are both registered `MCPServer` endpoints. On a `REGISTRY_ONLY` mesh an install adds its own ServiceEntry for a declared `api`, `oauthAuthorize` or `oauthToken` host.
 
@@ -581,6 +593,43 @@ The policy is a guard against a hand-written child. Anyone who can write the ten
 *   The tool gateway gains a mesh route to the egress gateway's admin listener. Two NetworkPolicies open the admin port between the two workloads only: `allow-tool-gateway-egress-gateway-mint` on the egress gateway and `allow-tool-gateway-mint-egress` on the tool gateway. The tool gateway does not mount the connection registry or the connection Secrets.
 *   The egress gateway has no route to tenant namespaces by default. The chart value `integrations.allowInNamespaceProviderEndpoints` adds the NetworkPolicy `allow-egress-gateway-tenant-services` (egress to namespaces labelled `runkora.io/role: tenant`, any port) and an Istio `Sidecar` that keeps tenant Services in the gateway's proxy.
 
+### 12. Slack MCP Server
+
+`kora-slack-mcp` (`backend/cmd/kora-slack-mcp`) is an MCP server over streamable HTTP that serves Slack tools for every tenant. It follows the layout of `kora-mcp`.
+
+*   **Credential:** Each request carries a Slack token in `Authorization: Bearer`. The server sends that token to Slack for the call and keeps no copy. A request with no bearer, or with a bearer that lacks the `xox` prefix of a Slack token, gets 401. The server mounts no Secret.
+*   **Workload:** The chart renders one Deployment, Service, ServiceAccount and DestinationRule in the system namespace, with the server on port `8100`. The Deployment template sets no `replicas`. The operator sets `replicas` to the chart value `slackMcp.replicas` (default 1) while at least one `Integration` projects an `MCPServer` at the server's URL, and to 0 while none does. The chart passes the value to the operator with the URL and the Deployment name. Above 1 the chart also renders a PodDisruptionBudget with `minAvailable: 1`. No autoscaler runs. The operator patches the field after each MCP server aggregation and once at start, and a Helm upgrade leaves the field alone. The chart value `slackMcp.enabled` (default true) leaves the server out, and the Slack definition then has no default endpoint.
+*   **Availability:** A projected `MCPServer` points at the server while its pods start. The tool gateway reports the server unavailable until an introspection succeeds, and it retries a server it has never reached on each timer tick.
+*   **Endpoint:** The chart renders `http://kora-slack-mcp.<system namespace>.svc.cluster.local:8100/mcp` into the operator's config and the tool gateway's config. The operator passes it to the Slack definition as `Spec.PlatformMCP`.
+*   **Address check:** For a server whose endpoint equals the configured URL, the tool gateway skips the address check of section 9 and dials through the mesh. Every other endpoint keeps the check, including any other Service in the system namespace. A declared `spec.endpoints.mcp` cannot hold the URL: section 9 refuses a Service outside the integration's namespace.
+*   **Ingress:** An AuthorizationPolicy admits only the principal `<trustDomain>/system/tool-gateway`. A NetworkPolicy admits only the tool gateway pods on port `8100`.
+*   **Egress:** A workload `Sidecar` sets `REGISTRY_ONLY` and lists `slack.com` and the observability collector. The chart registers `slack.com` in a ServiceEntry in the system namespace. The server calls only `https://slack.com/api`.
+*   **Tenant isolation:** The server keeps no state between calls. Each call reaches the workspace of its token.
+*   **Later tokens:** The tool gateway chooses the token in `credentialHeaders` (`backend/internal/toolgateway/credentials.go`). A person's Slack user token can be a later branch there with no change to the server. Storing a person's token and acting as a person need their own decision.
+
+The server serves six tools on the Slack Web API:
+
+*   **`conversations_add_message`:** `chat.postMessage` with `channel_id`, `thread_ts`, `text`, `content_type` and `blocks`. Text of the default `content_type`, `text/markdown`, goes to Slack as `markdown_text`, and `text/plain` goes as `text`. With `blocks`, Slack shows `text` only as the notification fallback.
+*   **`conversations_replies`:** `conversations.replies` with `channel_id`, `thread_ts`, `include_activity_messages`, `cursor` and `limit`.
+*   **`conversations_history`:** `conversations.history` with `channel_id`, `include_activity_messages`, `cursor` and `limit`.
+*   **`reactions_add`:** `reactions.add` with `channel_id`, `timestamp` and `emoji`.
+*   **`users_search`:** `users.info` for a user id, and otherwise `users.list` filtered by name, real name, display name and email. It takes `query` and `limit`. It reads at most 10 pages of 200 members, and sets `truncated` when members are left unread.
+*   **`channels_list`:** `conversations.list` with `channel_types`, `limit`, `cursor` and `query`.
+
+`limit` on history and replies takes a message count or a time range such as `1d`, `1w` or `30d`. History defaults to `1d`, and replies default to 100 messages from the start of the thread.
+
+A call that Slack rate limits, with a 429 or with `ok: false` and `ratelimited`, returns a tool error with Slack's `Retry-After` in seconds: "Slack rate limited this call. Retry after 30 seconds." Without integer seconds the text ends "Retry later." The typed Slack client returns `ErrRateLimited` in a `RateLimitError` that carries the value.
+
+The tool names and input fields are those of `github.com/korotovsky/slack-mcp-server` v1.3.0, and grants on `mcp:<server>:<tool>:use` keep their names. The server differs from it in these ways:
+
+*   `channel_id` takes a channel id. A `#name` or `@user` value is refused with a message that points to `channels_list`.
+*   A result is JSON with the input field names. The third-party server returns CSV.
+*   A message carries the user id and the bot name. User names are not resolved.
+*   `users_search` reads `users.list` on each call and keeps no cache. A result carries no direct message channel id.
+*   `channels_list` matches `query` against channel names in the pages it reads and takes no `sort` or `query_targets`.
+
+The bot token needs `chat:write`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `reactions:write`, `users:read`, `users:read.email`, `channels:read`, `groups:read`, `im:read` and `mpim:read` for all six tools.
+
 ### Rationale
 
 Projection into the three existing kinds keeps every enforcement point on the code and the scope names that exist. A declared-only surface matches the two child kinds that have no write API. The definition package is the one place that records what an outside system provides, and the operator, identity and the gateways read it without importing each other.
@@ -599,6 +648,7 @@ The work ships as one stacked chain of pull requests:
 6.  The profile page's linked accounts.
 7.  `MCPServer.spec.auth.connection`, the mint endpoint, the typed client and the GitHub default endpoint.
 8.  The `EventAdapter` contract and the GitHub and Slack adapters move out of `triggers`, and the rules of section 10.
+9.  The Slack MCP server and its chart resources, the Slack default endpoint and credential, the address check exception, and Slack linking through OAuth v2.
 
 ---
 
@@ -612,7 +662,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   A webhook signed with the declared secret starts a run through a `Trigger` whose `spec.integration` is the integration.
 *   A declared `Trigger` that sets `spec.source` to a `TriggerSource` name stays `Ready` after the CRD change.
 *   An agent with a `connection:<name>:...` scope reaches the stand-in API with a minted token.
-*   A Slack `Integration` with no `endpoints.mcp` projects no `MCPServer`.
+*   A Slack `Integration` with `slack.botTokenRef` and no `endpoints.mcp` projects an `MCPServer` at the Slack MCP server, and one with no bot token projects none.
 *   A missing Secret key reports `needs_setup`, an invalid spec reports `invalid_manifest` and keeps the children, and a taken child name reports `out_of_sync`.
 *   Deleting the `Integration` removes the children, the source row and the registry entry.
 *   `GET /api/v1/integrations` returns the counts that the `triggers` and `agent_types` tables hold, and returns 403 without `platform:integrations:read`.
@@ -631,7 +681,11 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 
 *   The installation token sent to the hosted MCP server is not narrowed per tool call. The gates are the tool scope `mcp:<server>:<tool>:use` and the connection's `permissions` ceiling. An agent with one GitHub tool scope reaches GitHub with every permission in that ceiling through that tool.
 *   The egress gateway gains an endpoint that returns a credential to another service. Its safety rests on the caller check and the mesh policy.
-*   A Slack integration gives agents no tools until an admin runs a Slack MCP server and declares its endpoint.
+*   kora maintains the Slack tools and follows changes to the Slack Web API.
+*   The Slack tool calls of every tenant run in one Deployment in the system namespace.
+*   The operator gains `patch` on the Slack MCP server's Deployment in the system namespace.
+*   A new chart install runs the Slack MCP server until the operator first scales it.
+*   An agent prompt that passes a channel name to a Slack tool fails until it passes the channel id.
 *   A tenant on GitHub Enterprise Server must run its own GitHub MCP server to give agents GitHub tools.
 *   `spec.endpoints.api` moves the calls kora makes. Agent traffic through the connection still matches the adapter's `github.com` host family, and a GitHub Enterprise host is not served to agents.
 *   The GitHub App connection adapter stays outside the GitHub integration package.

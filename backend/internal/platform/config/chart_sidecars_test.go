@@ -18,6 +18,9 @@ type sidecar struct {
 		WorkloadSelector *struct {
 			Labels map[string]string `json:"labels"`
 		} `json:"workloadSelector"`
+		OutboundTrafficPolicy *struct {
+			Mode string `json:"mode"`
+		} `json:"outboundTrafficPolicy"`
 		Egress []struct {
 			Hosts []string `json:"hosts"`
 		} `json:"egress"`
@@ -52,8 +55,14 @@ func renderSidecars(t *testing.T, values string) map[string]sidecar {
 // into tenant namespaces and keep every host.
 func TestChartSystemSidecars(t *testing.T) {
 	got := renderSidecars(t, "{}\n")
-	if len(got) != 3 {
-		t.Fatalf("Sidecars = %v, want default, kora-agents and kora-tool-gateway", got)
+	if len(got) != 4 {
+		t.Fatalf("Sidecars = %v, want default, kora-agents, kora-tool-gateway and kora-slack-mcp", got)
+	}
+	// The Slack MCP server reaches slack.com and no other external host, whatever the mesh policy.
+	slack := got["kora-slack-mcp"]
+	wantSlack := []string{"./slack.com", "istio-system/*", "kube-system/kube-dns.kube-system.svc.cluster.local"}
+	if slack.Spec.OutboundTrafficPolicy == nil || slack.Spec.OutboundTrafficPolicy.Mode != "REGISTRY_ONLY" || !slices.Equal(slack.Spec.Egress[0].Hosts, wantSlack) {
+		t.Errorf("kora-slack-mcp = %+v, want REGISTRY_ONLY with %v", slack.Spec, wantSlack)
 	}
 	def := got["default"]
 	if def.Metadata.Namespace != "kora-system" || def.Spec.WorkloadSelector != nil {

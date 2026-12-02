@@ -1,6 +1,6 @@
 # Connect GitHub and Slack
 
-An `Integration` connects a tenant to one GitHub organization or one Slack workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source, and an MCP server only when `endpoints.mcp` sets one.
+An `Integration` connects a tenant to one GitHub organization or one Slack workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools.
 
 GitHub and Slack are available only as integrations. A `TriggerSource` with the provider `github` or `slack`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
 
@@ -78,20 +78,27 @@ spec:
 - **`displayName`:** the workspace name the console shows. A Slack integration requires it.
 - **`slack.teamId`:** the workspace ID.
 - **`slack.signingSecretRef`:** the app's signing secret that kora verifies every request with.
-- **`slack.botTokenRef`:** the app's bot token, with the `users:read` scope. kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.
+- **`slack.botTokenRef`:** the app's bot token. Agents call Slack tools with it, kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.
+- **`accountLinking`:** the app's OAuth client. Add `users:read` under the app's user token scopes. A person who links grants it, and kora reads their Slack name with it and then discards the token.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
-- **`endpoints.mcp`:** the MCP server that gives agents Slack tools. A Slack integration provides no MCP server without it. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
+- **`endpoints.mcp`:** another MCP server for Slack tools. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
+
+The Slack MCP server is kora's own server in the kora system namespace. The tool gateway sends it the integration's bot token on each call, and the server stores no token. It runs `slackMcp.replicas` pods (default 1) while at least one Slack integration with a bot token uses it, and runs no pod otherwise. Above 1 the chart adds a PodDisruptionBudget that keeps one pod during a node drain. The chart value `slackMcp.enabled: false` leaves the server out, and Slack integrations then project no MCP server without `endpoints.mcp`. It serves six tools: `conversations_add_message`, `conversations_replies`, `conversations_history`, `reactions_add`, `users_search` and `channels_list`.
+
+- Give the bot token these scopes for all six tools: `chat:write`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `reactions:write`, `users:read`, `users:read.email`, `channels:read`, `groups:read`, `im:read` and `mpim:read`.
+- The bot reads and posts only in the channels it is a member of.
+- A tool takes a channel ID such as `C0123456789`. `channels_list` finds the ID of a channel by its name.
 
 ## Override endpoints
 
 `spec.endpoints` points an integration at a self-hosted, enterprise or data-residency system. Every field is optional:
 
 - **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com` and `https://slack.com/api`.
-- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize` and `https://slack.com/openid/connect/authorize`.
-- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token` and `https://slack.com/api/openid.connect.token`.
-- **`endpoints.mcp`:** the MCP server endpoint. A GitHub integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server.
+- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize` and `https://slack.com/oauth/v2/authorize`.
+- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token` and `https://slack.com/api/oauth.v2.access`.
+- **`endpoints.mcp`:** the MCP server endpoint. An integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server.
 
 A value is an `https` URL to a public host name, or a URL to a Service in the integration's own namespace, such as `http://slack-mcp.kora-tenant-example.svc:8080/mcp`. The operator accepts the Service only when it is a `ClusterIP` Service with a selector. `endpoints.mcp` always accepts a Service. `api`, `oauthAuthorize` and `oauthToken` accept one only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`. The value is off by default and is meant for development and test clusters that run a stand-in provider.
 

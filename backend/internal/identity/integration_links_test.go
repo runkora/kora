@@ -240,7 +240,7 @@ func newLinkHarness() *linkHarness {
 	}
 	providers := map[string]LinkProvider{
 		"github": {Reader: h.github},
-		"slack":  {OAuth: integrations.OAuthConfig{Scopes: []string{"openid", "profile"}, OrganizationParam: "team"}, Reader: h.slack},
+		"slack":  {OAuth: integrations.OAuthConfig{Scopes: []string{"users:read"}, ScopeParam: "user_scope", OrganizationParam: "team"}, Reader: h.slack},
 	}
 	h.svc = NewLinkService(h.source, func(p, _ string, _ map[string]string) (LinkProvider, bool) { v, ok := providers[p]; return v, ok },
 		h.states, h.store, "https://console.example/integrations/callback",
@@ -277,11 +277,15 @@ func TestLinkService_StartBuildsTheAuthorizeURL(t *testing.T) {
 	}
 	for key, want := range map[string]string{
 		"client_id": "401.501", "redirect_uri": "https://console.example/integrations/callback",
-		"response_type": "code", "scope": "openid profile", "team": "T1",
+		"response_type": "code", "user_scope": "users:read", "team": "T1",
 	} {
 		if q.Get(key) != want {
 			t.Errorf("%s = %q, want %q", key, q.Get(key), want)
 		}
+	}
+	// Slack's v2 flow reads scope as bot scopes. The link asks for none.
+	if q.Has("scope") {
+		t.Errorf("authorize URL = %q, want user scopes only", raw)
 	}
 	state := q.Get("state")
 	want := LinkState{TenantID: "t1", UserID: "usr-dana", Integration: "slack-engineering", IntegrationUID: "uid-sl", ReturnTo: "/profile"}

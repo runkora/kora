@@ -1,0 +1,18 @@
+app:
+  version: "0.1.0"
+
+server:
+  httpPort: 8100
+  basePath: ""
+  shutdownTimeoutSecs: 30
+
+slack:
+  apiURL: "https://slack.com/api"
+
+observability:
+  serviceName: "kora-slack-mcp"
+
+metrics:
+  enabled: true
+  port: 9464
+  shutdownTimeoutSecs: 5

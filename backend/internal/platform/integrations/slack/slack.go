@@ -1,5 +1,6 @@
 // Package slack is the Slack integration: mention and direct message events,
-// their adapter and account linking. It ships no MCP endpoint and no connection.
+// their adapter, account linking and tools through kora's Slack MCP server. It
+// ships no connection.
 package slack
 
 import (
@@ -15,8 +16,8 @@ const Provider = "slack"
 
 const (
 	defaultAPI       = "https://slack.com/api"
-	defaultAuthorize = "https://slack.com/openid/connect/authorize"
-	defaultToken     = "https://slack.com/api/openid.connect.token"
+	defaultAuthorize = "https://slack.com/oauth/v2/authorize"
+	defaultToken     = "https://slack.com/api/oauth.v2.access"
 )
 
 var teamIDPattern = regexp.MustCompile(`^T[A-Z0-9]+$`)
@@ -60,10 +61,24 @@ func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRe
 	return spec.Slack.SigningSecretRef
 }
 
-// DefaultEndpoint is empty: Slack tools come from the endpoint the resource declares.
-func (definition) DefaultEndpoint(integrations.Spec) string { return "" }
+// DefaultEndpoint is kora's Slack MCP server. It needs the bot token, and it
+// calls only slack.com, so an integration with its own API endpoint has none.
+func (definition) DefaultEndpoint(spec integrations.Spec) string {
+	if spec.Slack == nil || spec.Slack.BotTokenRef == nil || spec.Endpoints.API != "" {
+		return ""
+	}
+	return spec.PlatformMCP
+}
 
 func (definition) MintsFromConnection() bool { return false }
+
+// DefaultCredential is the bot token, sent to kora's Slack MCP server on each call.
+func (definition) DefaultCredential(spec integrations.Spec) *integrations.SecretKeyRef {
+	if spec.Slack == nil {
+		return nil
+	}
+	return spec.Slack.BotTokenRef
+}
 
 // Server names the projected MCP server after the workspace's display name, which Validate requires.
 func (definition) Server(spec integrations.Spec) (string, string) {
@@ -76,7 +91,9 @@ func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
 		AuthorizeURL: cmp.Or(e.OAuthAuthorize, defaultAuthorize),
 		TokenURL:     cmp.Or(e.OAuthToken, defaultToken),
 		APIURL:       cmp.Or(e.API, defaultAPI),
-		Scopes:       []string{"openid", "profile"},
+		// users:read lets the user token read the person's name with users.info.
+		Scopes:     []string{"users:read"},
+		ScopeParam: "user_scope",
 		// team limits the sign-in to the integration's workspace.
 		OrganizationParam: "team",
 	}

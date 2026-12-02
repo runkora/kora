@@ -453,6 +453,46 @@ inferenceGateway:
   # the Go config structs; an unknown key fails startup.
   configOverrides: {}
 
+# -- The Slack MCP server Slack integrations project their MCP server onto
+# (integrations contract ADR, section 12). The Deployment sets no replicas:
+# the operator runs `replicas` while a Slack Integration uses it and none
+# otherwise.
+slackMcp:
+  enabled: true
+  # -- Replicas while a Slack Integration uses the server. Above 1 the chart
+  # adds a PodDisruptionBudget with minAvailable 1.
+  replicas: 1
+  image:
+    registry: ""
+    repository: kora-slack-mcp
+    tag: ""
+    digest: ""
+    pullPolicy: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  # Env vars for secrets only. Settings go in configOverrides.
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+  serviceAccount:
+    annotations: {}
+  # -- Raw config merged last over the rendered config files, keyed by config
+  # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow
+  # the Go config structs; an unknown key fails startup.
+  configOverrides: {}
+
 koraMcp:
   image:
     registry: ""

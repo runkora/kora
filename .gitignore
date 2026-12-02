@@ -112,6 +112,7 @@ infrastructure/overlays/*/charts
 /backend/sandbox-exec
 /backend/kora-shell
 /backend/kora-mcp
+/backend/kora-slack-mcp
 /backend/tool-gateway
 /backend/identity
 /backend/kora-agents

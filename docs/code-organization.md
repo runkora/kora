@@ -20,6 +20,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `policy-gateway` | In-app authorization API (PEP): `/policy/check`, `/query`, `/scopes`, `/explain`, `/simulate` | `8084` (`/v1`); metrics `9464` | none |
 | `egress-gateway` | JIT credential broker: intercepts agent outbound calls and injects scoped external credentials (GitHub App, Kubernetes bearer, static API key); mints the token for an integration's MCP server at `POST /api/v1/internal/connections/{name}/token`, for the tool-gateway only; backed by `internal/egressgw` and `internal/credentials` | `8085` (CONNECT), `8086` (admin `/api/v1`); metrics `9464` | none |
 | `kora-mcp` | Platform-management MCP server: exposes kora's own APIs as governed MCP tools | `8095`; metrics `9464` | none |
+| `kora-slack-mcp` | Slack MCP server for Slack integrations: six Slack tools on the Slack Web API with the Slack token of each request, stores no token; the operator runs it only while a Slack integration uses it; backed by `internal/slackmcp` | `8100`; metrics `9464` | none |
 | `tool-gateway` | Governed MCP/tool gateway: server catalog, per-tool scope enforcement, OAuth + consent, introspection, credentials for an integration's MCP server minted by `egress-gateway`; backed by `internal/toolgateway` (a `tool-gateway-publisher` deployment runs the same image in `publisher` mode) | `8096` (`/v1`); metrics `9464` | ✅ |
 | `kora-agents` | Agent control plane: agent-type registry, run/session lifecycle, event streaming, k8s orchestration | `8080` (in-cluster); metrics `9464` | ✅ |
 | `kora-triggers` | Triggers: inbound webhook ingestion, trigger management API, cron scheduler, manual fire | `8097`; metrics `9464` | ✅ |
@@ -76,6 +77,7 @@ kora/
 │   │   ├── policy-gateway/           # config only (no DB)
 │   │   ├── egress-gateway/           # JIT credential broker (no DB)
 │   │   ├── kora-mcp/                 # platform-management MCP server (no DB)
+│   │   ├── kora-slack-mcp/           # Slack MCP server for Slack integrations (no DB)
 │   │   ├── tool-gateway/             # governed MCP/tool gateway; owns tables (migrations/)
 │   │   ├── kora-agents/              # ... owns tables (migrations/)
 │   │   ├── kora-triggers/            # ... owns tables (migrations/)

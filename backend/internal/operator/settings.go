@@ -14,13 +14,28 @@ var (
 	// trustDomain is the SPIFFE trust domain, which names platform principals in
 	// the AuthorizationPolicies the operator generates.
 	trustDomain = ""
+
+	// platformMCPServers are the MCP servers kora runs in the system namespace
+	// for an integration provider, keyed by provider.
+	platformMCPServers = map[string]PlatformMCPServer{}
 )
+
+// PlatformMCPServer is an MCP server the chart runs for one integration
+// provider. The operator scales its Deployment to the Integrations that use it.
+type PlatformMCPServer struct {
+	Provider   string
+	Endpoint   string
+	Deployment string
+	// Replicas is the count the Deployment runs while an Integration uses it.
+	Replicas int32
+}
 
 // Settings are the install-time values main wires in before starting the manager.
 type Settings struct {
-	SystemNamespace string
-	IstioNamespace  string
-	TrustDomain     string
+	SystemNamespace    string
+	IstioNamespace     string
+	TrustDomain        string
+	PlatformMCPServers []PlatformMCPServer
 }
 
 // Apply sets the package-level install settings. Call once, before any
@@ -34,5 +49,9 @@ func Apply(s Settings) {
 	}
 	if s.TrustDomain != "" {
 		trustDomain = s.TrustDomain
+	}
+	platformMCPServers = map[string]PlatformMCPServer{}
+	for _, p := range s.PlatformMCPServers {
+		platformMCPServers[p.Provider] = p
 	}
 }

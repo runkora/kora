@@ -185,6 +185,15 @@
         }
       }
     },
+    "slackMcp": {
+      "type": "object",
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "koraEvents": {
       "type": "object",
       "properties": {

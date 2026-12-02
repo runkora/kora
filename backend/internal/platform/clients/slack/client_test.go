@@ -30,8 +30,8 @@ func slackStub(t *testing.T, answers map[string]string, check func(r *http.Reque
 	return server
 }
 
-func TestOpenIDToken(t *testing.T) {
-	answers := map[string]string{"/api/openid.connect.token": `{"ok":true,"access_token":"xoxp-1","id_token":"ey"}`}
+func TestOAuthV2Access(t *testing.T) {
+	answers := map[string]string{"/api/oauth.v2.access": `{"ok":true,"access_token":"xoxb-bot","team":{"id":"T1"},"authed_user":{"id":"U1","access_token":"xoxp-1"}}`}
 	server := slackStub(t, answers, func(r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			t.Fatal(err)
@@ -42,16 +42,55 @@ func TestOpenIDToken(t *testing.T) {
 		}
 	})
 	client := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second))
-	exchange := func() (string, error) {
-		return client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "401.501", "s3cret", "code-1", "https://console.example/cb")
+	exchange := func() (UserGrant, error) {
+		return client.OAuthV2Access(context.Background(), server.URL+"/api/oauth.v2.access", "401.501", "s3cret", "code-1", "https://console.example/cb")
 	}
-	if tok, err := exchange(); err != nil || tok != "xoxp-1" {
-		t.Errorf("OpenIDToken = %q, %v", tok, err)
+	// The fields of the grant are checked through the account reader.
+	if _, err := exchange(); err != nil {
+		t.Errorf("OAuthV2Access = %v", err)
 	}
 	// Slack refuses with status 200 and ok false.
-	answers["/api/openid.connect.token"] = `{"ok":false,"error":"invalid_code"}`
+	answers["/api/oauth.v2.access"] = `{"ok":false,"error":"invalid_code"}`
 	if _, err := exchange(); !errors.Is(err, ErrRefused) {
 		t.Errorf("a refused code = %v, want ErrRefused", err)
+	}
+}
+
+// A 429, and ok false with ratelimited, come back as ErrRateLimited with Slack's Retry-After.
+func TestRateLimitCarriesRetryAfter(t *testing.T) {
+	for name, answer := range map[string]func(w http.ResponseWriter){
+		"429": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusTooManyRequests)
+		},
+		"ok false": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "30")
+			_, _ = w.Write([]byte(`{"ok":false,"error":"ratelimited"}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { answer(w) }))
+			defer server.Close()
+			err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).ReactionsAdd(context.Background(), server.URL, "xoxb-1", "C1", "1.2", "eyes")
+			var limited *RateLimitError
+			if !errors.Is(err, ErrRateLimited) || !errors.As(err, &limited) || limited.RetryAfter != 30*time.Second {
+				t.Fatalf("err = %v, want ErrRateLimited with Retry-After 30s", err)
+			}
+			if got := err.Error(); got != "Slack rate limited this call. Retry after 30 seconds." {
+				t.Errorf("message = %q", got)
+			}
+		})
+	}
+
+	// Without integer seconds the agent is told to retry later.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+	err := NewClientWith(httpclient.New("test", logging.NewLogger(), 5*time.Second)).ReactionsAdd(context.Background(), server.URL, "xoxb-1", "C1", "1.2", "eyes")
+	if !errors.Is(err, ErrRateLimited) || err.Error() != "Slack rate limited this call. Retry later." {
+		t.Errorf("err = %v, want the retry later text", err)
 	}
 }
 
@@ -62,8 +101,8 @@ func TestNewClient_RefusesPrivateAddresses(t *testing.T) {
 	defer server.Close()
 	client := NewClient(logging.NewLogger(), "kora-tenant-example", nil)
 
-	if _, err := client.OpenIDToken(context.Background(), server.URL+"/api/openid.connect.token", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
-		t.Errorf("OpenIDToken to loopback = %v, want ErrAddressRefused", err)
+	if _, err := client.OAuthV2Access(context.Background(), server.URL+"/api/oauth.v2.access", "a", "b", "c", "d"); !errors.Is(err, integrations.ErrAddressRefused) {
+		t.Errorf("OAuthV2Access to loopback = %v, want ErrAddressRefused", err)
 	}
 	if reached {
 		t.Error("a refused call reached the server")

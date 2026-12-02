@@ -610,6 +610,19 @@ app.kubernetes.io/component: kora-mcp
 app: kora-mcp
 {{- end }}
 
+{{- define "kora.slackMcp.labels" -}}
+{{ include "kora.labels" . }}
+app.kubernetes.io/name: kora-slack-mcp
+app.kubernetes.io/component: kora-slack-mcp
+{{- end }}
+{{- define "kora.slackMcp.selectorLabels" -}}
+app: kora-slack-mcp
+{{- end }}
+{{- /* The Slack MCP server's URL. The operator projects Slack integrations onto it, and the tool gateway dials exactly this URL without the declared endpoint check. */}}
+{{- define "kora.slackMcp.endpoint" -}}
+http://kora-slack-mcp.{{ include "kora.systemNamespace" . }}.svc.cluster.local:8100/mcp
+{{- end }}
+
 {{- define "kora.toolGateway.labels" -}}
 {{ include "kora.labels" . }}
 app.kubernetes.io/name: kora-tool-gateway

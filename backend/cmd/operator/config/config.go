@@ -77,10 +77,24 @@ type Install struct {
 	// its namespace as its API or sign-in endpoint. Off outside development and test clusters.
 	AllowInNamespaceProviderEndpoints bool `yaml:"allowInNamespaceProviderEndpoints"`
 
+	// PlatformMCPServers are the MCP servers the chart runs for an integration
+	// provider. The operator scales each to the Integrations that use it.
+	PlatformMCPServers []PlatformMCPServer `yaml:"platformMCPServers"`
+
 	Injection     Injection     `yaml:"injection"`
 	PodSecurity   PodSecurity   `yaml:"podSecurity"`
 	Preflight     Preflight     `yaml:"preflight"`
 	SandboxImages SandboxImages `yaml:"sandboxImages"`
+}
+
+// PlatformMCPServer is one MCP server the chart runs in the system namespace:
+// the provider it serves, its endpoint, its Deployment and the replicas it
+// runs while an Integration uses it.
+type PlatformMCPServer struct {
+	Provider   string `yaml:"provider"`
+	Endpoint   string `yaml:"endpoint"`
+	Deployment string `yaml:"deployment"`
+	Replicas   int32  `yaml:"replicas"`
 }
 
 // SandboxImages configures sandbox image validation and warming.

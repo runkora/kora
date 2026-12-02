@@ -159,7 +159,7 @@ func (a *MCPServerAggregator) Sync(ctx context.Context) error {
 	if err := a.syncServiceEntries(ctx, entries); err != nil {
 		return err
 	}
-	return errors.Join(readErr, secretErr)
+	return errors.Join(readErr, secretErr, a.scalePlatformServers(ctx, entries))
 }
 
 // collectCredentials reads every registered server's credential values. An

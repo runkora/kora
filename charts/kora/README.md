@@ -556,6 +556,9 @@ Kubernetes: `>=1.34.0-0`
 | skillsService.serviceAccount.annotations | object | `{}` |  |
 | skillsService.tolerations | list | `[]` |  |
 | skillsService.topologySpreadConstraints | list | `[]` |  |
+| slackMcp | object | `{"affinity":{},"configOverrides":{},"enabled":true,"extraEnv":[],"extraVolumeMounts":[],"extraVolumes":[],"image":{"digest":"","pullPolicy":"","registry":"","repository":"kora-slack-mcp","tag":""},"nodeSelector":{},"podAnnotations":{},"podLabels":{},"priorityClassName":"","replicas":1,"resources":{"limits":{"cpu":"250m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"serviceAccount":{"annotations":{}},"tolerations":[],"topologySpreadConstraints":[]}` | The Slack MCP server Slack integrations project their MCP server onto (integrations contract ADR, section 12). The Deployment sets no replicas: the operator runs `replicas` while a Slack Integration uses it and none otherwise. |
+| slackMcp.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
+| slackMcp.replicas | int | `1` | Replicas while a Slack Integration uses the server. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
 | spire.className | string | `"spire-system-spire"` |  |
 | theme.document | string | `""` | The full theme.yaml as one string, passed with `--set-file theme.document=theme.yaml` or Argo CD `fileParameters`. Slot URLs must be https and a font host must send Access-Control-Allow-Origin. The chart also reads productName for the backend and fails the render if it is outside the Hades product-name bounds. |
 | toolGateway.affinity | object | `{}` |  |

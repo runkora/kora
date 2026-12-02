@@ -63,6 +63,7 @@ spec:
       protocol: TLS
 ---
 # The default sign-in hosts identity calls to link a GitHub or Slack account.
+# With the Slack MCP server, its kora-slack-api entry registers slack.com.
 # An Integration that overrides spec.endpoints needs its own ServiceEntry.
 apiVersion: networking.istio.io/v1beta1
 kind: ServiceEntry
@@ -75,7 +76,9 @@ spec:
   exportTo: ["."]
   hosts:
     - github.com
+    {{- if not .Values.slackMcp.enabled }}
     - slack.com
+    {{- end }}
   location: MESH_EXTERNAL
   resolution: DNS
   ports:

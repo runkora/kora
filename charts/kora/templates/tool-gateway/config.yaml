@@ -14,6 +14,9 @@ cmd/tool-gateway:
     internalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}
   egressGateway:
     internalURL: {{ printf "%s:%v/api/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-egress-gateway")) .Values.egressGateway.adminPort | toJson }}
+  {{- /* The Slack MCP server, dialed through the mesh without the declared endpoint check. */}}
+  registry:
+    platformEndpoints: {{ ternary (list (include "kora.slackMcp.endpoint" .)) (list) .Values.slackMcp.enabled | toJson }}
   policy:
     policyServiceInternalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-policy-service") | toJson }}
     bundleEndpoint: {{ include "kora.bundleEndpoint" . | toJson }}

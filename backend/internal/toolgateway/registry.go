@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,9 @@ const registryReloadDebounce = 200 * time.Millisecond
 type Registry struct {
 	path   string
 	logger logging.Logger
+	// platformEndpoints are the endpoints of the MCP servers kora runs in the
+	// system namespace, from the chart.
+	platformEndpoints []string
 
 	mu       sync.RWMutex
 	servers  []Server
@@ -42,10 +46,11 @@ type Registry struct {
 // parsed servers. An empty path or absent file is permitted (the operator may
 // not have rendered the ConfigMap yet) and yields an empty registry that is NOT
 // marked loaded — the prune-guard relies on Loaded() to avoid revoking scopes
-// before the registry has ever been mounted.
-func LoadRegistry(ctx context.Context, path string, logger logging.Logger) (*Registry, error) {
-	r := &Registry{path: path, logger: logger}
-	servers, mounted, err := loadServers(ctx, path, logger)
+// before the registry has ever been mounted. A server whose endpoint is one of
+// platformEndpoints is marked PlatformEndpoint.
+func LoadRegistry(ctx context.Context, path string, logger logging.Logger, platformEndpoints ...string) (*Registry, error) {
+	r := &Registry{path: path, logger: logger, platformEndpoints: platformEndpoints}
+	servers, mounted, err := r.load(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +194,7 @@ func (r *Registry) Watch(ctx context.Context) {
 // fires the OnReload hook. A read error keeps the current set — a transient
 // mount glitch must not blank the registry mid-flight.
 func (r *Registry) reload(ctx context.Context) {
-	servers, mounted, err := loadServers(ctx, r.path, r.logger)
+	servers, mounted, err := r.load(ctx)
 	if err != nil {
 		r.logger.Error(ctx, "MCP server registry reload failed — keeping current servers",
 			logging.Field{Key: "error", Value: err.Error()})
@@ -209,6 +214,16 @@ func (r *Registry) reload(ctx context.Context) {
 	if hook != nil {
 		hook(ctx)
 	}
+}
+
+// load reads servers.json and marks the servers at a platform endpoint. The
+// match is on the whole endpoint string.
+func (r *Registry) load(ctx context.Context) ([]Server, bool, error) {
+	servers, mounted, err := loadServers(ctx, r.path, r.logger)
+	for i := range servers {
+		servers[i].PlatformEndpoint = slices.Contains(r.platformEndpoints, servers[i].Endpoint)
+	}
+	return servers, mounted, err
 }
 
 // loadServers reads and parses servers.json. The bool reports whether the file

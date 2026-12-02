@@ -29,7 +29,7 @@ Identity signs people in against the tenant's identity provider and stores one `
 *   A source resolves senders only when an accepted `Integration` projects its `TriggerSource`. The operator takes the proof from the `Integration`. An owner reference or a label on a hand-written `TriggerSource` resolves nobody, and neither does a source created through the API under an integration's name.
 *   Identity discards the outside system's access token after it reads the account. No token for a person's outside account is stored, and no agent receives one.
 *   Only the signed-in person who started a link can complete it.
-*   The sign-in client secret is mounted only in identity. Identity also mounts the Slack bot token for email matching. The tool gateway holds that token only when the admin declares it as the header of a Slack MCP server.
+*   The sign-in client secret is mounted only in identity. Identity also mounts the Slack bot token for email matching. The tool gateway holds that token to send to the Slack MCP server the integration projects.
 
 ### Goals
 
@@ -107,11 +107,16 @@ Identity signs people in against the tenant's identity provider and stores one `
 *   **Option A (chosen):** Links are removed with the integration. A link row stores the integration's resource UID, and an integration declared again under the same name has no links.
 *   **Option B (rejected):** Links survive and attach to the next integration with the same name. A new integration could point at a different organization or workspace, and outside user ids would then resolve to the wrong people.
 
+### Decision 9: Which Slack Sign-In Links an Account
+
+*   **Option A (chosen):** Slack's OAuth v2 flow with the user scope `users:read`. `oauth.v2.access` returns the person's user id under `authed_user` and the workspace under `team`.
+*   **Option B (rejected):** Sign in with Slack with the scopes `openid` and `profile`. Slack requires the OpenID scopes in a flow of their own: "Each set of scopes must be requested in separate OAuth flows" (https://docs.slack.dev/authentication/sign-in-with-slack/). Acting as a person later would need a second sign-in beside the link.
+
 ---
 
 ## Decision
 
-**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A.
+**Chosen Options:** Decision 1 A, Decision 2 A, Decision 3 A, Decision 4 A, Decision 5 A, Decision 6 A, Decision 7 A, Decision 8 A, Decision 9 A.
 
 ### 1. Link Table
 
@@ -188,6 +193,9 @@ type OAuthConfig struct {
 	TokenURL     string
 	APIURL       string
 	Scopes       []string
+	// ScopeParam is the authorize query parameter that carries Scopes, or
+	// "" for scope.
+	ScopeParam string
 	// OrganizationParam is the authorize query parameter that names the
 	// outside account to sign in to, or "" when the outside system has none.
 	OrganizationParam string
@@ -204,6 +212,10 @@ type CodeExchange struct {
 // OAuthToken is the token response of a code exchange. It is never stored.
 type OAuthToken struct {
 	AccessToken string
+	// UserID and Organization are the account the token response names,
+	// when the outside system reports it there.
+	UserID       string
+	Organization string
 }
 
 type ExternalAccount struct {
@@ -217,9 +229,11 @@ type ExternalAccount struct {
 ```
 
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
-*   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`, and `OrganizationParam` is `team`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` and `NameReader` with `users.info`.
+*   **Slack:** The sign-in is Slack's OAuth v2 flow. The authorize URL carries the user scope `users:read` in `user_scope` and no bot scope, and `OrganizationParam` is `team`. `Exchange` calls `oauth.v2.access` and returns the user token with `authed_user.id` and `team.id`. `Account` calls `users.info` for that user with the user token and returns the user id, the display name (else the real name, else the handle) and the team id. Slack implements `EmailMatcher` and `NameReader` with `users.info` and the bot token.
 
-The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. Identity builds each client for the integration's namespace with `httpclient.NewForDeclaredEndpoint`. The client follows a redirect only to the same host and checks the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
+`users:read` is the scope `users.info` requires (https://docs.slack.dev/reference/methods/users.info). It reads member profiles without their email. Acting as the person will add user scopes to the same authorize URL. Slack adds the requested scopes to the ones the person already granted (https://docs.slack.dev/authentication/installing-with-oauth/), and the link flow and the link row do not change.
+
+The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. Identity builds each client for the integration's namespace with `httpclient.NewForDeclaredEndpoint`. The client follows a redirect only to the same host and checks the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
 
 ### 3. How Identity Learns the Sign-In Client
 
@@ -227,7 +241,7 @@ Identity mounts the `kora-integrations` ConfigMap that [Integrations: Contract a
 
 The operator copies the sign-in client secret and the Slack bot token into the Secret `kora-integration-secrets` in the system namespace, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. Only identity mounts it. `RegistryConfig` in `backend/internal/identity/config.go` gains `integrationsPath` and `integrationSecretsPath`. Identity reads the registry again when the file changes and reads a secret from the mount at each use.
 
-The redirect URI is the console's callback route, `/api/integration-links/callback` on the console's public URL. The chart renders it into identity's config as `integrationLinks.callbackURL`. It takes the console's public URL from `frontend.config.nextPublicAppUrl`, and from `https://<frontendHost>` when that value is empty. The chart value `identity.config.integrationLinksCallbackURL` replaces the whole URL. The chart refuses a value that is not an absolute `http` or `https` URL. An admin registers that URL in the GitHub App and the Slack app.
+The redirect URI is the console's callback route, `/api/integration-links/callback` on the console's public URL. The chart renders it into identity's config as `integrationLinks.callbackURL`. It takes the console's public URL from `frontend.config.nextPublicAppUrl`, and from `https://<frontendHost>` when that value is empty. The chart value `identity.config.integrationLinksCallbackURL` replaces the whole URL. The chart refuses a value that is not an absolute `http` or `https` URL. An admin registers that URL in the GitHub App and the Slack app. The Slack app lists `users:read` under its user token scopes.
 
 ### 4. Link Flow
 
@@ -254,7 +268,7 @@ The redirect URI is the console's callback route, `/api/integration-links/callba
 ```
 
 1.  **Start:** Identity checks that the integration exists in the caller's tenant and supports linking. It stores the state under `kora:integration-link:state:<state>` with a 10 minute expiry. The value holds the tenant, the user id, the integration name and UID, and the return path. An empty `return_to` becomes `/profile`. Identity refuses a `return_to` that is not a relative path. It also refuses one whose path holds `//`, a `.` or `..` segment, a backslash or an encoded slash, backslash or dot. The state is 32 random bytes in URL-safe base64 from `randomToken` (`backend/internal/identity/oauth_service.go`), stored and taken as `oauth_code_repository.go` stores a code.
-2.  **Sign-in:** The authorize URL carries `response_type=code`, the client id, the callback URL, the scopes and the state. A Slack authorize URL also carries `team` with the integration's team id. Identity refuses an authorize URL whose scheme is not `http` or `https`.
+2.  **Sign-in:** The authorize URL carries `response_type=code`, the client id, the callback URL, the scopes in the definition's scope parameter and the state. A Slack authorize URL also carries `team` with the integration's team id. Identity refuses an authorize URL whose scheme is not `http` or `https`.
 3.  **Callback:** Identity takes the state with `GETDEL`. It refuses the call when the state is missing, when its user or tenant differs from the token's, or when the integration's UID has changed.
 4.  **Exchange:** Identity exchanges the code with the client secret and calls `AccountReader.Account`. It refuses an account whose `Organization` differs from the integration's outside account. For Slack that value is the team id. It refuses a token response that holds a token identity signed, and never sends that token on.
 5.  **Store:** An outside account that another user holds with method `link` is refused with 409. In one transaction identity removes the user's existing row in that integration and any `email` row for the outside account, inserts the `link` row and publishes the events. A person who links a second account replaces their first. A person who signs in to the account they already hold keeps the row, and no event is published.

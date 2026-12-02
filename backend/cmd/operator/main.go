@@ -51,10 +51,15 @@ func main() {
 
 	logger := initLogger()
 
+	platformMCP := make([]operator.PlatformMCPServer, 0, len(oc.Current.Install.PlatformMCPServers))
+	for _, p := range oc.Current.Install.PlatformMCPServers {
+		platformMCP = append(platformMCP, operator.PlatformMCPServer(p))
+	}
 	operator.Apply(operator.Settings{
-		SystemNamespace: oc.Current.Install.SystemNamespace,
-		IstioNamespace:  oc.Current.Install.IstioNamespace,
-		TrustDomain:     oc.Current.Install.TrustDomain,
+		SystemNamespace:    oc.Current.Install.SystemNamespace,
+		IstioNamespace:     oc.Current.Install.IstioNamespace,
+		TrustDomain:        oc.Current.Install.TrustDomain,
+		PlatformMCPServers: platformMCP,
 	})
 
 	restCfg, err := buildRestConfig(ctx, logger)
@@ -390,6 +395,20 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 	}
 	if err := mcpServerReconciler.SetupWithManager(mgr); err != nil {
 		return err
+	}
+	// Aggregate once at start: an install with no tenant and no MCPServer has no
+	// reconcile, and the platform MCP servers would keep the replica a new
+	// install gives them. A failure is logged: the next reconcile aggregates again.
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		if !mgr.GetCache().WaitForCacheSync(ctx) {
+			return nil
+		}
+		if err := mcpAggregator.Sync(ctx); err != nil {
+			logger.Warn(ctx, "MCP server registry seed failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		return nil
+	})); err != nil {
+		return fmt.Errorf("add MCP server registry seed: %w", err)
 	}
 
 	marketplaceReconciler := &operator.SkillMarketplaceReconciler{

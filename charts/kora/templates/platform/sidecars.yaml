@@ -4,17 +4,18 @@
 {{- $ns := include "kora.systemNamespace" . }}
 {{- $obs := .Values.global.observability }}
 {{- /* The Kubernetes API and kube-dns stay in scope for a REGISTRY_ONLY mesh. */}}
-{{- $hosts := list "./*" (printf "%s/*" .Values.istio.namespace) "default/kubernetes.default.svc.cluster.local" "kube-system/kube-dns.kube-system.svc.cluster.local" }}
+{{- $collector := list }}
 {{- if $obs.collectorNamespace }}
-{{- $hosts = append $hosts (printf "%s/*" $obs.collectorNamespace) }}
+{{- $collector = list (printf "%s/*" $obs.collectorNamespace) }}
 {{- else if $obs.otlpEndpoint }}
 {{- /* The collector Service, or the install's ServiceEntry for an external collector in whichever namespace it lives. */}}
 {{- $host := regexReplaceAll ":[0-9]+$" (urlParse $obs.otlpEndpoint).host "" }}
 {{- if hasSuffix ".svc" $host }}{{ $host = printf "%s.cluster.local" $host }}{{ end }}
 {{- if regexMatch "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $host }}
-{{- $hosts = append $hosts (printf "*/%s" $host) }}
+{{- $collector = list (printf "*/%s" $host) }}
 {{- end }}
 {{- end }}
+{{- $hosts := concat (list "./*" (printf "%s/*" .Values.istio.namespace) "default/kubernetes.default.svc.cluster.local" "kube-system/kube-dns.kube-system.svc.cluster.local") $collector }}
 {{- /* A .svc Postgres or Redis is a mesh Service with no ServiceEntry (serviceentries.yaml). Its namespace stays in scope. */}}
 {{- range $h := list .Values.config.db.host .Values.config.redis.host }}
 {{- if regexMatch "^[^.]+[.][^.]+[.]svc([.]cluster[.]local)?$" $h }}
@@ -55,4 +56,24 @@ spec:
       app: {{ $app }}
   egress:
     - hosts: ["*/*"]
+{{- end }}
+{{- if .Values.slackMcp.enabled }}
+---
+# The Slack MCP server reaches slack.com and the collector, and no other host
+# whatever the mesh's outbound traffic policy.
+apiVersion: networking.istio.io/v1
+kind: Sidecar
+metadata:
+  name: kora-slack-mcp
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  workloadSelector:
+    labels:
+      {{- include "kora.slackMcp.selectorLabels" . | nindent 6 }}
+  outboundTrafficPolicy:
+    mode: REGISTRY_ONLY
+  egress:
+    - hosts: {{ concat (list "./slack.com" (printf "%s/*" .Values.istio.namespace) "kube-system/kube-dns.kube-system.svc.cluster.local") $collector | toJson }}
 {{- end }}

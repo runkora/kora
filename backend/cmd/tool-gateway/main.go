@@ -87,7 +87,7 @@ func realMain() error {
 	// ── MCP server registry ──────────────────────────────────────────────────
 	// Sourced from the operator-aggregated kora-mcp-servers ConfigMap the
 	// gateway mounts, parsed + hot-reloaded from disk. Both modes read it.
-	registry, err := toolgateway.LoadRegistry(ctx, tgc.Current.Registry.ServersPath, logger)
+	registry, err := toolgateway.LoadRegistry(ctx, tgc.Current.Registry.ServersPath, logger, tgc.Current.Registry.PlatformEndpoints...)
 	if err != nil {
 		return fmt.Errorf("init MCP server registry: %w", err)
 	}

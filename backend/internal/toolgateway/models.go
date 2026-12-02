@@ -44,6 +44,17 @@ type Server struct {
 	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
 	// Integration names the Integration that projects the server, "" for a standalone one.
 	Integration string `json:"integration,omitempty"`
+	// PlatformEndpoint is set by the gateway, never by the registry file, when
+	// the endpoint is exactly one of the MCP servers kora runs in the system
+	// namespace. Such an endpoint is dialed through the mesh without the
+	// declared endpoint address check.
+	PlatformEndpoint bool `json:"-"`
+}
+
+// declaredEndpoint reports whether the endpoint is one an Integration declared
+// and is held to the addresses that Integration may call.
+func (s Server) declaredEndpoint() bool {
+	return s.IntegrationNamespace != "" && !s.PlatformEndpoint
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the

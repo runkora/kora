@@ -48,6 +48,10 @@ type CodeExchange struct {
 // OAuthToken is the token response of a code exchange. It is never stored.
 type OAuthToken struct {
 	AccessToken string
+	// UserID and Organization are the account the token response names,
+	// when the outside system reports it there.
+	UserID       string
+	Organization string
 }
 
 // ExternalAccount is a person's account in the outside system.

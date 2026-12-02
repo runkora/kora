@@ -187,6 +187,18 @@ workload=deployment/kora-mcp
 restart=true
 EOF
       ;;
+    kora-slack-mcp)
+      cat <<'EOF'
+dockerfile=backend/Dockerfile
+context=backend
+build_arg=SERVICE=kora-slack-mcp
+image=kora-slack-mcp
+values_key=slackMcp
+namespace=kora-system
+workload=deployment/kora-slack-mcp
+restart=true
+EOF
+      ;;
     kora-triggers)
       cat <<'EOF'
 dockerfile=backend/Dockerfile
@@ -332,6 +344,7 @@ egress-gateway      (deployment, kora-system)
 agents              (deployment, kora-system)
 frontend            (deployment, kora-system)
 kora-mcp            (deployment, kora-system)
+kora-slack-mcp      (deployment, kora-system; 0 replicas until a Slack integration uses it)
 tool-gateway        (deployment, kora-system; also rolls the publisher)
 kora-triggers       (deployment, kora-system)
 kora-events         (deployment, kora-system)
