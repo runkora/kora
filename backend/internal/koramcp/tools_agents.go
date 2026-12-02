@@ -2,7 +2,12 @@ package koramcp
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/runkora/kora/backend/internal/platform/clients/korajson"
@@ -16,18 +21,51 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 	base := b.Agents + "/api/v1/agent-types"
 
 	addTool(srv, "agents.list",
-		"List the agent types (agent definitions) registered in the caller's tenant.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "", nil))
+		"List the agent types (agent definitions) in the caller's tenant as a compact summary: id, slug, name, "+
+			"description, state, can_run and model_id, plus next_cursor when more remain. Filter with slug (exact) or "+
+			"q (substring of slug, name or description); page with limit (default 50) and cursor. Add heavy fields "+
+			"per agent with include (comma list of system_prompt, mcp_tools, connectors, grant_scopes, or all); "+
+			"agents.get returns one agent in full.",
+		func(ctx context.Context, a listAgentsArgs) (*sdk.CallToolResult, error) {
+			return listAgents(ctx, jc, caller(ctx), base, a)
 		})
 
 	addTool(srv, "agents.get",
-		"Get a single agent type by id, including model, scopes, connectivity, and budget.",
-		func(ctx context.Context, a getAgentArgs) (*sdk.CallToolResult, error) {
-			if a.AgentTypeID == "" {
-				return toolError(errors.New("agent_type_id is required")), nil
+		"Get a single agent type by agent_type_id or by slug, including model, scopes, connectivity, and budget. "+
+			"The system prompt is omitted unless include contains system_prompt (or all).",
+		func(ctx context.Context, a getAgentTypeArgs) (*sdk.CallToolResult, error) {
+			if a.AgentTypeID != "" && a.Slug != "" {
+				return toolError(errors.New("pass agent_type_id or slug, not both")), nil
 			}
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/{agentTypeID}", nil, a.AgentTypeID))
+			if a.AgentTypeID == "" && a.Slug == "" {
+				return toolError(errors.New("agent_type_id or slug is required")), nil
+			}
+			inc, err := parseAgentInclude(a.Include)
+			if err != nil {
+				return toolError(err), nil
+			}
+			id := a.AgentTypeID
+			if id == "" {
+				if id, err = resolveActiveAgentSlug(ctx, jc, caller(ctx), base, a.Slug); err != nil {
+					return toolError(err), nil
+				}
+			}
+			body, err := jc.Get(ctx, caller(ctx), base, "/{agentTypeID}", nil, id)
+			if err != nil {
+				return jsonResult(nil, err)
+			}
+			if !inc["system_prompt"] {
+				var obj map[string]json.RawMessage
+				if json.Unmarshal(body, &obj) == nil {
+					if _, ok := obj["system_prompt"]; ok {
+						delete(obj, "system_prompt")
+						if out, merr := json.Marshal(obj); merr == nil {
+							body = out
+						}
+					}
+				}
+			}
+			return jsonResult(body, nil)
 		})
 
 	addEnumTool(srv, "agents.create",
@@ -103,6 +141,22 @@ type getAgentArgs struct {
 	AgentTypeID string `json:"agent_type_id" jsonschema:"the agent type id"`
 }
 
+// getAgentTypeArgs is the input to agents.get: an id or a slug, plus include.
+type getAgentTypeArgs struct {
+	AgentTypeID string `json:"agent_type_id,omitempty" jsonschema:"the agent type id; pass this or slug"`
+	Slug        string `json:"slug,omitempty" jsonschema:"the agent slug (exact match among active agents); pass this or agent_type_id"`
+	Include     string `json:"include,omitempty" jsonschema:"comma list of fields to add: system_prompt (omitted by default), or all"`
+}
+
+// listAgentsArgs is the input to agents.list.
+type listAgentsArgs struct {
+	Slug    string `json:"slug,omitempty" jsonschema:"return only the agent with this exact slug"`
+	Q       string `json:"q,omitempty" jsonschema:"case-insensitive substring to match in slug, name or description"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"most agents to return (default 50, at most 200)"`
+	Cursor  string `json:"cursor,omitempty" jsonschema:"opaque cursor from a previous next_cursor"`
+	Include string `json:"include,omitempty" jsonschema:"comma list of heavy fields to add to each agent: system_prompt, mcp_tools, connectors, grant_scopes, or all"`
+}
+
 // createAgentArgs is the input to agents.create. The tenant is derived from the
 // caller's token by the agents service; any tenant in the body is ignored.
 type createAgentArgs struct {
@@ -175,4 +229,150 @@ type updateAgentArgs struct {
 	Connectors        []connectorArg    `json:"connectors,omitempty" jsonschema:"replacement set of connectors — call the agents.connectors tool to list available connections"`
 	MCPTools          []string          `json:"mcp_tools,omitempty" jsonschema:"replacement set of governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. An empty array clears all MCP tool access; the coarse mcp:invoke gate is derived automatically"`
 	Environments      *[]environmentRef `json:"environments,omitempty" jsonschema:"replacement set of attached environments; mark one is_default. An empty array leaves the built-in default. Call agents.environments.list for ids"`
+}
+
+// agentSummaryFields are the fields agents.list returns for every agent.
+var agentSummaryFields = []string{"id", "slug", "name", "description", "state", "can_run", "model_id"}
+
+// agentIncludeFields are the heavy fields a caller can add with include.
+var agentIncludeFields = []string{"system_prompt", "mcp_tools", "connectors", "grant_scopes"}
+
+const (
+	defaultAgentListLimit = 50
+	maxAgentListLimit     = 200
+)
+
+// parseAgentInclude validates an include list. "all" selects every heavy field.
+func parseAgentInclude(raw string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		switch {
+		case part == "":
+		case part == "all":
+			for _, f := range agentIncludeFields {
+				out[f] = true
+			}
+		default:
+			known := false
+			for _, f := range agentIncludeFields {
+				known = known || f == part
+			}
+			if !known {
+				return nil, fmt.Errorf("unknown include %q: use %s, or all", part, strings.Join(agentIncludeFields, ", "))
+			}
+			out[part] = true
+		}
+	}
+	return out, nil
+}
+
+// fetchAgentTypes reads the backend's agent-type list.
+func fetchAgentTypes(ctx context.Context, jc *korajson.Client, c korajson.Caller, base string) ([]map[string]json.RawMessage, error) {
+	body, err := jc.Get(ctx, c, base, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp struct {
+		AgentTypes []map[string]json.RawMessage `json:"agent_types"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("decode agent types: %w", err)
+	}
+	return resp.AgentTypes, nil
+}
+
+func rawString(m map[string]json.RawMessage, key string) string {
+	var s string
+	_ = json.Unmarshal(m[key], &s)
+	return s
+}
+
+// resolveActiveAgentSlug returns the id of the one active agent type whose slug is
+// exactly slug. No match, or more than one, is an error. It is the single slug
+// lookup the agents, runs and other tools share.
+func resolveActiveAgentSlug(ctx context.Context, jc *korajson.Client, c korajson.Caller, base, slug string) (string, error) {
+	if slug == "" {
+		return "", errors.New("slug is required")
+	}
+	types, err := fetchAgentTypes(ctx, jc, c, base)
+	if err != nil {
+		return "", err
+	}
+	var ids []string
+	for _, t := range types {
+		if rawString(t, "slug") == slug && rawString(t, "state") == "active" {
+			ids = append(ids, rawString(t, "id"))
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return "", fmt.Errorf("no active agent with slug %q: call agents.list to see the available agents", slug)
+	case 1:
+		return ids[0], nil
+	default:
+		return "", fmt.Errorf("slug %q matches %d active agents (%s): use the agent id instead", slug, len(ids), strings.Join(ids, ", "))
+	}
+}
+
+func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, base string, a listAgentsArgs) (*sdk.CallToolResult, error) {
+	inc, err := parseAgentInclude(a.Include)
+	if err != nil {
+		return toolError(err), nil
+	}
+	if a.Limit < 0 {
+		return toolError(errors.New("limit must not be negative")), nil
+	}
+	limit := a.Limit
+	if limit == 0 {
+		limit = defaultAgentListLimit
+	}
+	limit = min(limit, maxAgentListLimit)
+	offset := 0
+	if a.Cursor != "" {
+		raw, derr := base64.RawURLEncoding.DecodeString(a.Cursor)
+		n, perr := strconv.Atoi(string(raw))
+		if derr != nil || perr != nil || n < 0 {
+			return toolError(errors.New("invalid cursor: pass the next_cursor from a previous agents.list call")), nil
+		}
+		offset = n
+	}
+	types, err := fetchAgentTypes(ctx, jc, c, base)
+	if err != nil {
+		return jsonResult(nil, err)
+	}
+	q := strings.ToLower(a.Q)
+	var matched []map[string]json.RawMessage
+	for _, t := range types {
+		if a.Slug != "" && rawString(t, "slug") != a.Slug {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(rawString(t, "slug")+"\n"+rawString(t, "name")+"\n"+rawString(t, "description")), q) {
+			continue
+		}
+		matched = append(matched, t)
+	}
+	offset = min(offset, len(matched))
+	end := min(offset+limit, len(matched))
+	page := make([]map[string]json.RawMessage, 0, end-offset)
+	for _, t := range matched[offset:end] {
+		item := map[string]json.RawMessage{}
+		for _, f := range agentSummaryFields {
+			if v, ok := t[f]; ok {
+				item[f] = v
+			}
+		}
+		for f := range inc {
+			if v, ok := t[f]; ok {
+				item[f] = v
+			}
+		}
+		page = append(page, item)
+	}
+	var next any
+	if end < len(matched) {
+		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end)))
+	}
+	out, err := json.Marshal(map[string]any{"agent_types": page, "next_cursor": next})
+	return jsonResult(out, err)
 }
