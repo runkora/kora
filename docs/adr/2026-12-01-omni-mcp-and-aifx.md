@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-01
-**Deciders:** Sarthak Joshi
+**Deciders:** Platform Team 
 **Technical Story:** [Omni MCP and aifx PRD](../prd/omni-mcp-and-aifx.md). Amends [2026-06-29: MCP / Tool Gateway](2026-06-29-mcp-tool-gateway.md), [2026-06-29: MCP Server Registration & Introspection](2026-06-29-mcp-server-registration-and-introspection.md), [2026-09-18: Authenticated Sandbox Exec and Runner Isolation Parity](2026-09-18-sandbox-exec-trust-boundary.md) and [2026-10-07: Bundled Sandbox Images](2026-10-07-bundled-sandbox-images.md).
 
 ---
