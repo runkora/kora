@@ -96,7 +96,7 @@ type mcpServerRegistryEntry struct {
 	// tool-gateway asks the egress gateway to mint the credential from.
 	AuthConnection string `json:"auth_connection,omitempty"`
 	// Headers are spec.headers, whose values are not secret.
-	Headers []mcpHeaderEntry `json:"headers,omitempty"`
+	Headers []MCPServerHeader `json:"headers,omitempty"`
 	// IntegrationNamespace is the namespace of the Integration that projects
 	// the server. The tool-gateway holds such a server's endpoint to public
 	// addresses and Services of that namespace.
@@ -118,12 +118,6 @@ type mcpAuthHeaderEntry struct {
 	Name      string `json:"name"`
 	Prefix    string `json:"prefix,omitempty"`
 	SecretKey string `json:"secret_key"`
-}
-
-// mcpHeaderEntry is one spec.headers entry in servers.json.
-type mcpHeaderEntry struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
 }
 
 // MCPServerAggregator reads every MCPServer CR across all namespaces and renders
@@ -336,7 +330,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			CallerIdentity:              effectiveCallerIdentity(srv.Spec.CallerIdentity),
 			AuthHeaders:                 authHeaderEntries(srv),
 			AuthConnection:              authConnection,
-			Headers:                     headerEntries(srv.Spec.Headers),
+			Headers:                     srv.Spec.Headers,
 			namespace:                   srv.Namespace,
 			server:                      srv,
 		})
@@ -361,15 +355,6 @@ func authHeaderEntries(srv *MCPServer) []mcpAuthHeaderEntry {
 	out := make([]mcpAuthHeaderEntry, 0, len(srv.Spec.Auth.Headers))
 	for _, h := range srv.Spec.Auth.Headers {
 		out = append(out, mcpAuthHeaderEntry{Name: h.Name, Prefix: h.Prefix, SecretKey: mcpSecretKey(srv.Namespace, srv.Name, h.Name)})
-	}
-	return out
-}
-
-// headerEntries lists spec.headers for servers.json.
-func headerEntries(headers []MCPServerHeader) []mcpHeaderEntry {
-	var out []mcpHeaderEntry
-	for _, h := range headers {
-		out = append(out, mcpHeaderEntry(h))
 	}
 	return out
 }

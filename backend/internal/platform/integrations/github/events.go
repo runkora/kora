@@ -1,10 +1,7 @@
 package github
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -19,21 +16,11 @@ func (a *githubAdapter) Provider() string { return Provider }
 // carries "sha256=<hex>" over the raw request body keyed by the signing secret.
 // Comparison is constant-time.
 func (a *githubAdapter) Verify(secret string, headers http.Header, body []byte) error {
-	sig := headers.Get("X-Hub-Signature-256")
-	const prefix = "sha256="
-	if !strings.HasPrefix(sig, prefix) {
+	sig, ok := strings.CutPrefix(headers.Get("X-Hub-Signature-256"), "sha256=")
+	if !ok {
 		return integrations.ErrSignatureInvalid
 	}
-	want, err := hex.DecodeString(strings.TrimPrefix(sig, prefix))
-	if err != nil {
-		return integrations.ErrSignatureInvalid
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	if !hmac.Equal(want, mac.Sum(nil)) {
-		return integrations.ErrSignatureInvalid
-	}
-	return nil
+	return integrations.VerifyHexHMACSHA256(secret, sig, body)
 }
 
 // DeliveryID returns GitHub's per-delivery id. Replay protection relies entirely

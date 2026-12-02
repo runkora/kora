@@ -104,7 +104,7 @@ func TestHandleCreateSource(t *testing.T) {
 	}
 }
 
-// GitHub and Slack sources come only from an Integration. The refusal says what to declare.
+// GitHub, Slack and Plane sources come only from an Integration. The refusal says what to declare.
 func TestHandleCreateSource_IntegrationOnlyProviderIsRefused(t *testing.T) {
 	c, deps, _ := newTestController(t)
 	for _, provider := range []string{ProviderGitHub, ProviderSlack} {

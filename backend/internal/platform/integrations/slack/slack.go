@@ -73,11 +73,11 @@ func (definition) DefaultEndpoint(spec integrations.Spec) string {
 func (definition) MintsFromConnection() bool { return false }
 
 // DefaultCredential is the bot token, sent to kora's Slack MCP server on each call.
-func (definition) DefaultCredential(spec integrations.Spec) *integrations.MCPCredential {
-	if spec.Slack == nil || spec.Slack.BotTokenRef == nil {
+func (definition) DefaultCredential(spec integrations.Spec) *integrations.SecretKeyRef {
+	if spec.Slack == nil {
 		return nil
 	}
-	return &integrations.MCPCredential{Secret: *spec.Slack.BotTokenRef}
+	return spec.Slack.BotTokenRef
 }
 
 func (definition) StaticHeaders(integrations.Spec) []integrations.Header { return nil }

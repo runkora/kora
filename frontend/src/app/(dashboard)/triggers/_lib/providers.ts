@@ -10,7 +10,8 @@ import { GENERIC_PROVIDER } from './generic-source';
 
 const SLACK_PROVIDER = 'slack';
 
-export const PROVIDERS: { id: string; name: string; description: string; icon: IconName }[] = [
+/** Each provider's display name. A provider the wizard creates sources for also has its card's description and icon. */
+export const PROVIDERS: { id: string; name: string; description?: string; icon?: IconName }[] = [
   {
     id: 'github',
     name: 'GitHub',
@@ -39,8 +40,6 @@ export const PROVIDERS: { id: string; name: string; description: string; icon: I
   {
     id: 'plane',
     name: 'Plane',
-    description: 'Work item, comment, cycle, module and page events from a Plane workspace.',
-    icon: 'plane',
   },
 ];
 

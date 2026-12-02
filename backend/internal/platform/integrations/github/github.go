@@ -109,7 +109,7 @@ func (definition) DefaultEndpoint(spec integrations.Spec) string {
 func (definition) MintsFromConnection() bool { return true }
 
 // DefaultCredential is nil: the tool gateway mints the credential from the connection.
-func (definition) DefaultCredential(integrations.Spec) *integrations.MCPCredential { return nil }
+func (definition) DefaultCredential(integrations.Spec) *integrations.SecretKeyRef { return nil }
 
 func (definition) StaticHeaders(integrations.Spec) []integrations.Header { return nil }
 

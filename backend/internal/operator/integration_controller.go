@@ -419,7 +419,10 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
 			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
 		case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
-			out.mcpServer.Auth = credentialAuth(def.Tools.DefaultCredential(spec))
+			ref := def.Tools.DefaultCredential(spec)
+			out.mcpServer.Auth = &MCPServerAuth{Headers: []MCPServerAuthHeader{{
+				Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: ref.Name, Key: ref.Key},
+			}}}
 		}
 		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 	}
@@ -441,18 +444,6 @@ func triggerSourceSpec(events integrations.Events, spec integrations.Spec) *dv1.
 		ts.Config = &runtime.RawExtension{Raw: config}
 	}
 	return ts
-}
-
-// credentialAuth is the auth header of a definition's default credential. An
-// empty header name means Authorization with the prefix "Bearer ".
-func credentialAuth(c *integrations.MCPCredential) *MCPServerAuth {
-	name, prefix := c.Header, c.Prefix
-	if name == "" {
-		name, prefix = "Authorization", "Bearer "
-	}
-	return &MCPServerAuth{Headers: []MCPServerAuthHeader{{
-		Name: name, Prefix: prefix, SecretRef: MCPServerSecretRef{Name: c.Secret.Name, Key: c.Secret.Key},
-	}}}
 }
 
 // staticHeaders converts the definition's static headers. A header that the

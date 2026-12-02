@@ -1,10 +1,7 @@
 package plane
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -25,16 +22,7 @@ func (a *planeAdapter) Provider() string { return Provider }
 // by the webhook secret, in constant time. Plane signs no timestamp, so replay
 // protection rests on DeliveryID.
 func (a *planeAdapter) Verify(secret string, headers http.Header, body []byte) error {
-	want, err := hex.DecodeString(headers.Get("X-Plane-Signature"))
-	if err != nil || len(want) == 0 {
-		return integrations.ErrSignatureInvalid
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(body)
-	if !hmac.Equal(want, mac.Sum(nil)) {
-		return integrations.ErrSignatureInvalid
-	}
-	return nil
+	return integrations.VerifyHexHMACSHA256(secret, headers.Get("X-Plane-Signature"), body)
 }
 
 // DeliveryID returns the body's event_id. Plane keeps it across the retries of

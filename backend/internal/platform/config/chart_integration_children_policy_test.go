@@ -10,8 +10,8 @@ import (
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 )
 
-// GitHub and Slack trigger sources and GitHub App connections are admitted
-// only as an Integration's child. Every other source and connection is admitted as before.
+// Trigger sources of a provider an Integration provides, and GitHub App
+// connections, are admitted only as an Integration's child. Every other source and connection is admitted as before.
 func TestChartIntegrationChildrenPolicy(t *testing.T) {
 	allowed := admissionPolicyIn(t, "templates/operator/integration-children-policy.yaml", "kora-integration-children")
 

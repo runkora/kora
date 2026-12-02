@@ -1013,8 +1013,8 @@ export interface UpdateAgentTypeRequest {
 
 /**
  * A webhook source is a registered inbound origin of webhook deliveries, such as
- * an Alertmanager or a generic sender. A GitHub or Slack source comes from an
- * Integration. Mirrors Go: triggers.WebhookSource.
+ * an Alertmanager or a generic sender. A GitHub, Slack or Plane source comes
+ * from an Integration. Mirrors Go: triggers.WebhookSource.
  */
 export interface WebhookSource {
   id: string;

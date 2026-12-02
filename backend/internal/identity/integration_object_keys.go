@@ -54,8 +54,9 @@ func (c *objectKeyCache) put(id, key string) {
 
 // ObjectKey returns the key of an outside object in the integration, read
 // with the integration's bot token. It is "" when the integration's reader
-// reads no keys or identity holds no bot token for it: the Plane token reaches
-// identity only with account linking on. A failed read is an error and is not cached.
+// reads no keys or identity holds no bot token for it: the bot token reaches
+// identity only with account linking on. A failed read is an error and is not
+// cached.
 func (s *LinkService) ObjectKey(ctx context.Context, tenantID, integration, object string) (string, error) {
 	in, ok := s.integrations.Get(tenantID, integration)
 	if !ok || in.AccountLinking == nil || object == "" {

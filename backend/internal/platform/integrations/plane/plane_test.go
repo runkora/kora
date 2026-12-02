@@ -88,7 +88,7 @@ func TestChildren(t *testing.T) {
 			if got := d.Tools.DefaultEndpoint(spec); got != tt.wantMCP || d.Tools.MintsFromConnection() {
 				t.Errorf("default endpoint = %q, mints %v", got, d.Tools.MintsFromConnection())
 			}
-			if c := d.Tools.DefaultCredential(spec); c == nil || *c != (integrations.MCPCredential{Secret: spec.Plane.APITokenRef}) {
+			if c := d.Tools.DefaultCredential(spec); c == nil || *c != spec.Plane.APITokenRef {
 				t.Errorf("default credential = %+v, want the API token as the default bearer", c)
 			}
 			if got := d.Tools.StaticHeaders(spec); !reflect.DeepEqual(got, []integrations.Header{{Name: "x-workspace-slug", Value: "kora"}}) {

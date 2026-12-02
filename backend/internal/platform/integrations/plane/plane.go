@@ -114,11 +114,11 @@ func (definition) DefaultEndpoint(spec integrations.Spec) string {
 func (definition) MintsFromConnection() bool { return false }
 
 // DefaultCredential is the workspace API token, sent as Authorization: Bearer.
-func (definition) DefaultCredential(spec integrations.Spec) *integrations.MCPCredential {
+func (definition) DefaultCredential(spec integrations.Spec) *integrations.SecretKeyRef {
 	if spec.Plane == nil {
 		return nil
 	}
-	return &integrations.MCPCredential{Secret: spec.Plane.APITokenRef}
+	return &spec.Plane.APITokenRef
 }
 
 // StaticHeaders names the workspace, which Plane's MCP server requires on every call.

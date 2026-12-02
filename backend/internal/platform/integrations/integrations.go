@@ -92,14 +92,6 @@ type ConnectionSpec struct {
 	Secret SecretKeyRef
 }
 
-// MCPCredential is the Secret value the tool gateway sends to the default MCP
-// endpoint. An empty Header means Authorization with the prefix "Bearer ".
-type MCPCredential struct {
-	Secret SecretKeyRef
-	Header string
-	Prefix string
-}
-
 // Header is one request header whose value is not secret.
 type Header struct {
 	Name  string
@@ -163,9 +155,9 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
-	// DefaultCredential is the credential the tool gateway sends to the
-	// default endpoint, or nil.
-	DefaultCredential(spec Spec) *MCPCredential
+	// DefaultCredential is the Secret key the tool gateway sends as
+	// Authorization: Bearer to the default endpoint, or nil.
+	DefaultCredential(spec Spec) *SecretKeyRef
 	// StaticHeaders are the headers with no secret value the tool gateway
 	// sends on every call to the projected MCP server, or nil.
 	StaticHeaders(spec Spec) []Header

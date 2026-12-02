@@ -116,7 +116,7 @@ func TestValidateMCPServerHeaders(t *testing.T) {
 	// The registry carries the values: they are not secret.
 	srv := MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "exa", Namespace: systemNamespace}, Spec: MCPServerSpec{Endpoint: "https://mcp.example.com/mcp", Headers: []MCPServerHeader{slug}}}
 	entries, _ := buildMCPRegistry([]MCPServer{srv}, nil)
-	if len(entries) != 1 || len(entries[0].Headers) != 1 || entries[0].Headers[0] != (mcpHeaderEntry{Name: "x-workspace-slug", Value: "kora"}) {
+	if len(entries) != 1 || len(entries[0].Headers) != 1 || entries[0].Headers[0] != (MCPServerHeader{Name: "x-workspace-slug", Value: "kora"}) {
 		t.Errorf("registry entries = %+v", entries)
 	}
 }
