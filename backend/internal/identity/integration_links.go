@@ -205,7 +205,7 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	}
 	cfg := provider.OAuth
 	scopeParam := cmp.Or(cfg.ScopeParam, "scope")
-	if err = checkExtraParams(cfg.ExtraParams, scopeParam); err != nil {
+	if err = checkExtraParams(cfg.ExtraParams, scopeParam, cfg.OrganizationParam); err != nil {
 		return "", err
 	}
 	state, err := randomToken(32)
@@ -250,9 +250,9 @@ func setExtraParams(q url.Values, extra map[string]string) {
 
 // checkExtraParams refuses a provider's extra authorize parameter that the
 // sign-in sets itself.
-func checkExtraParams(extra map[string]string, scopeParam string) error {
+func checkExtraParams(extra map[string]string, scopeParam, organizationParam string) error {
 	for key := range extra {
-		if _, reserved := reservedAuthorizeParams[key]; reserved || key == scopeParam {
+		if _, reserved := reservedAuthorizeParams[key]; reserved || key == scopeParam || (organizationParam != "" && key == organizationParam) {
 			return fmt.Errorf("%w: extra parameter %q is set by the sign-in", ErrLinkingUnavailable, key)
 		}
 	}
