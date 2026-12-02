@@ -1,12 +1,10 @@
 /**
- * Mock data for the profile page stories: the signed-in operator, their effective
- * permissions broken down by role and grant, and a mix of active and expired API keys.
+ * Mock data for the profile page stories: the signed-in operator, their linked
+ * accounts, their permissions by role and grant, and active and expired API keys.
  */
 
-import type { IronSession } from 'iron-session';
-import type { SessionPayload } from '@runkora/server/auth-config';
 import type { ListPATsResult } from '@runkora/server/services/identity-server';
-import type { PAT, ScopesExplainResponse } from '@runkora/shared/api';
+import type { IntegrationLink, PAT, ScopesExplainResponse } from '@runkora/shared/api';
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetMs: number): string => new Date(Date.now() + offsetMs).toISOString();
@@ -14,28 +12,47 @@ const iso = (offsetMs: number): string => new Date(Date.now() + offsetMs).toISOS
 export const PRINCIPAL_ID = 'usr_42b7e9c1';
 export const TENANT_ID = 'ten_8f3a21';
 
-/** A sealed session as the page receives it, with no-op session methods. */
-export const SESSION: IronSession<SessionPayload> = {
-  user: { sub: PRINCIPAL_ID, email: 'dev@kora.example', name: 'Dev Operator' },
-  accessToken: 'mock-access-token',
-  refreshToken: 'mock-refresh-token',
-  expiresAt: Math.floor(Date.now() / 1000) + 3600,
+/** The person as identity returns them. */
+export const PERSON = {
+  name: 'Dev Operator',
+  email: 'dev@kora.example',
+  principalId: PRINCIPAL_ID,
   tenantId: TENANT_ID,
-  save: async () => {},
-  destroy: () => {},
-  updateConfig: () => {},
 };
 
-export const PROFILE = {
-  ok: true as const,
-  data: { id: PRINCIPAL_ID, email: 'dev@kora.example', display_name: 'Dev Operator' },
-};
+/** GitHub linked, Slack not. */
+export const LINKS: IntegrationLink[] = [
+  {
+    integration: 'github-example-org',
+    provider: 'github',
+    display_name: 'example-org',
+    state: 'linked',
+    external_display_name: 'dev-operator',
+    linked_at: iso(-2 * DAY),
+  },
+  {
+    integration: 'slack-engineering',
+    provider: 'slack',
+    display_name: 'Engineering',
+    state: 'none',
+  },
+];
 
-export const PROFILE_UNAVAILABLE = {
-  ok: false as const,
-  status: 503,
-  message: 'identity service unavailable',
-};
+/** Slack matches the person by email until they link. */
+export const LINKS_MATCHED_BY_EMAIL: IntegrationLink[] = LINKS.map((link) =>
+  link.provider === 'slack'
+    ? { ...link, state: 'email', external_display_name: 'Dev Operator' }
+    : link,
+);
+
+export const LINKS_NONE: IntegrationLink[] = LINKS.map(
+  ({ integration, provider, display_name }) => ({
+    integration,
+    provider,
+    display_name,
+    state: 'none',
+  }),
+);
 
 const ADMIN_SCOPES = [
   'platform:agents:read',
@@ -64,7 +81,7 @@ export const EXPLAIN: ScopesExplainResponse = {
   evaluated_at: iso(0),
 };
 
-/** No roles or grants, so the "Granted by" card is absent and the scope set is empty. */
+/** No roles or grants: the permissions table is empty. */
 export const EXPLAIN_EMPTY: ScopesExplainResponse = {
   ...EXPLAIN,
   from_roles: [],
