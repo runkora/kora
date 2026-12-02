@@ -292,7 +292,7 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 	if account.Organization != "" && account.Organization != in.AccountLinking.ExternalAccount {
 		return UserLink{}, "", ErrWrongOrganization
 	}
-	if err := s.checkMember(ctx, in, provider, account.ID); err != nil {
+	if err = s.checkMember(ctx, in, provider, account.ID); err != nil {
 		return UserLink{}, "", err
 	}
 

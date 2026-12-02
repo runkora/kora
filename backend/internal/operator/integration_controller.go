@@ -424,18 +424,23 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
 			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
 		case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
-			c := def.Tools.DefaultCredential(spec)
-			name, prefix := c.Header, c.Prefix
-			if name == "" {
-				name, prefix = "Authorization", "Bearer "
-			}
-			out.mcpServer.Auth = &MCPServerAuth{Headers: []MCPServerAuthHeader{{
-				Name: name, Prefix: prefix, SecretRef: MCPServerSecretRef{Name: c.Secret.Name, Key: c.Secret.Key},
-			}}}
+			out.mcpServer.Auth = credentialAuth(def.Tools.DefaultCredential(spec))
 		}
 		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 	}
 	return out
+}
+
+// credentialAuth is the auth header of a definition's default credential. An
+// empty header name means Authorization with the prefix "Bearer ".
+func credentialAuth(c *integrations.MCPCredential) *MCPServerAuth {
+	name, prefix := c.Header, c.Prefix
+	if name == "" {
+		name, prefix = "Authorization", "Bearer "
+	}
+	return &MCPServerAuth{Headers: []MCPServerAuthHeader{{
+		Name: name, Prefix: prefix, SecretRef: MCPServerSecretRef{Name: c.Secret.Name, Key: c.Secret.Key},
+	}}}
 }
 
 // staticHeaders converts the definition's static headers. A header that the
@@ -532,12 +537,14 @@ func (i *Integration) contractSpec() integrations.Spec {
 }
 
 // botTokenRef is the Secret key identity reads people's names and
-// memberships with: the Slack bot token, or the Plane workspace API token.
+// memberships with: the Slack bot token, or the Plane workspace API token. The
+// Plane token reaches identity only with account linking on, the one case
+// identity reads with it.
 func (i *Integration) botTokenRef() *dv1.SecretKeyRef {
 	switch {
 	case i.Spec.Slack != nil:
 		return i.Spec.Slack.BotTokenRef
-	case i.Spec.Plane != nil:
+	case i.Spec.Plane != nil && i.Spec.AccountLinking != nil:
 		return &i.Spec.Plane.APITokenRef
 	}
 	return nil

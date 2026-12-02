@@ -371,13 +371,19 @@ func TestIntegrationProjectsPlaneChildren(t *testing.T) {
 		t.Errorf("MCPServer spec with a declared workspace header = %+v", srv.Spec)
 	}
 
-	// The workspace token is identity's bot token.
-	secrets := map[string][]byte{}
-	if err := f.r.Registry.collectSecrets(ctx, integ, secrets); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := secrets[integrationNS+".plane-kora.bot-token"]; !ok {
-		t.Errorf("copied secrets = %v, want the API token as the bot token", secrets)
+	// The workspace token is identity's bot token, copied only with account linking on.
+	for _, linking := range []bool{false, true} {
+		integ.Spec.AccountLinking = nil
+		if linking {
+			integ.Spec.AccountLinking = &IntegrationAccountLinking{ClientID: "c", ClientSecretRef: dv1.SecretKeyRef{Name: "plane-kora", Key: "api-token"}}
+		}
+		secrets := map[string][]byte{}
+		if err := f.r.Registry.collectSecrets(ctx, integ, secrets); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := secrets[integrationNS+".plane-kora.bot-token"]; ok != linking {
+			t.Errorf("account linking %v: copied secrets = %v", linking, secrets)
+		}
 	}
 }
 
