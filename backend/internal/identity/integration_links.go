@@ -203,6 +203,11 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	if err != nil || authorize.Host == "" || !webScheme.MatchString(authorize.Scheme) || s.callbackURL == "" {
 		return "", ErrLinkingUnavailable
 	}
+	cfg := provider.OAuth
+	scopeParam := cmp.Or(cfg.ScopeParam, "scope")
+	if err = checkExtraParams(cfg.ExtraParams, scopeParam); err != nil {
+		return "", err
+	}
 	state, err := randomToken(32)
 	if err != nil {
 		return "", err
@@ -213,20 +218,45 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 		return "", err
 	}
 
-	cfg := provider.OAuth
 	q := authorize.Query()
 	q.Set("response_type", "code")
 	q.Set("client_id", in.AccountLinking.ClientID)
 	q.Set("redirect_uri", s.callbackURL)
 	q.Set("state", state)
 	if len(cfg.Scopes) > 0 {
-		q.Set(cmp.Or(cfg.ScopeParam, "scope"), strings.Join(cfg.Scopes, " "))
+		q.Set(scopeParam, strings.Join(cfg.Scopes, " "))
 	}
 	if cfg.OrganizationParam != "" && in.AccountLinking.ExternalAccount != "" {
 		q.Set(cfg.OrganizationParam, in.AccountLinking.ExternalAccount)
 	}
+	setExtraParams(q, cfg.ExtraParams)
 	authorize.RawQuery = q.Encode()
 	return authorize.String(), nil
+}
+
+// reservedAuthorizeParams are the authorize query parameters the sign-in sets
+// itself. A provider's extra parameters never replace them.
+var reservedAuthorizeParams = map[string]struct{}{
+	"client_id": {}, "redirect_uri": {}, "state": {}, "response_type": {},
+	"code_challenge": {}, "code_challenge_method": {}, "code_verifier": {},
+}
+
+// setExtraParams adds a provider's extra authorize parameters to q.
+func setExtraParams(q url.Values, extra map[string]string) {
+	for key, value := range extra {
+		q.Set(key, value)
+	}
+}
+
+// checkExtraParams refuses a provider's extra authorize parameter that the
+// sign-in sets itself.
+func checkExtraParams(extra map[string]string, scopeParam string) error {
+	for key := range extra {
+		if _, reserved := reservedAuthorizeParams[key]; reserved || key == scopeParam {
+			return fmt.Errorf("%w: extra parameter %q is set by the sign-in", ErrLinkingUnavailable, key)
+		}
+	}
+	return nil
 }
 
 // isRelativePath reports whether p is a path on the console and nothing a

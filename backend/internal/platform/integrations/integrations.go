@@ -98,6 +98,11 @@ type OAuthConfig struct {
 	// OrganizationParam is the authorize query parameter that names the outside
 	// account to sign in to, or "" when the outside system has none.
 	OrganizationParam string
+	// ExtraParams are fixed authorize query parameters the provider requires,
+	// such as audience or prompt. A key that the sign-in itself sets (client_id,
+	// redirect_uri, state, response_type, the scope parameter and the PKCE
+	// parameters) is refused when the URL is built.
+	ExtraParams map[string]string
 }
 
 // Validator is set on every Definition.

@@ -199,6 +199,11 @@ type OAuthConfig struct {
 	// OrganizationParam is the authorize query parameter that names the
 	// outside account to sign in to, or "" when the outside system has none.
 	OrganizationParam string
+	// ExtraParams are fixed authorize query parameters the provider requires
+	// (Atlassian: audience, prompt; Notion: owner). A key the sign-in sets
+	// itself (client_id, redirect_uri, state, response_type, the scope
+	// parameter, the PKCE parameters) is refused when the URL is built.
+	ExtraParams map[string]string
 }
 
 type CodeExchange struct {
