@@ -198,9 +198,9 @@ func (f *fakeMatcher) VerifiedEmail(_ context.Context, _, botToken, organization
 }
 
 // DisplayName answers from names.
-func (f *fakeMatcher) DisplayName(_ context.Context, _, botToken, externalUserID string) (string, error) {
+func (f *fakeMatcher) DisplayName(_ context.Context, _, botToken, organization, externalUserID string) (string, error) {
 	f.calls++
-	if botToken != "xoxb-test" {
+	if botToken != "xoxb-test" || organization != "T1" {
 		return "", nil
 	}
 	return f.names[externalUserID], nil
@@ -454,6 +454,69 @@ func TestLinkService_CompleteRefusals(t *testing.T) {
 	}
 	if len(h.slack.exchanges)+len(h.github.exchanges) != 0 {
 		t.Error("an unknown state reached the outside system")
+	}
+}
+
+// fakeMembers is a fakeReader whose sign-in names no workspace, so identity
+// asks it for membership with the bot token.
+type fakeMembers struct {
+	fakeReader
+	members map[string]bool
+	err     error
+	asked   []string
+}
+
+func (f *fakeMembers) IsMember(_ context.Context, _, botToken, organization, externalUserID string) (bool, error) {
+	f.asked = append(f.asked, botToken+" "+organization+" "+externalUserID)
+	return f.members[externalUserID], f.err
+}
+
+// A provider whose sign-in names no workspace links only a member of the
+// integration's workspace, read with the workspace token.
+func TestLinkService_CompleteChecksMembership(t *testing.T) {
+	ctx := context.Background()
+	errPlaneDown := errors.New("plane is down")
+	tests := []struct {
+		name      string
+		code      string
+		removeBot bool
+		err       error
+		want      error
+	}{
+		{name: "a member", code: "u-member"},
+		{name: "not a member", code: "u-other", want: ErrWrongOrganization},
+		{name: "the member read fails", code: "u-member", err: errPlaneDown, want: integrations.ErrSignInRefused},
+		{name: "no workspace token", code: "u-member", removeBot: true, want: ErrLinkingUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newLinkHarness()
+			reader := &fakeMembers{members: map[string]bool{"u-member": true}, err: tt.err}
+			h.source.entries = append(h.source.entries, RegisteredIntegration{
+				TenantID: "t1", Name: "plane-kora", UID: "uid-pl", Provider: "plane", AccountLinking: &AccountLinking{
+					ClientID: "pl-client", ExternalAccount: "kora", AuthorizeURL: "https://plane.example/auth/o/authorize-app/",
+					TokenURL: "https://plane.example/auth/o/token/", APIURL: "https://plane.example",
+				},
+			})
+			h.source.secrets["plane-kora.client-secret"] = "pl-secret"
+			if !tt.removeBot {
+				h.source.secrets["plane-kora.bot-token"] = "plane_api_token"
+			}
+			h.svc.providers = func(p, _ string, _ map[string]string) (LinkProvider, bool) {
+				return LinkProvider{Reader: reader}, p == "plane"
+			}
+			state := h.start(t, "usr-dana", "plane-kora")
+			_, _, err := h.svc.Complete(ctx, "t1", "usr-dana", tt.code, state)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Complete = %v, want %v", err, tt.want)
+			}
+			if stored := len(h.store.rows) == 1; stored != (tt.want == nil) {
+				t.Errorf("stored rows = %+v", h.store.rows)
+			}
+			if !tt.removeBot && (len(reader.asked) != 1 || reader.asked[0] != "plane_api_token kora "+tt.code) {
+				t.Errorf("membership asked %q, want once with the workspace token", reader.asked)
+			}
+		})
 	}
 }
 

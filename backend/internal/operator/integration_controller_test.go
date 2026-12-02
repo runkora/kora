@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -285,6 +286,98 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	}
 	if integ.Status.Children.MCPServer != "" {
 		t.Errorf("children = %+v", integ.Status.Children)
+	}
+}
+
+func planeIntegration() *Integration {
+	ref := func(key string) dv1.SecretKeyRef { return dv1.SecretKeyRef{Name: "plane-kora", Key: key} }
+	return &Integration{
+		ObjectMeta: meta0(integrationNS, "plane-kora", 0),
+		Spec: IntegrationSpec{
+			Provider: "plane",
+			Plane:    &IntegrationPlane{WorkspaceSlug: "kora", APITokenRef: ref("api-token"), WebhookSecretRef: ref("webhook-secret")},
+		},
+	}
+}
+
+// A Plane integration projects a plane source, an apikey connection that sends
+// X-API-Key, and an MCPServer with the token as the bearer and the workspace
+// slug as a static header.
+func TestIntegrationProjectsPlaneChildren(t *testing.T) {
+	integ := planeIntegration()
+	f := newIntegrationFixture(t, integ, integrationSecret("plane-kora", true, "api-token", "webhook-secret"))
+	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
+
+	f.reconcile(t, integ)
+	f.childrenReady(t, integ.Name)
+	f.reconcile(t, integ)
+	if want := (IntegrationChildren{TriggerSource: integ.Name, Connection: integ.Name, MCPServer: integ.Name}); integ.Status.Children != want {
+		t.Errorf("children = %+v", integ.Status.Children)
+	}
+	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
+		t.Errorf("Ready = %+v", c)
+	}
+	ts, conn, srv := &dv1.TriggerSource{}, &Connection{}, &MCPServer{}
+	for _, obj := range []client.Object{ts, conn, srv} {
+		if err := f.c.Get(ctx, key, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ts.Spec.Provider != "plane" || ts.Spec.SigningSecretRef != (dv1.SecretKeyRef{Name: "plane-kora", Key: "webhook-secret"}) {
+		t.Errorf("TriggerSource spec = %+v", ts.Spec)
+	}
+	if conn.Spec.Adapter != "apikey" || conn.Spec.BaseHost != "api.plane.so" || conn.Spec.SecretKey != "api-token" ||
+		string(conn.Spec.Config.Raw) != `{"headers":[{"name":"X-API-Key"}]}` {
+		t.Errorf("Connection spec = %+v %s", conn.Spec, conn.Spec.Config.Raw)
+	}
+	wantAuth := &MCPServerAuth{Headers: []MCPServerAuthHeader{{Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: "plane-kora", Key: "api-token"}}}}
+	if srv.Spec.Endpoint != "https://mcp.plane.so/http/api-key/mcp" || srv.Spec.DisplayName != "Plane kora" ||
+		!reflect.DeepEqual(srv.Spec.Auth, wantAuth) || !reflect.DeepEqual(srv.Spec.Headers, []MCPServerHeader{{Name: "x-workspace-slug", Value: "kora"}}) {
+		t.Errorf("MCPServer spec = %+v", srv.Spec)
+	}
+	if err := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace); err != nil {
+		t.Errorf("the projected MCPServer is invalid: %v", err)
+	}
+
+	// Self-hosted: the default endpoint moves to the instance's /mcp path.
+	integ.Spec.Endpoints.API = "https://plane.example.org"
+	if err := f.c.Update(ctx, integ); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	if err := f.c.Get(ctx, key, srv); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.Get(ctx, key, conn); err != nil {
+		t.Fatal(err)
+	}
+	if srv.Spec.Endpoint != "https://plane.example.org/mcp/http/api-key/mcp" || conn.Spec.BaseHost != "plane.example.org" {
+		t.Errorf("self-hosted endpoint %q, base host %q", srv.Spec.Endpoint, conn.Spec.BaseHost)
+	}
+
+	// A declared credential that names the workspace header keeps it.
+	integ.Spec.Tools = &IntegrationTools{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{
+		{Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: "plane-kora", Key: "api-token"}},
+		{Name: "X-Workspace-Slug", SecretRef: MCPServerSecretRef{Name: "plane-kora", Key: "api-token"}},
+	}}}
+	if err := f.c.Update(ctx, integ); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	if err := f.c.Get(ctx, key, srv); err != nil {
+		t.Fatal(err)
+	}
+	if len(srv.Spec.Headers) != 0 || len(srv.Spec.Auth.Headers) != 2 {
+		t.Errorf("MCPServer spec with a declared workspace header = %+v", srv.Spec)
+	}
+
+	// The workspace token is identity's bot token.
+	secrets := map[string][]byte{}
+	if err := f.r.Registry.collectSecrets(ctx, integ, secrets); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := secrets[integrationNS+".plane-kora.bot-token"]; !ok {
+		t.Errorf("copied secrets = %v, want the API token as the bot token", secrets)
 	}
 }
 

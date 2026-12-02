@@ -6,6 +6,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	// The integration packages register their definitions.
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/plane"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 )
 

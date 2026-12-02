@@ -37,7 +37,7 @@ spec:
       openAPIV3Schema:
         description: |-
           Integration connects the tenant whose namespace holds it to one GitHub
-          organization or one Slack workspace. The operator projects it into a
+          organization, one Slack workspace or one Plane workspace. The operator projects it into a
           TriggerSource, a Connection and an MCPServer of the same name.
 
           See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -98,7 +98,7 @@ spec:
               displayName:
                 description: |-
                   DisplayName is the account label the console shows. It defaults to
-                  github.owner, and a Slack integration requires it.
+                  github.owner or plane.workspaceSlug, and a Slack integration requires it.
                 maxLength: 128
                 type: string
               endpoints:
@@ -171,10 +171,55 @@ spec:
                 - privateKeyRef
                 - webhookSecretRef
                 type: object
+              plane:
+                description: IntegrationPlane is one Plane workspace, reached with
+                  a workspace API token.
+                properties:
+                  apiTokenRef:
+                    description: |-
+                      APITokenRef is the workspace API token. Agents, the tool gateway and
+                      identity call Plane with it.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  webhookSecretRef:
+                    description: WebhookSecretRef is the secret Plane shows for the
+                      workspace webhook.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  workspaceSlug:
+                    description: WorkspaceSlug is the workspace's slug in its Plane
+                      URLs.
+                    maxLength: 48
+                    minLength: 1
+                    type: string
+                required:
+                - apiTokenRef
+                - webhookSecretRef
+                - workspaceSlug
+                type: object
               provider:
                 enum:
                 - github
                 - slack
+                - plane
                 type: string
               slack:
                 description: IntegrationSlack is a Slack app installed in one workspace.
@@ -290,6 +335,8 @@ spec:
               rule: has(self.github) == (self.provider == 'github')
             - message: set spec.slack for the slack provider and for no other.
               rule: has(self.slack) == (self.provider == 'slack')
+            - message: set spec.plane for the plane provider and for no other.
+              rule: has(self.plane) == (self.provider == 'plane')
           status:
             description: IntegrationStatus is what the operator reports after projecting
               the children.

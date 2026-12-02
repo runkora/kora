@@ -62,7 +62,8 @@ spec:
       name: tls-443
       protocol: TLS
 ---
-# The default sign-in hosts identity calls to link a GitHub or Slack account.
+# The default hosts identity calls to link a GitHub, Slack or Plane account and
+# to read a Plane member's name.
 # With the Slack MCP server, its kora-slack-api entry registers slack.com.
 # An Integration that overrides spec.endpoints needs its own ServiceEntry.
 apiVersion: networking.istio.io/v1beta1
@@ -76,6 +77,7 @@ spec:
   exportTo: ["."]
   hosts:
     - github.com
+    - api.plane.so
     {{- if not .Values.slackMcp.enabled }}
     - slack.com
     {{- end }}

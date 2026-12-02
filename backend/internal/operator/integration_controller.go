@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +27,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	// Each integration package registers its Definition.
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/plane"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -422,11 +424,29 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		case tools != nil && tools.Auth != nil && len(tools.Auth.Headers) > 0:
 			out.mcpServer.Auth = &MCPServerAuth{Headers: tools.Auth.Headers}
 		case spec.Endpoints.MCP == "" && def.Tools.DefaultCredential(spec) != nil:
-			ref := def.Tools.DefaultCredential(spec)
+			c := def.Tools.DefaultCredential(spec)
+			name, prefix := c.Header, c.Prefix
+			if name == "" {
+				name, prefix = "Authorization", "Bearer "
+			}
 			out.mcpServer.Auth = &MCPServerAuth{Headers: []MCPServerAuthHeader{{
-				Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: ref.Name, Key: ref.Key},
+				Name: name, Prefix: prefix, SecretRef: MCPServerSecretRef{Name: c.Secret.Name, Key: c.Secret.Key},
 			}}}
 		}
+		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
+	}
+	return out
+}
+
+// staticHeaders converts the definition's static headers. A header that the
+// declared credential also sets is left out: the credential is the one sent.
+func staticHeaders(headers []integrations.Header, auth *MCPServerAuth) []MCPServerHeader {
+	var out []MCPServerHeader
+	for _, h := range headers {
+		if auth != nil && slices.ContainsFunc(auth.Headers, func(a MCPServerAuthHeader) bool { return strings.EqualFold(a.Name, h.Name) }) {
+			continue
+		}
+		out = append(out, MCPServerHeader{Name: h.Name, Value: h.Value})
 	}
 	return out
 }
@@ -503,7 +523,24 @@ func (i *Integration) contractSpec() integrations.Spec {
 			spec.Slack.BotTokenRef = &bot
 		}
 	}
+	if p := s.Plane; p != nil {
+		spec.Plane = &integrations.PlaneSpec{
+			WorkspaceSlug: p.WorkspaceSlug, APITokenRef: ref(p.APITokenRef), WebhookSecretRef: ref(p.WebhookSecretRef),
+		}
+	}
 	return spec
+}
+
+// botTokenRef is the Secret key identity reads people's names and
+// memberships with: the Slack bot token, or the Plane workspace API token.
+func (i *Integration) botTokenRef() *dv1.SecretKeyRef {
+	switch {
+	case i.Spec.Slack != nil:
+		return i.Spec.Slack.BotTokenRef
+	case i.Spec.Plane != nil:
+		return &i.Spec.Plane.APITokenRef
+	}
+	return nil
 }
 
 // SetupWithManager reconciles an Integration when it changes, when a child

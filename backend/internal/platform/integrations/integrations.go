@@ -35,6 +35,7 @@ type Spec struct {
 	DisplayName string
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
+	Plane       *PlaneSpec
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -61,6 +62,13 @@ type SlackSpec struct {
 	BotTokenRef *SecretKeyRef
 }
 
+// PlaneSpec is the plane block of an Integration.
+type PlaneSpec struct {
+	WorkspaceSlug    string
+	APITokenRef      SecretKeyRef
+	WebhookSecretRef SecretKeyRef
+}
+
 // SecretKeyRef names one key of a Secret in the integration's namespace.
 type SecretKeyRef struct {
 	Name string
@@ -82,6 +90,20 @@ type ConnectionSpec struct {
 	// Config is the adapter config, encoded as JSON by the operator.
 	Config map[string]any
 	Secret SecretKeyRef
+}
+
+// MCPCredential is the Secret value the tool gateway sends to the default MCP
+// endpoint. An empty Header means Authorization with the prefix "Bearer ".
+type MCPCredential struct {
+	Secret SecretKeyRef
+	Header string
+	Prefix string
+}
+
+// Header is one request header whose value is not secret.
+type Header struct {
+	Name  string
+	Value string
 }
 
 // OAuthConfig is an integration's sign-in client endpoints after the declared
@@ -134,9 +156,12 @@ type Tools interface {
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
 	MintsFromConnection() bool
-	// DefaultCredential is the Secret key the tool gateway sends as
-	// Authorization: Bearer to the default endpoint, or nil.
-	DefaultCredential(spec Spec) *SecretKeyRef
+	// DefaultCredential is the credential the tool gateway sends to the
+	// default endpoint, or nil.
+	DefaultCredential(spec Spec) *MCPCredential
+	// StaticHeaders are the headers with no secret value the tool gateway
+	// sends on every call to the projected MCP server, or nil.
+	StaticHeaders(spec Spec) []Header
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.

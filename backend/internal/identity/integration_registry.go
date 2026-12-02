@@ -38,7 +38,7 @@ type AccountLinking struct {
 	ClientID      string `json:"client_id"`
 	EmailMatching bool   `json:"email_matching"`
 	// ExternalAccount is the outside account the integration connects: the
-	// GitHub owner or the Slack team id.
+	// GitHub owner, the Slack team id or the Plane workspace slug.
 	ExternalAccount string `json:"external_account"`
 	AuthorizeURL    string `json:"authorize_url"`
 	TokenURL        string `json:"token_url"`
@@ -98,7 +98,8 @@ func (r *IntegrationRegistry) ClientSecret(in RegisteredIntegration) (string, er
 	return r.secret(in, "client-secret")
 }
 
-// BotToken returns the integration's bot token for email matching.
+// BotToken returns the integration's bot token, which reads senders' emails,
+// names and memberships.
 func (r *IntegrationRegistry) BotToken(in RegisteredIntegration) (string, error) {
 	return r.secret(in, "bot-token")
 }

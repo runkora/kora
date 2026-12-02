@@ -26,7 +26,7 @@ const (
 	integrationsConfigMapName = "kora-integrations"
 	integrationsConfigMapKey  = "integrations.json"
 	// integrationSecretsName holds each integration's sign-in client secret
-	// and Slack bot token, for identity alone.
+	// and bot token, for identity alone.
 	integrationSecretsName = "kora-integration-secrets"
 )
 
@@ -216,8 +216,8 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 	return entry
 }
 
-// collectSecrets copies the sign-in client secret and the Slack bot token
-// under <namespace>.<name>.client-secret and <namespace>.<name>.bot-token. A
+// collectSecrets copies the sign-in client secret and the bot token (the
+// Slack bot token or the Plane workspace API token) under <namespace>.<name>.client-secret and <namespace>.<name>.bot-token. A
 // missing Secret or key, and a Secret without the opt-in label, is skipped:
 // the Integration reports it as a fault.
 func (a *IntegrationAggregator) collectSecrets(ctx context.Context, integ *Integration, out map[string][]byte) error {
@@ -239,8 +239,8 @@ func (a *IntegrationAggregator) collectSecrets(ctx context.Context, integ *Integ
 			return err
 		}
 	}
-	if sl := integ.Spec.Slack; sl != nil && sl.BotTokenRef != nil {
-		return copyKey("bot-token", sl.BotTokenRef.Name, sl.BotTokenRef.Key)
+	if bot := integ.botTokenRef(); bot != nil {
+		return copyKey("bot-token", bot.Name, bot.Key)
 	}
 	return nil
 }
