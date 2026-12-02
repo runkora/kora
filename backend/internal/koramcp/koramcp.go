@@ -202,6 +202,8 @@ func cutOnRune(s string, max int) string {
 // truncateString cuts s to at most max bytes on a rune boundary and appends a
 // marker holding the original size. A string already within max is returned
 // unchanged. The marker is extra to max.
+//
+//nolint:unused // used by the agents and runs tools in FAC-167, FAC-168 and FAC-169
 func truncateString(s string, max int) string {
 	if len(s) <= max {
 		return s
