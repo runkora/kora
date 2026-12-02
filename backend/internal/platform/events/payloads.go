@@ -54,6 +54,8 @@ var enums = map[string][]string{
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},
 	"switch_direction":      {"in", "out"},
+	"link_method":           {"link", "email"},
+	"link_removal":          {"unlinked", "replaced", "integration_removed"},
 	"grant_principal_type":  {"AGENT", "HUMAN", "SERVICE", "PAT"},
 	"declared_outcome":      {"NameConflict", "Invalid", "Pending"},
 	"event_principal_type":  {PrincipalUser, PrincipalAgent, PrincipalTrigger, PrincipalSystem},
@@ -218,6 +220,17 @@ type TenantSwitchPayload struct {
 	SessionID   string `json:"session_id" doc:"The session that switched."`
 	PrincipalID string `json:"principal_id" doc:"The person who switched."`
 	Direction   string `json:"direction" doc:"Whether the person entered or left this tenant." enum:"switch_direction"`
+}
+
+// IntegrationLinkPayload is the link between an outside account and a person.
+type IntegrationLinkPayload struct {
+	Integration         string `json:"integration" doc:"The integration the account belongs to."`
+	Provider            string `json:"provider" doc:"The integration's provider."`
+	ExternalUserID      string `json:"external_user_id" doc:"The outside system's id for the account."`
+	ExternalDisplayName string `json:"external_display_name" doc:"The account's name in the outside system."`
+	UserID              string `json:"user_id" doc:"The person the account belongs to."`
+	Method              string `json:"method" doc:"Whether the person signed in or was matched by email." enum:"link_method"`
+	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`
 }
 
 // PATPayload is a personal access token after the change.

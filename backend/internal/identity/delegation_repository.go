@@ -90,7 +90,7 @@ func (r *postgresDelegationRepository) insertIssuance(ctx context.Context, d *De
 		d.CreatedAt,
 	)
 	if err != nil {
-		if isDelegationUniqueViolation(err) {
+		if isUniqueViolation(err) {
 			return ErrDelegationRunActive
 		}
 		return fmt.Errorf("create delegation issuance: %w", err)
@@ -224,10 +224,9 @@ func scanIssuanceRow(row pgx.Row) (*DelegationIssuance, error) {
 	return &d, nil
 }
 
-// isDelegationUniqueViolation reports whether err is a Postgres
-// unique_violation (SQLSTATE 23505) — the partial unique index on
-// (run_id) WHERE revoked_at IS NULL.
-func isDelegationUniqueViolation(err error) bool {
+// isUniqueViolation reports whether err is a Postgres unique_violation
+// (SQLSTATE 23505).
+func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		return pgErr.SQLState() == "23505"

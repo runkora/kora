@@ -89,6 +89,9 @@ type OAuthConfig struct {
 	// APIURL is the base URL kora reads a person's account from.
 	APIURL string
 	Scopes []string
+	// OrganizationParam is the authorize query parameter that names the outside
+	// account to sign in to, or "" when the outside system has none.
+	OrganizationParam string
 }
 
 // Validator is set on every Definition.

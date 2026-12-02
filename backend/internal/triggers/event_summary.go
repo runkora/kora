@@ -577,6 +577,8 @@ var platformEventVerbs = map[string]string{
 	"budget.threshold_crossed": "crossed a threshold of budget",
 	"resource.failed":          "failed to apply resource",
 	"delegation.issued":        "delegated to",
+	"integration_link.created": "linked account",
+	"integration_link.removed": "unlinked account",
 	"pat.created":              "created token",
 	"pat.updated":              "updated token",
 	"pat.revoked":              "revoked token",

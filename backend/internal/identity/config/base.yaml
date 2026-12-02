@@ -15,8 +15,15 @@ token:
   delegationTokenTtlMinutes: 60
 
 # Where the chart mounts the operator-rendered tenant registry, OIDC client
-# secrets and pre-registered OAuth clients.
+# secrets, pre-registered OAuth clients, integration registry and integration
+# secrets.
 registry:
   tenantsPath: /etc/kora/tenants.yaml
   clientSecretsPath: /etc/kora/tenant-secrets/client-secrets.yaml
   oauthClientsPath: /etc/kora/oauth-clients/oauth-clients.json
+  integrationsPath: /etc/kora/integrations/integrations.json
+  integrationSecretsPath: /etc/kora/integration-secrets
+
+# Account linking. The chart renders the console's callback route.
+integrationLinks:
+  callbackURL: ""

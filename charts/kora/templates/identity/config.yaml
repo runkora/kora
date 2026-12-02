@@ -1,6 +1,23 @@
 {{- /*
 identity config files (docs/adr/2026-10-06-rendered-service-config-files.md).
 */}}
+{{- /*
+The console route an outside system redirects to after an account link sign-in.
+identity.config.integrationLinksCallbackURL wins. Otherwise the route sits on
+the console's public URL: frontend.config.nextPublicAppUrl when set, and
+https://<frontendHost> when not.
+*/}}
+{{- define "kora.identity.linkCallbackURL" -}}
+{{- $url := .Values.identity.config.integrationLinksCallbackURL -}}
+{{- if not $url -}}
+{{- $console := .Values.frontend.config.nextPublicAppUrl | default (printf "https://%s" (include "kora.frontendHost" .)) -}}
+{{- $url = printf "%s/api/integration-links/callback" (trimSuffix "/" $console) -}}
+{{- end -}}
+{{- if not (regexMatch "^https?://[^/?#\\s]+(/[^\\s]*)?$" $url) -}}
+{{- fail (printf "the account link callback URL must be an absolute http or https URL, got %q" $url) -}}
+{{- end -}}
+{{- $url -}}
+{{- end }}
 {{- define "kora.identity.configModules" -}}
 cmd/identity:
   publicHosts: {{ splitList "," (include "kora.publicHosts" .) | compact | toJson }}
@@ -11,6 +28,8 @@ cmd/identity:
 internal/identity:
   token:
     accessTokenTtlMinutes: {{ .Values.identity.config.accessTokenTtlMinutes | int }}
+  integrationLinks:
+    callbackURL: {{ include "kora.identity.linkCallbackURL" . | toJson }}
 {{ include "kora.observabilityConfigModule" . }}
 {{ include "kora.storageConfigModule" (dict "root" . "redisClient" true) }}
 {{- end }}

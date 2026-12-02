@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -70,6 +71,9 @@ type IntegrationAggregator struct {
 	// mu serializes Sync. The start seed and the reconciles write the same
 	// objects, and an unordered write could replace a newer status with an older one.
 	mu sync.Mutex
+	// SweepLinks tells identity which integrations a tenant has, and identity
+	// removes the account links of every other one. Nil turns the sweep off.
+	SweepLinks func(ctx context.Context, tenantID string, keep []identityclient.IntegrationRef) error
 }
 
 // NewIntegrationAggregator creates an IntegrationAggregator backed by c.
@@ -137,7 +141,35 @@ func (a *IntegrationAggregator) Sync(ctx context.Context, current *Integration) 
 	}); err != nil {
 		return fmt.Errorf("write %s Secret: %w", integrationSecretsName, err)
 	}
+	a.sweepLinks(ctx, served, items)
 	return nil
+}
+
+// sweepLinks sends each served tenant's integrations to identity. A tenant
+// with none is sent too: its last integration may have just been deleted. An
+// Integration the registry leaves out for its provider is kept: only a deleted
+// resource loses its links. A failed call is logged, and the next sync sends
+// the list again.
+func (a *IntegrationAggregator) sweepLinks(ctx context.Context, served map[string]string, items []Integration) {
+	if a.SweepLinks == nil {
+		return
+	}
+	keep := map[string][]identityclient.IntegrationRef{}
+	for _, tenantID := range served {
+		keep[tenantID] = []identityclient.IntegrationRef{}
+	}
+	for i := range items {
+		integ := &items[i]
+		if tenantID, ok := served[integ.Namespace]; ok && integ.DeletionTimestamp.IsZero() {
+			keep[tenantID] = append(keep[tenantID], identityclient.IntegrationRef{Name: integ.Name, UID: string(integ.UID)})
+		}
+	}
+	for tenantID, refs := range keep {
+		if err := a.SweepLinks(ctx, tenantID, refs); err != nil {
+			a.logger.Warn(ctx, "integration account link sweep failed",
+				logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
 }
 
 func (a *IntegrationAggregator) objectMeta(name, component string) metav1.ObjectMeta {

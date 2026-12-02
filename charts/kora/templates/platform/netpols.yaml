@@ -156,6 +156,32 @@ spec:
         - namespaceSelector:
             matchLabels:
               runkora.io/role: tenant
+{{- if .Values.integrations.allowInNamespaceProviderEndpoints }}
+---
+# Rendered only with integrations.allowInNamespaceProviderEndpoints, a
+# development and test setting. An Integration can then declare a sign-in
+# endpoint that is a Service in its own tenant namespace, on any port. Identity
+# dials only the Service address the operator verified and pinned
+# (integrations contract ADR, section 9).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-identity-egress-tenant
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kora-identity
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
+{{- end }}
 ---
 {{- /*
 Ports for the collector egress rule below, taken from every endpoint a pod in

@@ -20,6 +20,10 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 		events.PATUpdated: newPATEntity(&PAT{ID: "pat", UserID: "u", Name: "ci", Scopes: []string{"a"}, GrantID: &grant, ExpiresAt: now, CreatedAt: now, RevokedAt: &now}),
 		events.DelegationIssued: delegationEvent(&DelegationIssuance{RunID: run, AgentPrincipalID: "a", DelegatorPrincipalID: "p",
 			DelegatorPrincipalType: PrincipalTypeHuman, CreatedAt: now}).Entity,
+		events.IntegrationLinkCreated: linkEvent(events.IntegrationLinkCreated, IntegrationLink{Integration: "slack-engineering", Provider: "slack",
+			ExternalUserID: "U1", ExternalDisplayName: "dana", UserID: "u", Method: LinkMethodEmail}, "").Entity,
+		events.IntegrationLinkRemoved: linkEvent(events.IntegrationLinkRemoved, IntegrationLink{Integration: "github-example-org", Provider: "github",
+			ExternalUserID: "583231", ExternalDisplayName: "dana-lee", UserID: "u", Method: LinkMethodLink}, linkRemovedIntegrationRemoved).Entity,
 	} {
 		if err := events.ValidatePayload(typ, entity); err != nil {
 			t.Errorf("%s: %v", typ, err)

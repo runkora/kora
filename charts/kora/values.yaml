@@ -385,11 +385,17 @@ identity:
     annotations: {}
   config:
     accessTokenTtlMinutes: 15
+    # -- The console route an outside system redirects to after an account link sign-in. Empty builds it from the console's public URL: `frontend.config.nextPublicAppUrl` when set, `https://<frontendHost>` when not. Register the same URL in the GitHub App and the Slack app.
+    integrationLinksCallbackURL: ""
   # Operator-owned ConfigMaps and Secrets identity reads. Mounts are optional:
   # identity starts before any tenant exists.
   tenantsConfigMap: kora-tenants
   clientSecretsSecret: kora-tenant-oidc-secrets
   oauthClientsConfigMap: kora-tenant-oauth-clients
+  # -- Operator-owned integration registry ConfigMap; identity reads each integration's sign-in client from it.
+  integrationsConfigMap: kora-integrations
+  # -- Operator-owned Secret with each integration's sign-in client secret and Slack bot token.
+  integrationSecretsSecret: kora-integration-secrets
   # -- Raw config merged last over the rendered config files, keyed by config
   # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow
   # the Go config structs; an unknown key fails startup.

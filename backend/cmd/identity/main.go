@@ -12,9 +12,14 @@ import (
 	ic "github.com/runkora/kora/backend/cmd/identity/config"
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
+	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/config"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+	githubint "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	slackint "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -218,9 +223,38 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		return scopeClient.Register(ctx, identity.ServiceName, identityRoutes(), identityScopes())
 	})
 
-	return []api.Controller{
-		identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger),
-	}, nil
+	controller := identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger)
+	links := identity.NewLinkService(
+		identity.NewIntegrationRegistry(identityCfg.Registry.IntegrationsPath, identityCfg.Registry.IntegrationSecretsPath, logger),
+		linkProviders(logger),
+		identity.NewRedisLinkStateStore(redis.Client()),
+		identity.NewPostgresIntegrationLinkRepository(pool),
+		identityCfg.IntegrationLinks.CallbackURL,
+		svc.IsPlatformToken,
+		logger,
+	)
+	return []api.Controller{controller, identity.NewLinkController(controller, links, logger)}, nil
+}
+
+// linkProviders pairs each integration's sign-in with a reader that completes
+// it. The reader's client is bound to the integration's namespace and pins.
+func linkProviders(logger logging.Logger) identity.LinkProviders {
+	readers := map[string]func(namespace string, pins map[string]string) integrations.AccountReader{
+		githubint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return githubint.NewAccountReader(ghclient.NewSignInClient(logger, ns, pins))
+		},
+		slackint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return slackint.NewAccountReader(slackclient.NewClient(logger, ns, pins))
+		},
+	}
+	return func(provider, namespace string, pins map[string]string) (identity.LinkProvider, bool) {
+		def, known := integrations.ByProvider(provider)
+		reader, ok := readers[provider]
+		if !known || !ok || def.Accounts == nil {
+			return identity.LinkProvider{}, false
+		}
+		return identity.LinkProvider{OAuth: def.Accounts.OAuth(integrations.Endpoints{}), Reader: reader(namespace, pins)}, true
+	}
 }
 
 // identityScopes returns the scope vocabulary identity owns.
@@ -260,6 +294,14 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/delegation", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "DELETE", RequiredScope: ""},
+		// Account links (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md).
+		// A person reads and changes only their own links. The member list and
+		// the counts read the tenant directory.
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "POST", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integration-links", Method: "DELETE", RequiredScope: ""},
+		{PathPrefix: "/api/v1/identity/integrations/", Method: "GET", RequiredScope: identity.UsersReadScope},
+		{PathPrefix: "/api/v1/identity/integration-link-counts", Method: "GET", RequiredScope: identity.UsersReadScope},
 	}
 }
 

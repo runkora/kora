@@ -119,6 +119,7 @@ CREATE TABLE integration_account_links (
     tenant_id TEXT NOT NULL,
     integration TEXT NOT NULL,
     integration_uid TEXT NOT NULL,
+    provider TEXT NOT NULL,
     external_user_id TEXT NOT NULL,
     external_display_name TEXT DEFAULT '' NOT NULL,
     user_id TEXT NOT NULL,
@@ -131,6 +132,7 @@ CREATE TABLE integration_account_links (
 ```
 
 *   **`integration`:** The `Integration` resource name. `integration_uid` is its resource UID from the registry file.
+*   **`provider`:** The integration's provider, `github` or `slack`. A link event carries it after the integration is removed from the registry.
 *   **`external_user_id`:** The outside system's stable id for the account: the numeric GitHub user id as text, or the Slack user id in upper case.
 *   **`external_display_name`:** The name the console shows for the account: the GitHub login, or the Slack name. The console never shows a Slack user id.
 *   **`user_id`:** The `user_profiles.id` of the kora user in the tenant.
@@ -142,7 +144,7 @@ Every read and the resolve endpoint use a row only when its `integration_uid` eq
 
 ### 2. The Accounts Capability
 
-`backend/internal/platform/integrations` defines the capability that identity calls:
+The capability has two parts in `backend/internal/platform/integrations`. `Accounts` is the sign-in a definition declares. It is static, and the operator and identity both read it. `AccountReader` completes a sign-in. An integration package builds one around its typed client, and identity is its only caller.
 
 ```go
 // Accounts is the account linking an integration supports.
@@ -150,26 +152,55 @@ type Accounts interface {
 	// OAuth returns the sign-in endpoints and scopes after the declared
 	// overrides are applied.
 	OAuth(endpoints Endpoints) OAuthConfig
+}
+
+// AccountReader completes the sign-in that Accounts describes.
+type AccountReader interface {
+	// Exchange trades the sign-in code for a token at the outside system.
+	Exchange(ctx context.Context, exchange CodeExchange) (OAuthToken, error)
 	// Account reads the signed-in account with the token response of the
 	// code exchange.
 	Account(ctx context.Context, apiURL string, token OAuthToken) (ExternalAccount, error)
 }
 
-// EmailMatcher is implemented by Accounts whose outside system reports a
-// verified email for a sender.
+// EmailMatcher is implemented by an AccountReader whose outside system
+// reports a verified email for a sender.
 type EmailMatcher interface {
-	// VerifiedEmail returns the sender's confirmed email and display name.
-	// ok is false for a bot, a deactivated account, an account of another
-	// workspace and an unconfirmed email.
-	VerifiedEmail(ctx context.Context, apiURL, botToken, externalUserID string) (email, displayName string, ok bool, err error)
+	// VerifiedEmail returns the sender's display name and confirmed email.
+	// ok is false, with no email, for a bot, a deactivated account, an account
+	// outside the organization and an unconfirmed email.
+	VerifiedEmail(ctx context.Context, apiURL, botToken, organization, externalUserID string) (email, displayName string, ok bool, err error)
+}
+
+// NameReader is implemented by an AccountReader whose events name a sender by
+// id only, so the console can show a name for a sender no one has linked.
+type NameReader interface {
+	// DisplayName returns the sender's name, "" for an account the outside
+	// system does not know.
+	DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error)
 }
 
 type OAuthConfig struct {
 	AuthorizeURL string
 	TokenURL     string
-	// APIURL is the base URL identity reads the account from.
-	APIURL string
-	Scopes []string
+	APIURL       string
+	Scopes       []string
+	// OrganizationParam is the authorize query parameter that names the
+	// outside account to sign in to, or "" when the outside system has none.
+	OrganizationParam string
+}
+
+type CodeExchange struct {
+	TokenURL     string
+	ClientID     string
+	ClientSecret string
+	Code         string
+	RedirectURI  string
+}
+
+// OAuthToken is the token response of a code exchange. It is never stored.
+type OAuthToken struct {
+	AccessToken string
 }
 
 type ExternalAccount struct {
@@ -183,17 +214,17 @@ type ExternalAccount struct {
 ```
 
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
-*   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` with `users.info`.
+*   **Slack:** The sign-in is Sign in with Slack with the scopes `openid` and `profile`, and `OrganizationParam` is `team`. `Account` calls `openid.connect.userInfo` and returns `https://slack.com/user_id`, `name` and `https://slack.com/team_id`. Slack implements `EmailMatcher` and `NameReader` with `users.info`.
 
-The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls.
+The outside API calls live in typed clients: `backend/internal/platform/clients/github` gains the code exchange and `GET /user`, and a new `backend/internal/platform/clients/slack` holds the three Slack calls. A failed code exchange records its status and leaves the response body out of the span and the log. Identity builds each client for the integration's namespace with `httpclient.NewForDeclaredEndpoint`. The client follows a redirect only to the same host and checks the address of each connection as [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 9, requires.
 
 ### 3. How Identity Learns the Sign-In Client
 
 Identity mounts the `kora-integrations` ConfigMap that [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) defines. Each entry's `account_linking` block gives the client id, the authorize, token and API URLs, the `email_matching` flag and the outside account the integration connects.
 
-The operator copies the sign-in client secret and the Slack bot token into the Secret `kora-integration-secrets` in the system namespace, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. Only identity mounts it. `RegistryConfig` in `backend/internal/identity/config.go` gains `integrationsPath` and `integrationSecretsPath`, and identity reloads both on change as it does the tenant registry.
+The operator copies the sign-in client secret and the Slack bot token into the Secret `kora-integration-secrets` in the system namespace, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. Only identity mounts it. `RegistryConfig` in `backend/internal/identity/config.go` gains `integrationsPath` and `integrationSecretsPath`. Identity reads the registry again when the file changes and reads a secret from the mount at each use.
 
-The redirect URI is the console's callback route. The chart renders it into identity's config as `integrationLinks.callbackURL`. An admin registers that URL in the GitHub App and the Slack app.
+The redirect URI is the console's callback route, `/api/integration-links/callback` on the console's public URL. The chart renders it into identity's config as `integrationLinks.callbackURL`. It takes the console's public URL from `frontend.config.nextPublicAppUrl`, and from `https://<frontendHost>` when that value is empty. The chart value `identity.config.integrationLinksCallbackURL` replaces the whole URL. The chart refuses a value that is not an absolute `http` or `https` URL. An admin registers that URL in the GitHub App and the Slack app.
 
 ### 4. Link Flow
 
@@ -219,11 +250,11 @@ The redirect URI is the console's callback route. The chart renders it into iden
    │◄─ profile ───┤                      │                    │                │
 ```
 
-1.  **Start:** Identity checks that the integration exists in the caller's tenant and supports linking. It stores the state under `kora:integration-link:state:<state>` with a 10 minute expiry. The value holds the tenant, the user id, the integration name and UID, and the return path. Identity refuses a `return_to` that is not a relative path. The state is 32 random bytes in URL-safe base64 from `randomToken` (`backend/internal/identity/oauth_service.go`), stored and taken as `oauth_code_repository.go` stores a code.
-2.  **Sign-in:** The authorize URL carries the client id, the callback URL, the scopes and the state. A Slack authorize URL also carries `team` with the integration's team id.
+1.  **Start:** Identity checks that the integration exists in the caller's tenant and supports linking. It stores the state under `kora:integration-link:state:<state>` with a 10 minute expiry. The value holds the tenant, the user id, the integration name and UID, and the return path. An empty `return_to` becomes `/profile`. Identity refuses a `return_to` that is not a relative path. It also refuses one whose path holds `//`, a `.` or `..` segment, a backslash or an encoded slash, backslash or dot. The state is 32 random bytes in URL-safe base64 from `randomToken` (`backend/internal/identity/oauth_service.go`), stored and taken as `oauth_code_repository.go` stores a code.
+2.  **Sign-in:** The authorize URL carries `response_type=code`, the client id, the callback URL, the scopes and the state. A Slack authorize URL also carries `team` with the integration's team id. Identity refuses an authorize URL whose scheme is not `http` or `https`.
 3.  **Callback:** Identity takes the state with `GETDEL`. It refuses the call when the state is missing, when its user or tenant differs from the token's, or when the integration's UID has changed.
-4.  **Exchange:** Identity exchanges the code with the client secret and calls `Accounts.Account`. For Slack it refuses an account whose team id differs from the integration's.
-5.  **Store:** An outside account that another user holds with method `link` is refused with 409. In one transaction identity removes the user's existing row in that integration and any `email` row for the outside account, inserts the `link` row and publishes the events. A person who links a second account replaces their first.
+4.  **Exchange:** Identity exchanges the code with the client secret and calls `AccountReader.Account`. It refuses an account whose `Organization` differs from the integration's outside account. For Slack that value is the team id. It refuses a token response that holds a token identity signed, and never sends that token on.
+5.  **Store:** An outside account that another user holds with method `link` is refused with 409. In one transaction identity removes the user's existing row in that integration and any `email` row for the outside account, inserts the `link` row and publishes the events. A person who links a second account replaces their first. A person who signs in to the account they already hold keeps the row, and no event is published.
 6.  **Discard:** The outside access token is not stored or logged.
 
 ### 5. Routes
@@ -251,9 +282,9 @@ All routes are under identity's base path `/api/v1/identity`. The self-service r
     `state` is `linked`, `email` or `none`.
 
 *   **`POST /integration-links/{integration}/start`:** The request is `{"return_to": "/profile"}`, a path on the console. The response is `{"authorize_url": "https://github.com/login/oauth/authorize?..."}`. It returns 404 for an unknown integration and 409 with code `linking_not_supported` for one with no `accountLinking`.
-*   **`POST /integration-links/callback`:** The request is `{"code": "...", "state": "..."}`. The response is the link in the shape above with `return_to`. It returns 400 with code `invalid_state`, 403 when the state belongs to another user, 409 with code `account_already_linked`, and 502 when the outside system refuses the exchange.
+*   **`POST /integration-links/callback`:** The request is `{"code": "...", "state": "..."}`. The response is the link in the shape above with `return_to`. It returns 400 with code `invalid_state`, 403 when the state belongs to another user, 409 with code `account_already_linked`, 409 with code `wrong_organization` for an account of another workspace, 502 with code `sign_in_failed` when the outside system refuses the exchange, and 503 with code `linking_unavailable` when the client secret is not mounted. A state completes one callback, and a refused callback uses it up.
 *   **`DELETE /integration-links/{integration}`:** Removes the caller's `link` row and returns 204. It returns 404 when the caller has none.
-*   **`GET /integrations/{integration}/members`:** Every tenant member with their link state for one integration, for the People table. It needs `identity:users:read`. It takes `search`, `state` (`linked` or `not_linked`), `page` and `limit` as `GET /users` does.
+*   **`GET /integrations/{integration}/members`:** Every tenant member with their link state for one integration, for the People table. It needs `identity:users:read`. It takes `search`, `state` (`linked` or `not_linked`), `page` and `limit` as `GET /users` does. `page` is at most 1000000 and `search` at most 200 characters, and a larger value returns 400. A member matched by email counts as linked while email matching is on. `total` is the number of members that match `search` and `state`. `linked` is the number of tenant members with an account in the integration. `external_display_name` and `linked_at` are present when `method` is not null. An unknown integration returns 404 with code `resource_not_found`.
 
     ```json
     {
@@ -276,8 +307,8 @@ All routes are under identity's base path `/api/v1/identity`. The self-service r
     ```
 
 *   **`GET /integration-link-counts`:** The counts for the Integrations list, readable with `identity:users:read`. The response is `{"members": 12, "linked": {"github-example-org": 8, "slack-engineering": 10}}`.
-*   **`POST /internal/integration-links/resolve`:** The request is `{"tenant_id": "example", "integration": "github-example-org", "external_user_id": "583231"}`. The response is `{"user_id": "usr_42b7e9c1", "display_name": "Dana Lee", "method": "link"}`, or `{"method": "none"}` for a sender with no match and for an unknown integration. The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "kora-triggers")`.
-*   **`POST /internal/integration-links/sweep`:** The request is `{"tenant_id": "example", "integrations": [{"name": "github-example-org", "uid": "5f0b1d2e-..."}]}`. Identity deletes the tenant's rows whose name and UID are not in the list. `mw.RequireSystemCaller(logger, "operator")` limits the route to the operator.
+*   **`POST /internal/integration-links/resolve`:** The request is `{"tenant_id": "example", "integration": "github-example-org", "external_user_id": "583231"}`. The response is `{"user_id": "usr_42b7e9c1", "display_name": "Dana Lee", "method": "link"}`, or `{"method": "none"}` for a sender with no match and for an unknown integration. It returns 502 or 503 when email matching cannot read the sender from the outside system. The response carries `external_name`, the outside account's name: the name stored with a link or match, or the name `users.info` returns for an unmatched Slack sender. A failed name lookup leaves it out, and the sender still resolves. The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "kora-triggers")`.
+*   **`POST /internal/integration-links/sweep`:** The request is `{"tenant_id": "example", "integrations": [{"name": "github-example-org", "uid": "5f0b1d2e-..."}]}`. Identity deletes the tenant's rows whose name and UID are not in the list and returns `{"removed": 1}`. It returns 400 for a request with no `integrations` list, and an empty list removes every row of the tenant. `mw.RequireSystemCaller(logger, "operator")` limits the route to the operator.
 
 The edge already refuses the `/api/v1/identity/internal/` prefix. `identityRoutes()` in `backend/cmd/identity/main.go` gains the prefixes `/api/v1/identity/integration-links` with an empty scope, and `/api/v1/identity/integrations/` and `/api/v1/identity/integration-link-counts` with `identity:users:read`, and the typed identity client gains `ResolveIntegrationSender` and `SweepIntegrationLinks`.
 
@@ -383,7 +414,7 @@ The query joins `inference_usage.run_id` to `runs.id` and reads `runs.started_by
 
 ### 10. Removal
 
-The operator calls the sweep endpoint for a tenant when an `Integration` in it is deleted and on each sync period. A deleted integration's rows are removed, and so are the rows of an integration that was deleted and declared again under the same name with a new UID. Deliveries and runs keep the sender values they recorded.
+The operator calls the sweep endpoint for every served tenant each time it renders the registry file: on a change to an `Integration`, on its deletion, on each sync period and at start. A failed call is logged and the next render sends the list again. The list holds every `Integration` in the tenant's namespace that is not being deleted, including one the registry file leaves out. A deleted integration's rows are removed, and so are the rows of an integration that was deleted and declared again under the same name with a new UID. Deliveries and runs keep the sender values they recorded.
 
 ### 11. Events
 

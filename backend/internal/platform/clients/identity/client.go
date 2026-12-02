@@ -440,3 +440,87 @@ func (c *Client) MintServiceToken(ctx context.Context, tenantID, principalID, di
 
 	return parsed.AccessToken, nil
 }
+
+// ── Integration account links (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md) ──
+
+// Sender match methods ResolveIntegrationSender reports.
+const (
+	SenderMatchLink  = "link"
+	SenderMatchEmail = "email"
+	SenderMatchNone  = "none"
+)
+
+// ResolvedSender is the kora user behind an outside account. Method is
+// SenderMatchNone, with no user, for a sender with no match. ExternalName is
+// the outside account's own name, when identity knows it.
+type ResolvedSender struct {
+	UserID       string `json:"user_id"`
+	DisplayName  string `json:"display_name"`
+	Method       string `json:"method"`
+	ExternalName string `json:"external_name"`
+}
+
+type resolveSenderRequest struct {
+	TenantID       string `json:"tenant_id"`
+	Integration    string `json:"integration"`
+	ExternalUserID string `json:"external_user_id"`
+}
+
+// IntegrationRef names one declared integration by name and resource UID.
+type IntegrationRef struct {
+	Name string `json:"name"`
+	UID  string `json:"uid"`
+}
+
+type sweepLinksRequest struct {
+	TenantID     string           `json:"tenant_id"`
+	Integrations []IntegrationRef `json:"integrations"`
+}
+
+// ResolveIntegrationSender asks identity for the kora user linked to an
+// outside account in the tenant's integration. bearer is kora-triggers' own
+// platform token, and identity admits no other caller.
+func (c *Client) ResolveIntegrationSender(ctx context.Context, bearer, tenantID, integration, externalUserID string) (ResolvedSender, error) {
+	var out ResolvedSender
+	err := c.postInternal(ctx, bearer, "/api/v1/identity/internal/integration-links/resolve",
+		resolveSenderRequest{TenantID: tenantID, Integration: integration, ExternalUserID: externalUserID}, &out)
+	return out, err
+}
+
+// SweepIntegrationLinks tells identity which integrations the tenant has.
+// Identity removes the links of every other one. bearer is the operator's own
+// platform token, and identity admits no other caller.
+func (c *Client) SweepIntegrationLinks(ctx context.Context, bearer, tenantID string, keep []IntegrationRef) error {
+	if keep == nil {
+		keep = []IntegrationRef{}
+	}
+	return c.postInternal(ctx, bearer, "/api/v1/identity/internal/integration-links/sweep",
+		sweepLinksRequest{TenantID: tenantID, Integrations: keep}, nil)
+}
+
+// postInternal posts body to one of identity's internal routes with the
+// caller's platform token and decodes a 200 answer into dest when it is set.
+func (c *Client) postInternal(ctx context.Context, bearer, path string, body, dest any) error {
+	payload, err := c.EncodeJSON(body)
+	if err != nil {
+		return fmt.Errorf("build %s request: %w", path, err)
+	}
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(ctx, httpclient.Request{Method: http.MethodPost, BaseURL: c.baseURL, Path: path, Header: header, Body: payload})
+	defer span.End()
+	if err != nil {
+		return fmt.Errorf("%s call: %w", path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	if dest == nil {
+		return nil
+	}
+	return c.DecodeJSON(span, resp, dest)
+}

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"syscall"
 	"time"
 
@@ -22,6 +23,20 @@ var ErrRedirectRefused = errors.New("declared endpoint redirect refused")
 
 // maxDeclaredRedirects bounds the same-host redirects a call follows.
 const maxDeclaredRedirects = 5
+
+// providerErrorCode is the shape of an OAuth or Slack error code: lower-case
+// words joined by underscores.
+var providerErrorCode = regexp.MustCompile(`^[a-z]+(_[a-z]+)*$`)
+
+// ProviderErrorCode returns the error field of a declared endpoint's answer
+// when it reads as an error code, and "unrecognized" otherwise. The endpoint
+// chooses that field, and an echoed secret must not reach a log or a span.
+func ProviderErrorCode(code string) string {
+	if len(code) <= 64 && providerErrorCode.MatchString(code) {
+		return code
+	}
+	return "unrecognized"
+}
 
 // NewForDeclaredEndpoint constructs a Base for calls to an endpoint an
 // Integration in namespace declares. pins is the registry entry's

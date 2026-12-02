@@ -37,7 +37,10 @@ spec:
   egress:
     - hosts: {{ toJson $hosts }}
 {{- /* kora-agents and the tool-gateway call into tenant namespaces and keep every host. A workload Sidecar takes precedence over the namespace default. */}}
-{{- range $app := list "kora-agents" "kora-tool-gateway" }}
+{{- $apps := list "kora-agents" "kora-tool-gateway" }}
+{{- /* With integrations.allowInNamespaceProviderEndpoints, a development and test setting, identity calls a sign-in Service in a tenant namespace. */}}
+{{- if .Values.integrations.allowInNamespaceProviderEndpoints }}{{ $apps = append $apps "kora-identity" }}{{ end }}
+{{- range $app := $apps }}
 ---
 apiVersion: networking.istio.io/v1
 kind: Sidecar

@@ -67,5 +67,7 @@ func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
 		TokenURL:     cmp.Or(e.OAuthToken, defaultToken),
 		APIURL:       cmp.Or(e.API, defaultAPI),
 		Scopes:       []string{"openid", "profile"},
+		// team limits the sign-in to the integration's workspace.
+		OrganizationParam: "team",
 	}
 }

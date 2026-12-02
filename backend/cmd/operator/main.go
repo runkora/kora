@@ -402,6 +402,17 @@ func initControllers(mgr ctrl.Manager, logger logging.Logger, checks *preflight.
 	}
 
 	integrationAggregator := operator.NewIntegrationAggregator(mgr.GetClient(), logger)
+	if identityURL := oc.Current.Declared.IdentityURL; identityURL != "" {
+		identity := identityclient.NewClient(identityURL, logger)
+		token := identity.SelfTokenSource()
+		integrationAggregator.SweepLinks = func(ctx context.Context, tenantID string, keep []identityclient.IntegrationRef) error {
+			bearer, err := token(ctx)
+			if err != nil {
+				return err
+			}
+			return identity.SweepIntegrationLinks(ctx, bearer, tenantID, keep)
+		}
+	}
 	integrationReconciler := &operator.IntegrationReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
