@@ -208,6 +208,10 @@ var agentSummaryFields = []string{"id", "slug", "name", "description", "state", 
 // agentIncludeFields are the heavy fields a caller can add with include.
 var agentIncludeFields = []string{"system_prompt", "mcp_tools", "connectors", "grant_scopes"}
 
+// agentPageBudget is the most encoded agent bytes one agents.list page holds,
+// leaving room under maxResponseBytes for the envelope.
+const agentPageBudget = 20_000
+
 const (
 	defaultAgentListLimit = 50
 	maxAgentListLimit     = 200
@@ -316,8 +320,21 @@ func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, bas
 	offset = min(offset, len(matched))
 	end := min(offset+limit, len(matched))
 	page := make([]map[string]json.RawMessage, 0, end-offset)
-	for _, t := range matched[offset:end] {
-		page = append(page, agentSummary(t, inc))
+	size := 0
+	for i, t := range matched[offset:end] {
+		item := agentSummary(t, inc)
+		enc, merr := json.Marshal(item)
+		if merr != nil {
+			return toolError(merr), nil
+		}
+		// Stop before the page nears the response cap; next_cursor resumes here.
+		// One agent is always returned so the caller can make progress.
+		if i > 0 && size+len(enc) > agentPageBudget {
+			end = offset + i
+			break
+		}
+		size += len(enc) + 1
+		page = append(page, item)
 	}
 	var next any
 	if end < len(matched) {
