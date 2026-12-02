@@ -169,15 +169,9 @@ func TestRunsEventGet(t *testing.T) {
 	if text == "" || len(text) >= maxResponseBytes {
 		t.Fatalf("unexpected size %d", len(text))
 	}
-	var ev struct {
-		SequenceNo int `json:"sequence_no"`
-		Payload    struct {
-			Content string `json:"content"`
-		} `json:"payload"`
-	}
 	// 28 KB is over the backstop, so the result is cut text with the original size.
-	if !strings.Contains(text, "[truncated: original") && json.Unmarshal([]byte(text), &ev) == nil && len(ev.Payload.Content) != 28_000 {
-		t.Errorf("payload truncated: %d", len(ev.Payload.Content))
+	if !strings.Contains(text, "[truncated: original") {
+		t.Errorf("over-cap event has no truncation marker: %.200s", text)
 	}
 
 	text, isErr = runEventTool(t, backend, "runs.event_get", map[string]any{"run_id": "run-1", "sequence_no": 99})
@@ -194,5 +188,26 @@ func TestRunsEventGetReturnsSmallEventWhole(t *testing.T) {
 	text, isErr := runEventTool(t, backend, "runs.event_get", map[string]any{"run_id": "run-1", "sequence_no": 7})
 	if isErr || !strings.Contains(text, strings.Repeat("x", 10_000)) {
 		t.Errorf("event not returned whole: error %v, %d bytes", isErr, len(text))
+	}
+}
+
+func TestRunsEventsBoundsOversizedFirstEventAndKeepsNumbers(t *testing.T) {
+	many := make([]string, 40)
+	for i := range many {
+		many[i] = strings.Repeat("y", 1000)
+	}
+	b, _ := json.Marshal(map[string]any{"events": []any{
+		map[string]any{"sequence_no": 1, "event_type": "message_complete", "payload": map[string]any{"parts": many}},
+	}, "next_seq": 1, "has_more": false})
+	out, err := shapeRunEvents(b, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) >= maxResponseBytes || !strings.Contains(string(out), "runs.event_get") {
+		t.Errorf("oversized first event not bounded: %d bytes", len(out))
+	}
+	out, _ = shapeRunEvents(json.RawMessage(`{"events":[{"sequence_no":1,"event_type":"tool_use","payload":{"n":9007199254740993}}],"next_seq":1}`), 0, nil)
+	if !strings.Contains(string(out), "9007199254740993") {
+		t.Errorf("large integer not preserved: %s", out)
 	}
 }

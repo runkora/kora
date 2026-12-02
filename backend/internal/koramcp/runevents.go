@@ -1,6 +1,7 @@
 package koramcp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -78,7 +79,9 @@ func shapeEvent(ev map[string]json.RawMessage, typ string) (shapedEvent, error) 
 	_ = json.Unmarshal(ev["sequence_no"], &seq)
 	if p, ok := ev["payload"]; ok && len(p) > 0 {
 		var v any
-		if err := json.Unmarshal(p, &v); err == nil {
+		dec := json.NewDecoder(bytes.NewReader(p))
+		dec.UseNumber() // keep large integers exact, as runs.event_get returns them
+		if err := dec.Decode(&v); err == nil {
 			limit := eventTextLimit
 			if typ == "tool_use" || typ == "tool_result" {
 				limit = eventPayloadLimit
@@ -97,6 +100,17 @@ func shapeEvent(ev map[string]json.RawMessage, typ string) (shapedEvent, error) 
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return shapedEvent{}, err
+	}
+	if len(raw) > eventsPageBudget {
+		// Many long strings can still add up past the page. Replace the payload
+		// with a marker so the page stays valid JSON.
+		out["payload"], _ = json.Marshal(map[string]any{
+			"truncated": true,
+			"note":      fmt.Sprintf("payload omitted: event is %d bytes; call runs.event_get for the full event", len(raw)),
+		})
+		if raw, err = json.Marshal(out); err != nil {
+			return shapedEvent{}, err
+		}
 	}
 	return shapedEvent{event: out, raw: raw, seq: seq}, nil
 }
