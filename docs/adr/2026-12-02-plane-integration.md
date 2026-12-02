@@ -99,6 +99,7 @@ The `plane` adapter lives in `backend/internal/platform/integrations/plane`:
 *   **Secret:** The adapter implements `IssuedSecret`. Plane issues the secret, and there is no handshake.
 *   **Sender:** The sender is `data.comment.actor_id` for `workitem.comment.created`, `data.created_by_id` for any other `*.created` and `data.updated_by_id` for any other `*.updated`. A comment's `actor_id` is its author, and Plane documents no editor field on a comment payload. A comment update, a comment delete and any other delete have no sender. An empty id and the string `None` give no sender. Ids are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/plane.json` covers the v2 envelope and the work item, comment, cycle, module and page events. It lists the fields triggers read, including `data.project_id`, `data.state_id`, `data.sequence_id`, `data.name`, `data.comment.comment_html` and `previous_attributes.state_id`.
+*   **Run source link:** A run started from a work item or comment event links the work item. A v2 payload carries `data.project_id`, `data.id` and `data.sequence_id` and no project identifier or workspace slug. The label is `Plane work item <sequence_id>`, and the URL is `<workspace URL>/projects/<project_id>/issues/<id>/`, the route Plane's web app serves from ids. With the new optional interface `SourceConfigurer`, the Plane definition writes `workspace_url` to the projected `TriggerSource` config: `https://app.plane.so/<slug>` on Cloud, and `<endpoints.api origin>/<slug>` on a self-hosted Plane. The adapter reads it per source and refuses a source without it. `kora-agents` accepts the run source provider `plane`.
 
 ### 5. Sender Names
 
@@ -164,7 +165,7 @@ A `TriggerSource` with provider `plane` exists only as an `Integration`'s child.
 *   A sender's name is read only for an integration that declares `accountLinking`. This is the existing rule of `LinkService.Resolve`.
 *   A static header value is stored in the `kora-mcp-servers` ConfigMap.
 *   Plane v1 payloads have no `event_id` and are refused.
-*   Run source links are not built: a v2 payload carries no project identifier.
+*   A run source link shows the work item's number without its project identifier, such as `Plane work item 157` for `FAC-157`.
 *   Community Edition serves no MCP server and has no OAuth apps. A Community Edition integration sets `spec.tools.enabled: false` or declares an MCP server in `spec.endpoints.mcp`, and has no account linking.
 *   On a `REGISTRY_ONLY` mesh, the chart registers `api.plane.so`, and a self-hosted host needs its own ServiceEntry.
 

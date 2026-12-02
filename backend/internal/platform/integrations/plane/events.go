@@ -13,7 +13,11 @@ import (
 )
 
 // planeAdapter receives a Plane workspace webhook in the v2 payload format.
-type planeAdapter struct{}
+type planeAdapter struct {
+	// workspaceURL is the workspace's web URL from the source's config, or ""
+	// for the registered adapter, which links nothing.
+	workspaceURL string
+}
 
 func (a *planeAdapter) Provider() string { return Provider }
 

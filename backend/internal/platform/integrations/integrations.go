@@ -141,6 +141,13 @@ type Events interface {
 	Adapter() EventAdapter
 }
 
+// SourceConfigurer is implemented by an Events whose adapter reads settings
+// from the projected TriggerSource's config.
+type SourceConfigurer interface {
+	// SourceConfig returns the projected TriggerSource's config.
+	SourceConfig(spec Spec) map[string]any
+}
+
 // Credentials is the connection an integration projects.
 type Credentials interface {
 	// Connection returns the adapter type, the adapter config and the

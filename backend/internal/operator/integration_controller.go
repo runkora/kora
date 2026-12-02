@@ -393,12 +393,7 @@ type integrationChildren struct {
 func (i *Integration) children(def integrations.Definition, spec integrations.Spec) integrationChildren {
 	var out integrationChildren
 	if def.Events != nil {
-		ref := def.Events.SigningSecret(spec)
-		out.triggerSource = &dv1.TriggerSourceSpec{
-			Provider:         def.Events.TriggerProvider(),
-			SigningSecretRef: dv1.SecretKeyRef{Name: ref.Name, Key: ref.Key},
-			Enabled:          true,
-		}
+		out.triggerSource = triggerSourceSpec(def.Events, spec)
 	}
 	if def.Credentials != nil {
 		c := def.Credentials.Connection(spec)
@@ -429,6 +424,23 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 	}
 	return out
+}
+
+// triggerSourceSpec is the projected TriggerSource, with the config of an
+// Events that sets one.
+func triggerSourceSpec(events integrations.Events, spec integrations.Spec) *dv1.TriggerSourceSpec {
+	ref := events.SigningSecret(spec)
+	ts := &dv1.TriggerSourceSpec{
+		Provider:         events.TriggerProvider(),
+		SigningSecretRef: dv1.SecretKeyRef{Name: ref.Name, Key: ref.Key},
+		Enabled:          true,
+	}
+	if c, ok := events.(integrations.SourceConfigurer); ok {
+		// The config holds strings only.
+		config, _ := json.Marshal(c.SourceConfig(spec))
+		ts.Config = &runtime.RawExtension{Raw: config}
+	}
+	return ts
 }
 
 // credentialAuth is the auth header of a definition's default credential. An

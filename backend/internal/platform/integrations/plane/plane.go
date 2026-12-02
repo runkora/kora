@@ -20,6 +20,9 @@ const Provider = "plane"
 
 const (
 	defaultAPI = "https://api.plane.so"
+	// defaultWeb is Plane Cloud's web app. A self-hosted Plane serves its web
+	// app and its API on one origin.
+	defaultWeb = "https://app.plane.so"
 	defaultMCP = "https://mcp.plane.so/http/api-key/mcp"
 	// selfHostedMCPPath is where a self-hosted Commercial Edition serves the MCP server.
 	selfHostedMCPPath = "/mcp/http/api-key/mcp"
@@ -76,6 +79,16 @@ func (definition) Adapter() integrations.EventAdapter { return &planeAdapter{} }
 
 func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRef {
 	return spec.Plane.WebhookSecretRef
+}
+
+// SourceConfig gives the adapter the workspace's web URL to link work items
+// to. A payload names the workspace by id only.
+func (definition) SourceConfig(spec integrations.Spec) map[string]any {
+	web := defaultWeb
+	if spec.Endpoints.API != "" {
+		web = apiOrigin(spec.Endpoints.API)
+	}
+	return map[string]any{workspaceURLKey: web + "/" + spec.Plane.WorkspaceSlug}
 }
 
 // Connection sends the workspace API token as X-API-Key to the Plane API host.

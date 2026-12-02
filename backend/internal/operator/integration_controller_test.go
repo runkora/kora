@@ -323,7 +323,8 @@ func TestIntegrationProjectsPlaneChildren(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if ts.Spec.Provider != "plane" || ts.Spec.SigningSecretRef != (dv1.SecretKeyRef{Name: "plane-kora", Key: "webhook-secret"}) {
+	if ts.Spec.Provider != "plane" || ts.Spec.SigningSecretRef != (dv1.SecretKeyRef{Name: "plane-kora", Key: "webhook-secret"}) ||
+		ts.Spec.Config == nil || string(ts.Spec.Config.Raw) != `{"workspace_url":"https://app.plane.so/kora"}` {
 		t.Errorf("TriggerSource spec = %+v", ts.Spec)
 	}
 	if conn.Spec.Adapter != "apikey" || conn.Spec.BaseHost != "api.plane.so" || conn.Spec.SecretKey != "api-token" ||

@@ -659,6 +659,8 @@ type Header struct {
 *   The MCP server aggregator writes the list to the `servers.json` entry as `headers`. The values sit in the `kora-mcp-servers` ConfigMap.
 *   The tool gateway adds each static header to every request after the credential headers, and does not replace a header a credential set.
 
+An `Events` that also implements `SourceConfigurer` returns the projected `TriggerSource`'s `config` from `SourceConfig`, and its adapter reads the config per source. Plane uses it for the workspace URL its run source links need.
+
 GitHub returns no credential and no static headers. Slack returns the bot token with the default header and no static headers.
 
 ### Rationale

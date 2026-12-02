@@ -39,6 +39,7 @@ const (
 	RunSourceProviderGitHub       RunSourceProvider = "github"
 	RunSourceProviderSlack        RunSourceProvider = "slack"
 	RunSourceProviderAlertmanager RunSourceProvider = "alertmanager"
+	RunSourceProviderPlane        RunSourceProvider = "plane"
 )
 
 // maxRunSourcesPerRun bounds runs.sources; later joins past it are dropped.
@@ -74,7 +75,7 @@ func authorizeRunSources(ctx context.Context, sources []RunSource) ([]RunSource,
 			return nil, fmt.Errorf("%w: source %d has unknown kind %q", ErrRunSourcesInvalid, i, s.Kind)
 		}
 		switch s.Provider {
-		case "", RunSourceProviderGitHub, RunSourceProviderSlack, RunSourceProviderAlertmanager:
+		case "", RunSourceProviderGitHub, RunSourceProviderSlack, RunSourceProviderAlertmanager, RunSourceProviderPlane:
 		default:
 			return nil, fmt.Errorf("%w: source %d has unknown provider %q", ErrRunSourcesInvalid, i, s.Provider)
 		}
