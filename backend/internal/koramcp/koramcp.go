@@ -126,6 +126,8 @@ var accessNouns = map[string]string{
 	"identity.":                "the user directory",
 	"pats.":                    "API keys",
 	"events.":                  "platform events",
+	"integrations.":            "integrations",
+	"analytics.":               "usage analytics",
 }
 
 // noAccess is the tool result for a platform 403: a plain sentence naming the

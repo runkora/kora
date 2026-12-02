@@ -24,6 +24,8 @@ type ConnectionCatalogEntry struct {
 	Actions   []string                  `json:"actions"`
 	Baseline  []string                  `json:"baseline"`
 	Qualifier *ConnectionQualifierEntry `json:"qualifier,omitempty"`
+	// Integration names the Integration that owns the connection. It is absent for a standalone connection.
+	Integration string `json:"integration,omitempty"`
 }
 
 // ConnectionQualifierEntry describes a connection's resource-qualifier
@@ -50,6 +52,8 @@ type connectionRegistryEntry struct {
 	// Config is read only for an apikey connection's placeholderEnv, a variable
 	// name. The token never appears here: it is mounted from secret_ref.
 	Config json.RawMessage `json:"config,omitempty"`
+	// Integration names the Integration that projects the connection, as the operator verified it.
+	Integration string `json:"integration,omitempty"`
 }
 
 // ConnectionCatalog serves the read-only, tenant-filtered connection catalog
@@ -84,10 +88,11 @@ func (c *ConnectionCatalog) ListByTenant(ctx context.Context, tenantID string) (
 			continue
 		}
 		entry := ConnectionCatalogEntry{
-			Name:     e.Name,
-			Adapter:  e.Adapter,
-			Actions:  platformconns.ActionNames(e.Adapter),
-			Baseline: platformconns.BaselineActions(e.Adapter),
+			Name:        e.Name,
+			Adapter:     e.Adapter,
+			Actions:     platformconns.ActionNames(e.Adapter),
+			Baseline:    platformconns.BaselineActions(e.Adapter),
+			Integration: e.Integration,
 		}
 		if qm := platformconns.Qualifier(e.Adapter); qm != nil {
 			entry.Qualifier = &ConnectionQualifierEntry{

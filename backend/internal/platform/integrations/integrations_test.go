@@ -25,7 +25,7 @@ func githubSpec() integrations.Spec {
 
 func slackSpec() integrations.Spec {
 	return integrations.Spec{
-		Name: "slack-engineering", Namespace: "kora-tenant-example",
+		Name: "slack-engineering", Namespace: "kora-tenant-example", DisplayName: "Engineering",
 		Slack: &integrations.SlackSpec{TeamID: "T04E8R1LP", SigningSecretRef: integrations.SecretKeyRef{Name: "sl", Key: "signing-secret"}},
 	}
 }
@@ -55,6 +55,7 @@ func TestValidate(t *testing.T) {
 		{"github http endpoint outside the cluster", "github", func() integrations.Spec { s := githubSpec(); s.Endpoints.API = "http://ghe.example.org"; return s }, "spec.endpoints.api"},
 		{"slack accepted", "slack", slackSpec, ""},
 		{"slack team id", "slack", func() integrations.Spec { s := slackSpec(); s.Slack.TeamID = "engineering"; return s }, "spec.slack.teamId"},
+		{"slack display name", "slack", func() integrations.Spec { s := slackSpec(); s.DisplayName = ""; return s }, "spec.displayName"},
 		{"slack email matching without a bot token", "slack", func() integrations.Spec { s := slackSpec(); s.EmailMatching = true; return s }, "spec.slack.botTokenRef"},
 		{"slack email matching with a bot token", "slack", func() integrations.Spec {
 			s := slackSpec()

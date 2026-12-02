@@ -684,6 +684,8 @@ type RunSender struct {
 	UserName string `json:"user_name,omitempty"`
 	// Match is link, email or none.
 	Match string `json:"match"`
+	// Provider is the provider of the source's integration, such as github or slack.
+	Provider string `json:"provider,omitempty"`
 }
 
 // ── Sessions ──────────────────────────────────────────────────────────────────

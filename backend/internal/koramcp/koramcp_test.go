@@ -1068,6 +1068,44 @@ func TestListToolsMapTimeWindowAndPayloadParams(t *testing.T) {
 	}
 }
 
+// The person filters, the Integration reads and the started-by usage read reach their routes.
+func TestIntegrationAndPersonTools(t *testing.T) {
+	var gotPath string
+	var gotQuery url.Values
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer backend.Close()
+
+	srv := NewServer(Backends{Agents: backend.URL, Triggers: backend.URL, Inference: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	for _, tc := range []struct {
+		tool  string
+		args  map[string]any
+		path  string
+		query string
+	}{
+		{"runs.list", map[string]any{"started_by_user": "me"}, "/api/v1/runs", "started_by_user=me"},
+		{"triggers.deliveries.list", map[string]any{"sender_user": "usr-1"}, "/api/v1/trigger-deliveries", "sender_user=usr-1"},
+		{"integrations.list", map[string]any{}, "/api/v1/integrations", ""},
+		{"integrations.get", map[string]any{"name": "github-example-org"}, "/api/v1/integrations/github-example-org", ""},
+		{"analytics.started_by", map[string]any{"days": 7}, "/v1/analytics/started-by", "days=7"},
+		{"analytics.started_by", map[string]any{}, "/v1/analytics/started-by", ""},
+	} {
+		gotPath, gotQuery = "", nil
+		call("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args})
+		if gotPath != tc.path || gotQuery.Encode() != tc.query {
+			t.Errorf("%s %v hit %q?%s, want %q?%s", tc.tool, tc.args, gotPath, gotQuery.Encode(), tc.path, tc.query)
+		}
+	}
+}
+
 // TestTriggerCoalesceForwarding covers coalesce on trigger create and update:
 // the setting reaches the triggers backend under the documented names, and an
 // empty object, which removes it, is forwarded rather than dropped.

@@ -130,10 +130,10 @@ var senderMatches = []string{"link", "email", senderMatchNone}
 
 const senderMatchNone = "none"
 
-// checkedSender returns the sender a run stores. A person is named exactly
+// checkedSender returns the sender a run or a trigger message stores. A person is named exactly
 // when the match is link or email. The display name is never taken from the request.
 func checkedSender(s RunSender) (*RunSender, error) {
-	for _, v := range []string{s.ExternalID, s.Name, s.UserID} {
+	for _, v := range []string{s.ExternalID, s.Name, s.UserID, s.Provider} {
 		if utf8.RuneCountInString(v) > maxRunSenderFieldRunes {
 			return nil, fmt.Errorf("%w: a field is over %d characters", ErrRunSenderInvalid, maxRunSenderFieldRunes)
 		}
@@ -150,7 +150,7 @@ func checkedSender(s RunSender) (*RunSender, error) {
 	case (s.Match == senderMatchNone) != (s.UserID == ""):
 		return nil, fmt.Errorf("%w: user_id is set exactly when match is link or email", ErrRunSenderInvalid)
 	}
-	return &RunSender{ExternalID: s.ExternalID, Name: s.Name, UserID: s.UserID, Match: s.Match}, nil
+	return &RunSender{ExternalID: s.ExternalID, Name: s.Name, UserID: s.UserID, Match: s.Match, Provider: s.Provider}, nil
 }
 
 // authorizeTriggerClaim applies the rules above to one trigger claim, for a run
@@ -231,6 +231,23 @@ func messageTrigger(ctx context.Context, req SendMessageRequest) (*StartedByTrig
 		return from, err
 	}
 	return &StartedByTrigger{}, nil
+}
+
+// messageSenderOf checks the sender a trigger's message carries and puts it on from.
+// Only a trigger claim that names its trigger may carry one.
+func messageSenderOf(from *StartedByTrigger, sender *RunSender) error {
+	if sender == nil {
+		return nil
+	}
+	if from == nil || from.TriggerID == "" {
+		return fmt.Errorf("%w (sender)", ErrTriggerAttributionRefused)
+	}
+	checked, err := checkedSender(*sender)
+	if err != nil {
+		return err
+	}
+	from.Sender = checked
+	return nil
 }
 
 // ErrInvalidChain refuses a caused_by that is not an event id, or a negative chain_depth.

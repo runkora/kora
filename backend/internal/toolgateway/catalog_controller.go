@@ -67,15 +67,17 @@ func (c *CatalogController) Boot(mux *api.Mux) {
 
 // serverDTO is the wire shape of one MCP server the tenant can see.
 type serverDTO struct {
-	Name           string   `json:"name"`
-	DisplayName    string   `json:"display_name"`
-	Description    string   `json:"description"`
-	Transport      string   `json:"transport"`
-	CallerIdentity string   `json:"caller_identity"`
-	Endpoint       string   `json:"endpoint"`
-	Global         bool     `json:"global"`
-	ToolCount      int      `json:"tool_count"`
-	Domains        []string `json:"domains"`
+	Name           string `json:"name"`
+	DisplayName    string `json:"display_name"`
+	Description    string `json:"description"`
+	Transport      string `json:"transport"`
+	CallerIdentity string `json:"caller_identity"`
+	Endpoint       string `json:"endpoint"`
+	Global         bool   `json:"global"`
+	// Integration names the Integration that owns the server. It is absent for a standalone server.
+	Integration string   `json:"integration,omitempty"`
+	ToolCount   int      `json:"tool_count"`
+	Domains     []string `json:"domains"`
 	// LastSynced is when the gateway last (re)introspected this server, RFC3339,
 	// or empty if it has never been introspected.
 	LastSynced string `json:"last_synced"`
@@ -158,6 +160,7 @@ func (c *CatalogController) handleListServers(w http.ResponseWriter, r *http.Req
 			CallerIdentity: s.CallerIdentity,
 			Endpoint:       s.Endpoint,
 			Global:         s.TenantID == "",
+			Integration:    s.Integration,
 			ToolCount:      counts[s.Name],
 			Domains:        sortedKeys(domains[s.Name]),
 			LastSynced:     syncedStr,

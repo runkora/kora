@@ -98,7 +98,7 @@ spec:
               displayName:
                 description: |-
                   DisplayName is the account label the console shows. It defaults to
-                  github.owner or slack.teamId.
+                  github.owner, and a Slack integration requires it.
                 maxLength: 128
                 type: string
               endpoints:

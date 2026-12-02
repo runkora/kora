@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
@@ -487,14 +488,26 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: []Delivery{}})
 		return
 	}
+	senderUser, err := deliverySenderUser(ctx, q.Get("sender_user"))
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.BadRequestError(api.ErrCodeInvalidField, err.Error(), map[string]any{"field": "sender_user"}), nil)
+		return
+	}
+	if senderUser == "" && q.Get("sender_user") != "" {
+		// me with no subject matches no sender, as on the runs list.
+		api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: []Delivery{}})
+		return
+	}
 	filter := DeliveryFilter{
-		SourceID:    q.Get("source_id"),
-		TriggerIDs:  triggerIDs,
-		Kind:        q.Get("kind"),
-		OmitPayload: q.Get("omit_payload") == "true",
-		Status:      q.Get("status"),
-		Limit:       limit,
-		Cursor:      cursor,
+		SourceID:     q.Get("source_id"),
+		TriggerIDs:   triggerIDs,
+		Kind:         q.Get("kind"),
+		SenderUserID: senderUser,
+		OmitPayload:  q.Get("omit_payload") == "true",
+		Status:       q.Get("status"),
+		Limit:        limit,
+		Cursor:       cursor,
 	}
 	if raw := q.Get("received_after"); raw != "" {
 		after, parseErr := time.Parse(time.RFC3339, raw)
@@ -514,6 +527,24 @@ func (c *Controller) handleListDeliveries(w http.ResponseWriter, r *http.Request
 		withoutEvents(deliveries)
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, listDeliveriesResponse{Deliveries: deliveries, NextCursor: nextCursor})
+}
+
+// errSenderUserInvalid refuses a sender_user that is neither me nor a user id.
+var errSenderUserInvalid = fmt.Errorf("sender_user must be me or a user id of at most %d characters", agentsclient.MaxRunSenderFieldRunes)
+
+// deliverySenderUser is the person the sender_user filter names: the caller for
+// me, else the id given. It is "" for me when the caller has no subject.
+func deliverySenderUser(ctx context.Context, raw string) (string, error) {
+	if utf8.RuneCountInString(raw) > agentsclient.MaxRunSenderFieldRunes {
+		return "", errSenderUserInvalid
+	}
+	if raw != "me" {
+		return raw, nil
+	}
+	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
+		return claims.Subject, nil
+	}
+	return "", nil
 }
 
 // handleGetDelivery returns one delivery, redacted like a listing for a caller without events:read.

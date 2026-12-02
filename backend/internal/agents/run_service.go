@@ -96,6 +96,7 @@ type RunService struct {
 	placement  podPlacementStore
 	metrics    *Metrics // run outcome and duration; nil = not recorded
 	budgets    runBudgetReader
+	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
 	selfToken  ServiceTokenSource
 	grades     gradeReader
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
@@ -804,6 +805,9 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 
 	content := req.Content
 	from, err := messageTrigger(ctx, req)
+	if err == nil {
+		err = messageSenderOf(from, req.Sender)
+	}
 	var chain runChain
 	if err == nil {
 		chain, err = requestChain(ctx, s.repo, from, req.CausedBy, req.ChainDepth, runID)
@@ -823,8 +827,9 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	if err = checkRunAcceptsMessage(ctx, at, run); err != nil {
 		return err
 	}
+	s.nameMessageSender(ctx, run.TenantID, from)
 
-	// A trigger's SERVICE principal is never a sender, so a trigger message records none.
+	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)
 	if err = s.repo.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth, Triggers: chain.triggers, Sender: sender}); err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)
@@ -1023,6 +1028,8 @@ type triggerMessagePayload struct {
 	TriggerName string           `json:"trigger_name,omitempty"`
 	DeliveryID  string           `json:"delivery_id,omitempty"`
 	Event       *RunEventSummary `json:"event,omitempty"`
+	// Sender is who caused the delivery that sent the message, with the matched person's name when it was sent.
+	Sender *RunSender `json:"sender,omitempty"`
 }
 
 // humanMessagePayload is a human_message event: the content and who sent it.
@@ -1047,7 +1054,34 @@ func (s *RunService) emitTriggerMessage(ctx context.Context, runID, content stri
 		TriggerName: from.TriggerName,
 		DeliveryID:  from.DeliveryID,
 		Event:       event,
+		Sender:      from.Sender,
 	})
+}
+
+// personNames reads a person's display name, the one lookup a joined message's sender needs.
+type personNames interface {
+	PersonName(ctx context.Context, tenantID, userID string) (string, error)
+}
+
+// SetPersonNames installs the display name lookup for the sender of a joined message.
+func (s *RunService) SetPersonNames(names personNames) {
+	s.names = names
+}
+
+// nameMessageSender sets the display name of the person a message's sender was
+// matched to. A failed lookup leaves it empty, and the agent reads the outside account.
+func (s *RunService) nameMessageSender(ctx context.Context, tenantID string, from *StartedByTrigger) {
+	if from == nil || from.Sender == nil || from.Sender.UserID == "" || s.names == nil {
+		return
+	}
+	name, err := s.names.PersonName(ctx, tenantID, from.Sender.UserID)
+	if err != nil {
+		s.logger.Warn(ctx, "could not read the message sender's name; the agent reads the outside account",
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return
+	}
+	from.Sender.UserName = name
 }
 
 func (s *RunService) emitMessage(ctx context.Context, runID, eventType string, body any) {

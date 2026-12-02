@@ -16,6 +16,17 @@ type MessageFrom struct {
 	Name       string `json:"name"`
 	Email      string `json:"email"`
 	DeliveryID string `json:"delivery_id"`
+	// Sender is who caused a trigger's delivery, when its source belongs to an integration.
+	Sender *MessageFromSender `json:"sender"`
+}
+
+// MessageFromSender is the sender of a trigger's delivery: the matched person's
+// display name, or the outside account's name and provider. Match is link, email or none.
+type MessageFromSender struct {
+	Name     string `json:"name"`
+	Account  string `json:"account"`
+	Provider string `json:"provider"`
+	Match    string `json:"match"`
 }
 
 // header is the line, led by the product name, the agent reads before the message, ending in a blank line.
@@ -46,12 +57,43 @@ func (f *MessageFrom) header(product string) string {
 		if d := cleanFromField(f.DeliveryID); d != "" {
 			b.WriteString(", delivery " + d)
 		}
+		if who := f.Sender.text(); who != "" {
+			b.WriteString(", sent by " + who)
+		}
 	default:
 		return ""
 	}
 	b.WriteString("]\n\n")
 	return b.String()
 }
+
+// text is the sender as the header names it, "" when it has no name to show.
+func (s *MessageFromSender) text() string {
+	if s == nil {
+		return ""
+	}
+	link := map[string]string{"link": "linked account", "email": "linked by email"}[s.Match]
+	if name := cleanFromField(s.Name); name != "" && link != "" {
+		return name + " (" + link + ")"
+	}
+	account := cleanFromField(s.Account)
+	if account == "" {
+		return ""
+	}
+	if link == "" {
+		link = "not linked to a person"
+	}
+	provider := cleanFromField(s.Provider)
+	if label, ok := providerLabels[provider]; ok {
+		provider = label
+	} else if provider == "" {
+		provider = "outside"
+	}
+	return provider + " account " + account + " (" + link + ")"
+}
+
+// providerLabels spells the providers the header names.
+var providerLabels = map[string]string{"github": "GitHub", "slack": "Slack"}
 
 // cleanFromField drops control, format and line or paragraph separator characters and the
 // delimiters the header uses (brackets, parentheses, angle brackets and commas), trims the

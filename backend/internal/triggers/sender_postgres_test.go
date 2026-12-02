@@ -2,7 +2,9 @@ package triggers
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -127,4 +129,36 @@ func TestPostgres_DeliverySender(t *testing.T) {
 			t.Errorf("denied event = %+v, want the sender fields", e)
 		}
 	})
+}
+
+// sender_user keeps the deliveries matched to one person, newest first, across pages.
+func TestPostgres_DeliverySenderUserFilter(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSource(t, r, tenant)
+	base := time.Now().UTC().Truncate(time.Second)
+	var want []string
+	for i, user := range []string{"usr-a", "usr-b", "usr-a", "", "usr-a"} {
+		var sender *DeliverySender
+		if user != "" {
+			sender = &DeliverySender{ExternalID: "x-" + user, UserID: user, Match: "link"}
+		}
+		d := &Delivery{
+			ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook, Status: StatusVerified,
+			ProviderDeliveryID: uuid.NewString(), Sender: sender, ReceivedAt: base.Add(time.Duration(i) * time.Minute),
+		}
+		if _, err := r.InsertDelivery(ctx, d); err != nil {
+			t.Fatalf("InsertDelivery: %v", err)
+		}
+		if user == "usr-a" {
+			want = append([]string{d.ID}, want...)
+		}
+	}
+	got := walkDeliveries(t, r, tenant, DeliveryFilter{SenderUserID: "usr-a", Limit: 2})
+	if !slices.Equal(got, want) {
+		t.Errorf("usr-a deliveries = %v, want %v newest first", got, want)
+	}
+	if got := walkDeliveries(t, r, tenant, DeliveryFilter{SenderUserID: "usr-nobody", Limit: 2}); len(got) != 0 {
+		t.Errorf("an unknown person matched %v", got)
+	}
 }

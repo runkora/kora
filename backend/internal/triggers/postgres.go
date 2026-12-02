@@ -979,6 +979,9 @@ func tenantDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (s
 	if filter.Kind != "" {
 		query += ` AND d.kind = ` + arg(filter.Kind)
 	}
+	if filter.SenderUserID != "" {
+		query += ` AND d.sender_user_id = ` + arg(filter.SenderUserID)
+	}
 	if !filter.ReceivedAfter.IsZero() {
 		query += ` AND d.received_at >= ` + arg(filter.ReceivedAfter)
 	}

@@ -40,6 +40,10 @@ const (
 	metaDeliveryID   = "meta.delivery_id"
 	metaSource       = "meta.source"
 	metaFieldsPrefix = metaGroup + "."
+
+	metaSenderName     = "meta.sender.name"
+	metaSenderUserName = "meta.sender.user_name"
+	metaSenderMatch    = "meta.sender.match"
 )
 
 // metaFields are supplied by the platform for every provider.
@@ -47,7 +51,13 @@ var metaFields = []Field{
 	{Path: metaEventType, Group: metaGroup, Description: "The event type of the delivery"},
 	{Path: metaDeliveryID, Group: metaGroup, Description: "The provider's ID for the delivery"},
 	{Path: metaSource, Group: metaGroup, Description: "The name of the source the delivery arrived on"},
+	{Path: metaSenderName, Group: metaGroup, Description: "The account name at the provider"},
+	{Path: metaSenderUserName, Group: metaGroup, Description: "The linked person's display name"},
+	{Path: metaSenderMatch, Group: metaGroup, Description: "How the account was linked: link, email or none"},
 }
+
+// senderFieldPaths are the meta fields of the delivery's sender. They are filled after a delivery matches.
+var senderFieldPaths = []string{metaSenderName, metaSenderUserName, metaSenderMatch}
 
 // segmentPattern is what one path segment may contain; the template grammar allows nothing else.
 var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)

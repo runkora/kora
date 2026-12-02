@@ -103,6 +103,20 @@ func TestMessageEvent(t *testing.T) {
 	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}).Entity.(events.RunPayload); e.SenderTriggerID != "trg" {
 		t.Errorf("sender_trigger_id = %q, want trg", e.SenderTriggerID)
 	}
+
+	// The joining delivery's sender has its own fields. The started_by fields keep the run's starter.
+	run.StartedBy = &StartedByTrigger{TriggerID: "trg-0", Sender: &RunSender{ExternalID: "1", UserID: "usr-0", Match: "link"}}
+	joined := &StartedByTrigger{TriggerID: "trg", Sender: &RunSender{ExternalID: "U2", UserID: "usr-2", Match: "email", Provider: "slack"}}
+	e := messageEvent(run, joined).Entity.(events.RunPayload)
+	if e.StartedByUserID != "usr-0" || e.SenderExternalID != "1" || e.SenderMatch != "link" {
+		t.Errorf("starter fields = %q %q %q, want the run's starter", e.StartedByUserID, e.SenderExternalID, e.SenderMatch)
+	}
+	if e.MessageSenderExternalID != "U2" || e.MessageSenderUserID != "usr-2" || e.MessageSenderMatch != "email" || e.MessageSenderProvider != "slack" {
+		t.Errorf("message sender fields = %+v, want the joining delivery's sender", e)
+	}
+	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}).Entity.(events.RunPayload); e.MessageSenderExternalID != "" || e.MessageSenderMatch != "" {
+		t.Errorf("a message with no sender has message sender fields: %+v", e)
+	}
 }
 
 func TestChangedFields(t *testing.T) {

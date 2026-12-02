@@ -49,7 +49,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		return IngestResult{}, ErrSourceDisabled
 	}
 	if s.registry.standalone(src) {
-		s.recordSourceRejection(ctx, src.ID, "source is not part of an Integration")
+		s.recordSourceRejection(ctx, src.ID, "not connected to an integration")
 		return IngestResult{}, ErrSourceDisabled
 	}
 	adapter, err := s.registry.ForSource(*src)
@@ -368,9 +368,9 @@ func (s *Service) fanOut(
 		return
 	}
 	// Identity is asked only about a delivery that a trigger matched.
-	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != "" {
+	if sender := s.attributeSender(ctx, src, deliveryID, a.sender); sender != nil {
 		for _, m := range matched {
-			m.fields[metaSender] = sender
+			addSenderFields(m.fields, src.Provider, *sender)
 		}
 	}
 

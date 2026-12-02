@@ -196,6 +196,17 @@ type From struct {
 	Name       string `json:"name,omitempty"`
 	Email      string `json:"email,omitempty"`
 	DeliveryID string `json:"delivery_id,omitempty"`
+	// Sender is who caused a trigger's delivery. It never holds an outside user id, a user id or an email.
+	Sender *FromSender `json:"sender,omitempty"`
+}
+
+// FromSender is the sender of a trigger's delivery as the agent reads it.
+// Name is the matched person's display name, Account the outside account's name, and Match is link, email or none.
+type FromSender struct {
+	Name     string `json:"name,omitempty"`
+	Account  string `json:"account,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Match    string `json:"match"`
 }
 
 // SendMessage delivers a user message to an active session on the target pod.

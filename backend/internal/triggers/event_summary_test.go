@@ -215,7 +215,7 @@ func TestFireTrigger_StartCarriesFirer(t *testing.T) {
 func TestJoinRun_SendsEventSummary(t *testing.T) {
 	svc, deps := newTestService(t)
 	event := &agentsclient.RunEventSummary{Actor: reviewer, Verb: "commented on", Object: pr6}
-	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, nil, event); err != nil {
+	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, nil, event, nil); err != nil {
 		t.Fatalf("joinRun: %v", err)
 	}
 	deps.agents.mu.Lock()

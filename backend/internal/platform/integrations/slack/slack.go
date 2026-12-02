@@ -37,6 +37,8 @@ func (definition) Validate(spec integrations.Spec) error {
 		return fmt.Errorf("%w: spec.slack is required", integrations.ErrInvalid)
 	case !teamIDPattern.MatchString(sl.TeamID):
 		return fmt.Errorf("%w: spec.slack.teamId must be the workspace id, such as T04E8R1LP", integrations.ErrInvalid)
+	case spec.DisplayName == "":
+		return fmt.Errorf("%w: spec.displayName must name the Slack workspace", integrations.ErrInvalid)
 	case spec.EmailMatching && sl.BotTokenRef == nil:
 		return fmt.Errorf("%w: spec.accountLinking.emailMatching needs spec.slack.botTokenRef", integrations.ErrInvalid)
 	}
@@ -62,6 +64,12 @@ func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRe
 func (definition) DefaultEndpoint(integrations.Spec) string { return "" }
 
 func (definition) MintsFromConnection() bool { return false }
+
+// Server names the projected MCP server after the workspace's display name, which Validate requires.
+func (definition) Server(spec integrations.Spec) (string, string) {
+	workspace := spec.DisplayName
+	return "Slack " + workspace, "Slack channels, threads and messages in the " + workspace + " workspace."
+}
 
 func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
 	return integrations.OAuthConfig{

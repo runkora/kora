@@ -58,7 +58,7 @@ type sourceFields struct {
 func newSourceEntity(s *WebhookSource) events.SourcePayload {
 	return events.SourcePayload{
 		ID: s.ID, Name: s.Name, Provider: s.Provider, GrantID: s.GrantID, Enabled: s.Enabled,
-		SecretRotatedAt: s.SecretRotatedAt, Source: s.Source, Repository: s.Repository,
+		SecretRotatedAt: s.SecretRotatedAt, Source: s.Source, Repository: s.Repository, Integration: s.Integration,
 	}
 }
 

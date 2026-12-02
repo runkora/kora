@@ -169,7 +169,7 @@ func TestAuthConnectionAggregation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(servers) != 1 || servers[0].Name != integ.Name || servers[0].TenantID != "example" ||
-		servers[0].AuthConnection != integ.Name || servers[0].IntegrationNamespace != integrationNS {
+		servers[0].AuthConnection != integ.Name || servers[0].IntegrationNamespace != integrationNS || servers[0].Integration != integ.Name {
 		t.Errorf("servers.json = %s", cm.Data[aggregatedMCPServersConfigMapKey])
 	}
 
@@ -189,5 +189,46 @@ func TestAuthConnectionAggregation(t *testing.T) {
 	}
 	if len(conns) != 2 || got[integ.Name] != integ.Name+"@"+integrationNS || got["standalone"] != "@"+integrationNS {
 		t.Errorf("connections.json = %s", cm.Data[aggregatedConnectionsConfigMapKey])
+	}
+}
+
+// servers.json names the Integration only while it projects the server with
+// the server's current endpoint. A drifted endpoint keeps the namespace hold and loses the name.
+func TestMCPRegistryIntegrationNeedsTheProjectedEndpoint(t *testing.T) {
+	ctx := context.Background()
+	integ := slackIntegration()
+	integ.Spec.Endpoints.MCP = "http://slack-mcp.kora-tenant-example.svc:8080/mcp"
+	integ.Spec.Tools = &IntegrationTools{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{{
+		Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: "slack-engineering", Key: "bot-token"},
+	}}}}
+	f := newIntegrationFixture(t, integ, slackSecret(), integrationService("slack-mcp", "10.43.0.5"))
+	f.reconcile(t, integ)
+	agg := NewMCPServerAggregator(f.c, logging.NewLoggerWithOutput(io.Discard))
+	registered := func() mcpServerRegistryEntry {
+		t.Helper()
+		namespaces, err := agg.activeTenantNamespaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries, err := agg.collect(ctx, namespaces)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("registry = %+v, %v", entries, err)
+		}
+		return entries[0]
+	}
+	if e := registered(); e.Integration != integ.Name || e.IntegrationNamespace != integrationNS {
+		t.Errorf("projected server entry = %+v, want the Integration named", e)
+	}
+
+	srv := &MCPServer{}
+	if err := f.c.Get(ctx, client.ObjectKeyFromObject(integ), srv); err != nil {
+		t.Fatal(err)
+	}
+	srv.Spec.Endpoint = "https://mcp.example.org/mcp"
+	if err := f.c.Update(ctx, srv); err != nil {
+		t.Fatal(err)
+	}
+	if e := registered(); e.Integration != "" || e.IntegrationNamespace != integrationNS {
+		t.Errorf("drifted server entry = %+v, want no Integration and the namespace hold", e)
 	}
 }

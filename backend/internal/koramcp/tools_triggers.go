@@ -62,7 +62,8 @@ func registerTriggerProviderTools(srv *sdk.Server, providers string, jc *korajso
 func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Client) {
 	addTool(srv, "triggers.sources.list",
 		"List the trigger sources in the caller's tenant: each source's provider, category (chat or webhook) and "+
-			"enabled state (the signing secret is never returned).",
+			"enabled state (the signing secret is never returned). A source an integration owns has its name in "+
+			"`integration`; integrations.get reads it.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), sources, "", nil))
 		})
@@ -79,8 +80,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 	addTool(srv, "triggers.sources.create",
 		"Create a webhook trigger source. Returns the source and, when the platform generates the signing secret, "+
 			"that secret (shown once). provider selects the payload format (alertmanager or generic); config holds "+
-			"provider-specific settings. A github or slack source cannot be created here: it is part of an Integration, "+
-			"which an admin declares as a resource.",
+			"provider-specific settings. GitHub and Slack sources come from integrations "+
+			"and cannot be created here.",
 		func(ctx context.Context, a createSourceArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" || a.Provider == "" {
 				return toolError(errors.New("name and provider are required")), nil
@@ -91,8 +92,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 	addTool(srv, "triggers.sources.update",
 		"Update a webhook trigger source: enable/disable it, rotate its signing secret (rotate_secret=true "+
 			"returns a new secret and invalidates the old one), or replace a generic source's attribution. Rotating, enabling, "+
-			"disabling or changing attribution needs permission to run every agent the source's triggers start. A github or slack source is changed "+
-			"through its Integration.",
+			"disabling or changing attribution needs permission to run every agent the source's triggers start. A GitHub or Slack source changes "+
+			"through its integration.",
 		func(ctx context.Context, a updateSourceArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -111,7 +112,8 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 		})
 
 	addTool(srv, "triggers.sources.delete",
-		"Delete a webhook trigger source by id. Its triggers stop firing.",
+		"Delete a webhook trigger source by id. Its triggers stop firing. A source with "+
+			"`integration` set is deleted with its integration, not here.",
 		func(ctx context.Context, a triggerIDArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -217,11 +219,15 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"received_after (inclusive, RFC 3339). Set omit_payload to leave the full payload out of "+
 			"each delivery; payload_excerpt, trigger outcomes and runs are kept. Use it for wide listings, since payloads "+
 			"dominate the response size. A coalescing trigger records the key it rendered in coalesce_keys, and a fire a newer "+
-			"one replaced has a superseded run whose superseded_by names the delivery that replaced it.",
+			"one replaced has a superseded run whose superseded_by names the delivery that replaced it. "+
+			"sender_user keeps deliveries from that user id, or from the caller for me.",
 		func(ctx context.Context, a listDeliveriesArgs) (*sdk.CallToolResult, error) {
 			q := url.Values{}
 			if a.SourceID != "" {
 				q.Set("source_id", a.SourceID)
+			}
+			if a.SenderUser != "" {
+				q.Set("sender_user", a.SenderUser)
 			}
 			if a.ReceivedAfter != "" {
 				q.Set("received_after", a.ReceivedAfter)
@@ -458,6 +464,7 @@ type providerFieldsArgs struct {
 
 type listDeliveriesArgs struct {
 	SourceID      string `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
+	SenderUser    string `json:"sender_user,omitempty" jsonschema:"only deliveries from this user id, or from the caller for me (optional)"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`
 	ReceivedAfter string `json:"received_after,omitempty" jsonschema:"only deliveries received at or after this RFC 3339 timestamp (optional)"`
 	Cursor        string `json:"cursor,omitempty" jsonschema:"the next_cursor from the previous page (optional); omit for the newest page"`

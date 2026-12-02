@@ -42,6 +42,8 @@ type Server struct {
 	// EndpointPins maps an in-namespace Service host of that Integration to
 	// its verified address. The endpoint is dialed only at its pin.
 	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
+	// Integration names the Integration that projects the server, "" for a standalone one.
+	Integration string `json:"integration,omitempty"`
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the
