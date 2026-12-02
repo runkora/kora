@@ -132,6 +132,26 @@ type MCPServerSpec struct {
 	// See docs/adr/2026-10-22-mcp-server-static-credentials.md.
 	// +optional
 	Auth *MCPServerAuth `json:"auth,omitempty"`
+
+	// Headers are request headers with no secret value, sent on every request,
+	// such as a workspace selector. A credential belongs in auth.headers.
+	// Authorization, Cookie and a header auth sets are refused.
+	// +kubebuilder:validation:MaxItems=8
+	// +optional
+	Headers []MCPServerHeader `json:"headers,omitempty"`
+}
+
+// MCPServerHeader is one request header and its literal value.
+//
+// +kubebuilder:object:generate=true
+type MCPServerHeader struct {
+	// Name is the header name. Letters, digits and hyphens only.
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]+$`
+	Name string `json:"name"`
+	// Value is sent as written. It is stored in a ConfigMap.
+	// +kubebuilder:validation:MaxLength=1024
+	Value string `json:"value"`
 }
 
 // MCPServerAuth is the credential sent on every upstream request: static

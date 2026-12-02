@@ -35,6 +35,8 @@ var (
 	ErrMCPServerBadAuthHeader = errors.New("invalid spec.auth header")
 	// ErrMCPServerAuthBothSources is returned when spec.auth sets headers and a connection.
 	ErrMCPServerAuthBothSources = errors.New("spec.auth takes exactly one of headers and connection")
+	// ErrMCPServerBadHeader is returned for an invalid spec.headers entry.
+	ErrMCPServerBadHeader = errors.New("invalid spec.headers entry")
 	// ErrMCPServerBadAuthConnection is returned for a spec.auth.connection that cannot name a Connection.
 	ErrMCPServerBadAuthConnection = errors.New("spec.auth.connection must be a Connection name")
 	// ErrMCPServerConnectionNotOwned is returned when spec.auth.connection is
@@ -91,6 +93,38 @@ func validateMCPAuthHeaders(headers []MCPServerAuthHeader) error {
 			return fmt.Errorf("%w: %q needs a valid secretRef.name and secretRef.key", ErrMCPServerBadAuthHeader, h.Name)
 		}
 		seen[lower] = true
+	}
+	return nil
+}
+
+// maxMCPHeaderValueLength bounds a spec.headers value, as the CRD does.
+const maxMCPHeaderValueLength = 1024
+
+// validateMCPServerHeaders checks spec.headers. A credential header is refused
+// by name: its value would sit in the registry ConfigMap. A header spec.auth
+// sets is refused too, so the two never compete for one name.
+func validateMCPServerHeaders(spec MCPServerSpec) error {
+	if len(spec.Headers) > platformconns.MaxAPIKeyHeaders {
+		return fmt.Errorf("%w: spec.headers lists more than %d headers", ErrMCPServerBadHeader, platformconns.MaxAPIKeyHeaders)
+	}
+	seen := map[string]bool{"authorization": true, "cookie": true}
+	if spec.Auth != nil {
+		for _, h := range spec.Auth.Headers {
+			seen[strings.ToLower(h.Name)] = true
+		}
+	}
+	for _, h := range spec.Headers {
+		switch {
+		case len(h.Name) > platformconns.MaxHeaderNameLength || !platformconns.IsHeaderName(h.Name):
+			return fmt.Errorf("%w: %q must be at most %d letters, digits and hyphens", ErrMCPServerBadHeader, h.Name, platformconns.MaxHeaderNameLength)
+		case platformconns.IsReservedHeader(h.Name):
+			return fmt.Errorf("%w: %q is reserved", ErrMCPServerBadHeader, h.Name)
+		case seen[strings.ToLower(h.Name)]:
+			return fmt.Errorf("%w: %q is a credential header or is listed twice", ErrMCPServerBadHeader, h.Name)
+		case len(h.Value) > maxMCPHeaderValueLength || !platformconns.IsHeaderValue([]byte(h.Value)):
+			return fmt.Errorf("%w: the value of %q is over %d characters or contains a control character", ErrMCPServerBadHeader, h.Name, maxMCPHeaderValueLength)
+		}
+		seen[strings.ToLower(h.Name)] = true
 	}
 	return nil
 }

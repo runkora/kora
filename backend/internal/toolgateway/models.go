@@ -36,6 +36,8 @@ type Server struct {
 	// AuthConnection names the connection of the server's tenant whose minted
 	// token is sent as the Authorization bearer.
 	AuthConnection string `json:"auth_connection,omitempty"`
+	// Headers are headers with no secret value, sent on every request.
+	Headers []StaticHeader `json:"headers,omitempty"`
 	// IntegrationNamespace is set on a server an Integration projects. Its
 	// endpoint must resolve to public addresses or be a Service there.
 	IntegrationNamespace string `json:"integration_namespace,omitempty"`
@@ -63,6 +65,12 @@ type AuthHeader struct {
 	Name      string `json:"name"`
 	Prefix    string `json:"prefix,omitempty"`
 	SecretKey string `json:"secret_key"`
+}
+
+// StaticHeader is one header the registry gives with its value.
+type StaticHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Tool is one tool discovered on a server via tools/list. InputSchema is the

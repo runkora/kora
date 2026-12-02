@@ -66,6 +66,31 @@ func TestUpstreamCredentials_StaticHeaders(t *testing.T) {
 	}
 }
 
+// A server's static headers go with its credential on every request, and
+// never replace a credential header.
+func TestUpstreamCredentials_StaticHeadersWithoutSecrets(t *testing.T) {
+	creds := NewUpstreamCredentials(secretsDir(t, map[string]string{"ns.plane.authorization": goodBearer}), nil)
+	srv := Server{
+		Name:        "plane",
+		AuthHeaders: []AuthHeader{{Name: "Authorization", Prefix: "Bearer ", SecretKey: "ns.plane.authorization"}},
+		Headers:     []StaticHeader{{Name: "x-workspace-slug", Value: "kora"}, {Name: "Authorization", Value: "Bearer replaced"}},
+	}
+	for _, caller := range []*Caller{nil, {Bearer: "agent-token", RunID: "run-1"}} {
+		h, err := creds.Headers(context.Background(), srv, caller)
+		if err != nil {
+			t.Fatalf("Headers: %v", err)
+		}
+		if h.Get("X-Workspace-Slug") != "kora" || h.Get("Authorization") != "Bearer "+goodBearer || len(h.Values("Authorization")) != 1 {
+			t.Errorf("headers = %v", h)
+		}
+	}
+	// A server with no credential still gets its static headers.
+	h, err := creds.Headers(context.Background(), Server{Name: "open", Headers: []StaticHeader{{Name: "x-workspace-slug", Value: "kora"}}}, nil)
+	if err != nil || h.Get("X-Workspace-Slug") != "kora" || h.Get("Authorization") != "" {
+		t.Errorf("headers = %v, %v", h, err)
+	}
+}
+
 // authedUpstream serves one tool and demands both credential headers. A
 // rejected request gets a JSON-RPC error that echoes what it was sent.
 func authedUpstream(t *testing.T) (endpoint string, requests *atomic.Int32) {
