@@ -92,6 +92,8 @@ type mcpServerRegistryEntry struct {
 	CallerIdentity              string `json:"caller_identity"`
 	// AuthHeaders reference values in the kora-mcp-server-secrets Secret.
 	AuthHeaders []mcpAuthHeaderEntry `json:"auth_headers,omitempty"`
+	// Headers are non-secret, so servers.json holds their values.
+	Headers []mcpHeaderEntry `json:"headers,omitempty"`
 	// AuthConnection names the Connection in the same tenant that the
 	// tool-gateway asks the egress gateway to mint the credential from.
 	AuthConnection string `json:"auth_connection,omitempty"`
@@ -108,6 +110,12 @@ type mcpServerRegistryEntry struct {
 
 	namespace string
 	server    *MCPServer
+}
+
+// mcpHeaderEntry is one non-secret header in servers.json.
+type mcpHeaderEntry struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // mcpAuthHeaderEntry is one credential header in servers.json. It never holds
@@ -327,6 +335,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			ReintrospectIntervalSeconds: srv.Spec.ReintrospectIntervalSeconds,
 			CallerIdentity:              effectiveCallerIdentity(srv.Spec.CallerIdentity),
 			AuthHeaders:                 authHeaderEntries(srv),
+			Headers:                     headerEntries(srv),
 			AuthConnection:              authConnection,
 			namespace:                   srv.Namespace,
 			server:                      srv,
@@ -352,6 +361,18 @@ func authHeaderEntries(srv *MCPServer) []mcpAuthHeaderEntry {
 	out := make([]mcpAuthHeaderEntry, 0, len(srv.Spec.Auth.Headers))
 	for _, h := range srv.Spec.Auth.Headers {
 		out = append(out, mcpAuthHeaderEntry{Name: h.Name, Prefix: h.Prefix, SecretKey: mcpSecretKey(srv.Namespace, srv.Name, h.Name)})
+	}
+	return out
+}
+
+// headerEntries lists srv's non-secret headers for servers.json.
+func headerEntries(srv *MCPServer) []mcpHeaderEntry {
+	if len(srv.Spec.Headers) == 0 {
+		return nil
+	}
+	out := make([]mcpHeaderEntry, 0, len(srv.Spec.Headers))
+	for _, h := range srv.Spec.Headers {
+		out = append(out, mcpHeaderEntry(h))
 	}
 	return out
 }
@@ -394,7 +415,10 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if spec.Workload != nil && len(spec.Workload.Selector) == 0 {
 		return ErrMCPServerNoWorkloadSelector
 	}
-	return validateMCPServerAuth(spec)
+	if err := validateMCPServerAuth(spec); err != nil {
+		return err
+	}
+	return validateMCPServerHeaders(spec)
 }
 
 // effectiveTransport defaults an empty transport to streamable-http.

@@ -147,6 +147,22 @@ A server can list up to eight headers. A header name uses letters, digits and hy
 
 The operator accepts `auth.connection` only on the MCP server an `Integration` projects beside that connection. Both must be children of the same `Integration` and match what it projects now. The operator marks any other server that sets `auth.connection` as `Invalid` and leaves it out of the registry. A GitHub integration sets `auth.connection` on its MCP server for you.
 
+### Non-secret headers
+
+`spec.headers` lists headers the tool-gateway sends on introspection and on every tool call, with the value written in the manifest:
+
+```yaml
+spec:
+  endpoint: https://mcp.example.com/mcp
+  headers:
+    - name: X-Workspace-Slug
+      value: acme
+```
+
+A server can list up to eight headers. A name uses letters, digits and hyphens and is at most 64 characters long. A value is 1 to 1024 characters with no control characters. The operator marks the server `Invalid` when a header is `Authorization` or `Cookie`, is reserved as in `spec.auth` (`Host`, `Mcp-Session-Id`, `X-Forwarded-*` and so on), is listed twice, or has the same name as a `spec.auth` header. Error messages name the header and never its value.
+
+> **Warning:** Do not put a secret in `spec.headers`. Anyone who can read the `MCPServer` or the `kora-mcp-servers` registry ConfigMap can read the values. Send credentials with `spec.auth`.
+
 ### Rotating a credential
 
 Update the value in the Secret. The tool-gateway uses the new value within about six minutes without a restart.

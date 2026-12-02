@@ -33,6 +33,8 @@ var (
 	ErrMCPServerAuthWithForward = errors.New("spec.auth cannot be combined with callerIdentity: forward")
 	// ErrMCPServerBadAuthHeader is returned for an invalid spec.auth header.
 	ErrMCPServerBadAuthHeader = errors.New("invalid spec.auth header")
+	// ErrMCPServerBadHeader is returned for an invalid spec.headers entry.
+	ErrMCPServerBadHeader = errors.New("invalid spec.headers entry")
 	// ErrMCPServerAuthBothSources is returned when spec.auth sets headers and a connection.
 	ErrMCPServerAuthBothSources = errors.New("spec.auth takes exactly one of headers and connection")
 	// ErrMCPServerBadAuthConnection is returned for a spec.auth.connection that cannot name a Connection.
@@ -44,6 +46,11 @@ var (
 	// ErrMCPCredentialUnavailable is returned when a referenced Secret value
 	// cannot be used. The server stays registered and its calls fail closed.
 	ErrMCPCredentialUnavailable = errors.New("credential unavailable")
+)
+
+const (
+	maxMCPServerHeaders     = 8
+	maxMCPServerHeaderValue = 1024
 )
 
 // validateMCPServerAuth checks spec.auth: one credential source, well formed.
@@ -91,6 +98,58 @@ func validateMCPAuthHeaders(headers []MCPServerAuthHeader) error {
 			return fmt.Errorf("%w: %q needs a valid secretRef.name and secretRef.key", ErrMCPServerBadAuthHeader, h.Name)
 		}
 		seen[lower] = true
+	}
+	return nil
+}
+
+// validateMCPServerHeaders checks spec.headers. Errors carry header names only.
+func validateMCPServerHeaders(spec MCPServerSpec) error {
+	if len(spec.Headers) == 0 {
+		return nil
+	}
+	if len(spec.Headers) > maxMCPServerHeaders {
+		return fmt.Errorf("%w: spec.headers lists more than %d headers", ErrMCPServerBadHeader, maxMCPServerHeaders)
+	}
+	authNames := map[string]bool{}
+	if spec.Auth != nil {
+		for _, h := range spec.Auth.Headers {
+			authNames[strings.ToLower(h.Name)] = true
+		}
+	}
+	seen := make(map[string]bool, len(spec.Headers))
+	for _, h := range spec.Headers {
+		lower := strings.ToLower(h.Name)
+		switch {
+		case len(h.Name) > platformconns.MaxHeaderNameLength:
+			return fmt.Errorf("%w: a header name is over %d characters", ErrMCPServerBadHeader, platformconns.MaxHeaderNameLength)
+		case !platformconns.IsHeaderName(h.Name):
+			return fmt.Errorf("%w: %q must use only letters, digits and hyphens", ErrMCPServerBadHeader, h.Name)
+		case lower == "authorization" || lower == "cookie":
+			return fmt.Errorf("%w: %q is refused, send credentials through spec.auth", ErrMCPServerBadHeader, h.Name)
+		case platformconns.IsReservedHeader(h.Name):
+			return fmt.Errorf("%w: %q is reserved", ErrMCPServerBadHeader, h.Name)
+		case seen[lower]:
+			return fmt.Errorf("%w: %q is listed twice", ErrMCPServerBadHeader, h.Name)
+		case authNames[lower]:
+			return fmt.Errorf("%w: %q is also a spec.auth header", ErrMCPServerBadHeader, h.Name)
+		}
+		if err := validateMCPServerHeaderValue(h); err != nil {
+			return err
+		}
+		seen[lower] = true
+	}
+	return nil
+}
+
+// validateMCPServerHeaderValue checks one spec.headers value. Errors never carry it.
+func validateMCPServerHeaderValue(h MCPServerHeader) error {
+	switch {
+	case h.Value == "":
+		return fmt.Errorf("%w: %q has no value", ErrMCPServerBadHeader, h.Name)
+	case len(h.Value) > maxMCPServerHeaderValue:
+		return fmt.Errorf("%w: the value of %q is over %d characters", ErrMCPServerBadHeader, h.Name, maxMCPServerHeaderValue)
+	case !platformconns.IsHeaderValue([]byte(h.Value)):
+		return fmt.Errorf("%w: the value of %q contains a control character", ErrMCPServerBadHeader, h.Name)
 	}
 	return nil
 }

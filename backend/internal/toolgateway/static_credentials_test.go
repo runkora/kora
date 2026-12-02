@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -324,5 +326,79 @@ func TestUpstreamError_KeepsDeadlineCause(t *testing.T) {
 	err := tr.upstreamError(fmt.Errorf("sending: %w", context.DeadlineExceeded))
 	if !errors.Is(err, ErrUpstreamFailed) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want upstream_error wrapping the deadline", err)
+	}
+}
+
+func TestUpstreamCredentials_NonSecretHeaders(t *testing.T) {
+	dir := secretsDir(t, map[string]string{"ns.exa.authorization": goodBearer, "ns.exa.x-api-key": goodAPIKey})
+	creds := NewUpstreamCredentials(dir, nil)
+	static := []StaticHeader{{Name: "X-Test", Value: "abc"}}
+
+	for name, srv := range map[string]Server{
+		"without auth headers": {Name: "echo", Headers: static},
+		"with auth headers":    {Name: "exa", Headers: static, AuthHeaders: authHeaders},
+	} {
+		h, err := creds.Headers(context.Background(), srv, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if h.Get("X-Test") != "abc" {
+			t.Errorf("%s: headers = %v", name, h)
+		}
+	}
+
+	// A static header never replaces a credential header.
+	h, err := creds.Headers(context.Background(), Server{Name: "exa", AuthHeaders: authHeaders, Headers: []StaticHeader{{Name: "authorization", Value: "evil"}}}, nil)
+	if err != nil || h.Get("Authorization") != "Bearer "+goodBearer {
+		t.Errorf("Authorization = %q, err %v", h.Get("Authorization"), err)
+	}
+}
+
+// The static header reaches the upstream on tools/list and on tools/call.
+func TestStaticHeaderSentOnListAndCall(t *testing.T) {
+	var seen sync.Map
+	upstream := mcpkit.NewServer("upstream", "v0")
+	upstream.AddTool(&sdk.Tool{Name: "search", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(context.Context, *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
+			return &sdk.CallToolResult{}, nil
+		})
+	handler := mcpkit.NewController("/mcp", upstream).Handler()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, err := io.ReadAll(r.Body); err == nil {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			for _, m := range []string{"tools/list", "tools/call"} {
+				if strings.Contains(string(body), `"`+m+`"`) {
+					seen.Store(m, r.Header.Get("X-Test"))
+				}
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	srv := Server{TenantID: "acme", Name: "echo", Endpoint: ts.URL + "/mcp", Headers: []StaticHeader{{Name: "X-Test", Value: "abc"}}}
+	creds := NewUpstreamCredentials(t.TempDir(), nil)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	i := NewIntrospector(creds, "test", logger)
+	i.Sync(context.Background(), []Server{srv}, true)
+	if s := i.Snapshot()[0]; s.State != StateOK {
+		t.Fatalf("introspection: %+v", s)
+	}
+	if v, _ := seen.Load("tools/list"); v != "abc" {
+		t.Errorf("X-Test on tools/list = %v", v)
+	}
+
+	reg := &Registry{servers: []Server{srv}, loaded: true}
+	c := NewMCPController(nil, &fakeEval{checkOK: true}, &memCatalog{}, reg, NewProxy(creds, "test", logger), nil, "/v1", logger)
+	claims := &platformtoken.PlatformClaims{}
+	claims.Kora.TenantID = "acme"
+	claims.Subject = "agent-1"
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{}}}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/mcp/echo", strings.NewReader(body)).WithContext(platformtoken.WithClaims(context.Background(), claims))
+	req.SetPathValue("server", "echo")
+	req.Header.Set("Authorization", "Bearer agent-token")
+	c.handleMCP(httptest.NewRecorder(), req)
+	if v, _ := seen.Load("tools/call"); v != "abc" {
+		t.Errorf("X-Test on tools/call = %v", v)
 	}
 }

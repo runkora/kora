@@ -33,6 +33,8 @@ type Server struct {
 	// AuthHeaders are static credential headers whose values are files in the
 	// mounted kora-mcp-server-secrets Secret.
 	AuthHeaders []AuthHeader `json:"auth_headers,omitempty"`
+	// Headers are non-secret headers sent on every request to the server.
+	Headers []StaticHeader `json:"headers,omitempty"`
 	// AuthConnection names the connection of the server's tenant whose minted
 	// token is sent as the Authorization bearer.
 	AuthConnection string `json:"auth_connection,omitempty"`
@@ -55,6 +57,12 @@ type Server struct {
 // and is held to the addresses that Integration may call.
 func (s Server) declaredEndpoint() bool {
 	return s.IntegrationNamespace != "" && !s.PlatformEndpoint
+}
+
+// StaticHeader is one non-secret header: Name set to Value.
+type StaticHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the
