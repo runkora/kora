@@ -76,8 +76,6 @@ type GitLabSpec struct {
 	Group            string
 	TokenRef         SecretKeyRef
 	WebhookSecretRef SecretKeyRef
-	// WebhookVerification is "signing" or "token", and "" for signing.
-	WebhookVerification string
 	// MCPToolsets replaces the default MCP toolsets when set.
 	MCPToolsets []string
 }

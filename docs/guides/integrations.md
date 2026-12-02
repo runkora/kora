@@ -131,7 +131,7 @@ The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-
 
 ## Declare a GitLab integration
 
-A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Create a fine-grained personal access token for it with the MCP tool Execute permission, Member Read, and the repository, merge request and work item permissions agents need. On self-managed GitLab an administrator creates the token through `POST /api/v4/users/:id/personal_access_tokens` with `granular_scopes`. Store the token, the webhook secret and the OAuth application's secret in a Secret with the label `runkora.io/trigger-source=true`.
+A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Create a fine-grained personal access token for it with the MCP tool Execute permission, Member Read, and the repository, merge request and work item permissions agents need. On self-managed GitLab an administrator creates the token through `POST /api/v4/users/:id/personal_access_tokens` with `granular_scopes`. Store the token, the webhook signing token and the OAuth application's secret in a Secret with the label `runkora.io/trigger-source=true`.
 
 ```yaml
 apiVersion: runkora.io/v1alpha1
@@ -152,17 +152,13 @@ spec:
 
 - **`gitlab.group`:** the group's full path. Events from projects in the group and its subgroups start runs.
 - **`gitlab.tokenRef`:** the service account's token. Agents call the GitLab API and git with it, the tool gateway sends it to GitLab's MCP server, and kora checks group membership with it.
-- **`gitlab.webhookSecretRef`:** the signing token or secret token that kora verifies every delivery with.
-- **`gitlab.webhookVerification`:** `signing` (the default) or `token`.
+- **`gitlab.webhookSecretRef`:** the `whsec_` signing token that kora verifies every delivery's Standard Webhooks signature with.
 - **`gitlab.mcpToolsets`:** the MCP toolsets agents get. The default is `core`, `merge_requests`, `work_items`, `repository` and `ci`.
 - **`accountLinking`:** the client of a GitLab OAuth application with the scope `read_user`. GitLab does not offer `emailMatching`.
 - **`endpoints.api`:** the origin of a self-managed GitLab with no path (e.g. `https://gitlab.example.org`).
 - **`displayName`:** defaults to `gitlab.group`.
 
-Point each webhook at the trigger source's URL and enable issue, merge request, comment and push events. The two verification modes take the secret in different places:
-
-- **`signing`:** a `whsec_` signing token. A Premium or Ultimate group sets it on one group webhook. A Free group sets the same signing token on a webhook in each project.
-- **`token`:** a secret token of your choice, set as the secret token of a webhook in each project.
+Point each webhook at the trigger source's URL, set the `whsec_` signing token on it, and enable issue, merge request, comment and push events. A Premium or Ultimate group uses one group webhook. A Free group, and GitLab CE, set the same signing token on a webhook in each project, in the webhook form or through the API. kora refuses a delivery that carries only a secret token.
 
 The OAuth application's redirect URI is the one a GitHub App uses. The tool gateway sends the token as `Authorization: Bearer` to the GitLab MCP server at `<endpoints.api origin>/api/v4/mcp` or `https://gitlab.com/api/v4/mcp`.
 

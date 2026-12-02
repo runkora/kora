@@ -206,8 +206,8 @@ spec:
                     - name
                     type: object
                   webhookSecretRef:
-                    description: WebhookSecretRef is the webhooks' signing token or
-                      secret token.
+                    description: WebhookSecretRef is the webhooks' Standard Webhooks
+                      signing token (whsec_).
                     properties:
                       key:
                         minLength: 1
@@ -219,14 +219,6 @@ spec:
                     - key
                     - name
                     type: object
-                  webhookVerification:
-                    description: |-
-                      WebhookVerification is signing (the default) for a Standard Webhooks
-                      signing token, or token for the X-Gitlab-Token secret token.
-                    enum:
-                    - signing
-                    - token
-                    type: string
                 required:
                 - group
                 - tokenRef

@@ -32,12 +32,6 @@ const (
 	maxGroupPath = 255
 )
 
-// Verification modes of spec.gitlab.webhookVerification.
-const (
-	verificationSigning = "signing"
-	verificationToken   = "token"
-)
-
 // defaultToolsets leaves out duo_agent_platform, whose tools start GitLab Duo
 // sessions, the opt-in orbit toolset and the Ultimate-only toolsets.
 var defaultToolsets = []string{"core", "merge_requests", "work_items", "repository", "ci"}
@@ -75,7 +69,7 @@ func (definition) Validate(spec integrations.Spec) error {
 	return nil
 }
 
-// validateBlock checks the gitlab block's group, Secret references, mode and toolsets.
+// validateBlock checks the gitlab block's group, Secret references and toolsets.
 func validateBlock(g *integrations.GitLabSpec) error {
 	switch {
 	case len(g.Group) > maxGroupPath || !groupPattern.MatchString(g.Group):
@@ -84,8 +78,6 @@ func validateBlock(g *integrations.GitLabSpec) error {
 		return fmt.Errorf("%w: spec.gitlab.tokenRef needs a name and a key", integrations.ErrInvalid)
 	case g.WebhookSecretRef.Name == "" || g.WebhookSecretRef.Key == "":
 		return fmt.Errorf("%w: spec.gitlab.webhookSecretRef needs a name and a key", integrations.ErrInvalid)
-	case g.WebhookVerification != "" && g.WebhookVerification != verificationSigning && g.WebhookVerification != verificationToken:
-		return fmt.Errorf("%w: spec.gitlab.webhookVerification must be signing or token", integrations.ErrInvalid)
 	}
 	for _, ts := range g.MCPToolsets {
 		if !toolsetPattern.MatchString(ts) {
@@ -110,13 +102,9 @@ func (definition) SigningSecret(spec integrations.Spec) integrations.SecretKeyRe
 	return spec.GitLab.WebhookSecretRef
 }
 
-// SourceConfig gives the adapter the group deliveries must come from and the
-// verification mode.
+// SourceConfig gives the adapter the group deliveries must come from.
 func (definition) SourceConfig(spec integrations.Spec) map[string]any {
-	return map[string]any{
-		groupKey:        spec.GitLab.Group,
-		verificationKey: cmp.Or(spec.GitLab.WebhookVerification, verificationSigning),
-	}
+	return map[string]any{groupKey: spec.GitLab.Group}
 }
 
 // Connection sends the token as a bearer to the REST API and as the HTTP

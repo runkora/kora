@@ -123,13 +123,8 @@ type IntegrationGitLab struct {
 	// TokenRef is the service account's token. Agents, git, the tool gateway
 	// and identity call GitLab with it.
 	TokenRef dv1.SecretKeyRef `json:"tokenRef"`
-	// WebhookSecretRef is the webhooks' signing token or secret token.
+	// WebhookSecretRef is the webhooks' Standard Webhooks signing token (whsec_).
 	WebhookSecretRef dv1.SecretKeyRef `json:"webhookSecretRef"`
-	// WebhookVerification is signing (the default) for a Standard Webhooks
-	// signing token, or token for the X-Gitlab-Token secret token.
-	// +kubebuilder:validation:Enum=signing;token
-	// +optional
-	WebhookVerification string `json:"webhookVerification,omitempty"`
 	// MCPToolsets replaces the MCP server's default toolsets
 	// (core, merge_requests, work_items, repository, ci).
 	// +kubebuilder:validation:MaxItems=16

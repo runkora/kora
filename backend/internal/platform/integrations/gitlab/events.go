@@ -2,7 +2,6 @@ package gitlab
 
 import (
 	"cmp"
-	"crypto/hmac"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -15,21 +14,17 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
-// Source config keys the GitLab definition projects.
-const (
-	groupKey        = "group"
-	verificationKey = "verification"
-)
+// groupKey is the source config key the GitLab definition projects.
+const groupKey = "group"
 
-// ErrInvalidConfig is returned for a source config without a group or a verification mode.
-var ErrInvalidConfig = errors.New("a gitlab source config needs group and verification (signing or token)")
+// ErrInvalidConfig is returned for a source config without a group.
+var ErrInvalidConfig = errors.New("a gitlab source config needs group, the group's full path")
 
 // gitlabAdapter receives the webhooks of one GitLab group.
 type gitlabAdapter struct {
-	// group is the group's full path, and verification the mode. Both are ""
-	// for the registered adapter, which refuses every delivery.
-	group        string
-	verification string
+	// group is the group's full path. It is "" for the registered adapter,
+	// which refuses every delivery.
+	group string
 }
 
 func (a *gitlabAdapter) Provider() string { return Provider }
@@ -40,31 +35,23 @@ func (a *gitlabAdapter) ValidateConfig(config map[string]any) error {
 	return err
 }
 
-// ForSource returns the adapter for a source whose config names its group and mode.
+// ForSource returns the adapter for a source whose config names its group.
 func (a *gitlabAdapter) ForSource(config map[string]any) (integrations.EventAdapter, error) {
 	group, _ := config[groupKey].(string)
-	verification, _ := config[verificationKey].(string)
-	if !groupPattern.MatchString(group) || (verification != verificationSigning && verification != verificationToken) {
+	if !groupPattern.MatchString(group) {
 		return nil, ErrInvalidConfig
 	}
-	return &gitlabAdapter{group: group, verification: verification}, nil
+	return &gitlabAdapter{group: group}, nil
 }
 
-// Verify checks the delivery with the source's mode, then refuses a delivery
-// whose project or group path is outside the group with ErrOutsideAccount.
+// Verify checks the Standard Webhooks signature, then refuses a delivery whose
+// project or group path is outside the group with ErrOutsideAccount.
 func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) error {
-	switch a.verification {
-	case verificationSigning:
-		if err := integrations.VerifyStandardWebhooks(secret, headers, body, time.Now()); err != nil {
-			return err
-		}
-	case verificationToken:
-		token := headers.Get("X-Gitlab-Token")
-		if token == "" || !hmac.Equal([]byte(token), []byte(secret)) {
-			return integrations.ErrSignatureInvalid
-		}
-	default:
+	if a.group == "" {
 		return integrations.ErrSignatureInvalid
+	}
+	if err := integrations.VerifyStandardWebhooks(secret, headers, body, time.Now()); err != nil {
+		return err
 	}
 	if !a.insideGroup(body) {
 		return integrations.ErrOutsideAccount
@@ -107,14 +94,11 @@ func (a *gitlabAdapter) insideGroup(body []byte) bool {
 	return path == group || strings.HasPrefix(path, group+"/")
 }
 
-// CheckSuppliedSecret refuses a signing source's secret that is not a
-// Standard Webhooks key. Such a source would refuse every delivery.
+// CheckSuppliedSecret refuses a secret that is not a Standard Webhooks key.
+// Such a source would refuse every delivery.
 func (a *gitlabAdapter) CheckSuppliedSecret(secret string) error {
-	if a.verification != verificationSigning {
-		return nil
-	}
 	if _, err := integrations.StandardWebhooksKey(secret); err != nil {
-		return fmt.Errorf("spec.gitlab.webhookVerification is signing: %w", err)
+		return fmt.Errorf("spec.gitlab.webhookSecretRef must hold a whsec_ signing token: %w", err)
 	}
 	return nil
 }

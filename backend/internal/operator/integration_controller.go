@@ -540,7 +540,7 @@ func (i *Integration) contractSpec() integrations.Spec {
 	if g := s.GitLab; g != nil {
 		spec.GitLab = &integrations.GitLabSpec{
 			Group: g.Group, TokenRef: ref(g.TokenRef), WebhookSecretRef: ref(g.WebhookSecretRef),
-			WebhookVerification: g.WebhookVerification, MCPToolsets: g.MCPToolsets,
+			MCPToolsets: g.MCPToolsets,
 		}
 	}
 	return spec

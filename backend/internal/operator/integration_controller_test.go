@@ -397,7 +397,7 @@ func TestIntegrationProjectsGitLabChildren(t *testing.T) {
 		ObjectMeta: meta0(integrationNS, "gitlab-example", 0),
 		Spec: IntegrationSpec{
 			Provider: "gitlab",
-			GitLab:   &IntegrationGitLab{Group: "example-org", TokenRef: ref("token"), WebhookSecretRef: ref("webhook-secret"), WebhookVerification: "token"},
+			GitLab:   &IntegrationGitLab{Group: "example-org", TokenRef: ref("token"), WebhookSecretRef: ref("webhook-secret")},
 		},
 	}
 	f := newIntegrationFixture(t, integ, integrationSecret("gitlab-example", true, "token", "webhook-secret"))
@@ -415,7 +415,7 @@ func TestIntegrationProjectsGitLabChildren(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if ts.Spec.Provider != "gitlab" || ts.Spec.Config == nil || string(ts.Spec.Config.Raw) != `{"group":"example-org","verification":"token"}` {
+	if ts.Spec.Provider != "gitlab" || ts.Spec.Config == nil || string(ts.Spec.Config.Raw) != `{"group":"example-org"}` {
 		t.Errorf("TriggerSource spec = %+v", ts.Spec)
 	}
 	if conn.Spec.Adapter != "apikey" || conn.Spec.BaseHost != "gitlab.com" || conn.Spec.SecretKey != "token" ||
