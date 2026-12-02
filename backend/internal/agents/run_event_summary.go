@@ -21,10 +21,12 @@ type RunEventSummary struct {
 }
 
 // RunEventActor is who caused the event. Kind is person, bot or system.
+// ExternalID is the actor's stable user id in the outside system, comparable with a run sender's external_id.
 type RunEventActor struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-	URL  string `json:"url,omitempty"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	URL        string `json:"url,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // RunEventObject is what the event acted on.
@@ -92,7 +94,7 @@ func checkRunEventShape(e *RunEventSummary) error {
 
 // checkRunEventLengths bounds every string and the number of facts.
 func checkRunEventLengths(e *RunEventSummary) error {
-	strs := []string{e.Actor.Name, e.Actor.URL, e.Verb, e.Object.Label, e.Object.URL}
+	strs := []string{e.Actor.Name, e.Actor.URL, e.Actor.ExternalID, e.Verb, e.Object.Label, e.Object.URL}
 	if p := e.Preview; p != nil {
 		if len(p.Facts) > agentsclient.MaxEventSummaryFacts {
 			return fmt.Errorf("at most %d facts", agentsclient.MaxEventSummaryFacts)

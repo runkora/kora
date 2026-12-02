@@ -320,27 +320,32 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 	}
 
 	// kind "legacy" is a trigger run from before trigger_kind was recorded.
+	// sender is the user the delivery's sender was matched to, "-" for an unmatched sender.
 	type spec struct {
 		agent, by, kind, summary string
 		state                    RunState
 		terminated               bool
+		sender                   string
 	}
 	specs := []spec{
-		{deploy, "alice", "", "Fix the login bug", RunStateActive, false},
-		{review, "bob", "", "Review 100% coverage", RunStateIdle, false},
-		{deploy, "trigger-source:s1", "webhook", "", RunStatePending, false},
-		{review, "trigger:t2", "scheduled", "Nightly report", RunStateCompleted, false},
-		{deploy, "trigger:t3", "event", "Ran 1000 checks", RunStateFailed, false},
-		{review, "trigger:t4", "manual", "", RunStateActive, true},
-		{del, "bob", "", "Secret review", RunStateActive, false},
-		{del, "alice", "", "Alice's review", RunStateIdle, false},
-		{deploy, "alice", "", "Deploy the docs", RunStateCompleted, true},
-		{review, "trigger-source:s1", "webhook", "Review the PR", RunStateStarting, false},
-		{deploy, "carol", "", "Carol's run", RunStateActive, false},
-		{review, "trigger:t5", "legacy", "Review the backlog", RunStateIdle, false},
-		{deploy, "", "", "Nobody's run", RunStatePending, false},
-		{del, "trigger:t6", "webhook", "Delegated hook", RunStateActive, false},
-		{del, "alice", "", "Alice's ended review", RunStateFailed, true},
+		{deploy, "alice", "", "Fix the login bug", RunStateActive, false, ""},
+		{review, "bob", "", "Review 100% coverage", RunStateIdle, false, ""},
+		{deploy, "trigger-source:s1", "webhook", "", RunStatePending, false, "alice"},
+		{review, "trigger:t2", "scheduled", "Nightly report", RunStateCompleted, false, ""},
+		{deploy, "trigger:t3", "event", "Ran 1000 checks", RunStateFailed, false, ""},
+		{review, "trigger:t4", "manual", "", RunStateActive, true, ""},
+		{del, "bob", "", "Secret review", RunStateActive, false, ""},
+		{del, "alice", "", "Alice's review", RunStateIdle, false, ""},
+		{deploy, "alice", "", "Deploy the docs", RunStateCompleted, true, ""},
+		{review, "trigger-source:s1", "webhook", "Review the PR", RunStateStarting, false, "alice"},
+		{deploy, "carol", "", "Carol's run", RunStateActive, false, ""},
+		{review, "trigger:t5", "legacy", "Review the backlog", RunStateIdle, false, ""},
+		{deploy, "", "", "Nobody's run", RunStatePending, false, ""},
+		{del, "trigger:t6", "webhook", "Delegated hook", RunStateActive, false, "alice"},
+		{del, "alice", "", "Alice's ended review", RunStateFailed, true, ""},
+		{deploy, "trigger-source:s1", "webhook", "Bob's pull request", RunStateIdle, false, "bob"},
+		{review, "trigger-source:s1", "webhook", "A stranger's issue", RunStateIdle, false, "-"},
+		{review, "trigger-source:s1", "webhook", "Alice's ended hook", RunStateFailed, true, "alice"},
 	}
 	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	var ids []string
@@ -352,6 +357,13 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 			run.StartedBy = &StartedByTrigger{TriggerID: "trig-legacy", TriggerName: "Hook legacy"}
 		default:
 			run.StartedBy = &StartedByTrigger{TriggerID: "trig-" + s.kind, TriggerName: "Hook " + s.kind, TriggerKind: s.kind}
+		}
+		switch s.sender {
+		case "":
+		case "-":
+			run.StartedBy.Sender = &RunSender{ExternalID: "ext-stranger", Match: "none"}
+		default:
+			run.StartedBy.Sender = &RunSender{ExternalID: "ext-" + s.sender, UserID: s.sender, Match: "link"}
 		}
 		if _, err := r.CreateRun(ctx, run); err != nil {
 			t.Fatalf("CreateRun: %v", err)
@@ -398,6 +410,11 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{TriggerKinds: []string{"webhook"}, Search: "review", States: []RunState{RunStateStarting}},
 		{StartedByTrigger: true, CreatedAfter: base.Add(-time.Minute)},
 		{CreatedByMe: true, Search: "nothing like it"},
+		{StartedByUser: "me"},
+		{StartedByUser: "alice"},
+		{StartedByUser: "bob", TriggerKinds: []string{"webhook"}},
+		{StartedByUser: "me", CreatedByMe: true},
+		{StartedByUser: "nobody"},
 	}
 	ats := []string{deploy, review, del}
 	scopes := map[string]RunScope{
@@ -447,7 +464,10 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		}
 	}
 	// A predicate that matched nothing would agree with an empty list.
-	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 12 {
-		t.Errorf("unfiltered see-all list holds %d runs, want the 12 live ones", n)
+	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], Limit: 100})); n != 14 {
+		t.Errorf("unfiltered see-all list holds %d runs, want the 14 live ones", n)
+	}
+	if n := len(walkRepo(t, r, tenant, RunListQuery{Scope: scopes["bob sees all"], StartedByUser: "alice", Limit: 100})); n != 3 {
+		t.Errorf("see-all list of alice's events holds %d runs, want the 3 live ones", n)
 	}
 }

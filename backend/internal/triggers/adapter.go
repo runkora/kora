@@ -112,10 +112,14 @@ type handshaker interface {
 	Handshake(body []byte) (reply map[string]string, ok bool)
 }
 
-// Sender is who caused an event, as the provider reports it.
+// Sender is who caused an event, as the provider reports it. ID and Roles
+// serve the sender restriction. ExternalID is the provider's stable user id,
+// the value an account link is keyed on, and Name is what the console shows.
 type Sender struct {
-	ID    string
-	Roles []string
+	ID         string
+	Roles      []string
+	ExternalID string
+	Name       string
 }
 
 // Registry maps provider id → adapter and its catalog.

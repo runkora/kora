@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/runkora/kora/backend/internal/agents/grading"
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -128,12 +129,27 @@ func (q RunListQuery) matchesRun(run *Run) bool {
 		len(q.States) > 0 && !slices.Contains(q.States, run.State),
 		q.StartedByTrigger && run.StartedBy == nil,
 		q.CreatedByMe && (q.Scope.Vis.Subject == "" || run.CreatedBy != q.Scope.Vis.Subject),
+		q.StartedByUser != "" && !q.matchesStartedByUser(run),
 		len(q.TriggerKinds) > 0 && !q.matchesTriggerKind(run),
 		!q.CreatedAfter.IsZero() && run.CreatedAt.Before(q.CreatedAfter),
 		!q.CreatedBefore.IsZero() && !run.CreatedAt.Before(q.CreatedBefore):
 		return false
 	}
 	return q.Search == "" || q.matchesSearch(run)
+}
+
+// startedByUserID is the user the started_by_user filter names: the caller for me, else the id given.
+func (q RunListQuery) startedByUserID() string {
+	if q.StartedByUser == createdByMe {
+		return q.Scope.Vis.Subject
+	}
+	return q.StartedByUser
+}
+
+// matchesStartedByUser is the started_by_user filter: the run's sender was matched to that user.
+func (q RunListQuery) matchesStartedByUser(run *Run) bool {
+	id := q.startedByUserID()
+	return id != "" && run.StartedBy != nil && run.StartedBy.Sender != nil && run.StartedBy.Sender.UserID == id
 }
 
 // matchesTriggerKind is the trigger_kind filter: a run of a listed kind, or with no trigger for triggerKindNone.
@@ -175,6 +191,9 @@ type RunListQuery struct {
 	Grade *GradeFilter
 	// CreatedByMe narrows to runs the caller started, read from the scope's verified subject.
 	CreatedByMe bool
+	// StartedByUser narrows to runs whose delivery's sender was matched to this user id, or to
+	// the caller for "me". It narrows the scope and never widens it.
+	StartedByUser string
 	// TriggerKinds narrows to runs started by a trigger of these kinds.
 	// triggerKindNone in the list keeps runs no trigger started.
 	TriggerKinds []string
@@ -269,6 +288,9 @@ func parseRunFilters(q url.Values) (RunListQuery, []string, *api.APIError) {
 		p.CreatedByMe = true
 	default:
 		return invalid("created_by", "created_by must be me")
+	}
+	if p.StartedByUser = q.Get("started_by_user"); utf8.RuneCountInString(p.StartedByUser) > maxRunSenderFieldRunes {
+		return invalid("started_by_user", fmt.Sprintf("started_by_user must be me or a user id of at most %d characters", maxRunSenderFieldRunes))
 	}
 	p.Search = strings.TrimSpace(q.Get("q"))
 	agentTypeIDs := slices.DeleteFunc(slices.Clone(q["agent_type_id"]), func(id string) bool { return id == "" })

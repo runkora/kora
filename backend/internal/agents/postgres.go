@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	sandboxfolder "github.com/runkora/kora/backend/internal/agents/sandbox/folder"
+	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/observability"
@@ -347,6 +348,7 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 	// Trigger attribution is written at insert and never updated: it records why
 	// the run exists, which cannot change after it starts.
 	var triggerID, triggerName, triggerKind, deliveryID *string
+	var sender RunSender
 	triggerIDs := append([]string{}, run.TriggerIDs...)
 	sourcesJSON, encErr := json.Marshal(mergeRunSources(nil, run.Sources))
 	if encErr != nil {
@@ -357,6 +359,7 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 		triggerName = storage.NullIfZero(run.StartedBy.TriggerName)
 		triggerKind = storage.NullIfZero(run.StartedBy.TriggerKind)
 		deliveryID = storage.NullIfZero(run.StartedBy.DeliveryID)
+		sender = storage.Deref(run.StartedBy.Sender)
 		if id := run.StartedBy.TriggerID; id != "" && !slices.Contains(triggerIDs, id) {
 			triggerIDs = append(triggerIDs, id)
 		}
@@ -370,11 +373,13 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 		tag, err := r.pool.Exec(ctx, `
 			INSERT INTO runs
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
-				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`+conflict,
+				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources,
+				 started_by_user_id, sender_external_id, sender_name, sender_match)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`+conflict,
 			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
+			storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.Match),
 		)
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
@@ -404,11 +409,14 @@ func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, tri
 
 // selectRun joins agent_types so every run read carries the agent's identity mode, slug and name.
 // Agent deletion keeps the agent_types row, so the inner join never drops a run.
+// The matched sender's display name comes from identity's user_profiles at query time, as the migrations ADR permits.
 const selectRun = `SELECT ` + runColumns + ` FROM runs r JOIN agent_types at ON at.id = r.agent_type_id`
 
 const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.pod_name, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
-	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources`
+	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
+	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match,
+	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id)`
 
 // GetRun returns the run, a terminated one included.
 func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error) {
@@ -432,6 +440,11 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 		// An empty subject owns no run.
 		args = append(args, q.Scope.Vis.Subject)
 		query += fmt.Sprintf(" AND $%[1]d <> '' AND r.created_by = $%[1]d", len(args))
+	}
+	if q.StartedByUser != "" {
+		// Narrows the scoped rows above and widens nothing. An empty subject matched no sender.
+		args = append(args, q.startedByUserID())
+		query += fmt.Sprintf(" AND $%[1]d <> '' AND r.started_by_user_id = $%[1]d", len(args))
 	}
 	if len(q.TriggerKinds) > 0 {
 		args = append(args, q.TriggerKinds)
@@ -1326,6 +1339,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 	var r Run
 	var state, identityMode string
 	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy *string
+	var senderUserID, senderExternalID, senderName, senderMatch, senderUserName *string
 	var sourcesJSON []byte
 	err := s.Scan(append([]any{
 		&r.ID, &r.TenantID, &r.AgentTypeID, &state, &r.PodName,
@@ -1333,6 +1347,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderUserName,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1360,6 +1375,12 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 			TriggerName: storage.Deref(triggerName),
 			TriggerKind: storage.Deref(triggerKind),
 			DeliveryID:  storage.Deref(deliveryID),
+		}
+		if senderExternalID != nil {
+			r.StartedBy.Sender = &RunSender{
+				ExternalID: *senderExternalID, Name: storage.Deref(senderName), UserID: storage.Deref(senderUserID),
+				UserName: identityclient.ShownPersonName(storage.Deref(senderUserName), storage.Deref(senderUserID)), Match: storage.Deref(senderMatch),
+			}
 		}
 	}
 	return &r, nil

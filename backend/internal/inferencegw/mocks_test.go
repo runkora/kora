@@ -42,6 +42,9 @@ type mockInferenceUsageRepository struct {
 	runTenant         string            // when set, GetRunPrincipal answers this tenant only
 	personNames       map[string]string // GetPersonName answers, by principal id
 	personNameErr     error
+	startedBy         []StartedByUsage // ListStartedByUsage answer
+	startedByTenant   string           // captured on each ListStartedByUsage call
+	startedBySince    time.Time
 	lastFilter        InferenceUsageFilter // captured on each List call
 	lastAnalytics     AnalyticsFilter      // captured on each GetAnalytics call
 
@@ -171,6 +174,11 @@ func (m *mockInferenceUsageRepository) GetRunPrincipal(_ context.Context, tenant
 
 func (m *mockInferenceUsageRepository) GetPersonName(_ context.Context, _, principalID string) (string, error) {
 	return m.personNames[principalID], m.personNameErr
+}
+
+func (m *mockInferenceUsageRepository) ListStartedByUsage(_ context.Context, tenantID string, since time.Time) ([]StartedByUsage, error) {
+	m.startedByTenant, m.startedBySince = tenantID, since
+	return m.startedBy, nil
 }
 
 func (m *mockInferenceUsageRepository) GetMonthlySpendByPrincipal(_ context.Context, _ string, _ time.Time) ([]PrincipalPeriodSpend, error) {

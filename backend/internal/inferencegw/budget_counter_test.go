@@ -137,6 +137,10 @@ func (s *stubUsageRepo) GetPersonName(_ context.Context, _, _ string) (string, e
 	return "", nil
 }
 
+func (s *stubUsageRepo) ListStartedByUsage(_ context.Context, _ string, _ time.Time) ([]StartedByUsage, error) {
+	return nil, nil
+}
+
 func (s *stubUsageRepo) AgentUsage(_ context.Context, _ string, _ usagewindow.Window, _ AgentFilter) ([]AgentModelUsage, error) {
 	return nil, nil
 }

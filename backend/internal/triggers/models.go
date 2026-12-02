@@ -285,6 +285,9 @@ type WebhookSource struct {
 	Source      string `json:"source"`
 	ResourceUID string `json:"-"`
 	Repository  string `json:"repository,omitempty"`
+	// Integration is the Integration that owns a declared source. Only such a
+	// source has its senders resolved to people.
+	Integration string `json:"integration,omitempty"`
 
 	// SigningSecretSet is false for a source of an issued-secret provider that is
 	// still waiting for its signing secret. Set from SecretCiphertext on reads.
@@ -589,12 +592,28 @@ type Delivery struct {
 	// ScheduledAt is the cron tick time for scheduled trigger deliveries.
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
 	// EventID is the platform event an event delivery fired on.
-	EventID    string        `json:"event_id,omitempty"`
-	ReceivedAt time.Time     `json:"received_at"`
-	Runs       []DeliveryRun `json:"runs,omitempty"`
+	EventID string `json:"event_id,omitempty"`
+	// Sender is who caused a delivery of an integration's source. Nil for every other delivery.
+	Sender     *DeliverySender `json:"sender,omitempty"`
+	ReceivedAt time.Time       `json:"received_at"`
+	Runs       []DeliveryRun   `json:"runs,omitempty"`
 	// CoalesceKeys are the keys the triggers this delivery matched rendered for
 	// it, one per coalescing trigger. Populated on reads.
 	CoalesceKeys []DeliveryKey `json:"coalesce_keys,omitempty"`
+}
+
+// DeliverySender is who caused a delivery, as the outside system names them,
+// and the person identity matched them to. It is attribution only: a run keeps
+// its source's principal and access whoever the sender is
+// (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 7).
+type DeliverySender struct {
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name,omitempty"`
+	UserID     string `json:"user_id,omitempty"`
+	// UserName is the matched person's display name, read at query time. Never the subject.
+	UserName string `json:"user_name,omitempty"`
+	// Match is link, email or none. Empty when no trigger matched the delivery and the sender was not looked up.
+	Match string `json:"match,omitempty"`
 }
 
 // DeliveryKey is the coalescing key one trigger rendered for one delivery.

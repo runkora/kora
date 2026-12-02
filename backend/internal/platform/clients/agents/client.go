@@ -235,7 +235,24 @@ type StartRunRequest struct {
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the first message. kora-agents accepts it only from a SERVICE principal.
 	Event *RunEventSummary `json:"event,omitempty"`
+	// Sender is who caused the delivery that starts the run. kora-agents
+	// accepts it only from a trigger principal.
+	Sender *RunSender `json:"sender,omitempty"`
 }
+
+// RunSender is who caused a delivery: the account in the outside system, and
+// the person it was matched to. It is a record on the run and grants nothing.
+type RunSender struct {
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name,omitempty"`
+	UserID     string `json:"user_id,omitempty"`
+	// Match is link, email or none.
+	Match string `json:"match"`
+}
+
+// MaxRunSenderFieldRunes bounds each RunSender string. kora-agents refuses a
+// sender over it, and kora-triggers keeps to it.
+const MaxRunSenderFieldRunes = 255
 
 // RunSource is a link to what started or joined a run. Kind is one of trigger,
 // pull_request, repository or branch. Provider is empty or one of github, slack
@@ -288,11 +305,13 @@ type RunEventSummary struct {
 	Preview *RunEventPreview `json:"preview,omitempty"`
 }
 
-// RunEventActor is who caused the event.
+// RunEventActor is who caused the event. ExternalID is the actor's stable user
+// id in the outside system, the value a run's sender carries as external_id.
 type RunEventActor struct {
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-	URL  string `json:"url,omitempty"`
+	Name       string `json:"name"`
+	Kind       string `json:"kind"`
+	URL        string `json:"url,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // RunEventObject is what the event acted on.

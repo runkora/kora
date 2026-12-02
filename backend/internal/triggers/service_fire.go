@@ -432,6 +432,8 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 		PayloadBytes:       original.PayloadBytes,
 		FiredBy:            callerPrincipalID,
 		RedeliveryOf:       &rootID,
+		// A replay names who the original named, whatever the links say now.
+		Sender: original.Sender,
 	}
 	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
 		return nil, fmt.Errorf("record redelivery: %w", err)
@@ -448,7 +450,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	// retry, rather than a replay the platform reported accepted and then lost.
 	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
 		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
-		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes,
+		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
 	})
 
 	return &RedeliverResponse{DeliveryID: dup.ID, RedeliveryOf: rootID}, nil

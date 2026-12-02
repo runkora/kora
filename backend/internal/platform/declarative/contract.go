@@ -60,6 +60,8 @@ type Item struct {
 	Refs map[string]string `json:"refs,omitempty"`
 	// Secret is the TriggerSource signing secret. Other kinds leave it empty.
 	Secret []byte `json:"secret,omitempty"`
+	// Integration names the Integration that owns the resource, or "" for a standalone one.
+	Integration string `json:"integration,omitempty"`
 }
 
 // Result is the service's outcome. The operator writes it to the resource's status.

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/token"
@@ -233,5 +234,108 @@ func TestAuthorizeTriggerAttribution_IgnoresBlankValues(t *testing.T) {
 	}
 	if got != nil {
 		t.Errorf("attribution = %+v, want nil", got)
+	}
+}
+
+// A trigger principal records who caused the delivery. The person is a record:
+// created_by stays the token subject, and the display name is never taken from
+// the request.
+func TestStartRun_Sender_StoredForTriggerPrincipal(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+
+	ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger-source:src-1")
+	run, err := f.run.StartRun(ctx, StartRunRequest{
+		AgentTypeID: at.ID, TriggerID: "trig-1", TriggerKind: "webhook", DeliveryID: "deliv-1",
+		Sender: &RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", UserName: "Forged Name", Match: "link"},
+	})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	if run.CreatedBy != "trigger-source:src-1" {
+		t.Errorf("created_by = %q, want the token subject", run.CreatedBy)
+	}
+	want := RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", Match: "link"}
+	if run.StartedBy == nil || run.StartedBy.Sender == nil || *run.StartedBy.Sender != want {
+		t.Fatalf("sender = %+v, want %+v", run.StartedBy, want)
+	}
+	if e := newRunEntity(*run); e.StartedByUserID != "usr-1" || e.SenderExternalID != "583231" || e.SenderMatch != "link" || e.CreatedBy != "trigger-source:src-1" {
+		t.Errorf("run event entity = %+v", e)
+	}
+}
+
+// Only a trigger principal, naming its trigger, may state a sender. Everyone
+// else is refused and no run is left behind.
+func TestStartRun_Sender_RefusedForEveryoneElse(t *testing.T) {
+	sender := &RunSender{ExternalID: "583231", UserID: "usr-victim", Match: "link"}
+	cases := map[string]struct {
+		pt      token.PrincipalType
+		subject string
+		req     StartRunRequest
+	}{
+		"a person":                  {token.PrincipalTypeHuman, "user:1", StartRunRequest{Sender: sender}},
+		"a trigger that names none": {token.PrincipalTypeService, "trigger-source:src-1", StartRunRequest{Sender: sender}},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, repo, _, _ := newTestService(t)
+			at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+			tc.req.AgentTypeID = at.ID
+
+			_, err := f.run.StartRun(withPrincipalCtx(context.Background(), "t1", tc.pt, tc.subject), tc.req)
+			if !errors.Is(err, ErrTriggerAttributionRefused) {
+				t.Fatalf("err = %v, want ErrTriggerAttributionRefused", err)
+			}
+			if len(repo.runs) != 0 {
+				t.Errorf("a refused sender left %d run rows", len(repo.runs))
+			}
+		})
+	}
+}
+
+func TestCheckedSender(t *testing.T) {
+	long := strings.Repeat("x", maxRunSenderFieldRunes+1)
+	valid := []RunSender{
+		{ExternalID: "1", Name: "n", Match: "none"},
+		{ExternalID: "U1", UserID: "usr-1", Match: "email"},
+	}
+	for _, s := range valid {
+		if _, err := checkedSender(s); err != nil {
+			t.Errorf("checkedSender(%+v) = %v, want accepted", s, err)
+		}
+	}
+	invalid := []RunSender{
+		{Match: "none"},
+		{ExternalID: "1", Match: "sso"},
+		{ExternalID: "1", UserID: "usr-1", Match: "none"},
+		{ExternalID: "1", Match: "link"},
+		{ExternalID: "1", Name: long, Match: "none"},
+		{ExternalID: "1", Name: "dana\x00lee", Match: "none"},
+		{ExternalID: "1", Name: "\xff\xfe", Match: "none"},
+		// Each field is bounded and checked, not only the name.
+		{ExternalID: long, Match: "none"},
+		{ExternalID: "1\x00", Match: "none"},
+		{ExternalID: "1", UserID: long, Match: "link"},
+		{ExternalID: "1", UserID: "usr\x00", Match: "link"},
+	}
+	for _, s := range invalid {
+		if _, err := checkedSender(s); !errors.Is(err, ErrRunSenderInvalid) {
+			t.Errorf("checkedSender(%+v) = %v, want ErrRunSenderInvalid", s, err)
+		}
+	}
+}
+
+// D4: the matched person gains nothing. Without a scope on the agent they
+// cannot read the run their event started.
+func TestSender_MatchedPersonCannotReadTheRun(t *testing.T) {
+	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{})
+	seedRun(t, repo, Run{
+		ID: "run-hook", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted, CreatedBy: "trigger-source:src-1",
+		StartedBy: &StartedByTrigger{TriggerID: "trig-1", Sender: &RunSender{ExternalID: "583231", UserID: "alice", Match: "link"}},
+	})
+	ctx := withRunCallerCtx(context.Background(), "t1", "alice")
+
+	if _, err := svc.run.GetRun(ctx, "run-hook"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetRun of the run alice's event started = %v, want ErrNotFound", err)
 	}
 }

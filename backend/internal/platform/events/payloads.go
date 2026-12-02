@@ -55,6 +55,7 @@ var enums = map[string][]string{
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},
 	"switch_direction":      {"in", "out"},
 	"link_method":           {"link", "email"},
+	"sender_match":          {"link", "email", "none"},
 	"link_removal":          {"unlinked", "replaced", "integration_removed"},
 	"grant_principal_type":  {"AGENT", "HUMAN", "SERVICE", "PAT"},
 	"declared_outcome":      {"NameConflict", "Invalid", "Pending"},
@@ -68,20 +69,23 @@ func Enum(name string) []string { return slices.Clone(enums[name]) }
 
 // RunPayload is a run after the change.
 type RunPayload struct {
-	ID              string            `json:"id" doc:"The run id."`
-	AgentID         string            `json:"agent_id" doc:"The id of the run's agent."`
-	Agent           string            `json:"agent" doc:"The slug of the run's agent."`
-	State           string            `json:"state" doc:"The run state after the change." enum:"run_state"`
-	CreatedBy       string            `json:"created_by" doc:"The principal that created the run."`
-	TriggerID       string            `json:"trigger_id,omitempty" doc:"The trigger that started the run."`
-	DeliveryID      string            `json:"delivery_id,omitempty" doc:"The delivery that started the run."`
-	EnvironmentID   string            `json:"environment_id,omitempty" doc:"The environment the run's sandbox uses."`
-	StartedAt       *time.Time        `json:"started_at,omitempty" doc:"When the run started."`
-	CompletedAt     *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`
-	DeletedAt       *time.Time        `json:"deleted_at,omitempty" doc:"When the run was terminated."`
-	Error           string            `json:"error,omitempty" doc:"The error code of an errored turn, or of a failed run's last run error." enum:"run_error"`
-	Guardrail       *GuardrailFinding `json:"guardrail,omitempty" doc:"The loop guard finding of a warning."`
-	SenderTriggerID string            `json:"sender_trigger_id,omitempty" doc:"The trigger that sent the run a message."`
+	ID               string            `json:"id" doc:"The run id."`
+	AgentID          string            `json:"agent_id" doc:"The id of the run's agent."`
+	Agent            string            `json:"agent" doc:"The slug of the run's agent."`
+	State            string            `json:"state" doc:"The run state after the change." enum:"run_state"`
+	CreatedBy        string            `json:"created_by" doc:"The principal that created the run."`
+	TriggerID        string            `json:"trigger_id,omitempty" doc:"The trigger that started the run."`
+	DeliveryID       string            `json:"delivery_id,omitempty" doc:"The delivery that started the run."`
+	EnvironmentID    string            `json:"environment_id,omitempty" doc:"The environment the run's sandbox uses."`
+	StartedAt        *time.Time        `json:"started_at,omitempty" doc:"When the run started."`
+	CompletedAt      *time.Time        `json:"completed_at,omitempty" doc:"When the run ended."`
+	DeletedAt        *time.Time        `json:"deleted_at,omitempty" doc:"When the run was terminated."`
+	Error            string            `json:"error,omitempty" doc:"The error code of an errored turn, or of a failed run's last run error." enum:"run_error"`
+	Guardrail        *GuardrailFinding `json:"guardrail,omitempty" doc:"The loop guard finding of a warning."`
+	SenderTriggerID  string            `json:"sender_trigger_id,omitempty" doc:"The trigger that sent the run a message."`
+	StartedByUserID  string            `json:"started_by_user_id,omitempty" doc:"The person the sender of the delivery that started the run was matched to."`
+	SenderExternalID string            `json:"sender_external_id,omitempty" doc:"That sender's user id in the outside system."`
+	SenderMatch      string            `json:"sender_match,omitempty" doc:"How that sender was matched to a person." enum:"sender_match"`
 }
 
 // GuardrailFinding is a loop guard warning.
@@ -186,12 +190,15 @@ type SourcePayload struct {
 
 // DeliveryPayload is a fire that could not start its run.
 type DeliveryPayload struct {
-	ID          string `json:"id" doc:"The outcome id."`
-	DeliveryID  string `json:"delivery_id" doc:"The delivery."`
-	TriggerID   string `json:"trigger_id" doc:"The trigger that fired."`
-	TriggerName string `json:"trigger_name,omitempty" doc:"The trigger name."`
-	Status      string `json:"status" doc:"The outcome." enum:"delivery_status"`
-	Reason      string `json:"reason" doc:"Why the run did not start." enum:"delivery_reason"`
+	ID               string `json:"id" doc:"The outcome id."`
+	DeliveryID       string `json:"delivery_id" doc:"The delivery."`
+	TriggerID        string `json:"trigger_id" doc:"The trigger that fired."`
+	TriggerName      string `json:"trigger_name,omitempty" doc:"The trigger name."`
+	Status           string `json:"status" doc:"The outcome." enum:"delivery_status"`
+	Reason           string `json:"reason" doc:"Why the run did not start." enum:"delivery_reason"`
+	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery's sender was matched to."`
+	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The sender's user id in the outside system."`
+	SenderMatch      string `json:"sender_match,omitempty" doc:"How the sender was matched to a person." enum:"sender_match"`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.

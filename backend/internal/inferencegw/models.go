@@ -356,6 +356,22 @@ type AnalyticsPrincipalsResponse struct {
 	Limit int                     `json:"limit"`
 }
 
+// StartedByUsage is the usage of the trigger-started runs one person's events
+// started. The person is named by display name, never by email.
+type StartedByUsage struct {
+	UserID           string  `json:"user_id"`
+	DisplayName      string  `json:"display_name"`
+	RunCount         int64   `json:"run_count"`
+	RequestCount     int64   `json:"request_count"`
+	TotalTokens      int64   `json:"total_tokens"`
+	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
+}
+
+// AnalyticsStartedByResponse is the payload returned by GET /v1/analytics/started-by.
+type AnalyticsStartedByResponse struct {
+	People []StartedByUsage `json:"people"`
+}
+
 // ─── Sentinel errors ─────────────────────────────────────────────────────────
 
 var (

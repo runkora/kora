@@ -2718,6 +2718,24 @@ func (s *Service) AnalyticsPrincipals(ctx context.Context, filter AnalyticsPrinc
 	return resp, nil
 }
 
+// AnalyticsStartedBy returns the usage of trigger-started runs per person whose
+// event started them, over the last days. The tenant comes from the verified
+// token. Requires the platform:analytics:read scope, enforced at the route.
+func (s *Service) AnalyticsStartedBy(ctx context.Context, days int) (AnalyticsStartedByResponse, error) {
+	p, err := principalFromClaims(ctx)
+	if err != nil {
+		return AnalyticsStartedByResponse{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
+	}
+	people, err := s.usage.ListStartedByUsage(ctx, p.TenantID, time.Now().UTC().AddDate(0, 0, -days))
+	if err != nil {
+		return AnalyticsStartedByResponse{}, fmt.Errorf("analytics started-by: %w", err)
+	}
+	if people == nil {
+		people = []StartedByUsage{}
+	}
+	return AnalyticsStartedByResponse{People: people}, nil
+}
+
 // AnalyticsPrincipalByID returns the same aggregated breakdown as AnalyticsMe
 // (time-series buckets, KPIs, cost-by-model) but for the specified principal
 // rather than the caller's own identity. TenantID is always sourced from the

@@ -22,8 +22,11 @@ Identity signs people in against the tenant's identity provider and stores one `
 ### Security and Identity
 
 *   A match is a record. `started_by_user_id` appears in no authorization rule, no visibility rule and no budget rule. The run keeps the trigger principal as `created_by`, the agent's own identity and the integration's access.
-*   A matched person does not gain read access to the run. Run visibility keeps reading `created_by` and agent scopes.
+*   **Principal:** `runPrincipal` (`backend/internal/triggers/service_ingest.go`) picks the principal of the run's token from the trigger and its source, and the sender is not one of its inputs.
+*   **Access:** `Authz.checkRun`, `appendScope`, `appendVisibility` and `readsRun` (`backend/internal/agents/run_page.go`) read the agent, `created_by` and the caller's scopes. A matched person does not gain read access to the run.
+*   **Budget:** A usage row's `principal_id` and `delegator_id` come from the token of the model call, and the budget counters do not read `runs`.
 *   The request field that carries the person is accepted only from a trigger principal. A person or an agent that starts a run cannot set it.
+*   A source resolves senders only when an accepted `Integration` projects its `TriggerSource`. The operator takes the proof from the `Integration`. An owner reference or a label on a hand-written `TriggerSource` resolves nobody, and neither does a source created through the API under an integration's name.
 *   Identity discards the outside system's access token after it reads the account. No token for a person's outside account is stored, and no agent receives one.
 *   Only the signed-in person who started a link can complete it.
 *   The sign-in client secret is mounted only in identity. Identity also mounts the Slack bot token for email matching. The tool gateway holds that token only when the admin declares it as the header of a Slack MCP server.
@@ -327,9 +330,31 @@ A person who links replaces their `email` row. A person appears as matched by em
 
 ### 7. Sender on a Delivery
 
-`Sender` gains `ExternalID` and `Name`. The GitHub adapter fills them from `sender.id` and `sender.login`. The Slack adapter fills `ExternalID` from `event.user` and leaves `Name` empty. The sender restriction keeps reading `Sender.ID` and does not change. GitHub's `ghost` placeholder account is never resolved.
+`Sender` gains `ExternalID` and `Name`. The GitHub adapter fills them from `sender.id` and `sender.login`. The Slack adapter fills `ExternalID` from `event.user` and leaves `Name` empty. `kora-triggers` records the resolve response's `external_name` as the name when the event carries none. The sender restriction keeps reading `Sender.ID` and does not change. GitHub's `ghost` placeholder account gets no `ExternalID`, and its deliveries record no sender.
 
-`kora-triggers` resolves a sender when the delivery's provider has an `Accounts` capability. It passes the source's name as the integration name. A resolve call that fails or times out records no match, and the delivery proceeds.
+A source row records the integration that owns it. The operator sends the name of the `Integration` that projects a `TriggerSource` as `Item.Integration` (`backend/internal/platform/declarative/contract.go`), and `webhook_sources` stores it:
+
+```sql
+ALTER TABLE webhook_sources ADD COLUMN integration TEXT;
+```
+
+The column is null for a source created through the API and for a `TriggerSource` that no `Integration` projects. `owningIntegration` (`backend/internal/operator/declared.go`) sets the name only when all of these hold:
+
+*   The source's controller owner reference is an `Integration` of the namespace, and that `Integration` exists with the reference's UID and is not being deleted.
+*   The `Integration` has a true `Accepted` condition and a valid spec.
+*   The `Integration`'s `status.children.triggerSource` is the source's name.
+*   The source's spec equals the `TriggerSource` spec the `Integration` projects now, including the provider and the signing secret reference.
+
+The owner reference and the `runkora.io/integration` label on the source are not proof. An `Integration` change reconciles the `TriggerSource` resources of its namespace, and the next apply of a source that no longer passes the check clears its column. A source that the operator cannot apply, such as one whose signing Secret is missing, keeps its stored row until it applies again. Write access to `Integration` resources, to their status and to the Secrets they reference is the boundary of this check.
+
+`kora-triggers` records and resolves a sender only for a source with an integration:
+
+1.  **Ingest:** The delivery row stores `sender_external_id` and `sender_name` when the event carries an outside user id of at most 255 characters.
+2.  **Resolve:** When at least one trigger of the source matches the delivery, `kora-triggers` calls the resolve endpoint once with the source's integration and the outside user id, and stores `sender_user_id` and `sender_match`. A delivery that no trigger matches is not resolved, and its `sender_match` stays null.
+3.  **Bound:** The token fetch and the call share a 2 second timeout (`senderResolveTimeout` in `backend/internal/triggers/sender.go`) and run before the delivery is acknowledged. A call that fails or times out leaves `sender_match` null on the delivery. The run starts with match `none`, and the delivery proceeds. A repeat or a replay of that delivery calls the resolve endpoint again.
+4.  **Signal:** A failed call logs a warning with the source, the integration and the delivery, and adds to the counter `kora.triggers.sender_resolutions` with `result="failed"`. The counter's other results are `link`, `email` and `none`.
+5.  **Repeats:** A duplicate delivery and a replayed delivery copy the sender of the original delivery and make no resolve call when the original carries a match.
+6.  **Coalescing:** A run that starts from several coalesced deliveries records the sender of the newest one. A delivery that joins a running run adds no sender to it.
 
 `trigger_deliveries` gains four columns:
 
@@ -353,7 +378,7 @@ All four are null for a delivery with no sender, such as a scheduled fire. A `De
 }
 ```
 
-`user_name` is read from `user_profiles` at query time.
+`user_name` is the display name in `user_profiles` for the delivery's tenant, read at query time. `match` is absent for a delivery that was not resolved.
 
 ### 8. Sender on a Run
 
@@ -373,7 +398,9 @@ type RunSender struct {
 }
 ```
 
-`kora-agents` checks the field in `authorizeTriggerClaim` (`backend/internal/agents/run_attribution.go`) beside `trigger_id`. The caller must be a trigger principal, and the request is refused with `ErrTriggerAttributionRefused` from any other caller. `SendMessageRequest` does not gain the field.
+`kora-agents` checks the field in `authorizeTriggerAttribution` (`backend/internal/agents/run_attribution.go`) after the trigger claim passes. A request with a `sender` and no accepted `trigger_id` is refused with `ErrTriggerAttributionRefused` and returns 403. `SendMessageRequest` does not gain the field.
+
+`checkedSender` refuses a malformed sender with `ErrRunSenderInvalid` and 400. `external_id` is required, `match` is `link`, `email` or `none`, `user_id` is set exactly when `match` is `link` or `email`, and each string holds at most 255 characters. `kora-triggers` keeps to the same limits before it sends a sender.
 
 The `runs` table records the sender in new columns and an index for the filter:
 
@@ -387,13 +414,13 @@ ALTER TABLE runs
 CREATE INDEX idx_runs_tenant_started_by_user ON runs (tenant_id, started_by_user_id, created_at DESC);
 ```
 
-A run's `started_by` object gains the same `sender` object a delivery carries.
+A run's `started_by` object gains the same `sender` object a delivery carries. The `actor` of a `RunEventSummary` gains an optional `external_id`, the same outside user id, for the GitHub and Slack adapters. A reader compares it with `sender.external_id` to tell that a later event came from the run's sender. Every run read returns it, and `user_name` is read from `user_profiles` for the run's tenant at query time.
 
-`GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column.
+`GET /api/v1/runs` and `GET /api/v1/runs/stream` gain the filter `started_by_user`, a user id or `me`. `me` is the token subject. The filter narrows the runs the caller can already see. `appendScope`, `appendVisibility` and `readsOwnRuns` do not read the new column.
 
 ### 9. Usage
 
-The inference gateway adds one read, `GET /v1/analytics/started-by`, under `platform:analytics:read`. It takes the time range parameters of `GET /v1/analytics/principals` and groups the usage of trigger-started runs by the person who started them:
+The inference gateway adds one read, `GET /v1/analytics/started-by`, under `platform:analytics:read`. It takes the `days` parameter of `GET /v1/analytics/principals` and groups the usage of trigger-started runs by the person who started them. It returns the 100 people with the highest cost:
 
 ```json
 {
@@ -410,7 +437,7 @@ The inference gateway adds one read, `GET /v1/analytics/started-by`, under `plat
 }
 ```
 
-The query joins `inference_usage.run_id` to `runs.id` and reads `runs.started_by_user_id`, a query-time read across services that [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits. `inference_usage` gains no column. Budget checks and `GetRunPrincipal` do not change.
+The query joins `inference_usage.run_id` to `runs.id` in the caller's tenant and reads `runs.started_by_user_id`, `agent_types.identity_mode` and `user_profiles.display_name`. [Database Migrations](2026-09-10-database-migrations.md), Decision 3, permits these query-time reads across services. The response holds totals per person and no run id. It leaves out the runs of a delegated agent, the runs with no matched person and a `started_by_user_id` with no `user_profiles` row in the tenant. `display_name` is the person's profile name, empty when identity filled it with the subject. `inference_usage` gains no column. Budget checks and `GetRunPrincipal` do not change.
 
 ### 10. Removal
 
@@ -420,7 +447,7 @@ The operator calls the sweep endpoint for every served tenant each time it rende
 
 *   **`identity.integration_link.created.v1`:** A link row was stored, with the subject `integration-links/<integration>/<external_user_id>`. The payload holds the integration, the provider, the outside user id and display name, the user id and the method. The event's principal is the person for a sign-in and the `kora-triggers` caller for a row that the resolve endpoint stores.
 *   **`identity.integration_link.removed.v1`:** A link row was removed. The payload adds `reason`: `unlinked`, `replaced` or `integration_removed`.
-*   **`agents.run.created.v1`:** `RunPayload` gains `started_by_user_id`, `sender_external_id` and `sender_match`.
+*   **`agents.run.*`:** `RunPayload` is the payload of every run event, and it gains `started_by_user_id`, `sender_external_id` and `sender_match`.
 *   **`triggers.delivery.failed.v1` and `triggers.delivery.denied.v1`:** `DeliveryPayload` gains the same three fields.
 
 Each event is published in the transaction of its write with `events.Publish`. The new types are registered in `backend/internal/platform/events/catalog.go`.
@@ -470,13 +497,17 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 
 *   Identity gains outbound calls to GitHub and Slack and holds a Slack bot token.
 *   Attribution trusts `kora-triggers`. A caller with a trigger principal's token can state any sender.
-*   A resolve failure records a delivery as unmatched, and the run is not corrected later.
+*   A run started during a resolve failure stays unmatched. Only a repeat or a replay of its delivery is resolved again.
 *   An email match stays in use after the person's email changes in either system, until they link, the setting is turned off or the integration is removed.
 *   A matched person cannot open a run they started through a trigger unless their own scopes allow it.
 *   Events sent before a person links stay unmatched.
 *   Every person links again after an integration is removed and declared again.
 *   The first Slack event from each unlinked sender adds a call to Slack to ingest while email matching is on.
-*   The usage read in the inference gateway reads a table that `kora-agents` owns.
+*   A delivery that a trigger matches waits up to 2 seconds on identity before it is acknowledged.
+*   A delivery that no trigger matches records the outside id and no match.
+*   `kora-agents` does not check that a sender's `user_id` is a member of the tenant.
+*   A replayed delivery keeps the match of its original after the link changes.
+*   The usage read in the inference gateway reads tables that `kora-agents` and identity own.
 
 ### Neutral
 

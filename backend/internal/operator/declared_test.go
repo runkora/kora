@@ -583,7 +583,7 @@ func TestAMissingAgentNamedTwiceIsReportedOnce(t *testing.T) {
 func TestNewDeclaredReconcilers_WatchesByKind(t *testing.T) {
 	h := newHarness(t)
 	want := map[string][]string{
-		declarative.KindTriggerSources: {"*v1.Secret"},
+		declarative.KindTriggerSources: {"*v1.Secret", "*operator.Integration"},
 		declarative.KindTriggers:       {"*v1alpha1.Agent", "*v1alpha1.TriggerSource", "*operator.Integration", "*v1alpha1.VirtualModel"},
 		declarative.KindGraders:        {"*v1alpha1.Agent", "*v1alpha1.VirtualModel"},
 	}

@@ -101,6 +101,18 @@ func TestSourceApply(t *testing.T) {
 		t.Errorf("repository = %q", got.Repository)
 	}
 
+	// The owning Integration is stored under the same id, and cleared when the next apply names none.
+	owned := sourceItem(t, "uid-1", ProviderGitHub, "s3cret")
+	owned.Integration = "github-example-org"
+	mustApply(t, deps.sources, owned, declarative.OutcomeProjected)
+	if got, _ = deps.repo.GetSource(ctx, testTenant, src.ID); got.Integration != "github-example-org" {
+		t.Errorf("integration = %q", got.Integration)
+	}
+	mustApply(t, deps.sources, sourceItem(t, "uid-1", ProviderGitHub, "s3cret"), declarative.OutcomeProjected)
+	if got, _ = deps.repo.GetSource(ctx, testTenant, src.ID); got.Integration != "" {
+		t.Errorf("integration = %q after an apply with no owner", got.Integration)
+	}
+
 	// A new secret is stored and dated under the same id.
 	mustApply(t, deps.sources, sourceItem(t, "uid-1", ProviderGitHub, "rotated"), declarative.OutcomeProjected)
 	got, _ = deps.repo.GetSource(ctx, testTenant, src.ID)

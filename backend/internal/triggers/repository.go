@@ -171,6 +171,8 @@ type DeliveryStore interface {
 	// statement in fn, or an error from it, rolls back fn's work alone.
 	InSavepoint(ctx context.Context, fn func(ctx context.Context) error) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
+	// SetDeliverySender records the person a delivery's sender was matched to, and how.
+	SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error
 	// ListDeliveries returns one keyset page, newest first, and whether another
 	// follows.
 	ListDeliveries(ctx context.Context, tenantID string, filter DeliveryFilter) ([]Delivery, bool, error)

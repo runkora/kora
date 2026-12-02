@@ -109,6 +109,7 @@ type pipelineStore interface {
 	RecordAccepted(ctx context.Context, sourceID string) error
 	RecordSourceRejection(ctx context.Context, sourceID, reason string) error
 	ResetConsecutiveFailures(ctx context.Context, triggerID string) error
+	SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error
 	SetRetention(ctx context.Context, tenantID string, days int) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
 }
@@ -131,6 +132,10 @@ type Service struct {
 	// from a run. Unset leaves such an event out of its run's chain.
 	runChains runChainReader
 	selfToken func(context.Context) (string, error)
+	// senderLinks resolves a delivery's sender to a person under senderToken,
+	// this binary's SYSTEM token. Unset records every sender as unmatched.
+	senderLinks senderLinks
+	senderToken func(context.Context) (string, error)
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run
