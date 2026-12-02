@@ -58,14 +58,17 @@ func (a *planeAdapter) Schema() []byte { return planeSchema }
 func (a *planeAdapter) ProviderIssuesSecret() {}
 
 // Sender reads the Plane user id of the person who caused the event: the
-// comment's author on a comment event, the creator on a create and the last
-// editor on an update. Plane writes "None" for a field with no user. The
-// payload carries no name.
+// author of a new comment, the creator on a create and the last editor on an
+// update. A comment's actor_id is its author, and a comment payload names no
+// editor, so a comment update or delete has no sender. Plane writes "None" for
+// a field with no user. The payload carries no name.
 func (a *planeAdapter) Sender(eventType string, body any) (integrations.Sender, bool) {
 	var path string
 	switch {
-	case strings.Contains(eventType, ".comment."):
+	case eventType == "workitem.comment.created":
 		path = "data.comment.actor_id"
+	case strings.Contains(eventType, ".comment."):
+		return integrations.Sender{}, false
 	case strings.HasSuffix(eventType, ".created"):
 		path = "data.created_by_id"
 	case strings.HasSuffix(eventType, ".updated"):

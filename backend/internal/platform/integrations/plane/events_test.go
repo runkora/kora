@@ -104,7 +104,11 @@ func TestSender(t *testing.T) {
 		{"update names the editor", "workitem.updated", workItemUpdated, "bbbb0000-0000-4000-8000-000000000002"},
 		{"create names the creator", "workitem.created", workItemUpdated, "aaaa0000-0000-4000-8000-000000000001"},
 		{"comment names its author", "workitem.comment.created", commentCreated, "dddd0000-0000-4000-8000-000000000004"},
-		{"an updated comment names its author", "workitem.comment.updated", commentCreated, "dddd0000-0000-4000-8000-000000000004"},
+		// actor_id is the author, and the payload names no editor or deleter.
+		{"an updated comment names nobody", "workitem.comment.updated", commentCreated, ""},
+		{"a deleted comment names nobody", "workitem.comment.deleted", commentCreated, ""},
+		{"an updated comment ignores the work item's editor", "workitem.comment.updated",
+			`{"data":{"updated_by_id":"eeee0000-0000-4000-8000-000000000005","comment":{"actor_id":"x"}}}`, ""},
 		{"delete names nobody", "workitem.deleted", workItemUpdated, ""},
 		{"the string None", "workitem.updated", `{"data":{"updated_by_id":"None"}}`, ""},
 		{"an empty id", "workitem.created", `{"data":{"created_by_id":""}}`, ""},

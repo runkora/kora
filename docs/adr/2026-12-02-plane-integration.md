@@ -97,7 +97,7 @@ The `plane` adapter lives in `backend/internal/platform/integrations/plane`:
 *   **Delivery id:** The body's `event_id`. A body with no `event_id` is refused by ingest, and so are v1 payloads.
 *   **Event type:** The event type is the `X-Plane-Event` header in its dotted form (e.g. `workitem.updated`).
 *   **Secret:** The adapter implements `IssuedSecret`. Plane issues the secret, and there is no handshake.
-*   **Sender:** `data.comment.actor_id` for an event type that contains `.comment.`, `data.created_by_id` for `*.created` and `data.updated_by_id` for `*.updated`. An empty id and the string `None` give no sender. Ids are compared in lower case, and the sender has no roles.
+*   **Sender:** The sender is `data.comment.actor_id` for `workitem.comment.created`, `data.created_by_id` for any other `*.created` and `data.updated_by_id` for any other `*.updated`. A comment's `actor_id` is its author, and Plane documents no editor field on a comment payload. A comment update, a comment delete and any other delete have no sender. An empty id and the string `None` give no sender. Ids are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/plane.json` covers the v2 envelope and the work item, comment, cycle, module and page events. It lists the fields triggers read, including `data.project_id`, `data.state_id`, `data.sequence_id`, `data.name`, `data.comment.comment_html` and `previous_attributes.state_id`.
 
 ### 5. Sender Names
