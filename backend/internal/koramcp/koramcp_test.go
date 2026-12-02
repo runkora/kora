@@ -1091,7 +1091,7 @@ func TestIntegrationAndPersonTools(t *testing.T) {
 		path  string
 		query string
 	}{
-		{"runs.list", map[string]any{"started_by_user": "me"}, "/api/v1/runs", "started_by_user=me"},
+		{"runs.list", map[string]any{"started_by_user": "me"}, "/api/v1/runs", "limit=20&started_by_user=me"},
 		{"triggers.deliveries.list", map[string]any{"sender_user": "usr-1"}, "/api/v1/trigger-deliveries", "sender_user=usr-1"},
 		{"integrations.list", map[string]any{}, "/api/v1/integrations", ""},
 		{"integrations.get", map[string]any{"name": "github-example-org"}, "/api/v1/integrations/github-example-org", ""},

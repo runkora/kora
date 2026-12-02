@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -33,7 +35,7 @@ type sizeBudget struct {
 var sizeBudgets = []sizeBudget{
 	{tool: "agents.list", args: map[string]any{}, budget: 15_000},
 	{tool: "agents.get", args: map[string]any{"agent_type_id": "at-1"}, budget: 15_000},
-	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
+	{tool: "runs.list", args: map[string]any{}, budget: 15_000},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
 	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes, pending: "FAC-169"},
 }
@@ -92,7 +94,7 @@ func sizeBudgetBackend(t *testing.T) *httptest.Server {
 		case strings.HasPrefix(p, "/api/v1/agent-types/"):
 			v = agents[0]
 		case p == "/api/v1/runs":
-			v = map[string]any{"runs": runs, "next_cursor": nil}
+			v = fakeRunsPage(runs, r.URL.Query())
 		case strings.HasSuffix(p, "/events"):
 			v = map[string]any{"events": events, "next_seq": 200, "has_more": false}
 		case strings.HasPrefix(p, "/api/v1/runs/"):
@@ -402,4 +404,139 @@ func TestAgentsListIncludeStaysUnderCapAndPages(t *testing.T) {
 		args = map[string]any{"include": "system_prompt", "cursor": *r.NextCursor}
 	}
 	t.Fatal("paging did not finish")
+}
+
+// fakeRunsPage honours the runs list limit, cursor (an offset) and agent_type_id.
+func fakeRunsPage(runs []map[string]any, q url.Values) map[string]any {
+	var matched []map[string]any
+	for _, r := range runs {
+		if id := q.Get("agent_type_id"); id == "" || r["agent_type_id"] == id {
+			matched = append(matched, r)
+		}
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 {
+		limit = 50
+	}
+	start, _ := strconv.Atoi(q.Get("cursor"))
+	start = min(start, len(matched))
+	end := min(start+limit, len(matched))
+	var next any
+	if end < len(matched) {
+		next = strconv.Itoa(end)
+	}
+	return map[string]any{"runs": matched[start:end], "next_cursor": next}
+}
+
+type runListResult struct {
+	Runs       []map[string]any `json:"runs"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
+func listRunsVia(t *testing.T, args map[string]any) runListResult {
+	t.Helper()
+	text, isErr := agentToolText(t, "runs.list", args)
+	if isErr {
+		t.Fatalf("runs.list failed: %s", text)
+	}
+	var r runListResult
+	if err := json.Unmarshal([]byte(text), &r); err != nil {
+		t.Fatalf("decode %q: %v", text, err)
+	}
+	return r
+}
+
+func TestRunsListDefaultIsCompact(t *testing.T) {
+	text, _ := agentToolText(t, "runs.list", map[string]any{})
+	if len(text) >= 15_000 {
+		t.Errorf("default list is %d bytes", len(text))
+	}
+	r := listRunsVia(t, map[string]any{})
+	if len(r.Runs) != 20 || r.NextCursor == nil {
+		t.Fatalf("got %d runs, cursor %v", len(r.Runs), r.NextCursor)
+	}
+	run := r.Runs[0]
+	for _, k := range []string{"started_by", "sources", "agent_config", "pod_name"} {
+		if _, ok := run[k]; ok {
+			t.Errorf("%s in default run", k)
+		}
+	}
+	for _, k := range []string{"id", "agent_type_id", "agent_slug", "state", "created_at", "completed_at", "summary"} {
+		if _, ok := run[k]; !ok {
+			t.Errorf("missing %s", k)
+		}
+	}
+	usage, _ := run["usage"].(map[string]any)
+	if len(usage) != 1 || usage["cost_usd"] != 0.42 {
+		t.Errorf("usage = %v, want cost_usd only", usage)
+	}
+	if s, _ := run["summary"].(string); len(s) > runSummaryMax+60 {
+		t.Errorf("summary not truncated: %d bytes", len(s))
+	}
+}
+
+func TestRunsListIncludeFieldsAndPaging(t *testing.T) {
+	r := listRunsVia(t, map[string]any{"limit": 2, "include": "started_by,usage"})
+	run := r.Runs[0]
+	if _, ok := run["started_by"]; !ok {
+		t.Error("include started_by missing")
+	}
+	if usage, _ := run["usage"].(map[string]any); usage["input_tokens"] == nil {
+		t.Errorf("include usage not full: %v", run["usage"])
+	}
+	if _, ok := run["pod_name"]; ok {
+		t.Error("pod_name leaked")
+	}
+	if r := listRunsVia(t, map[string]any{"include": "all", "limit": 1}); r.Runs[0]["pod_name"] == nil || r.Runs[0]["agent_config"] == nil {
+		t.Errorf("include all: %v", r.Runs[0])
+	}
+
+	f := listRunsVia(t, map[string]any{"fields": "id,state", "limit": 2})
+	if len(f.Runs[0]) != 2 || f.Runs[0]["id"] != "run-1" || f.Runs[0]["state"] == nil {
+		t.Errorf("fields: %v", f.Runs[0])
+	}
+
+	// The cursor from page one yields the next runs.
+	if r.NextCursor == nil {
+		t.Fatal("no next_cursor")
+	}
+	p2 := listRunsVia(t, map[string]any{"limit": 2, "cursor": *r.NextCursor})
+	if len(p2.Runs) != 2 || p2.Runs[0]["id"] != "run-3" {
+		t.Errorf("page 2: %v", p2.Runs)
+	}
+}
+
+func TestRunsListAgentSlug(t *testing.T) {
+	// Agent agent-1 is at-1, and every fixture run belongs to it.
+	if r := listRunsVia(t, map[string]any{"agent_slug": "agent-1", "limit": 3}); len(r.Runs) != 3 {
+		t.Errorf("agent-1: %d runs", len(r.Runs))
+	}
+	// agent-7 is at-7, which has no runs: the slug resolved and filtered.
+	if r := listRunsVia(t, map[string]any{"agent_slug": "agent-7"}); len(r.Runs) != 0 {
+		t.Errorf("agent-7: %d runs", len(r.Runs))
+	}
+	if text, isErr := agentToolText(t, "runs.list", map[string]any{"agent_slug": "nope"}); !isErr || !strings.Contains(text, "no active agent") {
+		t.Errorf("unknown slug: %v %q", isErr, text)
+	}
+	if _, isErr := agentToolText(t, "runs.list", map[string]any{"agent_slug": "agent-1", "agent_type_id": "at-1"}); !isErr {
+		t.Error("slug with agent_type_id accepted")
+	}
+}
+
+func TestRunsGetCompactAndInclude(t *testing.T) {
+	text, isErr := agentToolText(t, "runs.get", map[string]any{"run_id": "run-1"})
+	if isErr || len(text) >= 5_000 {
+		t.Fatalf("runs.get: %v, %d bytes", isErr, len(text))
+	}
+	var run map[string]any
+	_ = json.Unmarshal([]byte(text), &run)
+	if run["agent_config"] != nil || run["id"] != "run-1" {
+		t.Errorf("default get: %v", run)
+	}
+	text, _ = agentToolText(t, "runs.get", map[string]any{"run_id": "run-1", "include": "agent_config"})
+	run = nil
+	_ = json.Unmarshal([]byte(text), &run)
+	if run["agent_config"] == nil {
+		t.Errorf("include agent_config missing: %v", run)
+	}
 }
