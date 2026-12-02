@@ -162,7 +162,7 @@ var catalog = map[Type]entry{
 var hiddenChanges = map[reflect.Type][]string{
 	kind[RunPayload](): {"pod_name", "summary"},
 	kind[AgentPayload](): {"description", "system_prompt", "framework", "grant_scopes", "connectivity", "connectors",
-		"mcp_tools", "guardrails", "max_concurrent_runs", "max_concurrent_runs_per_pod", "repository"},
+		"mcp_tools", "guardrails", "max_concurrent_runs", "max_concurrent_runs_per_pod", "repository", "idle_timeout_secs"},
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},

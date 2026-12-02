@@ -19,6 +19,10 @@ The [identity model](../concepts/identity.md) you choose here is permanent.
 
 Write the system instructions that describe how the agent works, then choose the framework and the model. The framework is the agent harness kora runs: Claude Code, Codex or OpenCode. The model list shows the models your platform team has enabled. kora grants the agent access to the model you pick. Changing the framework or the model later rolls the agent's pods, and runs in progress finish on the old pods.
 
+### Idle timeout
+
+A run's session closes after it has been idle for a while. A run a person or another agent starts takes the install's `agents.idleTimeout.manualSecs` (1200 seconds by default). Set `idleTimeoutSecs` on an agent (1 to 86400 seconds) to give its runs their own timeout, for example 300 seconds on a sub-agent that a parent run starts, so its sandbox is freed sooner. In an `Agent` resource the field is `spec.idleTimeoutSecs`. Through the API it is `idle_timeout_secs`, and sending `0` on an update clears it. A trigger's own `idleTimeoutSecs` wins for the runs it starts. A message from a person moves a trigger run to the agent's timeout. A message from another agent leaves a run's timeout unchanged.
+
 ## Tools and access
 
 The agent can only reach what you grant here. Every request is checked against these grants before it runs.

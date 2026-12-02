@@ -220,6 +220,17 @@ func (s *AgentTypeService) validateConnectors(ctx context.Context, tenantID stri
 // validateAgentTypeUpdate runs the partial-update field validations
 // (connectivity posture, connectors, environment reference). Extracted from
 // UpdateAgentType to keep that method's cyclomatic complexity in check.
+// validateRunLimits checks the run ceiling and idle timeout an update sets.
+func validateRunLimits(req UpdateAgentTypeRequest) error {
+	if req.MaxConcurrentRuns != nil && *req.MaxConcurrentRuns < 1 {
+		return ErrInvalidMaxConcurrentRuns
+	}
+	if req.IdleTimeoutSecs != nil && !validIdleTimeout(*req.IdleTimeoutSecs) {
+		return ErrInvalidIdleTimeout
+	}
+	return nil
+}
+
 func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
 	if err := validateIdentityModeUpdate(at, req.IdentityMode); err != nil {
 		return err
@@ -231,8 +242,8 @@ func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *Agen
 		}
 	}
 	// An agent with a total below 1 could never start a run.
-	if req.MaxConcurrentRuns != nil && *req.MaxConcurrentRuns < 1 {
-		return ErrInvalidMaxConcurrentRuns
+	if err := validateRunLimits(req); err != nil {
+		return err
 	}
 	if req.Connectivity != nil {
 		if vErr := req.Connectivity.Validate(); vErr != nil {
@@ -322,6 +333,9 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 
 	if err := validateAgentSlug(req.Slug); err != nil {
 		return out, err
+	}
+	if !validIdleTimeout(req.IdleTimeoutSecs) {
+		return out, ErrInvalidIdleTimeout
 	}
 
 	// An empty framework defaults to harnesses.Default in CreateAgentType.
@@ -448,6 +462,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		Environments:      validated.environments,
 		Guardrails:        guardrailsOrDefault(req.Guardrails),
 		MaxConcurrentRuns: maxRuns,
+		IdleTimeoutSecs:   req.IdleTimeoutSecs,
 		ModelID:           req.ModelID,
 		Budget:            req.Budget,
 		State:             AgentTypeStateProvisioning,
@@ -860,6 +875,9 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.MaxConcurrentRuns != nil {
 		at.MaxConcurrentRuns = *req.MaxConcurrentRuns
+	}
+	if req.IdleTimeoutSecs != nil {
+		at.IdleTimeoutSecs = *req.IdleTimeoutSecs
 	}
 	if req.ModelID != nil {
 		at.ModelID = req.ModelID

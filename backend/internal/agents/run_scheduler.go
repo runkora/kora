@@ -546,7 +546,7 @@ func (s *RunService) sessionRequest(run Run, at AgentType, access *EffectiveAcce
 		SystemPrompt: s.systemPromptWithBrief(at, access, run.ID),
 		Guardrails:   runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails),
 		// Chosen by how the run started; the session-manager arms its idle timer with it.
-		IdleTimeoutSecs: s.cfg.IdleTimeouts.ForRun(run.StartedBy),
+		IdleTimeoutSecs: s.cfg.IdleTimeouts.ForRun(run.StartedBy, at.IdleTimeoutSecs),
 		Triggered:       run.StartedBy != nil,
 	}
 	if at.ModelID != nil {

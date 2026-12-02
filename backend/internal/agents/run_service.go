@@ -857,12 +857,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
 		return fmt.Errorf("target pod %s: %w", run.PodName, err)
 	}
-	// A person's message makes the turn manual: a trigger run takes the manual idle timeout from here on.
-	// A trigger's message sends zero, which leaves the run's timeout as it is.
-	idleTimeout, fromPerson := 0, false
-	if from == nil {
-		idleTimeout, fromPerson = s.cfg.IdleTimeouts.ForPersonMessage(run.StartedBy), true
-	}
+	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
 	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
 		return fmt.Errorf("forward message to pod %s: %w", run.PodName, err)
@@ -874,6 +869,16 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event})
 	return nil
+}
+
+// messageIdleTimeout is the idle timeout a message sends and whether a person sent it. A person's message makes
+// the turn manual: a trigger run takes the agent's idle timeout, else the manual one, from here on. A message
+// from a trigger or another agent sends zero, which leaves the run's timeout as it is.
+func (s *RunService) messageIdleTimeout(run *Run, at *AgentType, from *StartedByTrigger, sender *MessageSender) (int, bool) {
+	if from != nil || (sender != nil && sender.Type == events.PrincipalAgent) {
+		return 0, false
+	}
+	return s.cfg.IdleTimeouts.ForPersonMessage(run.StartedBy, at.IdleTimeoutSecs), true
 }
 
 // checkRunAcceptsMessage refuses a message the run cannot take: one to a

@@ -273,6 +273,13 @@ type AgentSpec struct {
 	// install default.
 	// +kubebuilder:validation:Minimum=1
 	MaxConcurrentRuns int32 `json:"maxConcurrentRuns,omitempty"`
+	// IdleTimeoutSecs is how long a run of this agent may stay idle before its
+	// session closes, when a person or another agent starts it. A trigger's own
+	// idleTimeoutSecs wins for a run it starts. Unset takes the install's
+	// agents.idleTimeout.manualSecs.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=86400
+	IdleTimeoutSecs int32 `json:"idleTimeoutSecs,omitempty"`
 }
 
 // AgentEnvironment attaches an Environment by name.

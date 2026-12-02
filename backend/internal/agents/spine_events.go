@@ -26,6 +26,7 @@ type agentFields struct {
 	// MaxConcurrentRunsPerPod repeats the total under its old name until a contract step drops the column.
 	MaxConcurrentRunsPerPod int    `json:"max_concurrent_runs_per_pod"`
 	Repository              string `json:"repository"`
+	IdleTimeoutSecs         int    `json:"idle_timeout_secs"`
 }
 
 // environmentFields are the environment's settings an update compares.
@@ -70,7 +71,7 @@ func newAgentFields(at AgentType) agentFields {
 		AgentPayload: newAgentEntity(at), Description: at.Description, SystemPrompt: at.SystemPrompt, Framework: at.Framework,
 		GrantScopes: at.GrantScopes, Connectivity: at.Connectivity, Connectors: at.Connectors, MCPTools: at.MCPTools,
 		Guardrails: at.Guardrails, MaxConcurrentRuns: at.MaxConcurrentRuns,
-		MaxConcurrentRunsPerPod: at.MaxConcurrentRuns, Repository: at.Repository,
+		MaxConcurrentRunsPerPod: at.MaxConcurrentRuns, Repository: at.Repository, IdleTimeoutSecs: at.IdleTimeoutSecs,
 	}
 }
 

@@ -1506,3 +1506,26 @@ func TestMaxConcurrentRuns_Bounds(t *testing.T) {
 		t.Errorf("create with -3 = %v, %v; want the default of 5", at, err)
 	}
 }
+
+// An agent's idle timeout is unset (0) or 1 to 86400 seconds, on create and on update. Zero on update clears it.
+func TestAgentIdleTimeout_Bounds(t *testing.T) {
+	svc, repo, _, _ := newTestService(t)
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", MaxConcurrentRuns: 5, IdleTimeoutSecs: 300})
+	for _, n := range []int{-1, 86401} {
+		_, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{ID: "at-1", IdleTimeoutSecs: &n})
+		if !errors.Is(err, ErrInvalidIdleTimeout) || repo.agentTypes["at-1"].IdleTimeoutSecs != 300 {
+			t.Errorf("update to %d: err = %v, stored %d; want ErrInvalidIdleTimeout and 300 kept", n, err, repo.agentTypes["at-1"].IdleTimeoutSecs)
+		}
+	}
+	sixty := 60
+	if at, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{ID: "at-1", IdleTimeoutSecs: &sixty}); err != nil || at.IdleTimeoutSecs != 60 {
+		t.Errorf("update to 60: %v, %v; want 60", at, err)
+	}
+	zero := 0
+	if at, err := svc.UpdateAgentType(context.Background(), UpdateAgentTypeRequest{ID: "at-1", IdleTimeoutSecs: &zero}); err != nil || at.IdleTimeoutSecs != 0 {
+		t.Errorf("update to 0: %v, %v; want it cleared", at, err)
+	}
+	if _, err := svc.CreateAgentType(context.Background(), CreateAgentTypeRequest{TenantID: "t-1", Name: "x", Slug: "x-bot", IdleTimeoutSecs: 86401}); !errors.Is(err, ErrInvalidIdleTimeout) {
+		t.Errorf("create with 86401: err = %v, want ErrInvalidIdleTimeout", err)
+	}
+}
