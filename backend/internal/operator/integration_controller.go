@@ -27,6 +27,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	// Each integration package registers its Definition.
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/gitlab"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/plane"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -536,19 +537,27 @@ func (i *Integration) contractSpec() integrations.Spec {
 			WorkspaceSlug: p.WorkspaceSlug, APITokenRef: ref(p.APITokenRef), WebhookSecretRef: ref(p.WebhookSecretRef),
 		}
 	}
+	if g := s.GitLab; g != nil {
+		spec.GitLab = &integrations.GitLabSpec{
+			Group: g.Group, TokenRef: ref(g.TokenRef), WebhookSecretRef: ref(g.WebhookSecretRef),
+			WebhookVerification: g.WebhookVerification, MCPToolsets: g.MCPToolsets,
+		}
+	}
 	return spec
 }
 
 // botTokenRef is the Secret key identity reads people's names and
-// memberships with: the Slack bot token, or the Plane workspace API token. The
-// Plane token reaches identity only with account linking on, the one case
-// identity reads with it.
+// memberships with: the Slack bot token, the Plane workspace API token or the
+// GitLab service account token. The Plane and GitLab tokens reach identity
+// only with account linking on, the one case identity reads with them.
 func (i *Integration) botTokenRef() *dv1.SecretKeyRef {
 	switch {
 	case i.Spec.Slack != nil:
 		return i.Spec.Slack.BotTokenRef
 	case i.Spec.Plane != nil && i.Spec.AccountLinking != nil:
 		return &i.Spec.Plane.APITokenRef
+	case i.Spec.GitLab != nil && i.Spec.AccountLinking != nil:
+		return &i.Spec.GitLab.TokenRef
 	}
 	return nil
 }

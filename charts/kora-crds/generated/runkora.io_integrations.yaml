@@ -37,7 +37,7 @@ spec:
       openAPIV3Schema:
         description: |-
           Integration connects the tenant whose namespace holds it to one GitHub
-          organization, one Slack workspace or one Plane workspace. The operator projects it into a
+          organization, one Slack workspace, one Plane workspace or one GitLab group. The operator projects it into a
           TriggerSource, a Connection and an MCPServer of the same name.
 
           See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -98,7 +98,7 @@ spec:
               displayName:
                 description: |-
                   DisplayName is the account label the console shows. It defaults to
-                  github.owner or plane.workspaceSlug, and a Slack integration requires it.
+                  github.owner, plane.workspaceSlug or gitlab.group, and a Slack integration requires it.
                 maxLength: 128
                 type: string
               endpoints:
@@ -171,6 +171,67 @@ spec:
                 - privateKeyRef
                 - webhookSecretRef
                 type: object
+              gitlab:
+                description: |-
+                  IntegrationGitLab is one GitLab group, reached with a group service
+                  account's fine-grained personal access token.
+                properties:
+                  group:
+                    description: Group is the group's full path, such as example-org/platform.
+                    maxLength: 255
+                    minLength: 1
+                    type: string
+                  mcpToolsets:
+                    description: |-
+                      MCPToolsets replaces the MCP server's default toolsets
+                      (core, merge_requests, work_items, repository, ci).
+                    items:
+                      maxLength: 64
+                      type: string
+                    maxItems: 16
+                    type: array
+                  tokenRef:
+                    description: |-
+                      TokenRef is the service account's token. Agents, git, the tool gateway
+                      and identity call GitLab with it.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  webhookSecretRef:
+                    description: WebhookSecretRef is the webhooks' signing token or
+                      secret token.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  webhookVerification:
+                    description: |-
+                      WebhookVerification is signing (the default) for a Standard Webhooks
+                      signing token, or token for the X-Gitlab-Token secret token.
+                    enum:
+                    - signing
+                    - token
+                    type: string
+                required:
+                - group
+                - tokenRef
+                - webhookSecretRef
+                type: object
               plane:
                 description: IntegrationPlane is one Plane workspace, reached with
                   a workspace API token.
@@ -220,6 +281,7 @@ spec:
                 - github
                 - slack
                 - plane
+                - gitlab
                 type: string
               slack:
                 description: IntegrationSlack is a Slack app installed in one workspace.
@@ -337,6 +399,8 @@ spec:
               rule: has(self.slack) == (self.provider == 'slack')
             - message: set spec.plane for the plane provider and for no other.
               rule: has(self.plane) == (self.provider == 'plane')
+            - message: set spec.gitlab for the gitlab provider and for no other.
+              rule: has(self.gitlab) == (self.provider == 'gitlab')
           status:
             description: IntegrationStatus is what the operator reports after projecting
               the children.

@@ -14,8 +14,8 @@ func TestRegistry(t *testing.T) {
 	if _, ok := r.Get(ProviderAlertmanager); !ok {
 		t.Fatal("alertmanager adapter must be registered")
 	}
-	if _, ok := r.Get("gitlab"); ok {
-		t.Fatal("gitlab must not be registered in v1")
+	if _, ok := r.Get("bitbucket"); ok {
+		t.Fatal("an unknown provider must not be registered")
 	}
 	if err := r.validateProvider(ProviderGitHub); err != nil {
 		t.Errorf("validateProvider(github) = %v", err)

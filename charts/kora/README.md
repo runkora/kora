@@ -265,7 +265,7 @@ Kubernetes: `>=1.34.0-0`
 | identity.image.registry | string | `""` |  |
 | identity.image.repository | string | `"kora-identity"` |  |
 | identity.image.tag | string | `""` |  |
-| identity.integrationSecretsSecret | string | `"kora-integration-secrets"` | Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token or the Plane workspace API token). |
+| identity.integrationSecretsSecret | string | `"kora-integration-secrets"` | Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token, the Plane workspace API token or the GitLab service account token). |
 | identity.integrationsConfigMap | string | `"kora-integrations"` | Operator-owned integration registry ConfigMap; identity reads each integration's sign-in client from it. |
 | identity.nodeSelector | object | `{}` |  |
 | identity.oauthClientsConfigMap | string | `"kora-tenant-oauth-clients"` |  |

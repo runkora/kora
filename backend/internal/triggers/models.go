@@ -42,6 +42,7 @@ const (
 	ProviderSlack        = "slack"
 	ProviderGeneric      = "generic"
 	ProviderPlane        = "plane"
+	ProviderGitLab       = "gitlab"
 )
 
 // Delivery statuses recorded in trigger_deliveries — what happened to the

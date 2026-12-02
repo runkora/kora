@@ -56,7 +56,7 @@ func TestCreateSource_Validation(t *testing.T) {
 	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Provider: ProviderAlertmanager}); !errors.Is(err, ErrValidation) {
 		t.Errorf("empty name: got %v, want ErrValidation", err)
 	}
-	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "x", Provider: "gitlab"}); !errors.Is(err, ErrUnknownProvider) {
+	if _, err := deps.sources.CreateSource(context.Background(), testTenant, CreateSourceRequest{Name: "x", Provider: "bitbucket"}); !errors.Is(err, ErrUnknownProvider) {
 		t.Errorf("unknown provider: got %v, want ErrUnknownProvider", err)
 	}
 }

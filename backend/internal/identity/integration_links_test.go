@@ -368,7 +368,7 @@ func TestLinkService_StateStoreFailures(t *testing.T) {
 	}
 	// A provider this build has no account linking for cannot start a link.
 	h = newLinkHarness()
-	h.source.entries[0].Provider = "gitlab"
+	h.source.entries[0].Provider = "bitbucket"
 	if _, err := h.svc.Start(ctx, "t1", "usr-dana", "github-example-org", "/profile"); !errors.Is(err, ErrLinkingNotSupported) {
 		t.Errorf("Start for an unknown provider = %v, want ErrLinkingNotSupported", err)
 	}

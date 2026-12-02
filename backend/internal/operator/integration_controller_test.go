@@ -388,6 +388,66 @@ func TestIntegrationProjectsPlaneChildren(t *testing.T) {
 	}
 }
 
+// A GitLab integration projects a gitlab source with its group and mode, an
+// apikey connection that sends git requests as HTTP Basic, and GitLab's MCP
+// server with the token as the bearer and the toolsets as a static header.
+func TestIntegrationProjectsGitLabChildren(t *testing.T) {
+	ref := func(key string) dv1.SecretKeyRef { return dv1.SecretKeyRef{Name: "gitlab-example", Key: key} }
+	integ := &Integration{
+		ObjectMeta: meta0(integrationNS, "gitlab-example", 0),
+		Spec: IntegrationSpec{
+			Provider: "gitlab",
+			GitLab:   &IntegrationGitLab{Group: "example-org", TokenRef: ref("token"), WebhookSecretRef: ref("webhook-secret"), WebhookVerification: "token"},
+		},
+	}
+	f := newIntegrationFixture(t, integ, integrationSecret("gitlab-example", true, "token", "webhook-secret"))
+	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
+
+	f.reconcile(t, integ)
+	f.childrenReady(t, integ.Name)
+	f.reconcile(t, integ)
+	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
+		t.Errorf("Ready = %+v", c)
+	}
+	ts, conn, srv := &dv1.TriggerSource{}, &Connection{}, &MCPServer{}
+	for _, obj := range []client.Object{ts, conn, srv} {
+		if err := f.c.Get(ctx, key, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ts.Spec.Provider != "gitlab" || ts.Spec.Config == nil || string(ts.Spec.Config.Raw) != `{"group":"example-org","verification":"token"}` {
+		t.Errorf("TriggerSource spec = %+v", ts.Spec)
+	}
+	if conn.Spec.Adapter != "apikey" || conn.Spec.BaseHost != "gitlab.com" || conn.Spec.SecretKey != "token" ||
+		string(conn.Spec.Config.Raw) != `{"gitBasicUser":"git"}` {
+		t.Errorf("Connection spec = %+v %s", conn.Spec, conn.Spec.Config.Raw)
+	}
+	wantAuth := &MCPServerAuth{Headers: []MCPServerAuthHeader{{Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: "gitlab-example", Key: "token"}}}}
+	wantHeaders := []MCPServerHeader{{Name: "X-Gitlab-Enabled-Mcp-Server-Toolsets", Value: "core,merge_requests,work_items,repository,ci"}}
+	if srv.Spec.Endpoint != "https://gitlab.com/api/v4/mcp" || srv.Spec.DisplayName != "GitLab example-org" ||
+		!reflect.DeepEqual(srv.Spec.Auth, wantAuth) || !reflect.DeepEqual(srv.Spec.Headers, wantHeaders) {
+		t.Errorf("MCPServer spec = %+v", srv.Spec)
+	}
+	if err := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace); err != nil {
+		t.Errorf("the projected MCPServer is invalid: %v", err)
+	}
+
+	// The token is identity's bot token, copied only with account linking on.
+	for _, linking := range []bool{false, true} {
+		integ.Spec.AccountLinking = nil
+		if linking {
+			integ.Spec.AccountLinking = &IntegrationAccountLinking{ClientID: "c", ClientSecretRef: ref("token")}
+		}
+		secrets := map[string][]byte{}
+		if err := f.r.Registry.collectSecrets(ctx, integ, secrets); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := secrets[integrationNS+".gitlab-example.bot-token"]; ok != linking {
+			t.Errorf("account linking %v: copied secrets = %v", linking, secrets)
+		}
+	}
+}
+
 // Each fault names its kind and cause, and none of them writes a child.
 func TestIntegrationFaults(t *testing.T) {
 	tests := []struct {

@@ -33,7 +33,7 @@ func TestIntegrationRegistrySweepsAccountLinks(t *testing.T) {
 	}
 
 	// An Integration the registry leaves out for its provider keeps its links.
-	gh.Spec.Provider = "gitlab"
+	gh.Spec.Provider = "bitbucket"
 	if err := f.c.Update(context.Background(), gh); err != nil {
 		t.Fatal(err)
 	}
