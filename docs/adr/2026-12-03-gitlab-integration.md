@@ -15,7 +15,7 @@ GitLab facts the decision rests on:
 
 *   **Webhooks:** A project webhook exists on every tier. A group webhook exists on Premium and Ultimate and fires for every project in the group and its subgroups. GitLab sends a hook's secret token in plain text as `X-Gitlab-Token`, and from 19.0 a hook can also hold a signing token. With a signing token GitLab signs each delivery with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`). An admin can set a project webhook's signing token to a chosen `whsec_` value on CE 19.6.2.
 *   **Delivery headers:** `Idempotency-Key` (17.4) and `webhook-id` (19.0) carry the same value, and a retry reuses it.
-*   **Payloads:** The body's `object_kind` names the event (`issue`, `merge_request`, `note`, `push`). A comment on a confidential issue carries `event_type: confidential_note`, and a confidential issue carries `event_type: confidential_issue`. Most events carry a `user` object with `id` and `username`, and a push carries `user_id` and `user_username`. The numeric user id is stable across renames. Every payload carries `project.path_with_namespace`, no group id and no role for its actor.
+*   **Payloads:** The body's `object_kind` names the event (`issue`, `merge_request`, `note`, `push`). A comment on a confidential issue carries `event_type: confidential_note`, and a confidential issue carries `event_type: confidential_issue`. Most events carry a `user` object with `id` and `username`, and a push carries `user_id` and `user_username`. The numeric user id is stable across renames. A project event carries `project.path_with_namespace`. A group-level event on a group webhook carries no `project`: a member event names its group in `group_path`, a subgroup event its path in `full_path`, and a project event names `path_with_namespace` at the top level. No payload carries a group id or a role for its actor.
 *   **Tokens:** A fine-grained personal access token (GA in 19.2, every tier) is scoped to selected groups and projects and to per-resource permissions. It serves the REST API, git over HTTPS and the MCP server. A group service account takes no seat and holds personal access tokens. A personal access token expires within 365 days by default. Group and project access tokens and legacy personal access tokens get `403` from the MCP server.
 *   **Git over HTTPS:** GitLab CE 19.6.2 answers `401` to a git smart-HTTP request that sends the token as `Authorization: Bearer` or `PRIVATE-TOKEN`, and accepts it as the password of HTTP Basic with any user name. The REST API and the MCP server refuse the token as HTTP Basic.
 *   **MCP:** GitLab serves an MCP server at `/api/v4/mcp` on the instance origin (GA in 19.5, every tier). It takes `Authorization: Bearer`, and the request header `X-Gitlab-Enabled-Mcp-Server-Toolsets` selects toolsets. Its default toolsets are `core`, `merge_requests`, `work_items`, `repository`, `ci` and `duo_agent_platform`. `wikis` and `code_security` serve Ultimate features, and `orbit` is opt-in.
@@ -60,7 +60,7 @@ GitLab facts the decision rests on:
 
 ### Decision 5: A Delivery From Outside the Group
 
-*   **Option A (chosen):** The adapter refuses a verified delivery whose project is outside the group, and the source records the reason.
+*   **Option A (chosen):** The adapter refuses a verified delivery whose project or group path is outside the group, and the source records the reason. A verified delivery that names no path is accepted.
 *   **Option B (rejected):** The delivery is stored and matches no trigger. A hook outside the group is a misconfiguration, and a stored delivery hides it from the admin.
 
 ### Decision 6: Git Over HTTPS
@@ -142,16 +142,14 @@ On a connection that sets `gitBasicUser`, the `apikey` adapter classifies git sm
 *   A path needs no `.git` suffix. GitLab CE 19.6.2 redirects `info/refs` on a path without `.git` to the `.git` path.
 *   The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
 
-[API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) records both changes.
-
 ### 4. Events
 
 The `gitlab` adapter lives in `backend/internal/platform/integrations/gitlab`. The GitLab definition implements `SourceConfigurer` and writes `group` and `verification` to the projected `TriggerSource` config.
 
-*   **Verify:** In `signing` mode the adapter verifies the Standard Webhooks signature with the `whsec_` secret and the 5-minute timestamp window. The check moves from the generic adapter in `triggers` to the contract package, and both adapters call it. In `token` mode the adapter compares `X-Gitlab-Token` with the secret in constant time.
-*   **Group:** After the signature check, the adapter refuses a delivery whose `project.path_with_namespace` does not start with `<group>/`, compared in lower case. It returns `integrations.ErrOutsideAccount`, and `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
+*   **Verify:** In `signing` mode the adapter verifies the Standard Webhooks signature with the `whsec_` secret and the 5-minute timestamp window. Both adapters call `VerifyStandardWebhooks` in the contract package. In `token` mode the adapter compares `X-Gitlab-Token` with the secret in constant time.
+*   **Group:** After the signature check, the adapter reads the first path the payload names: `project.path_with_namespace`, `path_with_namespace`, `group_path` or `full_path`. It refuses a delivery whose path is neither the group nor under `<group>/`, compared in lower case. A group-level event that names no path is accepted. It returns `integrations.ErrOutsideAccount`, and `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
 *   **Delivery id:** `webhook-id`, else `Idempotency-Key`.
-*   **Event type:** The body's `event_type` when it is `confidential_issue` or `confidential_note`, else the body's `object_kind`. A trigger on `note` does not receive a confidential comment.
+*   **Event type:** The body's `event_type` when it is `confidential_issue` or `confidential_note`, else the body's `object_kind`, else its `event_name`. A trigger on `note` does not receive a confidential comment.
 *   **Secret:** The adapter implements `IssuedSecret`. A `signing` source refuses a secret that is not a Standard Webhooks key when it is applied.
 *   **Sender:** `user.id`, else `user_id`, is the `ExternalID`. `user.username`, else `user_username`, is the `ID` and the `Name`. Usernames are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/gitlab.json` covers the issue, merge request, note and push events and their confidential variants.
