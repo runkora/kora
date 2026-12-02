@@ -31,4 +31,75 @@ spec:
       ports:
         - port: {{ .Values.egressGateway.connectPort }}
           protocol: TCP
+---
+# The tool-gateway asks the egress gateway's admin port for the token an
+# integration's MCP server takes. allow-mesh-sidecar does not open that port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-tool-gateway-egress-gateway-mint
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.egressGateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kora.egressGateway.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: kora-tool-gateway
+      ports:
+        - port: {{ .Values.egressGateway.adminPort }}
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-tool-gateway-mint-egress
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.toolGateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kora-tool-gateway
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "kora.egressGateway.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.egressGateway.adminPort }}
+          protocol: TCP
+{{- if .Values.integrations.allowInNamespaceProviderEndpoints }}
+---
+# With integrations.allowInNamespaceProviderEndpoints an Integration can
+# declare its API as a Service of its own tenant namespace. The gateway mints
+# installation tokens there, on a port the tenant chooses, and connects only
+# to the address the operator verified.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-gateway-tenant-services
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.egressGateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kora.egressGateway.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
+{{- end }}
 {{- end }}

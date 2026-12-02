@@ -134,14 +134,24 @@ type MCPServerSpec struct {
 	Auth *MCPServerAuth `json:"auth,omitempty"`
 }
 
-// MCPServerAuth lists the credential headers sent on every upstream request.
+// MCPServerAuth is the credential sent on every upstream request: static
+// headers, or a token minted from a Connection. The operator marks a server
+// that sets both or neither Invalid.
 //
 // +kubebuilder:object:generate=true
 type MCPServerAuth struct {
 	// Headers are the request headers, each set to the prefix followed by a Secret value.
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=8
-	Headers []MCPServerAuthHeader `json:"headers"`
+	// +optional
+	Headers []MCPServerAuthHeader `json:"headers,omitempty"`
+	// Connection names the Connection whose minted token is sent as the
+	// Authorization bearer. The operator accepts it only on the MCPServer an
+	// Integration projects beside that Connection.
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	Connection string `json:"connection,omitempty"`
 }
 
 // MCPServerAuthHeader is one header set to Prefix followed by a Secret value.

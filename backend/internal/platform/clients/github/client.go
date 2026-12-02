@@ -144,6 +144,16 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 	}
 }
 
+// NewEndpointClient is NewClient for an Integration's declared API base URL.
+// namespace and pins are the Integration's. Each connection is checked on the
+// address it resolves to, and a redirect to another host is refused.
+func NewEndpointClient(baseURL, namespace string, pins map[string]string, logger logging.Logger) *Client {
+	return &Client{
+		Base:    httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins),
+		baseURL: strings.TrimRight(baseURL, "/"),
+	}
+}
+
 // CreateInstallationToken exchanges a GitHub App JWT for a short-lived
 // installation access token, optionally scoped by body. appJWT must be a
 // freshly-signed App JWT (RS256, at most 10 minutes TTL). GitHub returns 201

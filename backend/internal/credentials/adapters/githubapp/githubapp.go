@@ -72,6 +72,9 @@ type config struct {
 	// Permissions is the optional permission ceiling. When set, derived
 	// per-category permission sets are intersected with it.
 	Permissions map[string]string `json:"permissions,omitempty"`
+	// APIBaseURL is the GitHub API root of an Integration that declares
+	// spec.endpoints.api. Empty means the adapter's default API.
+	APIBaseURL string `json:"api_base_url,omitempty"`
 }
 
 // API is the subset of the GitHub client this adapter depends on, declared as
@@ -105,9 +108,15 @@ type Adapter struct {
 	logger  logging.Logger
 	now     func() time.Time
 
-	mu             sync.Mutex
-	cache          map[string]credentials.Credential
-	instPermsCache map[int64]cachedInstPerms
+	// newAPI builds the client for a connection's api_base_url, held to the
+	// addresses an Integration in namespace may call. Nil refuses such a
+	// connection.
+	newAPI func(baseURL, namespace string, pins map[string]string) API
+
+	mu    sync.Mutex
+	cache map[string]credentials.Credential
+	// instPermsCache is keyed by API base URL and installation id.
+	instPermsCache map[string]cachedInstPerms
 }
 
 // New constructs an Adapter backed by the given GitHub client and secret
@@ -119,8 +128,23 @@ func New(api API, secrets credentials.SecretResolver, logger logging.Logger) *Ad
 		logger:         logger,
 		now:            time.Now,
 		cache:          make(map[string]credentials.Credential),
-		instPermsCache: make(map[int64]cachedInstPerms),
+		instPermsCache: make(map[string]cachedInstPerms)}
+}
+
+// WithAPIForBaseURL sets how the adapter builds the client for a connection
+// that declares api_base_url.
+func (a *Adapter) WithAPIForBaseURL(newAPI func(baseURL, namespace string, pins map[string]string) API) *Adapter {
+	a.newAPI = newAPI
+	return a
+}
+
+// apiFor returns the client for a connection's API base URL. The declared
+// endpoint client keeps no connection, so one is built for each Connector.
+func (a *Adapter) apiFor(conn credentials.Connection, baseURL string) API {
+	if baseURL == "" {
+		return a.api
 	}
+	return a.newAPI(baseURL, conn.Namespace, conn.EndpointPins)
 }
 
 // Type reports the adapter type served.
@@ -153,7 +177,12 @@ func (a *Adapter) Open(conn credentials.Connection) (credentials.Connector, erro
 	if cfg.AppID == "" || cfg.InstallationID == 0 {
 		return nil, fmt.Errorf("%w: github_app requires app_id and installation_id", credentials.ErrInvalidConfig)
 	}
-	return &connector{adapter: a, conn: conn, cfg: cfg}, nil
+	// Only an Integration validates the URL. A hand-written connection could
+	// point the gateway at any address.
+	if cfg.APIBaseURL != "" && (conn.Integration == "" || a.newAPI == nil) {
+		return nil, fmt.Errorf("%w: github_app api_base_url is set only by an Integration", credentials.ErrInvalidConfig)
+	}
+	return &connector{adapter: a, conn: conn, cfg: cfg, api: a.apiFor(conn, cfg.APIBaseURL)}, nil
 }
 
 // connector is the adapter bound to one connection. It holds the decoded
@@ -162,6 +191,8 @@ type connector struct {
 	adapter *Adapter
 	conn    credentials.Connection
 	cfg     config
+	// api is the GitHub client for the connection's API base URL.
+	api API
 }
 
 // Classify maps a GitHub-bound request to the action and repository that
@@ -873,16 +904,19 @@ func reposFor(qualifier string) []string {
 // runs unlocked, then re-checks under the lock before writing, so concurrent
 // callers that both see a stale entry each make the API call but the last writer
 // wins with a consistent result.
-func (a *Adapter) installationPermissions(ctx context.Context, appJWT string, installationID int64) (map[string]string, error) {
+func (c *connector) installationPermissions(ctx context.Context, appJWT string) (map[string]string, error) {
+	a, installationID := c.adapter, c.cfg.InstallationID
+	// Two GitHub instances can issue the same installation id.
+	key := fmt.Sprintf("%s|%d", c.cfg.APIBaseURL, installationID)
 	a.mu.Lock()
-	if cached, ok := a.instPermsCache[installationID]; ok && a.now().Before(cached.expiresAt) {
+	if cached, ok := a.instPermsCache[key]; ok && a.now().Before(cached.expiresAt) {
 		perms := maps.Clone(cached.perms)
 		a.mu.Unlock()
 		return perms, nil
 	}
 	a.mu.Unlock()
 
-	perms, err := a.api.GetInstallationPermissions(ctx, appJWT, installationID)
+	perms, err := c.api.GetInstallationPermissions(ctx, appJWT, installationID)
 	if err != nil {
 		return nil, err
 	}
@@ -890,12 +924,12 @@ func (a *Adapter) installationPermissions(ctx context.Context, appJWT string, in
 	a.mu.Lock()
 	// Double-check: another goroutine may have populated the cache while we
 	// were fetching. Prefer its entry if it arrived first and is still valid.
-	if cached, ok := a.instPermsCache[installationID]; ok && a.now().Before(cached.expiresAt) {
+	if cached, ok := a.instPermsCache[key]; ok && a.now().Before(cached.expiresAt) {
 		perms = maps.Clone(cached.perms)
 		a.mu.Unlock()
 		return perms, nil
 	}
-	a.instPermsCache[installationID] = cachedInstPerms{
+	a.instPermsCache[key] = cachedInstPerms{
 		perms:     maps.Clone(perms),
 		expiresAt: a.now().Add(instPermsCacheTTL),
 	}
@@ -932,7 +966,7 @@ func (c *connector) NodeRepositories(ctx context.Context, ids, categories, repos
 	if err != nil {
 		return nil, false, err
 	}
-	nodes, complete, err := c.adapter.api.NodeRepositories(ctx, token, ids)
+	nodes, complete, err := c.api.NodeRepositories(ctx, token, ids)
 	if err != nil {
 		return nil, false, fmt.Errorf("node repository lookup: %w", err)
 	}
@@ -954,7 +988,7 @@ func (c *connector) Repositories(ctx context.Context, ids, categories, repos []s
 	if err != nil {
 		return nil, false, err
 	}
-	found, err := c.adapter.api.Repositories(ctx, token, ids)
+	found, err := c.api.Repositories(ctx, token, ids)
 	if err != nil {
 		return nil, false, fmt.Errorf("repository lookup: %w", err)
 	}
@@ -977,7 +1011,7 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 	if err != nil {
 		return "", fmt.Errorf("sign github app jwt: %w", err)
 	}
-	installationPerms, err := a.installationPermissions(ctx, appJWT, cfg.InstallationID)
+	installationPerms, err := c.installationPermissions(ctx, appJWT)
 	if err != nil {
 		return "", fmt.Errorf("fetch installation permissions: %w", err)
 	}
@@ -995,12 +1029,12 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 	}
 
 	// Prefixed so Mint never returns a lookup token, which carries no injected header.
-	cacheKey := "lookup|" + a.cacheKey(conn.ID, repos, perms)
+	cacheKey := "lookup|" + c.cacheKey(repos, perms)
 	token := ""
 	if cred, ok := a.cached(cacheKey); ok {
 		token = cred.Token
 	} else {
-		tok, mintErr := a.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Repositories: repos, Permissions: perms})
+		tok, mintErr := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Repositories: repos, Permissions: perms})
 		if mintErr != nil {
 			return "", fmt.Errorf("mint lookup token: %w", mintErr)
 		}
@@ -1033,7 +1067,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		if err != nil {
 			return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 		}
-		installationPerms, err = a.installationPermissions(ctx, appJWT, cfg.InstallationID)
+		installationPerms, err = c.installationPermissions(ctx, appJWT)
 		if err != nil {
 			return credentials.Credential{}, fmt.Errorf("fetch installation permissions: %w", err)
 		}
@@ -1050,7 +1084,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		}
 	}
 
-	cacheKey := a.cacheKey(conn.ID, repos, perms)
+	cacheKey := c.cacheKey(repos, perms)
 	if cred, ok := a.cached(cacheKey); ok {
 		return cred, nil
 	}
@@ -1064,7 +1098,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 	}
 
-	tok, err := a.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{
+	tok, err := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{
 		Repositories: repos,
 		Permissions:  perms,
 	})
@@ -1112,11 +1146,51 @@ func (c *connector) ListQualifierValues(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve metadata token for repository listing: %w", err)
 	}
-	repos, err := c.adapter.api.ListInstallationRepositories(ctx, cred.Token)
+	repos, err := c.api.ListInstallationRepositories(ctx, cred.Token)
 	if err != nil {
 		return nil, fmt.Errorf("list installation repositories: %w", err)
 	}
 	return repos, nil
+}
+
+// MintStandalone returns an installation token for the whole connection: the
+// declared permission ceiling, or the installation's own permissions when
+// none is declared, across the installation's repositories. The tool-gateway
+// sends it to the integration's MCP server, where no request is classified.
+func (c *connector) MintStandalone(ctx context.Context) (credentials.Credential, error) {
+	a, conn, cfg := c.adapter, c.conn, c.cfg
+	// A request with no permissions gets every permission of the installation.
+	perms := cfg.Permissions
+
+	// Prefixed so the egress path never returns this token for a narrower request.
+	cacheKey := "standalone|" + c.cacheKey(nil, perms)
+	if cred, ok := a.cached(cacheKey); ok {
+		return cred, nil
+	}
+	pem, err := a.secrets.Resolve(ctx, conn.SecretRef)
+	if err != nil {
+		return credentials.Credential{}, fmt.Errorf("resolve github app secret: %w", err)
+	}
+	appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
+	if err != nil {
+		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
+	}
+	tok, err := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Permissions: perms})
+	if err != nil {
+		if errors.Is(err, ghclient.ErrInstallationPermissions) {
+			return credentials.Credential{}, fmt.Errorf("%w: the connection's permissions: %w", credentials.ErrCredentialScopeRejected, err)
+		}
+		return credentials.Credential{}, fmt.Errorf("create installation token: %w", err)
+	}
+	cred := credentials.Credential{Token: tok.Token, ExpiresAt: tok.ExpiresAt}
+	a.store(cacheKey, cred)
+
+	a.logger.Info(ctx, "minted github installation token for the connection",
+		logging.Field{Key: "connection", Value: conn.Name},
+		logging.Field{Key: "tenant_id", Value: conn.TenantID},
+		logging.Field{Key: "expires_at", Value: tok.ExpiresAt.UTC().Format(time.RFC3339)},
+	)
+	return cred, nil
 }
 
 func (a *Adapter) cached(key string) (credentials.Credential, bool) {
@@ -1155,14 +1229,18 @@ func (a *Adapter) store(key string, cred credentials.Credential) {
 // repository/permission set minted, so a narrower request never reuses a
 // broader token. Repository names are quoted, so a comma in a grant's qualifier
 // cannot collide with a list of two.
-func (a *Adapter) cacheKey(connID string, repos []string, perms map[string]string) string {
+//
+// The App, the installation and the API base URL are in the key. The
+// connection's ID survives an edit, and a token minted before the edit must
+// not be injected after it.
+func (c *connector) cacheKey(repos []string, perms map[string]string) string {
 	rs := slices.Sorted(slices.Values(repos))
 	ps := make([]string, 0, len(perms))
 	for k, v := range perms {
 		ps = append(ps, k+"="+v)
 	}
 	slices.Sort(ps)
-	return fmt.Sprintf("%s|%q|%s", connID, rs, strings.Join(ps, ","))
+	return fmt.Sprintf("%s|%q|%d|%q|%q|%s", c.conn.ID, c.cfg.AppID, c.cfg.InstallationID, c.cfg.APIBaseURL, rs, strings.Join(ps, ","))
 }
 
 // signAppJWT signs a GitHub App authentication JWT (RS256) with the App's

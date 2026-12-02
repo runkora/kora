@@ -12,6 +12,8 @@ cmd/tool-gateway:
     port: {{ .Values.global.metrics.port | default 9464 }}
   identity:
     internalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}
+  egressGateway:
+    internalURL: {{ printf "%s:%v/api/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-egress-gateway")) .Values.egressGateway.adminPort | toJson }}
   policy:
     policyServiceInternalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-policy-service") | toJson }}
     bundleEndpoint: {{ include "kora.bundleEndpoint" . | toJson }}

@@ -64,6 +64,18 @@ func TestReadErrorBodyDoesNotCloseBody(t *testing.T) {
 	}
 }
 
+// An error body from a declared endpoint can echo the call's credential, and stays out of the error.
+func TestReadErrorBodyLeavesADeclaredEndpointsBodyUnread(t *testing.T) {
+	base := httpclient.NewForDeclaredEndpoint("test", logging.NewLogger(), 0, "kora-tenant-example", nil)
+	_, span := noop.NewTracerProvider().Tracer("test").Start(t.Context(), "test")
+	resp, _ := newTestResponse(http.StatusUnauthorized, `{"message":"Bearer eyJhbGciOiJSUzI1NiJ9.app-jwt"}`)
+
+	err := base.HandleErrorResponse(span, resp, errors.New("unexpected status"))
+	if strings.Contains(err.Error(), "app-jwt") || !strings.Contains(err.Error(), "status 401") {
+		t.Errorf("error = %v, want the status and no body", err)
+	}
+}
+
 // TestHandleErrorResponseDoesNotCloseBody verifies that HandleErrorResponse
 // (which calls ReadErrorBody) does not close resp.Body. The caller's single
 // defer resp.Body.Close() must be the only close.

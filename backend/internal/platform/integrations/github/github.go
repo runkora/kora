@@ -18,6 +18,7 @@ const (
 	defaultAPI       = "https://api.github.com"
 	defaultAuthorize = "https://github.com/login/oauth/authorize"
 	defaultToken     = "https://github.com/login/oauth/access_token"
+	defaultMCP       = "https://api.githubcopilot.com/mcp/"
 )
 
 var (
@@ -92,11 +93,17 @@ func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec
 	}
 }
 
-// DefaultEndpoint is empty until MCPServer.spec.auth.connection exists: the
-// hosted server accepts only a credential minted from the connection.
-func (definition) DefaultEndpoint(integrations.Spec) string { return "" }
+// DefaultEndpoint is GitHub's hosted MCP server. It takes an installation
+// token minted from the integration's connection. An integration with its own
+// API endpoint has no default: its token is not one for GitHub's hosted server.
+func (definition) DefaultEndpoint(spec integrations.Spec) string {
+	if spec.Endpoints.API != "" {
+		return ""
+	}
+	return defaultMCP
+}
 
-func (definition) MintsFromConnection() bool { return false }
+func (definition) MintsFromConnection() bool { return true }
 
 func (definition) OAuth(e integrations.Endpoints) integrations.OAuthConfig {
 	return integrations.OAuthConfig{

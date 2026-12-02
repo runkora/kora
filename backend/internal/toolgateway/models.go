@@ -33,6 +33,15 @@ type Server struct {
 	// AuthHeaders are static credential headers whose values are files in the
 	// mounted kora-mcp-server-secrets Secret.
 	AuthHeaders []AuthHeader `json:"auth_headers,omitempty"`
+	// AuthConnection names the connection of the server's tenant whose minted
+	// token is sent as the Authorization bearer.
+	AuthConnection string `json:"auth_connection,omitempty"`
+	// IntegrationNamespace is set on a server an Integration projects. Its
+	// endpoint must resolve to public addresses or be a Service there.
+	IntegrationNamespace string `json:"integration_namespace,omitempty"`
+	// EndpointPins maps an in-namespace Service host of that Integration to
+	// its verified address. The endpoint is dialed only at its pin.
+	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the

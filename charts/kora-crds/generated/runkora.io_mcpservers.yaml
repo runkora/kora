@@ -62,6 +62,14 @@ spec:
                   Auth declares static credentials the tool-gateway sends to the server.
                   See docs/adr/2026-10-22-mcp-server-static-credentials.md.
                 properties:
+                  connection:
+                    description: |-
+                      Connection names the Connection whose minted token is sent as the
+                      Authorization bearer. The operator accepts it only on the MCPServer an
+                      Integration projects beside that Connection.
+                    maxLength: 63
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                    type: string
                   headers:
                     description: Headers are the request headers, each set to the
                       prefix followed by a Secret value.
@@ -103,8 +111,6 @@ spec:
                     maxItems: 8
                     minItems: 1
                     type: array
-                required:
-                - headers
                 type: object
               callerIdentity:
                 description: |-

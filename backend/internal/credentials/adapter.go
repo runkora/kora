@@ -92,6 +92,13 @@ type Connector interface {
 	Mint(ctx context.Context, id CallerIdentity) (Credential, error)
 }
 
+// StandaloneMinter is the optional Connector capability behind the egress
+// gateway's internal mint endpoint: a credential for the whole connection,
+// with no classified request to narrow it.
+type StandaloneMinter interface {
+	MintStandalone(ctx context.Context) (Credential, error)
+}
+
 // RequestOwners is what a request names that can tie it to the upstream
 // account it addresses. See docs/adr/2026-10-15-same-host-connection-selection.md.
 type RequestOwners struct {

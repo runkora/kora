@@ -115,6 +115,8 @@ type Base struct {
 	httpClient *http.Client
 	logger     logging.Logger
 	tracer     trace.Tracer
+	// declared is set by NewForDeclaredEndpoint. ReadErrorBody then reads nothing.
+	declared bool
 }
 
 // Option customizes the transport of a Base built by New.
@@ -283,6 +285,10 @@ func (b *Base) SpanSince(ctx context.Context, spanName string, start time.Time, 
 //	    return err
 //	}
 func (b *Base) ReadErrorBody(span trace.Span, resp *http.Response) string {
+	// An endpoint an Integration declares can echo the credential the call carried.
+	if b.declared {
+		return ""
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	upstream := strings.TrimSpace(string(body))
 	span.SetAttributes(observability.ErrorUpstreamBodyKey.String(upstream))

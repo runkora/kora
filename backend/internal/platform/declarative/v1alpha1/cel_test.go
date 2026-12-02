@@ -319,8 +319,8 @@ func TestConnectionAPIKeyRules(t *testing.T) {
 }
 
 // TestIntegrationRules covers the Integration rules: the provider's block is
-// required and the other refused, the provider is immutable and the name is a
-// DNS label of at most 52 characters.
+// required and the other refused, the provider is immutable, the name is a
+// DNS label of at most 52 characters and tools.auth takes headers only.
 func TestIntegrationRules(t *testing.T) {
 	const file = "generated/runkora.io_integrations.yaml"
 	const (
@@ -328,10 +328,15 @@ func TestIntegrationRules(t *testing.T) {
 		slackBlock  = "set spec.slack for the slack provider and for no other."
 		immutable   = "provider is immutable."
 		name        = "metadata.name must be a DNS label of at most 52 characters."
+		toolsAuth   = "spec.tools.auth takes headers and no connection."
 	)
 	s, all := structural(t, file)
-	if len(all) != 4 {
-		t.Fatalf("%s has %d rules, want the 4 this test covers", file, len(all))
+	if len(all) != 5 {
+		t.Fatalf("%s has %d rules, want the 5 this test covers", file, len(all))
+	}
+	header := `{name: Authorization, secretRef: {name: s, key: k}}`
+	withAuth := func(auth string) string {
+		return `{metadata: {name: s}, spec: {provider: slack, slack: {teamId: T1}, tools: {auth: ` + auth + `}}}`
 	}
 	github := `{metadata: {name: github-example-org}, spec: {provider: github, github: {owner: example-org}}}`
 	for _, c := range []struct {
@@ -347,6 +352,9 @@ func TestIntegrationRules(t *testing.T) {
 		{"changed provider", `{metadata: {name: github-example-org}, spec: {provider: slack, slack: {teamId: T1}}}`, github, []string{immutable}},
 		{"name of 53 characters", `{metadata: {name: ` + strings.Repeat("a", 53) + `}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
 		{"name with a dot", `{metadata: {name: github.example}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
+		{"tools auth with headers", withAuth(`{headers: [` + header + `]}`), "", nil},
+		{"tools auth with headers and a connection", withAuth(`{headers: [` + header + `], connection: github-example-org}`), "", []string{toolsAuth}},
+		{"empty tools auth", withAuth(`{}`), "", []string{toolsAuth}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, rule := range all {

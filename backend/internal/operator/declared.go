@@ -23,7 +23,6 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	dv1 "github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
-	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -190,25 +189,16 @@ func (r *DeclaredReconciler) apply(ctx context.Context, obj client.Object, p pre
 // copied onto a hand-written resource, and neither is trusted alone.
 func (r *DeclaredReconciler) owningIntegration(ctx context.Context, obj client.Object) (string, error) {
 	ts, ok := obj.(*dv1.TriggerSource)
-	owner := metav1.GetControllerOf(obj)
-	if !ok || owner == nil || owner.Kind != "Integration" || owner.APIVersion != GroupVersion.String() {
+	if !ok {
 		return "", nil
 	}
-	integ := &Integration{}
-	found, err := r.exists(ctx, client.ObjectKey{Namespace: ts.Namespace, Name: owner.Name}, integ)
-	if err != nil || !found {
+	// projection holds the proof this rule shares with spec.auth.connection.
+	integ, want, err := projection(ctx, r.Client, ts)
+	if err != nil || integ == nil {
 		return "", err
 	}
-	def, known := integrations.ByProvider(integ.Spec.Provider)
-	if !known || integ.UID != owner.UID || !integ.DeletionTimestamp.IsZero() ||
-		!meta.IsStatusConditionTrue(integ.Status.Conditions, condAccepted) || integ.Status.Children.TriggerSource != ts.Name {
-		return "", nil
-	}
-	spec := integ.contractSpec()
-	if def.Validator.Validate(spec) != nil {
-		return "", nil
-	}
-	if want := integ.children(def, spec).triggerSource; want == nil || !equality.Semantic.DeepEqual(*want, ts.Spec) {
+	if !meta.IsStatusConditionTrue(integ.Status.Conditions, condAccepted) || integ.Status.Children.TriggerSource != ts.Name ||
+		want.triggerSource == nil || !equality.Semantic.DeepEqual(*want.triggerSource, ts.Spec) {
 		return "", nil
 	}
 	return integ.Name, nil

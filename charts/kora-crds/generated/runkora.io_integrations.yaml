@@ -218,9 +218,18 @@ spec:
                 description: IntegrationTools configures the projected MCPServer.
                 properties:
                   auth:
-                    description: Auth is the static credential the tool gateway sends
-                      to the MCP server.
+                    description: |-
+                      Auth is the static credential the tool gateway sends to the MCP server.
+                      It takes headers. The operator sets auth.connection itself.
                     properties:
+                      connection:
+                        description: |-
+                          Connection names the Connection whose minted token is sent as the
+                          Authorization bearer. The operator accepts it only on the MCPServer an
+                          Integration projects beside that Connection.
+                        maxLength: 63
+                        pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                        type: string
                       headers:
                         description: Headers are the request headers, each set to
                           the prefix followed by a Secret value.
@@ -262,9 +271,10 @@ spec:
                         maxItems: 8
                         minItems: 1
                         type: array
-                    required:
-                    - headers
                     type: object
+                    x-kubernetes-validations:
+                    - message: spec.tools.auth takes headers and no connection.
+                      rule: '!has(self.connection) && has(self.headers)'
                   enabled:
                     default: true
                     description: Enabled false projects no MCPServer.

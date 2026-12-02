@@ -46,7 +46,7 @@ var authHeaders = []AuthHeader{
 
 func TestUpstreamCredentials_StaticHeaders(t *testing.T) {
 	dir := secretsDir(t, map[string]string{"ns.exa.authorization": goodBearer, "ns.exa.x-api-key": goodAPIKey})
-	creds := NewUpstreamCredentials(dir)
+	creds := NewUpstreamCredentials(dir, nil)
 	srv := Server{Name: "exa", AuthHeaders: authHeaders}
 
 	// The caller is ignored for a server with its own credential.
@@ -96,7 +96,7 @@ func TestIntrospector_StaticCredentialLifecycle(t *testing.T) {
 	endpoint, _ := authedUpstream(t)
 	dir := secretsDir(t, map[string]string{"ns.exa.authorization": goodBearer, "ns.exa.x-api-key": goodAPIKey})
 	var logs bytes.Buffer
-	i := NewIntrospector(NewUpstreamCredentials(dir), "test", logging.NewLoggerWithOutput(&logs))
+	i := NewIntrospector(NewUpstreamCredentials(dir, nil), "test", logging.NewLoggerWithOutput(&logs))
 	servers := []Server{{TenantID: "acme", Name: "exa", Endpoint: endpoint, AuthHeaders: authHeaders}}
 	snapshot := func() ServerSnapshot {
 		i.Sync(context.Background(), servers, true)
@@ -161,7 +161,7 @@ func TestToolsCall_StaticCredentialFailsClosed(t *testing.T) {
 			var logs bytes.Buffer
 			logger := logging.NewLoggerWithOutput(&logs)
 			c := NewMCPController(nil, &fakeEval{checkOK: true}, &memCatalog{}, reg,
-				NewProxy(NewUpstreamCredentials(secretsDir(t, tc.files)), "test", logger), nil, "/v1", logger)
+				NewProxy(NewUpstreamCredentials(secretsDir(t, tc.files), nil), "test", logger), nil, "/v1", logger)
 
 			claims := &platformtoken.PlatformClaims{}
 			claims.Kora.TenantID = "acme"
@@ -209,7 +209,7 @@ func TestUpstreamErrors_DoNotCarryCredentials(t *testing.T) {
 	t.Cleanup(echo.Close)
 	dir := secretsDir(t, map[string]string{"ns.exa.authorization": goodBearer, "ns.exa.x-api-key": goodAPIKey})
 	srv := Server{Name: "exa", Endpoint: echo.URL + "/mcp", AuthHeaders: authHeaders}
-	creds := NewUpstreamCredentials(dir)
+	creds := NewUpstreamCredentials(dir, nil)
 
 	_, introErr := NewIntrospector(creds, "test", testLogger()).introspectOne(context.Background(), srv)
 	_, callErr := NewProxy(creds, "test", testLogger()).CallTool(context.Background(), srv, "search", nil, nil)
@@ -298,7 +298,7 @@ func TestToolsCall_CredentialedFailuresKeepStageAndCause(t *testing.T) {
 	closed.Close()
 
 	dir := secretsDir(t, map[string]string{"ns.exa.authorization": goodBearer, "ns.exa.x-api-key": goodAPIKey})
-	proxy := NewProxy(NewUpstreamCredentials(dir), "test", testLogger())
+	proxy := NewProxy(NewUpstreamCredentials(dir, nil), "test", testLogger())
 	for _, tc := range []struct {
 		endpoint, wantPrefix, wantReason, wantText string
 	}{
