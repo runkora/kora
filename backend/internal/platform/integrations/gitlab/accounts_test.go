@@ -71,9 +71,10 @@ func TestAccountReader_IsMember(t *testing.T) {
 	reader, url, seen := stub(t, map[string]string{
 		"/api/v4/groups/example-org%2Fplatform/members/all/42": `{"id":42,"username":"dana","state":"active"}`,
 		"/api/v4/groups/example-org%2Fplatform/members/all/43": `{"id":43,"username":"left","state":"blocked"}`,
+		"/api/v4/groups/example-org%2Fplatform/members/all/45": `{"id":45,"username":"waiting","state":"active","membership_state":"awaiting"}`,
 	})
 	ctx := context.Background()
-	for id, want := range map[string]bool{"42": true, "43": false, "44": false, "not-a-number": false} {
+	for id, want := range map[string]bool{"42": true, "43": false, "44": false, "45": false, "not-a-number": false} {
 		got, err := reader.IsMember(ctx, url, "group-token", "example-org/platform", id)
 		if err != nil || got != want {
 			t.Errorf("IsMember(%s) = %v, %v; want %v", id, got, err, want)

@@ -55,7 +55,10 @@ type User struct {
 	ID       int64  `json:"id"`
 	Username string `json:"username"`
 	State    string `json:"state"`
-	Bot      bool   `json:"bot"`
+	// MembershipState is "awaiting" for a member waiting for a seat, and empty
+	// where GitLab reports none.
+	MembershipState string `json:"membership_state"`
+	Bot             bool   `json:"bot"`
 }
 
 // ExchangeCode redeems a sign-in code at tokenURL with the authorization_code

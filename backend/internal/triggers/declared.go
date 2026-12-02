@@ -85,9 +85,9 @@ func (s *SourceService) declaredSource(item declarative.Item) (*WebhookSource, s
 	if err != nil {
 		return nil, "", err
 	}
-	if checker, ok := adapter.(suppliedSecretChecker); ok {
+	if checker, ok := adapter.(secretChecker); ok {
 		if err := checker.CheckSuppliedSecret(secret); err != nil {
-			return nil, "", err
+			return nil, "", fmt.Errorf("%w: %w", ErrValidation, err)
 		}
 	}
 	return want, secret, nil

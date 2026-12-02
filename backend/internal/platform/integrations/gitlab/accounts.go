@@ -62,5 +62,5 @@ func (a *AccountReader) IsMember(ctx context.Context, apiURL, token, group, exte
 	case err != nil:
 		return false, fmt.Errorf("read gitlab group member: %w", err)
 	}
-	return member.State == stateActive, nil
+	return member.State == stateActive && (member.MembershipState == "" || member.MembershipState == stateActive), nil
 }

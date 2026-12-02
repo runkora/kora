@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -77,6 +78,18 @@ func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) 
 	_ = json.Unmarshal(body, &envelope)
 	if !strings.HasPrefix(strings.ToLower(envelope.Project.PathWithNamespace), strings.ToLower(a.group)+"/") {
 		return integrations.ErrOutsideAccount
+	}
+	return nil
+}
+
+// CheckSuppliedSecret refuses a signing source's secret that is not a
+// Standard Webhooks key. Such a source would refuse every delivery.
+func (a *gitlabAdapter) CheckSuppliedSecret(secret string) error {
+	if a.verification != VerificationSigning {
+		return nil
+	}
+	if _, err := integrations.StandardWebhooksKey(secret); err != nil {
+		return fmt.Errorf("spec.gitlab.webhookVerification is signing: %w", err)
 	}
 	return nil
 }

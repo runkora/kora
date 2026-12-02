@@ -4,7 +4,7 @@ An MCP server exposes tools an agent can call. Registering it as an `MCPServer` 
 
 An `MCPServer` in `kora-system` is registered as platform-global, its tools become available to every tenant, like the kora MCP. When registered in a tenant namespace, it belongs to that tenant alone.
 
-GitHub's MCP server comes from a GitHub `Integration`, Slack's from a Slack `Integration` with a bot token, and Plane's from a Plane `Integration`. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
+GitHub's MCP server comes from a GitHub `Integration`, Slack's from a Slack `Integration` with a bot token, Plane's from a Plane `Integration`, and GitLab's from a GitLab `Integration`. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
 
 The following guide assumes kora is already installed. See [Deploying runkora](deployment.md) for the install.
 

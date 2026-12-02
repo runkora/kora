@@ -94,3 +94,15 @@ func TestIngest_GitLabTokenSource(t *testing.T) {
 		t.Errorf("rejection reason = %q", src.LastRejectionReason)
 	}
 }
+
+// A signing source whose secret is not a Standard Webhooks key is refused at
+// apply, and the same secret is accepted in token mode.
+func TestApply_GitLabSigningNeedsAKey(t *testing.T) {
+	_, deps := newTestService(t)
+	if _, res := applySource(t, deps.sources, ProviderGitLab, "gitlab-signing", `{"group":"example-org","verification":"signing"}`, "plain-secret!!"); res.Outcome == declarative.OutcomeProjected {
+		t.Errorf("signing source with a plain secret: outcome %q, want refused", res.Outcome)
+	}
+	if _, res := applySource(t, deps.sources, ProviderGitLab, "gitlab-token", `{"group":"example-org","verification":"token"}`, "plain-secret!!"); res.Outcome != declarative.OutcomeProjected {
+		t.Errorf("token source: outcome %q (%s), want projected", res.Outcome, res.Message)
+	}
+}

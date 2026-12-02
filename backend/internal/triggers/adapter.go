@@ -62,11 +62,17 @@ type sourceConfigured interface {
 	ForSource(config map[string]any) (SourceAdapter, error)
 }
 
+// secretChecker is implemented by configured adapters whose method cannot use
+// every secret, such as a Standard Webhooks source.
+type secretChecker interface {
+	// CheckSuppliedSecret refuses a supplied secret the method cannot use.
+	CheckSuppliedSecret(secret string) error
+}
+
 // suppliedSecretChecker is implemented by configured adapters that accept a
 // secret the admin supplies.
 type suppliedSecretChecker interface {
-	// CheckSuppliedSecret refuses a supplied secret the method cannot use.
-	CheckSuppliedSecret(secret string) error
+	secretChecker
 	// GenerateSecret returns a secret in the form the method expects, for a create that omits one.
 	GenerateSecret() (string, error)
 }
