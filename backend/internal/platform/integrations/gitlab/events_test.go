@@ -89,22 +89,28 @@ func TestVerify_OutsideGroup(t *testing.T) {
 	for _, body := range []string{
 		`{"object_kind":"issue","project":{"path_with_namespace":"other-org/outside"}}`,
 		`{"object_kind":"issue","project":{"path_with_namespace":"example-orgx/platform"}}`,
-		`{"event_name":"user_add_to_group","group_path":"other-org"}`,
 		`{"event_name":"subgroup_create","full_path":"example-orgx/team"}`,
+		`{"object_kind":"access_token","event_name":"expiring_access_token","group":{"full_path":"other"}}`,
+		`{"object_kind":"issue"}`,
+		`{"object_kind":"vulnerability","object_attributes":{}}`,
+		`{"object_kind":"issue","event_name":"user_add_to_group"}`,
+		`{}`,
+		`null`,
 		`not json`,
 	} {
 		if err := a.Verify("s", h, []byte(body)); !errors.Is(err, integrations.ErrOutsideAccount) {
 			t.Errorf("Verify(%s) = %v, want ErrOutsideAccount", body, err)
 		}
 	}
-	// A subgroup's project, a path in another case, the group's own group-level
-	// events and a group-level event that names no path are inside.
+	// A subgroup's project, a path in another case and the group's own
+	// group-level events are inside. A member event names no full path.
 	for _, body := range []string{
 		`{"project":{"path_with_namespace":"Example-Org/team/api"}}`,
 		`{"event_name":"user_add_to_group","group_path":"example-org","user_id":1}`,
+		`{"event_name":"user_remove_from_group","group_path":"anything","user_id":1}`,
 		`{"event_name":"subgroup_create","full_path":"example-org/team"}`,
 		`{"event_name":"project_create","path_with_namespace":"example-org/new"}`,
-		`{"event_name":"member_access_granted"}`,
+		`{"object_kind":"access_token","event_name":"expiring_access_token","group":{"full_path":"example-org"}}`,
 	} {
 		if err := a.Verify("s", h, []byte(body)); err != nil {
 			t.Errorf("Verify(%s) = %v, want inside", body, err)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,25 +72,36 @@ func (a *gitlabAdapter) Verify(secret string, headers http.Header, body []byte) 
 	return nil
 }
 
-// insideGroup reports whether the first path the payload names is the group
-// or under it. A project event names its project, and a group-level event its
-// group or subgroup. A group-level event that names no path comes from the
-// group's own webhook and is inside. A body that is not a JSON object is not.
+// groupMemberEvents are the event_name values of a group webhook's member
+// events. Their payload names the group by its last path segment only.
+var groupMemberEvents = []string{
+	"user_add_to_group", "user_remove_from_group", "user_update_for_group",
+	"user_access_request_to_group", "user_access_request_denied_for_group",
+}
+
+// insideGroup reports whether the payload's full path is the group or under
+// it: a project, a project created in the group, a subgroup, or the group of
+// a group token event. A member event names no full path and comes only from
+// the group's own webhook. Any other payload without a full path is outside.
 func (a *gitlabAdapter) insideGroup(body []byte) bool {
 	var envelope struct {
 		Project struct {
 			PathWithNamespace string `json:"path_with_namespace"`
 		} `json:"project"`
+		Group struct {
+			FullPath string `json:"full_path"`
+		} `json:"group"`
 		PathWithNamespace string `json:"path_with_namespace"`
-		GroupPath         string `json:"group_path"`
 		FullPath          string `json:"full_path"`
+		EventName         string `json:"event_name"`
+		ObjectKind        string `json:"object_kind"`
 	}
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return false
 	}
-	path := cmp.Or(envelope.Project.PathWithNamespace, envelope.PathWithNamespace, envelope.GroupPath, envelope.FullPath)
+	path := cmp.Or(envelope.Project.PathWithNamespace, envelope.PathWithNamespace, envelope.FullPath, envelope.Group.FullPath)
 	if path == "" {
-		return true
+		return envelope.ObjectKind == "" && slices.Contains(groupMemberEvents, envelope.EventName)
 	}
 	path, group := strings.ToLower(path), strings.ToLower(a.group)
 	return path == group || strings.HasPrefix(path, group+"/")

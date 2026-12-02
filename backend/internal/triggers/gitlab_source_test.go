@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
@@ -46,8 +48,10 @@ func TestIngest_GitLabTokenSource(t *testing.T) {
 		t.Errorf("retry = (%+v, %v), want a duplicate", ingest, err)
 	}
 	drainPending(t, svc, deps.repo)
-	if call, ok := deps.agents.lastCall(); !ok || len(call.sources) != 1 {
-		t.Fatalf("started run = %+v, %v; want one run with its source link", call, ok)
+	call, ok := deps.agents.lastCall()
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/merge_requests/12", Label: "example-org/platform!12", Provider: "gitlab"}}
+	if !ok || !reflect.DeepEqual(call.sources, want) {
+		t.Errorf("start sources = %+v (started %v), want %+v", call.sources, ok, want)
 	}
 
 	outside := []byte(`{"object_kind":"note","user":{"id":7,"username":"dana"},"project":{"path_with_namespace":"other-org/outside"}}`)
