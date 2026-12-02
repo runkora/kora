@@ -27,7 +27,7 @@ Every delegated run is attributed to the person who started it, and consumes the
 
 ## Linked accounts
 
-A person can link their GitHub, Slack or Plane account to their kora account through an [integration](../guides/integrations.md#link-accounts). A run that an integration's event starts then records the person whose account sent the event. The run still acts as the autonomous agent with the integration's access, and its creator stays the trigger. The link grants the person no access to the run or to anything else, and their budget is not charged.
+A person can link their GitHub, Slack, Plane or GitLab account to their kora account through an [integration](../guides/integrations.md#link-accounts). A run that an integration's event starts then records the person whose account sent the event. The run still acts as the autonomous agent with the integration's access, and its creator stays the trigger. The link grants the person no access to the run or to anything else, and their budget is not charged.
 
 ## Related decisions
 
