@@ -32,8 +32,9 @@ spec:
         {{- include "kora.podAnnotations" (dict "root" $ "name" "agents") | nindent 8 }}
     spec:
       serviceAccountName: kora-agents
-      # Above the 30 s shutdown timeout, so a run start in flight can finish before the kubelet stops the pod.
-      terminationGracePeriodSeconds: 45
+      # Above a run start in flight: 30 s to start the attempt plus 60 s to deliver its first message, so the
+      # kubelet does not stop the pod with a run active and no task.
+      terminationGracePeriodSeconds: 120
       {{- include "kora.imagePullSecrets" . | nindent 6 }}
       {{- include "kora.scheduling" (dict "root" $ "name" "agents") | nindent 6 }}
       securityContext:

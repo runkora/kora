@@ -485,8 +485,6 @@ func TestStartClaimed_InitialMessageRetries(t *testing.T) {
 			wantState: RunStateFailed, wantCalls: 3, wantClosed: 1, wantErrorLog: true},
 		{name: "an empty message sends nothing", msg: "",
 			wantState: RunStateActive},
-		{name: "a canceled context ends the retries", msg: "fix the build", errs: []error{boom, boom, boom}, cancel: true,
-			wantState: RunStateFailed, wantCalls: 1, wantClosed: 1, wantErrorLog: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, repo, _, sm := schedulerService(t)
@@ -547,5 +545,44 @@ func TestStartClaimed_GrowsAssignedPod(t *testing.T) {
 	f.run.startClaimed(context.Background(), claimed, claimedAt)
 	if !slices.Equal(w.woke, []string{"pod-1"}) || !slices.Equal(w.warm, []bool{true}) || len(sm.sessions) != 1 {
 		t.Errorf("woke %v warm %v with %d sessions, want pod-1 woken as warm and one session", w.woke, w.warm, len(sm.sessions))
+	}
+}
+
+// A session that took the whole attempt timeout to create still gets its first message delivered.
+func TestStartClaimed_InitialMessageOutlivesAttemptDeadline(t *testing.T) {
+	old := initialMessageBackoff
+	initialMessageBackoff = time.Millisecond
+	t.Cleanup(func() { initialMessageBackoff = old })
+
+	for _, tc := range []struct {
+		name      string
+		errs      []error
+		wantState RunState
+		wantCalls int
+	}{
+		{name: "slow accept after the deadline starts the run", errs: []error{context.DeadlineExceeded},
+			wantState: RunStateActive, wantCalls: 2},
+		{name: "a rejected message still fails the run", errs: []error{errors.New("rejected"), errors.New("rejected"), errors.New("rejected")},
+			wantState: RunStateFailed, wantCalls: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo, _, sm := schedulerService(t)
+			f.run.sm = &firstMessageErrs{mockSMClient: sm, errs: tc.errs}
+			run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1", InitialMessage: "fix the build"})
+			if err != nil {
+				t.Fatalf("StartRun: %v", err)
+			}
+			ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			defer cancel()
+			claimed, claimedAt := claimRun(repo, run.ID)
+			f.run.startClaimed(ctx, claimed, claimedAt)
+
+			if got := repo.runs[run.ID].State; got != tc.wantState {
+				t.Errorf("state = %s, want %s", got, tc.wantState)
+			}
+			if sm.sendMessageCalls != tc.wantCalls {
+				t.Errorf("send calls = %d, want %d", sm.sendMessageCalls, tc.wantCalls)
+			}
+		})
 	}
 }

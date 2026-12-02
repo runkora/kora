@@ -4,7 +4,9 @@ app:
 server:
   port: 8080
   basePath: ""
-  shutdownTimeoutSecs: 30
+  # Covers a run start in flight: 30 s attempt plus the 60 s first-message window. The agents chart's
+  # terminationGracePeriodSeconds (120) must stay above it.
+  shutdownTimeoutSecs: 100
 
 observability:
   serviceName: kora-agents
