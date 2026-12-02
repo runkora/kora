@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-06-29-mcp-server-registration-and-introspection.md -->
 
-**Status:** Accepted (Amended 2026-11-02)
+**Status:** Accepted (Amended 2026-12-02)
 **Date:** 2026-06-29
 **Deciders:** Justin Wilkin, kora Core Team
 **Technical Story:** [MCP / Tool Gateway PRD](../prd/mcp-tool-gateway.md)
@@ -242,6 +242,13 @@ Publication is global with a union keep-list, so `DeleteOrphans` (which runs for
 | No change | same keep-list | all upserts idempotent; no-op |
 
 The platform never creates a grant. A new tool is reachable only where the existing prefix-coverage rule already allows it — i.e. only under a pre-existing **server-level** grant `mcp:<server>:use` (the admin's standing opt-in to that server's whole surface, future tools included). The catalog flags newly-discovered tools regardless.
+
+> **Amendment (2026-12-02): declared agent grants are reconciled on every apply.** A vocabulary prune can strip MCP scopes from grants that a spec still declares, so the restore path is recorded here.
+>
+> 1. **A prune strips the scope from every grant and role.** `DeleteOrphans` retires a scope from the vocabulary and purges it from all grants and roles that held it. It does so whether the tool was removed for good or its server was briefly absent from the keep-list.
+> 2. **Declared agents are reconciled from their spec on every apply.** The operator re-applies the grants an `Agent` declares each time it reconciles, not only when the spec changes. When a scope returns to the vocabulary, the grant is restored within one operator resync, with no manual step.
+> 3. **An `Agent` whose grant lacks a declared scope is `Pending`.** Its status message names the missing scope. It becomes ready once reconciliation restores the grant.
+> 4. **Option (b), not purging while a server is degraded, was rejected.** It revokes nothing on a real tool removal only if the gateway gains a new health signal to tell a removed tool from an unreachable server. It also leaves a grant stale when a tool is removed and later re-added. Reconciling from the spec covers both cases.
 
 ### Catalog storage (for the read-only UI)
 
