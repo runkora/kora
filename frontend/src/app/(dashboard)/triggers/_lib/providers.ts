@@ -1,7 +1,7 @@
 /**
  * @tier 3 · triggers-scoped. How each source provider is shown, and which
- * providers the wizard creates a source for. GitHub and Slack sources come
- * from a declared Integration.
+ * providers the wizard creates a source for. GitHub, Slack and Plane sources
+ * come from a declared Integration.
  */
 
 import type { IconName } from '@runkora/hades';
@@ -10,7 +10,8 @@ import { GENERIC_PROVIDER } from './generic-source';
 
 const SLACK_PROVIDER = 'slack';
 
-export const PROVIDERS: { id: string; name: string; description: string; icon: IconName }[] = [
+/** Each provider's display name. A provider the wizard creates sources for also has its card's description and icon. */
+export const PROVIDERS: { id: string; name: string; description?: string; icon?: IconName }[] = [
   {
     id: 'github',
     name: 'GitHub',
@@ -35,6 +36,10 @@ export const PROVIDERS: { id: string; name: string; description: string; icon: I
     name: 'Slack',
     description: 'Mentions and direct messages to a Slack app, verified by its signing secret.',
     icon: 'send',
+  },
+  {
+    id: 'plane',
+    name: 'Plane',
   },
 ];
 

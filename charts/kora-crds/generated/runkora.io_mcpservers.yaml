@@ -133,6 +133,31 @@ spec:
                 description: Endpoint is the URL of the MCP server (Streamable HTTP).
                 minLength: 1
                 type: string
+              headers:
+                description: |-
+                  Headers are request headers with no secret value, sent on every request,
+                  such as a workspace selector. A credential belongs in auth.headers.
+                  Authorization, Cookie and a header auth sets are refused.
+                items:
+                  description: MCPServerHeader is one request header and its literal
+                    value.
+                  properties:
+                    name:
+                      description: Name is the header name. Letters, digits and hyphens
+                        only.
+                      maxLength: 64
+                      pattern: ^[A-Za-z0-9-]+$
+                      type: string
+                    value:
+                      description: Value is sent as written. It is stored in a ConfigMap.
+                      maxLength: 1024
+                      type: string
+                  required:
+                  - name
+                  - value
+                  type: object
+                maxItems: 8
+                type: array
               reintrospectIntervalSeconds:
                 description: |-
                   ReintrospectIntervalSeconds is read by the gateway's introspection worker

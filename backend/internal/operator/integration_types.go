@@ -7,7 +7,7 @@ import (
 )
 
 // Integration connects the tenant whose namespace holds it to one GitHub
-// organization or one Slack workspace. The operator projects it into a
+// organization, one Slack workspace or one Plane workspace. The operator projects it into a
 // TriggerSource, a Connection and an MCPServer of the same name.
 //
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -38,12 +38,13 @@ type Integration struct {
 // +kubebuilder:validation:XValidation:rule="self.provider == oldSelf.provider",message="provider is immutable."
 // +kubebuilder:validation:XValidation:rule="has(self.github) == (self.provider == 'github')",message="set spec.github for the github provider and for no other."
 // +kubebuilder:validation:XValidation:rule="has(self.slack) == (self.provider == 'slack')",message="set spec.slack for the slack provider and for no other."
+// +kubebuilder:validation:XValidation:rule="has(self.plane) == (self.provider == 'plane')",message="set spec.plane for the plane provider and for no other."
 // +kubebuilder:object:generate=true
 type IntegrationSpec struct {
-	// +kubebuilder:validation:Enum=github;slack
+	// +kubebuilder:validation:Enum=github;slack;plane
 	Provider string `json:"provider"`
 	// DisplayName is the account label the console shows. It defaults to
-	// github.owner, and a Slack integration requires it.
+	// github.owner or plane.workspaceSlug, and a Slack integration requires it.
 	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`
@@ -51,6 +52,8 @@ type IntegrationSpec struct {
 	GitHub *IntegrationGitHub `json:"github,omitempty"`
 	// +optional
 	Slack *IntegrationSlack `json:"slack,omitempty"`
+	// +optional
+	Plane *IntegrationPlane `json:"plane,omitempty"`
 	// +optional
 	Tools *IntegrationTools `json:"tools,omitempty"`
 	// AccountLinking is the sign-in client people link their account with.
@@ -88,6 +91,21 @@ type IntegrationSlack struct {
 	// BotTokenRef is required when accountLinking.emailMatching is true.
 	// +optional
 	BotTokenRef *dv1.SecretKeyRef `json:"botTokenRef,omitempty"`
+}
+
+// IntegrationPlane is one Plane workspace, reached with a workspace API token.
+//
+// +kubebuilder:object:generate=true
+type IntegrationPlane struct {
+	// WorkspaceSlug is the workspace's slug in its Plane URLs.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=48
+	WorkspaceSlug string `json:"workspaceSlug"`
+	// APITokenRef is the workspace API token. Agents, the tool gateway and
+	// identity call Plane with it.
+	APITokenRef dv1.SecretKeyRef `json:"apiTokenRef"`
+	// WebhookSecretRef is the secret Plane shows for the workspace webhook.
+	WebhookSecretRef dv1.SecretKeyRef `json:"webhookSecretRef"`
 }
 
 // IntegrationTools configures the projected MCPServer.

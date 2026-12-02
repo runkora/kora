@@ -8,9 +8,10 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
-// GitHub and Slack trigger sources and GitHub App connections exist only as
-// the children of an Integration. The admission policy in the chart refuses a
-// new one. The checks here cover a resource that existed before the policy.
+// Trigger sources of a provider an Integration provides, and GitHub App
+// connections, exist only as the children of an Integration. The admission
+// policy in the chart refuses a new one. The checks here cover a resource
+// that existed before the policy.
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 10.
 
 // standaloneSource reports whether ts has a provider an Integration provides

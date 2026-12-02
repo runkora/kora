@@ -117,13 +117,13 @@ func TestAccountReader_DisplayName(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			reader, url, _ := stub(t, map[string]string{"/users.info": tt.answer})
-			if got, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err != nil || got != tt.want {
+			if got, err := reader.DisplayName(context.Background(), url, "xoxb-1", "T1", "U1"); err != nil || got != tt.want {
 				t.Errorf("DisplayName = %q, %v, want %q", got, err, tt.want)
 			}
 		})
 	}
 	reader, url, _ := stub(t, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`})
-	if _, err := reader.DisplayName(context.Background(), url, "xoxb-1", "U1"); err == nil {
+	if _, err := reader.DisplayName(context.Background(), url, "xoxb-1", "T1", "U1"); err == nil {
 		t.Error("a refused call returned no error")
 	}
 }

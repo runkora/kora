@@ -6,12 +6,14 @@ import type { IntegrationProvider } from '@runkora/shared/api';
 export const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
   github: 'GitHub',
   slack: 'Slack',
+  plane: 'Plane',
 };
 
 /** What the connected account is, in the provider's own words. */
 export const ACCOUNT_KIND: Record<IntegrationProvider, string> = {
   github: 'GitHub organization',
   slack: 'Slack workspace',
+  plane: 'Plane workspace',
 };
 
 type Size = 'sm' | 'md' | 'lg';
@@ -34,9 +36,7 @@ export function ProviderLogo({ provider, size = 'md' }: ProviderLogoProps) {
   const label = PROVIDER_LABEL[provider];
   return (
     <IconTile size={size}>
-      {provider === 'github' ? (
-        <Icon name="github" size={ICON_SIZE[size]} label={label} />
-      ) : (
+      {provider === 'slack' ? (
         <svg
           viewBox="0 0 24 24"
           width={MARK_PX[size]}
@@ -47,6 +47,8 @@ export function ProviderLogo({ provider, size = 'md' }: ProviderLogoProps) {
         >
           <path d={SLACK_PATH} />
         </svg>
+      ) : (
+        <Icon name={provider} size={ICON_SIZE[size]} label={label} />
       )}
     </IconTile>
   );

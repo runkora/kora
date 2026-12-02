@@ -87,6 +87,12 @@ func (u upstreamCredentials) Headers(ctx context.Context, srv Server, caller *Ca
 	if err != nil {
 		return nil, err
 	}
+	// The operator refuses a static header a credential sets. A credential still wins.
+	for _, s := range srv.Headers {
+		if h.Get(s.Name) == "" {
+			h.Set(s.Name, s.Value)
+		}
+	}
 	if caller != nil && caller.RunID != "" {
 		h.Set(mw.RunIDHeader, caller.RunID)
 	}

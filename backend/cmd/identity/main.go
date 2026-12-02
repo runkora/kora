@@ -13,12 +13,14 @@ import (
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	planeclient "github.com/runkora/kora/backend/internal/platform/clients/plane"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	githubint "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	planeint "github.com/runkora/kora/backend/internal/platform/integrations/plane"
 	slackint "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
@@ -245,6 +247,9 @@ func linkProviders(logger logging.Logger) identity.LinkProviders {
 		},
 		slackint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
 			return slackint.NewAccountReader(slackclient.NewClient(logger, ns, pins))
+		},
+		planeint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return planeint.NewAccountReader(planeclient.NewClient(logger, ns, pins))
 		},
 	}
 	return func(provider, namespace string, pins map[string]string) (identity.LinkProvider, bool) {

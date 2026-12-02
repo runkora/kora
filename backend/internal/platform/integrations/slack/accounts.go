@@ -61,7 +61,7 @@ func (a *AccountReader) VerifiedEmail(ctx context.Context, apiURL, botToken, org
 }
 
 // DisplayName reads users.info with the bot token, which needs the scope users:read.
-func (a *AccountReader) DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error) {
+func (a *AccountReader) DisplayName(ctx context.Context, apiURL, botToken, _, externalUserID string) (string, error) {
 	user, err := a.client.UsersInfo(ctx, apiURL, botToken, externalUserID)
 	if errors.Is(err, slackclient.ErrUserNotFound) {
 		return "", nil

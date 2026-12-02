@@ -95,6 +95,8 @@ type mcpServerRegistryEntry struct {
 	// AuthConnection names the Connection in the same tenant that the
 	// tool-gateway asks the egress gateway to mint the credential from.
 	AuthConnection string `json:"auth_connection,omitempty"`
+	// Headers are spec.headers, whose values are not secret.
+	Headers []MCPServerHeader `json:"headers,omitempty"`
 	// IntegrationNamespace is the namespace of the Integration that projects
 	// the server. The tool-gateway holds such a server's endpoint to public
 	// addresses and Services of that namespace.
@@ -328,6 +330,7 @@ func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpS
 			CallerIdentity:              effectiveCallerIdentity(srv.Spec.CallerIdentity),
 			AuthHeaders:                 authHeaderEntries(srv),
 			AuthConnection:              authConnection,
+			Headers:                     srv.Spec.Headers,
 			namespace:                   srv.Namespace,
 			server:                      srv,
 		})
@@ -393,6 +396,9 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	// namespace, stripping enforcement from the agents there.
 	if spec.Workload != nil && len(spec.Workload.Selector) == 0 {
 		return ErrMCPServerNoWorkloadSelector
+	}
+	if err := validateMCPServerHeaders(spec); err != nil {
+		return err
 	}
 	return validateMCPServerAuth(spec)
 }

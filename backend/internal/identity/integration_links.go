@@ -42,6 +42,9 @@ var (
 	// ErrSenderLookupFailed is returned when email matching cannot read the
 	// sender from the outside system.
 	ErrSenderLookupFailed = errors.New("the outside system did not answer the sender lookup")
+	// ErrObjectKeyLookupFailed is returned when the outside system does not
+	// answer the read of an object's key.
+	ErrObjectKeyLookupFailed = errors.New("the outside system did not answer the object key lookup")
 )
 
 // Link states the API reports.
@@ -108,6 +111,7 @@ type LinkService struct {
 	// isPlatformToken reports whether identity signed the token.
 	isPlatformToken func(raw string) bool
 	logger          logging.Logger
+	objectKeys      *objectKeyCache
 }
 
 // NewLinkService returns the link service. callbackURL is the console route
@@ -117,6 +121,7 @@ func NewLinkService(source integrationSource, providers LinkProviders, states li
 	return &LinkService{
 		integrations: source, providers: providers, states: states, links: links,
 		callbackURL: callbackURL, isPlatformToken: isPlatformToken, logger: logger,
+		objectKeys: newObjectKeyCache(),
 	}
 }
 
@@ -292,6 +297,9 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 	if account.Organization != "" && account.Organization != in.AccountLinking.ExternalAccount {
 		return UserLink{}, "", ErrWrongOrganization
 	}
+	if err = s.checkMember(ctx, in, provider, account.ID); err != nil {
+		return UserLink{}, "", err
+	}
 
 	row, err := s.links.Link(ctx, IntegrationLink{
 		TenantID: tenantID, Integration: in.Name, IntegrationUID: in.UID, Provider: in.Provider,
@@ -301,6 +309,27 @@ func (s *LinkService) Complete(ctx context.Context, tenantID, userID, code, stat
 		return UserLink{}, "", err
 	}
 	return userLink(in, &row), st.ReturnTo, nil
+}
+
+// checkMember refuses an account outside the integration's outside account,
+// for a provider whose sign-in does not name that account.
+func (s *LinkService) checkMember(ctx context.Context, in RegisteredIntegration, provider LinkProvider, externalUserID string) error {
+	checker, ok := provider.Reader.(integrations.MemberChecker)
+	if !ok {
+		return nil
+	}
+	botToken, err := s.integrations.BotToken(in)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrLinkingUnavailable, err)
+	}
+	member, err := checker.IsMember(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %w", integrations.ErrSignInRefused, err)
+	case !member:
+		return ErrWrongOrganization
+	}
+	return nil
 }
 
 // Unlink removes the user's sign-in link in the integration.
@@ -399,7 +428,7 @@ func (s *LinkService) unmatched(ctx context.Context, in RegisteredIntegration, e
 	if err != nil {
 		return unresolved
 	}
-	name, err := reader.DisplayName(ctx, in.AccountLinking.APIURL, botToken, externalUserID)
+	name, err := reader.DisplayName(ctx, in.AccountLinking.APIURL, botToken, in.AccountLinking.ExternalAccount, externalUserID)
 	if err != nil {
 		s.logger.Warn(ctx, "could not read the sender's name",
 			logging.Field{Key: "integration", Value: in.Name},

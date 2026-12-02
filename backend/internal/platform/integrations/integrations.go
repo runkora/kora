@@ -35,6 +35,7 @@ type Spec struct {
 	DisplayName string
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
+	Plane       *PlaneSpec
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -61,6 +62,13 @@ type SlackSpec struct {
 	BotTokenRef *SecretKeyRef
 }
 
+// PlaneSpec is the plane block of an Integration.
+type PlaneSpec struct {
+	WorkspaceSlug    string
+	APITokenRef      SecretKeyRef
+	WebhookSecretRef SecretKeyRef
+}
+
 // SecretKeyRef names one key of a Secret in the integration's namespace.
 type SecretKeyRef struct {
 	Name string
@@ -82,6 +90,12 @@ type ConnectionSpec struct {
 	// Config is the adapter config, encoded as JSON by the operator.
 	Config map[string]any
 	Secret SecretKeyRef
+}
+
+// Header is one request header whose value is not secret.
+type Header struct {
+	Name  string
+	Value string
 }
 
 // OAuthConfig is an integration's sign-in client endpoints after the declared
@@ -119,6 +133,13 @@ type Events interface {
 	Adapter() EventAdapter
 }
 
+// SourceConfigurer is implemented by an Events whose adapter reads settings
+// from the projected TriggerSource's config.
+type SourceConfigurer interface {
+	// SourceConfig returns the projected TriggerSource's config.
+	SourceConfig(spec Spec) map[string]any
+}
+
 // Credentials is the connection an integration projects.
 type Credentials interface {
 	// Connection returns the adapter type, the adapter config and the
@@ -137,6 +158,9 @@ type Tools interface {
 	// DefaultCredential is the Secret key the tool gateway sends as
 	// Authorization: Bearer to the default endpoint, or nil.
 	DefaultCredential(spec Spec) *SecretKeyRef
+	// StaticHeaders are the headers with no secret value the tool gateway
+	// sends on every call to the projected MCP server, or nil.
+	StaticHeaders(spec Spec) []Header
 	// Server returns the display name and description of the projected MCP
 	// server. spec.DisplayName holds the declared label or the default
 	// account label, and an implementation may build on either.

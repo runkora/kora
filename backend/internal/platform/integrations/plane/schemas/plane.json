@@ -1,0 +1,168 @@
+{
+  "events": {
+    "workitem.created": { "$ref": "#/definitions/workitem_event" },
+    "workitem.updated": { "$ref": "#/definitions/workitem_event" },
+    "workitem.archived": { "$ref": "#/definitions/workitem_event" },
+    "workitem.deleted": { "$ref": "#/definitions/workitem_event" },
+    "workitem.comment.created": { "$ref": "#/definitions/comment_event" },
+    "workitem.comment.updated": { "$ref": "#/definitions/comment_event" },
+    "workitem.comment.deleted": { "$ref": "#/definitions/comment_event" },
+    "cycle.created": { "$ref": "#/definitions/cycle_event" },
+    "cycle.updated": { "$ref": "#/definitions/cycle_event" },
+    "cycle.archived": { "$ref": "#/definitions/cycle_event" },
+    "cycle.deleted": { "$ref": "#/definitions/cycle_event" },
+    "module.created": { "$ref": "#/definitions/module_event" },
+    "module.updated": { "$ref": "#/definitions/module_event" },
+    "module.archived": { "$ref": "#/definitions/module_event" },
+    "module.deleted": { "$ref": "#/definitions/module_event" },
+    "page.created": { "$ref": "#/definitions/page_event" },
+    "page.updated": { "$ref": "#/definitions/page_event" },
+    "page.archived": { "$ref": "#/definitions/page_event" },
+    "page.deleted": { "$ref": "#/definitions/page_event" }
+  },
+  "definitions": {
+    "workitem_event": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "description": "Payload format version, v2" },
+        "event_id": { "type": "string", "description": "Id of the event, the same on every retry" },
+        "entity_id": { "type": "string", "description": "Id of the work item" },
+        "entity_type": { "type": "string", "description": "Kind of entity, issue" },
+        "event": { "type": "string", "description": "Event name, such as workitem.updated" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "data": { "$ref": "#/definitions/workitem", "description": "The work item after the change, empty on delete" },
+        "previous_attributes": { "$ref": "#/definitions/workitem", "description": "The changed fields before an update, or the whole work item before a delete" }
+      }
+    },
+    "workitem": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Id of the work item" },
+        "name": { "type": "string", "description": "Title of the work item" },
+        "sequence_id": { "type": "integer", "description": "Number of the work item in its project, as in FAC-42" },
+        "project_id": { "type": "string", "description": "Id of the project" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "state_id": { "type": "string", "description": "Id of the work item's state" },
+        "priority": { "type": "string", "enum": ["urgent", "high", "medium", "low", "none"], "description": "Priority of the work item" },
+        "type_id": { "type": "string", "description": "Id of the work item type" },
+        "parent_id": { "type": "string", "description": "Id of the parent work item" },
+        "label_ids": { "type": "array", "items": { "type": "string" }, "description": "Ids of the work item's labels" },
+        "assignee_ids": { "type": "array", "items": { "type": "string" }, "description": "User ids of the assignees" },
+        "estimate_point_id": { "type": "string", "description": "Id of the estimate point" },
+        "is_draft": { "type": "boolean", "description": "Whether the work item is a draft" },
+        "start_date": { "type": "string", "description": "Start date" },
+        "target_date": { "type": "string", "description": "Due date" },
+        "completed_at": { "type": "string", "description": "When the work item was completed" },
+        "archived_at": { "type": "string", "description": "When the work item was archived" },
+        "created_at": { "type": "string", "description": "When the work item was created" },
+        "updated_at": { "type": "string", "description": "When the work item was last changed" },
+        "created_by_id": { "type": "string", "description": "User id of the person who created the work item" },
+        "updated_by_id": { "type": "string", "description": "User id of the person who last changed the work item" },
+        "external_id": { "type": "string", "description": "Id of the work item in the system it was imported from" },
+        "external_source": { "type": "string", "description": "System the work item was imported from" }
+      }
+    },
+    "comment_event": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "description": "Payload format version, v2" },
+        "event_id": { "type": "string", "description": "Id of the event, the same on every retry" },
+        "entity_id": { "type": "string", "description": "Id of the comment" },
+        "entity_type": { "type": "string", "description": "Kind of entity, issue_comment" },
+        "event": { "type": "string", "description": "Event name, such as workitem.comment.created" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "data": {
+          "type": "object",
+          "description": "The work item the comment belongs to, with the comment",
+          "properties": {
+            "id": { "type": "string", "description": "Id of the work item" },
+            "name": { "type": "string", "description": "Title of the work item" },
+            "sequence_id": { "type": "integer", "description": "Number of the work item in its project" },
+            "project_id": { "type": "string", "description": "Id of the project" },
+            "state_id": { "type": "string", "description": "Id of the work item's state" },
+            "comment": { "$ref": "#/definitions/comment" }
+          }
+        }
+      }
+    },
+    "comment": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Id of the comment" },
+        "issue_id": { "type": "string", "description": "Id of the work item" },
+        "actor_id": { "type": "string", "description": "User id of the comment's author" },
+        "comment_html": { "type": "string", "description": "Comment body as HTML, with mentions as user ids" },
+        "comment_stripped": { "type": "string", "description": "Comment body as plain text" },
+        "access": { "type": "string", "enum": ["INTERNAL", "EXTERNAL"], "description": "Who may see the comment" },
+        "edited_at": { "type": "string", "description": "When the comment was last edited" }
+      }
+    },
+    "cycle_event": {
+      "type": "object",
+      "properties": {
+        "event_id": { "type": "string", "description": "Id of the event, the same on every retry" },
+        "entity_id": { "type": "string", "description": "Id of the cycle" },
+        "event": { "type": "string", "description": "Event name, such as cycle.updated" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "data": { "$ref": "#/definitions/cycle", "description": "The cycle after the change, empty on delete" },
+        "previous_attributes": { "$ref": "#/definitions/cycle", "description": "The changed fields before an update" }
+      }
+    },
+    "cycle": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Id of the cycle" },
+        "name": { "type": "string", "description": "Name of the cycle" },
+        "project_id": { "type": "string", "description": "Id of the project" },
+        "start_date": { "type": "string", "description": "Start date" },
+        "end_date": { "type": "string", "description": "End date" },
+        "created_by_id": { "type": "string", "description": "User id of the person who created the cycle" },
+        "updated_by_id": { "type": "string", "description": "User id of the person who last changed the cycle" }
+      }
+    },
+    "module_event": {
+      "type": "object",
+      "properties": {
+        "event_id": { "type": "string", "description": "Id of the event, the same on every retry" },
+        "entity_id": { "type": "string", "description": "Id of the module" },
+        "event": { "type": "string", "description": "Event name, such as module.updated" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "data": { "$ref": "#/definitions/module", "description": "The module after the change, empty on delete" },
+        "previous_attributes": { "$ref": "#/definitions/module", "description": "The changed fields before an update" }
+      }
+    },
+    "module": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Id of the module" },
+        "name": { "type": "string", "description": "Name of the module" },
+        "project_id": { "type": "string", "description": "Id of the project" },
+        "status": { "type": "string", "description": "Status of the module" },
+        "lead_id": { "type": "string", "description": "User id of the module's lead" },
+        "created_by_id": { "type": "string", "description": "User id of the person who created the module" },
+        "updated_by_id": { "type": "string", "description": "User id of the person who last changed the module" }
+      }
+    },
+    "page_event": {
+      "type": "object",
+      "properties": {
+        "event_id": { "type": "string", "description": "Id of the event, the same on every retry" },
+        "entity_id": { "type": "string", "description": "Id of the page" },
+        "event": { "type": "string", "description": "Event name, such as page.updated" },
+        "workspace_id": { "type": "string", "description": "Id of the workspace" },
+        "data": { "$ref": "#/definitions/page", "description": "The page after the change, empty on delete" },
+        "previous_attributes": { "$ref": "#/definitions/page", "description": "The changed fields before an update" }
+      }
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Id of the page" },
+        "name": { "type": "string", "description": "Title of the page" },
+        "owned_by_id": { "type": "string", "description": "User id of the page's owner" },
+        "created_by_id": { "type": "string", "description": "User id of the person who created the page" },
+        "updated_by_id": { "type": "string", "description": "User id of the person who last changed the page" }
+      }
+    }
+  }
+}

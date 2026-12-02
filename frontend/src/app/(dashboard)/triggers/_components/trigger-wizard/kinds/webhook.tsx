@@ -156,7 +156,7 @@ function categoryOf(definition: TriggerKindDefinition): SourceCategory {
   return definition.sourceCategory ?? 'webhook';
 }
 
-/** A link to the Integrations page, where GitHub and Slack sources come from. */
+/** A link to the Integrations page, where GitHub, Slack and Plane sources come from. */
 function IntegrationsLink() {
   return (
     <Anchor asChild size="inherit">

@@ -84,6 +84,43 @@ func TestValidateMCPServerAuth(t *testing.T) {
 	}
 }
 
+// spec.headers carry no credential: a credential name, a header auth sets and
+// a reserved header are refused.
+func TestValidateMCPServerHeaders(t *testing.T) {
+	slug := MCPServerHeader{Name: "x-workspace-slug", Value: "kora"}
+	bearer := &MCPServerAuth{Headers: []MCPServerAuthHeader{authHeader("Authorization", "Bearer ", "exa", "token")}}
+	cases := []struct {
+		name    string
+		headers []MCPServerHeader
+		auth    *MCPServerAuth
+		wantErr error
+	}{
+		{"a workspace header beside a bearer", []MCPServerHeader{slug}, bearer, nil},
+		{"Authorization", []MCPServerHeader{{Name: "authorization", Value: "Bearer x"}}, nil, ErrMCPServerBadHeader},
+		{"Cookie", []MCPServerHeader{{Name: "Cookie", Value: "a=b"}}, nil, ErrMCPServerBadHeader},
+		{"a header auth sets", []MCPServerHeader{{Name: "X-Api-Key", Value: "v"}}, &MCPServerAuth{Headers: []MCPServerAuthHeader{authHeader("x-api-key", "", "exa", "key")}}, ErrMCPServerBadHeader},
+		{"listed twice", []MCPServerHeader{slug, {Name: "X-Workspace-Slug", Value: "other"}}, nil, ErrMCPServerBadHeader},
+		{"reserved", []MCPServerHeader{{Name: mw.RunIDHeader, Value: "r"}}, nil, ErrMCPServerBadHeader},
+		{"not a token", []MCPServerHeader{{Name: "x slug", Value: "v"}}, nil, ErrMCPServerBadHeader},
+		{"value with CRLF", []MCPServerHeader{{Name: "x-workspace-slug", Value: "kora\r\nX-Injected: 1"}}, nil, ErrMCPServerBadHeader},
+		{"value too long", []MCPServerHeader{{Name: "x-workspace-slug", Value: strings.Repeat("a", maxMCPHeaderValueLength+1)}}, nil, ErrMCPServerBadHeader},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := MCPServerSpec{Endpoint: "https://mcp.example.com/mcp", Headers: tc.headers, Auth: tc.auth}
+			if err := validateMCPServerSpec(spec, "exa", systemNamespace); !errors.Is(err, tc.wantErr) {
+				t.Errorf("validateMCPServerSpec = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+	// The registry carries the values: they are not secret.
+	srv := MCPServer{ObjectMeta: metav1.ObjectMeta{Name: "exa", Namespace: systemNamespace}, Spec: MCPServerSpec{Endpoint: "https://mcp.example.com/mcp", Headers: []MCPServerHeader{slug}}}
+	entries, _ := buildMCPRegistry([]MCPServer{srv}, nil)
+	if len(entries) != 1 || len(entries[0].Headers) != 1 || entries[0].Headers[0] != (MCPServerHeader{Name: "x-workspace-slug", Value: "kora"}) {
+		t.Errorf("registry entries = %+v", entries)
+	}
+}
+
 func TestKoraHeadersMatchMiddleware(t *testing.T) {
 	for _, name := range []string{mw.DelegationTokenHeader, mw.RunIDHeader} {
 		if !platformconns.IsReservedHeader(name) {

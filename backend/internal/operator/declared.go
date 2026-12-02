@@ -230,8 +230,8 @@ func setResult(status *dv1.Status, gen int64, res declarative.Result) bool {
 	return false
 }
 
-// sweepStandaloneSource removes the row a refused standalone GitHub or Slack
-// TriggerSource projected, as a deleted resource's row is removed. The status
+// sweepStandaloneSource removes the row a refused standalone TriggerSource of
+// a provider an Integration provides projected, as a deleted resource's row is removed. The status
 // keeps the id until the row is gone, and the next reconcile tries again.
 func (r *DeclaredReconciler) sweepStandaloneSource(ctx context.Context, obj client.Object) {
 	ts, ok := obj.(*dv1.TriggerSource)

@@ -1,14 +1,14 @@
-# Connect GitHub and Slack
+# Connect GitHub, Slack and Plane
 
-An `Integration` connects a tenant to one GitHub organization or one Slack workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools.
+An `Integration` connects a tenant to one GitHub organization, one Slack workspace or one Plane workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools. A Plane integration projects a trigger source, a connection agents use to call the Plane API, and an MCP server that gives agents Plane's tools.
 
-GitHub and Slack are available only as integrations. A `TriggerSource` with the provider `github` or `slack`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
+GitHub, Slack and Plane are available only as integrations. A `TriggerSource` with the provider `github`, `slack` or `plane`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one.
 
 ## Name an integration
 
-The projected trigger source, connection and MCP server take the integration's name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, and a Slack integration after its workspace, such as `slack-engineering`.
+The projected trigger source, connection and MCP server take the integration's name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, a Slack integration after its workspace, such as `slack-engineering`, and a Plane integration after its workspace, such as `plane-example`.
 
 ## Declare a GitHub integration
 
@@ -91,18 +91,56 @@ The Slack MCP server is kora's own server in the kora system namespace. The tool
 - The bot reads and posts only in the channels it is a member of.
 - A tool takes a channel ID such as `C0123456789`. `channels_list` finds the ID of a channel by its name.
 
+## Declare a Plane integration
+
+Create a workspace API token in Plane and a workspace webhook under **Workspace settings > Webhooks**. Keep the token, the webhook's secret and, for account linking, the OAuth app's client secret in a Secret with the label `runkora.io/trigger-source=true`.
+
+```yaml
+apiVersion: runkora.io/v1alpha1
+kind: Integration
+metadata:
+  name: plane-example
+  namespace: kora-tenant-example
+spec:
+  provider: plane
+  plane:
+    workspaceSlug: example
+    apiTokenRef: { name: plane-example, key: api-token }
+    webhookSecretRef: { name: plane-example, key: webhook-secret }
+  accountLinking:
+    clientId: plane-client-id
+    clientSecretRef: { name: plane-example, key: client-secret }
+```
+
+- **`plane.workspaceSlug`:** the workspace's slug in its Plane URLs.
+- **`plane.apiTokenRef`:** the workspace API token. Agents call the Plane API with it as `X-API-Key`, the tool gateway sends it to Plane's MCP server, and kora reads workspace members with it.
+- **`plane.webhookSecretRef`:** the secret Plane shows for the workspace webhook. kora verifies every delivery with it.
+- **`accountLinking`:** the client of a Plane OAuth app that has the scope `profile:read`. Plane does not offer `emailMatching`.
+- **`endpoints.api`:** the origin of a self-hosted Plane with no path (e.g. `https://plane.example.org`).
+- **`displayName`:** defaults to `plane.workspaceSlug`.
+
+Set the Plane webhook's URL and the OAuth app's redirect URI as for a GitHub App.
+
+The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-key/mcp`, or `<endpoints.api>/mcp/http/api-key/mcp` on a self-hosted Commercial Edition. The tool gateway sends it the token as `Authorization: Bearer` and the slug as `x-workspace-slug`. Community Edition has no MCP server and no OAuth apps: set `tools.enabled: false` and leave out `accountLinking`.
+
+- kora deduplicates a delivery by the body's `event_id`. A Plane retry starts no second run.
+- A run started from a work item or comment event links the work item by its key, such as `FAC-161`. kora reads the project identifier with the workspace token when the integration declares `accountLinking`, and labels the link `Plane work item <number>` otherwise.
+- kora reads the sender of a work item event from `data.created_by_id` or `data.updated_by_id`, and of a new comment from `data.comment.actor_id`. A comment update or delete has no sender. With `accountLinking`, it reads an unmatched sender's name from the workspace members.
+- The workspace token acts as the Plane user who created it. Changes an agent makes through it appear in Plane under that user.
+- Declare one integration for each tenant that uses a workspace. Each integration needs its own Plane webhook.
+
 ## Override endpoints
 
 `spec.endpoints` points an integration at a self-hosted, enterprise or data-residency system. Every field is optional:
 
-- **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com` and `https://slack.com/api`.
-- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize` and `https://slack.com/oauth/v2/authorize`.
-- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token` and `https://slack.com/api/oauth.v2.access`.
-- **`endpoints.mcp`:** the MCP server endpoint. An integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server.
+- **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com`, `https://slack.com/api` and `https://api.plane.so`.
+- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize`, `https://slack.com/oauth/v2/authorize` and `<Plane API origin>/auth/o/authorize-app/`.
+- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token`, `https://slack.com/api/oauth.v2.access` and `<Plane API origin>/auth/o/token/`.
+- **`endpoints.mcp`:** the MCP server endpoint. A GitHub or Slack integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server. A Plane integration uses `<endpoints.api origin>/mcp/http/api-key/mcp`.
 
 A value is an `https` URL to a public host name, or a URL to a Service in the integration's own namespace, such as `http://slack-mcp.kora-tenant-example.svc:8080/mcp`. The operator accepts the Service only when it is a `ClusterIP` Service with a selector. `endpoints.mcp` always accepts a Service. `api`, `oauthAuthorize` and `oauthToken` accept one only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`. The value is off by default and is meant for development and test clusters that run a stand-in provider.
 
-On a mesh with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com`, `github.com` and `slack.com`, and the operator registers each MCP endpoint host. Add your own `ServiceEntry` in the kora system namespace for an `api`, `oauthAuthorize` or `oauthToken` host you declare.
+On a mesh with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com`, `github.com`, `slack.com` and `api.plane.so`, and the operator registers each MCP endpoint host. Add your own `ServiceEntry` in the kora system namespace for an `api`, `oauthAuthorize` or `oauthToken` host you declare.
 
 ## Start runs from its events
 
@@ -123,7 +161,7 @@ spec:
   promptTemplate: "Review {{ pull_request.html_url }}"
 ```
 
-A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
+A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. A trigger on a Plane integration listens for an event such as `workitem.updated` or `workitem.comment.created`. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
 
 ## Give agents access
 
@@ -142,7 +180,7 @@ An integration grants nothing by existing. An agent reaches GitHub only with a s
 
 ## Link accounts
 
-A person links their GitHub or Slack account on their profile in the console by signing in to that system. kora reads the account and then discards the token of that sign-in. A Slack sign-in must be to the integration's workspace, and kora refuses an account that another person has already linked.
+A person links their GitHub, Slack or Plane account on their profile in the console by signing in to that system. kora reads the account and then discards the token of that sign-in. A Slack sign-in must be to the integration's workspace, a Plane account must be a member of the integration's workspace, and kora refuses an account that another person has already linked.
 
 - Each person holds one account in each integration. Linking a second account replaces the first.
 - **Unlink** on the profile removes the person's link.

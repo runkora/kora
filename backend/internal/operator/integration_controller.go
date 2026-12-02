@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +27,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	// Each integration package registers its Definition.
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/plane"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -391,12 +393,7 @@ type integrationChildren struct {
 func (i *Integration) children(def integrations.Definition, spec integrations.Spec) integrationChildren {
 	var out integrationChildren
 	if def.Events != nil {
-		ref := def.Events.SigningSecret(spec)
-		out.triggerSource = &dv1.TriggerSourceSpec{
-			Provider:         def.Events.TriggerProvider(),
-			SigningSecretRef: dv1.SecretKeyRef{Name: ref.Name, Key: ref.Key},
-			Enabled:          true,
-		}
+		out.triggerSource = triggerSourceSpec(def.Events, spec)
 	}
 	if def.Credentials != nil {
 		c := def.Credentials.Connection(spec)
@@ -427,6 +424,37 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 				Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: ref.Name, Key: ref.Key},
 			}}}
 		}
+		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
+	}
+	return out
+}
+
+// triggerSourceSpec is the projected TriggerSource, with the config of an
+// Events that sets one.
+func triggerSourceSpec(events integrations.Events, spec integrations.Spec) *dv1.TriggerSourceSpec {
+	ref := events.SigningSecret(spec)
+	ts := &dv1.TriggerSourceSpec{
+		Provider:         events.TriggerProvider(),
+		SigningSecretRef: dv1.SecretKeyRef{Name: ref.Name, Key: ref.Key},
+		Enabled:          true,
+	}
+	if c, ok := events.(integrations.SourceConfigurer); ok {
+		// The config holds strings only.
+		config, _ := json.Marshal(c.SourceConfig(spec))
+		ts.Config = &runtime.RawExtension{Raw: config}
+	}
+	return ts
+}
+
+// staticHeaders converts the definition's static headers. A header that the
+// declared credential also sets is left out: the credential is the one sent.
+func staticHeaders(headers []integrations.Header, auth *MCPServerAuth) []MCPServerHeader {
+	var out []MCPServerHeader
+	for _, h := range headers {
+		if auth != nil && slices.ContainsFunc(auth.Headers, func(a MCPServerAuthHeader) bool { return strings.EqualFold(a.Name, h.Name) }) {
+			continue
+		}
+		out = append(out, MCPServerHeader{Name: h.Name, Value: h.Value})
 	}
 	return out
 }
@@ -503,7 +531,26 @@ func (i *Integration) contractSpec() integrations.Spec {
 			spec.Slack.BotTokenRef = &bot
 		}
 	}
+	if p := s.Plane; p != nil {
+		spec.Plane = &integrations.PlaneSpec{
+			WorkspaceSlug: p.WorkspaceSlug, APITokenRef: ref(p.APITokenRef), WebhookSecretRef: ref(p.WebhookSecretRef),
+		}
+	}
 	return spec
+}
+
+// botTokenRef is the Secret key identity reads people's names and
+// memberships with: the Slack bot token, or the Plane workspace API token. The
+// Plane token reaches identity only with account linking on, the one case
+// identity reads with it.
+func (i *Integration) botTokenRef() *dv1.SecretKeyRef {
+	switch {
+	case i.Spec.Slack != nil:
+		return i.Spec.Slack.BotTokenRef
+	case i.Spec.Plane != nil && i.Spec.AccountLinking != nil:
+		return &i.Spec.Plane.APITokenRef
+	}
+	return nil
 }
 
 // SetupWithManager reconciles an Integration when it changes, when a child

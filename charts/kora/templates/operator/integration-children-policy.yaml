@@ -1,5 +1,5 @@
-# GitHub and Slack trigger sources and GitHub App connections exist only as the
-# children of an Integration. Admission refuses one that carries no controller
+# GitHub, Slack and Plane trigger sources and GitHub App connections exist only
+# as the children of an Integration. Admission refuses one that carries no controller
 # reference to an Integration of its own name. The operator also refuses one
 # that got in before this policy existed. The policy guards against a
 # hand-written child and is not a tenant boundary
@@ -36,7 +36,7 @@ spec:
       expression: has(object.metadata.deletionTimestamp)
   validations:
     - expression: >-
-        request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack']) ||
+        request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack', 'plane']) ||
         variables.owned || variables.wasOwned || variables.deleting
       messageExpression: >-
         'A ' + object.spec.provider + ' TriggerSource is part of an Integration. Declare an Integration with spec.provider ' + object.spec.provider + '.'

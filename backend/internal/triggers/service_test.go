@@ -32,7 +32,7 @@ func githubSig(secret string, body []byte) string {
 }
 
 // integrationSource projects a source the way an Integration's TriggerSource is
-// applied. GitHub and Slack sources exist only this way.
+// applied. GitHub, Slack and Plane sources exist only this way.
 func integrationSource(t *testing.T, sources *SourceService, name, provider, secret string) *SourceResponse {
 	t.Helper()
 	spec, err := json.Marshal(v1alpha1.TriggerSourceSpec{

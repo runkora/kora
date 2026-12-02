@@ -4,7 +4,7 @@ An MCP server exposes tools an agent can call. Registering it as an `MCPServer` 
 
 An `MCPServer` in `kora-system` is registered as platform-global, its tools become available to every tenant, like the kora MCP. When registered in a tenant namespace, it belongs to that tenant alone.
 
-GitHub's MCP server comes from a GitHub `Integration`, and Slack's comes from a Slack `Integration` with a bot token. See [Connect GitHub and Slack](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
+GitHub's MCP server comes from a GitHub `Integration`, Slack's from a Slack `Integration` with a bot token, and Plane's from a Plane `Integration`. See [Connect GitHub, Slack and Plane](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
 
 The following guide assumes kora is already installed. See [Deploying runkora](deployment.md) for the install.
 
@@ -34,6 +34,7 @@ spec:
 - `callerIdentity`: `none` (the default) has the server act as itself with its own credential. `forward` passes the caller's bearer token, letting the server act as the caller against first-party kora APIs. For a delegated run it also passes the run's delegation token. `forward` is allowed only on a global (`kora-system`) server. A tenant-namespaced CR that sets it is rejected with status `Invalid`. Every server, whatever its `callerIdentity`, receives the run an agent calls from in the `X-Kora-Run-Id` header.
 - `workload.selector`: the labels of the pods serving `endpoint`, in this CR's namespace. Naming them lets kora skip the injection those pods must not carry and generate the policies that let the tool-gateway reach them. Omit it for a global server, or one reached at an external URL.
 - `auth`: static `headers` read from a Secret, or a `connection` that mints a token. See [Servers that need a credential](#servers-that-need-a-credential).
+- `headers`: request headers whose values are not secret, sent on every request. See [Headers with no secret](#headers-with-no-secret).
 
 An `MCPServer` is declarative, applied the way you manage the rest of your cluster. Commit it to your GitOps repository, or `kubectl apply` it for a quick start. Check its status:
 
@@ -146,6 +147,25 @@ A server can list up to eight headers. A header name uses letters, digits and hy
 `spec.auth` takes exactly one of `headers` and `connection`. `auth.connection` names a `Connection` in the server's namespace, and the tool-gateway sends a token minted from that connection as `Authorization: Bearer <token>`. The tool-gateway asks the egress gateway for the token on each upstream session and keeps no copy.
 
 The operator accepts `auth.connection` only on the MCP server an `Integration` projects beside that connection. Both must be children of the same `Integration` and match what it projects now. The operator marks any other server that sets `auth.connection` as `Invalid` and leaves it out of the registry. A GitHub integration sets `auth.connection` on its MCP server for you.
+
+### Headers with no secret
+
+`spec.headers` lists headers whose values are written in the `MCPServer` itself, such as a workspace or tenant selector the server requires:
+
+```yaml
+spec:
+  endpoint: https://mcp.plane.so/http/api-key/mcp
+  auth:
+    headers:
+      - name: Authorization
+        prefix: "Bearer "
+        secretRef: { name: plane-example, key: api-token }
+  headers:
+    - name: x-workspace-slug
+      value: example
+```
+
+The tool-gateway adds these headers to every request beside the credential. A value is stored in the `kora-mcp-servers` ConfigMap, and a credential belongs in `spec.auth.headers`. The operator marks a server `Invalid` when `spec.headers` lists `Authorization`, `Cookie`, a header that `spec.auth.headers` also sets, or a reserved header. A server lists up to eight such headers, and a value is at most 1024 characters with no control character. The MCP server a Plane integration projects carries `x-workspace-slug` in `spec.headers`.
 
 ### Rotating a credential
 

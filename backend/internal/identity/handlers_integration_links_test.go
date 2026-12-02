@@ -229,6 +229,24 @@ func TestLinkRoutes_InternalCallers(t *testing.T) {
 		t.Errorf("resolve with no sender = %d, want 400", status)
 	}
 
+	const objectKey = "/identity/internal/integration-links/object-key"
+	objectKeyBody := `{"tenant_id":"t1","integration":"slack-engineering","object":"86136aa1-f5b1-482d-8d16-258b207118a3"}`
+	if status, _ = a.call(t, component("operator"), http.MethodPost, objectKey, objectKeyBody); status != http.StatusForbidden {
+		t.Errorf("object-key as the operator = %d, want 403", status)
+	}
+	if status, _ = a.call(t, namedLikeTriggers, http.MethodPost, objectKey, objectKeyBody); status != http.StatusForbidden {
+		t.Errorf("object-key as a person named after the component = %d, want 403", status)
+	}
+	// Slack's reader reads no keys, so the answer is an empty key.
+	if status, body = a.call(t, component("kora-triggers"), http.MethodPost, objectKey, objectKeyBody); status != http.StatusOK || body["key"] != "" {
+		t.Errorf("object-key = %d %v", status, body)
+	}
+	for _, bad := range []string{`{"tenant_id":"t1","integration":"slack-engineering"}`, `{"tenant_id":"t1","integration":"slack-engineering","object":"../x"}`} {
+		if status, _ = a.call(t, component("kora-triggers"), http.MethodPost, objectKey, bad); status != http.StatusBadRequest {
+			t.Errorf("object-key with %s = %d, want 400", bad, status)
+		}
+	}
+
 	status, body = a.call(t, component("operator"), http.MethodPost, sweep, sweepBody)
 	if status != http.StatusOK || body["removed"] != float64(0) || len(a.store.kept) != 1 || a.store.kept[0].UID != "uid-sl" {
 		t.Errorf("sweep = %d %v, kept %+v", status, body, a.store.kept)

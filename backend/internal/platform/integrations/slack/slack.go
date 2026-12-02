@@ -80,6 +80,8 @@ func (definition) DefaultCredential(spec integrations.Spec) *integrations.Secret
 	return spec.Slack.BotTokenRef
 }
 
+func (definition) StaticHeaders(integrations.Spec) []integrations.Header { return nil }
+
 // Server names the projected MCP server after the workspace's display name, which Validate requires.
 func (definition) Server(spec integrations.Spec) (string, string) {
 	workspace := spec.DisplayName

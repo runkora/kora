@@ -1,6 +1,6 @@
 # Integration Account Links and Run Attribution
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-02)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). A person links their GitHub or Slack account to their kora account, and a run started by that person's event records them.
@@ -184,8 +184,22 @@ type EmailMatcher interface {
 // id only, so the console can show a name for a sender no one has linked.
 type NameReader interface {
 	// DisplayName returns the sender's name, "" for an account the outside
-	// system does not know.
-	DisplayName(ctx context.Context, apiURL, botToken, externalUserID string) (string, error)
+	// system does not know. organization is the outside account the
+	// integration connects.
+	DisplayName(ctx context.Context, apiURL, botToken, organization, externalUserID string) (string, error)
+}
+
+// MemberChecker is implemented by an AccountReader whose sign-in does not
+// report the outside account the person signed in to. Identity stores a link
+// only for a member of the integration's outside account.
+type MemberChecker interface {
+	IsMember(ctx context.Context, apiURL, botToken, organization, externalUserID string) (bool, error)
+}
+
+// ObjectKeyReader is implemented by an AccountReader whose events name an
+// outside object by id where its run source label shows a key.
+type ObjectKeyReader interface {
+	ObjectKey(ctx context.Context, apiURL, botToken, organization, object string) (string, error)
 }
 
 type OAuthConfig struct {
@@ -230,6 +244,7 @@ type ExternalAccount struct {
 
 *   **GitHub:** The sign-in client is the GitHub App's client id and client secret. The web flow needs no scope. `Account` calls `GET /user` and returns the numeric `id` and the `login`.
 *   **Slack:** The sign-in is Slack's OAuth v2 flow. The authorize URL carries the user scope `users:read` in `user_scope` and no bot scope, and `OrganizationParam` is `team`. `Exchange` calls `oauth.v2.access` and returns the user token with `authed_user.id` and `team.id`. `Account` calls `users.info` for that user with the user token and returns the user id, the display name (else the real name, else the handle) and the team id. Slack implements `EmailMatcher` and `NameReader` with `users.info` and the bot token.
+*   **Plane:** [Plane Integration](2026-12-02-plane-integration.md) defines the sign-in. Plane implements `NameReader` and `MemberChecker` with the workspace members API and the workspace API token. Before it stores a link, identity calls `IsMember` and answers `wrong_organization` for a person outside the workspace.
 
 `users:read` is the scope `users.info` requires (https://docs.slack.dev/reference/methods/users.info). It reads member profiles without their email. Acting as the person will add user scopes to the same authorize URL. Slack adds the requested scopes to the ones the person already granted (https://docs.slack.dev/authentication/installing-with-oauth/), and the link flow and the link row do not change.
 
@@ -325,9 +340,10 @@ All routes are under identity's base path `/api/v1/identity`. The self-service r
 
 *   **`GET /integration-link-counts`:** The counts for the Integrations list, readable with `identity:users:read`. The response is `{"members": 12, "linked": {"github-example-org": 8, "slack-engineering": 10}}`.
 *   **`POST /internal/integration-links/resolve`:** The request is `{"tenant_id": "example", "integration": "github-example-org", "external_user_id": "583231"}`. The response is `{"user_id": "usr_42b7e9c1", "display_name": "Dana Lee", "method": "link"}`, or `{"method": "none"}` for a sender with no match and for an unknown integration. It returns 502 or 503 when email matching cannot read the sender from the outside system. The response carries `external_name`, the outside account's name: the name stored with a link or match, or the name `users.info` returns for an unmatched Slack sender. A failed name lookup leaves it out, and the sender still resolves. The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "kora-triggers")`.
+*   **`POST /internal/integration-links/object-key`:** The request is `{"tenant_id": "example", "integration": "plane-example", "object": "<project id>"}`, and the response is `{"key": "FAC"}`. The key is `""` for an integration whose reader reads no keys or that has no bot token in identity. It returns 400 for an object that is not a UUID, and 502 with the code `object_key_lookup_failed` when the outside system does not answer. Identity keeps a key for an hour. The chain is the one of the resolve route. [Plane Integration](2026-12-02-plane-integration.md) uses it for the work item key on a run source link.
 *   **`POST /internal/integration-links/sweep`:** The request is `{"tenant_id": "example", "integrations": [{"name": "github-example-org", "uid": "5f0b1d2e-..."}]}`. Identity deletes the tenant's rows whose name and UID are not in the list and returns `{"removed": 1}`. It returns 400 for a request with no `integrations` list, and an empty list removes every row of the tenant. `mw.RequireSystemCaller(logger, "operator")` limits the route to the operator.
 
-The edge already refuses the `/api/v1/identity/internal/` prefix. `identityRoutes()` in `backend/cmd/identity/main.go` gains the prefixes `/api/v1/identity/integration-links` with an empty scope, and `/api/v1/identity/integrations/` and `/api/v1/identity/integration-link-counts` with `identity:users:read`, and the typed identity client gains `ResolveIntegrationSender` and `SweepIntegrationLinks`.
+The edge already refuses the `/api/v1/identity/internal/` prefix. `identityRoutes()` in `backend/cmd/identity/main.go` gains the prefixes `/api/v1/identity/integration-links` with an empty scope, and `/api/v1/identity/integrations/` and `/api/v1/identity/integration-link-counts` with `identity:users:read`, and the typed identity client gains `ResolveIntegrationSender`, `ResolveObjectKey` and `SweepIntegrationLinks`.
 
 ### 6. Email Matching
 

@@ -1,6 +1,9 @@
 package integrations
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -80,6 +83,21 @@ type IssuedSecret interface {
 type Handshaker interface {
 	// Handshake returns the reply for a handshake request. ok is false for a delivery.
 	Handshake(body []byte) (reply map[string]string, ok bool)
+}
+
+// VerifyHexHMACSHA256 checks that signature is the hex HMAC-SHA256 of body
+// keyed by secret, in constant time.
+func VerifyHexHMACSHA256(secret, signature string, body []byte) error {
+	want, err := hex.DecodeString(signature)
+	if err != nil {
+		return ErrSignatureInvalid
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	if !hmac.Equal(want, mac.Sum(nil)) {
+		return ErrSignatureInvalid
+	}
+	return nil
 }
 
 // ResolvePath returns the value at a dotted path as a string. A missing path resolves empty.
