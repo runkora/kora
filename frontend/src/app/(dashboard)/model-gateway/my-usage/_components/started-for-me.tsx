@@ -14,8 +14,8 @@ import type { AnalyticsDays } from '../../_types';
 /** The most runs one read counts; more reads as this many and over. */
 const STARTED_FOR_ME_LIMIT = 200;
 
-/** The runs list keeps the quick filter in `quick`. */
-const STARTED_BY_ME_RUNS = `${APP_ROUTES.runs}?quick=started-by-me`;
+/** The Mine chip: every run I started, a superset of the integration-started runs counted here. */
+const MY_RUNS = `${APP_ROUTES.runs}?quick=mine`;
 
 type Count =
   { days: AnalyticsDays; runs: number; more: boolean } | { days: AnalyticsDays; failed: true };
@@ -70,8 +70,8 @@ export function StartedForMe({ days }: { days: AnalyticsDays }) {
             </Stack>
           </Stack>
           <Button asChild variant="ghost" size="sm">
-            <Link href={STARTED_BY_ME_RUNS}>
-              View runs
+            <Link href={MY_RUNS}>
+              View all my runs
               <Icon name="chevron-right" size="2xs" />
             </Link>
           </Button>

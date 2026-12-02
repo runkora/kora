@@ -424,6 +424,8 @@ func TestPostgres_RunMatchAgreesWithListRuns(t *testing.T) {
 		{StartedByTrigger: true, CreatedAfter: base.Add(-time.Minute)},
 		{CreatedByMe: true, Search: "nothing like it"},
 		{StartedByUser: "me"},
+		{Mine: true},
+		{Mine: true, TriggerKinds: []string{"webhook"}},
 		{StartedByUser: "alice"},
 		{StartedByUser: "bob", TriggerKinds: []string{"webhook"}},
 		{StartedByUser: "me", CreatedByMe: true},

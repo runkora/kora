@@ -442,6 +442,11 @@ func (r *PostgresRepository) ListRuns(ctx context.Context, tenantID string, q Ru
 		args = append(args, q.Scope.Vis.Subject)
 		query += fmt.Sprintf(" AND $%[1]d <> '' AND r.created_by = $%[1]d", len(args))
 	}
+	if q.Mine {
+		// The caller created the run, or its sender was matched to the caller. An empty subject matches nothing.
+		args = append(args, q.Scope.Vis.Subject)
+		query += fmt.Sprintf(" AND $%[1]d <> '' AND (r.created_by = $%[1]d OR r.started_by_user_id = $%[1]d)", len(args))
+	}
 	if q.StartedByUser != "" {
 		// Narrows the scoped rows above and widens nothing. An empty subject matched no sender.
 		args = append(args, q.startedByUserID())

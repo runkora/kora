@@ -9,6 +9,7 @@ const FILTER_PARAMS = [
   'agent_type_id',
   'state',
   'created_by',
+  'mine',
   'started_by_user',
   'trigger_kind',
   'q',

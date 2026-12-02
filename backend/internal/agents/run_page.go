@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -129,6 +130,7 @@ func (q RunListQuery) matchesRun(run *Run) bool {
 		len(q.States) > 0 && !slices.Contains(q.States, run.State),
 		q.StartedByTrigger && run.StartedBy == nil,
 		q.CreatedByMe && (q.Scope.Vis.Subject == "" || run.CreatedBy != q.Scope.Vis.Subject),
+		q.Mine && !q.matchesMine(run),
 		q.StartedByUser != "" && !q.matchesStartedByUser(run),
 		len(q.TriggerKinds) > 0 && !q.matchesTriggerKind(run),
 		!q.CreatedAfter.IsZero() && run.CreatedAt.Before(q.CreatedAfter),
@@ -144,6 +146,16 @@ func (q RunListQuery) startedByUserID() string {
 		return q.Scope.Vis.Subject
 	}
 	return q.StartedByUser
+}
+
+// matchesMine is the mine filter: the caller created the run, or its sender was matched to the caller.
+func (q RunListQuery) matchesMine(run *Run) bool {
+	me := q.Scope.Vis.Subject
+	if me == "" {
+		return false
+	}
+	return run.CreatedBy == me ||
+		(run.StartedBy != nil && run.StartedBy.Sender != nil && run.StartedBy.Sender.UserID == me)
 }
 
 // matchesStartedByUser is the started_by_user filter: the run's sender was matched to that user.
@@ -195,6 +207,8 @@ type RunListQuery struct {
 	Grade *GradeFilter
 	// CreatedByMe narrows to runs the caller started, read from the scope's verified subject.
 	CreatedByMe bool
+	// Mine narrows to runs the caller created or whose sender was matched to the caller.
+	Mine bool
 	// StartedByUser narrows to runs whose delivery's sender was matched to this user id, or to
 	// the caller for "me". It narrows the scope and never widens it.
 	StartedByUser string
@@ -292,6 +306,13 @@ func parseRunFilters(q url.Values) (RunListQuery, []string, *api.APIError) {
 		p.CreatedByMe = true
 	default:
 		return invalid("created_by", "created_by must be me")
+	}
+	switch q.Get("mine") {
+	case "":
+	case strconv.FormatBool(true):
+		p.Mine = true
+	default:
+		return invalid("mine", "mine must be true")
 	}
 	if p.StartedByUser = q.Get("started_by_user"); utf8.RuneCountInString(p.StartedByUser) > maxRunSenderFieldRunes {
 		return invalid("started_by_user", fmt.Sprintf("started_by_user must be me or a user id of at most %d characters", maxRunSenderFieldRunes))
