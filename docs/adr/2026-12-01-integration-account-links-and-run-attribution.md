@@ -202,7 +202,7 @@ type OAuthConfig struct {
 	// ExtraParams are fixed authorize query parameters the provider requires
 	// (Atlassian: audience, prompt; Notion: owner). A key the sign-in sets
 	// itself (client_id, redirect_uri, state, response_type, the scope
-	// parameter, the organization parameter, the PKCE parameters) is refused when the URL is built.
+	// parameter, the organization parameter, the PKCE parameters) is refused when the definition registers: `Register` panics.
 	ExtraParams map[string]string
 }
 

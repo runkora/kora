@@ -205,9 +205,6 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	}
 	cfg := provider.OAuth
 	scopeParam := cmp.Or(cfg.ScopeParam, "scope")
-	if err = checkExtraParams(cfg.ExtraParams, scopeParam, cfg.OrganizationParam); err != nil {
-		return "", err
-	}
 	state, err := randomToken(32)
 	if err != nil {
 		return "", err
@@ -234,29 +231,12 @@ func (s *LinkService) Start(ctx context.Context, tenantID, userID, integration, 
 	return authorize.String(), nil
 }
 
-// reservedAuthorizeParams are the authorize query parameters the sign-in sets
-// itself. A provider's extra parameters never replace them.
-var reservedAuthorizeParams = map[string]struct{}{
-	"client_id": {}, "redirect_uri": {}, "state": {}, "response_type": {},
-	"code_challenge": {}, "code_challenge_method": {}, "code_verifier": {},
-}
-
-// setExtraParams adds a provider's extra authorize parameters to q.
+// setExtraParams adds a provider's extra authorize parameters to q. The
+// integrations package refuses a reserved key when the definition registers.
 func setExtraParams(q url.Values, extra map[string]string) {
 	for key, value := range extra {
 		q.Set(key, value)
 	}
-}
-
-// checkExtraParams refuses a provider's extra authorize parameter that the
-// sign-in sets itself.
-func checkExtraParams(extra map[string]string, scopeParam, organizationParam string) error {
-	for key := range extra {
-		if _, reserved := reservedAuthorizeParams[key]; reserved || key == scopeParam || (organizationParam != "" && key == organizationParam) {
-			return fmt.Errorf("%w: extra parameter %q is set by the sign-in", ErrLinkingUnavailable, key)
-		}
-	}
-	return nil
 }
 
 // isRelativePath reports whether p is a path on the console and nothing a
