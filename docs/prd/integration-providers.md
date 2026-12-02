@@ -71,7 +71,7 @@ Teams keep their code, merge requests and issues in GitLab. With a GitLab Integr
 
 - GitLab.com and self-managed GitLab on a public address, version 19.5 or later.
 - Events: issue, merge request, comment and push events from the projects of one group.
-- Groups on every tier. A Premium or Ultimate group sends its events through one signed group webhook. A Free group sends them through a webhook on each project.
+- Groups on every tier. A Premium or Ultimate group sends its events through one signed group webhook. A Free group sends them through a signed webhook on each project.
 - Git: clone and push over HTTPS with the group's credential.
 - Tools: GitLab's own tools, called with the group's credential.
 - Account linking through a GitLab OAuth application. Only members of the group can link.

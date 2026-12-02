@@ -43,9 +43,8 @@ GitLab facts the decision rests on:
 
 ### Decision 2: Webhook Verification
 
-*   **Option A (chosen):** The integration selects one of two modes. `signing` verifies the Standard Webhooks signature with one `whsec_` secret, set on a group webhook or on every project webhook. `token` compares `X-Gitlab-Token` with a secret that the admin sets on every project webhook of the group.
-*   **Option B (rejected):** `signing` only. Every project webhook of a Free group would need the same admin-set signing token, and the GitLab webhook form generates a new one by default. `token` takes the secret token field that every GitLab webhook has.
-*   **Option C (rejected):** `token` only. A plain shared secret has no replay window, and a Premium group can sign every delivery.
+*   **Option A (chosen):** Every delivery carries a Standard Webhooks signature made with one `whsec_` secret. A Premium or Ultimate group sets it on one group webhook. On a Free group and on GitLab CE the admin sets the same `whsec_` secret on every project webhook through the webhook form or the API.
+*   **Option B (rejected):** A second mode compares `X-Gitlab-Token` with a secret token the admin sets on every project webhook. The token is sent in plain text, signs nothing and has no replay window.
 
 ### Decision 3: The Account Boundary
 
@@ -111,7 +110,6 @@ spec:
     group: example-org/platform
     tokenRef: { name: gitlab-example-org, key: token }
     webhookSecretRef: { name: gitlab-example-org, key: webhook-secret }
-    webhookVerification: token
   endpoints:
     api: https://gitlab.example.org
   accountLinking:
@@ -120,7 +118,6 @@ spec:
 ```
 
 *   `displayName` defaults to `group`.
-*   `webhookVerification` is `signing` (the default) or `token`.
 *   `mcpToolsets` is an optional list of GitLab toolset names, each lower-case letters and underscores.
 *   The validator requires the group path (segments of letters, digits, `_`, `-` and `.`, separated by `/`, at most 255 characters) and both Secret references. It refuses `emailMatching`, applies `ValidateEndpoints`, and requires `spec.endpoints.api` to be an origin with no path.
 *   A CEL rule requires `spec.gitlab` for the `gitlab` provider and refuses it for any other. The provider enum gains `gitlab`.
@@ -144,13 +141,13 @@ On a connection that sets `gitBasicUser`, the `apikey` adapter classifies git sm
 
 ### 4. Events
 
-The `gitlab` adapter lives in `backend/internal/platform/integrations/gitlab`. The GitLab definition implements `SourceConfigurer` and writes `group` and `verification` to the projected `TriggerSource` config.
+The `gitlab` adapter lives in `backend/internal/platform/integrations/gitlab`. The GitLab definition implements `SourceConfigurer` and writes `group` to the projected `TriggerSource` config.
 
-*   **Verify:** In `signing` mode the adapter verifies the Standard Webhooks signature with the `whsec_` secret and the 5-minute timestamp window. Both adapters call `VerifyStandardWebhooks` in the contract package. In `token` mode the adapter compares `X-Gitlab-Token` with the secret in constant time.
+*   **Verify:** The adapter verifies the Standard Webhooks signature with the `whsec_` secret and the 5-minute timestamp window. Both adapters call `VerifyStandardWebhooks` in the contract package. A delivery that carries only `X-Gitlab-Token` is refused.
 *   **Group:** After the signature check, the adapter reads the first full path the payload names: `project.path_with_namespace`, `path_with_namespace`, `full_path` or `group.full_path`. It refuses a delivery whose path is neither the group nor under `<group>/`, compared in lower case. A delivery with no full path is accepted only when it is a member event (`event_name` such as `user_add_to_group`, no `object_kind`). It returns `integrations.ErrOutsideAccount`, and `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
 *   **Delivery id:** `webhook-id`, else `Idempotency-Key`.
 *   **Event type:** The body's `event_type` when it is `confidential_issue` or `confidential_note`, else the body's `object_kind`, else its `event_name`. A trigger on `note` does not receive a confidential comment.
-*   **Secret:** The adapter implements `IssuedSecret`. A `signing` source refuses a secret that is not a Standard Webhooks key when it is applied.
+*   **Secret:** The adapter implements `IssuedSecret`. A source refuses a secret that is not a Standard Webhooks key when it is applied.
 *   **Sender:** `user.id`, else `user_id`, is the `ExternalID`. `user.username`, else `user_username`, is the `ID` and the `Name`. Usernames are compared in lower case, and the sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/gitlab.json` covers the issue, merge request, note and push events and their confidential variants.
 *   **Run source link:** A run started from an issue, a merge request or a comment on either links the issue or merge request with its URL from the payload. The label is its reference: `example-org/platform!12` for a merge request and `example-org/platform#12` for an issue. A push links nothing. `kora-agents` accepts the run source provider `gitlab`.
@@ -187,7 +184,6 @@ A `TriggerSource` with provider `gitlab` exists only as an `Integration`'s child
 *   Agent actions through the token appear in GitLab as the service account.
 *   The token expires within GitLab's maximum lifetime. An admin rotates it in GitLab and updates the Secret.
 *   The token is shared by agent calls, git, tool calls and identity's membership reads, against GitLab's per-user rate limits.
-*   In `token` mode every project webhook holds the same plain secret, and a delivery has no replay window beyond the delivery id and the body fingerprint.
 *   A renamed or moved group refuses deliveries until `gitlab.group` is updated.
 *   A Free group needs a webhook on each project, and a new project sends no events until an admin adds its webhook.
 *   Agent traffic through the connection reaches only the API host. A self-managed instance that serves git on another host is not served.
