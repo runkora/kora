@@ -39,7 +39,6 @@ make up
 
 - `dev-up`: Starts Postgres, Redis, glauth, and Dex in Docker Compose. Generates `secrets/signing.key` on first run.
 - `dev-cluster`: Creates the k3d cluster `kora-local` with a registry at `kora-registry:5001`, and patches CoreDNS so pods resolve `dex.local.runkora.io`.
-- `cluster-observability`: Runs the `grafana/otel-lgtm` stack (Grafana, Tempo, Prometheus, Loki) as `lgtm` in the `observability` namespace. Platform services and agent runs export telemetry to it. The local values sample every trace.
 - `cluster-platform`: Builds any missing service images, creates the `kora-system` namespace, secrets and TLS, writes the Docker network values to `deploy/reference/environments/local.generated.yaml`, then runs `helmfile -e local apply` from `deploy/reference/`. That installs SPIRE, Istio and the two kora charts in dependency order, the same sequence on any cluster. The `kora` chart's pre-install hook applies the database schema before any service starts. Helmfile diffs before applying, so an unchanged environment is a no-op.
 - `cluster-deploy`: Runs `create-secrets.sh`, applies the `KoraTenant` resources, and deploys the workload fixtures. When `secrets/kora-github-app.pem` exists, it also declares the GitHub `Integration` `github-clear-route` from `deploy/local/integrations/github.yaml` with that key.
 
@@ -47,9 +46,21 @@ Endpoints once it finishes:
 
 - Dashboard: `https://local.runkora.io`
 - Backend API: `https://api.local.runkora.io`
-- Grafana: `make grafana`, then `http://localhost:3000`
+- Grafana (only when the local observability stack is enabled): `make grafana`, then `http://localhost:3000`
 
 An HAProxy container maps host 443 and 80 to the k3d load balancer. If something else on your machine holds port 443 it will not start. The cluster is then reachable on `:8443` directly.
+
+## Optional: local observability
+
+The `grafana/otel-lgtm` stack (Grafana, Tempo, Prometheus, Loki) is off by default. The image is several GB and the stack uses CPU, memory and disk. With it off, the platform has no OTLP endpoint configured and exports no telemetry.
+
+To turn it on:
+
+- Set `OBSERVABILITY=1` in `.env`, or run `make up OBSERVABILITY=1`. `make up` then runs `cluster-observability` as `lgtm` in the `observability` namespace and sets the OTLP endpoint on the platform. The local values sample every trace.
+- On a running cluster, run `make cluster-observability`. It starts the stack and re-applies the `kora` release with the endpoint set, without a rebuild. Also set `OBSERVABILITY=1` in `.env`, or the next `make up` or redeploy turns the endpoint off again.
+- Run `make grafana`, then open `http://localhost:3000`. When the stack is not running it says so and exits non-zero.
+
+Turning it off later does not remove the `observability` namespace. `make down` and `make reset` clear it.
 
 Tearing down:
 

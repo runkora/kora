@@ -447,7 +447,8 @@ install-tools-cluster: ## Install cluster tooling (k3d, kubectl, helm, helmfile,
 # The schema is applied by the kora chart's pre-install hook during
 # cluster-platform, before any service starts.
 .PHONY: up
-up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, LGTM, SPIRE + Istio + kora (schema applied by the chart's migrate hook), tenants. Idempotent.
+up: dev-cluster cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, SPIRE + Istio + kora (schema applied by the chart's migrate hook), tenants. The LGTM stack is opt-in (OBSERVABILITY=1). Idempotent.
+	@if [ "$$OBSERVABILITY" = 1 ]; then $(MAKE) cluster-observability; fi
 	@echo ""
 	@echo "$(COLOR_GREEN)✓ kora is up$(COLOR_RESET)"
 	@echo "  Dashboard:   https://local.runkora.io"
@@ -504,7 +505,8 @@ REDEPLOY_RESTART_ONLY := kora-opa-gateway
 OPA_ENVOY_IMAGE := openpolicyagent/opa:1.21.0-envoy-static
 # Read from the manifest, where the pod's image is pinned.
 LGTM_IMAGE := $(shell sed -n 's|^ *image: kora-registry:5001/||p' deploy/local/observability/lgtm.yaml)
-THIRD_PARTY_IMAGES := $(OPA_ENVOY_IMAGE) $(LGTM_IMAGE)
+# The LGTM image is several GB, so it is only pulled when OBSERVABILITY=1. Lazy (=) so cluster-observability's target-specific OBSERVABILITY applies.
+THIRD_PARTY_IMAGES = $(OPA_ENVOY_IMAGE)$(if $(filter 1,$(OBSERVABILITY)), $(LGTM_IMAGE))
 
 # ===========================================
 # Image bake (CI / multi-arch publishing)
@@ -732,13 +734,19 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@echo "$(COLOR_YELLOW)Next: 'make cluster-deploy' to register tenants and deploy workloads$(COLOR_RESET)"
 
 .PHONY: cluster-observability
-cluster-observability: docker-pull-third-party ## Run the local LGTM stack (Grafana, Tempo, Prometheus, Loki) that the platform exports telemetry to
+cluster-observability: export OBSERVABILITY := 1
+cluster-observability: docker-pull-third-party ## Run the local LGTM stack (Grafana, Tempo, Prometheus, Loki) and point the platform at it (opt-in)
 	@# Pinned to the local context: the LGTM image is only served by the local registry.
 	@kubectl --context "$${KORA_KUBE_CONTEXT:-k3d-kora-local}" apply -f deploy/local/observability/
 	@kubectl --context "$${KORA_KUBE_CONTEXT:-k3d-kora-local}" rollout status deployment/lgtm -n observability --timeout=180s
+	@# Re-apply only the kora release so the OTLP endpoint is set; Helmfile diffs first, so nothing is rebuilt.
+	@cd deploy/reference && OBSERVABILITY=1 helmfile -e local apply --selector name=kora
+	@echo "$(COLOR_BLUE)ℹ Set OBSERVABILITY=1 in .env to keep the stack on across make up.$(COLOR_RESET)"
 
 .PHONY: grafana
-grafana: ## Open the local Grafana on http://localhost:3000 (port-forward; Ctrl-C to stop)
+grafana: ## Open the local Grafana on http://localhost:3000 (port-forward; Ctrl-C to stop; needs the opt-in LGTM stack)
+	@kubectl --context "$${KORA_KUBE_CONTEXT:-k3d-kora-local}" -n observability get deployment lgtm >/dev/null 2>&1 || { \
+		echo "The local LGTM stack is not running. Start it with 'make cluster-observability' (or 'OBSERVABILITY=1 make up')." >&2; exit 1; }
 	@kubectl --context "$${KORA_KUBE_CONTEXT:-k3d-kora-local}" -n observability port-forward svc/lgtm 3000:3000
 
 .PHONY: cluster-deploy
