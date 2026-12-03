@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
+	"slices"
+	"sort"
 	"strings"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,7 +33,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 
 	addTool(srv, "agents.get",
 		"Get a single agent type by agent_type_id or by slug, including model, scopes, connectivity, and budget. "+
-			"The system prompt is omitted unless include contains system_prompt (or all).",
+			"The system prompt is omitted unless include is system_prompt.",
 		func(ctx context.Context, a getAgentTypeArgs) (*sdk.CallToolResult, error) {
 			return getAgent(ctx, jc, caller(ctx), base, a)
 		})
@@ -114,7 +115,7 @@ type getAgentArgs struct {
 type getAgentTypeArgs struct {
 	AgentTypeID string `json:"agent_type_id,omitempty" jsonschema:"the agent type id; pass this or slug"`
 	Slug        string `json:"slug,omitempty" jsonschema:"the agent slug (exact match among active agents); pass this or agent_type_id"`
-	Include     string `json:"include,omitempty" jsonschema:"comma list of fields to add: system_prompt (omitted by default), or all"`
+	Include     string `json:"include,omitempty" jsonschema:"set to system_prompt to add the system prompt (omitted by default)"`
 }
 
 // listAgentsArgs is the input to agents.list.
@@ -217,26 +218,26 @@ const (
 	maxAgentListLimit     = 200
 )
 
-// parseAgentInclude validates an include list. "all" selects every heavy field.
-func parseAgentInclude(raw string) (map[string]bool, error) {
+// parseAgentInclude validates an include list against the fields the caller may
+// ask for. With allowAll, "all" selects every one of them.
+func parseAgentInclude(raw string, allowed []string, allowAll bool) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, part := range strings.Split(raw, ",") {
 		part = strings.TrimSpace(part)
-		switch part {
-		case "":
-		case "all":
-			for _, f := range agentIncludeFields {
+		switch {
+		case part == "":
+		case part == "all" && allowAll:
+			for _, f := range allowed {
 				out[f] = true
 			}
-		default:
-			known := false
-			for _, f := range agentIncludeFields {
-				known = known || f == part
-			}
-			if !known {
-				return nil, fmt.Errorf("unknown include %q: use %s, or all", part, strings.Join(agentIncludeFields, ", "))
-			}
+		case slices.Contains(allowed, part):
 			out[part] = true
+		default:
+			want := strings.Join(allowed, ", ")
+			if allowAll {
+				want += ", or all"
+			}
+			return nil, fmt.Errorf("unknown include %q: use %s", part, want)
 		}
 	}
 	return out, nil
@@ -263,6 +264,10 @@ func rawString(m map[string]json.RawMessage, key string) string {
 	return s
 }
 
+// errAgentSlug marks a slug that matches no active agent or more than one: a
+// problem with the caller's input, unlike a failed backend call.
+var errAgentSlug = errors.New("slug lookup failed")
+
 // resolveActiveAgentSlug returns the id of the one active agent type whose slug is
 // exactly slug. No match, or more than one, is an error. It is the single slug
 // lookup the agents, runs and other tools share.
@@ -282,16 +287,16 @@ func resolveActiveAgentSlug(ctx context.Context, jc *korajson.Client, c korajson
 	}
 	switch len(ids) {
 	case 0:
-		return "", fmt.Errorf("no active agent with slug %q: call agents.list to see the available agents", slug)
+		return "", fmt.Errorf("%w: no active agent with slug %q: call agents.list to see the available agents", errAgentSlug, slug)
 	case 1:
 		return ids[0], nil
 	default:
-		return "", fmt.Errorf("slug %q matches %d active agents (%s): use the agent id instead", slug, len(ids), strings.Join(ids, ", "))
+		return "", fmt.Errorf("%w: slug %q matches %d active agents (%s): use the agent id instead", errAgentSlug, slug, len(ids), strings.Join(ids, ", "))
 	}
 }
 
 func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, base string, a listAgentsArgs) (*sdk.CallToolResult, error) {
-	inc, err := parseAgentInclude(a.Include)
+	inc, err := parseAgentInclude(a.Include, agentIncludeFields, true)
 	if err != nil {
 		return toolError(err), nil
 	}
@@ -303,7 +308,7 @@ func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, bas
 		limit = defaultAgentListLimit
 	}
 	limit = min(limit, maxAgentListLimit)
-	offset, err := parseAgentCursor(a.Cursor)
+	after, err := parseAgentCursor(a.Cursor)
 	if err != nil {
 		return toolError(err), nil
 	}
@@ -313,15 +318,17 @@ func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, bas
 	}
 	var matched []map[string]json.RawMessage
 	for _, t := range types {
-		if agentMatches(t, a) {
+		// Ids are stable and ordered, so the cursor is the last id returned: an
+		// agent created or deleted between pages never repeats or skips another.
+		if (after == "" || rawString(t, "id") > after) && agentMatches(t, a) {
 			matched = append(matched, t)
 		}
 	}
-	offset = min(offset, len(matched))
-	end := min(offset+limit, len(matched))
-	page := make([]map[string]json.RawMessage, 0, end-offset)
+	sort.Slice(matched, func(i, j int) bool { return rawString(matched[i], "id") < rawString(matched[j], "id") })
+	end := min(limit, len(matched))
+	page := make([]map[string]json.RawMessage, 0, end)
 	size := 0
-	for i, t := range matched[offset:end] {
+	for i, t := range matched[:end] {
 		item := agentSummary(t, inc)
 		enc, merr := json.Marshal(item)
 		if merr != nil {
@@ -330,7 +337,7 @@ func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, bas
 		// Stop before the page nears the response cap; next_cursor resumes here.
 		// One agent is always returned so the caller can make progress.
 		if i > 0 && size+len(enc) > agentPageBudget {
-			end = offset + i
+			end = i
 			break
 		}
 		size += len(enc) + 1
@@ -338,7 +345,7 @@ func listAgents(ctx context.Context, jc *korajson.Client, c korajson.Caller, bas
 	}
 	var next any
 	if end < len(matched) {
-		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end)))
+		next = base64.RawURLEncoding.EncodeToString([]byte(rawString(page[len(page)-1], "id")))
 	}
 	out, err := json.Marshal(map[string]any{"agent_types": page, "next_cursor": next})
 	return jsonResult(out, err)
@@ -352,14 +359,17 @@ func getAgent(ctx context.Context, jc *korajson.Client, c korajson.Caller, base 
 	if a.AgentTypeID == "" && a.Slug == "" {
 		return toolError(errors.New("agent_type_id or slug is required")), nil
 	}
-	inc, err := parseAgentInclude(a.Include)
+	inc, err := parseAgentInclude(a.Include, []string{"system_prompt"}, false)
 	if err != nil {
 		return toolError(err), nil
 	}
 	id := a.AgentTypeID
 	if id == "" {
 		if id, err = resolveActiveAgentSlug(ctx, jc, c, base, a.Slug); err != nil {
-			return toolError(err), nil
+			if errors.Is(err, errAgentSlug) {
+				return toolError(err), nil
+			}
+			return jsonResult(nil, err)
 		}
 	}
 	body, err := jc.Get(ctx, c, base, "/{agentTypeID}", nil, id)
@@ -380,17 +390,17 @@ func getAgent(ctx context.Context, jc *korajson.Client, c korajson.Caller, base 
 	return jsonResult(body, nil)
 }
 
-// parseAgentCursor decodes an opaque agents.list cursor into an offset.
-func parseAgentCursor(cursor string) (int, error) {
+// parseAgentCursor decodes an opaque agents.list cursor into the last agent id
+// of the previous page.
+func parseAgentCursor(cursor string) (string, error) {
 	if cursor == "" {
-		return 0, nil
+		return "", nil
 	}
-	raw, derr := base64.RawURLEncoding.DecodeString(cursor)
-	n, perr := strconv.Atoi(string(raw))
-	if derr != nil || perr != nil || n < 0 {
-		return 0, errors.New("invalid cursor: pass the next_cursor from a previous agents.list call")
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil || len(raw) == 0 {
+		return "", errors.New("invalid cursor: pass the next_cursor from a previous agents.list call")
 	}
-	return n, nil
+	return string(raw), nil
 }
 
 // agentMatches reports whether t passes the slug and q filters.

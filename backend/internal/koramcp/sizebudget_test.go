@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -405,7 +407,7 @@ func TestResolveActiveAgentSlug(t *testing.T) {
 	resolve := func(slug string) (string, error) {
 		return resolveActiveAgentSlug(context.Background(), jc, korajson.Caller{}, backend.URL, slug)
 	}
-	list = `{"agent_types":[{"id":"a","slug":"x","state":"active"},{"id":"b","slug":"x","state":"archived"},{"id":"c","slug":"y","state":"active"},{"id":"d","slug":"y","state":"active"}]}`
+	list = `{"agent_types":[{"id":"a","slug":"x","state":"active"},{"id":"b","slug":"x","state":"provisioning"},{"id":"c","slug":"y","state":"active"},{"id":"d","slug":"y","state":"active"}]}`
 	if id, err := resolve("x"); err != nil || id != "a" {
 		t.Errorf("x: %q %v", id, err)
 	}
@@ -441,4 +443,78 @@ func TestAgentsListIncludeStaysUnderCapAndPages(t *testing.T) {
 		args = map[string]any{"include": "system_prompt", "cursor": *r.NextCursor}
 	}
 	t.Fatal("paging did not finish")
+}
+
+// TestAgentsListPagesSurviveCreateAndDelete pages through agents while one is
+// created and one deleted between pages: none is repeated, none other is skipped.
+func TestAgentsListPagesSurviveCreateAndDelete(t *testing.T) {
+	ids := []string{"b", "d", "f", "h", "j", "l"}
+	var mu sync.Mutex
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		// Newest first, as the agents service lists them.
+		list := make([]map[string]any, 0, len(ids))
+		for i := len(ids) - 1; i >= 0; i-- {
+			list = append(list, map[string]any{"id": ids[i], "slug": "s-" + ids[i], "name": ids[i], "state": "active"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"agent_types": list})
+	}))
+	defer backend.Close()
+	jc := korajson.NewClient(logging.NewLogger())
+	page := func(cursor string) agentListResult {
+		res, err := listAgents(context.Background(), jc, korajson.Caller{}, backend.URL, listAgentsArgs{Limit: 2, Cursor: cursor})
+		if err != nil || res.IsError {
+			t.Fatalf("list: %v %v", err, res)
+		}
+		var r agentListResult
+		if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	var got []string
+	collect := func(r agentListResult) {
+		for _, a := range r.AgentTypes {
+			got = append(got, a["id"].(string))
+		}
+	}
+	r := page("")
+	collect(r) // b, d
+	mu.Lock()
+	ids = []string{"a", "d", "f", "h", "j", "l"} // "b" deleted, "a" created (both behind the cursor)
+	mu.Unlock()
+	r2 := page(*r.NextCursor)
+	collect(r2) // f, h
+	mu.Lock()
+	ids = []string{"a", "d", "f", "g", "j", "l"} // "h" deleted, "g" created behind the cursor
+	mu.Unlock()
+	for r2.NextCursor != nil {
+		r2 = page(*r2.NextCursor)
+		collect(r2)
+	}
+	if want := []string{"b", "d", "f", "h", "j", "l"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestAgentsGetSlugLookupForbiddenIsNotShownAsPolicyReason(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"deny: policy reason"}`))
+	}))
+	defer backend.Close()
+	jc := korajson.NewClient(logging.NewLogger())
+	res, err := getAgent(context.Background(), jc, korajson.Caller{}, backend.URL, getAgentTypeArgs{Slug: "x"})
+	if err == nil && res != nil && res.IsError {
+		t.Errorf("403 on the slug lookup was returned as a tool error: %v", res.Content)
+	}
+}
+
+func TestAgentsGetRejectsIncludeThatDoesNothing(t *testing.T) {
+	for _, inc := range []string{"all", "grant_scopes"} {
+		if _, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": inc}); !isErr {
+			t.Errorf("agents.get accepted include=%s", inc)
+		}
+	}
 }
