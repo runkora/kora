@@ -3,6 +3,7 @@ package apikey_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -230,6 +231,71 @@ func TestMint_EmptyTokenFails(t *testing.T) {
 		}
 		if _, err := c.Mint(context.Background(), credentials.CallerIdentity{}); !errors.Is(err, apikey.ErrEmptySecret) {
 			t.Errorf("Mint(%q) err = %v, want ErrEmptySecret", raw, err)
+		}
+	}
+}
+
+func TestClassify_GitSmartHTTP(t *testing.T) {
+	const uploadType = "application/x-git-upload-pack-request"
+	opted := mustOpen(t, `{"gitBasicUser":"git"}`)
+	plain := mustOpen(t, "")
+	tests := []struct {
+		name        string
+		conn        credentials.Connector
+		method, url string
+		contentType string
+		want        string
+		git         bool
+	}{
+		{"fetch discovery", opted, http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack", "", apikey.ActionRead, true},
+		{"fetch", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionRead, true},
+		{"push discovery", opted, http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-receive-pack", "", apikey.ActionWrite, true},
+		{"push", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack", "", apikey.ActionWrite, true},
+		{"fetch with another content type", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", "application/json", apikey.ActionWrite, false},
+		{"encoded slash", opted, http.MethodGet, "https://gitlab.com/g%2Fp.git/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
+		{"encoded backslash", opted, http.MethodPost, "https://gitlab.com/g/p%5c/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch without .git", opted, http.MethodPost, "https://gitlab.com/g/p/git-upload-pack", uploadType, apikey.ActionRead, true},
+		{"push discovery without .git", opted, http.MethodGet, "https://gitlab.com/g/p/info/refs?service=git-receive-pack", "", apikey.ActionWrite, true},
+		{"fetch with a query", opted, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack?x=1", uploadType, apikey.ActionWrite, false},
+		{"fetch path under /api/", opted, http.MethodPost, "https://gitlab.com/api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"discovery path under /api/", opted, http.MethodGet, "https://gitlab.com/API/v4/x/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
+		{"fetch under //api/", opted, http.MethodPost, "https://gitlab.com//api/v4/projects/1/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through ./", opted, http.MethodPost, "https://gitlab.com/./api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through ../", opted, http.MethodPost, "https://gitlab.com/x/../api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"fetch through encoded ..", opted, http.MethodPost, "https://gitlab.com/x/%2e%2e/api/v4/x/git-upload-pack", uploadType, apikey.ActionWrite, false},
+		{"push discovery through ../", opted, http.MethodGet, "https://gitlab.com/x/../g/p.git/info/refs?service=git-receive-pack", "", apikey.ActionRead, false},
+		{"REST", opted, http.MethodGet, "https://gitlab.com/api/v4/projects/1", "", apikey.ActionRead, false},
+		{"connection without gitBasicUser", plain, http.MethodPost, "https://gitlab.com/g/p.git/git-upload-pack", uploadType, apikey.ActionWrite, false},
+	}
+	for _, tt := range tests {
+		req, _ := http.NewRequest(tt.method, tt.url, nil)
+		if tt.contentType != "" {
+			req.Header.Set("Content-Type", tt.contentType)
+		}
+		got, err := tt.conn.Classify(req)
+		if err != nil || got.Action != tt.want || got.Git != tt.git {
+			t.Errorf("%s: Classify = %+v, %v; want %q, git %v", tt.name, got, err, tt.want, tt.git)
+		}
+	}
+}
+
+func TestMint_GitBasicUser(t *testing.T) {
+	basic := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+secretToken))
+	bearer := "Authorization: Bearer " + secretToken
+	tests := []struct {
+		name, cfg string
+		git       bool
+		want      string
+	}{
+		{"git request", `{"gitBasicUser":"git"}`, true, basic},
+		{"REST request", `{"gitBasicUser":"git"}`, false, bearer},
+		{"git request with custom headers", `{"gitBasicUser":"git","headers":[{"name":"PRIVATE-TOKEN"},{"name":"x-api-key"}]}`, true, basic},
+		{"git request without gitBasicUser", "", true, bearer},
+	}
+	for _, tt := range tests {
+		cred, err := mustOpen(t, tt.cfg).Mint(context.Background(), credentials.CallerIdentity{Git: tt.git})
+		if err != nil || hdrs(cred) != tt.want {
+			t.Errorf("%s: Mint = %q, %v; want %q", tt.name, hdrs(cred), err, tt.want)
 		}
 	}
 }

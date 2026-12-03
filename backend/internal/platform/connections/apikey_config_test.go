@@ -29,6 +29,9 @@ func TestParseAPIKeyConfig_Invalid(t *testing.T) {
 		`{"headers":[{"name":"a","prefix":"` + strings.Repeat("p", MaxHeaderPrefixLength+1) + `"}]}`,
 		`{"headers":[{"name":"a b"}]}`,
 		`{"unknown":1}`,
+		`{"gitBasicUser":"a:b"}`,
+		`{"gitBasicUser":"a b"}`,
+		`{"gitBasicUser":"` + strings.Repeat("u", maxGitBasicUserLength+1) + `"}`,
 		`{} {}`,
 	} {
 		if _, err := ParseAPIKeyConfig(json.RawMessage(raw)); !errors.Is(err, ErrInvalidAPIKeyConfig) {

@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-11-11-apikey-connection-adapter.md -->
 
-**Status:** Accepted
+**Status:** Accepted (Amended 2026-12-03)
 **Date:** 2026-11-11
 **Deciders:** Platform Engineering
 
@@ -64,12 +64,22 @@ Add an `apikey` adapter type under `backend/internal/credentials/adapters/apikey
 
 **Authorization.** Authorization is coarse and set by HTTP method. `GET` and `HEAD` classify as `read`, and `POST`, `PUT`, `PATCH` and `DELETE` classify as `write`. Every other method, including `OPTIONS` and protocol upgrades, is `ErrUnsupportedAction`. The vocabulary is `connection:<name>:read` and `connection:<name>:write`, with no qualifier and no baseline actions. The upstream applies finer authorization to the injected token.
 
+**Git.** On a connection that sets `gitBasicUser`, the adapter classifies a git smart-HTTP request before the method rule ([GitLab Integration](2026-12-03-gitlab-integration.md)):
+
+- `GET .../info/refs?service=git-upload-pack` is `read`, and so is `POST .../git-upload-pack` with `Content-Type: application/x-git-upload-pack-request` and no query.
+- `GET .../info/refs?service=git-receive-pack` and `POST .../git-receive-pack` are `write`.
+- Only a canonical escaped path with no percent-encoding is git, and a path under `/api/` is not.
+- The classification marks the request as git, and the broker passes the mark to `Mint` in `CallerIdentity`.
+
+A connection without `gitBasicUser` keeps the method rule for every request. A classification that turns a `POST` into `read` must not apply to an upstream that is not a git host.
+
 **Hosts.** The connection serves exactly its declared `baseHost` (`declaredHostOnly`). `baseHost` must be a DNS hostname, and an IP literal is refused. TLS to an IP carries no SNI, and the sandbox's egress interception cannot authorize it. The `kubernetes` adapter applies the same rule. Hosts without an apikey connection fall through to passthrough.
 
-**Config.** `Connection.config` is JSON with two optional keys.
+**Config.** `Connection.config` is JSON with three optional keys.
 
 - `headers` lists 1 to 8 headers to inject, and defaults to `[{"name":"Authorization","prefix":"Bearer "}]` when omitted. Each item in the list has a `name` and an optional `prefix`. A name uses letters, digits and hyphens, has at most 64 characters, is not reserved, and appears once (case-insensitive). A prefix has at most 256 characters and is empty by default, and an empty prefix sends the raw token. The injected value is the prefix followed by the Connection's secret.
 - `placeholderEnv` names a sandbox env var. The agents service sets it to the placeholder. Clients such as npm (`_authToken=${NPM_TOKEN}`) send a header only when the variable has a value. The name is an identifier of letters, digits and underscores, does not start with a digit, and has at most 128 characters. Loader and process variables are reserved: `PATH`, `HOME`, `USER`, `SHELL`, `PWD`, `IFS`, `ENV`, `BASH_ENV`, `PYTHONPATH`, `NODE_OPTIONS`, `KUBECONFIG`, and every name starting with `LD_`, `DYLD_` or `KORA_`. The value is the fixed placeholder `placeholder-credential-injected-by-kora-egress-gateway`, the same value written into rendered kubeconfigs. The agents service reads the name through the connection catalog. The adapter ignores it.
+- `gitBasicUser` is a user name of at most 64 printable ASCII characters with no space or colon, and an empty value is unset. It turns on git classification for the connection. A git request on the connection carries only `Authorization: Basic` with this user and the secret as the password. Every other request carries the configured headers.
 
 The header rules reuse the MCPServer limits and reserved-header list. They live in `internal/platform/connections`. The adapter, the operator webhook and the MCPServer validation import them from there. No feature package imports another.
 
@@ -91,6 +101,7 @@ The upstream authorizes by token scope. The platform distinguishes reads from wr
 
 - Any static-secret HTTP host, with any header format, is reachable through a governed Connection.
 - A read-only grant denies `PUT`. An agent with read access cannot publish a package.
+- On a connection that sets `gitBasicUser`, a read-only grant clones and fetches over git and cannot push.
 
 ### Negative
 

@@ -7,7 +7,9 @@
 // placeholder.
 //
 // Authorization is coarse: GET and HEAD are "read", POST, PUT, PATCH and
-// DELETE are "write". There is no path categorization and no qualifier. See
+// DELETE are "write". On a connection that sets gitBasicUser, a git smart-HTTP
+// fetch is "read" and a push is "write". There is no other path
+// categorization and no qualifier. See
 // docs/adr/2026-11-11-apikey-connection-adapter.md.
 //
 // Rotation is a Secret update, picked up on the next resolve, as for
@@ -16,10 +18,12 @@ package apikey
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	pathpkg "path"
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/credentials"
@@ -61,36 +65,43 @@ func (a *Adapter) Actions() []credentials.ActionDeclaration {
 // Open binds the adapter to one connection, parsing and validating conn.Config.
 // Unknown keys are rejected to catch typos.
 func (a *Adapter) Open(conn credentials.Connection) (credentials.Connector, error) {
-	headers, err := parseConfig(conn.Config)
+	cfg, err := parseConfig(conn.Config)
 	if err != nil {
 		return nil, err
 	}
-	return &connector{adapter: a, conn: conn, headers: headers}, nil
+	return &connector{adapter: a, conn: conn, headers: cfg.Headers, gitBasicUser: cfg.GitBasicUser}, nil
 }
 
-func parseConfig(raw json.RawMessage) ([]platformconns.APIKeyHeader, error) {
+func parseConfig(raw json.RawMessage) (platformconns.APIKeyConfig, error) {
 	cfg, err := platformconns.ParseAPIKeyConfig(raw)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", credentials.ErrInvalidConfig, err)
+		return platformconns.APIKeyConfig{}, fmt.Errorf("%w: %w", credentials.ErrInvalidConfig, err)
 	}
-	return cfg.Headers, nil
+	return cfg, nil
 }
 
 // connector serves one apikey connection.
 type connector struct {
-	adapter *Adapter
-	conn    credentials.Connection
-	headers []platformconns.APIKeyHeader
+	adapter      *Adapter
+	conn         credentials.Connection
+	headers      []platformconns.APIKeyHeader
+	gitBasicUser string
 }
 
-// Classify maps the HTTP method to a coarse read or write action. Anything
-// else, including OPTIONS and protocol upgrades, is unsupported.
+// Classify maps a request by its HTTP method. On a connection with
+// gitBasicUser, a git smart-HTTP fetch is read and a push is write. Anything else, including
+// OPTIONS and protocol upgrades, is unsupported.
 func (c *connector) Classify(req *http.Request) (credentials.Classification, error) {
 	if req == nil {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
 	if isUpgradeRequest(req) {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
+	}
+	if c.gitBasicUser != "" {
+		if action, ok := gitAction(req); ok {
+			return credentials.Classification{Action: action, Git: true}, nil
+		}
 	}
 	switch strings.ToUpper(req.Method) {
 	case http.MethodGet, http.MethodHead:
@@ -100,6 +111,37 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 	default:
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
+}
+
+// gitAction classifies the git smart-HTTP requests of a connection that opts
+// in with gitBasicUser: ref discovery and the pack exchange of a fetch
+// (git-upload-pack) and of a push (git-receive-pack). A fetch POST is read
+// only with git's request content type and no query. Only a canonical path
+// with no percent-encoding is git, so a path under /api/ cannot pass as one
+// through //, dot segments or encoding. ok is false for any other request,
+// which the method rule takes.
+func gitAction(req *http.Request) (action string, ok bool) {
+	path := req.URL.EscapedPath()
+	if path != pathpkg.Clean(path) || strings.Contains(path, "%") || strings.HasPrefix(strings.ToLower(path), "/api/") {
+		return "", false
+	}
+	service := ""
+	switch {
+	case req.Method == http.MethodGet && strings.HasSuffix(path, "/info/refs"):
+		service = req.URL.Query().Get("service")
+	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-upload-pack") && req.URL.RawQuery == "" &&
+		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
+		service = "git-upload-pack"
+	case req.Method == http.MethodPost && strings.HasSuffix(path, "/git-receive-pack"):
+		service = "git-receive-pack"
+	}
+	switch service {
+	case "git-upload-pack":
+		return ActionRead, true
+	case "git-receive-pack":
+		return ActionWrite, true
+	}
+	return "", false
 }
 
 // isUpgradeRequest reports whether req asks the server to switch protocols.
@@ -116,8 +158,9 @@ func isUpgradeRequest(req *http.Request) bool {
 }
 
 // Mint reads the static secret from the mounted Secret and returns one header
-// per configured entry, each prefix + secret. ExpiresAt is left zero: the
-// secret is static. The secret is never logged.
+// per configured entry, each prefix + secret. A git request on a connection
+// with gitBasicUser gets only HTTP Basic with the secret as the password.
+// ExpiresAt is left zero: the secret is static. The secret is never logged.
 func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (credentials.Credential, error) {
 	tok, err := c.adapter.secrets.Resolve(ctx, c.conn.SecretRef)
 	if err != nil {
@@ -134,6 +177,10 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		logging.Field{Key: "run_id", Value: id.RunID},
 	)
 
+	if id.Git && c.gitBasicUser != "" {
+		basic := base64.StdEncoding.EncodeToString([]byte(c.gitBasicUser + ":" + token))
+		return credentials.Credential{Token: token, Headers: []credentials.HeaderValue{{Name: "Authorization", Value: "Basic " + basic}}}, nil
+	}
 	headers := make([]credentials.HeaderValue, 0, len(c.headers))
 	for _, h := range c.headers {
 		headers = append(headers, credentials.HeaderValue{Name: h.Name, Value: h.Prefix + token})

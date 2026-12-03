@@ -1,6 +1,6 @@
 # Integrations: Contract and Projection
 
-**Status:** Accepted (Amended 2026-12-02)  
+**Status:** Accepted (Amended 2026-12-03)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.
@@ -653,6 +653,11 @@ type Header struct {
 An `Events` that also implements `SourceConfigurer` returns the projected `TriggerSource`'s `config` from `SourceConfig`, and its adapter reads the config per source. Plane uses it for the workspace URL its run source links need.
 
 GitHub and Slack return no static headers.
+
+### 14. Shared Webhook Checks
+
+*   `VerifyStandardWebhooks` in the contract package checks a Standard Webhooks v1 signature over `{webhook-id}.{webhook-timestamp}.{body}` with a 5-minute timestamp window. The generic adapter's `standard_webhooks` method and [GitLab Integration](2026-12-03-gitlab-integration.md) call it.
+*   `Verify` returns `ErrOutsideAccount` for an authentic delivery from outside the integration's account. `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
 
 ### Rationale
 

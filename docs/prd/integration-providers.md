@@ -52,3 +52,32 @@ Teams plan and track their work in Plane. With a Plane Integration, agents pick 
 
 - An admin connects a Plane workspace with one Integration, and its triggers and tools work without extra setup.
 - A run started from a Plane comment by a linked person shows that person as its sender and the work item's key.
+
+## GitLab
+
+### Value
+
+Teams keep their code, merge requests and issues in GitLab. With a GitLab Integration, agents pick up issues, merge requests and comments as they happen, clone and push to the group's repositories, and work in GitLab with its own tools. A run shows the issue or merge request it came from and the person who acted on it.
+
+### User Stories
+
+- As a platform admin, I declare one GitLab group as one Integration, and agents read and update its projects, issues and merge requests through GitLab's tools.
+- As a platform admin, I start agent runs when an issue or merge request is opened, updated or gets a comment in the group's projects.
+- As a platform admin, I let an agent clone the group's repositories with a read grant, and push only with a write grant.
+- As an engineer, I link my GitLab account on my profile, and a run started by my comment shows me as its sender.
+- As an engineer, a run started from a merge request or an issue shows its reference, such as `example-org/platform!12`, and opens it in GitLab.
+
+### Scope
+
+- GitLab.com and self-managed GitLab on a public address, version 19.5 or later.
+- Events: issue, merge request, comment and push events from the projects of one group.
+- Groups on every tier. A Premium or Ultimate group sends its events through one signed group webhook. A Free group sends them through a signed webhook on each project.
+- Git: clone and push over HTTPS with the group's credential.
+- Tools: GitLab's own tools, called with the group's credential.
+- Account linking through a GitLab OAuth application. Only members of the group can link.
+- Self-managed GitLab on a private network is out of scope.
+
+### Success
+
+- An admin connects a GitLab group with one Integration, and its triggers, repositories and tools work without extra setup.
+- A run started from a GitLab comment by a linked person shows that person as its sender and the issue or merge request reference.

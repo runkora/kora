@@ -3,6 +3,7 @@ package egressgw
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -184,5 +185,34 @@ func TestProxy_APIKey_UnservedHostFallsThroughToPassthrough(t *testing.T) {
 	}
 	if strings.Contains(f.header(f.unservedHost, "Authorization"), apikeyRealToken) {
 		t.Error("apikey secret leaked to an unserved host")
+	}
+}
+
+// A read grant fetches over git smart-HTTP with HTTP Basic and cannot push.
+func TestProxy_APIKey_GitFetchWithReadGrant(t *testing.T) {
+	f := newAPIKeyFixture(t, heldScopes{"npm:read"}, `{"gitBasicUser":"git"}`)
+	call := func(method, path string) int {
+		req, _ := http.NewRequest(method, f.gateway.URL+path, strings.NewReader("0000"))
+		req.Host = f.servedHost
+		req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("call: %v", err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := call(http.MethodPost, "/g/p.git/git-upload-pack"); got != http.StatusOK {
+		t.Fatalf("fetch status = %d, want 200", got)
+	}
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("git:"+apikeyRealToken))
+	if got := f.header(f.servedHost, "Authorization"); got != want {
+		t.Errorf("upstream Authorization = %q, want %q", got, want)
+	}
+	if got := call(http.MethodPost, "/g/p.git/git-receive-pack"); got != http.StatusForbidden {
+		t.Errorf("push status = %d, want 403", got)
+	}
+	if got := call(http.MethodGet, "/g/p.git/info/refs?service=git-receive-pack"); got != http.StatusForbidden {
+		t.Errorf("push discovery status = %d, want 403", got)
 	}
 }
