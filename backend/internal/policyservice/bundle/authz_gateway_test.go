@@ -660,7 +660,7 @@ func TestGateway_Reason_InvalidToken_NotFrontend(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Identity exchange is mesh-only: the edge must not bypass it
+// Identity exchange and delegation run-token release are mesh-only: the edge must not bypass them
 // ---------------------------------------------------------------------------
 
 func TestGateway_IdentityExchange_NotBypassed(t *testing.T) {
@@ -668,6 +668,7 @@ func TestGateway_IdentityExchange_NotBypassed(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/identity/exchange",
+		"/api/v1/identity/delegation/run/run-123",
 		// Go's router serves the percent-encoded form as exchange; it must not
 		// match a bypass either. Whether Envoy decodes it before the VirtualService
 		// 404 rule is verified on a cluster, not here.
