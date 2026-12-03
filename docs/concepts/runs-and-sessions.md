@@ -43,7 +43,7 @@ stateDiagram-v2
 | `budget_exhausted` | The run reached its budget limit | |
 | `terminated` | A person or the platform terminated the run before it ended | |
 
-An `idle` run is healthy. Its session stays alive waiting for the next message until the idle timeout completes the run, after 20 minutes for a run a person started and 5 minutes for a run a trigger started. A person who messages a triggered run moves it onto the 20 minute timeout. A `budget_exhausted` run has not failed, but has used all the budget it was given.
+An `idle` run is healthy. Its session stays alive waiting for the next message until the idle timeout completes the run, after 20 minutes for a run a person or another agent started and 5 minutes for a run a trigger started. An agent can set its own timeout for the runs a person or another agent starts, and a trigger can set one for the runs it starts. A person who messages a triggered run moves it onto the agent's timeout, else the 20 minute one. A message from another agent leaves the timeout unchanged. A `budget_exhausted` run has not failed, but has used all the budget it was given.
 
 ## Idle agents
 

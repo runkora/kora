@@ -68,7 +68,7 @@ type CreateAgentTypeRequest struct {
 	// built-in default environment.
 	Environments      []AgentEnvironment `json:"environments"`
 	MaxConcurrentRuns int                `json:"max_concurrent_runs"`
-	// IdleTimeoutSecs is the agent's idle timeout, 1 to 86400. Zero leaves it to the install.
+	// IdleTimeoutSecs is the agent's idle timeout for runs a person or another agent starts, 1 to 86400. Zero leaves it to the install.
 	IdleTimeoutSecs int     `json:"idle_timeout_secs"`
 	ModelID         *string `json:"model_id"`
 	// Guardrails sets loop-guard thresholds; omitted fields take the defaults.

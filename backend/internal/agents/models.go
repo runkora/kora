@@ -228,7 +228,8 @@ type AgentType struct {
 	// MaxConcurrentRuns caps the agent's concurrent runs.
 	MaxConcurrentRuns int `json:"max_concurrent_runs"`
 	// IdleTimeoutSecs is how long the agent's runs stay idle before their session closes, when a person or another
-	// agent starts or messages them. Zero takes the install's idle timeout.
+	// agent starts them, or a person messages them. It never applies to a run a trigger started until a person messages it.
+	// Zero takes the install's idle timeout.
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Guardrails are the loop-guard thresholds; unset fields take the platform defaults.
 	Guardrails Guardrails `json:"guardrails"`

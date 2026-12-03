@@ -24,7 +24,7 @@ func TestIdleTimeouts_ForRun(t *testing.T) {
 		{name: "a run a person or another agent started takes the agent's timeout", startedBy: nil, agentSecs: 60, want: 60},
 		{name: "an agent without a timeout falls back to the manual one", startedBy: nil, agentSecs: 0, want: 1200},
 		{name: "a trigger's timeout wins over the agent's", startedBy: &StartedByTrigger{TriggerID: "trig-1", IdleTimeoutSecs: 1800}, agentSecs: 60, want: 1800},
-		{name: "a trigger run without its own timeout takes the agent's", startedBy: &StartedByTrigger{TriggerID: "trig-1"}, agentSecs: 60, want: 60},
+		{name: "a trigger run without its own timeout takes the install's trigger timeout, not the agent's", startedBy: &StartedByTrigger{TriggerID: "trig-1"}, agentSecs: 60, want: 300},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
