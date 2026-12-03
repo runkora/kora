@@ -116,6 +116,19 @@ func checkBudget(b sizeBudget, size int) string {
 	return ""
 }
 
+// checkResponse reports why a tool result is not a usable default response, or
+// "". A tool error or a body that is not JSON fails before size is considered.
+// A pending tool may be cut at the cap, so its body need not parse.
+func checkResponse(b sizeBudget, isError bool, text string) string {
+	if isError {
+		return fmt.Sprintf("%s returned a tool error: %s", b.tool, text)
+	}
+	if b.pending == "" && !json.Valid([]byte(text)) {
+		return fmt.Sprintf("%s default response is not valid JSON", b.tool)
+	}
+	return checkBudget(b, len(text))
+}
+
 func TestDefaultResponsesStayWithinSizeBudget(t *testing.T) {
 	backend := sizeBudgetBackend(t)
 	defer backend.Close()
@@ -134,16 +147,19 @@ func TestDefaultResponsesStayWithinSizeBudget(t *testing.T) {
 				t.Fatalf("no content: %v", resp)
 			}
 			text, _ := content[0].(map[string]any)["text"].(string)
-			size := len(text)
+			isError, _ := result["isError"].(bool)
 			if b.pending != "" {
 				// Not yet shaped: only the cap protects the caller.
-				if size > maxResponseBytes {
-					t.Errorf("%s response is %d bytes, over the %d byte cap", b.tool, size, maxResponseBytes)
+				if isError {
+					t.Errorf("%s returned a tool error: %s", b.tool, text)
 				}
-				t.Logf("%s is %d bytes; default shaped by %s", b.tool, size, b.pending)
+				if len(text) > maxResponseBytes {
+					t.Errorf("%s response is %d bytes, over the %d byte cap", b.tool, len(text), maxResponseBytes)
+				}
+				t.Logf("%s is %d bytes; default shaped by %s", b.tool, len(text), b.pending)
 				return
 			}
-			if msg := checkBudget(b, size); msg != "" {
+			if msg := checkResponse(b, isError, text); msg != "" {
 				t.Error(msg)
 			}
 		})
@@ -165,6 +181,29 @@ func TestSizeBudgetCheckFailsOverBudget(t *testing.T) {
 	capped.pending = "FAC-1"
 	if msg := checkBudget(capped, maxResponseBytes); msg != "" {
 		t.Errorf("a pending tool may reach the cap, got %q", msg)
+	}
+}
+
+func TestSizeBudgetCheckFailsOnToolError(t *testing.T) {
+	b := sizeBudget{tool: "x.get", budget: 1000}
+	if msg := checkResponse(b, false, `{"ok":true}`); msg != "" {
+		t.Errorf("valid small JSON should pass, got %q", msg)
+	}
+	// A short error body is well within budget but must still fail.
+	if msg := checkResponse(b, true, `{"error":"not found"}`); msg == "" {
+		t.Error("a tool error should fail the check")
+	}
+	if msg := checkResponse(b, false, "upstream returned 502"); msg == "" {
+		t.Error("a body that is not JSON should fail the check")
+	}
+	// A pending tool cut at the cap is not valid JSON, and that is allowed.
+	b.pending = "FAC-1"
+	b.budget = 2 * maxResponseBytes
+	if msg := checkResponse(b, false, strings.Repeat("x", 50)); msg != "" {
+		t.Errorf("a pending tool need not return JSON, got %q", msg)
+	}
+	if msg := checkResponse(b, true, "boom"); msg == "" {
+		t.Error("a pending tool that errors should still fail")
 	}
 }
 
