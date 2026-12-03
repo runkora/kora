@@ -2,7 +2,9 @@ package koramcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 
@@ -82,11 +84,19 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 			return jsonResult(jc.Delete(ctx, caller(ctx), base, "/{runID}", nil, a.RunID))
 		})
 
+	registerRunEventTools(srv, base, jc)
+}
+
+// registerRunEventTools wires runs.events and runs.event_get.
+func registerRunEventTools(srv *sdk.Server, base string, jc *korajson.Client) {
 	addTool(srv, "runs.events",
-		"Read a page of a run's recorded events — the conversation (human messages, agent replies), tool calls, and "+
+		"Read a page of a run's recorded events - the conversation (human messages, agent replies), tool calls, and "+
 			"state changes. Long runs have hundreds of events, so this is paginated: it returns at most `limit` events "+
-			"plus `next_seq` and `has_more`. Page forward (or tail a live run) by calling again with after_seq = the "+
-			"previous next_seq.",
+			"plus `next_seq` and `has_more`, and the page is kept under 25 KB by dropping trailing events (has_more is then true). "+
+			"Page forward by calling again with after_seq = the previous next_seq. "+
+			"Tool inputs and results over 2 KB are cut, with a marker holding the original size; call runs.event_get with the "+
+			"event's sequence_no for the full event. event_types (comma-separated, e.g. tool_use,tool_result) keeps only those "+
+			"event types on the page; next_seq still advances over the whole page, so paging does not stall.",
 		func(ctx context.Context, a runEventsArgs) (*sdk.CallToolResult, error) {
 			if a.RunID == "" {
 				return toolError(errors.New("run_id is required")), nil
@@ -98,8 +108,51 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 			if a.Limit > 0 {
 				q.Set("limit", strconv.Itoa(a.Limit))
 			}
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/{runID}/events", q, a.RunID))
+			body, err := jc.Get(ctx, caller(ctx), base, "/{runID}/events", q, a.RunID)
+			if err != nil {
+				return jsonResult(body, err)
+			}
+			shaped, err := shapeRunEvents(body, a.AfterSeq, splitList(a.EventTypes))
+			if err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(shaped, nil)
 		})
+
+	addTool(srv, "runs.event_get",
+		"Get one recorded event of a run by its sequence_no, untruncated (runs.events cuts long tool inputs and results). "+
+			"The result is always valid JSON under 25 KB. An event that fits is returned whole. A longer event comes back as "+
+			"{truncated, total_bytes, offset, next_offset, event_json}, where event_json is a slice of the event's JSON text; "+
+			"call again with offset = next_offset until next_offset is null, and join the slices in order.",
+		func(ctx context.Context, a runEventGetArgs) (*sdk.CallToolResult, error) {
+			if a.RunID == "" || a.SequenceNo < 1 {
+				return toolError(errors.New("run_id and a sequence_no of 1 or more are required")), nil
+			}
+			q := url.Values{"after_seq": {strconv.FormatInt(a.SequenceNo-1, 10)}, "limit": {"1"}}
+			body, err := jc.Get(ctx, caller(ctx), base, "/{runID}/events", q, a.RunID)
+			if err != nil {
+				return jsonResult(body, err)
+			}
+			var page runEventsPage
+			if err = json.Unmarshal(body, &page); err != nil {
+				return toolError(fmt.Errorf("decode run events: %w", err)), nil
+			}
+			if len(page.Events) == 0 || shapedSeq(page.Events[0]) != a.SequenceNo {
+				return toolError(fmt.Errorf("event not found: run %s has no event with sequence_no %d", a.RunID, a.SequenceNo)), nil
+			}
+			ev, err := chunkEvent(page.Events[0], a.Offset)
+			if err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(ev, nil)
+		})
+}
+
+// shapedSeq reads an event's sequence_no.
+func shapedSeq(ev map[string]json.RawMessage) int64 {
+	var n int64
+	_ = json.Unmarshal(ev["sequence_no"], &n)
+	return n
 }
 
 // ── tool argument types (JSON schema is generated from these) ─────────────────
@@ -161,7 +214,14 @@ type sendMessageArgs struct {
 }
 
 type runEventsArgs struct {
-	RunID    string `json:"run_id" jsonschema:"the run id"`
-	AfterSeq int64  `json:"after_seq,omitempty" jsonschema:"return events after this sequence number (0 = from the start); pass the previous response's next_seq to page forward or tail"`
-	Limit    int    `json:"limit,omitempty" jsonschema:"max events to return (default 50, max 200)"`
+	RunID      string `json:"run_id" jsonschema:"the run id"`
+	AfterSeq   int64  `json:"after_seq,omitempty" jsonschema:"return events after this sequence number (0 = from the start); pass the previous response's next_seq to page forward"`
+	Limit      int    `json:"limit,omitempty" jsonschema:"max events to return (default 50, max 200)"`
+	EventTypes string `json:"event_types,omitempty" jsonschema:"comma-separated event types to keep on the page, e.g. human_message,tool_use (optional)"`
+}
+
+type runEventGetArgs struct {
+	RunID      string `json:"run_id" jsonschema:"the run id"`
+	SequenceNo int64  `json:"sequence_no" jsonschema:"the event's sequence_no, from runs.events"`
+	Offset     int    `json:"offset,omitempty" jsonschema:"byte offset into the event's JSON text, from the previous response's next_offset (0 = from the start)"`
 }
