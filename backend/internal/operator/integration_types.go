@@ -112,7 +112,7 @@ type IntegrationPlane struct {
 }
 
 // IntegrationGitLab is one GitLab group, reached with a group service
-// account's fine-grained personal access token.
+// account's personal access token: fine-grained, or legacy with the mcp scope.
 //
 // +kubebuilder:object:generate=true
 type IntegrationGitLab struct {
