@@ -13,12 +13,12 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 // Verification methods a generic source can use (docs/adr/2026-10-27-generic-webhook-source.md).
@@ -39,12 +39,6 @@ const genericEventTypeDefault = "webhook"
 
 // maxGenericPrefixBytes bounds the signature prefix an hmac_sha256 source strips.
 const maxGenericPrefixBytes = 32
-
-// standardWebhooksWindow is the replay window for Standard Webhooks timestamps, the same as Slack's.
-const standardWebhooksWindow = 5 * time.Minute
-
-// standardWebhooksSecretPrefix marks a Standard Webhooks secret. It is optional on a supplied secret.
-const standardWebhooksSecretPrefix = "whsec_"
 
 // headerNamePattern is the RFC 9110 token grammar an HTTP header name follows.
 var headerNamePattern = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
@@ -390,49 +384,11 @@ func (a *genericAdapter) verifyHMAC(secret string, headers http.Header, body []b
 
 // verifyStandardWebhooks checks the Standard Webhooks v1 signature over "{id}.{timestamp}.{body}".
 func (a *genericAdapter) verifyStandardWebhooks(secret string, headers http.Header, body []byte) error {
-	key, err := standardWebhooksKey(secret)
-	if err != nil {
-		return ErrSignatureInvalid
-	}
-	id, ts := headers.Get("webhook-id"), headers.Get("webhook-timestamp")
-	sec, err := strconv.ParseInt(ts, 10, 64)
-	if id == "" || err != nil {
-		return ErrSignatureInvalid
-	}
 	now := time.Now
 	if a.now != nil {
 		now = a.now
 	}
-	if age := now().Sub(time.Unix(sec, 0)); age > standardWebhooksWindow || age < -standardWebhooksWindow {
-		return ErrSignatureInvalid
-	}
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(id + "." + ts + "."))
-	mac.Write(body)
-	want := mac.Sum(nil)
-	for entry := range strings.FieldsSeq(headers.Get("webhook-signature")) {
-		encoded, ok := strings.CutPrefix(entry, "v1,")
-		if !ok {
-			continue
-		}
-		got, err := base64.StdEncoding.DecodeString(encoded)
-		if err == nil && hmac.Equal(got, want) {
-			return nil
-		}
-	}
-	return ErrSignatureInvalid
-}
-
-// standardWebhooksKey decodes a Standard Webhooks secret into its HMAC key.
-func standardWebhooksKey(secret string) ([]byte, error) {
-	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, standardWebhooksSecretPrefix))
-	if err != nil {
-		return nil, fmt.Errorf("%w: signing_secret must be base64, with an optional %s prefix", ErrValidation, standardWebhooksSecretPrefix)
-	}
-	if len(key) == 0 {
-		return nil, fmt.Errorf("%w: signing_secret holds no key", ErrValidation)
-	}
-	return key, nil
+	return integrations.VerifyStandardWebhooks(secret, headers, body, now())
 }
 
 // DeliveryID is the hex SHA-256 of the body. An empty body has no id and is refused.
@@ -464,8 +420,9 @@ func (a *genericAdapter) Schema() []byte { return nil }
 // CheckSuppliedSecret refuses a supplied secret the method cannot use.
 func (a *genericSuppliedAdapter) CheckSuppliedSecret(secret string) error {
 	if a.cfg.Verification.Method == genericStandardWebhooks {
-		_, err := standardWebhooksKey(secret)
-		return err
+		if _, err := integrations.StandardWebhooksKey(secret); err != nil {
+			return fmt.Errorf("%w: signing_secret must be base64, with an optional %s prefix", ErrValidation, integrations.StandardWebhooksSecretPrefix)
+		}
 	}
 	return nil
 }
@@ -479,5 +436,5 @@ func (a *genericSuppliedAdapter) GenerateSecret() (string, error) {
 	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
 		return "", fmt.Errorf("generate secret: %w", err)
 	}
-	return standardWebhooksSecretPrefix + base64.StdEncoding.EncodeToString(buf), nil
+	return integrations.StandardWebhooksSecretPrefix + base64.StdEncoding.EncodeToString(buf), nil
 }

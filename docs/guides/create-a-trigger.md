@@ -18,7 +18,7 @@ A trigger can only start [autonomous agents](../concepts/identity.md#autonomous-
 
 ## Set up the event
 
-For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub and Plane deliveries are checked by HMAC signature, Alertmanager by bearer token and Slack by its signing secret. A GitHub, Slack or Plane source comes from an [integration](integrations.md) a platform admin declares, and the wizard lists it beside the other sources. Creating an Alertmanager or generic webhook source shows its URL and a generated secret once.
+For a webhook or chat command, choose the source the trigger listens on. A source is the kora endpoint a provider posts events to. Several triggers can share one. kora verifies every request before it records a delivery. GitHub and Plane deliveries are checked by HMAC signature, GitLab by its Standard Webhooks signing token, Alertmanager by bearer token and Slack by its signing secret. A GitHub, Slack, Plane or GitLab source comes from an [integration](integrations.md) a platform admin declares, and the wizard lists it beside the other sources. Creating an Alertmanager or generic webhook source shows its URL and a generated secret once.
 
 Then narrow which events start a run:
 
@@ -55,7 +55,7 @@ The prompt is what the run starts with. Insert event fields with `{{ field }}`, 
 
 A trigger on an integration's source can also read who caused the event:
 
-- `{{ meta.sender.name }}` is the name of the GitHub, Slack or Plane account.
+- `{{ meta.sender.name }}` is the name of the GitHub, Slack, Plane or GitLab account.
 - `{{ meta.sender.user_name }}` is the display name of the kora user that account was matched to.
 - `{{ meta.sender.match }}` is how the account was matched: `link`, `email` or `none`.
 

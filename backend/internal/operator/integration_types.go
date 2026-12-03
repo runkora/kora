@@ -7,7 +7,7 @@ import (
 )
 
 // Integration connects the tenant whose namespace holds it to one GitHub
-// organization, one Slack workspace or one Plane workspace. The operator projects it into a
+// organization, one Slack workspace, one Plane workspace or one GitLab group. The operator projects it into a
 // TriggerSource, a Connection and an MCPServer of the same name.
 //
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -39,12 +39,13 @@ type Integration struct {
 // +kubebuilder:validation:XValidation:rule="has(self.github) == (self.provider == 'github')",message="set spec.github for the github provider and for no other."
 // +kubebuilder:validation:XValidation:rule="has(self.slack) == (self.provider == 'slack')",message="set spec.slack for the slack provider and for no other."
 // +kubebuilder:validation:XValidation:rule="has(self.plane) == (self.provider == 'plane')",message="set spec.plane for the plane provider and for no other."
+// +kubebuilder:validation:XValidation:rule="has(self.gitlab) == (self.provider == 'gitlab')",message="set spec.gitlab for the gitlab provider and for no other."
 // +kubebuilder:object:generate=true
 type IntegrationSpec struct {
-	// +kubebuilder:validation:Enum=github;slack;plane
+	// +kubebuilder:validation:Enum=github;slack;plane;gitlab
 	Provider string `json:"provider"`
 	// DisplayName is the account label the console shows. It defaults to
-	// github.owner or plane.workspaceSlug, and a Slack integration requires it.
+	// github.owner, plane.workspaceSlug or gitlab.group, and a Slack integration requires it.
 	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`
@@ -54,6 +55,8 @@ type IntegrationSpec struct {
 	Slack *IntegrationSlack `json:"slack,omitempty"`
 	// +optional
 	Plane *IntegrationPlane `json:"plane,omitempty"`
+	// +optional
+	GitLab *IntegrationGitLab `json:"gitlab,omitempty"`
 	// +optional
 	Tools *IntegrationTools `json:"tools,omitempty"`
 	// AccountLinking is the sign-in client people link their account with.
@@ -106,6 +109,28 @@ type IntegrationPlane struct {
 	APITokenRef dv1.SecretKeyRef `json:"apiTokenRef"`
 	// WebhookSecretRef is the secret Plane shows for the workspace webhook.
 	WebhookSecretRef dv1.SecretKeyRef `json:"webhookSecretRef"`
+}
+
+// IntegrationGitLab is one GitLab group, reached with a group service
+// account's personal access token: fine-grained, or legacy with the mcp scope.
+//
+// +kubebuilder:object:generate=true
+type IntegrationGitLab struct {
+	// Group is the group's full path, such as example-org/platform.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	Group string `json:"group"`
+	// TokenRef is the service account's token. Agents, git, the tool gateway
+	// and identity call GitLab with it.
+	TokenRef dv1.SecretKeyRef `json:"tokenRef"`
+	// WebhookSecretRef is the webhooks' Standard Webhooks signing token (whsec_).
+	WebhookSecretRef dv1.SecretKeyRef `json:"webhookSecretRef"`
+	// MCPToolsets replaces the MCP server's default toolsets
+	// (core, merge_requests, work_items, repository, ci).
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=64
+	// +optional
+	MCPToolsets []string `json:"mcpToolsets,omitempty"`
 }
 
 // IntegrationTools configures the projected MCPServer.

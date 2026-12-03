@@ -104,10 +104,10 @@ func TestHandleCreateSource(t *testing.T) {
 	}
 }
 
-// GitHub, Slack and Plane sources come only from an Integration. The refusal says what to declare.
+// GitHub, Slack, Plane and GitLab sources come only from an Integration. The refusal says what to declare.
 func TestHandleCreateSource_IntegrationOnlyProviderIsRefused(t *testing.T) {
 	c, deps, _ := newTestController(t)
-	for _, provider := range []string{ProviderGitHub, ProviderSlack} {
+	for _, provider := range []string{ProviderGitHub, ProviderSlack, ProviderPlane, ProviderGitLab} {
 		w := call(t, c.handleCreateSource, http.MethodPost, "/trigger-sources", nil,
 			CreateSourceRequest{Name: "standalone", Provider: provider, SigningSecret: "s3cret"})
 		if w.Code != http.StatusBadRequest {
@@ -943,8 +943,8 @@ func TestHandleProviderEventTypes(t *testing.T) {
 		t.Errorf("alertmanager = %+v, want its two types and no senders", am)
 	}
 
-	w = call(t, c.handleProviderEventTypes, http.MethodGet, "/trigger-providers/gitlab/event-types",
-		map[string]string{"provider": "gitlab"}, nil)
+	w = call(t, c.handleProviderEventTypes, http.MethodGet, "/trigger-providers/bitbucket/event-types",
+		map[string]string{"provider": "bitbucket"}, nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("unknown provider status = %d, want 404", w.Code)
 	}
@@ -993,8 +993,8 @@ func TestHandleProviderFields(t *testing.T) {
 		t.Errorf("blank event_type status = %d, want 400", w.Code)
 	}
 
-	w = call(t, c.handleProviderFields, http.MethodGet, "/trigger-providers/gitlab/fields?event_type=push",
-		map[string]string{"provider": "gitlab"}, nil)
+	w = call(t, c.handleProviderFields, http.MethodGet, "/trigger-providers/bitbucket/fields?event_type=push",
+		map[string]string{"provider": "bitbucket"}, nil)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("unknown provider status = %d, want 404", w.Code)
 	}

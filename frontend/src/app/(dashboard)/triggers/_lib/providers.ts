@@ -1,6 +1,6 @@
 /**
  * @tier 3 · triggers-scoped. How each source provider is shown, and which
- * providers the wizard creates a source for. GitHub, Slack and Plane sources
+ * providers the wizard creates a source for. GitHub, Slack, Plane and GitLab sources
  * come from a declared Integration.
  */
 
@@ -40,6 +40,10 @@ export const PROVIDERS: { id: string; name: string; description?: string; icon?:
   {
     id: 'plane',
     name: 'Plane',
+  },
+  {
+    id: 'gitlab',
+    name: 'GitLab',
   },
 ];
 

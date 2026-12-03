@@ -5,18 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"reflect"
 	"testing"
 	"time"
 
-	"k8s.io/apimachinery/pkg/runtime"
-
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
-	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 )
 
 // planeHeaders signs body the way Plane does, for one delivery attempt.
@@ -30,32 +26,13 @@ func planeHeaders(secret, delivery string, body []byte) http.Header {
 	}
 }
 
-// planeSource applies a plane source with the config a Plane Integration projects.
-func planeSource(t *testing.T, sources *SourceService, config string, secret string) (string, declarative.Result) {
-	t.Helper()
-	spec, err := json.Marshal(v1alpha1.TriggerSourceSpec{
-		Provider: ProviderPlane, Enabled: true, SigningSecretRef: v1alpha1.SecretKeyRef{Name: "plane-kora", Key: "secret"},
-		Config: &runtime.RawExtension{Raw: []byte(config)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := sources.Apply(context.Background(), declarative.Item{
-		TenantID: testTenant, Name: "plane-kora", UID: "uid-plane", Generation: 1, Spec: spec, Secret: []byte(secret), Integration: "plane-kora",
-	})
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	return res.ID, res
-}
-
 // A Plane retry carries a new X-Plane-Delivery and the same event_id, and is
 // one delivery. The run it starts links the work item.
 func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	svc, deps := newTestService(t)
 	ctx := context.Background()
 	const secret = "plane_wh_secret"
-	sourceID, res := planeSource(t, deps.sources, `{"workspace_url":"https://plane.example.org/kora"}`, secret)
+	sourceID, res := applySource(t, deps.sources, ProviderPlane, "plane-kora", `{"workspace_url":"https://plane.example.org/kora"}`, secret)
 	if res.Outcome != declarative.OutcomeProjected {
 		t.Fatalf("Apply plane source: outcome %q (%s)", res.Outcome, res.Message)
 	}

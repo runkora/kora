@@ -1,14 +1,14 @@
-# Connect GitHub, Slack and Plane
+# Connect GitHub, Slack, Plane and GitLab
 
-An `Integration` connects a tenant to one GitHub organization, one Slack workspace or one Plane workspace. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools. A Plane integration projects a trigger source, a connection agents use to call the Plane API, and an MCP server that gives agents Plane's tools.
+An `Integration` connects a tenant to one GitHub organization, one Slack workspace, one Plane workspace or one GitLab group. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools. A Plane integration projects a trigger source, a connection agents use to call the Plane API, and an MCP server that gives agents Plane's tools. A GitLab integration projects a trigger source, a connection agents use to call the GitLab API and git, and an MCP server that gives agents GitLab's tools.
 
-GitHub, Slack and Plane are available only as integrations. A `TriggerSource` with the provider `github`, `slack` or `plane`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
+GitHub, Slack, Plane and GitLab are available only as integrations. A `TriggerSource` with the provider `github`, `slack`, `plane` or `gitlab`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one.
 
 ## Name an integration
 
-The projected trigger source, connection and MCP server take the integration's name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, a Slack integration after its workspace, such as `slack-engineering`, and a Plane integration after its workspace, such as `plane-example`.
+The projected trigger source, connection and MCP server take the integration's name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, a Slack integration after its workspace, such as `slack-engineering`, a Plane integration after its workspace, such as `plane-example`, and a GitLab integration after its group, such as `gitlab-example-org`.
 
 ## Declare a GitHub integration
 
@@ -129,18 +129,73 @@ The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-
 - The workspace token acts as the Plane user who created it. Changes an agent makes through it appear in Plane under that user.
 - Declare one integration for each tenant that uses a workspace. Each integration needs its own Plane webhook.
 
+## Declare a GitLab integration
+
+A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Then create a personal access token for it of one of two kinds:
+
+- **Legacy token:** the scopes `api`, `read_repository`, `write_repository` and `mcp`. GitLab.com offers only this kind for a group service account, and its token form does not show `mcp`. A group Owner creates the token through the API:
+
+  ```bash
+  curl -X POST -H "PRIVATE-TOKEN: <owner token>" \
+    "https://gitlab.com/api/v4/groups/<group id>/service_accounts/<user id>/personal_access_tokens" \
+    --data "name=kora" --data "expires_at=2027-12-01" \
+    --data "scopes[]=api" --data "scopes[]=read_repository" --data "scopes[]=write_repository" --data "scopes[]=mcp"
+  ```
+
+- **Fine-grained token:** the MCP tool Execute permission, Member Read, and the repository, merge request and work item permissions agents need. On self-managed GitLab an administrator creates it through `POST /api/v4/users/:id/personal_access_tokens` with `granular_scopes`.
+
+Store the token, the webhook signing token and the OAuth application's secret in a Secret with the label `runkora.io/trigger-source=true`.
+
+```yaml
+apiVersion: runkora.io/v1alpha1
+kind: Integration
+metadata:
+  name: gitlab-example-org
+  namespace: kora-tenant-example
+spec:
+  provider: gitlab
+  gitlab:
+    group: example-org/platform
+    tokenRef: { name: gitlab-example-org, key: token }
+    webhookSecretRef: { name: gitlab-example-org, key: webhook-secret }
+  accountLinking:
+    clientId: gitlab-application-id
+    clientSecretRef: { name: gitlab-example-org, key: client-secret }
+```
+
+- **`gitlab.group`:** the group's full path. Events from projects in the group and its subgroups start runs.
+- **`gitlab.tokenRef`:** the service account's token. Agents call the GitLab API and git with it, the tool gateway sends it to GitLab's MCP server, and kora checks group membership with it.
+- **`gitlab.webhookSecretRef`:** the `whsec_` signing token that kora verifies every delivery's Standard Webhooks signature with.
+- **`gitlab.mcpToolsets`:** the MCP toolsets agents get. The default is `core`, `merge_requests`, `work_items`, `repository` and `ci`.
+- **`accountLinking`:** the client of a GitLab OAuth application with the scope `read_user`. GitLab does not offer `emailMatching`.
+- **`endpoints.api`:** the origin of a self-managed GitLab with no path (e.g. `https://gitlab.example.org`).
+- **`displayName`:** defaults to `gitlab.group`.
+
+Point each webhook at the trigger source's URL, set the `whsec_` signing token on it, and enable issue, merge request, comment and push events. A Premium or Ultimate group uses one group webhook. A Free group, and GitLab CE, set the same signing token on a webhook in each project, in the webhook form or through the API. kora refuses a delivery that carries only a secret token.
+
+The OAuth application's redirect URI is the one a GitHub App uses. The tool gateway sends the token as `Authorization: Bearer` to the GitLab MCP server at `<endpoints.api origin>/api/v4/mcp` or `https://gitlab.com/api/v4/mcp`.
+
+- A GitLab retry carries the same `webhook-id` or `Idempotency-Key` and starts no second run.
+- kora refuses a delivery whose project or group path is outside the group, and the source records the reason. A group webhook's member events name no full path and are accepted under their `event_name`, such as `user_add_to_group`. Any other payload without a path is refused.
+- A trigger listens for `issue`, `merge_request`, `note` or `push`. A confidential issue arrives as `confidential_issue` and a comment on one as `confidential_note`.
+- A run started from an issue, a merge request or a comment on either links it by its reference, such as `example-org/platform!12` or `example-org/platform#7`.
+- The sender is the GitLab user in the payload. Its name is the username.
+- An agent clones and fetches with a `read` grant on the connection and pushes with `write`. Git requests carry the token as HTTP Basic.
+- Changes an agent makes through the token appear in GitLab under the service account.
+- The token expires on the date set in GitLab. Rotate it in GitLab and update the Secret.
+
 ## Override endpoints
 
 `spec.endpoints` points an integration at a self-hosted, enterprise or data-residency system. Every field is optional:
 
-- **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com`, `https://slack.com/api` and `https://api.plane.so`.
-- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize`, `https://slack.com/oauth/v2/authorize` and `<Plane API origin>/auth/o/authorize-app/`.
-- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token`, `https://slack.com/api/oauth.v2.access` and `<Plane API origin>/auth/o/token/`.
-- **`endpoints.mcp`:** the MCP server endpoint. A GitHub or Slack integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server. A Plane integration uses `<endpoints.api origin>/mcp/http/api-key/mcp`.
+- **`endpoints.api`:** the base URL of the system's API. kora mints installation tokens and reads a person's account there. The defaults are `https://api.github.com`, `https://slack.com/api`, `https://api.plane.so` and `https://gitlab.com`.
+- **`endpoints.oauthAuthorize`:** the sign-in page a person is sent to when they link an account. The defaults are `https://github.com/login/oauth/authorize`, `https://slack.com/oauth/v2/authorize`, `<Plane API origin>/auth/o/authorize-app/` and `<GitLab origin>/oauth/authorize`.
+- **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token`, `https://slack.com/api/oauth.v2.access`, `<Plane API origin>/auth/o/token/` and `<GitLab origin>/oauth/token`.
+- **`endpoints.mcp`:** the MCP server endpoint. A GitHub or Slack integration that sets `endpoints.api` and no `endpoints.mcp` projects no MCP server. A Plane integration uses `<endpoints.api origin>/mcp/http/api-key/mcp`, and a GitLab integration `<endpoints.api origin>/api/v4/mcp`.
 
 A value is an `https` URL to a public host name, or a URL to a Service in the integration's own namespace, such as `http://slack-mcp.kora-tenant-example.svc:8080/mcp`. The operator accepts the Service only when it is a `ClusterIP` Service with a selector. `endpoints.mcp` always accepts a Service. `api`, `oauthAuthorize` and `oauthToken` accept one only when the install sets the chart value `integrations.allowInNamespaceProviderEndpoints`. The value is off by default and is meant for development and test clusters that run a stand-in provider.
 
-On a mesh with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com`, `github.com`, `slack.com` and `api.plane.so`, and the operator registers each MCP endpoint host. Add your own `ServiceEntry` in the kora system namespace for an `api`, `oauthAuthorize` or `oauthToken` host you declare.
+On a mesh with `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `api.github.com`, `github.com`, `slack.com`, `api.plane.so` and `gitlab.com`, and the operator registers each MCP endpoint host. Add your own `ServiceEntry` in the kora system namespace for an `api`, `oauthAuthorize` or `oauthToken` host you declare.
 
 ## Start runs from its events
 
@@ -161,7 +216,7 @@ spec:
   promptTemplate: "Review {{ pull_request.html_url }}"
 ```
 
-A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. A trigger on a Plane integration listens for an event such as `workitem.updated` or `workitem.comment.created`. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
+A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. A trigger on a Plane integration listens for an event such as `workitem.updated` or `workitem.comment.created`. A trigger on a GitLab integration listens for an event such as `note` or `merge_request`. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
 
 ## Give agents access
 
@@ -180,7 +235,7 @@ An integration grants nothing by existing. An agent reaches GitHub only with a s
 
 ## Link accounts
 
-A person links their GitHub, Slack or Plane account on their profile in the console by signing in to that system. kora reads the account and then discards the token of that sign-in. A Slack sign-in must be to the integration's workspace, a Plane account must be a member of the integration's workspace, and kora refuses an account that another person has already linked.
+A person links their GitHub, Slack, Plane or GitLab account on their profile in the console by signing in to that system. kora reads the account and then discards the token of that sign-in. A Slack sign-in must be to the integration's workspace, a Plane account must be a member of the integration's workspace, a GitLab account must be an active member of the integration's group and not a bot, and kora refuses an account that another person has already linked.
 
 - Each person holds one account in each integration. Linking a second account replaces the first.
 - **Unlink** on the profile removes the person's link.

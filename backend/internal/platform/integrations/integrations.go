@@ -36,6 +36,7 @@ type Spec struct {
 	GitHub      *GitHubSpec
 	Slack       *SlackSpec
 	Plane       *PlaneSpec
+	GitLab      *GitLabSpec
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -67,6 +68,16 @@ type PlaneSpec struct {
 	WorkspaceSlug    string
 	APITokenRef      SecretKeyRef
 	WebhookSecretRef SecretKeyRef
+}
+
+// GitLabSpec is the gitlab block of an Integration.
+type GitLabSpec struct {
+	// Group is the group's full path, such as example-org/platform.
+	Group            string
+	TokenRef         SecretKeyRef
+	WebhookSecretRef SecretKeyRef
+	// MCPToolsets replaces the default MCP toolsets when set.
+	MCPToolsets []string
 }
 
 // SecretKeyRef names one key of a Secret in the integration's namespace.

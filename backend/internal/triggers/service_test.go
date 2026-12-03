@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/runtime"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 )
@@ -31,22 +33,36 @@ func githubSig(secret string, body []byte) string {
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-// integrationSource projects a source the way an Integration's TriggerSource is
-// applied. GitHub, Slack and Plane sources exist only this way.
-func integrationSource(t *testing.T, sources *SourceService, name, provider, secret string) *SourceResponse {
+// applySource applies a source the way an Integration's TriggerSource is
+// applied, with the config the Integration projects, or none for "".
+func applySource(t *testing.T, sources *SourceService, provider, name, config, secret string) (string, declarative.Result) {
 	t.Helper()
-	spec, err := json.Marshal(v1alpha1.TriggerSourceSpec{
-		Provider: provider, Enabled: true, SigningSecretRef: v1alpha1.SecretKeyRef{Name: name, Key: "secret"},
-	})
+	ts := v1alpha1.TriggerSourceSpec{Provider: provider, Enabled: true, SigningSecretRef: v1alpha1.SecretKeyRef{Name: name, Key: "secret"}}
+	if config != "" {
+		ts.Config = &runtime.RawExtension{Raw: []byte(config)}
+	}
+	spec, err := json.Marshal(ts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	res, err := sources.Apply(ctx, declarative.Item{TenantID: testTenant, Name: name, UID: "uid-" + name, Generation: 1, Spec: spec, Secret: []byte(secret)})
-	if err != nil || res.Outcome != declarative.OutcomeProjected {
-		t.Fatalf("Apply %s source: outcome %q (%s), err %v", provider, res.Outcome, res.Message, err)
+	res, err := sources.Apply(context.Background(), declarative.Item{
+		TenantID: testTenant, Name: name, UID: "uid-" + name, Generation: 1, Spec: spec, Secret: []byte(secret), Integration: name,
+	})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
 	}
-	src, err := sources.GetSource(ctx, testTenant, res.ID)
+	return res.ID, res
+}
+
+// integrationSource projects a source the way an Integration's TriggerSource is
+// applied. GitHub, Slack, Plane and GitLab sources exist only this way.
+func integrationSource(t *testing.T, sources *SourceService, name, provider, secret string) *SourceResponse {
+	t.Helper()
+	id, res := applySource(t, sources, provider, name, "", secret)
+	if res.Outcome != declarative.OutcomeProjected {
+		t.Fatalf("Apply %s source: outcome %q (%s)", provider, res.Outcome, res.Message)
+	}
+	src, err := sources.GetSource(context.Background(), testTenant, id)
 	if err != nil {
 		t.Fatalf("GetSource: %v", err)
 	}

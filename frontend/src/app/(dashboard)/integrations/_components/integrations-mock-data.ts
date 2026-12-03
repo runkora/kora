@@ -34,6 +34,7 @@ const USED_BY: Record<IntegrationProvider, { triggers: number; agents: number }>
   github: { triggers: 5, agents: 5 },
   slack: { triggers: 2, agents: 2 },
   plane: { triggers: 3, agents: 2 },
+  gitlab: { triggers: 4, agents: 3 },
 };
 
 function faultOf(kind: IntegrationFault['kind'], name: string): IntegrationFault {

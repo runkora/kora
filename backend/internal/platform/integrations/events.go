@@ -3,16 +3,75 @@ package integrations
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// ErrSignatureInvalid is returned when a delivery fails signature verification.
-var ErrSignatureInvalid = errors.New("webhook signature verification failed")
+var (
+	// ErrSignatureInvalid is returned when a delivery fails signature verification.
+	ErrSignatureInvalid = errors.New("webhook signature verification failed")
+	// ErrOutsideAccount is returned by Verify for an authentic delivery from
+	// outside the integration's account, such as a project outside its group.
+	ErrOutsideAccount = errors.New("delivery from outside the integration's account")
+	// errStandardWebhooksKey is returned for a Standard Webhooks secret that
+	// does not decode to a key.
+	errStandardWebhooksKey = errors.New("a Standard Webhooks secret must be base64, with an optional whsec_ prefix")
+)
+
+// Standard Webhooks constants. The window bounds how far a delivery's
+// timestamp may be from now.
+const (
+	StandardWebhooksSecretPrefix = "whsec_"
+	standardWebhooksWindow       = 5 * time.Minute
+)
+
+// StandardWebhooksKey decodes a Standard Webhooks secret into its HMAC key.
+func StandardWebhooksKey(secret string) ([]byte, error) {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, StandardWebhooksSecretPrefix))
+	if err != nil || len(key) == 0 {
+		return nil, errStandardWebhooksKey
+	}
+	return key, nil
+}
+
+// VerifyStandardWebhooks checks a Standard Webhooks v1 signature over
+// "{webhook-id}.{webhook-timestamp}.{body}", in constant time, for a delivery
+// whose timestamp is within five minutes of now.
+func VerifyStandardWebhooks(secret string, headers http.Header, body []byte, now time.Time) error {
+	key, err := StandardWebhooksKey(secret)
+	if err != nil {
+		return ErrSignatureInvalid
+	}
+	id, ts := headers.Get("webhook-id"), headers.Get("webhook-timestamp")
+	sec, err := strconv.ParseInt(ts, 10, 64)
+	if id == "" || err != nil {
+		return ErrSignatureInvalid
+	}
+	if age := now.Sub(time.Unix(sec, 0)); age > standardWebhooksWindow || age < -standardWebhooksWindow {
+		return ErrSignatureInvalid
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(id + "." + ts + "."))
+	mac.Write(body)
+	want := mac.Sum(nil)
+	for entry := range strings.FieldsSeq(headers.Get("webhook-signature")) {
+		encoded, ok := strings.CutPrefix(entry, "v1,")
+		if !ok {
+			continue
+		}
+		got, err := base64.StdEncoding.DecodeString(encoded)
+		if err == nil && hmac.Equal(got, want) {
+			return nil
+		}
+	}
+	return ErrSignatureInvalid
+}
 
 // EventAdapter verifies and reads one provider's webhook deliveries. The
 // trigger pipeline (verify, match, template, dispatch, log) is the same for

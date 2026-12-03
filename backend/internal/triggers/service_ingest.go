@@ -13,6 +13,7 @@ import (
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -69,9 +70,9 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	if verifyErr := adapter.Verify(secret, headers, body); verifyErr != nil {
 		// The most common real cause is a mismatched signing secret, and until
 		// now it presented as silence. Counted on the source rather than
-		// recorded as a delivery: this request is unauthenticated, so a row per
-		// request would be an attacker-controlled write (ADR Decision 4).
-		s.recordSourceRejection(ctx, src.ID, "invalid signature")
+		// recorded as a delivery: a refused request is usually unauthenticated,
+		// so a row per request would be an attacker-controlled write (ADR Decision 4).
+		s.recordSourceRejection(ctx, src.ID, verifyRejection(verifyErr))
 		return IngestResult{}, ErrSignatureInvalid
 	}
 
@@ -160,6 +161,15 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	})
 
 	return IngestResult{Outcome: IngestAccepted}, nil
+}
+
+// verifyRejection is the reason a source records for a failed Verify. An
+// authentic delivery from outside the integration's account has its own.
+func verifyRejection(err error) string {
+	if errors.Is(err, integrations.ErrOutsideAccount) {
+		return integrations.ErrOutsideAccount.Error()
+	}
+	return "invalid signature"
 }
 
 // replayWindow is how long a source remembers the bodies it has handled.

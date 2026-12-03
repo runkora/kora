@@ -7,6 +7,7 @@ export const PROVIDER_LABEL: Record<IntegrationProvider, string> = {
   github: 'GitHub',
   slack: 'Slack',
   plane: 'Plane',
+  gitlab: 'GitLab',
 };
 
 /** What the connected account is, in the provider's own words. */
@@ -14,6 +15,7 @@ export const ACCOUNT_KIND: Record<IntegrationProvider, string> = {
   github: 'GitHub organization',
   slack: 'Slack workspace',
   plane: 'Plane workspace',
+  gitlab: 'GitLab group',
 };
 
 type Size = 'sm' | 'md' | 'lg';

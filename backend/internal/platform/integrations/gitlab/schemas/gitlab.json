@@ -1,0 +1,114 @@
+{
+  "events": {
+    "issue": { "$ref": "#/definitions/issue_event" },
+    "confidential_issue": { "$ref": "#/definitions/issue_event" },
+    "merge_request": { "$ref": "#/definitions/merge_request_event" },
+    "note": { "$ref": "#/definitions/note_event" },
+    "confidential_note": { "$ref": "#/definitions/note_event" },
+    "push": { "$ref": "#/definitions/push_event" }
+  },
+  "definitions": {
+    "user": {
+      "type": "object",
+      "description": "The user who caused the event",
+      "properties": {
+        "id": { "type": "integer", "description": "Numeric id of the user" },
+        "username": { "type": "string", "description": "Username, such as dana" },
+        "name": { "type": "string", "description": "Display name of the user" }
+      }
+    },
+    "project": {
+      "type": "object",
+      "description": "The project the event is in",
+      "properties": {
+        "id": { "type": "integer", "description": "Numeric id of the project" },
+        "name": { "type": "string", "description": "Name of the project" },
+        "path_with_namespace": { "type": "string", "description": "Full path of the project, such as example-org/platform" },
+        "web_url": { "type": "string", "description": "URL of the project" },
+        "default_branch": { "type": "string", "description": "Default branch of the project" },
+        "git_http_url": { "type": "string", "description": "HTTPS clone URL of the project" }
+      }
+    },
+    "issue_attributes": {
+      "type": "object",
+      "properties": {
+        "iid": { "type": "integer", "description": "Number of the issue in its project, as in #12" },
+        "title": { "type": "string", "description": "Title of the issue" },
+        "description": { "type": "string", "description": "Description of the issue" },
+        "state": { "type": "string", "description": "State of the issue, opened or closed" },
+        "action": { "type": "string", "description": "What happened: open, close, reopen or update" },
+        "url": { "type": "string", "description": "URL of the issue" },
+        "confidential": { "type": "boolean", "description": "Whether the issue is confidential" }
+      }
+    },
+    "merge_request_attributes": {
+      "type": "object",
+      "properties": {
+        "iid": { "type": "integer", "description": "Number of the merge request in its project, as in !12" },
+        "title": { "type": "string", "description": "Title of the merge request" },
+        "description": { "type": "string", "description": "Description of the merge request" },
+        "state": { "type": "string", "description": "State of the merge request, such as opened or merged" },
+        "action": { "type": "string", "description": "What happened, such as open, update, approved or merge" },
+        "url": { "type": "string", "description": "URL of the merge request" },
+        "source_branch": { "type": "string", "description": "Branch the changes come from" },
+        "target_branch": { "type": "string", "description": "Branch the changes go to" },
+        "draft": { "type": "boolean", "description": "Whether the merge request is a draft" }
+      }
+    },
+    "issue_event": {
+      "type": "object",
+      "properties": {
+        "object_kind": { "type": "string", "description": "Kind of event, issue" },
+        "event_type": { "type": "string", "description": "issue, or confidential_issue for a confidential issue" },
+        "user": { "$ref": "#/definitions/user" },
+        "project": { "$ref": "#/definitions/project" },
+        "object_attributes": { "$ref": "#/definitions/issue_attributes", "description": "The issue" }
+      }
+    },
+    "merge_request_event": {
+      "type": "object",
+      "properties": {
+        "object_kind": { "type": "string", "description": "Kind of event, merge_request" },
+        "user": { "$ref": "#/definitions/user" },
+        "project": { "$ref": "#/definitions/project" },
+        "object_attributes": { "$ref": "#/definitions/merge_request_attributes", "description": "The merge request" }
+      }
+    },
+    "note_event": {
+      "type": "object",
+      "properties": {
+        "object_kind": { "type": "string", "description": "Kind of event, note" },
+        "event_type": { "type": "string", "description": "note, or confidential_note for a comment on a confidential issue" },
+        "user": { "$ref": "#/definitions/user" },
+        "project": { "$ref": "#/definitions/project" },
+        "object_attributes": {
+          "type": "object",
+          "description": "The comment",
+          "properties": {
+            "id": { "type": "integer", "description": "Id of the comment" },
+            "note": { "type": "string", "description": "Text of the comment" },
+            "noteable_type": { "type": "string", "description": "What the comment is on: Issue, MergeRequest, Commit or Snippet" },
+            "action": { "type": "string", "description": "What happened: create or update" },
+            "url": { "type": "string", "description": "URL of the comment" }
+          }
+        },
+        "issue": { "$ref": "#/definitions/issue_attributes", "description": "The issue the comment is on" },
+        "merge_request": { "$ref": "#/definitions/merge_request_attributes", "description": "The merge request the comment is on" }
+      }
+    },
+    "push_event": {
+      "type": "object",
+      "properties": {
+        "object_kind": { "type": "string", "description": "Kind of event, push" },
+        "ref": { "type": "string", "description": "The pushed ref, such as refs/heads/main" },
+        "before": { "type": "string", "description": "Commit the ref pointed at before the push" },
+        "after": { "type": "string", "description": "Commit the ref points at after the push" },
+        "user_id": { "type": "integer", "description": "Numeric id of the user who pushed" },
+        "user_username": { "type": "string", "description": "Username of the user who pushed" },
+        "user_name": { "type": "string", "description": "Display name of the user who pushed" },
+        "total_commits_count": { "type": "integer", "description": "Number of commits in the push" },
+        "project": { "$ref": "#/definitions/project" }
+      }
+    }
+  }
+}

@@ -327,13 +327,14 @@ func TestIntegrationRules(t *testing.T) {
 		githubBlock = "set spec.github for the github provider and for no other."
 		slackBlock  = "set spec.slack for the slack provider and for no other."
 		planeBlock  = "set spec.plane for the plane provider and for no other."
+		gitlabBlock = "set spec.gitlab for the gitlab provider and for no other."
 		immutable   = "provider is immutable."
 		name        = "metadata.name must be a DNS label of at most 52 characters."
 		toolsAuth   = "spec.tools.auth takes headers and no connection."
 	)
 	s, all := structural(t, file)
-	if len(all) != 6 {
-		t.Fatalf("%s has %d rules, want the 6 this test covers", file, len(all))
+	if len(all) != 7 {
+		t.Fatalf("%s has %d rules, want the 7 this test covers", file, len(all))
 	}
 	header := `{name: Authorization, secretRef: {name: s, key: k}}`
 	withAuth := func(auth string) string {
@@ -352,6 +353,9 @@ func TestIntegrationRules(t *testing.T) {
 		{"plane", `{metadata: {name: p}, spec: {provider: plane, plane: {workspaceSlug: kora}}}`, "", nil},
 		{"plane without its block", `{metadata: {name: p}, spec: {provider: plane}}`, "", []string{planeBlock}},
 		{"slack with the plane block", `{metadata: {name: p}, spec: {provider: slack, slack: {teamId: T1}, plane: {workspaceSlug: kora}}}`, "", []string{planeBlock}},
+		{"gitlab", `{metadata: {name: g}, spec: {provider: gitlab, gitlab: {group: example-org}}}`, "", nil},
+		{"gitlab without its block", `{metadata: {name: g}, spec: {provider: gitlab}}`, "", []string{gitlabBlock}},
+		{"plane with the gitlab block", `{metadata: {name: p}, spec: {provider: plane, plane: {workspaceSlug: kora}, gitlab: {group: example-org}}}`, "", []string{gitlabBlock}},
 		{"unchanged provider", github, github, nil},
 		{"changed provider", `{metadata: {name: github-example-org}, spec: {provider: slack, slack: {teamId: T1}}}`, github, []string{immutable}},
 		{"name of 53 characters", `{metadata: {name: ` + strings.Repeat("a", 53) + `}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},
