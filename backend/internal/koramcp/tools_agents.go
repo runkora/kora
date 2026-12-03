@@ -24,7 +24,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 	addTool(srv, "agents.list",
 		"List the agent types (agent definitions) in the caller's tenant as a compact summary: id, slug, name, "+
 			"description, state, can_run and model_id, plus next_cursor when more remain. Filter with slug (exact) or "+
-			"q (substring of slug, name or description); page with limit (default 50) and cursor. Add heavy fields "+
+			"q (substring of slug, name or description); page with limit (default 50) and cursor; results are ordered by id, not newest first. Add heavy fields "+
 			"per agent with include (comma list of system_prompt, mcp_tools, connectors, grant_scopes, or all); "+
 			"agents.get returns one agent in full.",
 		func(ctx context.Context, a listAgentsArgs) (*sdk.CallToolResult, error) {
@@ -33,7 +33,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 
 	addTool(srv, "agents.get",
 		"Get a single agent type by agent_type_id or by slug, including model, scopes, connectivity, and budget. "+
-			"The system prompt is omitted unless include is system_prompt.",
+			"The system prompt is omitted unless include is system_prompt or all.",
 		func(ctx context.Context, a getAgentTypeArgs) (*sdk.CallToolResult, error) {
 			return getAgent(ctx, jc, caller(ctx), base, a)
 		})
@@ -115,7 +115,7 @@ type getAgentArgs struct {
 type getAgentTypeArgs struct {
 	AgentTypeID string `json:"agent_type_id,omitempty" jsonschema:"the agent type id; pass this or slug"`
 	Slug        string `json:"slug,omitempty" jsonschema:"the agent slug (exact match among active agents); pass this or agent_type_id"`
-	Include     string `json:"include,omitempty" jsonschema:"set to system_prompt to add the system prompt (omitted by default)"`
+	Include     string `json:"include,omitempty" jsonschema:"system_prompt or all to add the system prompt (omitted by default)"`
 }
 
 // listAgentsArgs is the input to agents.list.
@@ -359,7 +359,7 @@ func getAgent(ctx context.Context, jc *korajson.Client, c korajson.Caller, base 
 	if a.AgentTypeID == "" && a.Slug == "" {
 		return toolError(errors.New("agent_type_id or slug is required")), nil
 	}
-	inc, err := parseAgentInclude(a.Include, []string{"system_prompt"}, false)
+	inc, err := parseAgentInclude(a.Include, []string{"system_prompt"}, true)
 	if err != nil {
 		return toolError(err), nil
 	}

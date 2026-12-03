@@ -511,10 +511,12 @@ func TestAgentsGetSlugLookupForbiddenIsNotShownAsPolicyReason(t *testing.T) {
 	}
 }
 
-func TestAgentsGetRejectsIncludeThatDoesNothing(t *testing.T) {
-	for _, inc := range []string{"all", "grant_scopes"} {
-		if _, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": inc}); !isErr {
-			t.Errorf("agents.get accepted include=%s", inc)
-		}
+func TestAgentsGetIncludeAllReturnsPromptAndUnknownIncludeIsRejected(t *testing.T) {
+	text, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": "all"})
+	if isErr || !strings.Contains(text, "system_prompt") {
+		t.Errorf("include=all: isErr=%v, prompt missing: %.200s", isErr, text)
+	}
+	if _, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": "grant_scopes"}); !isErr {
+		t.Error("agents.get accepted include=grant_scopes")
 	}
 }
