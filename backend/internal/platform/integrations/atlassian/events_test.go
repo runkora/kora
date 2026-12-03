@@ -130,6 +130,9 @@ func TestDeliveryIDAndEventType(t *testing.T) {
 		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:aa","accountType":"atlassian"},"updateAuthor":{"accountId":"712020:bot","accountType":"app"}}}`: "",
 		// An editor without an account id does not fall back to the author.
 		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:aa","accountType":"atlassian"},"updateAuthor":{"accountType":"app"}}}`: "",
+		// A null editor leaves the author as the actor, and a person editing an app's comment counts.
+		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:aa","accountType":"atlassian"},"updateAuthor":null}}`:                                           "comment_updated",
+		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:bot","accountType":"app"},"updateAuthor":{"accountId":"712020:aa","accountType":"atlassian"}}}`: "comment_updated",
 		// Events outside the schema start nothing, whoever caused them.
 		`{"webhookEvent":"worklog_created","worklog":{"author":{"accountId":"712020:bot","accountType":"app"}}}`: "",
 		`{"webhookEvent":"user_updated","user":{"accountId":"712020:aa","accountType":"atlassian"}}`:             "",
