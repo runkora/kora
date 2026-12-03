@@ -66,7 +66,7 @@ func TestRunsEventsPagesUnderCapWithoutLosingEvents(t *testing.T) {
 	defer backend.Close()
 	var seen []int
 	after := 0
-	for pages := 0; pages < 100; pages++ {
+	for range 100 {
 		text, isErr := runEventTool(t, backend, "runs.events", map[string]any{"run_id": "run-1", "after_seq": after})
 		if isErr {
 			t.Fatal(text)
