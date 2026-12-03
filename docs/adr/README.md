@@ -25,6 +25,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [CI Pipeline and Local Build Parallelisation](2026-07-21-ci-pipeline-and-local-build-parallelisation.md) — `Proposed` · 2026-07-21
 - [Rendered Service Config Files](2026-10-06-rendered-service-config-files.md) — `Accepted` · 2026-10-06
 - [Event Spine](2026-11-06-event-spine.md) — `Accepted (Amended 2026-11-25; internal stream callers and filters)` · 2026-11-06
+- [kora MCP Response Cap and Compact Defaults](2026-12-02-mcp-response-cap-and-compact-defaults.md) — `Accepted` · 2026-12-02
 
 ### Identity, Auth & Tokens
 
@@ -373,5 +374,6 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |
 | 2026-12-02 | [Plane Integration](2026-12-02-plane-integration.md) | Accepted | — |
+| 2026-12-02 | [kora MCP Response Cap and Compact Defaults](2026-12-02-mcp-response-cap-and-compact-defaults.md) | Accepted | — |
 | 2026-12-03 | [GitLab Integration](2026-12-03-gitlab-integration.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
