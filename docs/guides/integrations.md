@@ -188,8 +188,11 @@ The OAuth application's redirect URI is the one a GitHub App uses. The tool gate
 
 An Atlassian integration connects one Atlassian Cloud site, and a tenant connects at most one site. Set it up in Atlassian:
 
-1.  Create a service account under **Directory > Service accounts** in Atlassian Administration, give it access to Jira and Confluence on the site, and create an API key for it with the scopes agents need. Account linking also needs `read:jira-user` and the Jira global permission **Browse users and groups** for the service account.
-2.  In Atlassian Administration, turn on **Atlassian MCP server > Authentication > Allow API token authentication**. Without it, the MCP server lists its tools and refuses every tool call.
+1.  Create a service account under **Directory > Service accounts** in Atlassian Administration and give it access to Jira and Confluence on the site. Create an API key for it with these scopes:
+    - `read:jira-work` and `write:jira-work` for agent calls to the Jira REST API.
+    - `read:jira:agent-interface`, `search:jira:agent-interface`, `write:jira:agent-interface`, `read:confluence:agent-interface`, `search:confluence:agent-interface`, `write:confluence:agent-interface` and `search:rovo:agent-interface` for the MCP tools.
+    - `read:jira-user` for account linking. Account linking also needs the Jira global permission **Browse users and groups** for the service account.
+2.  In Atlassian Administration, open **Connectors > Atlassian MCP server**, and on the **Authentication** tab turn on **Allow API token authentication**. Without it, the MCP server lists its tools and refuses every tool call.
 3.  Create a Jira webhook with a secret for issue and comment events under **Jira settings > System > WebHooks**.
 4.  For account linking, create an OAuth 2.0 (3LO) app in the Atlassian developer console with the User Identity API scope `read:me`, and turn on sharing under **Distribution**.
 
@@ -217,8 +220,8 @@ spec:
 - **`atlassian.cloudId`:** the site's cloud id.
 - **`atlassian.apiKeyRef`:** the service account's API key. Agents call `api.atlassian.com` with it, the tool gateway sends it to the Rovo MCP server, and kora checks a linked person's site access with it.
 - **`atlassian.webhookSecretRef`:** the secret set on the Jira webhook. kora verifies every delivery's `X-Hub-Signature` with it.
-- **`accountLinking`:** the client of the 3LO app. Atlassian does not offer `emailMatching`.
-- **`endpoints.mcp`:** the only endpoint override. Atlassian Data Center is not supported.
+- **`accountLinking`:** the client of the 3LO app. An Atlassian integration refuses `emailMatching`.
+- **`endpoints.mcp`:** the one endpoint an Atlassian integration lets you override.
 - **`displayName`:** defaults to `atlassian.site`.
 
 Point the webhook at the trigger source's URL. The 3LO app's callback URL is the one a GitHub App uses. The tool gateway sends the key as `Authorization: Bearer` to `https://mcp.atlassian.com/v2/mcp?tools=all`. That endpoint lists every tool the key's scopes allow.
@@ -226,7 +229,8 @@ Point the webhook at the trigger source's URL. The 3LO app's callback URL is the
 - A Jira retry carries the same `X-Atlassian-Webhook-Identifier` and starts no second run.
 - kora refuses a delivery whose `self` URLs name another site, and the source records the reason.
 - A trigger listens for `jira:issue_created`, `jira:issue_updated`, `jira:issue_deleted`, `comment_created`, `comment_updated` or `comment_deleted`.
-- A change made by an app, such as Automation for Jira or the service account, starts no run. A `comment_deleted` event names no actor and starts runs whoever deleted the comment.
+- An issue or comment change made by an app, such as Automation for Jira or the service account, or by a service desk customer starts no run. A `comment_deleted` event names no actor and starts runs whoever deleted the comment.
+- Events outside these six, such as worklog events, start no run.
 - A run started from an issue or comment event links the issue by its key, such as `KORA-12`.
 - The sender is the Atlassian account in the payload: the actor of an issue event and the editor or author of a comment.
 - Agents call Jira at `https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/...`, where a `read` grant allows `GET` and `HEAD`. Search with `GET /rest/api/3/search/jql`.

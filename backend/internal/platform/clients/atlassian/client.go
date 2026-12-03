@@ -76,7 +76,7 @@ func (c *Client) ExchangeCode(ctx context.Context, tokenURL, clientID, clientSec
 func (c *Client) CurrentUser(ctx context.Context, apiURL, accessToken string) (Me, error) {
 	var me Me
 	_, err := c.CallJSON(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/me", Header: bearer(accessToken),
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/me", Header: httpclient.BearerHeader(accessToken),
 	}, &me, providerErrors)
 	return me, err
 }
@@ -89,13 +89,7 @@ func (c *Client) JiraUser(ctx context.Context, apiURL, key, cloudID, accountID s
 	_, err := c.CallJSON(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/ex/jira/{cloudId}/rest/api/3/user",
 		Params: []string{cloudID}, Query: url.Values{"accountId": {accountID}, "expand": {"applicationRoles"}},
-		Header: bearer(key),
+		Header: httpclient.BearerHeader(key),
 	}, &user, providerErrors)
 	return user, err
-}
-
-func bearer(token string) http.Header {
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+token)
-	return header
 }

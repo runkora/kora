@@ -9,9 +9,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
-// accountTypeHuman is the accountType of a person's Atlassian account.
-const accountTypeHuman = "atlassian"
-
 // AccountReader links an Atlassian account through the tenant's 3LO app, and
 // checks the account's access to the site with the integration's key.
 type AccountReader struct {
@@ -57,5 +54,5 @@ func (a *AccountReader) IsMember(ctx context.Context, apiURL, key, organization,
 	case err != nil:
 		return false, fmt.Errorf("read jira user: %w", err)
 	}
-	return user.AccountID == externalUserID && user.Active && user.AccountType == accountTypeHuman && user.ApplicationRoles.Size > 0, nil
+	return user.AccountID == externalUserID && user.Active && user.AccountType == accountTypePerson && user.ApplicationRoles.Size > 0, nil
 }

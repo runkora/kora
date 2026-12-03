@@ -34,7 +34,6 @@ func TestValidate(t *testing.T) {
 		"no webhook secret":  func(s *integrations.Spec) { s.Atlassian.WebhookSecretRef.Name = "" },
 		"api override":       func(s *integrations.Spec) { s.Endpoints.API = "https://jira.example.org" },
 		"oauth override":     func(s *integrations.Spec) { s.Endpoints.OAuthToken = "https://auth.example.org/token" },
-		"mcp with a query":   func(s *integrations.Spec) { s.Endpoints.MCP = "https://mcp.example.org/mcp?tools=all" },
 	}
 	for name, mutate := range bad {
 		s := spec()

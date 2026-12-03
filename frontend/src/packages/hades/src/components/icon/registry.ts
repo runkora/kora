@@ -209,13 +209,13 @@ export type IconName =
   | 'git-branch'
   | 'github'
   | 'gitlab'
-  | 'jira'
   | 'globe'
   | 'grip-vertical'
   | 'hard-drive'
   | 'hash'
   | 'heart'
   | 'info'
+  | 'jira'
   | 'key'
   | 'layers'
   | 'layout-dashboard'
@@ -327,13 +327,13 @@ export const ICON_REGISTRY: Record<IconName, LucideIcon> = {
   'git-branch': GitBranch,
   github: GitHubMark,
   gitlab: GitLabMark,
-  jira: JiraMark,
   globe: Globe,
   'grip-vertical': GripVertical,
   'hard-drive': HardDrive,
   hash: Hash,
   heart: Heart,
   info: Info,
+  jira: JiraMark,
   key: KeyRound,
   layers: Layers,
   'layout-dashboard': LayoutDashboard,

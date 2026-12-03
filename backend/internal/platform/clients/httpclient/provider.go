@@ -21,6 +21,13 @@ type ProviderErrors struct {
 	Refused error
 }
 
+// BearerHeader is a request header that carries token as Authorization: Bearer.
+func BearerHeader(token string) http.Header {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	return header
+}
+
 // CallJSON sends one request to a provider and decodes a 200 answer into
 // dest, reading at most 1 MiB. It returns the status the provider answered
 // with, or 0 when no answer came. The body of a refusal is left unread: an

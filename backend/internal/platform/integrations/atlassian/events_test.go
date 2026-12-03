@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -120,10 +122,17 @@ func TestDeliveryIDAndEventType(t *testing.T) {
 		appComment:     "",
 		`{"webhookEvent":"comment_deleted","comment":{"author":{"accountType":"app"}}}`: "comment_deleted",
 		`{"webhookEvent":"jira:issue_created","user":{"accountType":"app"}}`:            "",
-		// An issue or comment event that names no actor account is treated as an app's.
-		`{"webhookEvent":"jira:issue_updated","issue":{"key":"KORA-12"}}`:                            "",
-		`{"webhookEvent":"comment_created","comment":{"body":"x"}}`:                                  "",
-		`{"webhookEvent":"user_updated","user":{"accountId":"712020:aa","accountType":"atlassian"}}`: "user_updated",
+		// An actor that names no account, or is not a person, starts nothing.
+		`{"webhookEvent":"jira:issue_updated","issue":{"key":"KORA-12"}}`:                                                                                                           "",
+		`{"webhookEvent":"comment_created","comment":{"body":"x"}}`:                                                                                                                 "",
+		`{"webhookEvent":"jira:issue_updated","user":{"accountId":"712020:aa"}}`:                                                                                                    "",
+		`{"webhookEvent":"jira:issue_updated","user":{"accountId":"qm:1","accountType":"customer"}}`:                                                                                "",
+		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:aa","accountType":"atlassian"},"updateAuthor":{"accountId":"712020:bot","accountType":"app"}}}`: "",
+		// An editor without an account id does not fall back to the author.
+		`{"webhookEvent":"comment_updated","comment":{"author":{"accountId":"712020:aa","accountType":"atlassian"},"updateAuthor":{"accountType":"app"}}}`: "",
+		// Events outside the schema start nothing, whoever caused them.
+		`{"webhookEvent":"worklog_created","worklog":{"author":{"accountId":"712020:bot","accountType":"app"}}}`: "",
+		`{"webhookEvent":"user_updated","user":{"accountId":"712020:aa","accountType":"atlassian"}}`:             "",
 	} {
 		if got := a.EventType(nil, []byte(body)); got != want {
 			t.Errorf("EventType(%s) = %q, want %q", body, got, want)
@@ -164,7 +173,8 @@ func TestSiteURL(t *testing.T) {
 	a := sourceAdapter(t)
 	for raw, want := range map[string]bool{
 		"https://example-org.atlassian.net/rest/api/2/issue/1":                              true,
-		"https://EXAMPLE-ORG.atlassian.net/rest/api/2/issue/1":                              true,
+		"https://EXAMPLE-ORG.atlassian.net/rest/api/2/issue/1":                              false,
+		"https://example-orK.atlassian.net/rest":                                            false,
 		"https://api.atlassian.com/ex/jira/" + cloudID + "/rest/api/2/issue/1":              true,
 		"https://api.atlassian.com/ex/jira/" + cloudID + "/../other/rest/api/2/issue/1":     false,
 		"https://api.atlassian.com/ex/jira/" + cloudID + "/%2e%2e/other/rest/api/2/issue/1": false,
@@ -196,11 +206,10 @@ func TestSourceLinks(t *testing.T) {
 	}
 }
 
-func TestSchemaParses(t *testing.T) {
-	var schema struct {
-		Events map[string]any `json:"events"`
-	}
-	if err := json.Unmarshal(sourceAdapter(t).Schema(), &schema); err != nil || len(schema.Events) != 6 {
-		t.Errorf("schema = %v events, %v", len(schema.Events), err)
+func TestSchemaEvents(t *testing.T) {
+	want := []string{"comment_created", "comment_deleted", "comment_updated", "jira:issue_created", "jira:issue_deleted", "jira:issue_updated"}
+	got := slices.Sorted(maps.Keys(schemaEvents))
+	if !slices.Equal(got, want) {
+		t.Errorf("schema events = %v, want %v", got, want)
 	}
 }

@@ -3,7 +3,6 @@ package operator
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"reflect"
 	"strings"
@@ -498,10 +497,19 @@ func TestIntegrationProjectsAtlassianChildren(t *testing.T) {
 	if err := checkIntegrationRules(ctx, f.c, srv); err != nil {
 		t.Errorf("the projected query string is refused: %v", err)
 	}
-	copied := srv.DeepCopy()
-	copied.Spec.Endpoint = "https://mcp.example.org/mcp?tools=all"
-	if err := checkIntegrationRules(ctx, f.c, copied); !errors.Is(err, ErrMCPServerQueryNotOwned) {
-		t.Errorf("an edited query endpoint = %v, want ErrMCPServerQueryNotOwned", err)
+	if err := NewMCPServerAggregator(f.c, logging.NewLoggerWithOutput(io.Discard)).Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := f.c.Get(ctx, client.ObjectKey{Namespace: systemNamespace, Name: aggregatedMCPServersConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	var servers []mcpServerRegistryEntry
+	if err := json.Unmarshal([]byte(cm.Data[aggregatedMCPServersConfigMapKey]), &servers); err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0].Endpoint != "https://mcp.atlassian.com/v2/mcp?tools=all" || servers[0].Integration != integ.Name {
+		t.Errorf("servers.json = %s", cm.Data[aggregatedMCPServersConfigMapKey])
 	}
 
 	entries := f.registry(t)

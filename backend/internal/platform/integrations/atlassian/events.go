@@ -19,9 +19,9 @@ const (
 	cloudIDKey = "cloudId"
 	// signaturePrefix is the only X-Hub-Signature method the adapter checks.
 	signaturePrefix = "sha256="
-	// accountTypeApp marks an app's account, such as Automation for Jira or
-	// a service account.
-	accountTypeApp = "app"
+	// accountTypePerson is the accountType of a person's Atlassian account.
+	// An app, such as a service account, and a service desk customer have others.
+	accountTypePerson = "atlassian"
 )
 
 // ErrInvalidConfig is returned for a source config without a site and its cloudId.
@@ -105,7 +105,7 @@ func (a *atlassianAdapter) siteURL(raw string) bool {
 	if !canonicalPath(p) {
 		return false
 	}
-	if strings.EqualFold(u.Hostname(), a.site) {
+	if u.Hostname() == a.site {
 		return true
 	}
 	return u.Hostname() == apiHost && strings.HasPrefix(p, "/ex/jira/"+a.cloudID+"/")
@@ -126,12 +126,13 @@ func (a *atlassianAdapter) DeliveryID(headers http.Header, _ []byte) string {
 }
 
 // actorPath is the path of the account that caused the event: the comment's
-// last editor, else its author, on a comment create or update, and user on an
-// issue event. Other events, such as a comment delete, name no actor.
+// last editor when the payload has one, else its author, on a comment create
+// or update, and user on an issue event. Other events, such as a comment
+// delete, name no actor.
 func actorPath(event string, doc any) string {
 	switch {
 	case event == "comment_created" || event == "comment_updated":
-		if integrations.ResolvePath(doc, "comment.updateAuthor.accountId") != "" {
+		if integrations.ResolveNode(doc, "comment.updateAuthor") != nil {
 			return "comment.updateAuthor"
 		}
 		return "comment.author"
@@ -141,16 +142,19 @@ func actorPath(event string, doc any) string {
 	return ""
 }
 
-// EventType is the body's webhookEvent, such as jira:issue_updated. An issue
-// or comment event whose actor is an app, or names no account, has none and
-// matches no trigger. An agent's own changes through the service account then
-// start no run.
+// EventType is the body's webhookEvent, such as jira:issue_updated, for an
+// event the schema covers. Any other event, and an event whose actor is not a
+// person with an account id, has none and matches no trigger. An agent's own
+// changes through the service account, an app, then start no run.
 func (a *atlassianAdapter) EventType(_ http.Header, body []byte) string {
 	var doc any
 	_ = json.Unmarshal(body, &doc)
 	event := integrations.ResolvePath(doc, "webhookEvent")
+	if !schemaEvents[event] {
+		return ""
+	}
 	path := actorPath(event, doc)
-	if path != "" && (integrations.ResolvePath(doc, path+".accountId") == "" || integrations.ResolvePath(doc, path+".accountType") == accountTypeApp) {
+	if path != "" && (integrations.ResolvePath(doc, path+".accountId") == "" || integrations.ResolvePath(doc, path+".accountType") != accountTypePerson) {
 		return ""
 	}
 	return event
@@ -158,6 +162,21 @@ func (a *atlassianAdapter) EventType(_ http.Header, body []byte) string {
 
 //go:embed schemas/atlassian.json
 var atlassianSchema []byte
+
+// schemaEvents are the event types the schema covers.
+var schemaEvents = func() map[string]bool {
+	var schema struct {
+		Events map[string]json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal(atlassianSchema, &schema); err != nil {
+		panic("atlassian schema: " + err.Error())
+	}
+	events := make(map[string]bool, len(schema.Events))
+	for e := range schema.Events {
+		events[e] = true
+	}
+	return events
+}()
 
 // Schema is a hand-written schema of the Jira issue and comment payloads.
 func (a *atlassianAdapter) Schema() []byte { return atlassianSchema }

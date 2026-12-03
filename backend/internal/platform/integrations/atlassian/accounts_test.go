@@ -53,10 +53,15 @@ func TestAccountReader_SignIn(t *testing.T) {
 	}
 }
 
-func TestAccountReader_InactiveRefused(t *testing.T) {
-	reader, url, _ := stub(t, map[string]string{"/me": `{"account_id":"712020:aa","account_status":"inactive"}`})
-	if _, err := reader.Account(context.Background(), url, integrations.OAuthToken{AccessToken: "t"}); !errors.Is(err, integrations.ErrSignInRefused) {
-		t.Errorf("Account = %v, want ErrSignInRefused", err)
+func TestAccountReader_AccountRefused(t *testing.T) {
+	for name, me := range map[string]string{
+		"inactive":      `{"account_id":"712020:aa","account_status":"inactive"}`,
+		"no account id": `{"account_id":"","account_status":"active"}`,
+	} {
+		reader, url, _ := stub(t, map[string]string{"/me": me})
+		if _, err := reader.Account(context.Background(), url, integrations.OAuthToken{AccessToken: "t"}); !errors.Is(err, integrations.ErrSignInRefused) {
+			t.Errorf("%s: Account = %v, want ErrSignInRefused", name, err)
+		}
 	}
 }
 
@@ -70,6 +75,7 @@ func TestAccountReader_IsMember(t *testing.T) {
 		{"person without product access", `{"accountId":"712020:aa","accountType":"atlassian","active":true,"applicationRoles":{"size":0}}`, false},
 		{"deactivated person", `{"accountId":"712020:aa","accountType":"atlassian","active":false,"applicationRoles":{"size":1}}`, false},
 		{"app account", `{"accountId":"712020:aa","accountType":"app","active":true,"applicationRoles":{"size":1}}`, false},
+		{"customer account", `{"accountId":"712020:aa","accountType":"customer","active":true,"applicationRoles":{"size":1}}`, false},
 		{"another account", `{"accountId":"712020:bb","accountType":"atlassian","active":true,"applicationRoles":{"size":1}}`, false},
 	}
 	for _, tc := range tests {
@@ -88,5 +94,10 @@ func TestAccountReader_IsMember(t *testing.T) {
 	reader, url, _ := stub(t, nil)
 	if got, err := reader.IsMember(context.Background(), url, "sa-key", cloudID, "712020:aa"); got || err != nil {
 		t.Errorf("unknown account IsMember = %v, %v", got, err)
+	}
+	// A failed read other than a 404 refuses the sign-in.
+	reader, url, _ = stub(t, map[string]string{"/ex/jira/" + cloudID + "/rest/api/3/user": `not json`})
+	if got, err := reader.IsMember(context.Background(), url, "sa-key", cloudID, "712020:aa"); got || err == nil {
+		t.Errorf("failed read IsMember = %v, %v, want an error", got, err)
 	}
 }
