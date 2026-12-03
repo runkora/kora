@@ -16,7 +16,7 @@ GitLab facts the decision rests on:
 *   **Webhooks:** A project webhook exists on every tier. A group webhook exists on Premium and Ultimate and fires for every project in the group and its subgroups. GitLab sends a hook's secret token in plain text as `X-Gitlab-Token`, and from 19.0 a hook can also hold a signing token. With a signing token GitLab signs each delivery with Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`). An admin can set a project webhook's signing token to a chosen `whsec_` value on CE 19.6.2.
 *   **Delivery headers:** `Idempotency-Key` (17.4) and `webhook-id` (19.0) carry the same value, and a retry reuses it.
 *   **Payloads:** The body's `object_kind` names the event (`issue`, `merge_request`, `note`, `push`). A comment on a confidential issue carries `event_type: confidential_note`, and a confidential issue carries `event_type: confidential_issue`. Most events carry a `user` object with `id` and `username`, and a push carries `user_id` and `user_username`. The numeric user id is stable across renames. A project event carries `project.path_with_namespace`. A group-level event on a group webhook carries no `project`: a subgroup event names its full path in `full_path`, a project event names `path_with_namespace` at the top level, a group token event names `group.full_path`, and a member event names only the group's last path segment in `group_path`. No payload carries a group id or a role for its actor.
-*   **Tokens:** A fine-grained personal access token (GA in 19.2, every tier) is scoped to selected groups and projects and to per-resource permissions. It serves the REST API, git over HTTPS and the MCP server. A group service account takes no seat and holds personal access tokens. A personal access token expires within 365 days by default. Group and project access tokens and legacy personal access tokens get `403` from the MCP server.
+*   **Tokens:** A fine-grained personal access token (GA in 19.2, every tier) is scoped to selected groups and projects and to per-resource permissions. It serves the REST API, git over HTTPS and the MCP server. A legacy personal access token with the scopes `api`, `read_repository`, `write_repository` and `mcp` serves the same three. A group service account takes no seat and holds personal access tokens. On GitLab.com a group service account's token takes only legacy scopes, and the token form hides `mcp` while the API accepts it. A personal access token expires within 365 days by default. Group and project access tokens get `403` from the MCP server.
 *   **Git over HTTPS:** GitLab CE 19.6.2 answers `401` to a git smart-HTTP request that sends the token as `Authorization: Bearer` or `PRIVATE-TOKEN`, and accepts it as the password of HTTP Basic with any user name. The REST API and the MCP server refuse the token as HTTP Basic.
 *   **MCP:** GitLab serves an MCP server at `/api/v4/mcp` on the instance origin (GA in 19.5, every tier). It takes `Authorization: Bearer`, and the request header `X-Gitlab-Enabled-Mcp-Server-Toolsets` selects toolsets. Its default toolsets are `core`, `merge_requests`, `work_items`, `repository`, `ci` and `duo_agent_platform`. `wikis` and `code_security` serve Ultimate features, and `orbit` is opt-in.
 *   **OAuth applications:** An OAuth application signs a person in at `/oauth/authorize` and `/oauth/token` on the instance origin. With scope `read_user`, `GET /api/v4/user` returns the person's `id`, `username`, `state` and `bot`. The authorize request takes no group, and any GitLab user can complete a sign-in.
@@ -37,7 +37,7 @@ GitLab facts the decision rests on:
 
 ### Decision 1: The Credential
 
-*   **Option A (chosen):** A group service account's fine-grained personal access token sits in a Secret, and an admin rotates it. The connection and the MCP server send the same Secret key.
+*   **Option A (chosen):** A group service account's personal access token sits in a Secret, and an admin rotates it. A fine-grained or a legacy personal access token serves, with the permissions or scopes in section 2. The connection and the MCP server send the same Secret key.
 *   **Option B (rejected):** kora holds an OAuth refresh token and mints 2-hour access tokens. The token acts as the person who granted it. GitLab rotates the refresh token on every use, and the egress gateway would need persistent state for it.
 *   **Option C (rejected):** A group access token. The MCP server refuses it, and tools would need a second credential.
 
@@ -125,6 +125,11 @@ spec:
 
 ### 2. Credential
 
+`gitlab.tokenRef` is a group service account's personal access token of one of two kinds:
+
+*   A fine-grained token with the MCP tool Execute permission, `read_member`, and the repository, merge request and work item permissions agents need.
+*   A legacy token with the scopes `api`, `read_repository`, `write_repository` and `mcp`. GitLab.com issues only this kind to a group service account.
+
 The GitLab definition projects a `Connection` with adapter `apikey` and the Secret key `gitlab.tokenRef`. Its base host is `gitlab.com` or the host of `spec.endpoints.api`. A REST request carries the default `Authorization: Bearer <token>`. `Tools.MintsFromConnection` is false, and kora does not rotate the token.
 
 ### 3. Git
@@ -162,7 +167,7 @@ The default MCP endpoint is `<endpoints.api origin>/api/v4/mcp`, and `https://gi
 
 *   The authorize URL is `<api origin>/oauth/authorize` and the token URL is `<api origin>/oauth/token`, with scope `read_user`. `spec.endpoints.oauthAuthorize` and `spec.endpoints.oauthToken` replace them.
 *   The reader exchanges the code with the `authorization_code` grant and reads `GET /api/v4/user`. The link key is the numeric `id`, and the display name is the `username`. A `bot` account and an account whose `state` is not `active` are refused.
-*   The reader implements `MemberChecker`. `IsMember` reads the group membership with the integration's token and accepts a member whose `state` is `active` and whose `membership_state` is empty or `active`. A person outside the group gets `ErrWrongOrganization`. The token needs the `read_member` permission for the check.
+*   The reader implements `MemberChecker`. `IsMember` reads the group membership with the integration's token and accepts a member whose `state` is `active` and whose `membership_state` is empty or `active`. A person outside the group gets `ErrWrongOrganization`. A legacy token reads members with `api` or `read_api`, and a fine-grained one with `read_member`.
 *   For an integration that declares `accountLinking`, the operator copies `gitlab.tokenRef` to the `kora-integration-secrets` key `<namespace>.<name>.bot-token`.
 *   The typed client is `backend/internal/platform/clients/gitlab`.
 
