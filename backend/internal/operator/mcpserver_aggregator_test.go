@@ -48,12 +48,6 @@ func TestValidateMCPServerSpec(t *testing.T) {
 			wantErr:   ErrMCPServerBadEndpoint,
 		},
 		{
-			name:      "query string rejected",
-			spec:      MCPServerSpec{Endpoint: "https://mcp.example.com/mcp?key=s3cret"},
-			namespace: "kora-tenant-acme",
-			wantErr:   ErrMCPServerBadEndpoint,
-		},
-		{
 			name:      "empty query rejected",
 			spec:      MCPServerSpec{Endpoint: "https://mcp.example.com/mcp?"},
 			namespace: "kora-tenant-acme",

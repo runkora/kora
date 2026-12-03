@@ -207,7 +207,7 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 		entry.AccountLinking = &integrationAccountLinking{
 			ClientID:        al.ClientID,
 			EmailMatching:   al.EmailMatching,
-			ExternalAccount: account,
+			ExternalAccount: integrations.LinkAccount(def, spec),
 			AuthorizeURL:    oauth.AuthorizeURL,
 			TokenURL:        oauth.TokenURL,
 			APIURL:          oauth.APIURL,

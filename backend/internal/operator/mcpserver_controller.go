@@ -100,8 +100,8 @@ func (r *MCPServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// must be excluded (e.g. it was valid before and the spec just regressed).
 	vErr := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace)
 	if vErr == nil {
-		vErr = checkAuthConnectionOwner(ctx, r.Client, srv)
-		if vErr != nil && !errors.Is(vErr, ErrMCPServerConnectionNotOwned) {
+		vErr = checkIntegrationRules(ctx, r.Client, srv)
+		if vErr != nil && !refusedByIntegrationRules(vErr) {
 			return ctrl.Result{}, vErr
 		}
 	}

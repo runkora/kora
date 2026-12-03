@@ -81,3 +81,30 @@ Teams keep their code, merge requests and issues in GitLab. With a GitLab Integr
 
 - An admin connects a GitLab group with one Integration, and its triggers, repositories and tools work without extra setup.
 - A run started from a GitLab comment by a linked person shows that person as its sender and the issue or merge request reference.
+
+## Atlassian
+
+### Value
+
+Teams track work in Jira and write it up in Confluence. With an Atlassian Integration, agents pick up Jira issues as they are created, change or get comments, and read and update Jira issues and Confluence pages with Atlassian's own tools. A run shows the issue it came from and the person who acted on it.
+
+### User Stories
+
+- As a platform admin, I declare our Atlassian Cloud site as one Integration, and agents read and update its Jira issues and Confluence pages through Atlassian's tools.
+- As a platform admin, I start agent runs when a Jira issue is created or updated or gets a comment.
+- As a platform admin, I let an agent read Jira issues with a read grant, and comment on them only with a write grant.
+- As an engineer, I link my Atlassian account on my profile, and a run started by my comment shows me as its sender.
+- As an engineer, a run started from a Jira issue shows its key, such as `KORA-12`, and opens it in Jira.
+
+### Scope
+
+- One Atlassian Cloud site per tenant.
+- Events: Jira issue and comment events from one site. Changes made by apps start no runs.
+- Tools: Atlassian's own Jira and Confluence tools, called with the site's service account.
+- Account linking through the team's Atlassian OAuth app. Only people with product access on the site can link.
+- Confluence events, Data Center and Jira Service Management are out of scope.
+
+### Success
+
+- An admin connects an Atlassian site with one Integration, and its triggers and tools work without extra setup.
+- A run started from a Jira comment by a linked person shows that person as its sender and the issue key.

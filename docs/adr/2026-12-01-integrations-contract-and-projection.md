@@ -659,6 +659,22 @@ GitHub and Slack return no static headers.
 *   `VerifyStandardWebhooks` in the contract package checks a Standard Webhooks v1 signature over `{webhook-id}.{webhook-timestamp}.{body}` with a 5-minute timestamp window. The generic adapter's `standard_webhooks` method and [GitLab Integration](2026-12-03-gitlab-integration.md) call it.
 *   `Verify` returns `ErrOutsideAccount` for an authentic delivery from outside the integration's account. `kora-triggers` records "delivery from outside the integration's account" on the source and answers as for an invalid signature.
 
+### 15. Projected Query Strings and Account Ids
+
+[Atlassian Integration](2026-12-03-atlassian-integration.md) is the first integration that needs both rules.
+
+*   A definition's default MCP endpoint may carry a query string. The query is a constant of the definition and holds no spec value. The operator accepts an `MCPServer` endpoint with a query string only when the server passes the projection check of section 8 and its endpoint equals the endpoint its `Integration` projects. Every other `MCPServer` with a query string stays `Invalid`.
+*   `ValidateEndpoints` refuses a declared `spec.endpoints.mcp` with a query string.
+*   An `Accounts` that implements the optional interface `AccountIdentifier` returns the outside account id from `AccountID(spec)`. The operator writes it to the registry entry as `account_linking.external_account`. Identity passes it to the reader, sends it as the `OrganizationParam` and compares it with a signed-in account's `Organization`. Without the interface, `external_account` is `Validator.Account`.
+
+```go
+// AccountIdentifier is implemented by an Accounts whose outside API names the
+// account by an id other than its console label.
+type AccountIdentifier interface {
+	AccountID(spec Spec) string
+}
+```
+
 ### Rationale
 
 Projection into the three existing kinds keeps every enforcement point on the code and the scope names that exist. A declared-only surface matches the two child kinds that have no write API. The definition package is the one place that records what an outside system provides, and the operator, identity and the gateways read it without importing each other.
