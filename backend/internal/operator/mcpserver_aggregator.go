@@ -375,7 +375,7 @@ func resolveTenantID(namespace string, nsToTenant map[string]string) (string, bo
 // validateMCPServerSpec checks an MCPServer spec against the name and namespace
 // it was applied under. It is the single source of truth for both the per-CR
 // Status the reconciler sets and the aggregator's include/exclude decision.
-// It accepts a query string: every caller runs checkIntegrationRules first.
+// It accepts a query string. Every caller also runs checkIntegrationRules.
 func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if len(name) > maxLabelValueLength {
 		return ErrMCPServerNameTooLong

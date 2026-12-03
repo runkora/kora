@@ -47,7 +47,7 @@ Atlassian facts the decision rests on:
 ### Decision 3: The Credential
 
 *   **Option A (chosen):** A service account's API key sits in a Secret, and an admin rotates it. The connection and the MCP server send the same Secret key.
-*   **Option B (rejected):** A service account's OAuth client credentials mint 60-minute tokens. It needs a new minting adapter, and the Rovo MCP server documents only the API key.
+*   **Option B (rejected):** A service account's OAuth client credentials mint 60-minute tokens. It needs a new minting adapter.
 *   **Option C (rejected):** A person's scoped API token serves the connection and the MCP server. Every agent action would appear in Atlassian as that person.
 
 ### Decision 4: The MCP Endpoint
@@ -68,7 +68,7 @@ Atlassian facts the decision rests on:
 
 ### Decision 7: Deliveries Caused by an App
 
-*   **Option A (chosen):** An issue or comment delivery whose actor has `accountType: app`, or names no account, has no event type and matches no trigger.
+*   **Option A (chosen):** A delivery whose actor is not a person has no event type and matches no trigger. So has a delivery of an event outside the schema.
 *   **Option B (rejected):** The delivery fires triggers without a sender. A comment an agent posts through the service account would start another run.
 
 ### Decision 8: Checking the Linked Account's Site
@@ -123,12 +123,12 @@ spec:
 The `atlassian` adapter lives in `backend/internal/platform/integrations/atlassian`. The Atlassian definition implements `SourceConfigurer` and writes `site` and `cloudId` to the projected `TriggerSource` config.
 
 *   **Verify:** The adapter cuts the `sha256=` prefix from `X-Hub-Signature` and calls `VerifyHexHMACSHA256`. A missing header and any other method are refused.
-*   **Site:** After the signature check, the adapter reads the `self` URL of each top-level object in the body. A URL passes on the host `site`, compared in lower case, or under `https://api.atlassian.com/ex/jira/<cloudId>/`. The adapter returns `integrations.ErrOutsideAccount` for a delivery with no `self` URL or with a URL that does not pass.
+*   **Site:** After the signature check, the adapter reads the `self` URL of each top-level object in the body. A URL passes on the host `site`, compared exactly, or under `https://api.atlassian.com/ex/jira/<cloudId>/`. The adapter returns `integrations.ErrOutsideAccount` for a delivery with no `self` URL or with a URL that does not pass.
 *   **Delivery id:** `X-Atlassian-Webhook-Identifier`.
-*   **Event type:** The body's `webhookEvent`. It is "" for an issue or comment event whose actor's `accountType` is `app` or whose actor has no `accountId`.
+*   **Event type:** The body's `webhookEvent` when it is one of the six schema events. It is "" for any other event. It is also "" for a `jira:issue_*`, `comment_created` or `comment_updated` event whose actor has no `accountId` or an `accountType` other than `atlassian`.
 *   **Self URLs:** A `self` URL passes only over `https`, with no port or userinfo and a path that is canonical and unescaped.
 *   **Secret:** The adapter implements `IssuedSecret`.
-*   **Sender:** The actor is `user` on a `jira:issue_*` event and `comment.updateAuthor` else `comment.author` on `comment_created` and `comment_updated`. Any other event, such as `comment_deleted` or a user event, has no sender. The `accountId` is the `ID` and the `ExternalID`, and `displayName` is the `Name`. The sender has no roles.
+*   **Sender:** The actor is `user` on a `jira:issue_*` event and `comment.updateAuthor` when the payload has one, else `comment.author`, on `comment_created` and `comment_updated`. Any other event, such as `comment_deleted` or a user event, has no sender. The `accountId` is the `ID` and the `ExternalID`, and `displayName` is the `Name`. The sender has no roles.
 *   **Schema:** A hand-written schema in `schemas/atlassian.json` covers `jira:issue_created`, `jira:issue_updated`, `jira:issue_deleted`, `comment_created`, `comment_updated` and `comment_deleted`.
 *   **Run source link:** A run started from an issue or comment event links `https://<site>/browse/<issue.key>` with the issue key as its label, such as `KORA-12`. `kora-agents` accepts the run source provider `atlassian`, and the console shows the Jira mark for it.
 
@@ -170,7 +170,8 @@ A `TriggerSource` with provider `atlassian` exists only as an `Integration`'s ch
 *   Agent actions through the key appear in Jira as the service account.
 *   The key expires within 365 days. An admin issues a new key in Atlassian and updates the Secret.
 *   The key is shared by agent calls, tool calls and identity's user reads, against Atlassian's rate limits.
-*   Changes made by Jira Automation and other apps start no runs.
+*   Changes made by Jira Automation, other apps and Jira Service Management customers start no runs.
+*   Worklog, attachment, link and other events outside the schema start no runs.
 *   A trigger on `comment_deleted` fires whoever deleted the comment, the service account included.
 *   A renamed site refuses deliveries until `atlassian.site` is updated.
 *   The Rovo MCP server lists only the tools the key's scopes allow. An org admin enables API token authentication for it.
