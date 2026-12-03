@@ -11,7 +11,7 @@ deploy/local/
 ├── fixtures/      # Example tenant workload
 ├── integrations/  # Integration resources for the example tenant (GitHub)
 ├── marketplace/   # SkillMarketplace for the example tenant
-├── observability/ # LGTM stack the platform exports telemetry to
+├── observability/ # opt-in LGTM stack (OBSERVABILITY=1)
 └── tenants/       # KoraTenant resources
 ```
 

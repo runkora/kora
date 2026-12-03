@@ -45,6 +45,9 @@ releases:
       {{- range (.Values | get "cniValuesFiles" list) }}
       - {{ . }}
       {{- end }}
+      {{- if and (eq .Environment.Name "local") (eq (env "OBSERVABILITY" | default "") "1") }}
+      - values/kora.observability.local.yaml
+      {{- end }}
 
   - name: spire
     namespace: spire-system
