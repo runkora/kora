@@ -66,9 +66,9 @@ Atlassian facts the decision rests on:
 *   **Option A (chosen):** The adapter refuses a verified delivery whose `self` URLs name another host, and the source records the reason.
 *   **Option B (rejected):** The delivery is stored and matches no trigger. A webhook from another site is a misconfiguration, and a stored delivery hides it from the admin.
 
-### Decision 7: Deliveries Caused by an App
+### Decision 7: Deliveries Not Caused by a Person
 
-*   **Option A (chosen):** A delivery whose actor is not a person has no event type and matches no trigger. So has a delivery of an event outside the schema.
+*   **Option A (chosen):** A delivery whose actor is not a person has no event type and matches no trigger. A delivery of an event outside the schema has none either.
 *   **Option B (rejected):** The delivery fires triggers without a sender. A comment an agent posts through the service account would start another run.
 
 ### Decision 8: Checking the Linked Account's Site
@@ -170,7 +170,7 @@ A `TriggerSource` with provider `atlassian` exists only as an `Integration`'s ch
 *   Agent actions through the key appear in Jira as the service account.
 *   The key expires within 365 days. An admin issues a new key in Atlassian and updates the Secret.
 *   The key is shared by agent calls, tool calls and identity's user reads, against Atlassian's rate limits.
-*   Changes made by Jira Automation, other apps and Jira Service Management customers start no runs.
+*   Issue and comment changes made by Jira Automation, other apps and Jira Service Management customers start no runs.
 *   Worklog, attachment, link and other events outside the schema start no runs.
 *   A trigger on `comment_deleted` fires whoever deleted the comment, the service account included.
 *   A renamed site refuses deliveries until `atlassian.site` is updated.
