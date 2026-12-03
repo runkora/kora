@@ -184,6 +184,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03)` · 2026-12-01
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
+- [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
 
 ### Frontend & Design System
 
@@ -376,4 +377,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-02 | [Plane Integration](2026-12-02-plane-integration.md) | Accepted | — |
 | 2026-12-02 | [kora MCP Response Cap and Compact Defaults](2026-12-02-mcp-response-cap-and-compact-defaults.md) | Accepted | — |
 | 2026-12-03 | [GitLab Integration](2026-12-03-gitlab-integration.md) | Accepted | — |
+| 2026-12-03 | [Atlassian Integration](2026-12-03-atlassian-integration.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
