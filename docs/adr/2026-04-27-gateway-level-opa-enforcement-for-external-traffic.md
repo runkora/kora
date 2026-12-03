@@ -222,7 +222,6 @@ allow if _is_frontend_host
 _is_platform_internal_path if {
     some prefix in [
         "/health",
-        "/api/v1/identity/exchange",
         "/api/v1/identity/.well-known/",
         "/api/v1/policy/bundles/",
     ]
@@ -344,7 +343,7 @@ spec:
 Two bypass categories are handled directly in `authz_gateway.rego` with no registration mechanism required:
 
 - **Frontend host** — all traffic to `orbit.local.clearroute.io` is passed through. The BFF is a trusted internal service managing its own session auth.
-- **Health checks and platform infrastructure** — `GET /health` (registered outside all middleware on every service) and the existing platform-internal paths (`/api/v1/identity/exchange`, `/.well-known/`, `/api/v1/policy/bundles/`) are hardcoded in the `_is_platform_internal_path` rule.
+- **Health checks and platform infrastructure** — `GET /health` (registered outside all middleware on every service) and the existing platform-internal paths (`/.well-known/`, `/api/v1/policy/bundles/`) are hardcoded in the `_is_platform_internal_path` rule. `/api/v1/identity/exchange` is not bypassed at the edge: it is mesh-only and authorized by the sidecar policy.
 
 All other paths without a matching route registration receive `deny:no_route_match`. Services with additional unauthenticated paths beyond `/health` must be added to the `_is_platform_internal_path` list in `authz_gateway.rego` via a pull request — this is expected to be rare and intentionally requires an explicit code change rather than a runtime registration.
 

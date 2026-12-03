@@ -421,6 +421,7 @@ var (
 	ErrRefreshTokenRevoked         = errors.New("refresh token revoked")
 	ErrTokenRevoked                = errors.New("token has been revoked")
 	ErrInvalidToken                = errors.New("invalid token")
+	ErrIngressGatewayPrincipal     = errors.New("ingress gateway identity is not a valid exchange principal")
 	ErrOIDCNotConfigured           = errors.New("federated authentication not configured")
 	ErrAuthorizationPending        = errors.New("authorization_pending")
 	ErrSlowDown                    = errors.New("slow_down")

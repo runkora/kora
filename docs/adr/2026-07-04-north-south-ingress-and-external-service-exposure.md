@@ -116,10 +116,12 @@ api.<domain>
   /v1/mcp                                               → kora-tool-gateway
   /api/v1/identity/oauth/,
     /api/v1/identity/device, /api/v1/identity/session,
-    /api/v1/identity/exchange, /api/v1/identity/.well-known/jwks.json,
+    /api/v1/identity/.well-known/jwks.json,
     /api/v1/webhooks/                                   → kora-identity
   /v1/ (chat, models, completions, …)                  → kora-inference-gateway
 ```
+
+`/api/v1/identity/exchange` and `/api/v1/identity/delegation/run/` are **mesh-only** and are not exposed on `api.`: the VirtualService answers them with a 404 ahead of the identity route, and the edge OPA bundle does not bypass them. Both trust the XFCC header, which for a request entering through the public gateway carries the gateway's own SVID. In-mesh callers reach kora-identity by service DNS and are unaffected.
 
 The `/api/v1/webhooks/` route moves here from the frontend VS; the frontend VS returns to a pure catch-all. Routes that are BFF-mediated (PAT management, user lookup, the session endpoints the BFF calls east-west) are **not** exposed on `api.` — only genuinely external callers' routes are. The root `/.well-known/*` discovery namespace is owned by the edge VS and routed by suffix (§6).
 

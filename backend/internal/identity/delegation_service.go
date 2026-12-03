@@ -239,6 +239,11 @@ func (s *Service) DelegationTokenForRun(ctx context.Context, r *http.Request, ru
 	}
 	span.SetAttributes(observability.PrincipalIDKey.String(principal.ID))
 
+	if err = refuseIngressGateway(principal); err != nil {
+		observability.RecordFailure(span, err, ErrIngressGatewayPrincipal)
+		return nil, err
+	}
+
 	issuance, err := s.delegations.GetActiveByRunID(ctx, runID)
 	if err != nil {
 		if errors.Is(err, ErrDelegationNotFound) {
