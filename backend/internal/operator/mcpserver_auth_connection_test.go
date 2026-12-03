@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -103,6 +104,29 @@ func TestCheckEndpointQuery(t *testing.T) {
 		if err := checkIntegrationRules(ctx, f.c, s); !errors.Is(err, ErrMCPServerQueryNotOwned) || !refusedByIntegrationRules(err) {
 			t.Errorf("%s: checkIntegrationRules = %v, want ErrMCPServerQueryNotOwned", name, err)
 		}
+	}
+
+	// The reconciler marks the hand-written server Invalid, and the registry leaves it out.
+	if err := f.c.Create(ctx, &mine); err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	r := &MCPServerReconciler{Client: f.c, Scheme: f.c.Scheme(), PodReader: f.c, Aggregator: NewMCPServerAggregator(f.c, logger), Logger: logger}
+	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&mine)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.Get(ctx, client.ObjectKeyFromObject(&mine), &mine); err != nil {
+		t.Fatal(err)
+	}
+	if mine.Status.Phase != MCPServerPhaseInvalid {
+		t.Errorf("hand-written query server phase = %q", mine.Status.Phase)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := f.c.Get(ctx, client.ObjectKey{Namespace: systemNamespace, Name: aggregatedMCPServersConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cm.Data[aggregatedMCPServersConfigMapKey], "s3cret") {
+		t.Errorf("servers.json holds the hand-written query: %s", cm.Data[aggregatedMCPServersConfigMapKey])
 	}
 }
 

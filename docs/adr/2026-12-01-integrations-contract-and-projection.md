@@ -663,9 +663,9 @@ GitHub and Slack return no static headers.
 
 [Atlassian Integration](2026-12-03-atlassian-integration.md) is the first integration that needs both rules.
 
-*   A definition's default MCP endpoint may carry a query string. The operator accepts an `MCPServer` endpoint with a query string only when the server passes the projection check of section 8 and its endpoint equals the endpoint its `Integration` projects. Every other `MCPServer` with a query string stays `Invalid`.
+*   A definition's default MCP endpoint may carry a query string. The query is a constant of the definition and holds no spec value. The operator accepts an `MCPServer` endpoint with a query string only when the server passes the projection check of section 8 and its endpoint equals the endpoint its `Integration` projects. Every other `MCPServer` with a query string stays `Invalid`.
 *   `ValidateEndpoints` refuses a declared `spec.endpoints.mcp` with a query string.
-*   An `Accounts` that implements the optional interface `AccountIdentifier` returns the outside account id from `AccountID(spec)`. The operator writes it to the registry entry as `account_linking.external_account`, and identity passes it to the reader. Without the interface, `external_account` is `Validator.Account`.
+*   An `Accounts` that implements the optional interface `AccountIdentifier` returns the outside account id from `AccountID(spec)`. The operator writes it to the registry entry as `account_linking.external_account`. Identity passes it to the reader, sends it as the `OrganizationParam` and compares it with a signed-in account's `Organization`. Without the interface, `external_account` is `Validator.Account`.
 
 ```go
 // AccountIdentifier is implemented by an Accounts whose outside API names the

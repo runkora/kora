@@ -11,6 +11,34 @@ import (
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/slack"
 )
 
+// cloudAccounts is an Accounts whose outside API names the account by an id.
+type cloudAccounts struct{}
+
+func (cloudAccounts) OAuth(integrations.Endpoints) integrations.OAuthConfig {
+	return integrations.OAuthConfig{}
+}
+func (cloudAccounts) AccountID(integrations.Spec) string { return "cloud-1" }
+
+// labelValidator is a Validator whose console label is the spec's display name.
+type labelValidator struct{}
+
+func (labelValidator) Validate(integrations.Spec) error   { return nil }
+func (labelValidator) Account(s integrations.Spec) string { return s.DisplayName }
+
+// The registry's external_account is the AccountIdentifier id when the
+// Accounts has one, and the console label otherwise.
+func TestLinkAccount(t *testing.T) {
+	spec := integrations.Spec{DisplayName: "example-org"}
+	withID := integrations.Definition{Validator: labelValidator{}, Accounts: cloudAccounts{}}
+	if got := integrations.LinkAccount(withID, spec); got != "cloud-1" {
+		t.Errorf("with AccountIdentifier = %q", got)
+	}
+	d, _ := integrations.ByProvider("github")
+	if got := integrations.LinkAccount(d, githubSpec()); got != "example-org" {
+		t.Errorf("without AccountIdentifier = %q", got)
+	}
+}
+
 func githubSpec() integrations.Spec {
 	return integrations.Spec{
 		Name: "github-example-org", Namespace: "kora-tenant-example",

@@ -166,7 +166,8 @@ type Credentials interface {
 // Tools is the MCP server an integration projects.
 type Tools interface {
 	// DefaultEndpoint is the outside system's hosted MCP server, or ""
-	// when the declared resource must give one.
+	// when the declared resource must give one. A query string in it is a
+	// constant of the definition and never holds a spec value.
 	DefaultEndpoint(spec Spec) string
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
@@ -193,12 +194,14 @@ type Accounts interface {
 // AccountIdentifier is implemented by an Accounts whose outside API names the
 // account by an id other than its console label, such as Atlassian's cloudId.
 type AccountIdentifier interface {
-	// AccountID is the outside account id identity passes to the reader.
+	// AccountID is the registry's external_account: the account identity
+	// passes to the reader, sends as the OAuth OrganizationParam and compares
+	// with a signed-in account's Organization.
 	AccountID(spec Spec) string
 }
 
-// LinkAccount is the outside account id identity passes to an integration's
-// reader: AccountIdentifier's id, else the console label.
+// LinkAccount is the registry's external_account for an integration:
+// AccountIdentifier's id, else the console label.
 func LinkAccount(d Definition, spec Spec) string {
 	if ai, ok := d.Accounts.(AccountIdentifier); ok {
 		return ai.AccountID(spec)

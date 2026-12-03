@@ -60,7 +60,7 @@ var (
 	// carries userinfo or ends in an empty query. Credentials in the URL would
 	// reach logs and errors. The message never repeats the endpoint. A query
 	// string is checked with the owning Integration in checkEndpointQuery.
-	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo")
+	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
 	// ErrMCPServerForwardNotGlobal is returned when a tenant-namespaced CR sets
@@ -292,7 +292,8 @@ type mcpServerSkip struct {
 // "" for kora-system, the owning tenant otherwise), validates the spec, and
 // returns the sorted registry entries plus the excluded servers (with reasons).
 // A server is excluded when its namespace has no active owning tenant
-// (orphaned/suspended) or its spec is invalid.
+// (orphaned/suspended) or its spec is invalid. The servers have passed
+// checkIntegrationRules.
 func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpServerRegistryEntry, []mcpServerSkip) {
 	var entries []mcpServerRegistryEntry
 	var skipped []mcpServerSkip
@@ -374,6 +375,7 @@ func resolveTenantID(namespace string, nsToTenant map[string]string) (string, bo
 // validateMCPServerSpec checks an MCPServer spec against the name and namespace
 // it was applied under. It is the single source of truth for both the per-CR
 // Status the reconciler sets and the aggregator's include/exclude decision.
+// It accepts a query string: every caller runs checkIntegrationRules first.
 func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if len(name) > maxLabelValueLength {
 		return ErrMCPServerNameTooLong
