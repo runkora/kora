@@ -1,7 +1,7 @@
 /**
  * @tier 3 · triggers-scoped. How each source provider is shown, and which
- * providers the wizard creates a source for. GitHub, Slack, Plane and GitLab sources
- * come from a declared Integration.
+ * providers the wizard creates a source for. GitHub, Slack, Plane, GitLab and
+ * Atlassian sources come from a declared Integration.
  */
 
 import type { IconName } from '@runkora/hades';
@@ -44,6 +44,10 @@ export const PROVIDERS: { id: string; name: string; description?: string; icon?:
   {
     id: 'gitlab',
     name: 'GitLab',
+  },
+  {
+    id: 'atlassian',
+    name: 'Atlassian',
   },
 ];
 
