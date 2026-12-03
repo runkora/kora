@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -26,12 +27,36 @@ func cacheProvisioner(client *fake.Clientset) *K8sProvisioner {
 		workloads: newWorkloadCache(client, agentTypeLabel), pool: newWorkloadCache(client, poolLabel)}
 }
 
-// cachedProvisioner is a provisioner over client whose caches have synced.
+// cachedProvisioner is a provisioner over client whose caches have synced and whose informer watches are registered.
+// The informers open their watches after the list that syncs them, and the fake tracker does not replay history to a
+// new watcher, so a write between the list and the watch would never reach the cache.
 func cachedProvisioner(t *testing.T, client *fake.Clientset) *K8sProvisioner {
 	t.Helper()
+	watching := make(chan struct{}, 16)
+	// Mirrors the default watch reactor of the fake clientset, and signals once the watcher is registered.
+	client.PrependWatchReactor("*", func(action k8stesting.Action) (bool, watch.Interface, error) {
+		var opts metav1.ListOptions
+		if watchAction, ok := action.(k8stesting.WatchActionImpl); ok {
+			opts = watchAction.ListOptions
+		}
+		w, err := client.Tracker().Watch(action.GetResource(), action.GetNamespace(), opts)
+		if err != nil {
+			return false, nil, err
+		}
+		watching <- struct{}{}
+		return true, w, nil
+	})
 	p := cacheProvisioner(client)
 	if err := p.SyncWorkloadCache(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+	// SyncWorkloadCache starts three informers: bound pods, pool pods and pool Deployments.
+	for range 3 {
+		select {
+		case <-watching:
+		case <-t.Context().Done():
+			t.Fatal("workload cache informer watches were not registered")
+		}
 	}
 	return p
 }
@@ -142,7 +167,7 @@ func TestAgentPodsMakesNoAPIRead(t *testing.T) {
 			t.Fatalf("agent-%d: pods %+v, err %v", i, pods, err)
 		}
 	}
-	// The informers open their watches after the list that syncs them, so a watch may land after synced.
+	// The watches are registered before cachedProvisioner returns, so any watch action is already in synced.
 	var reads []k8stesting.Action
 	for _, a := range client.Actions()[synced:] {
 		if a.GetVerb() != "watch" {
