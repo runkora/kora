@@ -7,7 +7,8 @@ import (
 )
 
 // Integration connects the tenant whose namespace holds it to one GitHub
-// organization, one Slack workspace, one Plane workspace or one GitLab group. The operator projects it into a
+// organization, one Slack workspace, one Plane workspace, one GitLab group or
+// one Atlassian Cloud site. The operator projects it into a
 // TriggerSource, a Connection and an MCPServer of the same name.
 //
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -40,12 +41,14 @@ type Integration struct {
 // +kubebuilder:validation:XValidation:rule="has(self.slack) == (self.provider == 'slack')",message="set spec.slack for the slack provider and for no other."
 // +kubebuilder:validation:XValidation:rule="has(self.plane) == (self.provider == 'plane')",message="set spec.plane for the plane provider and for no other."
 // +kubebuilder:validation:XValidation:rule="has(self.gitlab) == (self.provider == 'gitlab')",message="set spec.gitlab for the gitlab provider and for no other."
+// +kubebuilder:validation:XValidation:rule="has(self.atlassian) == (self.provider == 'atlassian')",message="set spec.atlassian for the atlassian provider and for no other."
 // +kubebuilder:object:generate=true
 type IntegrationSpec struct {
-	// +kubebuilder:validation:Enum=github;slack;plane;gitlab
+	// +kubebuilder:validation:Enum=github;slack;plane;gitlab;atlassian
 	Provider string `json:"provider"`
 	// DisplayName is the account label the console shows. It defaults to
-	// github.owner, plane.workspaceSlug or gitlab.group, and a Slack integration requires it.
+	// github.owner, plane.workspaceSlug, gitlab.group or atlassian.site, and a
+	// Slack integration requires it.
 	// +kubebuilder:validation:MaxLength=128
 	// +optional
 	DisplayName string `json:"displayName,omitempty"`
@@ -57,6 +60,8 @@ type IntegrationSpec struct {
 	Plane *IntegrationPlane `json:"plane,omitempty"`
 	// +optional
 	GitLab *IntegrationGitLab `json:"gitlab,omitempty"`
+	// +optional
+	Atlassian *IntegrationAtlassian `json:"atlassian,omitempty"`
 	// +optional
 	Tools *IntegrationTools `json:"tools,omitempty"`
 	// AccountLinking is the sign-in client people link their account with.
@@ -131,6 +136,26 @@ type IntegrationGitLab struct {
 	// +kubebuilder:validation:items:MaxLength=64
 	// +optional
 	MCPToolsets []string `json:"mcpToolsets,omitempty"`
+}
+
+// IntegrationAtlassian is one Atlassian Cloud site, reached with a service
+// account's API key.
+//
+// +kubebuilder:object:generate=true
+type IntegrationAtlassian struct {
+	// Site is the site's host, such as example-org.atlassian.net.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Site string `json:"site"`
+	// CloudID is the site's cloud id, a lower-case UUID.
+	// +kubebuilder:validation:MinLength=36
+	// +kubebuilder:validation:MaxLength=36
+	CloudID string `json:"cloudId"`
+	// APIKeyRef is the service account's API key. Agents, the tool gateway
+	// and identity call Atlassian with it.
+	APIKeyRef dv1.SecretKeyRef `json:"apiKeyRef"`
+	// WebhookSecretRef is the secret set on the site's Jira admin webhooks.
+	WebhookSecretRef dv1.SecretKeyRef `json:"webhookSecretRef"`
 }
 
 // IntegrationTools configures the projected MCPServer.

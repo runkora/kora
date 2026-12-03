@@ -46,6 +46,7 @@ func TestAuthorizeRunSources(t *testing.T) {
 		{"long label refused", serviceCtx(), []RunSource{{Kind: RunSourcePullRequest, URL: srcPR.URL, Label: strings.Repeat("a", agentsclient.MaxRunSourceLabelRunes+1)}}, ErrRunSourcesInvalid, 0},
 		{"known provider accepted", serviceCtx(), []RunSource{{Kind: RunSourcePullRequest, URL: srcPR.URL, Label: "PR #12", Provider: RunSourceProviderGitHub}}, nil, 1},
 		{"gitlab provider accepted", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "example-org/platform!1", Provider: RunSourceProviderGitLab}}, nil, 1},
+		{"atlassian provider accepted", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "KORA-12", Provider: RunSourceProviderAtlassian}}, nil, 1},
 		{"unknown provider refused", serviceCtx(), []RunSource{{Kind: RunSourcePullRequest, URL: srcPR.URL, Label: "PR #12", Provider: "bitbucket"}}, ErrRunSourcesInvalid, 0},
 		{"too many refused", serviceCtx(), tooMany, ErrRunSourcesInvalid, 0},
 	}

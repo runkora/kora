@@ -1,0 +1,176 @@
+package atlassian
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+)
+
+const site = "example-org.atlassian.net"
+
+// Payloads in the shape Jira Cloud admin webhooks send, cut to the fields the adapter reads.
+const (
+	issueUpdated = `{"webhookEvent":"jira:issue_updated","issue_event_type_name":"issue_generic",` +
+		`"user":{"self":"https://example-org.atlassian.net/rest/api/2/user?accountId=712020:aa","accountId":"712020:aa","displayName":"Dana Lee","accountType":"atlassian"},` +
+		`"issue":{"id":"10001","self":"https://example-org.atlassian.net/rest/api/2/issue/10001","key":"KORA-12"}}`
+	commentCreated = `{"webhookEvent":"comment_created",` +
+		`"comment":{"self":"https://example-org.atlassian.net/rest/api/2/issue/10001/comment/10100",` +
+		`"author":{"accountId":"712020:aa","displayName":"Dana Lee","accountType":"atlassian"},` +
+		`"updateAuthor":{"accountId":"712020:aa","displayName":"Dana Lee","accountType":"atlassian"}},` +
+		`"issue":{"id":"10001","self":"https://example-org.atlassian.net/rest/api/2/issue/10001","key":"KORA-12"}}`
+	appComment = `{"webhookEvent":"comment_created",` +
+		`"comment":{"self":"https://example-org.atlassian.net/rest/api/2/issue/10001/comment/10101",` +
+		`"author":{"accountId":"712020:bot","displayName":"kora agent","accountType":"app"}},` +
+		`"issue":{"self":"https://example-org.atlassian.net/rest/api/2/issue/10001","key":"KORA-12"}}`
+	otherSite = `{"webhookEvent":"jira:issue_updated","user":{"accountId":"712020:aa","accountType":"atlassian"},` +
+		`"issue":{"self":"https://other.atlassian.net/rest/api/2/issue/10001","key":"KORA-12"}}`
+	mixedSites = `{"webhookEvent":"jira:issue_updated",` +
+		`"user":{"self":"https://other.atlassian.net/rest/api/2/user?accountId=x","accountId":"x","accountType":"atlassian"},` +
+		`"issue":{"self":"https://example-org.atlassian.net/rest/api/2/issue/10001","key":"KORA-12"}}`
+	noSelf = `{"webhookEvent":"jira:issue_updated","issue":{"key":"KORA-12"}}`
+	// REST answers through api.atlassian.com carry self URLs under the site's cloudId.
+	apiHostIssue = `{"webhookEvent":"jira:issue_updated","user":{"accountId":"712020:aa","accountType":"atlassian"},` +
+		`"issue":{"self":"https://api.atlassian.com/ex/jira/` + cloudID + `/rest/api/2/issue/10001","key":"KORA-12"}}`
+	otherCloudIssue = `{"webhookEvent":"jira:issue_updated","user":{"accountId":"712020:aa","accountType":"atlassian"},` +
+		`"issue":{"self":"https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555/rest/api/2/issue/1","key":"KORA-12"}}`
+)
+
+func sourceAdapter(t *testing.T) *atlassianAdapter {
+	t.Helper()
+	a, err := (&atlassianAdapter{}).ForSource(map[string]any{"site": site, "cloudId": cloudID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.(*atlassianAdapter)
+}
+
+func sign(secret, body string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(body))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func TestVerify(t *testing.T) {
+	const secret = "It's a Secret to Everybody"
+	a := sourceAdapter(t)
+	header := func(v string) http.Header {
+		h := http.Header{}
+		if v != "" {
+			h.Set("X-Hub-Signature", v)
+		}
+		return h
+	}
+	// The test vector from Atlassian's webhook documentation.
+	if got := sign(secret, "Hello World!"); got != "a4771c39fbe90f317c7824e83ddef3caae9cb3d976c214ace1f2937e133263c9" {
+		t.Fatalf("sign = %s", got)
+	}
+	tests := []struct {
+		name, body, signature string
+		want                  error
+	}{
+		{"signed issue event", issueUpdated, "sha256=" + sign(secret, issueUpdated), nil},
+		{"signed comment event", commentCreated, "sha256=" + sign(secret, commentCreated), nil},
+		{"missing signature", issueUpdated, "", integrations.ErrSignatureInvalid},
+		{"wrong secret", issueUpdated, "sha256=" + sign("other", issueUpdated), integrations.ErrSignatureInvalid},
+		{"another method", issueUpdated, "sha1=" + sign(secret, issueUpdated), integrations.ErrSignatureInvalid},
+		{"no method", issueUpdated, sign(secret, issueUpdated), integrations.ErrSignatureInvalid},
+		{"another site", otherSite, "sha256=" + sign(secret, otherSite), integrations.ErrOutsideAccount},
+		{"one object from another site", mixedSites, "sha256=" + sign(secret, mixedSites), integrations.ErrOutsideAccount},
+		{"no self url", noSelf, "sha256=" + sign(secret, noSelf), integrations.ErrOutsideAccount},
+		{"self under the site's cloudId", apiHostIssue, "sha256=" + sign(secret, apiHostIssue), nil},
+		{"self under another cloudId", otherCloudIssue, "sha256=" + sign(secret, otherCloudIssue), integrations.ErrOutsideAccount},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := a.Verify(secret, header(tc.signature), []byte(tc.body)); !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+				t.Errorf("Verify = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	unconfigured := &atlassianAdapter{}
+	if err := unconfigured.Verify(secret, header("sha256="+sign(secret, issueUpdated)), []byte(issueUpdated)); !errors.Is(err, integrations.ErrSignatureInvalid) {
+		t.Errorf("registered adapter Verify = %v", err)
+	}
+}
+
+func TestForSource(t *testing.T) {
+	for _, config := range []map[string]any{{}, {"site": "https://example-org.atlassian.net", "cloudId": cloudID}, {"site": 7, "cloudId": cloudID}, {"site": site}} {
+		if _, err := (&atlassianAdapter{}).ForSource(config); !errors.Is(err, ErrInvalidConfig) {
+			t.Errorf("ForSource(%v) = %v", config, err)
+		}
+	}
+}
+
+func TestDeliveryIDAndEventType(t *testing.T) {
+	a := sourceAdapter(t)
+	h := http.Header{}
+	h.Set("X-Atlassian-Webhook-Identifier", "d-1")
+	if got := a.DeliveryID(h, nil); got != "d-1" {
+		t.Errorf("DeliveryID = %q", got)
+	}
+	for body, want := range map[string]string{
+		issueUpdated:   "jira:issue_updated",
+		commentCreated: "comment_created",
+		appComment:     "",
+		`{"webhookEvent":"comment_deleted","comment":{"author":{"accountType":"app"}}}`: "comment_deleted",
+		`{"webhookEvent":"jira:issue_created","user":{"accountType":"app"}}`:            "",
+	} {
+		if got := a.EventType(nil, []byte(body)); got != want {
+			t.Errorf("EventType(%s) = %q, want %q", body, got, want)
+		}
+	}
+}
+
+func TestSender(t *testing.T) {
+	a := sourceAdapter(t)
+	decode := func(s string) any {
+		var doc any
+		if err := json.Unmarshal([]byte(s), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+	dana := integrations.Sender{ID: "712020:aa", ExternalID: "712020:aa", Name: "Dana Lee"}
+	if got, ok := a.Sender("jira:issue_updated", decode(issueUpdated)); !ok || got.ID != dana.ID || got.ExternalID != dana.ExternalID || got.Name != dana.Name {
+		t.Errorf("issue sender = %+v, %v", got, ok)
+	}
+	if got, ok := a.Sender("comment_created", decode(commentCreated)); !ok || got.ExternalID != dana.ExternalID {
+		t.Errorf("comment sender = %+v, %v", got, ok)
+	}
+	edited := `{"comment":{"author":{"accountId":"a"},"updateAuthor":{"accountId":"b","displayName":"Editor"}}}`
+	if got, ok := a.Sender("comment_updated", decode(edited)); !ok || got.ExternalID != "b" || got.Name != "Editor" {
+		t.Errorf("edited comment sender = %+v, %v", got, ok)
+	}
+	if got, ok := a.Sender("comment_deleted", decode(commentCreated)); ok {
+		t.Errorf("deleted comment sender = %+v", got)
+	}
+}
+
+func TestSourceLinks(t *testing.T) {
+	a := sourceAdapter(t)
+	var doc any
+	_ = json.Unmarshal([]byte(commentCreated), &doc)
+	links := a.SourceLinks("comment_created", doc)
+	if len(links) != 1 || links[0].URL != "https://example-org.atlassian.net/browse/KORA-12" || links[0].Label != "KORA-12" || links[0].Provider != Provider {
+		t.Errorf("SourceLinks = %+v", links)
+	}
+	_ = json.Unmarshal([]byte(`{"issue":{"key":"KORA-12/../x"}}`), &doc)
+	if links := a.SourceLinks("jira:issue_updated", doc); links != nil {
+		t.Errorf("SourceLinks for a bad key = %+v", links)
+	}
+}
+
+func TestSchemaParses(t *testing.T) {
+	var schema struct {
+		Events map[string]any `json:"events"`
+	}
+	if err := json.Unmarshal(sourceAdapter(t).Schema(), &schema); err != nil || len(schema.Events) != 6 {
+		t.Errorf("schema = %v events, %v", len(schema.Events), err)
+	}
+}

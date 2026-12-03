@@ -37,6 +37,7 @@ type Spec struct {
 	Slack       *SlackSpec
 	Plane       *PlaneSpec
 	GitLab      *GitLabSpec
+	Atlassian   *AtlassianSpec
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -78,6 +79,15 @@ type GitLabSpec struct {
 	WebhookSecretRef SecretKeyRef
 	// MCPToolsets replaces the default MCP toolsets when set.
 	MCPToolsets []string
+}
+
+// AtlassianSpec is the atlassian block of an Integration.
+type AtlassianSpec struct {
+	// Site is the site's host, such as example-org.atlassian.net.
+	Site             string
+	CloudID          string
+	APIKeyRef        SecretKeyRef
+	WebhookSecretRef SecretKeyRef
 }
 
 // SecretKeyRef names one key of a Secret in the integration's namespace.

@@ -38,8 +38,8 @@ type AccountLinking struct {
 	ClientID      string `json:"client_id"`
 	EmailMatching bool   `json:"email_matching"`
 	// ExternalAccount is the outside account the integration connects: the
-	// GitHub owner, the Slack team id, the Plane workspace slug or the GitLab
-	// group path.
+	// GitHub owner, the Slack team id, the Plane workspace slug, the GitLab
+	// group path or the Atlassian site's cloudId.
 	ExternalAccount string `json:"external_account"`
 	AuthorizeURL    string `json:"authorize_url"`
 	TokenURL        string `json:"token_url"`
