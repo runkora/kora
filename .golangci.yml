@@ -48,6 +48,14 @@ linters:
     goconst:
       min-len: 3
       min-occurrences: 5
+      # golangci-lint v2.12+ bundles goconst v1.10+, which also counts strings in
+      # composite literals (log field keys, label maps) and call arguments are
+      # excluded by default only when this list is unset. Excluding both keeps the
+      # v2.11 behaviour; the ~400 findings of the extended detection are tracked
+      # for a follow-up.
+      exclude-types:
+        - call
+        - compositelit
 
     misspell:
       locale: US
