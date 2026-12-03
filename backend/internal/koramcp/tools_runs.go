@@ -60,7 +60,7 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 			if id == "" {
 				var err error
 				if id, err = resolveActiveAgentSlug(ctx, jc, caller(ctx), b.Agents+"/api/v1/agent-types", a.AgentSlug); err != nil {
-					return toolError(err), nil
+					return jsonResult(nil, err)
 				}
 			}
 			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage}))

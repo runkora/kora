@@ -1024,6 +1024,39 @@ func TestPlatformForbiddenNamesTheResource(t *testing.T) {
 	}
 }
 
+// TestRunsStartSlugLookupForbidden locks that a 403 during the slug lookup gets
+// the plain no-access sentence, not the raw policy reason.
+func TestRunsStartSlugLookupForbidden(t *testing.T) {
+	var posted bool
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			posted = true
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_slug": "reporter"}})
+	result, _ := resp["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if result["isError"] != true || len(content) != 1 {
+		t.Fatalf("result = %v, want one error content", result)
+	}
+	if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to runs." {
+		t.Errorf("text = %q, want the no-access sentence", text)
+	}
+	if posted {
+		t.Error("start POSTed after the lookup was forbidden")
+	}
+}
+
 // mcpCaller returns a function that issues a JSON-RPC request to the MCP gateway
 // over Streamable HTTP with a fixed caller token, parsing the SSE `data:` frame
 // (or a bare JSON body) into the response map.
