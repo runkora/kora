@@ -120,6 +120,10 @@ func TestDeliveryIDAndEventType(t *testing.T) {
 		appComment:     "",
 		`{"webhookEvent":"comment_deleted","comment":{"author":{"accountType":"app"}}}`: "comment_deleted",
 		`{"webhookEvent":"jira:issue_created","user":{"accountType":"app"}}`:            "",
+		// An issue or comment event that names no actor account is treated as an app's.
+		`{"webhookEvent":"jira:issue_updated","issue":{"key":"KORA-12"}}`:                            "",
+		`{"webhookEvent":"comment_created","comment":{"body":"x"}}`:                                  "",
+		`{"webhookEvent":"user_updated","user":{"accountId":"712020:aa","accountType":"atlassian"}}`: "user_updated",
 	} {
 		if got := a.EventType(nil, []byte(body)); got != want {
 			t.Errorf("EventType(%s) = %q, want %q", body, got, want)
@@ -149,6 +153,32 @@ func TestSender(t *testing.T) {
 	}
 	if got, ok := a.Sender("comment_deleted", decode(commentCreated)); ok {
 		t.Errorf("deleted comment sender = %+v", got)
+	}
+	// A user event's user is the account that changed, not the actor.
+	if got, ok := a.Sender("user_updated", decode(issueUpdated)); ok {
+		t.Errorf("user event sender = %+v", got)
+	}
+}
+
+func TestSiteURL(t *testing.T) {
+	a := sourceAdapter(t)
+	for raw, want := range map[string]bool{
+		"https://example-org.atlassian.net/rest/api/2/issue/1":                              true,
+		"https://EXAMPLE-ORG.atlassian.net/rest/api/2/issue/1":                              true,
+		"https://api.atlassian.com/ex/jira/" + cloudID + "/rest/api/2/issue/1":              true,
+		"https://api.atlassian.com/ex/jira/" + cloudID + "/../other/rest/api/2/issue/1":     false,
+		"https://api.atlassian.com/ex/jira/" + cloudID + "/%2e%2e/other/rest/api/2/issue/1": false,
+		"https://api.atlassian.com/ex/jira/" + cloudID + "//rest":                           false,
+		"https://api.atlassian.com/ex/confluence/" + cloudID + "/wiki":                      false,
+		"http://example-org.atlassian.net/rest/api/2/issue/1":                               false,
+		"https://example-org.atlassian.net:8443/rest/api/2/issue/1":                         false,
+		"https://example-org.atlassian.net@evil.example.org/rest":                           false,
+		"https://evil.example.org/rest?site=example-org.atlassian.net":                      false,
+		"https://example-org.atlassian.net/rest/api/2/user?accountId=712020:aa":             true,
+	} {
+		if got := a.siteURL(raw); got != want {
+			t.Errorf("siteURL(%s) = %v, want %v", raw, got, want)
+		}
 	}
 }
 

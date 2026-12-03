@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -91,17 +92,32 @@ func (a *atlassianAdapter) fromSite(body []byte) bool {
 	return seen
 }
 
-// siteURL reports whether u is on the site's host, or under the site's Jira
-// path on api.atlassian.com, the form REST answers through that host carry.
+// siteURL reports whether raw is an https URL on the site's host, or under
+// the site's Jira path on api.atlassian.com, the form REST answers through
+// that host carry. A path with a dot segment, a double slash or an escape
+// does not pass.
 func (a *atlassianAdapter) siteURL(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return false
+	}
+	p := u.EscapedPath()
+	if !canonicalPath(p) {
 		return false
 	}
 	if strings.EqualFold(u.Hostname(), a.site) {
 		return true
 	}
-	return u.Hostname() == apiHost && strings.HasPrefix(u.EscapedPath(), "/ex/jira/"+a.cloudID+"/")
+	return u.Hostname() == apiHost && strings.HasPrefix(p, "/ex/jira/"+a.cloudID+"/")
+}
+
+// canonicalPath reports whether p is empty or an absolute path that cleans to
+// itself, with no escape.
+func canonicalPath(p string) bool {
+	if p == "" {
+		return true
+	}
+	return !strings.Contains(p, "%") && path.Clean(p) == strings.TrimSuffix(p, "/")
 }
 
 // DeliveryID is X-Atlassian-Webhook-Identifier. Jira keeps it across retries.
@@ -110,29 +126,31 @@ func (a *atlassianAdapter) DeliveryID(headers http.Header, _ []byte) string {
 }
 
 // actorPath is the path of the account that caused the event: the comment's
-// last editor, else its author, on a comment create or update, nobody on a
-// comment delete, and user otherwise.
+// last editor, else its author, on a comment create or update, and user on an
+// issue event. Other events, such as a comment delete, name no actor.
 func actorPath(event string, doc any) string {
-	switch event {
-	case "comment_created", "comment_updated":
+	switch {
+	case event == "comment_created" || event == "comment_updated":
 		if integrations.ResolvePath(doc, "comment.updateAuthor.accountId") != "" {
 			return "comment.updateAuthor"
 		}
 		return "comment.author"
-	case "comment_deleted":
-		return ""
+	case strings.HasPrefix(event, "jira:issue_"):
+		return "user"
 	}
-	return "user"
+	return ""
 }
 
-// EventType is the body's webhookEvent, such as jira:issue_updated. A
-// delivery an app caused has none and matches no trigger. An agent's own
-// changes through the service account then start no run.
+// EventType is the body's webhookEvent, such as jira:issue_updated. An issue
+// or comment event whose actor is an app, or names no account, has none and
+// matches no trigger. An agent's own changes through the service account then
+// start no run.
 func (a *atlassianAdapter) EventType(_ http.Header, body []byte) string {
 	var doc any
 	_ = json.Unmarshal(body, &doc)
 	event := integrations.ResolvePath(doc, "webhookEvent")
-	if path := actorPath(event, doc); path != "" && integrations.ResolvePath(doc, path+".accountType") == accountTypeApp {
+	path := actorPath(event, doc)
+	if path != "" && (integrations.ResolvePath(doc, path+".accountId") == "" || integrations.ResolvePath(doc, path+".accountType") == accountTypeApp) {
 		return ""
 	}
 	return event

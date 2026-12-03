@@ -81,7 +81,7 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 		"Create a webhook trigger source. Returns the source and, when the platform generates the signing secret, "+
 			"that secret (shown once). provider selects the payload format (alertmanager or generic); config holds "+
 			"provider-specific settings. GitHub, Slack, Plane, GitLab and Atlassian sources come from integrations"+
-			"and cannot be created here.",
+			" and cannot be created here.",
 		func(ctx context.Context, a createSourceArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" || a.Provider == "" {
 				return toolError(errors.New("name and provider are required")), nil
@@ -93,7 +93,7 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *korajson.Cl
 		"Update a webhook trigger source: enable/disable it, rotate its signing secret (rotate_secret=true "+
 			"returns a new secret and invalidates the old one), or replace a generic source's attribution. Rotating, enabling, "+
 			"disabling or changing attribution needs permission to run every agent the source's triggers start. A GitHub, Slack, Plane, GitLab or Atlassian source changes"+
-			"through its integration.",
+			" through its integration.",
 		func(ctx context.Context, a updateSourceArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil

@@ -188,7 +188,7 @@ The OAuth application's redirect URI is the one a GitHub App uses. The tool gate
 
 An Atlassian integration connects one Atlassian Cloud site. A tenant connects one site. Set it up in Atlassian:
 
-1.  Create a service account under **Directory > Service accounts** in Atlassian Administration, give it access to Jira and Confluence on the site, and create an API key for it with the scopes agents need.
+1.  Create a service account under **Directory > Service accounts** in Atlassian Administration, give it access to Jira and Confluence on the site, and create an API key for it with the scopes agents need. Account linking also needs `read:jira-user` and the Jira global permission **Browse users and groups** for the service account.
 2.  Turn on API token authentication for the Rovo MCP server under **Security > Rovo MCP server**.
 3.  Create a Jira webhook under **Jira settings > System > WebHooks** with a secret, for issue and comment events.
 4.  For account linking, create an OAuth 2.0 (3LO) app in the Atlassian developer console with the User Identity API scope `read:me`, and turn on sharing under **Distribution**.
@@ -226,7 +226,7 @@ Point the webhook at the trigger source's URL. The 3LO app's callback URL is the
 - A Jira retry carries the same `X-Atlassian-Webhook-Identifier` and starts no second run.
 - kora refuses a delivery whose `self` URLs name another site, and the source records the reason.
 - A trigger listens for `jira:issue_created`, `jira:issue_updated`, `jira:issue_deleted`, `comment_created`, `comment_updated` or `comment_deleted`.
-- A change made by an app, such as Automation for Jira or the service account, starts no run.
+- A change made by an app, such as Automation for Jira or the service account, starts no run. A `comment_deleted` event names no actor and starts runs whoever deleted the comment.
 - A run started from an issue or comment event links the issue by its key, such as `KORA-12`.
 - The sender is the Atlassian account in the payload: the actor of an issue event and the editor or author of a comment.
 - Agents call Jira as `https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/...`. A `read` grant allows `GET` and `HEAD`. Search with `GET /rest/api/3/search/jql`.
