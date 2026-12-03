@@ -323,6 +323,7 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 		MCPTools:          mcpTools,
 		Environments:      envs,
 		MaxConcurrentRuns: int(spec.MaxConcurrentRuns),
+		IdleTimeoutSecs:   int(spec.IdleTimeoutSecs),
 		ModelID:           &modelID,
 	}
 	if g := spec.Guardrails; g != nil {
@@ -371,6 +372,8 @@ func agentUpdateRequest(id string, c CreateAgentTypeRequest) UpdateAgentTypeRequ
 	if c.MaxConcurrentRuns > 0 {
 		req.MaxConcurrentRuns = &c.MaxConcurrentRuns
 	}
+	// An unset idleTimeoutSecs clears the stored one, like an unset guardrail.
+	req.IdleTimeoutSecs = &c.IdleTimeoutSecs
 	return req
 }
 

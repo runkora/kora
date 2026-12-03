@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/token"
@@ -14,29 +15,37 @@ func TestIdleTimeouts_ForRun(t *testing.T) {
 	tests := []struct {
 		name      string
 		startedBy *StartedByTrigger
+		agentSecs int
 		want      int
 	}{
 		{name: "a run a person started takes the manual timeout", startedBy: nil, want: 1200},
 		{name: "a run a trigger started takes the trigger timeout", startedBy: &StartedByTrigger{TriggerID: "trig-1"}, want: 300},
 		{name: "a trigger's own idle timeout wins over the install's", startedBy: &StartedByTrigger{TriggerID: "trig-1", IdleTimeoutSecs: 1800}, want: 1800},
+		{name: "a run a person or another agent started takes the agent's timeout", startedBy: nil, agentSecs: 60, want: 60},
+		{name: "an agent without a timeout falls back to the manual one", startedBy: nil, agentSecs: 0, want: 1200},
+		{name: "a trigger's timeout wins over the agent's", startedBy: &StartedByTrigger{TriggerID: "trig-1", IdleTimeoutSecs: 1800}, agentSecs: 60, want: 1800},
+		{name: "a trigger run without its own timeout takes the install's trigger timeout, not the agent's", startedBy: &StartedByTrigger{TriggerID: "trig-1"}, agentSecs: 60, want: 300},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := testIdleTimeouts.ForRun(tt.startedBy); got != tt.want {
+			if got := testIdleTimeouts.ForRun(tt.startedBy, tt.agentSecs); got != tt.want {
 				t.Errorf("ForRun = %d, want %d", got, tt.want)
 			}
 		})
 	}
-	if got := (IdleTimeouts{}).ForRun(&StartedByTrigger{TriggerID: "trig-1"}); got != 0 {
+	if got := (IdleTimeouts{}).ForRun(&StartedByTrigger{TriggerID: "trig-1"}, 0); got != 0 {
 		t.Errorf("unset timeouts: ForRun = %d, want 0 so the session-manager's default applies", got)
 	}
 }
 
 func TestIdleTimeouts_ForPersonMessage(t *testing.T) {
-	if got := testIdleTimeouts.ForPersonMessage(&StartedByTrigger{TriggerID: "trig-1"}); got != 1200 {
+	if got := testIdleTimeouts.ForPersonMessage(&StartedByTrigger{TriggerID: "trig-1"}, 60); got != 60 {
+		t.Errorf("trigger run, agent timeout set: ForPersonMessage = %d, want the agent's 60", got)
+	}
+	if got := testIdleTimeouts.ForPersonMessage(&StartedByTrigger{TriggerID: "trig-1"}, 0); got != 1200 {
 		t.Errorf("trigger run: ForPersonMessage = %d, want the manual timeout 1200", got)
 	}
-	if got := testIdleTimeouts.ForPersonMessage(nil); got != 0 {
+	if got := testIdleTimeouts.ForPersonMessage(nil, 60); got != 0 {
 		t.Errorf("manual run: ForPersonMessage = %d, want 0 (no change)", got)
 	}
 }
@@ -70,6 +79,34 @@ func TestStartRun_SendsIdleTimeoutByOrigin(t *testing.T) {
 			t.Errorf("sessions = %+v, want one triggered session with idle_timeout_secs 60", sm.sessions)
 		}
 	})
+	t.Run("a run another agent starts uses the agent's timeout", func(t *testing.T) {
+		f, repo, _, sm := newTestService(t)
+		f.run.cfg.IdleTimeouts = testIdleTimeouts
+		at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t1", Slug: "panel", MaxConcurrentRuns: 5, IdleTimeoutSecs: 60})
+		ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeAgent, "agent:parent")
+		if _, err := startAndSchedule(ctx, f.run, StartRunRequest{AgentTypeID: at.ID}); err != nil {
+			t.Fatalf("startAndSchedule: %v", err)
+		}
+		sm.mu.Lock()
+		defer sm.mu.Unlock()
+		if len(sm.sessions) != 1 || sm.sessions[0].IdleTimeoutSecs != 60 || sm.sessions[0].Triggered {
+			t.Errorf("sessions = %+v, want one untriggered session with idle_timeout_secs 60", sm.sessions)
+		}
+	})
+	t.Run("a run a person starts uses the agent's timeout", func(t *testing.T) {
+		f, repo, _, sm := newTestService(t)
+		f.run.cfg.IdleTimeouts = testIdleTimeouts
+		at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t1", Slug: "panel", MaxConcurrentRuns: 5, IdleTimeoutSecs: 90})
+		ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeHuman, "user:1")
+		if _, err := startAndSchedule(ctx, f.run, StartRunRequest{AgentTypeID: at.ID}); err != nil {
+			t.Fatalf("startAndSchedule: %v", err)
+		}
+		sm.mu.Lock()
+		defer sm.mu.Unlock()
+		if len(sm.sessions) != 1 || sm.sessions[0].IdleTimeoutSecs != 90 {
+			t.Errorf("sessions = %+v, want idle_timeout_secs 90", sm.sessions)
+		}
+	})
 	t.Run("manual run", func(t *testing.T) {
 		f, repo, _, sm := newTestService(t)
 		f.run.cfg.IdleTimeouts = testIdleTimeouts
@@ -93,6 +130,7 @@ func TestSendMessage_IdleTimeoutAndEventBySender(t *testing.T) {
 		principal      token.PrincipalType
 		subject        string
 		startedBy      *StartedByTrigger
+		agentIdle      int
 		req            SendMessageRequest
 		wantTimeout    int
 		wantFromPerson bool
@@ -108,6 +146,21 @@ func TestSendMessage_IdleTimeoutAndEventBySender(t *testing.T) {
 			name: "a person keeps a manual run's timeout", principal: token.PrincipalTypeHuman, subject: "user:1",
 			req:         SendMessageRequest{Content: "keep going"},
 			wantTimeout: 0, wantFromPerson: true, wantEvent: "human_message", wantPayload: `{"content":"keep going","sender":{"id":"user:1","type":"USER","name":"user:1"}}`,
+		},
+		{
+			name: "a person moves a trigger run to the agent's timeout", principal: token.PrincipalTypeHuman, subject: "user:1",
+			startedBy: trig, agentIdle: 300, req: SendMessageRequest{Content: "keep going"},
+			wantTimeout: 300, wantFromPerson: true, wantEvent: "human_message", wantPayload: `{"content":"keep going","sender":{"id":"user:1","type":"USER","name":"user:1"}}`,
+		},
+		{
+			name: "another agent leaves a trigger run's timeout unchanged", principal: token.PrincipalTypeAgent, subject: "agent:other",
+			startedBy: trig, agentIdle: 300, req: SendMessageRequest{Content: "panel answer"},
+			wantTimeout: 0, wantFromPerson: false, wantEvent: "human_message", wantPayload: "AGENTPAYLOAD",
+		},
+		{
+			name: "another agent leaves a manual run's timeout unchanged", principal: token.PrincipalTypeAgent, subject: "agent:other",
+			agentIdle: 300, req: SendMessageRequest{Content: "panel answer"},
+			wantTimeout: 0, wantFromPerson: false, wantEvent: "human_message", wantPayload: "AGENTPAYLOAD",
 		},
 		{
 			name: "a PAT is a person", principal: token.PrincipalTypePAT, subject: "pat:1",
@@ -147,7 +200,7 @@ func TestSendMessage_IdleTimeoutAndEventBySender(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo, _, sm := newTestService(t)
 			svc.run.cfg.IdleTimeouts = testIdleTimeouts
-			at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", MaxConcurrentRuns: 5})
+			at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", MaxConcurrentRuns: 5, IdleTimeoutSecs: tt.agentIdle})
 			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle, StartedBy: tt.startedBy})
 
 			ctx := withPrincipalCtx(context.Background(), "t-1", tt.principal, tt.subject)
@@ -168,6 +221,12 @@ func TestSendMessage_IdleTimeoutAndEventBySender(t *testing.T) {
 			}
 			// The idle run's move to active is recorded first; the message event comes last.
 			last := events[len(events)-1]
+			if tt.wantPayload == "AGENTPAYLOAD" {
+				if last.EventType != tt.wantEvent || !strings.Contains(string(last.Payload), `"type":"AGENT"`) {
+					t.Errorf("last event = %s %s, want %s from an agent sender", last.EventType, last.Payload, tt.wantEvent)
+				}
+				return
+			}
 			if last.EventType != tt.wantEvent || string(last.Payload) != tt.wantPayload {
 				t.Errorf("last event = %s %s, want %s %s", last.EventType, last.Payload, tt.wantEvent, tt.wantPayload)
 			}

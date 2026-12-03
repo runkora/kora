@@ -109,6 +109,7 @@ spec:
 - `connectivity`: `mode` is `none` (default), `whitelist` or `open`. `hosts` lists the hosts allowed in `whitelist` mode.
 - `scopes`: extra scopes on the agent's grant.
 - `maxConcurrentRuns`: the agent's concurrent run limit, or the install default when unset.
+- `idleTimeoutSecs`: how long a run of the agent stays idle before its session closes, 1 to 86400 seconds. It applies to runs a person or another agent starts, and to a trigger run once a person messages it. It does not apply to a run a trigger starts until a person messages it: that run takes the trigger's `idleTimeoutSecs`, else the install's `agents.idleTimeout.triggerSecs`. Unset takes the install's `agents.idleTimeout.manualSecs` (1200 by default).
 - `guardrails`: the loop guard's `repeatedCallWarn`, `repeatedCallPause`, `waitRearmWarn` and `waitRearmPause`. Each pause must be above its warn.
 - `budget`: `limitUSD`, `perRunLimitUSD` and `resetCadence` (`weekly` or `monthly`, `monthly` by default).
 

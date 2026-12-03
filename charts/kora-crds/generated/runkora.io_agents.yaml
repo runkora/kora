@@ -187,6 +187,17 @@ spec:
                 x-kubernetes-validations:
                 - message: identityMode is immutable.
                   rule: self == oldSelf
+              idleTimeoutSecs:
+                description: |-
+                  IdleTimeoutSecs is how long a run of this agent may stay idle before its
+                  session closes, when a person or another agent starts it. It does not apply
+                  to a run a trigger starts: that takes the trigger's idleTimeoutSecs, else
+                  the install's agents.idleTimeout.triggerSecs, until a person messages it.
+                  Unset takes the install's agents.idleTimeout.manualSecs.
+                format: int32
+                maximum: 86400
+                minimum: 1
+                type: integer
               maxConcurrentRuns:
                 description: |-
                   MaxConcurrentRuns caps the agent's concurrent runs. Unset takes the

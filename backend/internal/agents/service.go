@@ -68,7 +68,9 @@ type CreateAgentTypeRequest struct {
 	// built-in default environment.
 	Environments      []AgentEnvironment `json:"environments"`
 	MaxConcurrentRuns int                `json:"max_concurrent_runs"`
-	ModelID           *string            `json:"model_id"`
+	// IdleTimeoutSecs is the agent's idle timeout for runs a person or another agent starts, 1 to 86400. Zero leaves it to the install.
+	IdleTimeoutSecs int     `json:"idle_timeout_secs"`
+	ModelID         *string `json:"model_id"`
 	// Guardrails sets loop-guard thresholds; omitted fields take the defaults.
 	Guardrails *Guardrails `json:"guardrails"`
 	// Budget is applied to the agent's policy grant (nil = no budget).
@@ -82,7 +84,9 @@ type UpdateAgentTypeRequest struct {
 	SystemPrompt      *string         `json:"system_prompt"`
 	Framework         *AgentFramework `json:"framework"`
 	MaxConcurrentRuns *int            `json:"max_concurrent_runs"`
-	ModelID           *string         `json:"model_id"`
+	// IdleTimeoutSecs replaces the agent's idle timeout. nil = unchanged; zero clears it.
+	IdleTimeoutSecs *int    `json:"idle_timeout_secs"`
+	ModelID         *string `json:"model_id"`
 	// Guardrails replaces the loop-guard thresholds. nil = unchanged; an empty
 	// object restores every default.
 	Guardrails  *Guardrails `json:"guardrails"`
