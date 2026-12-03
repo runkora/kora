@@ -190,6 +190,22 @@ type Accounts interface {
 	OAuth(endpoints Endpoints) OAuthConfig
 }
 
+// AccountIdentifier is implemented by an Accounts whose outside API names the
+// account by an id other than its console label, such as Atlassian's cloudId.
+type AccountIdentifier interface {
+	// AccountID is the outside account id identity passes to the reader.
+	AccountID(spec Spec) string
+}
+
+// LinkAccount is the outside account id identity passes to an integration's
+// reader: AccountIdentifier's id, else the console label.
+func LinkAccount(d Definition, spec Spec) string {
+	if ai, ok := d.Accounts.(AccountIdentifier); ok {
+		return ai.AccountID(spec)
+	}
+	return d.Validator.Account(spec)
+}
+
 var definitions []Definition
 
 // Register adds a Definition. Integration packages call it from init.
@@ -254,6 +270,10 @@ func ValidateEndpoints(namespace string, e Endpoints) error {
 		u, err := url.Parse(f.value)
 		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("%w: spec.endpoints.%s must be an absolute http or https URL", ErrInvalid, f.field)
+		}
+		// Only a definition's default MCP endpoint carries a query string.
+		if f.field == "mcp" && (u.RawQuery != "" || u.ForceQuery) {
+			return fmt.Errorf("%w: spec.endpoints.mcp must have no query string", ErrInvalid)
 		}
 		host := u.Hostname()
 		if InNamespaceService(host, namespace) || (u.Scheme == "https" && publicHostName(host)) {

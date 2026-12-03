@@ -89,6 +89,23 @@ func TestCheckAuthConnectionOwner(t *testing.T) {
 	})
 }
 
+// A query string passes only on the endpoint an Integration projects now.
+func TestCheckEndpointQuery(t *testing.T) {
+	ctx := context.Background()
+	f, _, _, srv := projectedGitHub(t)
+	if err := checkIntegrationRules(ctx, f.c, srv); err != nil {
+		t.Errorf("projected server without a query = %v", err)
+	}
+	mine := mcpSrv("mine", integrationNS, MCPServerSpec{Endpoint: "https://mcp.example.org/mcp?key=s3cret"})
+	edited := srv.DeepCopy()
+	edited.Spec.Endpoint += "?tools=all"
+	for name, s := range map[string]*MCPServer{"hand-written": &mine, "edited projected": edited} {
+		if err := checkIntegrationRules(ctx, f.c, s); !errors.Is(err, ErrMCPServerQueryNotOwned) || !refusedByIntegrationRules(err) {
+			t.Errorf("%s: checkIntegrationRules = %v, want ErrMCPServerQueryNotOwned", name, err)
+		}
+	}
+}
+
 // The verified address of an in-namespace endpoint reaches both gateways'
 // registries, where the dial is held to it.
 func TestEndpointPinsReachTheRegistries(t *testing.T) {

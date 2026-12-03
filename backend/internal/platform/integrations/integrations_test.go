@@ -119,6 +119,15 @@ func TestValidateEndpoints(t *testing.T) {
 			t.Errorf("%q = %v, want ErrInvalid", u, err)
 		}
 	}
+	// A query string is refused on a declared MCP endpoint only.
+	if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{API: "https://ghe.example.org/api?x=1"}); err != nil {
+		t.Errorf("api with a query = %v", err)
+	}
+	for _, u := range []string{"https://mcp.example.org/mcp?tools=all", "https://mcp.example.org/mcp?"} {
+		if err := integrations.ValidateEndpoints(ns, integrations.Endpoints{MCP: u}); !errors.Is(err, integrations.ErrInvalid) {
+			t.Errorf("mcp %q = %v, want ErrInvalid", u, err)
+		}
+	}
 }
 
 func TestGitHubChildren(t *testing.T) {

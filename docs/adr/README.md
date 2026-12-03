@@ -167,7 +167,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [MCP OAuth Authentication Model](2026-06-29-mcp-oauth-authentication.md) — `Accepted` · 2026-06-29
 - [kora MCP — Platform Management MCP Server](2026-06-30-orbit-mcp.md) — `Accepted` · 2026-06-30
 - [Tenant MCP Servers as a Recognised Workload Class](2026-09-17-mcp-workload-class.md) — `Proposed` · 2026-09-17
-- [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) — `Accepted (Amended 2026-12-01)` · 2026-10-22
+- [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) — `Accepted (Amended 2026-12-01, 2026-12-03)` · 2026-10-22
 
 ### Service Mesh, Operator & Deployment
 
@@ -348,7 +348,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-20 | [Per-Run Cost on the Run Record](2026-10-20-run-cost-on-run-record.md) | Proposed | — |
 | 2026-10-19 | [Repository Id Owner Selection in the Egress Gateway](2026-10-19-repository-id-owner-selection.md) | Accepted | — |
 | 2026-10-20 | [Actions Results Receiver Classification](2026-10-20-actions-results-receiver-classification.md) | Accepted (actions:read classification superseded 2026-11-15) | — |
-| 2026-10-22 | [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) | Accepted (Amended 2026-12-01) | — |
+| 2026-10-22 | [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) | Accepted (Amended 2026-12-01, 2026-12-03) | — |
 | 2026-10-24 | [Declarative Resources](2026-10-24-declarative-resources.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-10-26 | [Tenant Claim Binding and Shared Email Domains](2026-10-26-tenant-claim-binding-and-shared-email-domains.md) | Accepted (Amended 2026-11-04) | — |
 | 2026-10-26 | [Release Asset Downloads Without Connection Selection](2026-10-26-release-asset-downloads-without-connection-selection.md) | Proposed (release-assets fallback superseded 2026-11-15) | — |
