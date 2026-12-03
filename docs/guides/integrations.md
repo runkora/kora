@@ -186,11 +186,11 @@ The OAuth application's redirect URI is the one a GitHub App uses. The tool gate
 
 ## Declare an Atlassian integration
 
-An Atlassian integration connects one Atlassian Cloud site. A tenant connects one site. Set it up in Atlassian:
+An Atlassian integration connects one Atlassian Cloud site, and a tenant connects at most one site. Set it up in Atlassian:
 
 1.  Create a service account under **Directory > Service accounts** in Atlassian Administration, give it access to Jira and Confluence on the site, and create an API key for it with the scopes agents need. Account linking also needs `read:jira-user` and the Jira global permission **Browse users and groups** for the service account.
 2.  Turn on API token authentication for the Rovo MCP server under **Security > Rovo MCP server**.
-3.  Create a Jira webhook under **Jira settings > System > WebHooks** with a secret, for issue and comment events.
+3.  Create a Jira webhook with a secret for issue and comment events under **Jira settings > System > WebHooks**.
 4.  For account linking, create an OAuth 2.0 (3LO) app in the Atlassian developer console with the User Identity API scope `read:me`, and turn on sharing under **Distribution**.
 
 Find the site's cloud id at `https://<site>/_edge/tenant_info`. Store the API key, the webhook secret and the app's secret in a Secret with the label `runkora.io/trigger-source=true`.
@@ -221,7 +221,7 @@ spec:
 - **`endpoints.mcp`:** the only endpoint override. Atlassian Data Center is not supported.
 - **`displayName`:** defaults to `atlassian.site`.
 
-Point the webhook at the trigger source's URL. The 3LO app's callback URL is the one a GitHub App uses. The tool gateway sends the key as `Authorization: Bearer` to `https://mcp.atlassian.com/v2/mcp?tools=all`, which lists every tool the key's scopes allow.
+Point the webhook at the trigger source's URL. The 3LO app's callback URL is the one a GitHub App uses. The tool gateway sends the key as `Authorization: Bearer` to `https://mcp.atlassian.com/v2/mcp?tools=all`. That endpoint lists every tool the key's scopes allow.
 
 - A Jira retry carries the same `X-Atlassian-Webhook-Identifier` and starts no second run.
 - kora refuses a delivery whose `self` URLs name another site, and the source records the reason.
@@ -229,7 +229,7 @@ Point the webhook at the trigger source's URL. The 3LO app's callback URL is the
 - A change made by an app, such as Automation for Jira or the service account, starts no run. A `comment_deleted` event names no actor and starts runs whoever deleted the comment.
 - A run started from an issue or comment event links the issue by its key, such as `KORA-12`.
 - The sender is the Atlassian account in the payload: the actor of an issue event and the editor or author of a comment.
-- Agents call Jira as `https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/...`. A `read` grant allows `GET` and `HEAD`. Search with `GET /rest/api/3/search/jql`.
+- Agents call Jira at `https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/...`, where a `read` grant allows `GET` and `HEAD`. Search with `GET /rest/api/3/search/jql`.
 - Changes an agent makes through the key appear in Atlassian under the service account.
 - kora does not check the `cloudId` an agent sends. A service account with access to several sites lets agents reach each of them.
 - The key expires on the date set in Atlassian. Rotate it in Atlassian and update the Secret.
