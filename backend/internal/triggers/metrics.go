@@ -298,7 +298,7 @@ var metricOutcomeOf = map[string]string{
 // the list count as generic.
 func metricProvider(provider string) string {
 	switch provider {
-	case ProviderGitHub, ProviderSlack, ProviderPlane, ProviderGitLab:
+	case ProviderGitHub, ProviderSlack, ProviderPlane, ProviderGitLab, ProviderAtlassian:
 		return provider
 	default:
 		return ProviderGeneric

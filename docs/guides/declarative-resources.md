@@ -119,7 +119,7 @@ The agent's grant comes from its spec. See [Create an agent](create-an-agent.md)
 
 ## Connect a trigger source
 
-A `TriggerSource` is the webhook endpoint an Alertmanager or any other system posts events to. GitHub, Slack, Plane and GitLab sources come from an `Integration`. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). A `TriggerSource` with the provider `github`, `slack`, `plane` or `gitlab` is refused. Its signing secret comes from a Secret in the same namespace with the label `runkora.io/trigger-source=true`. Keep the value out of Git. Create the Secret with a tool such as External Secrets Operator, and set the label through the tool's template:
+A `TriggerSource` is the webhook endpoint an Alertmanager or any other system posts events to. GitHub, Slack, Plane, GitLab and Atlassian sources come from an `Integration`. See [Connect GitHub, Slack, Plane, GitLab and Atlassian](integrations.md). A `TriggerSource` with the provider `github`, `slack`, `plane`, `gitlab` or `atlassian` is refused. Its signing secret comes from a Secret in the same namespace with the label `runkora.io/trigger-source=true`. Keep the value out of Git. Create the Secret with a tool such as External Secrets Operator, and set the label through the tool's template:
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -208,7 +208,7 @@ spec:
   promptTemplate: "Review {{ pull_request.html_url }}"
 ```
 
-A webhook trigger sets exactly one of `integration` and `source`. `integration` names an `Integration` in the namespace, for GitHub, Slack, Plane and GitLab events. `source` names a `TriggerSource`, such as `source: alerts` with `eventType: alert.firing`.
+A webhook trigger sets exactly one of `integration` and `source`. `integration` names an `Integration` in the namespace, for GitHub, Slack, Plane, GitLab and Atlassian events. `source` names a `TriggerSource`, such as `source: alerts` with `eventType: alert.firing`.
 
 Set `kind: scheduled` with a `schedule`, `kind: manual` with `manual.inputs`, or `kind: event` with an `eventType` such as `agents.run.failed.v1`, for the other kinds. An event trigger also takes `match`, `matchContains` and `ignoreOwnRuns`. A trigger names one `agent` or a `routing` block of candidate agents. Every agent it starts must be an autonomous `Agent` resource. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
 

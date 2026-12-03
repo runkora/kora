@@ -44,7 +44,7 @@ The `adapter` selects how the gateway obtains the upstream credential. kora prov
 
 ### github_app
 
-Authenticates an agent to GitHub as a GitHub App installation. A `github_app` connection comes from a GitHub `Integration`, which holds the App's ID, installation, owner and permission ceiling. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). A `Connection` with this adapter that you declare yourself is refused.
+Authenticates an agent to GitHub as a GitHub App installation. A `github_app` connection comes from a GitHub `Integration`, which holds the App's ID, installation, owner and permission ceiling. See [Connect GitHub, Slack, Plane, GitLab and Atlassian](integrations.md). A `Connection` with this adapter that you declare yourself is refused.
 
 The connection has the integration's name. It does not name repositories. An agent is narrowed to specific repositories when a connector is attached to it, which compiles to a qualified grant; the App installation bounds everything beyond that.
 

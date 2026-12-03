@@ -70,7 +70,7 @@ func (c *Client) ExchangeCode(ctx context.Context, tokenURL, clientID, clientSec
 func (c *Client) CurrentUser(ctx context.Context, apiURL, accessToken string) (User, error) {
 	var user User
 	_, err := c.call(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v4/user", Header: bearer(accessToken),
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v4/user", Header: httpclient.BearerHeader(accessToken),
 	}, &user)
 	return user, err
 }
@@ -82,15 +82,9 @@ func (c *Client) GroupMember(ctx context.Context, apiURL, token, group string, u
 	var member User
 	_, err := c.call(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v4/groups/{group}/members/all/{id}",
-		Params: []string{group, strconv.FormatInt(userID, 10)}, Header: bearer(token),
+		Params: []string{group, strconv.FormatInt(userID, 10)}, Header: httpclient.BearerHeader(token),
 	}, &member)
 	return member, err
-}
-
-func bearer(token string) http.Header {
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+token)
-	return header
 }
 
 // call sends one request and decodes a 200 answer into dest.

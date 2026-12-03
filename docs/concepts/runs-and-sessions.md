@@ -69,7 +69,7 @@ Only kora can add links to a run.
 
 ## Who started a run
 
-A run a person starts records that person. A run a trigger starts records the trigger and the delivery that started it. When the trigger listens on an [integration](../guides/integrations.md)'s source, the run also records the sender: the GitHub, Slack, Plane or GitLab account that caused the event, the kora user it was matched to, and the match method (`link`, `email` or `none`). A later event that joins the run records its own sender on its message, and the run keeps the sender it started with.
+A run a person starts records that person. A run a trigger starts records the trigger and the delivery that started it. When the trigger listens on an [integration](../guides/integrations.md)'s source, the run also records the sender: the GitHub, Slack, Plane, GitLab or Atlassian account that caused the event, the kora user it was matched to, and the match method (`link`, `email` or `none`). A later event that joins the run records its own sender on its message, and the run keeps the sender it started with.
 
 The match is a record. The run's creator stays the trigger, and the matched person gains no access to the run and is charged no budget.
 

@@ -328,13 +328,14 @@ func TestIntegrationRules(t *testing.T) {
 		slackBlock  = "set spec.slack for the slack provider and for no other."
 		planeBlock  = "set spec.plane for the plane provider and for no other."
 		gitlabBlock = "set spec.gitlab for the gitlab provider and for no other."
+		atlBlock    = "set spec.atlassian for the atlassian provider and for no other."
 		immutable   = "provider is immutable."
 		name        = "metadata.name must be a DNS label of at most 52 characters."
 		toolsAuth   = "spec.tools.auth takes headers and no connection."
 	)
 	s, all := structural(t, file)
-	if len(all) != 7 {
-		t.Fatalf("%s has %d rules, want the 7 this test covers", file, len(all))
+	if len(all) != 8 {
+		t.Fatalf("%s has %d rules, want the 8 this test covers", file, len(all))
 	}
 	header := `{name: Authorization, secretRef: {name: s, key: k}}`
 	withAuth := func(auth string) string {
@@ -356,6 +357,9 @@ func TestIntegrationRules(t *testing.T) {
 		{"gitlab", `{metadata: {name: g}, spec: {provider: gitlab, gitlab: {group: example-org}}}`, "", nil},
 		{"gitlab without its block", `{metadata: {name: g}, spec: {provider: gitlab}}`, "", []string{gitlabBlock}},
 		{"plane with the gitlab block", `{metadata: {name: p}, spec: {provider: plane, plane: {workspaceSlug: kora}, gitlab: {group: example-org}}}`, "", []string{gitlabBlock}},
+		{"atlassian", `{metadata: {name: a}, spec: {provider: atlassian, atlassian: {site: example-org.atlassian.net}}}`, "", nil},
+		{"atlassian without its block", `{metadata: {name: a}, spec: {provider: atlassian}}`, "", []string{atlBlock}},
+		{"gitlab with the atlassian block", `{metadata: {name: g}, spec: {provider: gitlab, gitlab: {group: example-org}, atlassian: {site: example-org.atlassian.net}}}`, "", []string{atlBlock}},
 		{"unchanged provider", github, github, nil},
 		{"changed provider", `{metadata: {name: github-example-org}, spec: {provider: slack, slack: {teamId: T1}}}`, github, []string{immutable}},
 		{"name of 53 characters", `{metadata: {name: ` + strings.Repeat("a", 53) + `}, spec: {provider: github, github: {owner: o}}}`, "", []string{name}},

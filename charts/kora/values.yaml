@@ -394,7 +394,7 @@ identity:
   oauthClientsConfigMap: kora-tenant-oauth-clients
   # -- Operator-owned integration registry ConfigMap; identity reads each integration's sign-in client from it.
   integrationsConfigMap: kora-integrations
-  # -- Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token, the Plane workspace API token or the GitLab service account token).
+  # -- Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token, the Plane workspace API token, the GitLab service account token or the Atlassian service account key).
   integrationSecretsSecret: kora-integration-secrets
   # -- Raw config merged last over the rendered config files, keyed by config
   # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow

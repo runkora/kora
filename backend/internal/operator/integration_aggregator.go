@@ -217,8 +217,8 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 }
 
 // collectSecrets copies the sign-in client secret and the bot token (the
-// Slack bot token, the Plane workspace API token or the GitLab service account
-// token) under
+// Slack bot token, the Plane workspace API token, the GitLab service account
+// token or the Atlassian service account key) under
 // <namespace>.<name>.client-secret and <namespace>.<name>.bot-token. A missing
 // Secret or key, and a Secret without the opt-in label, is skipped: the
 // Integration reports it as a fault.

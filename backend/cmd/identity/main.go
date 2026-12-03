@@ -12,6 +12,7 @@ import (
 	ic "github.com/runkora/kora/backend/cmd/identity/config"
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
+	atlassianclient "github.com/runkora/kora/backend/internal/platform/clients/atlassian"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	gitlabclient "github.com/runkora/kora/backend/internal/platform/clients/gitlab"
 	planeclient "github.com/runkora/kora/backend/internal/platform/clients/plane"
@@ -20,6 +21,7 @@ import (
 	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	atlassianint "github.com/runkora/kora/backend/internal/platform/integrations/atlassian"
 	githubint "github.com/runkora/kora/backend/internal/platform/integrations/github"
 	gitlabint "github.com/runkora/kora/backend/internal/platform/integrations/gitlab"
 	planeint "github.com/runkora/kora/backend/internal/platform/integrations/plane"
@@ -255,6 +257,9 @@ func linkProviders(logger logging.Logger) identity.LinkProviders {
 		},
 		gitlabint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
 			return gitlabint.NewAccountReader(gitlabclient.NewClient(logger, ns, pins))
+		},
+		atlassianint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return atlassianint.NewAccountReader(atlassianclient.NewClient(logger, ns, pins))
 		},
 	}
 	return func(provider, namespace string, pins map[string]string) (identity.LinkProvider, bool) {

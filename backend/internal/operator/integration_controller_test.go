@@ -448,6 +448,84 @@ func TestIntegrationProjectsGitLabChildren(t *testing.T) {
 	}
 }
 
+// An Atlassian integration projects an atlassian source with its site, an
+// apikey connection to api.atlassian.com, and the Rovo MCP server at an
+// endpoint with a query string, which passes only as the projected child.
+// Identity reads the site by its cloudId.
+func TestIntegrationProjectsAtlassianChildren(t *testing.T) {
+	ref := func(key string) dv1.SecretKeyRef { return dv1.SecretKeyRef{Name: "atlassian-example", Key: key} }
+	integ := &Integration{
+		ObjectMeta: meta0(integrationNS, "atlassian-example", 0),
+		Spec: IntegrationSpec{
+			Provider: "atlassian",
+			Atlassian: &IntegrationAtlassian{
+				Site: "example-org.atlassian.net", CloudID: "0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11",
+				APIKeyRef: ref("api-key"), WebhookSecretRef: ref("webhook-secret"),
+			},
+			AccountLinking: &IntegrationAccountLinking{ClientID: "c", ClientSecretRef: ref("client-secret")},
+		},
+	}
+	f := newIntegrationFixture(t, integ, integrationSecret("atlassian-example", true, "api-key", "webhook-secret", "client-secret"))
+	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
+
+	f.reconcile(t, integ)
+	f.childrenReady(t, integ.Name)
+	f.reconcile(t, integ)
+	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
+		t.Errorf("Ready = %+v", c)
+	}
+	ts, conn, srv := &dv1.TriggerSource{}, &Connection{}, &MCPServer{}
+	for _, obj := range []client.Object{ts, conn, srv} {
+		if err := f.c.Get(ctx, key, obj); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ts.Spec.Provider != "atlassian" || ts.Spec.Config == nil || string(ts.Spec.Config.Raw) != `{"cloudId":"0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11","site":"example-org.atlassian.net"}` {
+		t.Errorf("TriggerSource spec = %+v", ts.Spec)
+	}
+	if conn.Spec.Adapter != "apikey" || conn.Spec.BaseHost != "api.atlassian.com" || conn.Spec.SecretKey != "api-key" {
+		t.Errorf("Connection spec = %+v", conn.Spec)
+	}
+	wantAuth := &MCPServerAuth{Headers: []MCPServerAuthHeader{{Name: "Authorization", Prefix: "Bearer ", SecretRef: MCPServerSecretRef{Name: "atlassian-example", Key: "api-key"}}}}
+	if srv.Spec.Endpoint != "https://mcp.atlassian.com/v2/mcp?tools=all" || srv.Spec.DisplayName != "Atlassian example-org.atlassian.net" ||
+		!reflect.DeepEqual(srv.Spec.Auth, wantAuth) || srv.Spec.Headers != nil {
+		t.Errorf("MCPServer spec = %+v", srv.Spec)
+	}
+	if err := validateMCPServerSpec(srv.Spec, srv.Name, srv.Namespace); err != nil {
+		t.Errorf("the projected MCPServer is invalid: %v", err)
+	}
+	if err := checkIntegrationRules(ctx, f.c, srv); err != nil {
+		t.Errorf("the projected query string is refused: %v", err)
+	}
+	if err := NewMCPServerAggregator(f.c, logging.NewLoggerWithOutput(io.Discard)).Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := f.c.Get(ctx, client.ObjectKey{Namespace: systemNamespace, Name: aggregatedMCPServersConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	var servers []mcpServerRegistryEntry
+	if err := json.Unmarshal([]byte(cm.Data[aggregatedMCPServersConfigMapKey]), &servers); err != nil {
+		t.Fatal(err)
+	}
+	if len(servers) != 1 || servers[0].Endpoint != "https://mcp.atlassian.com/v2/mcp?tools=all" || servers[0].Integration != integ.Name {
+		t.Errorf("servers.json = %s", cm.Data[aggregatedMCPServersConfigMapKey])
+	}
+
+	entries := f.registry(t)
+	if len(entries) != 1 || entries[0].DisplayName != "example-org.atlassian.net" || entries[0].AccountLinking == nil ||
+		entries[0].AccountLinking.ExternalAccount != "0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11" {
+		t.Errorf("registry = %+v", entries)
+	}
+	secrets := map[string][]byte{}
+	if err := f.r.Registry.collectSecrets(ctx, integ, secrets); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := secrets[integrationNS+".atlassian-example.bot-token"]; !ok {
+		t.Errorf("copied secrets = %v", secrets)
+	}
+}
+
 // Each fault names its kind and cause, and none of them writes a child.
 func TestIntegrationFaults(t *testing.T) {
 	tests := []struct {
