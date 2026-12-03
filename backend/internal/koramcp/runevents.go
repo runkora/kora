@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"strings"
 	"unicode/utf8"
 )
@@ -74,7 +73,9 @@ type shapedEvent struct {
 
 func shapeEvent(ev map[string]json.RawMessage, typ string) (shapedEvent, error) {
 	out := make(map[string]json.RawMessage, len(ev))
-	maps.Copy(out, ev)
+	for k, v := range ev {
+		out[k] = v
+	}
 	var seq int64
 	_ = json.Unmarshal(ev["sequence_no"], &seq)
 	if p, ok := ev["payload"]; ok && len(p) > 0 {
@@ -244,7 +245,7 @@ func jsonString(raw json.RawMessage) string {
 // splitList splits a comma-separated list, dropping blanks.
 func splitList(s string) []string {
 	var out []string
-	for p := range strings.SplitSeq(s, ",") {
+	for _, p := range strings.Split(s, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

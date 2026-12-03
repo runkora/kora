@@ -222,7 +222,7 @@ const (
 // ask for. With allowAll, "all" selects every one of them.
 func parseAgentInclude(raw string, allowed []string, allowAll bool) (map[string]bool, error) {
 	out := map[string]bool{}
-	for part := range strings.SplitSeq(raw, ",") {
+	for _, part := range strings.Split(raw, ",") {
 		part = strings.TrimSpace(part)
 		switch {
 		case part == "":
