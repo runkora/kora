@@ -189,7 +189,7 @@ The OAuth application's redirect URI is the one a GitHub App uses. The tool gate
 An Atlassian integration connects one Atlassian Cloud site, and a tenant connects at most one site. Set it up in Atlassian:
 
 1.  Create a service account under **Directory > Service accounts** in Atlassian Administration, give it access to Jira and Confluence on the site, and create an API key for it with the scopes agents need. Account linking also needs `read:jira-user` and the Jira global permission **Browse users and groups** for the service account.
-2.  Turn on API token authentication for the Rovo MCP server under **Security > Rovo MCP server**.
+2.  In Atlassian Administration, turn on **Atlassian MCP server > Authentication > Allow API token authentication**. Without it, the MCP server lists its tools and refuses every tool call.
 3.  Create a Jira webhook with a secret for issue and comment events under **Jira settings > System > WebHooks**.
 4.  For account linking, create an OAuth 2.0 (3LO) app in the Atlassian developer console with the User Identity API scope `read:me`, and turn on sharing under **Distribution**.
 
