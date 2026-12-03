@@ -26,7 +26,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 			"description, state, can_run and model_id, plus next_cursor when more remain. Filter with slug (exact) or "+
 			"q (substring of slug, name or description); page with limit (default 50) and cursor; results are ordered by id, not newest first. Add heavy fields "+
 			"per agent with include (comma list of system_prompt, mcp_tools, connectors, grant_scopes, or all); "+
-			"agents.get returns one agent in full.",
+			"agents.get returns one agent in full. Use an agent's slug with runs.start (agent_slug) rather than its id.",
 		func(ctx context.Context, a listAgentsArgs) (*sdk.CallToolResult, error) {
 			return listAgents(ctx, jc, caller(ctx), base, a)
 		})

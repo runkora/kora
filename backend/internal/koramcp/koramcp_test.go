@@ -643,6 +643,10 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 		gotBody = nil
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agent-types" {
+			_, _ = w.Write([]byte(`{"agent_types":[{"id":"at-rep","slug":"reporter","state":"active"}]}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"id":"run-1"}`))
 	}))
 	defer backend.Close()
@@ -652,6 +656,37 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 	defer gw.Close()
 	call := mcpCaller(t, gw.URL)
 	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	t.Run("start by agent_slug forwards the resolved id", func(t *testing.T) {
+		gotMethod, gotPath, gotBody = "", "", nil
+		resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_slug": "reporter", "initial_message": "hi"}})
+		if gotMethod != http.MethodPost || gotPath != "/api/v1/runs" {
+			t.Fatalf("start hit %s %s (%v)", gotMethod, gotPath, resp)
+		}
+		if gotBody["agent_type_id"] != "at-rep" || gotBody["initial_message"] != "hi" {
+			t.Errorf("body = %v", gotBody)
+		}
+		if _, ok := gotBody["agent_slug"]; ok {
+			t.Errorf("slug leaked to backend: %v", gotBody)
+		}
+	})
+
+	for name, args := range map[string]map[string]any{
+		"unknown slug":     {"agent_slug": "ghost"},
+		"both arguments":   {"agent_slug": "reporter", "agent_type_id": "at-9"},
+		"neither argument": {"initial_message": "hi"},
+	} {
+		t.Run("start rejects "+name, func(t *testing.T) {
+			gotMethod, gotPath = "", ""
+			resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": args})
+			if res, _ := resp["result"].(map[string]any); res["isError"] != true {
+				t.Errorf("want a tool error, got %v", resp)
+			}
+			if gotMethod == http.MethodPost {
+				t.Errorf("start POSTed despite invalid arguments")
+			}
+		})
+	}
 
 	t.Run("start POSTs agent_type_id", func(t *testing.T) {
 		call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_type_id": "at-9", "initial_message": "hi"}})
@@ -985,6 +1020,39 @@ func TestPlatformForbiddenNamesTheResource(t *testing.T) {
 				t.Errorf("text = %q, want %q", text, tc.want)
 			}
 		})
+	}
+}
+
+// TestRunsStartSlugLookupForbidden locks that a 403 during the slug lookup gets
+// the plain no-access sentence, not the raw policy reason.
+func TestRunsStartSlugLookupForbidden(t *testing.T) {
+	var posted bool
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost {
+			posted = true
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	resp := call("tools/call", map[string]any{"name": "runs.start", "arguments": map[string]any{"agent_slug": "reporter"}})
+	result, _ := resp["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if result["isError"] != true || len(content) != 1 {
+		t.Fatalf("result = %v, want one error content", result)
+	}
+	if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to runs." {
+		t.Errorf("text = %q, want the no-access sentence", text)
+	}
+	if posted {
+		t.Error("start POSTed after the lookup was forbidden")
 	}
 }
 
