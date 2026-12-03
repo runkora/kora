@@ -1,11 +1,14 @@
 package koramcp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -30,7 +33,7 @@ type sizeBudget struct {
 }
 
 var sizeBudgets = []sizeBudget{
-	{tool: "agents.list", args: map[string]any{}, budget: 15_000, pending: "FAC-167"},
+	{tool: "agents.list", args: map[string]any{}, budget: 15_000},
 	{tool: "agents.get", args: map[string]any{"agent_type_id": "at-1"}, budget: 15_000},
 	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
@@ -267,5 +270,253 @@ func TestTruncateString(t *testing.T) {
 	}
 	if got := truncateString("abc", 0); !strings.HasPrefix(got, "…") {
 		t.Errorf("max 0 should keep nothing: %q", got)
+	}
+}
+
+// agentToolText calls an agents tool against the size-budget backend and
+// returns its text and whether it is an error result.
+func agentToolText(t *testing.T, tool string, args map[string]any) (string, bool) {
+	t.Helper()
+	backend := sizeBudgetBackend(t)
+	t.Cleanup(backend.Close)
+	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	t.Cleanup(gw.Close)
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+	resp := call("tools/call", map[string]any{"name": tool, "arguments": args})
+	result, _ := resp["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if len(content) == 0 {
+		t.Fatalf("no content: %v", resp)
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	isErr, _ := result["isError"].(bool)
+	return text, isErr
+}
+
+type agentListResult struct {
+	AgentTypes []map[string]any `json:"agent_types"`
+	NextCursor *string          `json:"next_cursor"`
+}
+
+func listAgentsVia(t *testing.T, args map[string]any) agentListResult {
+	t.Helper()
+	text, isErr := agentToolText(t, "agents.list", args)
+	if isErr {
+		t.Fatalf("agents.list failed: %s", text)
+	}
+	var r agentListResult
+	if err := json.Unmarshal([]byte(text), &r); err != nil {
+		t.Fatalf("decode %q: %v", text, err)
+	}
+	return r
+}
+
+func TestAgentsListDefaultIsCompact(t *testing.T) {
+	text, _ := agentToolText(t, "agents.list", map[string]any{})
+	if len(text) >= 15_000 {
+		t.Errorf("default list is %d bytes", len(text))
+	}
+	r := listAgentsVia(t, map[string]any{})
+	if len(r.AgentTypes) != 23 || r.NextCursor != nil {
+		t.Fatalf("got %d agents, cursor %v", len(r.AgentTypes), r.NextCursor)
+	}
+	a := r.AgentTypes[0]
+	if _, ok := a["system_prompt"]; ok {
+		t.Error("system_prompt in default list")
+	}
+	for _, k := range []string{"id", "slug", "name", "description", "state", "can_run", "model_id"} {
+		if _, ok := a[k]; !ok {
+			t.Errorf("missing %s", k)
+		}
+	}
+}
+
+func TestAgentsListFiltersAndPages(t *testing.T) {
+	if r := listAgentsVia(t, map[string]any{"slug": "agent-7"}); len(r.AgentTypes) != 1 || r.AgentTypes[0]["id"] != "at-7" {
+		t.Errorf("slug filter: %v", r.AgentTypes)
+	}
+	// "Agent 2" matches Agent 2 and Agent 20-23 by name; q is case-insensitive.
+	if r := listAgentsVia(t, map[string]any{"q": "agent 2"}); len(r.AgentTypes) != 5 {
+		t.Errorf("q filter returned %d", len(r.AgentTypes))
+	}
+	seen := map[any]bool{}
+	args := map[string]any{"limit": 10}
+	pages := 0
+	for {
+		r := listAgentsVia(t, args)
+		pages++
+		for _, a := range r.AgentTypes {
+			seen[a["id"]] = true
+		}
+		if r.NextCursor == nil {
+			break
+		}
+		args = map[string]any{"limit": 10, "cursor": *r.NextCursor}
+	}
+	if pages != 3 || len(seen) != 23 {
+		t.Errorf("pages %d, distinct agents %d", pages, len(seen))
+	}
+	if text, isErr := agentToolText(t, "agents.list", map[string]any{"cursor": "!!"}); !isErr {
+		t.Errorf("bad cursor accepted: %s", text)
+	}
+	if _, isErr := agentToolText(t, "agents.list", map[string]any{"include": "bogus"}); !isErr {
+		t.Error("unknown include accepted")
+	}
+}
+
+func TestAgentsListInclude(t *testing.T) {
+	r := listAgentsVia(t, map[string]any{"slug": "agent-1", "include": "system_prompt"})
+	if _, ok := r.AgentTypes[0]["system_prompt"]; !ok {
+		t.Error("include=system_prompt did not return the prompt")
+	}
+	if _, ok := r.AgentTypes[0]["grant_scopes"]; ok {
+		t.Error("grant_scopes returned without include")
+	}
+	r = listAgentsVia(t, map[string]any{"slug": "agent-1", "include": "all"})
+	if _, ok := r.AgentTypes[0]["grant_scopes"]; !ok {
+		t.Error("include=all did not return grant_scopes")
+	}
+}
+
+func TestAgentsGetBySlugAndInclude(t *testing.T) {
+	text, isErr := agentToolText(t, "agents.get", map[string]any{"slug": "agent-1"})
+	if isErr || strings.Contains(text, "system_prompt") || !strings.Contains(text, `"at-1"`) {
+		t.Errorf("get by slug: err=%v %.200s", isErr, text)
+	}
+	text, _ = agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": "system_prompt"})
+	if !strings.Contains(text, "system_prompt") {
+		t.Error("include=system_prompt did not return the prompt")
+	}
+	if _, isErr := agentToolText(t, "agents.get", map[string]any{}); !isErr {
+		t.Error("get with no id or slug should fail")
+	}
+	if _, isErr := agentToolText(t, "agents.get", map[string]any{"slug": "agent-1", "agent_type_id": "at-1"}); !isErr {
+		t.Error("get with both id and slug should fail")
+	}
+}
+
+func TestResolveActiveAgentSlug(t *testing.T) {
+	var list string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(list))
+	}))
+	defer backend.Close()
+	jc := korajson.NewClient(logging.NewLogger())
+	resolve := func(slug string) (string, error) {
+		return resolveActiveAgentSlug(context.Background(), jc, korajson.Caller{}, backend.URL, slug)
+	}
+	list = `{"agent_types":[{"id":"a","slug":"x","state":"active"},{"id":"b","slug":"x","state":"provisioning"},{"id":"c","slug":"y","state":"active"},{"id":"d","slug":"y","state":"active"}]}`
+	if id, err := resolve("x"); err != nil || id != "a" {
+		t.Errorf("x: %q %v", id, err)
+	}
+	if _, err := resolve("nope"); err == nil {
+		t.Error("no match should error")
+	}
+	if _, err := resolve("y"); err == nil || !strings.Contains(err.Error(), "c, d") {
+		t.Errorf("ambiguous slug: %v", err)
+	}
+}
+
+func TestAgentsListIncludeStaysUnderCapAndPages(t *testing.T) {
+	args := map[string]any{"include": "system_prompt"}
+	seen := map[any]bool{}
+	for pages := 0; pages < 30; pages++ {
+		text, isErr := agentToolText(t, "agents.list", args)
+		if isErr || len(text) >= maxResponseBytes {
+			t.Fatalf("page %d: err=%v, %d bytes", pages, isErr, len(text))
+		}
+		var r agentListResult
+		if err := json.Unmarshal([]byte(text), &r); err != nil {
+			t.Fatalf("page %d is not valid JSON: %v", pages, err)
+		}
+		for _, a := range r.AgentTypes {
+			seen[a["id"]] = true
+		}
+		if r.NextCursor == nil {
+			if len(seen) != 23 {
+				t.Errorf("saw %d agents, want 23", len(seen))
+			}
+			return
+		}
+		args = map[string]any{"include": "system_prompt", "cursor": *r.NextCursor}
+	}
+	t.Fatal("paging did not finish")
+}
+
+// TestAgentsListPagesSurviveCreateAndDelete pages through agents while one is
+// created and one deleted between pages: none is repeated, none other is skipped.
+func TestAgentsListPagesSurviveCreateAndDelete(t *testing.T) {
+	ids := []string{"b", "d", "f", "h", "j", "l"}
+	var mu sync.Mutex
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		// Newest first, as the agents service lists them.
+		list := make([]map[string]any, 0, len(ids))
+		for i := len(ids) - 1; i >= 0; i-- {
+			list = append(list, map[string]any{"id": ids[i], "slug": "s-" + ids[i], "name": ids[i], "state": "active"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"agent_types": list})
+	}))
+	defer backend.Close()
+	jc := korajson.NewClient(logging.NewLogger())
+	page := func(cursor string) agentListResult {
+		res, err := listAgents(context.Background(), jc, korajson.Caller{}, backend.URL, listAgentsArgs{Limit: 2, Cursor: cursor})
+		if err != nil || res.IsError {
+			t.Fatalf("list: %v %v", err, res)
+		}
+		var r agentListResult
+		if err := json.Unmarshal([]byte(res.Content[0].(*sdk.TextContent).Text), &r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	var got []string
+	collect := func(r agentListResult) {
+		for _, a := range r.AgentTypes {
+			got = append(got, a["id"].(string))
+		}
+	}
+	r := page("")
+	collect(r) // b, d
+	mu.Lock()
+	ids = []string{"a", "d", "f", "h", "j", "l"} // "b" deleted, "a" created (both behind the cursor)
+	mu.Unlock()
+	r2 := page(*r.NextCursor)
+	collect(r2) // f, h
+	mu.Lock()
+	ids = []string{"a", "d", "f", "g", "j", "l"} // "h" deleted, "g" created behind the cursor
+	mu.Unlock()
+	for r2.NextCursor != nil {
+		r2 = page(*r2.NextCursor)
+		collect(r2)
+	}
+	if want := []string{"b", "d", "f", "h", "j", "l"}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestAgentsGetSlugLookupForbiddenIsNotShownAsPolicyReason(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"deny: policy reason"}`))
+	}))
+	defer backend.Close()
+	jc := korajson.NewClient(logging.NewLogger())
+	res, err := getAgent(context.Background(), jc, korajson.Caller{}, backend.URL, getAgentTypeArgs{Slug: "x"})
+	if err == nil && res != nil && res.IsError {
+		t.Errorf("403 on the slug lookup was returned as a tool error: %v", res.Content)
+	}
+}
+
+func TestAgentsGetIncludeAllReturnsPromptAndUnknownIncludeIsRejected(t *testing.T) {
+	text, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": "all"})
+	if isErr || !strings.Contains(text, "system_prompt") {
+		t.Errorf("include=all: isErr=%v, prompt missing: %.200s", isErr, text)
+	}
+	if _, isErr := agentToolText(t, "agents.get", map[string]any{"agent_type_id": "at-1", "include": "grant_scopes"}); !isErr {
+		t.Error("agents.get accepted include=grant_scopes")
 	}
 }
