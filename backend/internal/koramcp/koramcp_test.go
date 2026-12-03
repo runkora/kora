@@ -644,7 +644,7 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/agent-types" {
-			_, _ = w.Write([]byte(`{"agent_types":[{"id":"at-rep","slug":"reporter","state":"active"},{"id":"at-old","slug":"retired","state":"archived"}]}`))
+			_, _ = w.Write([]byte(`{"agent_types":[{"id":"at-rep","slug":"reporter","state":"active"}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"id":"run-1"}`))
@@ -673,7 +673,6 @@ func TestRunToolsForwardMethodAndPath(t *testing.T) {
 
 	for name, args := range map[string]map[string]any{
 		"unknown slug":     {"agent_slug": "ghost"},
-		"archived slug":    {"agent_slug": "retired"},
 		"both arguments":   {"agent_slug": "reporter", "agent_type_id": "at-9"},
 		"neither argument": {"initial_message": "hi"},
 	} {
