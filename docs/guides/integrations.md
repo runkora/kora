@@ -131,7 +131,20 @@ The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-
 
 ## Declare a GitLab integration
 
-A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Create a fine-grained personal access token for it with the MCP tool Execute permission, Member Read, and the repository, merge request and work item permissions agents need. On self-managed GitLab an administrator creates the token through `POST /api/v4/users/:id/personal_access_tokens` with `granular_scopes`. Store the token, the webhook signing token and the OAuth application's secret in a Secret with the label `runkora.io/trigger-source=true`.
+A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Then create a personal access token for it of one of two kinds:
+
+- **Legacy token:** the scopes `api`, `read_repository`, `write_repository` and `mcp`. GitLab.com offers only this kind for a group service account, and its token form does not show `mcp`. A group Owner creates the token through the API:
+
+  ```bash
+  curl -X POST -H "PRIVATE-TOKEN: <owner token>" \
+    "https://gitlab.com/api/v4/groups/<group id>/service_accounts/<user id>/personal_access_tokens" \
+    --data "name=kora" --data "expires_at=2027-12-01" \
+    --data "scopes[]=api" --data "scopes[]=read_repository" --data "scopes[]=write_repository" --data "scopes[]=mcp"
+  ```
+
+- **Fine-grained token:** the MCP tool Execute permission, Member Read, and the repository, merge request and work item permissions agents need. On self-managed GitLab an administrator creates it through `POST /api/v4/users/:id/personal_access_tokens` with `granular_scopes`.
+
+Store the token, the webhook signing token and the OAuth application's secret in a Secret with the label `runkora.io/trigger-source=true`.
 
 ```yaml
 apiVersion: runkora.io/v1alpha1
