@@ -712,7 +712,7 @@ func (s *Service) ExchangeSVID(ctx context.Context, r *http.Request) (*SessionRe
 	)
 
 	if err = refuseIngressGateway(principal); err != nil {
-		observability.RecordFailure(span, err, errSpanPrincipalExtractionFailed)
+		observability.RecordFailure(span, err, ErrIngressGatewayPrincipal)
 		return nil, err
 	}
 

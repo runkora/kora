@@ -240,7 +240,7 @@ func (s *Service) DelegationTokenForRun(ctx context.Context, r *http.Request, ru
 	span.SetAttributes(observability.PrincipalIDKey.String(principal.ID))
 
 	if err = refuseIngressGateway(principal); err != nil {
-		observability.RecordFailure(span, err, errSpanPrincipalExtractionFailed)
+		observability.RecordFailure(span, err, ErrIngressGatewayPrincipal)
 		return nil, err
 	}
 

@@ -288,7 +288,7 @@ The background refresh goroutine at `expiry − 60s` acts as a safety net for an
 
 ### Identity Service Endpoint — Gateway Exemption
 
-The identity exchange endpoint (`POST /api/v1/identity/exchange`) is gateway-exempt: it must be reachable without an existing platform token. The mTLS peer certificate IS the authentication. The identity service's Envoy sidecar must be configured to permit requests to this path without an `Authorization: Bearer` header — the XFCC header injected by Envoy from the validated mTLS peer cert is sufficient for the identity service to perform the lookup and issue the token.
+The identity exchange endpoint (`POST /api/v1/identity/exchange`) is exempt from token checks on the mesh path and mesh-only: it must be reachable in-mesh without an existing platform token, and it is not reachable through the public ingress gateway. The mTLS peer certificate IS the authentication. The identity service's Envoy sidecar must be configured to permit requests to this path without an `Authorization: Bearer` header — the XFCC header injected by Envoy from the validated mTLS peer cert is sufficient for the identity service to perform the lookup and issue the token.
 
 All other kora platform API paths enforce the presence of a valid platform token at Layer 1 per [universal-gateway-policy-enforcement](2026-03-05-universal-gateway-policy-enforcement.md).
 

@@ -247,7 +247,9 @@ _is_frontend_request if {
 _is_platform_internal_path if {
 	some prefix in [
 		"/health",
-		"/api/v1/identity/exchange",
+		# /api/v1/identity/exchange is deliberately absent: this bundle runs only
+		# on the ingress gateway, and exchange is mesh-only (in-mesh callers are
+		# authorized by the sidecar authz.rego). At the edge it needs a token.
 		# Delegation run-token retrieval: the identity-proxy authenticates by
 		# mesh-attested SPIFFE identity (XFCC), not a bearer token — same
 		# treatment as /identity/exchange (delegated-agent-identity ADR,
