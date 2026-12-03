@@ -145,7 +145,7 @@ func TestRunsEventsFiltersByType(t *testing.T) {
 func TestRunsEventsFlattensAndDedupes(t *testing.T) {
 	body := json.RawMessage(`{"events":[
 	 {"sequence_no":1,"event_type":"tool_result","payload":{"content":[{"type":"text","text":"hello"}]}},
-	 {"sequence_no":2,"event_type":"human_message","payload":{"content":"hi","text":"hi"}}],"next_seq":2,"has_more":false}`)
+	 {"sequence_no":2,"event_type":"human_message","payload":{"content":"hi","sender":{"id":"u1","type":"user","name":"Ann"},"event":{"verb":"commented","quote":"hi"}}}],"next_seq":2,"has_more":false}`)
 	out, err := shapeRunEvents(body, 0, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -156,6 +156,9 @@ func TestRunsEventsFlattensAndDedupes(t *testing.T) {
 	}
 	if strings.Count(s, `"hi"`) != 1 {
 		t.Errorf("human_message text kept more than once: %s", s)
+	}
+	if !strings.Contains(s, `"name":"Ann"`) || !strings.Contains(s, `"verb":"commented"`) {
+		t.Errorf("sender or event lost: %s", s)
 	}
 }
 
@@ -169,9 +172,38 @@ func TestRunsEventGet(t *testing.T) {
 	if text == "" || len(text) >= maxResponseBytes {
 		t.Fatalf("unexpected size %d", len(text))
 	}
-	// 28 KB is over the backstop, so the result is cut text with the original size.
-	if !strings.Contains(text, "[truncated: original") {
-		t.Errorf("over-cap event has no truncation marker: %.200s", text)
+	// 28 KB is over the cap, so the result is a valid JSON envelope with a slice.
+	var first struct {
+		Truncated  bool   `json:"truncated"`
+		Total      int    `json:"total_bytes"`
+		NextOffset *int   `json:"next_offset"`
+		EventJSON  string `json:"event_json"`
+	}
+	if err := json.Unmarshal([]byte(text), &first); err != nil || !first.Truncated || first.NextOffset == nil {
+		t.Fatalf("over-cap event is not a valid chunk envelope (%v): %.200s", err, text)
+	}
+	// Reading every slice reassembles the whole event as valid JSON.
+	joined, offset := first.EventJSON, *first.NextOffset
+	for offset >= 0 {
+		text, isErr = runEventTool(t, backend, "runs.event_get", map[string]any{"run_id": "run-1", "sequence_no": 2, "offset": offset})
+		if isErr || len(text) >= maxResponseBytes {
+			t.Fatalf("slice at %d: error %v, %d bytes", offset, isErr, len(text))
+		}
+		var c struct {
+			NextOffset *int   `json:"next_offset"`
+			EventJSON  string `json:"event_json"`
+		}
+		if err := json.Unmarshal([]byte(text), &c); err != nil {
+			t.Fatalf("slice at %d is not valid JSON: %v", offset, err)
+		}
+		joined += c.EventJSON
+		offset = -1
+		if c.NextOffset != nil {
+			offset = *c.NextOffset
+		}
+	}
+	if len(joined) != first.Total || !json.Valid([]byte(joined)) {
+		t.Errorf("joined slices are %d bytes (want %d), valid JSON %v", len(joined), first.Total, json.Valid([]byte(joined)))
 	}
 
 	text, isErr = runEventTool(t, backend, "runs.event_get", map[string]any{"run_id": "run-1", "sequence_no": 99})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -161,27 +162,78 @@ func flattenToolResult(v any) any {
 	return m
 }
 
-// dedupeStrings drops a top-level string field whose text another field of the
-// same object already carries, so a message repeated across fields appears once.
+// dedupeStrings drops event.quote from a human_message when it repeats the
+// message content, so a message that an integration quoted back appears once.
+// A human_message payload holds content, sender and event; only the event's
+// quote can repeat the content.
 func dedupeStrings(v any) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return v
 	}
-	// "content" wins; the remaining keys are visited in a fixed order.
-	seen := map[string]bool{}
-	for _, k := range []string{"content", "text", "message", "body"} {
-		s, ok := m[k].(string)
-		if !ok || s == "" {
-			continue
+	content, _ := m["content"].(string)
+	if ev, ok := m["event"].(map[string]any); ok && content != "" {
+		if q, ok := ev["quote"].(string); ok && q == content {
+			delete(ev, "quote")
 		}
-		if seen[s] {
-			delete(m, k)
-			continue
-		}
-		seen[s] = true
 	}
 	return m
+}
+
+// eventChunkBudget is the most bytes of an event that runs.event_get returns in
+// one call, leaving room under the response cap for the envelope.
+const eventChunkBudget = maxResponseBytes - 1_000
+
+// chunkEvent returns the event as valid JSON within the response cap. An event
+// that fits is returned whole. A larger one is returned as an envelope holding
+// a slice of its payload JSON text from offset, with next_offset (null on the
+// last slice) so the caller reads the rest by calling again with that offset.
+func chunkEvent(ev map[string]json.RawMessage, offset int) (json.RawMessage, error) {
+	whole, err := json.Marshal(ev)
+	if err != nil {
+		return nil, err
+	}
+	if offset == 0 && len(whole) <= eventChunkBudget {
+		return whole, nil
+	}
+	text := string(whole)
+	if offset < 0 || offset > len(text) {
+		return nil, fmt.Errorf("offset %d is outside the event, which is %d bytes", offset, len(text))
+	}
+	for offset < len(text) && !utf8.RuneStart(text[offset]) {
+		offset++
+	}
+	size := eventChunkBudget / 2
+	for {
+		chunk := cutOnRune(text[offset:], size)
+		var next any
+		if offset+len(chunk) < len(text) {
+			next = offset + len(chunk)
+		}
+		out, err := json.Marshal(map[string]any{
+			"sequence_no": jsonNumber(ev["sequence_no"]),
+			"event_type":  jsonString(ev["event_type"]),
+			"truncated":   true,
+			"total_bytes": len(text),
+			"offset":      offset,
+			"next_offset": next,
+			"event_json":  chunk,
+			"how_to_read": "event_json is a slice of the event's JSON text; join the slices in order, or call again with offset = next_offset",
+		})
+		if err != nil {
+			return nil, err
+		}
+		if len(out) <= eventChunkBudget || size <= 1_000 {
+			return out, nil
+		}
+		size = size * 3 / 4
+	}
+}
+
+func jsonNumber(raw json.RawMessage) any {
+	var n json.Number
+	_ = json.Unmarshal(raw, &n)
+	return n
 }
 
 func jsonString(raw json.RawMessage) string {

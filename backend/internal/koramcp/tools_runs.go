@@ -90,10 +90,10 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 // registerRunEventTools wires runs.events and runs.event_get.
 func registerRunEventTools(srv *sdk.Server, base string, jc *korajson.Client) {
 	addTool(srv, "runs.events",
-		"Read a page of a run's recorded events — the conversation (human messages, agent replies), tool calls, and "+
+		"Read a page of a run's recorded events - the conversation (human messages, agent replies), tool calls, and "+
 			"state changes. Long runs have hundreds of events, so this is paginated: it returns at most `limit` events "+
 			"plus `next_seq` and `has_more`, and the page is kept under 25 KB by dropping trailing events (has_more is then true). "+
-			"Page forward by calling again with after_seq = the previous next_seq; there is no tail mode. "+
+			"Page forward by calling again with after_seq = the previous next_seq. "+
 			"Tool inputs and results over 2 KB are cut, with a marker holding the original size; call runs.event_get with the "+
 			"event's sequence_no for the full event. event_types (comma-separated, e.g. tool_use,tool_result) keeps only those "+
 			"event types on the page; next_seq still advances over the whole page, so paging does not stall.",
@@ -121,7 +121,9 @@ func registerRunEventTools(srv *sdk.Server, base string, jc *korajson.Client) {
 
 	addTool(srv, "runs.event_get",
 		"Get one recorded event of a run by its sequence_no, untruncated (runs.events cuts long tool inputs and results). "+
-			"The result is capped at 25 KB; a longer event is cut with a marker holding its original size.",
+			"The result is always valid JSON under 25 KB. An event that fits is returned whole. A longer event comes back as "+
+			"{truncated, total_bytes, offset, next_offset, event_json}, where event_json is a slice of the event's JSON text; "+
+			"call again with offset = next_offset until next_offset is null, and join the slices in order.",
 		func(ctx context.Context, a runEventGetArgs) (*sdk.CallToolResult, error) {
 			if a.RunID == "" || a.SequenceNo < 1 {
 				return toolError(errors.New("run_id and a sequence_no of 1 or more are required")), nil
@@ -138,7 +140,7 @@ func registerRunEventTools(srv *sdk.Server, base string, jc *korajson.Client) {
 			if len(page.Events) == 0 || shapedSeq(page.Events[0]) != a.SequenceNo {
 				return toolError(fmt.Errorf("event not found: run %s has no event with sequence_no %d", a.RunID, a.SequenceNo)), nil
 			}
-			ev, err := json.Marshal(page.Events[0])
+			ev, err := chunkEvent(page.Events[0], a.Offset)
 			if err != nil {
 				return toolError(err), nil
 			}
@@ -221,4 +223,5 @@ type runEventsArgs struct {
 type runEventGetArgs struct {
 	RunID      string `json:"run_id" jsonschema:"the run id"`
 	SequenceNo int64  `json:"sequence_no" jsonschema:"the event's sequence_no, from runs.events"`
+	Offset     int    `json:"offset,omitempty" jsonschema:"byte offset into the event's JSON text, from the previous response's next_offset (0 = from the start)"`
 }
