@@ -9,8 +9,9 @@ ALTER TABLE agent_types ADD CONSTRAINT agent_types_state_check
 
 -- +goose Down
 -- +goose StatementBegin
+-- NOT VALID keeps any existing failed rows readable; new rows still cannot be failed.
 ALTER TABLE agent_types DROP CONSTRAINT agent_types_state_check;
 ALTER TABLE agent_types ADD CONSTRAINT agent_types_state_check
-  CHECK (state IN ('provisioning', 'active', 'deleting', 'deleted'));
+  CHECK (state IN ('provisioning', 'active', 'deleting', 'deleted')) NOT VALID;
 ALTER TABLE agent_types DROP COLUMN provision_error;
 -- +goose StatementEnd

@@ -25,11 +25,13 @@ const STATUS: Record<string, 'healthy' | 'degraded' | 'error'> = {
   active: 'healthy',
   provisioning: 'degraded',
   deleting: 'error',
+  failed: 'error',
 };
 
 const STATUS_LABEL: Partial<Record<string, string>> = {
   provisioning: 'Provisioning',
   deleting: 'Deleting',
+  failed: 'Failed',
 };
 
 export interface AgentCardProps {

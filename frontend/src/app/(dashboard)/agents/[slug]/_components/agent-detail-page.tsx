@@ -152,10 +152,12 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
     active: 'healthy',
     provisioning: 'degraded',
     deleting: 'error',
+    failed: 'error',
   };
   const labelMap: Partial<Record<string, string>> = {
     provisioning: 'Provisioning',
     deleting: 'Deleting',
+    failed: 'Failed',
   };
 
   return (
