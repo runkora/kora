@@ -293,7 +293,7 @@ func TestAgentApplierRecreatedResourceIsANewAgent(t *testing.T) {
 	}
 }
 
-func TestAgentApplierReprovisionsAFailedAgent(t *testing.T) {
+func TestAgentApplierFailedAgent(t *testing.T) {
 	ctx := context.Background()
 	a, repo, _ := newAgentApplier()
 	first, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
@@ -307,6 +307,11 @@ func TestAgentApplierReprovisionsAFailedAgent(t *testing.T) {
 	repo.mu.Unlock()
 
 	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
+	if err != nil || res.ID != first.ID || res.Ready || res.Message != "provisioning failed: boom" {
+		t.Fatalf("apply of an unchanged spec = %+v, %v; want the failed row and its error", res, err)
+	}
+
+	res, err = a.Apply(ctx, item(t, "code-reviewer", "uid-1", 2, agentSpec(), agentRefs))
 	if err != nil || res.Outcome != declarative.OutcomeProjected || res.ID == "" || res.ID == first.ID {
 		t.Fatalf("apply = %+v, %v; want a new agent provisioning again", res, err)
 	}
