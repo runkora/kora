@@ -222,6 +222,16 @@ Each decision emits an OTel span (`tools/call {tool}`, attributes: principal, te
 
 ---
 
+## Amendment 2026-12-04: tool scopes have one canonical form
+
+A tool scope is stored and enforced in the vocabulary form: lower case, each segment within `[a-z0-9_-]`, rendered `mcp:<server>:<segment>[:<segment>...]:use`. An upstream tool name such as `getJiraIssue` or `agents.create` maps to `mcp:atlassian:getjiraissue:use` and `mcp:kora:agents:create:use`.
+
+Inputs are normalised before they are validated. The agents API and the declared Agent resource split a submitted scope on `:` and `.`, normalise each part with the gateway's own function (`platform/mcp.NormalizeToolScope`), and store the result. The dotted wire name and the colon path give the same scope, and the camelCase and lower-case spellings of a tool give the same scope. The gateway derives its check path with the same function, so a granted tool is authorised the same way whatever spelling the caller used.
+
+The normalised scope must equal the path of a tool in the tenant's catalog, or be a whole-segment prefix of one (`mcp:<server>:use` and domain rollups). Anything else is refused with a 400 that names the scope as submitted; a declared Agent reports an invalid result.
+
+---
+
 ## Implementation
 
 - **Phase 1 — Binary & PEP.** `cmd/tool-gateway` + `internal/toolgateway`, config, controller, in-process evaluator; `tools/list` filter + `tools/call` check against a registered server; OTel audit. Exit: agent-token caller reaches only granted tools; default-deny holds.

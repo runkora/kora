@@ -19,11 +19,11 @@ package toolgateway
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/mcp"
 )
 
 // ServiceName is the service identity the tool-gateway registers scopes under
@@ -37,9 +37,6 @@ const mcpInvokeScope = "mcp:invoke"
 
 // scopeAction is the verb every MCP tool scope ends in.
 const scopeAction = "use"
-
-// nonSegmentChars matches any character not allowed in a scope path segment.
-var nonSegmentChars = regexp.MustCompile(`[^a-z0-9_-]`)
 
 // Collision records a tool excluded because its scope path strictly prefixes
 // another tool's path (a silent over-grant if registered).
@@ -71,28 +68,9 @@ func coarseScope() routescopes.ScopeDeclaration {
 	}
 }
 
-// normalizeSegment lowercases a tool-name segment and replaces any character
-// outside [a-z0-9_-] with "-". An empty result defaults to "_" so a scope path
-// never has an empty segment.
-func normalizeSegment(s string) string {
-	out := nonSegmentChars.ReplaceAllString(strings.ToLower(s), "-")
-	if out == "" {
-		return "_"
-	}
-	return out
-}
-
-// toolScopePath splits a tool name on "." and returns the full scope path
-// [server, seg1, ...] with each segment normalised.
-func toolScopePath(server, toolName string) []string {
-	parts := strings.Split(toolName, ".")
-	path := make([]string, 0, len(parts)+1)
-	path = append(path, normalizeSegment(server))
-	for _, p := range parts {
-		path = append(path, normalizeSegment(p))
-	}
-	return path
-}
+// toolScopePath delegates to the shared normaliser, so the
+// agents API and the gateway agree on the vocabulary form of a tool scope.
+func toolScopePath(server, toolName string) []string { return mcp.ToolScopePath(server, toolName) }
 
 // scopeString renders a path to a scope string: mcp:<seg>:...:use.
 func scopeString(path []string) string {
