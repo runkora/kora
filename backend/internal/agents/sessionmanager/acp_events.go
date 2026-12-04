@@ -48,7 +48,7 @@ type acpTranslator struct {
 	emitFn    func(EventType, any)
 	classify  func(acpTurnEnd) acpTurnVerdict
 	hadText   bool // text_block recorded this turn
-	view      func(*acpToolCall, acp.ToolCallUpdate) acpToolView
+	view      func(*acpToolCall, acpToolUpdate) acpToolView
 	now       func() time.Time
 }
 
@@ -124,12 +124,63 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			status = acp.ToolCallStatusPending // the spec's default for a new call
 		}
 		kind := c.Kind
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: &c.Title, Kind: &kind, Status: &status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
+		t.toolCall(acpToolUpdate{ToolCallId: c.ToolCallId, Title: &c.Title, Kind: &kind, Status: &status, RawInput: decodeACPRaw(c.RawInput), RawOutput: decodeACPRaw(c.RawOutput), Content: c.Content, Meta: acpMetaMap(c.Meta)}, parent)
 	case u.ToolCallUpdate != nil:
 		c := u.ToolCallUpdate
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
+		t.toolCall(acpToolUpdate{
+			ToolCallId: c.ToolCallId, Title: c.Title.Ptr(), Kind: c.Kind.Ptr(), Status: c.Status.Ptr(),
+			RawInput: decodeACPPatch(c.RawInput), RawOutput: decodeACPPatch(c.RawOutput),
+			Content: patchValue(c.Content), Meta: acpMetaMap(patchValue(c.Meta)),
+		}, parent)
 	}
 	return true
+}
+
+// acpToolUpdate is a tool call update in the shape the profiles read: unset
+// fields are nil and raw input and output are decoded JSON.
+type acpToolUpdate struct {
+	ToolCallId acp.ToolCallId
+	Title      *string
+	Kind       *acp.ToolKind
+	Status     *acp.ToolCallStatus
+	RawInput   any
+	RawOutput  any
+	Content    []acp.ToolCallContent
+	Meta       map[string]any
+}
+
+// decodeACPRaw decodes a raw JSON value, and gives nil for an empty or invalid one.
+func decodeACPRaw(b json.RawMessage) any {
+	if len(b) == 0 {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil
+	}
+	return v
+}
+
+func decodeACPPatch(p acp.Patch[json.RawMessage]) any {
+	b, _ := p.Value()
+	return decodeACPRaw(b)
+}
+
+// acpMetaMap decodes each value of a _meta member.
+func acpMetaMap(m acp.Meta) map[string]any {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, raw := range m {
+		out[k] = decodeACPRaw(raw)
+	}
+	return out
+}
+
+func patchValue[T any](p acp.Patch[T]) T {
+	v, _ := p.Value()
+	return v
 }
 
 func (t *acpTranslator) setRoot(session string) {
@@ -155,7 +206,7 @@ func (t *acpTranslator) subagent(child string, view acpToolView, result string) 
 // carry forward, since adapters stream the input over several updates after the
 // pending one, and tool_use waits for the first update past pending that has a
 // complete input (one the view does not mark streaming) or a running status.
-func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
+func (t *acpTranslator) toolCall(u acpToolUpdate, parent string) {
 	id := string(u.ToolCallId)
 	c, ok := t.tools[id]
 	if !ok {
@@ -196,7 +247,7 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 // carry keeps the first title, the name, the parent and the latest non-empty
 // input of a call. The first title names the tool; OpenCode retitles a shell
 // call with its command once the input arrives.
-func (c *acpToolCall) carry(u acp.ToolCallUpdate) {
+func (c *acpToolCall) carry(u acpToolUpdate) {
 	if u.Title != nil && c.title == "" {
 		c.title = *u.Title
 	}
