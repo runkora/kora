@@ -9,7 +9,6 @@ ALTER TABLE agent_types ADD CONSTRAINT agent_types_state_check
 
 -- +goose Down
 -- +goose StatementBegin
-UPDATE agent_types SET state = 'deleted', deleted_at = COALESCE(deleted_at, now()) WHERE state = 'failed';
 ALTER TABLE agent_types DROP CONSTRAINT agent_types_state_check;
 ALTER TABLE agent_types ADD CONSTRAINT agent_types_state_check
   CHECK (state IN ('provisioning', 'active', 'deleting', 'deleted'));

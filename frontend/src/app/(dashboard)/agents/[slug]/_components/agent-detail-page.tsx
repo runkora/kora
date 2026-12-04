@@ -169,7 +169,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
       {agent.state === 'failed' && (
         <Callout variant="error">
-          Provisioning failed{agent.provision_error ? `: ${agent.provision_error}` : '.'} Delete the
+          Provisioning failed{agent.provisionError ? `: ${agent.provisionError}` : '.'} Delete the
           agent to create it again.
         </Callout>
       )}
