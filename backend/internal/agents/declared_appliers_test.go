@@ -293,6 +293,28 @@ func TestAgentApplierRecreatedResourceIsANewAgent(t *testing.T) {
 	}
 }
 
+func TestAgentApplierReprovisionsAFailedAgent(t *testing.T) {
+	ctx := context.Background()
+	a, repo, _ := newAgentApplier()
+	first, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitActive(t, repo, first.ID)
+	repo.mu.Lock()
+	repo.agentTypes[first.ID].State = AgentTypeStateFailed
+	repo.agentTypes[first.ID].ProvisionError = "boom"
+	repo.mu.Unlock()
+
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
+	if err != nil || res.Outcome != declarative.OutcomeProjected || res.ID == "" || res.ID == first.ID {
+		t.Fatalf("apply = %+v, %v; want a new agent provisioning again", res, err)
+	}
+	if _, err := repo.GetAgentType(ctx, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("failed agent = %v, want it deleted", err)
+	}
+}
+
 func TestAgentApplierRefusals(t *testing.T) {
 	ctx := context.Background()
 	t.Run("name conflict", func(t *testing.T) {

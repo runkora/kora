@@ -204,7 +204,8 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 
 // currentRow returns the item's declared row, or nil when it has none. conflict reports a
 // dashboard-built agent with the slug. The row of a deleted and recreated resource is deleted
-// first: a recreated agent is a new agent with a new id.
+// first: a recreated agent is a new agent with a new id. A failed row is deleted too, so the
+// agent is provisioned again.
 func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, conflict bool, err error) {
 	row, err = a.store.GetAgentTypeBySlug(ctx, item.TenantID, item.Name)
 	switch {
@@ -217,6 +218,12 @@ func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (r
 	case row.ResourceUID != item.UID:
 		if err = a.writer.DeleteAgentType(ctx, row.ID); err != nil {
 			return nil, false, fmt.Errorf("delete agent type of a replaced resource: %w", err)
+		}
+		return nil, false, nil
+	case row.State == AgentTypeStateFailed:
+		// Provisioning failed. Delete the row so Apply creates the agent again and retries.
+		if err = a.writer.DeleteAgentType(ctx, row.ID); err != nil {
+			return nil, false, fmt.Errorf("delete failed agent type %q: %w", item.Name, err)
 		}
 		return nil, false, nil
 	}
