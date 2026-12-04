@@ -309,6 +309,9 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 	case AgentTypeStateDeleting:
 		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent is being deleted.")
 		return placement{}, false
+	case AgentTypeStateFailed:
+		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent failed to provision: "+at.ProvisionError)
+		return placement{}, false
 	case AgentTypeStateProvisioning:
 		if time.Since(run.CreatedAt) > s.provisionBudget() {
 			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("The agent did not finish provisioning within %s.", s.provisionBudget()))

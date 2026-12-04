@@ -175,7 +175,7 @@ export interface ScopesExplainResponse {
 export type { AgentFramework };
 
 /** Lifecycle state of an AgentType resource. Mirrors Go: agents.AgentTypeState */
-export type AgentTypeState = 'provisioning' | 'active' | 'deleting';
+export type AgentTypeState = 'provisioning' | 'active' | 'failed' | 'deleting';
 
 /**
  * An agent type's identity model — who the agent acts as. Chosen at creation
@@ -408,6 +408,8 @@ export interface AgentType {
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   state: AgentTypeState;
+  /** Why provisioning failed. Present only in the failed state. */
+  provision_error?: string;
   created_at: string;
   updated_at: string;
   /** Optional model identifier, e.g. "anthropic/claude-sonnet-4-6". */

@@ -20,7 +20,9 @@ type AgentTypeState string
 const (
 	AgentTypeStateProvisioning AgentTypeState = "provisioning"
 	AgentTypeStateActive       AgentTypeState = "active"
-	AgentTypeStateDeleting     AgentTypeState = "deleting"
+	// AgentTypeStateFailed marks an agent whose provisioning failed. ProvisionError holds the reason. It runs nothing and can be deleted.
+	AgentTypeStateFailed   AgentTypeState = "failed"
+	AgentTypeStateDeleting AgentTypeState = "deleting"
 	// AgentTypeStateDeleted is terminal. The row stays so the agent's runs keep their history.
 	AgentTypeStateDeleted AgentTypeState = "deleted"
 )
@@ -231,6 +233,8 @@ type AgentType struct {
 	// agent starts them, or a person messages them. It never applies to a run a trigger started until a person messages it.
 	// Zero takes the install's idle timeout.
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
+	// ProvisionError is why provisioning failed. It is set only in the failed state.
+	ProvisionError string `json:"provision_error,omitempty"`
 	// Guardrails are the loop-guard thresholds; unset fields take the platform defaults.
 	Guardrails Guardrails `json:"guardrails"`
 	// CreatedBy is the token subject that created the type; the owner check in Authz reads it.
