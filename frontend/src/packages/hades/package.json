@@ -60,7 +60,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "ajv": "8.20.0",
     "happy-dom": "^21.0.4",
-    "recharts": "^3.11.2",
+    "recharts": "^3.11.3",
     "storybook": "^8.6.14",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
