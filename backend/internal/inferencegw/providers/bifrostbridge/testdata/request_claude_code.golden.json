@@ -1,0 +1,93 @@
+{
+  "model": "us.zai.glm-5.3",
+  "max_output_tokens": 131072,
+  "store": false,
+  "input": [
+    {
+      "role": "system",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "You are Claude Code.",
+          "prompt_cache_breakpoint": {
+            "mode": "explicit"
+          }
+        }
+      ]
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "go",
+          "prompt_cache_breakpoint": {
+            "mode": "explicit"
+          }
+        }
+      ]
+    },
+    {
+      "arguments": "{\"command\":\"ls\"}",
+      "type": "function_call",
+      "call_id": "toolu_01A",
+      "name": "Bash"
+    },
+    {
+      "arguments": "{}",
+      "type": "function_call",
+      "call_id": "toolu_01B",
+      "name": "mcp__server__a_very_long_tool_name_that_exceeds_the_six_89786f8c"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "toolu_01A",
+      "output": "Error: permission denied"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "toolu_01B",
+      "output": "shot\n[image returned by the tool is not shown: the model is text only]"
+    },
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "continue",
+          "prompt_cache_breakpoint": {
+            "mode": "explicit"
+          }
+        }
+      ]
+    }
+  ],
+  "reasoning": {
+    "effort": "low",
+    "summary": null
+  },
+  "tools": [
+    {
+      "type": "function",
+      "name": "Bash",
+      "description": "Run",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "strict": false
+    },
+    {
+      "type": "function",
+      "name": "mcp__server__a_very_long_tool_name_that_exceeds_the_six_89786f8c",
+      "description": "long",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      },
+      "strict": false
+    }
+  ]
+}
