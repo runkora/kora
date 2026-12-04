@@ -10,7 +10,7 @@ permissions:
 
 # Tool versions — keep in sync with the pinned versions in versions.hcl.
 env:
-  GOLANGCI_LINT_VERSION: v2.11.3
+  GOLANGCI_LINT_VERSION: v2.14.0
   BUF_VERSION: v1.55.1
 
 jobs:

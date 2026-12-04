@@ -4,7 +4,7 @@ Local development runs kora in a k3d cluster on your machine ([kubernetes-only-l
 
 ## Prerequisites
 
-- Go 1.26 or later
+- Go 1.27.4 or later
 - Docker Desktop or Colima, with a minimum of 4 CPUs and 8 GiB allocated to the VM
 - Make
 - nvm

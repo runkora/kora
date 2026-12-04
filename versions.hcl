@@ -10,9 +10,9 @@
 #
 # GO_VERSION must equal the go directive in backend/go.mod (`make check-versions`).
 
-GO_VERSION = "1.26.11"
+GO_VERSION = "1.27.4"
 GITLEAKS_VERSION = "v8.27.2"
-GOLANGCI_LINT_VERSION = "v2.11.3"
+GOLANGCI_LINT_VERSION = "v2.14.0"
 NODE_VERSION = "24"
 PNPM_VERSION = "10.32.1"
 PROTOC_GEN_GO_VERSION = "v1.36.11"

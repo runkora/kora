@@ -1071,7 +1071,9 @@ vet: ## Run go vet
 .PHONY: fix
 fix: ## Run go fix
 	@echo "$(COLOR_YELLOW)Running go fix...$(COLOR_RESET)"
-	@cd $(BACKEND_DIR) && $(GOCMD) fix ./...
+	@# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
+	@# embedded-struct literals), slicesbackward and errorsastype.
+	@cd $(BACKEND_DIR) && $(GOCMD) fix -embedlit=false -slicesbackward=false -errorsastype=false ./...
 	@echo "$(COLOR_GREEN)✓ Fixes applied$(COLOR_RESET)"
 
 # ===========================================

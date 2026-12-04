@@ -422,7 +422,7 @@ func TestResolveActiveAgentSlug(t *testing.T) {
 func TestAgentsListIncludeStaysUnderCapAndPages(t *testing.T) {
 	args := map[string]any{"include": "system_prompt"}
 	seen := map[any]bool{}
-	for pages := 0; pages < 30; pages++ {
+	for pages := range 30 {
 		text, isErr := agentToolText(t, "agents.list", args)
 		if isErr || len(text) >= maxResponseBytes {
 			t.Fatalf("page %d: err=%v, %d bytes", pages, isErr, len(text))

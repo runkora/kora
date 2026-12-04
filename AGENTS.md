@@ -26,7 +26,7 @@ Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-de
 
 ## Development Setup
 
-**Language**: Go 1.26 (control plane)
+**Language**: Go 1.27.4 (control plane)
 
 Local development runs in Kubernetes. There is one environment. For the full walkthrough see **[docs/contributing/local-development.md](docs/contributing/local-development.md)**.
 
