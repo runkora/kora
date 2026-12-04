@@ -84,6 +84,8 @@ type AgentTypeService struct {
 	pubsub *PubSub
 	// authoring can lock a tenant to its declarative resources.
 	authoring authoringSwitch
+	// mcpCatalog checks mcp_tools against the tool-gateway catalog; nil = normalise only.
+	mcpCatalog mcpCatalog
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -322,6 +324,7 @@ type createValidated struct {
 	identityMode IdentityMode
 	connectivity Connectivity
 	environments []AgentEnvironment
+	mcpTools     []string
 }
 
 // validateAgentTypeCreate runs the create-request field validations (identity
@@ -383,6 +386,11 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 		return out, err
 	}
 	out.environments = envs
+	mcpTools, err := s.normalizeMCPTools(ctx, req.TenantID, req.MCPTools)
+	if err != nil {
+		return out, err
+	}
+	out.mcpTools = mcpTools
 	return out, nil
 }
 
@@ -436,10 +444,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 	// mcp_tools is likewise NOT NULL: a nil slice encodes as SQL NULL, which
 	// overrides the column DEFAULT '{}' and trips the not-null constraint. Default
 	// a missing slice to empty so a request that omits MCP tools still creates.
-	mcpTools := req.MCPTools
-	if mcpTools == nil {
-		mcpTools = []string{}
-	}
+	mcpTools := validated.mcpTools
 	// Inference grant scopes are derived server-side from the model (single source
 	// of truth) unless the caller supplied explicit inference:* scopes. Connector
 	// and connectivity scopes are compiled separately by EffectiveGrantScopes. See
@@ -760,6 +765,9 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	}
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
+	}
+	if req.MCPTools, err = s.normalizeMCPToolsUpdate(ctx, at.TenantID, req.MCPTools); err != nil {
+		return nil, err
 	}
 
 	applyAgentTypeUpdates(at, req)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/mcp"
 )
 
 // RunOutcomes counts the runs that finished in a window.
@@ -379,9 +381,21 @@ func (at AgentType) MCPToolScopes() []string {
 		return nil
 	}
 	out := make([]string, 0, len(at.MCPTools)+1)
-	out = append(out, at.MCPTools...)
+	for _, t := range at.MCPTools {
+		out = append(out, normalizedMCPTool(t))
+	}
 	out = append(out, mcpInvokeScope)
 	return out
+}
+
+// normalizedMCPTool returns the vocabulary form of a stored tool grant, so a row
+// written before normalisation still compiles to a scope the gateway matches.
+// A value that is not a tool scope is returned as stored.
+func normalizedMCPTool(t string) string {
+	if n, err := mcp.NormalizeToolScope(t); err == nil {
+		return n
+	}
+	return t
 }
 
 // MCPServers returns the distinct MCP servers this agent has tool grants on,
@@ -392,7 +406,7 @@ func (at AgentType) MCPServers() []string {
 	seen := make(map[string]bool)
 	out := make([]string, 0)
 	for _, t := range at.MCPTools {
-		parts := strings.Split(t, ":")
+		parts := strings.Split(normalizedMCPTool(t), ":")
 		if len(parts) < 2 || parts[0] != "mcp" || parts[1] == "" {
 			continue
 		}
