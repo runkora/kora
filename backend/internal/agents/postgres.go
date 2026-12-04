@@ -259,6 +259,22 @@ func (r *PostgresRepository) SetAgentTypeState(ctx context.Context, id string, f
 	return nil
 }
 
+// SetAgentTypeFailed moves a provisioning agent to failed and stores the error.
+func (r *PostgresRepository) SetAgentTypeFailed(ctx context.Context, id, provisionError string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE agent_types SET state=$1, provision_error=$2, updated_at=$3
+		WHERE id=$4 AND state=$5 AND deleted_at IS NULL`,
+		string(AgentTypeStateFailed), provisionError, time.Now().UTC(), id, string(AgentTypeStateProvisioning),
+	)
+	if err != nil {
+		return fmt.Errorf("set agent_type failed: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
 // ListActiveAgentTypes returns the active agent types of every tenant.
 func (r *PostgresRepository) ListActiveAgentTypes(ctx context.Context) ([]AgentType, error) {
 	rows, err := r.pool.Query(ctx, `
@@ -1315,7 +1331,7 @@ type scanner interface {
 // a query that drifts from the scanner fails on every row at runtime rather
 // than at compile time.
 // The last column aggregates the agent's environment links, default first.
-const agentTypeColumns = `id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, activated_at, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), COALESCE(idle_timeout_secs, 0),
+const agentTypeColumns = `id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, activated_at, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), COALESCE(idle_timeout_secs, 0), COALESCE(provision_error, ''),
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('environment_id', ae.environment_id, 'is_default', ae.is_default) ORDER BY ae.is_default DESC, ae.environment_id)
 		FROM agent_environments ae WHERE ae.agent_type_id = agent_types.id), '[]'::jsonb)`
 
@@ -1326,7 +1342,7 @@ func scanAgentType(s scanner) (*AgentType, error) {
 	var activatedAt *time.Time
 	err := s.Scan(
 		&at.ID, &at.TenantID, &at.Name, &at.Slug, &at.Description, &at.SystemPrompt, &framework,
-		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &environmentsJSON,
+		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &at.ProvisionError, &environmentsJSON,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

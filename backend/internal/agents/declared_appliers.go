@@ -247,9 +247,13 @@ func (a *AgentApplier) List(ctx context.Context, tenantID string) ([]declarative
 	return a.store.ListDeclaredAgentTypes(ctx, tenantID)
 }
 
-// agentResult is Projected once the spec is applied. Ready waits for provisioning to finish.
+// agentResult is Projected once the spec is applied. Ready waits for provisioning to finish. A failed agent reports its error and stays not ready.
 func agentResult(at *AgentType) declarative.Result {
-	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: at.ID, Ready: at.State == AgentTypeStateActive}
+	res := declarative.Result{Outcome: declarative.OutcomeProjected, ID: at.ID, Ready: at.State == AgentTypeStateActive}
+	if at.State == AgentTypeStateFailed {
+		res.Message = "provisioning failed: " + at.ProvisionError
+	}
+	return res
 }
 
 // errEnvironmentUnresolved marks an Agent environment the applier cannot attach yet.

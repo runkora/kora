@@ -256,6 +256,21 @@ func (m *mockRepository) SetAgentTypeState(_ context.Context, id string, from, t
 	return nil
 }
 
+func (m *mockRepository) SetAgentTypeFailed(_ context.Context, id, provisionError string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at, ok := m.agentTypes[id]
+	if !ok {
+		return ErrNotFound
+	}
+	if at.State != AgentTypeStateProvisioning {
+		return ErrConflict
+	}
+	at.State = AgentTypeStateFailed
+	at.ProvisionError = provisionError
+	return nil
+}
+
 func (m *mockRepository) DeleteAgentType(_ context.Context, id string) error {
 	if m.deleteAgentTypeErr != nil {
 		return m.deleteAgentTypeErr

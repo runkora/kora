@@ -531,7 +531,7 @@ func (s *AgentTypeService) ApplyAll(ctx context.Context, lister activeAgentTypeL
 
 // provisionAgentTypeAsync runs in a goroutine after CreateAgentType returns.
 // On success it transitions the agent type from provisioning → active.
-// On failure it deletes the record so the slug is freed for a retry.
+// On failure it keeps the record in the failed state with the error. Deleting the agent frees its slug.
 func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, at AgentType) {
 	ctx, span := agentsTracer.Start(observability.WithTenant(detachedCtx, at.TenantID), "agents.provisionAgentTypeAsync",
 		trace.WithAttributes(
@@ -564,10 +564,10 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 				logging.Field{Key: "error", Value: depErr.Error()},
 			)
 		}
-		if delErr := s.repo.DeleteAgentType(ctx, at.ID); delErr != nil {
-			s.logger.Warn(ctx, "rollback delete failed after async provisioning error",
+		if failErr := s.repo.SetAgentTypeFailed(ctx, at.ID, err.Error()); failErr != nil {
+			s.logger.Warn(ctx, "marking agent failed after async provisioning error",
 				logging.Field{Key: "agent_type_id", Value: at.ID},
-				logging.Field{Key: "error", Value: delErr.Error()},
+				logging.Field{Key: "error", Value: failErr.Error()},
 			)
 		}
 		observability.RecordFailure(span, err, errSpanProvisionK8sResources)
@@ -939,8 +939,8 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	// before the move, and no pod is bound after it.
 	if at.State != AgentTypeStateDeleting {
 		fromState := AgentTypeStateActive
-		if at.State == AgentTypeStateProvisioning {
-			fromState = AgentTypeStateProvisioning
+		if at.State == AgentTypeStateProvisioning || at.State == AgentTypeStateFailed {
+			fromState = at.State
 		}
 		err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
 			return s.repo.SetAgentTypeState(ctx, id, fromState, AgentTypeStateDeleting)

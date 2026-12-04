@@ -167,6 +167,13 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
         </Callout>
       )}
 
+      {agent.state === 'failed' && (
+        <Callout variant="error">
+          Provisioning failed{agent.provision_error ? `: ${agent.provision_error}` : '.'} Delete the
+          agent to create it again.
+        </Callout>
+      )}
+
       {/* ── Identity header (builder motif) ─────────────────────────────────── */}
       <Stack direction="horizontal" align="center" justify="between" wrap gap="comfortable">
         <Stack direction="horizontal" align="start" gap="cozy">
