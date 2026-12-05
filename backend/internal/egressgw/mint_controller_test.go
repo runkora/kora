@@ -97,12 +97,12 @@ func TestMintEndpoint(t *testing.T) {
 		minted                 bool
 	}{
 		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusOK, true},
-		{"kora-triggers", "github-example-org", `{"tenant_id":"example"}`, systemClaims("kora-triggers"), nil, http.StatusOK, true},
+		{"kora-triggers", "github-example-org", `{"tenant_id":"example","permissions":{"checks":"write"}}`, systemClaims("kora-triggers"), nil, http.StatusOK, true},
 		{"an agent named like the tool gateway", "github-example-org", `{"tenant_id":"example"}`, agent, nil, http.StatusForbidden, false},
 		{"no tenant", "github-example-org", `{}`, systemClaims("tool-gateway"), nil, http.StatusBadRequest, false},
 		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusForbidden, false},
 		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
-		{"a permission above the ceiling", "github-example-org", `{"tenant_id":"example","permissions":{"contents":"write"}}`, systemClaims("kora-triggers"), credentials.ErrPermissionAboveCeiling, http.StatusConflict, true},
+		{"a permission above the ceiling", "github-example-org", `{"tenant_id":"example","permissions":{"contents":"write"}}`, systemClaims("tool-gateway"), credentials.ErrPermissionAboveCeiling, http.StatusConflict, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 			c := NewMintController(conns, reg, signer.Verifier, logging.NewLoggerWithOutput(&bytes.Buffer{}))
 
 			req := tokentest.Request(http.MethodPost, "/internal/connections/github-example-org/token", tc.bearer, "")
-			req.Body = io.NopCloser(strings.NewReader(`{"tenant_id":"example"}`))
+			req.Body = io.NopCloser(strings.NewReader(`{"tenant_id":"example","permissions":{"checks":"write"}}`))
 			req.SetPathValue("name", "github-example-org")
 			rec := httptest.NewRecorder()
 			c.Middleware()(http.HandlerFunc(c.handleMint)).ServeHTTP(rec, req)
@@ -183,5 +183,48 @@ func TestMintEndpointPassesPermissions(t *testing.T) {
 	rec := mintRequestAs(c, "github-example-org", `{"tenant_id":"example","permissions":{"checks":"write","issues":"write"}}`, systemClaims("kora-triggers"))
 	if rec.Code != http.StatusOK || len(asked) != 2 || asked["checks"] != "write" || asked["issues"] != "write" {
 		t.Errorf("status = %d, permissions = %v", rec.Code, asked)
+	}
+}
+
+// Each caller mints only the adapters and permissions it uses. kora-triggers
+// never gets a GitHub App connection's whole ceiling, and the tool gateway
+// never gets a Slack bot token.
+func TestMintEndpointBindsEachCaller(t *testing.T) {
+	conns := tenantLister{
+		{TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, Integration: "github"},
+		{TenantID: "example", Name: "slack", Adapter: credentials.AdapterSlackBot, Integration: "slack"},
+		{TenantID: "example", Name: "plane", Adapter: credentials.AdapterAPIKey, Integration: "plane"},
+	}
+	triggers, tools := systemClaims("kora-triggers"), systemClaims("tool-gateway")
+	for _, tc := range []struct {
+		name, connection, body string
+		claims                 *platformtoken.PlatformClaims
+		want                   int
+	}{
+		{"kora-triggers with the feedback permissions", "github", `{"tenant_id":"example","permissions":{"checks":"write","issues":"write","pull_requests":"write"}}`, triggers, http.StatusOK},
+		{"kora-triggers with the whole ceiling", "github", `{"tenant_id":"example"}`, triggers, http.StatusForbidden},
+		{"kora-triggers with an empty permissions map", "github", `{"tenant_id":"example","permissions":{}}`, triggers, http.StatusForbidden},
+		{"kora-triggers with another permission", "github", `{"tenant_id":"example","permissions":{"checks":"write","contents":"write"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers at another level", "github", `{"tenant_id":"example","permissions":{"checks":"read"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers with a bot token", "slack", `{"tenant_id":"example"}`, triggers, http.StatusOK},
+		{"kora-triggers narrowing a bot token", "slack", `{"tenant_id":"example","permissions":{"checks":"write"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers with an API key", "plane", `{"tenant_id":"example"}`, triggers, http.StatusForbidden},
+		{"the tool gateway with the whole ceiling", "github", `{"tenant_id":"example"}`, tools, http.StatusOK},
+		{"the tool gateway with a bot token", "slack", `{"tenant_id":"example"}`, tools, http.StatusForbidden},
+		{"the tool gateway with an API key", "plane", `{"tenant_id":"example"}`, tools, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mints := 0
+			reg := NewAdapterRegistry()
+			for _, typ := range []credentials.AdapterType{credentials.AdapterGitHubApp, credentials.AdapterSlackBot, credentials.AdapterAPIKey} {
+				reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: typ}, mints: &mints})
+			}
+			c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&bytes.Buffer{}))
+
+			rec := mintRequestAs(c, tc.connection, tc.body, tc.claims)
+			if rec.Code != tc.want || (mints == 1) != (tc.want == http.StatusOK) {
+				t.Errorf("status = %d, mints = %d, want %d: %s", rec.Code, mints, tc.want, rec.Body)
+			}
+		})
 	}
 }

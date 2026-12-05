@@ -12,10 +12,68 @@ import (
 	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
 )
 
+const (
+	toolGatewayCaller  = "tool-gateway"
+	koraTriggersCaller = "kora-triggers"
+)
+
 // mintCallers are the only SYSTEM components the mint endpoint answers: the
 // tool-gateway for an integration's MCP server, and kora-triggers for the
 // feedback it writes to the item that started a run.
-var mintCallers = []string{"tool-gateway", "kora-triggers"}
+var mintCallers = []string{toolGatewayCaller, koraTriggersCaller}
+
+// mintGrant is what one caller may mint. narrowTo, when set, holds the only
+// GitHub App permissions the caller may ask for, and the caller must ask for
+// at least one: it never gets the connection's whole ceiling.
+type mintGrant struct {
+	adapters map[credentials.AdapterType]bool
+	narrowTo map[string]string
+}
+
+// mintGrants binds each caller to the adapters and permissions it uses.
+var mintGrants = map[string]mintGrant{
+	toolGatewayCaller: {adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true}},
+	koraTriggersCaller: {
+		adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true, credentials.AdapterSlackBot: true},
+		narrowTo: map[string]string{"checks": "write", "issues": "write", "pull_requests": "write"},
+	},
+}
+
+// callerOf names the verified SYSTEM component that sent r, or "".
+func callerOf(r *http.Request) string {
+	claims, ok := platformtoken.ClaimsFromContext(r.Context())
+	if !ok || claims == nil {
+		return ""
+	}
+	return claims.Kora.DisplayName
+}
+
+// errMintNotGranted is the refusal of a mint outside the caller's grant.
+var errMintNotGranted = errors.New("the caller may not mint this token")
+
+// allows reports whether the grant admits a mint of adapter with permissions.
+// A narrowed caller names GitHub App permissions from its list, and names none
+// for a bot token, which cannot be narrowed.
+func (g mintGrant) allows(adapter credentials.AdapterType, permissions map[string]string) bool {
+	if !g.adapters[adapter] {
+		return false
+	}
+	if g.narrowTo == nil {
+		return true
+	}
+	if adapter != credentials.AdapterGitHubApp {
+		return len(permissions) == 0
+	}
+	if len(permissions) == 0 {
+		return false
+	}
+	for key, level := range permissions {
+		if g.narrowTo[key] != level {
+			return false
+		}
+	}
+	return true
+}
 
 // MintController serves POST /internal/connections/{name}/token. It returns a
 // credential minted from an integration's connection, and the connection's
@@ -97,6 +155,12 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 			api.ForbiddenError(api.ErrCodeForbidden, "connection does not belong to an integration", nil), nil)
 		return
 	}
+	caller := callerOf(r)
+	if !mintGrants[caller].allows(conn.Adapter, req.Permissions) {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ForbiddenError(api.ErrCodeForbidden, "the caller may not mint this token", nil), errMintNotGranted)
+		return
+	}
 	minter, err := c.open(conn)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger,
@@ -114,10 +178,6 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 		}
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return
-	}
-	caller := ""
-	if claims, ok := platformtoken.ClaimsFromContext(ctx); ok && claims != nil {
-		caller = claims.Kora.DisplayName
 	}
 	c.logger.Info(ctx, "returned a connection token",
 		logging.Field{Key: "caller", Value: caller},
