@@ -3,7 +3,7 @@ package triggers
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -286,7 +286,8 @@ func TestFeedbackWriter(t *testing.T) {
 		{name: "a 404 does not retry", status: http.StatusNotFound, feedback: true, outcome: feedbackFailed, reason: "not_found"},
 		{name: "a 422 does not retry", status: http.StatusUnprocessableEntity, feedback: true, outcome: feedbackFailed, reason: "upstream_error"},
 		{name: "the last attempt does not retry", status: http.StatusInternalServerError, feedback: true, attempts: 5, outcome: feedbackFailed, reason: "upstream_error"},
-		{name: "a failed mint retries", feedback: true, mintErr: errors.New("refused"), outcome: feedbackFailed, reason: "mint_failed", retryAfter: 10 * time.Second},
+		{name: "an unavailable mint retries", feedback: true, mintErr: fmt.Errorf("%w: status 503", egressgateway.ErrUnavailable), outcome: feedbackFailed, reason: "mint_failed", retryAfter: 10 * time.Second},
+		{name: "a refused mint does not retry", feedback: true, mintErr: fmt.Errorf("%w: status 409", egressgateway.ErrUnexpectedStatus), outcome: feedbackFailed, reason: "mint_failed"},
 		{name: "feedback off drops the write", feedback: false},
 	}
 	for _, tt := range tests {

@@ -501,7 +501,7 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 	defer cancel()
 	tok, err := w.minter.MintNarrowedToken(writeCtx, o.TenantID, entry.Connection, fb.Permissions())
 	if err != nil {
-		err = fmt.Errorf("%w: %w", errFeedbackMint, err)
+		err = fmt.Errorf("mint feedback token: %w", err)
 		rec.Outcome, rec.Reason, rec.RetryAt = feedbackFailed, "mint_failed", w.retryAt(o, err)
 	} else {
 		var origin integrations.Origin
@@ -547,15 +547,12 @@ func (w *FeedbackWriter) supersede(ctx context.Context, o feedbackOrigin) {
 	}
 }
 
-// errFeedbackMint marks a write whose token the egress gateway did not mint.
-var errFeedbackMint = errors.New("mint feedback token")
-
 // retryAt is when a failed write runs again, or nil when it does not. A rate
-// limit, a provider or mint failure and a write past its deadline retry, within
-// the attempt cap; any other refusal does not.
+// limit, a provider failure, an unavailable mint and a write past its deadline
+// retry, within the attempt cap. A refused mint and any other refusal do not.
 func (w *FeedbackWriter) retryAt(o feedbackOrigin, err error) *time.Time {
 	retryable := errors.Is(err, integrations.ErrFeedbackRateLimited) || errors.Is(err, integrations.ErrFeedbackUnavailable) ||
-		errors.Is(err, errFeedbackMint) || errors.Is(err, context.DeadlineExceeded)
+		errors.Is(err, egressgateway.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded)
 	if !retryable || o.Attempts+1 >= feedbackMaxAttempts {
 		return nil
 	}
