@@ -315,9 +315,15 @@ Every other event has no origin.
 
 **Narrowed mint:** The request body gains an optional `permissions` map. The GitHub App adapter asks GitHub for those permissions and refuses with 409 a permission above the connection's ceiling. A connection with no ceiling sends the list and GitHub refuses a permission the installation lacks. The cache key holds the permission list.
 
+**Per-caller binding:** The mint endpoint binds each caller to the adapters and permissions it may mint. Any other request gets 403.
+
+*   The tool gateway mints a `github_app` connection at its whole ceiling, with no `permissions` map. It cannot mint a `slack_bot` connection.
+*   `kora-triggers` mints a `slack_bot` connection. It mints a `github_app` connection only with a non-empty `permissions` map whose keys are drawn from `checks`, `issues` and `pull_requests` and whose values are all `write`.
+
 **Slack connection adapter:** A new adapter type `slack_bot` serves a Slack integration's connection.
 
-*   The Slack definition gains `Credentials`. It projects a `Connection` with adapter `slack_bot`, base host `slack.com` and the Secret key in `slack.botTokenRef`. It projects no connection when the integration sets no bot token.
+*   The Slack definition gains `Credentials`. It projects a `Connection` with adapter `slack_bot`, the Secret key in `slack.botTokenRef` and no base host. It projects no connection when the integration sets no bot token.
+*   The connection has no base host. The host conflict rule refuses two connections on one host unless both are `github_app`, and an agent call to `slack.com` would select a connection that refuses every request.
 *   `MintStandalone` returns the bot token from the Secret. The response carries no expiry.
 *   `Classify` refuses every agent request. An agent reaches Slack only through the Slack MCP server.
 *   The ValidatingAdmissionPolicy `kora-integration-children` refuses a `slack_bot` `Connection` without an `Integration` owner. It applies the rule it applies to a `github_app` connection.
@@ -410,7 +416,8 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   A GitHub item shows `rocket` for success and `confused` for failure.
 *   A check passes while its run waits for a reply, unless the turn errored or the loop guard paused it. A pull request can merge before the agent's follow-up.
 *   A press carries the trigger's token to `kora-agents`. The presser's grants decide whether kora sends the call, and `kora-agents` checks the trigger's grants.
-*   The egress gateway's mint endpoint returns credentials to a second service. Its safety rests on the caller list and the mesh policy.
+*   The egress gateway's mint endpoint returns credentials to a second service. Its safety rests on the caller list, the per-caller binding and the mesh policy.
+*   The mint request body names the tenant. An admitted caller can mint for any tenant's integration connection within its binding. The tool gateway shares this limit.
 *   `kora-triggers` holds provider tokens in memory for the length of a write.
 *   A Slack integration projects a `Connection` that appears in the connection catalog with no actions.
 *   Each run state change costs one or two provider API calls against the App's or bot's rate limit.
