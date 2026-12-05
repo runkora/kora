@@ -1188,14 +1188,14 @@ frontend-fmt-check: ## Fail when a frontend file is not Prettier formatted (make
 .PHONY: frontend-test-unit
 frontend-test-unit: ## Run frontend unit tests (Hades first, then app)
 	@echo "$(COLOR_YELLOW)Running frontend unit tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit $(VITEST_FLAGS)
-	@cd $(FRONTEND_DIR) && pnpm run test:unit $(VITEST_FLAGS)
+	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit
+	@cd $(FRONTEND_DIR) && pnpm run test:unit
 	@echo "$(COLOR_GREEN)✓ Frontend unit tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-integration
 frontend-test-integration: ## Run frontend integration tests (MSW + jsdom)
 	@echo "$(COLOR_YELLOW)Running frontend integration tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm run test:integration $(VITEST_FLAGS)
+	@cd $(FRONTEND_DIR) && pnpm run test:integration
 	@echo "$(COLOR_GREEN)✓ Frontend integration tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-hades
@@ -1427,10 +1427,10 @@ CHECK_GO := deadcode
 CHECK_DOCS := docs-check
 CHECK_FRONTEND := hades-check frontend-check
 
-# GOMAXPROCS and vitest workers for the checks, to keep concurrent checks from starving the machine.
+# GOMAXPROCS for the checks, to keep concurrent checks from starving the machine.
 # Above about six, golangci-lint and go vet get no faster and use several times the CPU.
 CHECK_CPUS ?= 6
-CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory VITEST_FLAGS=--maxWorkers=$(CHECK_CPUS)
+CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory
 
 .PHONY: check
 check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run

@@ -91,7 +91,7 @@ make check-all         # every check: tidy + fmt + vet + lint (golangci-lint) + 
 make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatting, go.mod and go fix
 ```
 
-`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. A path outside `backend/`, `rules/`, `.golangci.yml`, `frontend/`, `docs/`, `tools/diagrams/` or Markdown runs every check. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` and the vitest worker count set to `CHECK_CPUS` (default 6).
+`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. A path outside `backend/`, `rules/`, `.golangci.yml`, `frontend/`, `docs/`, `tools/diagrams/` or Markdown runs every check. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6).
 
 `docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass `make check` with zero issues.
 
