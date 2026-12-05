@@ -236,6 +236,8 @@ type writeStore struct {
 	due      []feedbackOrigin
 	perClaim int
 	claims   int
+	// threadMessages are the run messages other origins of the thread posted.
+	threadMessages map[string]string
 }
 
 func (s *writeStore) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
@@ -251,6 +253,10 @@ func (s *writeStore) RecordFeedbackWrite(_ context.Context, w feedbackWrite) err
 	defer s.mu.Unlock()
 	s.writes = append(s.writes, w)
 	return nil
+}
+
+func (s *writeStore) ThreadRunMessages(context.Context, feedbackOrigin) (map[string]string, error) {
+	return s.threadMessages, nil
 }
 
 func (s *writeStore) DropFeedbackWrite(_ context.Context, id string) error {
@@ -507,6 +513,49 @@ func TestFeedbackWriter_SlackMessage(t *testing.T) {
 	}
 	if mint.permissions != nil {
 		t.Errorf("mint permissions = %v, want none", mint.permissions)
+	}
+}
+
+// A thread gets one run link per run: a reply that joins a run the thread
+// already linked posts nothing, and a reply that starts a new run posts its link.
+func TestFeedbackWriter_SlackThreadLinkOncePerRun(t *testing.T) {
+	tests := []struct {
+		name         string
+		run          string
+		wantMessages int
+		wantRequests string
+	}{
+		{"a joined reply on a linked run", "r1", 0, "/reactions.add"},
+		{"a reply that starts a new run", "r2", 1, "/reactions.add,/chat.postEphemeral"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var paths []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				paths = append(paths, r.URL.Path)
+				_, _ = w.Write([]byte(`{"ok": true, "message_ts": "1700000000.000300"}`))
+			}))
+			defer srv.Close()
+			store := &writeStore{threadMessages: map[string]string{integrations.CreatedMessagePrefix + "r1": "1700000000.000200"}}
+			w := NewFeedbackWriter(store, writeEntry(t, registeredIntegration{Provider: "slack", Connection: testIntegration, Feedback: true, APIURL: srv.URL}),
+				&mintStub{}, "kora", silentLogger())
+			w.client = func(registeredIntegration) *http.Client { return srv.Client() }
+
+			w.write(context.Background(), feedbackOrigin{
+				TenantID: testTenant, DeliveryID: "d2", Integration: testIntegration, Provider: "slack",
+				Origin: integrations.Origin{ID: "o2", Kind: integrations.OriginReaction, Subject: "T1/C1/1700000000.000150", Thread: "T1/C1/1700000000.000100",
+					Fields: map[string]string{"channel": "C1", "ts": "1700000000.000150", "thread_ts": "1700000000.000100", "sender": "U1"}},
+				Desired: &integrations.OriginState{Runs: []integrations.RunState{{RunID: tt.run, Agent: "helper", Phase: integrations.PhaseWorking, Outcome: integrations.OutcomeSuccess}}},
+			})
+
+			rec := store.writes[0]
+			if rec.Outcome != feedbackWritten || len(rec.Messages) != tt.wantMessages {
+				t.Errorf("write = %s messages %v, want %d messages", rec.Outcome, rec.Messages, tt.wantMessages)
+			}
+			if got := strings.Join(paths, ","); got != tt.wantRequests {
+				t.Errorf("requests = %s, want %s", got, tt.wantRequests)
+			}
+		})
 	}
 }
 

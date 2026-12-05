@@ -61,6 +61,9 @@ type Origin struct {
 	// Fields are the provider's ids: repository, head sha, comment id,
 	// channel, message ts and sender.
 	Fields map[string]string `json:"fields"`
+	// Thread identifies the conversation the item is in, or "". The origins
+	// of one thread share the message about each run.
+	Thread string `json:"thread,omitempty"`
 	// Created are the ids Report created on the item, keyed by the
 	// integration: a check run id per agent, a reaction id.
 	Created map[string]string `json:"created,omitempty"`

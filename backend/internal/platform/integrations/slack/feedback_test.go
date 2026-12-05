@@ -22,13 +22,13 @@ func TestFeedbackOrigin(t *testing.T) {
 		want              *integrations.Origin
 	}{
 		{"mention", "mention", `{"team_id":"T1","event":{"type":"app_mention","user":"U1","channel":"C1","ts":"1.1"}}`, &integrations.Origin{
-			Kind: integrations.OriginReaction, Subject: "T1/C1/1.1", Fields: map[string]string{"channel": "C1", "ts": "1.1", "thread_ts": "", "sender": "U1"},
+			Kind: integrations.OriginReaction, Subject: "T1/C1/1.1", Fields: map[string]string{"channel": "C1", "ts": "1.1", "thread_ts": "", "sender": "U1"}, Thread: "T1/C1/1.1",
 		}},
 		{"a reply in a thread is its own origin", "mention", `{"team_id":"T1","event":{"type":"app_mention","user":"U1","channel":"C1","ts":"1.2","thread_ts":"1.1"}}`, &integrations.Origin{
-			Kind: integrations.OriginReaction, Subject: "T1/C1/1.2", Fields: map[string]string{"channel": "C1", "ts": "1.2", "thread_ts": "1.1", "sender": "U1"},
+			Kind: integrations.OriginReaction, Subject: "T1/C1/1.2", Fields: map[string]string{"channel": "C1", "ts": "1.2", "thread_ts": "1.1", "sender": "U1"}, Thread: "T1/C1/1.1",
 		}},
 		{"direct message", "direct_message", `{"team_id":"T1","event":{"type":"message","channel_type":"im","user":"U2","channel":"D1","ts":"2.1"}}`, &integrations.Origin{
-			Kind: integrations.OriginReaction, Subject: "T1/D1/2.1", Fields: map[string]string{"channel": "D1", "ts": "2.1", "thread_ts": "", "sender": "U2"},
+			Kind: integrations.OriginReaction, Subject: "T1/D1/2.1", Fields: map[string]string{"channel": "D1", "ts": "2.1", "thread_ts": "", "sender": "U2"}, Thread: "T1/D1/2.1",
 		}},
 		{"another event", "", `{"team_id":"T1","event":{"type":"message","bot_id":"B1","channel":"C1","ts":"1.1"}}`, nil},
 		{"no sender", "mention", `{"team_id":"T1","event":{"type":"app_mention","channel":"C1","ts":"1.1"}}`, nil},
@@ -43,7 +43,7 @@ func TestFeedbackOrigin(t *testing.T) {
 				}
 				return
 			}
-			if !ok || got.Kind != tt.want.Kind || got.Subject != tt.want.Subject || !maps.Equal(got.Fields, tt.want.Fields) {
+			if !ok || got.Kind != tt.want.Kind || got.Subject != tt.want.Subject || got.Thread != tt.want.Thread || !maps.Equal(got.Fields, tt.want.Fields) {
 				t.Errorf("Origin = %+v, %v, want %+v", got, ok, *tt.want)
 			}
 		})

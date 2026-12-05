@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -422,6 +423,7 @@ type feedbackWriteStore interface {
 	RecordFeedbackWrite(ctx context.Context, w feedbackWrite) error
 	DropFeedbackWrite(ctx context.Context, id string) error
 	SupersedeFeedbackOrigins(ctx context.Context, o feedbackOrigin, agents []string, sha string) error
+	ThreadRunMessages(ctx context.Context, o feedbackOrigin) (map[string]string, error)
 }
 
 // connectionMinter asks the egress gateway for a token minted from a connection.
@@ -515,9 +517,16 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 		}
 		return
 	}
-	rec := feedbackWrite{Origin: o, Target: feedbackTarget(o.Origin.Kind), Outcome: feedbackWritten, Runs: changedRuns(o)}
 	writeCtx, cancel := context.WithTimeout(ctx, feedbackLease/2)
 	defer cancel()
+	o, err := w.withThreadMessages(writeCtx, o)
+	if err != nil {
+		// The claim's lease runs out and the origin is claimed again.
+		w.logger.Error(ctx, "failed to read the run messages of a feedback thread", logging.Field{Key: "origin_id", Value: o.Origin.ID},
+			logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	rec := feedbackWrite{Origin: o, Target: feedbackTarget(o.Origin.Kind), Outcome: feedbackWritten, Runs: changedRuns(o)}
 	tok, err := w.minter.MintNarrowedToken(writeCtx, o.TenantID, entry.Connection, fb.Permissions())
 	if err != nil {
 		err = fmt.Errorf("mint feedback token: %w", err)
@@ -544,6 +553,30 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 	if err == nil {
 		w.supersede(ctx, o)
 	}
+}
+
+// withThreadMessages adds to the origin the messages other origins of its
+// thread posted about its runs, so a thread gets one message per run.
+func (w *FeedbackWriter) withThreadMessages(ctx context.Context, o feedbackOrigin) (feedbackOrigin, error) {
+	if o.Origin.Thread == "" {
+		return o, nil
+	}
+	sent, err := w.repo.ThreadRunMessages(ctx, o)
+	if err != nil {
+		return o, fmt.Errorf("read thread run messages: %w", err)
+	}
+	created := maps.Clone(o.Origin.Created)
+	for _, r := range o.Desired.Runs {
+		key := integrations.CreatedMessagePrefix + r.RunID
+		if sent[key] != "" && created[key] == "" {
+			if created == nil {
+				created = map[string]string{}
+			}
+			created[key] = sent[key]
+		}
+	}
+	o.Origin.Created = created
+	return o, nil
 }
 
 // supersede marks older check origins of the same subject superseded when a

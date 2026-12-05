@@ -49,12 +49,12 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 	if channel == "" || ts == "" || sender == "" {
 		return integrations.Origin{}, false
 	}
+	team, thread := integrations.ResolvePath(doc, "team_id"), integrations.ResolvePath(doc, "event.thread_ts")
 	return integrations.Origin{
 		Kind:    integrations.OriginReaction,
-		Subject: integrations.ResolvePath(doc, "team_id") + "/" + channel + "/" + ts,
-		Fields: map[string]string{
-			fieldChannel: channel, fieldTS: ts, fieldThread: integrations.ResolvePath(doc, "event.thread_ts"), fieldSender: sender,
-		},
+		Subject: team + "/" + channel + "/" + ts,
+		Fields:  map[string]string{fieldChannel: channel, fieldTS: ts, fieldThread: thread, fieldSender: sender},
+		Thread:  team + "/" + channel + "/" + cmp.Or(thread, ts),
 	}, true
 }
 

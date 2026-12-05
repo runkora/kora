@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 	"testing"
@@ -371,5 +372,34 @@ func TestPostgres_FeedbackPress(t *testing.T) {
 	}
 	if principal != "usr-dana" || principalType != events.PrincipalUser || outcome != pressStopped {
 		t.Errorf("press event by %s %s, outcome %s", principalType, principal, outcome)
+	}
+}
+
+// The run messages of a thread are the message keys of its other origins,
+// and never those of the origin itself or of another thread.
+func TestPostgres_ThreadRunMessages(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	seed := func(thread string, created map[string]string) feedbackOrigin {
+		o := seedOrigin(t, r, tenant, src.ID, integrations.OriginReaction)
+		o.Origin.Thread, o.Origin.Created = thread, created
+		origin, _ := json.Marshal(o.Origin)
+		if _, err := r.pool.Exec(ctx, `UPDATE trigger_feedback_origins SET origin = $2 WHERE id = $1`, o.Origin.ID, origin); err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	thread := "T1/C1/" + uuid.NewString()
+	seed(thread, map[string]string{"reaction": "eyes", integrations.CreatedMessagePrefix + "r1": "1.2"})
+	seed("T1/C1/"+uuid.NewString(), map[string]string{integrations.CreatedMessagePrefix + "r2": "2.2"})
+	own := seed(thread, map[string]string{integrations.CreatedMessagePrefix + "r3": "1.4"})
+
+	got, err := r.ThreadRunMessages(ctx, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[integrations.CreatedMessagePrefix+"r1"] != "1.2" {
+		t.Errorf("ThreadRunMessages = %v, want only r1's message", got)
 	}
 }
