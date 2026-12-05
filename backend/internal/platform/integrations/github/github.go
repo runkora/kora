@@ -14,6 +14,11 @@ import (
 // Provider is the value of Integration.spec.provider.
 const Provider = "github"
 
+// FeedbackPermissions are the GitHub App permissions run feedback writes with:
+// check runs, and reactions on issues and pull requests. The egress gateway
+// lets kora-triggers mint these and no others.
+var FeedbackPermissions = map[string]string{"checks": "write", "issues": "write", "pull_requests": "write"}
+
 const (
 	defaultAPI       = "https://api.github.com"
 	defaultAuthorize = "https://github.com/login/oauth/authorize"
