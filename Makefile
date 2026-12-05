@@ -1050,8 +1050,10 @@ secrets: ## Scan for secrets and leaked credentials (gitleaks)
 lint: ## Run golangci-lint
 	@echo "$(COLOR_YELLOW)Running linters...$(COLOR_RESET)"
 	@# Concurrent agents otherwise fail on golangci-lint's machine-wide lock.
+	@# The analysis cache ignores edits to the ruleguard rules, so each version of the rules gets its own cache.
 	@if command -v golangci-lint > /dev/null; then \
-		if cd $(BACKEND_DIR) && $(GOLINT) run --allow-parallel-runners ./...; then \
+		cache=$${GOLANGCI_LINT_CACHE:-$$(dirname "$$($(GOCMD) env GOCACHE)")/golangci-lint}/rules-$$(cat rules/*.go | shasum | cut -c1-12); \
+		if cd $(BACKEND_DIR) && GOLANGCI_LINT_CACHE=$$cache $(GOLINT) run --allow-parallel-runners ./...; then \
 			echo "$(COLOR_GREEN)✓ Linting passed$(COLOR_RESET)"; \
 		else \
 			echo "$(COLOR_RESET)"; \
@@ -1094,7 +1096,7 @@ fix: ## Run go fix
 .PHONY: fix-check
 fix-check: ## Fail when go fix would change a file (make fix applies it)
 	@cd $(BACKEND_DIR) && $(GOCMD) fix -diff $(GOFIX_FLAGS) ./... \
-	  || { echo "$(COLOR_RED)✗ go fix has changes, run: make fix$(COLOR_RESET)"; exit 1; }
+	  || { echo "$(COLOR_RED)✗ go fix has changes or the code does not build, run: make fix$(COLOR_RESET)"; exit 1; }
 	@echo "$(COLOR_GREEN)✓ No go fix changes$(COLOR_RESET)"
 
 # ===========================================
@@ -1425,7 +1427,7 @@ CHECK_GO := deadcode
 CHECK_DOCS := docs-check
 CHECK_FRONTEND := hades-check frontend-check
 
-# Cores each check uses, to keep concurrent checks from starving the machine. Override with CHECK_CPUS=n.
+# GOMAXPROCS and vitest workers for the checks, to keep concurrent checks from starving the machine.
 # Above about six, golangci-lint and go vet get no faster and use several times the CPU.
 CHECK_CPUS ?= 6
 CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory VITEST_FLAGS=--maxWorkers=$(CHECK_CPUS)

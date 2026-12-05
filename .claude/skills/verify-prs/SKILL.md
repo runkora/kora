@@ -149,8 +149,9 @@ Sound feature, mechanical blocker → fix on the branch and push:
 - **Missing tests** — extract inline logic into a pure helper and unit-test it (vitest /
   Go table tests) rather than a fragile full-render test. Tests are mandated for new code.
 - **Flaky CI** — `gh run rerun <run-id> --failed`.
-- **Commit discipline — the `make check` pre-commit hook verifies and never rewrites files.**
+- **Commit discipline — the `make check` pre-commit hook does not reformat files.**
   It fails on unformatted Go or frontend files, an untidy `go.mod` and pending `go fix` changes.
+  It checks the working tree, not the index, so stage whole files.
   **Format-then-stage:** `make fmt`, `make frontend-fmt`, `make tidy` and `make fix`, *then* `git add`.
 - Push to the **PR's branch** (`git push origin <headRefName>`), then **watch CI to green**
   — `gh pr checks N`; confirm the run's `headSha` matches HEAD (don't trust a stale run).

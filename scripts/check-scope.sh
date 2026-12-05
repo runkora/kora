@@ -3,7 +3,7 @@
 # A path outside the known groups, no merge base, or no changes selects every group.
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 all() {
   echo "check scope: all ($1)" >&2
@@ -11,8 +11,9 @@ all() {
   exit 0
 }
 
-base=$(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD 2>/dev/null) \
-  || all "no merge base with main"
+# With both refs, merge-base picks the newer base, so a stale origin/main cannot hide a reverted main change.
+base=$(git merge-base HEAD origin/main main 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null \
+  || git merge-base HEAD main 2>/dev/null) || all "no merge base with main"
 
 changed=$({
   git diff --name-only --no-renames "$base"
