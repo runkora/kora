@@ -488,7 +488,10 @@ func (w *FeedbackWriter) writeDue(ctx context.Context) {
 		if len(origins) == 0 {
 			return
 		}
-		w.write(ctx, origins[0])
+		// Every origin a claim returns is written: one left out would wait out its lease.
+		for _, o := range origins {
+			w.write(ctx, o)
+		}
 	}
 }
 

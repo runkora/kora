@@ -224,19 +224,19 @@ type writeStore struct {
 	writes     []feedbackWrite
 	dropped    []string
 	superseded []string
-	// due are handed out one per claim, and claims counts the claims.
-	due    []feedbackOrigin
-	claims int
+	// due are handed out perClaim at a time (one by default), and claims
+	// counts the claims.
+	due      []feedbackOrigin
+	perClaim int
+	claims   int
 }
 
 func (s *writeStore) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
 	s.claims++
-	if len(s.due) == 0 {
-		return nil, nil
-	}
-	o := s.due[0]
-	s.due = s.due[1:]
-	return []feedbackOrigin{o}, nil
+	n := min(max(s.perClaim, 1), len(s.due))
+	out := s.due[:n]
+	s.due = s.due[n:]
+	return out, nil
 }
 
 func (s *writeStore) RecordFeedbackWrite(_ context.Context, w feedbackWrite) error {
@@ -402,5 +402,24 @@ func TestIntegrationRegistry_Reload(t *testing.T) {
 	}
 	if _, ok := reg.get("t-1", "a"); !ok {
 		t.Error("a missing file replaced the last good contents")
+	}
+}
+
+// A claim that returns more than one origin has each of them written, so none
+// waits out its lease.
+func TestFeedbackWriter_WritesEveryClaimedOrigin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id": 1}`))
+	}))
+	defer srv.Close()
+	second := pendingCheck(0)
+	second.Origin.ID = "o2"
+	store := &writeStore{due: []feedbackOrigin{pendingCheck(0), second}, perClaim: 2}
+	w := NewFeedbackWriter(store, writeRegistry(t, true, srv.URL), &mintStub{}, "kora", silentLogger())
+	w.client = func(registeredIntegration) *http.Client { return srv.Client() }
+	w.writeDue(context.Background())
+	if len(store.writes) != 2 {
+		t.Errorf("writes = %d, want both claimed origins written", len(store.writes))
 	}
 }
