@@ -1430,25 +1430,35 @@ CHECK_FRONTEND := hades-check frontend-check
 # GOMAXPROCS for the checks, to keep concurrent checks from starving the machine.
 # Above about six, golangci-lint and go vet get no faster and use several times the CPU.
 CHECK_CPUS ?= 6
-CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory
+CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lanes
 
 .PHONY: check
 check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
-	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && testflags="" && \
+	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && \
 	for g in $$groups; do case $$g in \
 	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
 	  go) targets="$$targets $(CHECK_GO)" ;; \
 	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
-	  frontend) targets="$$targets $(CHECK_FRONTEND)" ;; \
+	  frontend) fe="$(CHECK_FRONTEND)" ;; \
 	  uncached) testflags=-count=1 ;; \
 	esac; done && \
-	$(CHECK_RUN) GOTEST_FLAGS=$$testflags $$targets && \
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
 	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
 
 .PHONY: check-all
 check-all: ## Run every check, whatever the change touches, with the Go tests uncached
-	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS) $(CHECK_FRONTEND)
+	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
+
+# The frontend group runs beside the others, which use different tools: about 30% faster for no extra CPU.
+# Each lane runs its targets in order. The frontend lane prints its output when it ends, so the lanes never interleave.
+.PHONY: check-lanes check-lane-main check-lane-frontend
+check-lanes: check-lane-main check-lane-frontend
+check-lane-main:
+	@$(MAKE) --no-print-directory -j1 $(LANE_MAIN)
+check-lane-frontend:
+	@[ -z "$(LANE_FRONTEND)" ] || { log=$$(mktemp); $(MAKE) --no-print-directory -j1 $(LANE_FRONTEND) > $$log 2>&1; \
+	  rc=$$?; cat $$log; rm -f $$log; exit $$rc; }
 
 .PHONY: brand-tags-check
 brand-tags-check: ## Fail when a struct tag in a speaking package names the product (ruleguard cannot match tags)
