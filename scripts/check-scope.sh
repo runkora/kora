@@ -3,7 +3,8 @@
 # A path outside the known groups, no merge base, or no changes selects every group.
 
 set -euo pipefail
-cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+# Not git rev-parse: a hook in a linked worktree exports GIT_DIR, and git then takes the current directory as the top.
+CDPATH='' cd -- "$(dirname "$0")/.."
 
 all() {
   echo "check scope: all ($1)" >&2
@@ -54,7 +55,7 @@ while IFS= read -r path; do
 done <<< "$changed"
 
 # A deleted file can break a link in any doc.
-[ -n "$deleted" ] && docs=$(echo "$deleted" | head -1)
+[ -n "$deleted" ] && docs=${deleted%%$'\n'*}
 
 if [ -n "$every" ]; then
   echo "check scope: all ($every)" >&2
