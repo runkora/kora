@@ -57,9 +57,10 @@ jobs:
               - 'scripts/check-deadcode.sh'
               - 'scripts/check-brand-tags.go'
               # Backend tests read these files.
-              - 'charts/kora-crds/**'
+              - 'charts/kora-crds/generated/**'
               - 'deploy/local/declarative/**'
               - 'docs/guides/declarative-resources.md'
+              - '.github/actions/go-toolchain/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/backend-ci.yml'
             frontend:

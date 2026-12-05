@@ -63,8 +63,8 @@ jobs:
       # Same per-commit strategy as Build and Test, plus golangci-lint's
       # analysis cache. Own key family: lint compiles with its own flag set,
       # so sharing go-build-/go-test- keys would thrash their saves.
-      # Every key carries the lint config hash: golangci-lint's cache ignores
-      # rule edits, and a stale cache would pass code a new rule rejects.
+      # Every key carries the ruleguard rules hash. golangci-lint's cache keys on
+      # the rules path, not its content, and would replay a pass after a rule edit.
       - name: Restore Go build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -177,7 +177,6 @@ jobs:
         run: make build-backend
 
   # The pre-commit checks no other job runs. A commit made with --no-verify skips the hook, not CI.
-  # No `needs:`: it runs beside Build, Lint and Test.
   checks:
     name: Checks
     runs-on: ubuntu-latest
@@ -186,19 +185,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: backend/go.mod
-          cache: false
-
-      - name: Restore Go module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-mod-
+      - uses: ./.github/actions/go-toolchain
 
       # Restore only: these steps compile with Build's default flags, and Build owns the saves.
       - name: Restore Go build cache
@@ -229,7 +216,7 @@ jobs:
         run: go test -count=1 ./internal/platform/declarative/v1alpha1/ ./internal/operator/
 
   # Its own job: whole-program reachability takes as long as the rest of Checks together.
-  # deadcode loads packages from source, so only the module cache helps.
+  # deadcode loads packages from source, so it takes no build cache.
   deadcode:
     name: Deadcode
     runs-on: ubuntu-latest
@@ -238,19 +225,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: backend/go.mod
-          cache: false
-
-      - name: Restore Go module cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-mod-
+      - uses: ./.github/actions/go-toolchain
 
       - name: Check for unreachable functions
         run: make deadcode
