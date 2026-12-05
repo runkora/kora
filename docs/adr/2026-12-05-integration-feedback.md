@@ -136,6 +136,9 @@ type Origin struct {
 	// Fields are the provider's ids: repository, head sha, comment id,
 	// channel, message ts and sender.
 	Fields map[string]string
+	// Thread identifies the conversation the item is in, or "". The origins
+	// of one thread share the message about each run.
+	Thread string
 	// Created are the ids Report created on the item, keyed by the
 	// integration: a check run id per agent, a reaction id.
 	Created map[string]string
@@ -228,7 +231,7 @@ CREATE INDEX idx_trigger_feedback_origins_subject ON trigger_feedback_origins (t
 CREATE INDEX idx_trigger_feedback_origins_due ON trigger_feedback_origins (due_at) WHERE due_at IS NOT NULL;
 ```
 
-*   `origin` holds `Fields` and `Created`. `desired` is the `OriginState` the writer sends next, and `reported` is the last one sent.
+*   `origin` holds `Fields`, `Thread` and `Created`. `desired` is the `OriginState` the writer sends next, and `reported` is the last one sent.
 *   Delivery retention deletes the origin with its delivery.
 *   A redelivery and a Re-run store a new origin for the new delivery.
 
@@ -265,8 +268,8 @@ An idle run ends when its idle timeout expires and records `agents.run.completed
 A reaction origin carries one reaction for all its runs. The first matching rule sets the origin's reaction state:
 
 1.  **Working:** Any run is queued or working.
-2.  **Waiting:** Any run is waiting.
-3.  **Failed:** Any run ended with outcome failure or action_required.
+2.  **Failed:** Any run has outcome failure or action_required, whether it ended or waits for a reply.
+3.  **Waiting:** Any run is waiting.
 4.  **Succeeded:** Every run ended with outcome success or cancelled.
 
 Each provider shows the state with one reaction:
@@ -325,7 +328,9 @@ Every other event has no origin.
 `Feedback.Origin` reads `mention` and `direct_message` deliveries into a reaction origin on the message's channel and `ts`, with the sender and the thread in its fields. A reply in a thread is an origin of its own.
 
 *   When the state changes, Report removes the emoji it added last with `reactions.remove` and adds the new one with `reactions.add`. Slack's `no_reaction` on the removal and `already_reacted` on the addition count as success.
+*   `Thread` is the team, the channel and the thread's root `ts`. A message outside a thread is the root of its own.
 *   On each write, Report finds the runs that are past queued and have no link yet. It posts the sender one `chat.postEphemeral` in the thread with one line per such run: "Follow the `<agent>` run in `<product>`." with the run link. `Created` records the link of each run it named.
+*   A thread gets one link per run. Before Report, the writer copies into the origin's `Created` the `message/<run>` keys of the other origins of the same tenant, integration and `Thread`. A reply that joins a run whose link the thread already has posts no link. A reply that starts a new run posts that run's link.
 
 ### 7. Credentials
 
@@ -394,7 +399,8 @@ Unit tests cover:
 
 *   The origin of each GitHub and Slack event, and no origin for other events.
 *   The phase and outcome of each run event, including an errored turn and a guardrail pause before idle.
-*   The reaction for each mix of run states on GitHub and Slack.
+*   The reaction for each mix of run states on GitHub and Slack, including a waiting run whose turn errored.
+*   One Slack run link per run per thread: a reply that joins a linked run posts nothing, and a reply that starts a new run posts its link.
 *   The check run status, conclusion, action and summary for each phase.
 *   Supersede on a new push, and no write to a superseded check run.
 *   Retries on a rate limit and a 5xx, no retry on another 4xx, and the write event for each outcome.

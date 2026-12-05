@@ -82,10 +82,10 @@ None at this time.
 
 **Acceptance Criteria:**
 
-- [ ] In Slack, a message shows an hourglass while no run is working and any run is waiting for a reply.
-- [ ] In GitHub, a comment shows a rocket while no run is working and any run is waiting for a reply.
+- [ ] In Slack, a message shows an hourglass while no run is working, no run failed and any run is waiting for a reply.
+- [ ] In GitHub, a comment shows a rocket while no run is working, no run failed and any run is waiting for a reply.
 - [ ] When every run has ended, a Slack message shows a check mark, and a GitHub comment shows a rocket.
-- [ ] When any run ended in failure, a Slack message shows a cross mark, and a GitHub comment shows a confused face.
+- [ ] When no run is working and any run failed, a Slack message shows a cross mark, and a GitHub comment shows a confused face. A run whose last turn failed counts as failed while it waits for a reply.
 - [ ] A run that resumes after waiting moves the message back to "eyes".
 
 ### US-003: See an agent's check on a pull request
@@ -142,6 +142,7 @@ None at this time.
 **Acceptance Criteria:**
 
 - [ ] The sender gets a private message in the thread with the link to each run the message started.
+- [ ] A thread gets one link per run: a reply that joins a run whose link the thread already has gets no new message.
 
 ### US-007: Control feedback for an integration
 
