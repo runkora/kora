@@ -78,10 +78,10 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 	return integrations.Origin{Kind: integrations.OriginReaction, Subject: repoID + "/" + eventType + "/" + id, Fields: fields}, true
 }
 
-// Permissions are the permissions of check runs and of reactions on issues,
-// pull requests and their comments.
+// Permissions are FeedbackPermissions, the ones the egress gateway lets
+// kora-triggers mint.
 func (definition) Permissions() map[string]string {
-	return map[string]string{"checks": "write", "issues": "write", "pull_requests": "write"}
+	return FeedbackPermissions
 }
 
 // Report writes one check run per agent to a check origin, and one reaction
