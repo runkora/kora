@@ -307,6 +307,12 @@ tidy: ## Tidy and verify go.mod dependencies
 	@cd $(BACKEND_DIR) && $(GOMOD) verify
 	@echo "$(COLOR_GREEN)✓ Dependencies tidied$(COLOR_RESET)"
 
+.PHONY: tidy-check
+tidy-check: ## Fail when go.mod or go.sum is not tidy or a module does not verify (make tidy fixes it)
+	@cd $(BACKEND_DIR) && $(GOMOD) tidy -diff && $(GOMOD) verify \
+	  || { echo "$(COLOR_RED)✗ go.mod is not tidy or a module does not verify, run: make tidy$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Dependencies tidy$(COLOR_RESET)"
+
 # ===========================================
 # Database Management
 # ===========================================
@@ -994,7 +1000,7 @@ test-postgres: ## Postgres-backed repository tests against the kora_test databas
 .PHONY: test
 test: ## Run unit tests with coverage (no cluster required)
 	@echo "$(COLOR_YELLOW)Running tests...$(COLOR_RESET)"
-	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic ./...
+	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic $(GOTEST_FLAGS) ./...
 	@echo ""
 	@echo "$(COLOR_BOLD)Total coverage:$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) tool cover -func=coverage.out | tail -n 1
@@ -1043,8 +1049,11 @@ secrets: ## Scan for secrets and leaked credentials (gitleaks)
 .PHONY: lint
 lint: ## Run golangci-lint
 	@echo "$(COLOR_YELLOW)Running linters...$(COLOR_RESET)"
+	@# Concurrent agents otherwise fail on golangci-lint's machine-wide lock.
+	@# The analysis cache ignores edits to the ruleguard rules. Each version of the rules gets its own cache.
 	@if command -v golangci-lint > /dev/null; then \
-		if cd $(BACKEND_DIR) && $(GOLINT) run ./...; then \
+		cache=$${GOLANGCI_LINT_CACHE:-$$(dirname "$$($(GOCMD) env GOCACHE)")/golangci-lint}/rules-$$(cat rules/*.go | shasum | cut -c1-12); \
+		if cd $(BACKEND_DIR) && GOLANGCI_LINT_CACHE=$$cache $(GOLINT) run --allow-parallel-runners ./...; then \
 			echo "$(COLOR_GREEN)✓ Linting passed$(COLOR_RESET)"; \
 		else \
 			echo "$(COLOR_RESET)"; \
@@ -1062,19 +1071,33 @@ fmt: ## Format code with gofmt
 	@cd $(BACKEND_DIR) && $(GOCMD) fmt ./...
 	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
 
+.PHONY: fmt-check
+fmt-check: ## Fail when a Go file is not gofmt -s formatted (make fmt fixes it)
+	@files=$$($(GOFMT) -s -l $(BACKEND_DIR)) && [ -z "$$files" ] \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make fmt$(COLOR_RESET)"; echo "$$files"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
+
 .PHONY: vet
 vet: ## Run go vet
 	@echo "$(COLOR_YELLOW)Running go vet...$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) vet ./...
 	@echo "$(COLOR_GREEN)✓ Vet passed$(COLOR_RESET)"
 
+# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
+# embedded-struct literals), slicesbackward and errorsastype.
+GOFIX_FLAGS := -embedlit=false -slicesbackward=false -errorsastype=false
+
 .PHONY: fix
 fix: ## Run go fix
 	@echo "$(COLOR_YELLOW)Running go fix...$(COLOR_RESET)"
-	@# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
-	@# embedded-struct literals), slicesbackward and errorsastype.
-	@cd $(BACKEND_DIR) && $(GOCMD) fix -embedlit=false -slicesbackward=false -errorsastype=false ./...
+	@cd $(BACKEND_DIR) && $(GOCMD) fix $(GOFIX_FLAGS) ./...
 	@echo "$(COLOR_GREEN)✓ Fixes applied$(COLOR_RESET)"
+
+.PHONY: fix-check
+fix-check: ## Fail when go fix would change a file (make fix applies it)
+	@cd $(BACKEND_DIR) && $(GOCMD) fix -diff $(GOFIX_FLAGS) ./... \
+	  || { echo "$(COLOR_RED)✗ go fix has changes or the code does not build, run: make fix$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ No go fix changes$(COLOR_RESET)"
 
 # ===========================================
 # Frontend
@@ -1137,20 +1160,29 @@ frontend-build: ## Build the frontend for production
 .PHONY: frontend-lint
 frontend-lint: ## Lint the frontend (eslint)
 	@echo "$(COLOR_YELLOW)Linting frontend...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm lint
+	@# ESLint's cache misses edits to our local rules. The cache key hashes them with the config and lockfile.
+	@cd $(FRONTEND_DIR) && key=$$(cat eslint.config.mjs eslint/*.mjs eslint/rules/*.mjs pnpm-lock.yaml | shasum | cut -c1-12) && \
+	  pnpm lint --cache --cache-location node_modules/.cache/eslint/$$key/
 	@echo "$(COLOR_GREEN)✓ Frontend lint passed$(COLOR_RESET)"
 
 .PHONY: frontend-type-check
 frontend-type-check: ## Type-check the frontend and, under its own strict flags, the Hades package (tsc --noEmit)
 	@echo "$(COLOR_YELLOW)Type-checking frontend...$(COLOR_RESET)"
 	@cd $(FRONTEND_DIR) && pnpm type-check
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run type-check
+	@# The app tsconfig is already incremental. Hades opts in here; its published tsconfig stays unchanged.
+	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo
 	@echo "$(COLOR_GREEN)✓ Frontend type-check passed$(COLOR_RESET)"
 
 .PHONY: frontend-fmt
 frontend-fmt: ## Format frontend code (prettier --write locally, --check in CI)
 	@echo "$(COLOR_YELLOW)Formatting frontend...$(COLOR_RESET)"
 	@cd $(FRONTEND_DIR) && pnpm exec prettier $(if $(CI),--check,--write) .
+	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
+
+.PHONY: frontend-fmt-check
+frontend-fmt-check: ## Fail when a frontend file is not Prettier formatted (make frontend-fmt fixes it)
+	@cd $(FRONTEND_DIR) && pnpm exec prettier --check --cache --log-level warn . \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make frontend-fmt$(COLOR_RESET)"; exit 1; }
 	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
 
 .PHONY: frontend-test-unit
@@ -1199,7 +1231,7 @@ hades-manifest-check: ## Verify manifest.json and theme.schema.json are what tok
 	@cd $(HADES_DIR) && $(HADES_NODE) scripts/manifest.ts --check
 
 .PHONY: hades-check
-hades-check: hades-manifest-check hades-chart-rules-check ## Hades manifest sync and the chart's product-name rule (part of make check)
+hades-check: hades-manifest-check hades-chart-rules-check ## Hades manifest sync and the chart's product-name rule (part of make check for frontend changes)
 
 .PHONY: hades-smoke
 hades-smoke: ## Pack Hades and build a throwaway Vite consumer from the tarball: the release workflow's smoke build, run locally (needs network)
@@ -1220,7 +1252,7 @@ frontend-test-e2e: ## Run frontend E2E tests (Playwright + Chromium, spins up Ne
 frontend-test: frontend-test-unit frontend-test-integration ## Run all frontend tests (unit + integration; use frontend-test-e2e for Playwright)
 
 .PHONY: frontend-check
-frontend-check: frontend-lint frontend-type-check frontend-fmt frontend-test ## Run all frontend checks (eslint + tsc + prettier + tests)
+frontend-check: frontend-lint frontend-type-check frontend-fmt-check frontend-test ## Run all frontend checks (eslint + tsc + prettier --check + tests)
 
 .PHONY: frontend-clean
 frontend-clean: ## Remove frontend build artifacts and installed dependencies
@@ -1389,9 +1421,44 @@ chart-check: chart-lint chart-docs-check ## Lint the charts and verify their gen
 chart-deps: ## Update charts/kora/Chart.lock from its Chart.yaml dependencies
 	@helm dependency update charts/kora
 
+# The check groups. scripts/check-scope.sh decides which groups a change needs.
+CHECK_BACKEND := tidy-check generate-check fmt-check vet fix-check lint brand-tags-check migrate-lint test
+CHECK_GO := deadcode
+CHECK_DOCS := docs-check
+CHECK_FRONTEND := hades-check frontend-check
+
+# GOMAXPROCS for the checks. Concurrent checks must not starve the machine.
+# Above about six, golangci-lint and go vet get no faster and use several times the CPU.
+CHECK_CPUS ?= 6
+CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lanes
+
 .PHONY: check
-check: check-versions tidy generate-check fmt vet fix lint brand-tags-check deadcode secrets docs-check hades-check migrate-lint test frontend-check ## Run all checks (check-versions, tidy, generate-check, fmt, vet, lint, brand-tags-check, deadcode, secrets, docs-check, hades-check, migrate-lint, test, frontend-check)
+check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
+	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && \
+	for g in $$groups; do case $$g in \
+	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
+	  go) targets="$$targets $(CHECK_GO)" ;; \
+	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
+	  frontend) fe="$(CHECK_FRONTEND)" ;; \
+	  uncached) testflags=-count=1 ;; \
+	esac; done && \
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
+	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
+
+.PHONY: check-all
+check-all: ## Run every check, whatever the change touches, with the Go tests uncached
+	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
+
+# The frontend group uses other tools than the rest and runs beside them: about 30% faster for no extra CPU.
+# Each lane runs its targets in order. The frontend lane prints its output when it ends; the lanes never interleave.
+.PHONY: check-lanes check-lane-main check-lane-frontend
+check-lanes: check-lane-main check-lane-frontend
+check-lane-main:
+	@$(MAKE) --no-print-directory -j1 $(LANE_MAIN)
+check-lane-frontend:
+	@[ -z "$(LANE_FRONTEND)" ] || { log=$$(mktemp); $(MAKE) --no-print-directory -j1 $(LANE_FRONTEND) > $$log 2>&1; \
+	  rc=$$?; cat $$log; rm -f $$log; exit $$rc; }
 
 .PHONY: brand-tags-check
 brand-tags-check: ## Fail when a struct tag in a speaking package names the product (ruleguard cannot match tags)
