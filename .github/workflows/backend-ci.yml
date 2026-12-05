@@ -71,10 +71,10 @@ jobs:
           path: |
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          key: ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-${{ hashFiles('backend/go.sum') }}-
-            ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-
 
       - name: Verify dependencies
         run: |
@@ -175,8 +175,8 @@ jobs:
       - name: Build backend
         run: make build-backend
 
-  # The `make check` steps no other job runs, so a commit made with --no-verify
-  # cannot skip them. No `needs:`: it runs beside Build and Test, off the critical path.
+  # The pre-commit checks no other job runs. A commit made with --no-verify skips the hook, not CI.
+  # No `needs:`: it runs beside Build, Lint and Test.
   checks:
     name: Checks
     runs-on: ubuntu-latest
@@ -199,7 +199,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-mod-
 
-      # Restore only: these checks compile with Build's default flags, and Build owns the saves.
+      # Restore only: these steps compile with Build's default flags, and Build owns the saves.
       - name: Restore Go build cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

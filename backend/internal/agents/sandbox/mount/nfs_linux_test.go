@@ -117,7 +117,7 @@ func TestExportLines(t *testing.T) {
 	// No line grants a client anything under another client's root.
 	for _, l := range got {
 		dir, acl, _ := strings.Cut(l, " ")
-		client := strings.Split(strings.TrimPrefix(dir, "/exports/"), "/")[0]
+		client, _, _ := strings.Cut(strings.TrimPrefix(dir, "/exports/"), "/")
 		if !strings.HasPrefix(acl, client+"(") || strings.Contains(acl, " ") {
 			t.Errorf("line %q grants a client other than %s", l, client)
 		}
