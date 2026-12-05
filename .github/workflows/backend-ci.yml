@@ -173,6 +173,55 @@ jobs:
       - name: Build backend
         run: make build-backend
 
+  # The `make check` steps no other job runs, so a commit made with --no-verify
+  # cannot skip them. No `needs:`: it runs beside Build and Test, off the critical path.
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-mod-
+
+      # Restore only: these checks compile with Build's default flags, and Build owns the saves.
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-build-
+
+      - name: Check go fix
+        run: make fix
+
+      - name: Verify no go fix changes
+        run: git diff --exit-code
+
+      - name: Check migrations
+        run: make migrate-lint
+
+      - name: Check struct tags for the product name
+        run: make brand-tags-check
+
+      - name: Check for unreachable functions
+        run: make deadcode
+
   test:
     # No `needs: build` — `go test` compiles its own artifacts and shares
     # nothing with the Build job, so gating on it only serialised the two
