@@ -1,0 +1,11 @@
+# Findings in history that are not secrets, by gitleaks fingerprint.
+# Example credentials in a removed design doc.
+4c0252f8c9783afe3f6b28f011ac44f12984c2c4:doc.md:generic-api-key:670
+4c0252f8c9783afe3f6b28f011ac44f12984c2c4:doc.md:generic-api-key:673
+92fb5a53a3aa49a14fa7f8b59f83e051cc9e7cab:public/docs/doc.md:generic-api-key:670
+92fb5a53a3aa49a14fa7f8b59f83e051cc9e7cab:public/docs/doc.md:generic-api-key:673
+# sha256("password") in a removed dev fixture: the local dev LDAP password hash.
+b1de0c3a3bb3601c28e35c607ea4cbf373d8bd23:backend/internal/operator/devenvironment_fixtures.go:generic-api-key:86
+# Recharts dataKey names that match the generic key pattern.
+bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:81
+bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:90
