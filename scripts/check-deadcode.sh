@@ -38,7 +38,7 @@ ALLOWED=(
 
 echo "Checking for unreachable Go functions..."
 
-raw=$(cd "$BACKEND_DIR" && go run "$DEADCODE_PKG" -test ./... 2>/dev/null || true)
+raw=$(cd "$BACKEND_DIR" && go run "$DEADCODE_PKG" -test ./...)
 
 findings=""
 while IFS= read -r line; do
