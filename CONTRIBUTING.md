@@ -27,7 +27,7 @@ Issues labelled [good first issue](https://github.com/runkora/kora/issues?q=stat
 ### Before you open a pull request
 
 - `make check` passes. The pre-commit hook runs it. It is fast and covers only what the change touches.
-- CI passes. CI runs every check. `make check-all` runs the same set locally.
+- CI passes. CI is the full gate. `make check-all` runs every check locally, whatever the change touches.
 - Tests cover the change.
 - Documentation reflects the change.
 - The change adds no inline `//nolint` or `eslint-disable` directives.

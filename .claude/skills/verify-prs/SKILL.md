@@ -150,7 +150,7 @@ Sound feature, mechanical blocker → fix on the branch and push:
   Go table tests) rather than a fragile full-render test. Tests are mandated for new code.
 - **Flaky CI** — `gh run rerun <run-id> --failed`.
 - **Commit discipline: the `make check` pre-commit hook does not reformat files.**
-  It fails on unformatted Go or frontend files, an untidy `go.mod` and pending `go fix` changes.
+  It fails on unformatted Go or frontend files and an untidy `go.mod`. CI fails on pending `go fix` changes.
   It checks the working tree, not the index. Stage whole files.
   **Format-then-stage:** `make fmt`, `make frontend-fmt`, `make tidy` and `make fix`, *then* `git add`.
 - Push to the **PR's branch** (`git push origin <headRefName>`), then **watch CI to green**
@@ -196,7 +196,7 @@ ones** (cite exact lines), then re-run CI to green.
 | Postgres | `docker exec kora-postgres psql -U kora -d kora -c "…"` |
 | Frontend URL | `https://local.runkora.io` |
 | CI failure log / re-run | `gh run view <run-id> --log-failed` · `gh run rerun <run-id> --failed` |
-| Quality gate | `make check` before each commit: fast and partial · green CI is the full gate · `make check-all` runs the CI set locally |
+| Quality gate | `make check` before each commit: fast and partial · green CI is the full gate · `make check-all` runs every check locally |
 
 ## Hard-won gotchas (do not relearn these)
 

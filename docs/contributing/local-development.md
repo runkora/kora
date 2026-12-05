@@ -95,7 +95,7 @@ make redeploy SERVICE=identity   # rebuild and roll one service
 make redeploy                    # rebuilds and rolls all services
 make test                        # unit tests, no cluster needed
 make check                       # the fast commit checks for the parts the change touches
-make check-all                   # every check CI runs; green CI is the full gate
+make check-all                   # every check, unscoped; green CI is the full gate
 ```
 
 ## Redeploy reference

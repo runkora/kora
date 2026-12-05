@@ -6,7 +6,7 @@
 // Adding a harness: add an entry to all, add an ACP profile and a profileFor
 // case in sessionmanager, update the kubebuilder Enum marker on
 // declarative/v1alpha1.AgentSpec.Framework, add the image stage, then run
-// `make generate`. Tests and `make check` fail when a piece is missing.
+// `make generate`. The tests fail in CI when a piece is missing.
 package harnesses
 
 import "slices"

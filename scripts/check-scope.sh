@@ -9,7 +9,7 @@ CDPATH='' cd -- "$(dirname "$0")/.."
 
 all() {
   echo "check scope: all ($1)" >&2
-  echo "backend docs frontend"
+  echo " backend docs frontend"
   exit 0
 }
 
@@ -65,7 +65,6 @@ while IFS= read -r path; do
   # The Go tests run for the packages that hold a changed file, not for the packages that import them.
   # go.mod, go.sum and the Dockerfiles that tests read sit at the module root: a change there runs every package's tests.
   case "$path" in
-    backend/tools.go) ;;
     backend/*/*) packages="$packages $(package_dir "$path")" ;;
     backend/*) alltests=$path ;;
   esac
@@ -96,7 +95,7 @@ if [ -n "$every" ]; then
   backend=$every docs=$every frontend=$every allvitest=$every
 fi
 
-# A file outside backend/ that tests read cannot be mapped to a package: every package's tests run.
+# A change to the module root, the check machinery or a file outside backend/ that tests read runs every package's tests.
 if [ -n "$every$uncached$alltests" ]; then
   gotest="gotest=./..."
 else
