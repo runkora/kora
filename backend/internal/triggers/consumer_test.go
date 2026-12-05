@@ -15,6 +15,7 @@ type fakeStream struct {
 	mu      sync.Mutex
 	records []eventsclient.Record
 	afters  []int64
+	queries []eventsclient.Query
 	end     error
 }
 
@@ -22,6 +23,7 @@ func (f *fakeStream) Stream(_ context.Context, q eventsclient.Query, handle func
 	after := q.After
 	f.mu.Lock()
 	f.afters = append(f.afters, after)
+	f.queries = append(f.queries, q)
 	f.mu.Unlock()
 	for _, rec := range f.records {
 		if rec.Seq <= after {
@@ -98,4 +100,47 @@ func TestEventConsumer_WaitsForTheLock(t *testing.T) {
 	if len(stream.afters) != 0 {
 		t.Error("a replica without the lock must not read the stream")
 	}
+}
+
+// The feedback follower starts a new cursor at the log's head, stores the
+// first event it handles, and resumes from that seq. The event trigger
+// consumer still replays from the start.
+func TestFeedbackConsumer_StartsANewCursorAtTheHead(t *testing.T) {
+	cursor := &memoryCursor{}
+	stream := &fakeStream{records: []eventsclient.Record{{Seq: 42, Event: []byte(`{}`)}}}
+	c := NewFeedbackConsumer(NewFeedbackFollower(&followStore{}, runReaderStub{}, nil, "", silentLogger()), cursor, stream, fakeLocker{free: true}, silentLogger())
+
+	if err := c.consume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.consume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if q := stream.queries[0]; !q.Live || len(q.Categories) != 1 || q.Categories[0] != "agents.run" {
+		t.Errorf("first query = %+v, want a live stream of run events", q)
+	}
+	if cursor.seq != 42 {
+		t.Errorf("cursor = %d, want the first handled seq", cursor.seq)
+	}
+	if q := stream.queries[1]; q.Live || q.After != 42 {
+		t.Errorf("second query = %+v, want a resume after 42", q)
+	}
+
+	replay := &fakeStream{}
+	if err := NewEventConsumer(&failingHandler{}, &memoryCursor{}, replay, fakeLocker{free: true}, silentLogger()).consume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if replay.queries[0].Live {
+		t.Error("the event trigger consumer started live and would skip events")
+	}
+}
+
+// memoryCursor is an EventCursorStore in memory.
+type memoryCursor struct{ seq int64 }
+
+func (m *memoryCursor) EventCursor(context.Context) (int64, error) { return m.seq, nil }
+
+func (m *memoryCursor) AdvanceEventCursor(_ context.Context, seq int64) error {
+	m.seq = max(m.seq, seq)
+	return nil
 }

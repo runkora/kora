@@ -42,6 +42,9 @@ type EventConsumer struct {
 	lockKey string
 	// categories limits the stream, and nil reads every event.
 	categories []string
+	// fromHead starts a consumer with no cursor at the log's current head
+	// rather than replaying it.
+	fromHead bool
 	// retry is how long a replica waits to try the lock again, or to reopen a failed stream.
 	retry   time.Duration
 	stopped chan struct{}
@@ -54,10 +57,11 @@ func NewEventConsumer(handler eventHandler, cursor EventCursorStore, stream even
 }
 
 // NewFeedbackConsumer returns a consumer of run events for the feedback
-// follower, with its own lock and cursor.
+// follower, with its own lock and cursor. A new cursor starts at the log's
+// head: origins exist only for new deliveries, so older run events have none.
 func NewFeedbackConsumer(follower *FeedbackFollower, cursor EventCursorStore, stream eventStream, locker sessionLocker, logger logging.Logger) *EventConsumer {
 	c := NewEventConsumer(follower, cursor, stream, locker, logger)
-	c.lockKey, c.categories = followerLockKey, []string{"agents.run"}
+	c.lockKey, c.categories, c.fromHead = followerLockKey, []string{"agents.run"}, true
 	return c
 }
 
@@ -118,7 +122,9 @@ func (c *EventConsumer) consume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.stream.Stream(ctx, eventsclient.Query{After: after, Categories: c.categories}, func(rec eventsclient.Record) error {
+	// The first event handled stores the cursor, and every later stream resumes from it.
+	q := eventsclient.Query{After: after, Categories: c.categories, Live: after == 0 && c.fromHead}
+	return c.stream.Stream(ctx, q, func(rec eventsclient.Record) error {
 		if err := c.handler.HandleEvent(ctx, rec.Event); err != nil {
 			return fmt.Errorf("handle event %d: %w", rec.Seq, err)
 		}
