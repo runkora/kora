@@ -501,6 +501,35 @@ func (c *Client) GetRun(ctx context.Context, bearer, runID, tenant string) (RunF
 	}
 }
 
+// TerminateRun terminates a run under bearer. kora-agents answers a run the
+// bearer may not act on with ErrRunNotFound.
+func (c *Client) TerminateRun(ctx context.Context, bearer, runID string) error {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodDelete, BaseURL: c.baseURL, Path: "/api/v1/runs/{runID}", Params: []string{runID}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return c.HandleErrorResponse(span, resp, ErrForbidden)
+	case resp.StatusCode == http.StatusNotFound:
+		return c.HandleErrorResponse(span, resp, ErrRunNotFound)
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+	default:
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
 // RunChain is the event chain a run is in. It is empty for a run in none.
 type RunChain struct {
 	CausedBy   string   `json:"caused_by"`

@@ -48,13 +48,16 @@ type CheckRunAction struct {
 	Identifier  string `json:"identifier"`
 }
 
-// CreateCheckRun creates a check run and returns its id.
-func (c *Client) CreateCheckRun(ctx context.Context, token, owner, repo string, run CheckRun) (int64, error) {
+// CreateCheckRun creates a check run and returns its id and its check suite's id.
+func (c *Client) CreateCheckRun(ctx context.Context, token, owner, repo string, run CheckRun) (id, suite int64, err error) {
 	var out struct {
-		ID int64 `json:"id"`
+		ID         int64 `json:"id"`
+		CheckSuite struct {
+			ID int64 `json:"id"`
+		} `json:"check_suite"`
 	}
-	err := c.write(ctx, token, http.MethodPost, "/repos/{owner}/{repo}/check-runs", []string{owner, repo}, run, &out)
-	return out.ID, err
+	err = c.write(ctx, token, http.MethodPost, "/repos/{owner}/{repo}/check-runs", []string{owner, repo}, run, &out)
+	return out.ID, out.CheckSuite.ID, err
 }
 
 // UpdateCheckRun updates the check run with id.

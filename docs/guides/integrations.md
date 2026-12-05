@@ -279,8 +279,9 @@ A delivery from a GitHub integration that starts or joins runs shows their state
 
 - **Pull requests:** each agent gets one check run on the head commit, named `kora / <agent>`. It moves from queued to in progress to completed with the run's conclusion, and its details link opens the run. A run that waits for a reply completes the check. A new push completes the older commit's check run as `skipped`.
 - **Issues and comments:** one reaction shows all the runs. The first rule that matches sets it: `eyes` while any run is queued or works, `confused` when a run failed or needs attention, including a run that waits for a reply after a failed turn, `rocket` while any run waits for a reply, and `rocket` when every run succeeded or was cancelled.
+- **Stop and Re-run:** a working check run carries a **Stop run** button, and GitHub's **Re-run** on a check run starts its agent again on the same event. A press acts as the presser's linked kora account and needs that account's `agents:runs:<agent>:write` scope. A Re-run also needs that scope for every agent the trigger starts now, and the presser must pass the trigger's sender restriction. The presser needs a live kora session in the tenant: a person who has not signed in within the refresh token lifetime, or whose sessions were revoked, is refused. A press from an unlinked account, or from one without the scope, changes nothing. Each press records a `triggers.feedback.action.v1` event.
 
-The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions, and a `github.permissions` ceiling must include them. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
+The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions and the `check_run` event, and a `github.permissions` ceiling must include them. A failed write records a `triggers.feedback.write.v1` event and changes no run. A `check_run` or `check_suite` trigger does not fire for kora's own check runs. Set `feedback.enabled: false` to write nothing back.
 
 ## Give agents access
 

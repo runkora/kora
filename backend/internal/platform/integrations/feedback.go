@@ -154,3 +154,40 @@ type RetryAfterError struct {
 func (e *RetryAfterError) Error() string { return e.Err.Error() }
 
 func (e *RetryAfterError) Unwrap() error { return e.Err }
+
+// FeedbackActions is implemented by a Feedback whose origin carries buttons.
+type FeedbackActions interface {
+	// Action reads a button press. ok is false for every other event.
+	Action(eventType string, doc any) (action Action, ok bool)
+	// Check reads the check run or check suite an event is about. ok is false
+	// for every other event.
+	Check(eventType string, doc any) (ref CheckRef, ok bool)
+}
+
+// ActionKind is the button a person pressed.
+type ActionKind string
+
+// The buttons.
+const (
+	ActionStop  ActionKind = "stop"
+	ActionRerun ActionKind = "rerun"
+)
+
+// Action is a press of Stop or Re-run. The check run it is on is the event's CheckRef.
+type Action struct {
+	Kind ActionKind
+}
+
+// CheckRef is the check run or check suite an event is about: a check run's
+// id and the external id kora set on it, or a check suite's id.
+type CheckRef struct {
+	ID         string
+	ExternalID string
+	Suite      string
+}
+
+// CreatedCheckSuite is the Created key of the check suite an origin's check runs are in.
+const CreatedCheckSuite = "check_suite"
+
+// CreatedCheckRun is the Created key of an agent's check run.
+func CreatedCheckRun(agent string) string { return "check/" + agent }

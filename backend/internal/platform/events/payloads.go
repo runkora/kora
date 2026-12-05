@@ -52,6 +52,8 @@ var enums = map[string][]string{
 	"feedback_target":       {"check_run", "reaction", "message"},
 	"feedback_outcome":      {"written", "failed"},
 	"feedback_reason":       {"permission_denied", "not_found", "rate_limited", "mint_failed", "upstream_error"},
+	"feedback_action":       {"stop", "rerun"},
+	"press_outcome":         {"stopped", "rerun", "rerun_no_run", "refused_unlinked", "refused_forbidden", "refused_not_found", "failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
@@ -221,6 +223,17 @@ type FeedbackWritePayload struct {
 	Target      string `json:"target" doc:"What the write changed on the item." enum:"feedback_target"`
 	Outcome     string `json:"outcome" doc:"Whether the write succeeded." enum:"feedback_outcome"`
 	Reason      string `json:"reason,omitempty" doc:"Why the write failed." enum:"feedback_reason"`
+}
+
+// FeedbackActionPayload is one press of Stop or Re-run on a run's check.
+type FeedbackActionPayload struct {
+	Integration    string `json:"integration" doc:"The Integration the press came through."`
+	DeliveryID     string `json:"delivery_id" doc:"The delivery of the press."`
+	RunID          string `json:"run_id,omitempty" doc:"The run the press named."`
+	Action         string `json:"action" doc:"The button pressed." enum:"feedback_action"`
+	ExternalUserID string `json:"external_user_id,omitempty" doc:"The provider's id for the account that pressed."`
+	UserID         string `json:"user_id,omitempty" doc:"The person linked to that account."`
+	Outcome        string `json:"outcome" doc:"What the press did." enum:"press_outcome"`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.

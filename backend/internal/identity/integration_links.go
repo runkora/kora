@@ -101,7 +101,8 @@ type LinkProvider struct {
 type LinkProviders func(provider, namespace string, pins map[string]string) (LinkProvider, bool)
 
 // LinkService links outside accounts to kora users and resolves a sender to
-// the user behind it. A link is a record: nothing here grants access.
+// the user behind it. Nothing here grants access. A check button press acts
+// with the grants of the user a link names (docs/adr/2026-12-05-integration-feedback.md).
 type LinkService struct {
 	integrations integrationSource
 	providers    LinkProviders
@@ -390,12 +391,16 @@ func (s *LinkService) Counts(ctx context.Context, tenantID string) (int, map[str
 
 // ResolvedSender is the kora user behind an outside account. Method is
 // "none", with no user, for a sender with no match. ExternalName is the outside
-// account's own name, when identity knows it.
+// account's own name, when identity knows it. Roles are the linked user's
+// roles from their last sign-in, and Member reports that the user has a
+// profile and a live session in the tenant. Both are set for a link only.
 type ResolvedSender struct {
-	UserID       string `json:"user_id,omitempty"`
-	DisplayName  string `json:"display_name,omitempty"`
-	Method       string `json:"method"`
-	ExternalName string `json:"external_name,omitempty"`
+	UserID       string   `json:"user_id,omitempty"`
+	DisplayName  string   `json:"display_name,omitempty"`
+	Method       string   `json:"method"`
+	ExternalName string   `json:"external_name,omitempty"`
+	Roles        []string `json:"roles,omitempty"`
+	Member       bool     `json:"member,omitempty"`
 }
 
 var unresolved = ResolvedSender{Method: linkStateNone}
@@ -494,12 +499,17 @@ func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration
 }
 
 // matchedSender is the person a link or an email match names. A profile name
-// that is resolveDisplayName's subject fallback is left out.
+// that is resolveDisplayName's subject fallback is left out. Only a link
+// carries roles: a check button acts as the person and needs a link.
 func matchedSender(row IntegrationLink, name string) ResolvedSender {
-	return ResolvedSender{
+	sender := ResolvedSender{
 		UserID: row.UserID, DisplayName: identityclient.ShownPersonName(name, row.UserID),
 		Method: row.Method, ExternalName: row.ExternalDisplayName,
 	}
+	if row.Method == LinkMethodLink {
+		sender.Roles, sender.Member = row.Roles, row.Member
+	}
+	return sender
 }
 
 // displayName bounds the account name an outside system reports.

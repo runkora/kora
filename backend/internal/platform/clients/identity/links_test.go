@@ -6,13 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 func TestResolveIntegrationSender(t *testing.T) {
-	status, answer := http.StatusOK, `{"user_id":"usr_42b7e9c1","display_name":"Dana Lee","method":"link"}`
+	status, answer := http.StatusOK, `{"user_id":"usr_42b7e9c1","display_name":"Dana Lee","method":"link","roles":["platform-admin"]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/identity/internal/integration-links/resolve" || r.Header.Get("Authorization") != "Bearer system-token" {
 			t.Errorf("request = %s %s, Authorization %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
@@ -33,7 +34,8 @@ func TestResolveIntegrationSender(t *testing.T) {
 		return client.ResolveIntegrationSender(context.Background(), "system-token", "example", "github-example-org", "583231")
 	}
 
-	if got, err := resolve(); err != nil || got != (ResolvedSender{UserID: "usr_42b7e9c1", DisplayName: "Dana Lee", Method: SenderMatchLink}) {
+	want := ResolvedSender{UserID: "usr_42b7e9c1", DisplayName: "Dana Lee", Method: SenderMatchLink, Roles: []string{"platform-admin"}}
+	if got, err := resolve(); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("ResolveIntegrationSender = %+v, %v", got, err)
 	}
 	status = http.StatusForbidden

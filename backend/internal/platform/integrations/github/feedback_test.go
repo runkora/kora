@@ -156,7 +156,7 @@ func (s *standIn) serve(t *testing.T) (*httptest.Server, integrations.Writer) {
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"id": 555}`))
+		_, _ = w.Write([]byte(`{"id": 555, "check_suite": {"id": 900}}`))
 	}))
 	t.Cleanup(srv.Close)
 	return srv, integrations.Writer{Token: "tok", APIURL: srv.URL, Client: srv.Client(), Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
@@ -166,6 +166,49 @@ func checkOrigin(created map[string]string) integrations.Origin {
 	return integrations.Origin{
 		ID: "o1", Kind: integrations.OriginCheck, Subject: "42#7", Created: created,
 		Fields: map[string]string{"repository": "example-org/api", "head_sha": "abc123", "id": "7"},
+	}
+}
+
+func TestCheckRunTargetsTheWorkingRun(t *testing.T) {
+	working, done := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)
+	if got := checkRun("o1", []integrations.RunState{working, done}); got.ExternalID != "o1/r1" || got.DetailsURL != working.URL {
+		t.Errorf("check run with a working run = %s %s, want the working run", got.ExternalID, got.DetailsURL)
+	}
+	if got := checkRun("o1", []integrations.RunState{done, run("r3", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}); got.ExternalID != "o1/r3" {
+		t.Errorf("check run with no working run = %s, want the latest run", got.ExternalID)
+	}
+}
+
+func TestActionAndCheck(t *testing.T) {
+	checkRun := func(action, identifier string) string {
+		return `{"action":"` + action + `","requested_action":{"identifier":"` + identifier + `"},"check_run":{"id":555,"external_id":"o1/r1"}}`
+	}
+	run := integrations.CheckRef{ID: "555", ExternalID: "o1/r1"}
+	tests := []struct {
+		name, event, body string
+		action            *integrations.Action
+		check             integrations.CheckRef
+	}{
+		{"stop", "check_run", checkRun("requested_action", "stop"), &integrations.Action{Kind: integrations.ActionStop}, run},
+		{"re-run", "check_run", checkRun("rerequested", ""), &integrations.Action{Kind: integrations.ActionRerun}, run},
+		{"another button", "check_run", checkRun("requested_action", "fix"), nil, run},
+		{"a completed check run", "check_run", checkRun("completed", ""), nil, run},
+		{"a check run with no external id", "check_run", `{"action":"completed","check_run":{"id":1}}`, nil, integrations.CheckRef{}},
+		{"a check suite", "check_suite", `{"action":"completed","check_suite":{"id":900}}`, nil, integrations.CheckRef{Suite: "900"}},
+		{"a pull request", "pull_request", checkRun("rerequested", ""), nil, integrations.CheckRef{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := decodeBody([]byte(tt.body))
+			action, ok := definition{}.Action(tt.event, doc)
+			if ok != (tt.action != nil) || (ok && action != *tt.action) {
+				t.Errorf("Action = %+v, %v, want %+v", action, ok, tt.action)
+			}
+			check, ok := definition{}.Check(tt.event, doc)
+			if ok != (tt.check != integrations.CheckRef{}) || (ok && check != tt.check) {
+				t.Errorf("Check = %+v, %v, want %+v", check, ok, tt.check)
+			}
+		})
 	}
 }
 
@@ -179,8 +222,8 @@ func TestReportChecks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Report: %v", err)
 	}
-	if got.Created["check/rev"] != "555" || got.Created["check/triage"] != "555" {
-		t.Errorf("Created = %v, want a check run per agent", got.Created)
+	if got.Created["check/rev"] != "555" || got.Created["check/triage"] != "555" || got.Created[integrations.CreatedCheckSuite] != "900" {
+		t.Errorf("Created = %v, want a check run per agent and their check suite", got.Created)
 	}
 	if s.bodies[0]["name"] != "Example Agents / rev" || s.bodies[0]["head_sha"] != "abc123" || s.bodies[0]["external_id"] != "o1/r1" {
 		t.Errorf("first check run = %v", s.bodies[0])

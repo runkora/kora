@@ -254,10 +254,11 @@ func initController(
 	// Integration feedback: a delivery records its origin, the follower sets
 	// the state of its runs from their events, and the writer sends that state
 	// with a token the egress gateway mints (docs/adr/2026-12-05-integration-feedback.md).
+	// A check button press is checked against the presser's grants with the policy evaluator.
 	integrationRegistry := triggers.NewIntegrationRegistry(tc.Current.Kubernetes.IntegrationRegistryPath, logger)
 	feedbackStore := triggers.NewFeedbackStore(pool)
 	follower := triggers.NewFeedbackFollower(feedbackStore, agentsClient, selfToken, tc.Current.Feedback.ConsoleURL, logger)
-	svc.SetFeedback(integrationRegistry, follower)
+	svc.SetFeedback(integrationRegistry, follower, policyEval)
 	followerConsumer := triggers.NewFeedbackConsumer(follower, feedbackStore.FeedbackCursor(), events, storage.NewSessionLocker(db.Pool()), logger)
 	followerConsumer.Start(ctx)
 	feedbackWriter := triggers.NewFeedbackWriter(feedbackStore, integrationRegistry,

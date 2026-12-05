@@ -268,6 +268,65 @@ func (r *postgresRepository) SupersedeFeedbackOrigins(ctx context.Context, o fee
 	return nil
 }
 
+// FeedbackOrigin returns the tenant's origin with id, or nil when it has none.
+func (r *postgresRepository) FeedbackOrigin(ctx context.Context, tenantID, id string) (*feedbackOrigin, error) {
+	o, err := scanFeedbackOrigin(r.pool.QueryRow(ctx, `
+		SELECT id, tenant_id, delivery_id, integration, provider, kind, subject, origin, desired, reported, attempts, created_at
+		FROM trigger_feedback_origins WHERE tenant_id = $1 AND id = $2
+	`, tenantID, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get feedback origin: %w", err)
+	}
+	return o, nil
+}
+
+// FeedbackSuiteOwned reports whether a check origin of the tenant's
+// integration created a check run in the check suite.
+func (r *postgresRepository) FeedbackSuiteOwned(ctx context.Context, tenantID, integration, suite string) (bool, error) {
+	var owned bool
+	if err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM trigger_feedback_origins
+			WHERE tenant_id = $1 AND integration = $2 AND kind = 'check' AND origin->'created'->>$4 = $3
+		)
+	`, tenantID, integration, suite, integrations.CreatedCheckSuite).Scan(&owned); err != nil {
+		return false, fmt.Errorf("find feedback check suite: %w", err)
+	}
+	return owned, nil
+}
+
+// RunDispatch returns the delivery and the trigger that started a run of the
+// tenant. found is false for a run no trigger started.
+func (r *postgresRepository) RunDispatch(ctx context.Context, tenantID, runID string) (deliveryID, triggerID string, found bool, err error) {
+	err = r.pool.QueryRow(ctx, `
+		SELECT delivery_id, trigger_id FROM trigger_delivery_runs
+		WHERE tenant_id = $1 AND run_id = $2 AND status = 'dispatched'
+		ORDER BY created_at LIMIT 1
+	`, tenantID, runID).Scan(&deliveryID, &triggerID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, fmt.Errorf("get run dispatch: %w", err)
+	}
+	return deliveryID, triggerID, true, nil
+}
+
+// RecordFeedbackAction records a press. The claims in ctx, when set, are the
+// presser's and make them the event's actor.
+func (r *postgresRepository) RecordFeedbackAction(ctx context.Context, a feedbackAction) error {
+	return events.Publish(ctx, r.pool, events.Event{
+		Type: events.FeedbackAction, Tenant: a.TenantID, Subject: "deliveries/" + a.DeliveryID, RunID: a.RunID, Agent: a.Agent,
+		Entity: events.FeedbackActionPayload{
+			Integration: a.Integration, DeliveryID: a.DeliveryID, RunID: a.RunID, Action: string(a.Action),
+			ExternalUserID: a.ExternalUserID, UserID: a.UserID, Outcome: a.Outcome,
+		},
+	})
+}
+
 // ─── Feedback follower cursor ────────────────────────────────────────────────
 
 // feedbackCursor is the follower's position in the event log, in its own table.

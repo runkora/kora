@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 
+	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
 // seedOrigin stores a delivery and its origin of kind.
@@ -307,5 +309,67 @@ func TestPostgres_SupersedeFeedbackOrigins(t *testing.T) {
 	got = claimOne(t, r, older.Origin.ID)
 	if !slices.Equal(got.Desired.SupersededAgents, []string{"rev", "triage"}) {
 		t.Errorf("superseded agents = %v, want rev then triage", got.Desired.SupersededAgents)
+	}
+}
+
+// A press reads its origin, check suite and dispatch within the tenant only,
+// and records the presser as the actor.
+func TestPostgres_FeedbackPress(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	other := "test-" + uuid.NewString()
+	run := uuid.NewString()
+
+	o := seedOrigin(t, r, tenant, src.ID, integrations.OriginCheck)
+	o.Origin.Created = map[string]string{"check/rev": "555", integrations.CreatedCheckSuite: "900"}
+	if err := r.RecordFeedbackWrite(ctx, feedbackWrite{Origin: o, Outcome: feedbackWritten}); err != nil {
+		t.Fatalf("RecordFeedbackWrite: %v", err)
+	}
+	seedOutcome(t, r, tenant, o.DeliveryID, "trig-a", RunStatusJoined, &run, nil)
+	seedOutcome(t, r, tenant, o.DeliveryID, "trig-b", RunStatusDispatched, &run, nil)
+
+	if got, err := r.FeedbackOrigin(ctx, tenant, o.Origin.ID); err != nil || got == nil || got.DeliveryID != o.DeliveryID {
+		t.Errorf("FeedbackOrigin = %+v, %v", got, err)
+	}
+	if got, err := r.FeedbackOrigin(ctx, other, o.Origin.ID); err != nil || got != nil {
+		t.Errorf("another tenant's FeedbackOrigin = %+v, %v, want none", got, err)
+	}
+	for _, tc := range []struct {
+		tenant, integration, suite string
+		want                       bool
+	}{
+		{tenant, testIntegration, "900", true},
+		{tenant, testIntegration, "901", false},
+		{tenant, "github-other", "900", false},
+		{other, testIntegration, "900", false},
+	} {
+		if got, err := r.FeedbackSuiteOwned(ctx, tc.tenant, tc.integration, tc.suite); err != nil || got != tc.want {
+			t.Errorf("FeedbackSuiteOwned(%s, %s) = %v, %v, want %v", tc.integration, tc.suite, got, err, tc.want)
+		}
+	}
+	if d, trig, found, err := r.RunDispatch(ctx, tenant, run); err != nil || !found || d != o.DeliveryID || trig != "trig-b" {
+		t.Errorf("RunDispatch = %q, %q, %v, %v, want the dispatched row", d, trig, found, err)
+	}
+	if _, _, found, err := r.RunDispatch(ctx, other, run); err != nil || found {
+		t.Errorf("another tenant's RunDispatch = %v, %v, want none", found, err)
+	}
+
+	presser := &token.PlatformClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "usr-dana"},
+		Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: tenant}}
+	if err := r.RecordFeedbackAction(token.WithClaims(ctx, presser), feedbackAction{
+		TenantID: tenant, Integration: testIntegration, DeliveryID: o.DeliveryID, Action: integrations.ActionStop,
+		RunID: run, Agent: "rev", ExternalUserID: "7", UserID: "usr-dana", Outcome: pressStopped,
+	}); err != nil {
+		t.Fatalf("RecordFeedbackAction: %v", err)
+	}
+	var principal, principalType, outcome string
+	if err := r.pool.QueryRow(ctx, `
+		SELECT envelope->>'koraprincipal', envelope->>'koraprincipaltype', envelope->'data'->'entity'->>'outcome'
+		FROM event_outbox WHERE tenant_id = $1 AND type = $2`, tenant, string(events.FeedbackAction)).Scan(&principal, &principalType, &outcome); err != nil {
+		t.Fatalf("read the press event: %v", err)
+	}
+	if principal != "usr-dana" || principalType != events.PrincipalUser || outcome != pressStopped {
+		t.Errorf("press event by %s %s, outcome %s", principalType, principal, outcome)
 	}
 }
