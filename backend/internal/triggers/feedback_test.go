@@ -224,10 +224,19 @@ type writeStore struct {
 	writes     []feedbackWrite
 	dropped    []string
 	superseded []string
+	// due are handed out one per claim, and claims counts the claims.
+	due    []feedbackOrigin
+	claims int
 }
 
 func (s *writeStore) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
-	return nil, nil
+	s.claims++
+	if len(s.due) == 0 {
+		return nil, nil
+	}
+	o := s.due[0]
+	s.due = s.due[1:]
+	return []feedbackOrigin{o}, nil
 }
 
 func (s *writeStore) RecordFeedbackWrite(_ context.Context, w feedbackWrite) error {
@@ -342,11 +351,56 @@ func TestFeedbackWriter(t *testing.T) {
 
 // A registry that has not been read leaves the write due: the claim lapses
 // and the write runs once the registry is read.
-func TestFeedbackWriter_UnreadRegistryKeepsTheWrite(t *testing.T) {
-	store := &writeStore{}
-	w := NewFeedbackWriter(store, NewIntegrationRegistry(filepath.Join(t.TempDir(), "missing.json"), silentLogger()), &mintStub{}, "kora", silentLogger())
-	w.write(context.Background(), pendingCheck(0))
-	if len(store.dropped) != 0 || len(store.writes) != 0 {
-		t.Errorf("dropped %v writes %d, want the origin left due", store.dropped, len(store.writes))
+func TestFeedbackWriter_ClaimsNothingBeforeTheRegistryIsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "integrations.json")
+	store := &writeStore{due: []feedbackOrigin{pendingCheck(0)}}
+	w := NewFeedbackWriter(store, NewIntegrationRegistry(path, silentLogger()), &mintStub{}, "kora", silentLogger())
+	w.writeDue(context.Background())
+	if store.claims != 0 || len(store.dropped) != 0 || len(store.writes) != 0 {
+		t.Fatalf("claims %d dropped %v writes %d, want no claim while the registry is unread", store.claims, store.dropped, len(store.writes))
+	}
+
+	// Once a registry file parses, an origin of an integration it lacks is dropped at once.
+	if err := os.WriteFile(path, []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.writeDue(context.Background())
+	if store.claims == 0 || len(store.dropped) != 1 {
+		t.Errorf("claims %d dropped %v, want the origin claimed and dropped", store.claims, store.dropped)
+	}
+}
+
+// The registry reads a changed file, and keeps the last good contents when a
+// file fails to parse or disappears.
+func TestIntegrationRegistry_Reload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "integrations.json")
+	reg := NewIntegrationRegistry(path, silentLogger())
+	write := func(body string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	write(`[{"tenant_id":"t-1","name":"a","feedback":true}]`, start)
+	if e, ok := reg.get("t-1", "a"); !ok || !e.Feedback {
+		t.Fatalf("first read = %+v, %v", e, ok)
+	}
+	write(`[{"tenant_id":"t-1","name":"a","feedback":false}]`, start.Add(time.Second))
+	if e, _ := reg.get("t-1", "a"); e.Feedback {
+		t.Error("a changed file was not read again")
+	}
+	write(`[{"tenant_id":`, start.Add(2*time.Second))
+	if _, ok := reg.get("t-1", "a"); !ok || !reg.loaded() {
+		t.Error("a file that fails to parse replaced the last good contents")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reg.get("t-1", "a"); !ok {
+		t.Error("a missing file replaced the last good contents")
 	}
 }

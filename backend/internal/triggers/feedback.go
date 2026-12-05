@@ -96,6 +96,8 @@ type IntegrationRegistry struct {
 	modTime time.Time
 	size    int64
 	entries []registeredIntegration
+	// read is set by the first file that parsed.
+	read bool
 }
 
 // NewIntegrationRegistry returns the registry at path.
@@ -120,6 +122,7 @@ func (r *IntegrationRegistry) load() []registeredIntegration {
 	if err != nil || (info.ModTime().Equal(r.modTime) && info.Size() == r.size) {
 		return r.entries
 	}
+	// A file that fails to parse is not read again until it changes.
 	r.modTime, r.size = info.ModTime(), info.Size()
 	var entries []registeredIntegration
 	data, err := os.ReadFile(r.path)
@@ -131,12 +134,17 @@ func (r *IntegrationRegistry) load() []registeredIntegration {
 			logging.Field{Key: "path", Value: r.path}, logging.Field{Key: "error", Value: err.Error()})
 		return r.entries
 	}
-	r.entries = entries
+	r.entries, r.read = entries, true
 	return entries
 }
 
-// loaded reports whether the registry has read any integration.
-func (r *IntegrationRegistry) loaded() bool { return len(r.load()) > 0 }
+// loaded reports whether a registry file has parsed.
+func (r *IntegrationRegistry) loaded() bool {
+	r.load()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.read
+}
 
 // integrationLookup finds an integration in the registry.
 type integrationLookup interface {
@@ -466,6 +474,10 @@ func (w *FeedbackWriter) Wait(ctx context.Context) {
 // writeDue claims and writes one origin at a time, so each claim's lease
 // outlasts its own write and never a queue of others.
 func (w *FeedbackWriter) writeDue(ctx context.Context) {
+	// Before the registry is read, no write could find its integration.
+	if !w.registry.loaded() {
+		return
+	}
 	for range feedbackBatch {
 		origins, err := w.repo.ClaimFeedbackOrigins(ctx, 1, feedbackLease)
 		if err != nil {
@@ -485,10 +497,6 @@ func (w *FeedbackWriter) writeDue(ctx context.Context) {
 // result. A write for an integration with feedback off is dropped.
 func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 	entry, fb, ok := feedbackFor(w.registry, o.TenantID, o.Integration)
-	if !ok && entry.Name == "" && !w.registry.loaded() {
-		// The registry is not read yet: the claim lapses and the write runs later.
-		return
-	}
 	if !ok {
 		if err := w.repo.DropFeedbackWrite(ctx, o.Origin.ID); err != nil {
 			w.logger.Error(ctx, "failed to drop a feedback write", logging.Field{Key: "origin_id", Value: o.Origin.ID},
