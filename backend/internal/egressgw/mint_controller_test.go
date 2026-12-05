@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/runkora/kora/backend/internal/credentials"
+	"github.com/runkora/kora/backend/internal/platform/integrations/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
@@ -226,5 +227,19 @@ func TestMintEndpointBindsEachCaller(t *testing.T) {
 				t.Errorf("status = %d, mints = %d, want %d: %s", rec.Code, mints, tc.want, rec.Body)
 			}
 		})
+	}
+}
+
+// kora-triggers may mint exactly the permissions the GitHub integration's
+// feedback asks for, so the two cannot drift apart.
+func TestKoraTriggersMintsTheFeedbackPermissions(t *testing.T) {
+	grant := mintGrants[koraTriggersCaller]
+	if !grant.allows(credentials.AdapterGitHubApp, github.FeedbackPermissions) {
+		t.Errorf("kora-triggers is refused the feedback permissions %v", github.FeedbackPermissions)
+	}
+	for key, level := range github.FeedbackPermissions {
+		if !grant.allows(credentials.AdapterGitHubApp, map[string]string{key: level}) {
+			t.Errorf("kora-triggers is refused %s:%s", key, level)
+		}
 	}
 }

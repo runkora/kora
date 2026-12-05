@@ -7,6 +7,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/credentials"
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/integrations/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
@@ -35,7 +36,7 @@ var mintGrants = map[string]mintGrant{
 	toolGatewayCaller: {adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true}},
 	koraTriggersCaller: {
 		adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true, credentials.AdapterSlackBot: true},
-		narrowTo: map[string]string{"checks": "write", "issues": "write", "pull_requests": "write"},
+		narrowTo: github.FeedbackPermissions,
 	},
 }
 

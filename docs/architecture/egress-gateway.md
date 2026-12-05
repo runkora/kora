@@ -25,12 +25,13 @@ The admin listener serves `POST /api/v1/internal/connections/{name}/token` to th
 - Each caller mints only what it uses, and the endpoint refuses anything else with 403. The tool-gateway mints `github_app` connections with their whole ceiling. kora-triggers mints `slack_bot` connections, and `github_app` connections only with a non-empty `permissions` drawn from `checks`, `issues` and `pull_requests` at `write`.
 - It returns 409 when the adapter cannot mint a standalone token, a requested permission is above the connection's `permissions` ceiling, or the upstream refuses the permissions.
 - The GitHub App adapter caches each token until one minute before it expires. The egress path never returns that token.
-- The `slack_bot` adapter returns the bot token with no expiry. It serves no host and refuses every agent request, so agent calls to slack.com do not change.
-- The gateway logs the tenant, the connection, the integration and the expiry of each mint, and never the token.
+- The `slack_bot` adapter returns the bot token with no expiry. It serves no host and refuses every agent request.
+- Agent calls to slack.com never reach a `slack_bot` connection.
+- The gateway logs the caller, the tenant, the connection, the integration and the expiry of each mint, and never the token.
 
 ## ADRs
 
-[jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md), [connection-scope-qualifiers](../adr/2026-07-22-connection-scope-qualifiers.md), [credential-aware-outbound-gateway](../adr/2026-03-05-credential-aware-outbound-gateway.md), [envoy-ext-proc-sidecar-token-injection](../adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md).
+[jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md), [connection-scope-qualifiers](../adr/2026-07-22-connection-scope-qualifiers.md), [credential-aware-outbound-gateway](../adr/2026-03-05-credential-aware-outbound-gateway.md), [envoy-ext-proc-sidecar-token-injection](../adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md), [integration-feedback](../adr/2026-12-05-integration-feedback.md).
 
 ## See also
 
