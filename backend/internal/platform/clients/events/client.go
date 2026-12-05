@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -107,7 +108,23 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
+	return c.read(ctx, resp.Body, q, handle)
+}
+
+// position passes a frame with only an id, the position a live stream starts
+// at, to q.Position.
+func position(q Query, id []byte) error {
+	seq, err := strconv.ParseInt(string(id), 10, 64)
+	if err != nil || q.Position == nil {
+		return nil
+	}
+	return q.Position(seq)
+}
+
+// read calls handle with each event of an SSE body, and q.Position with a
+// frame that carries only an id.
+func (c *Client) read(ctx context.Context, body io.Reader, q Query, handle func(Record) error) error {
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), maxEventBytes)
 	var data, id []byte
 	for scanner.Scan() {
@@ -118,13 +135,10 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 		case bytes.HasPrefix(line, []byte("id:")):
 			id = append(id[:0], bytes.TrimSpace(line[len("id:"):])...)
 		case len(line) == 0 && len(data) == 0 && len(id) > 0:
-			// A frame with only an id is the position a live stream starts at.
-			seq, err := strconv.ParseInt(string(id), 10, 64)
+			err := position(q, id)
 			id = id[:0]
-			if err == nil && q.Position != nil {
-				if err := q.Position(seq); err != nil {
-					return err
-				}
+			if err != nil {
+				return err
 			}
 		case len(line) == 0 && len(data) > 0:
 			id = id[:0]
