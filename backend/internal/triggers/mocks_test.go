@@ -1891,32 +1891,6 @@ func (m *mockRepository) InsertFeedbackOrigin(_ context.Context, o *feedbackOrig
 	return nil
 }
 
-func (m *mockRepository) RunFeedbackOrigins(context.Context, string, string, string, string) ([]string, error) {
-	return nil, nil
-}
-
-func (m *mockRepository) FeedbackOriginID(context.Context, string) (string, bool, error) {
-	return "", false, nil
-}
-
-func (m *mockRepository) UpdateFeedbackState(context.Context, string, func(*integrations.OriginState) (bool, bool)) error {
-	return nil
-}
-
-func (m *mockRepository) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
-	return nil, nil
-}
-
-func (m *mockRepository) RecordFeedbackWrite(context.Context, feedbackWrite) error { return nil }
-
-func (m *mockRepository) DropFeedbackWrite(context.Context, string) error { return nil }
-
-func (m *mockRepository) SupersedeFeedbackOrigins(context.Context, feedbackOrigin, []string, string) error {
-	return nil
-}
-
-func (m *mockRepository) FeedbackCursor() EventCursorStore { return m }
-
 func (m *mockRepository) FeedbackOrigin(_ context.Context, tenantID, id string) (*feedbackOrigin, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
