@@ -32,4 +32,3 @@ spec:
     - name: gitops-base
       default: true
   budget: {limitUSD: 5, resetCadence: monthly}
-apiVersion: [broken
