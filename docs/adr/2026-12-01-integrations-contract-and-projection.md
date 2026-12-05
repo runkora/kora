@@ -1,9 +1,10 @@
 # Integrations: Contract and Projection
 
-**Status:** Accepted (Amended 2026-12-03)  
+**Status:** Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
-**Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.
+**Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.  
+**Superseded in part by:** [Integration Feedback](2026-12-05-integration-feedback.md) (2026-12-05). A Slack integration with a bot token projects a `slack_bot` connection that serves the mint endpoint only. The mint endpoint admits `kora-triggers` beside the tool gateway. The tool gateway keeps the static header path of Decision 9.
 
 ---
 
