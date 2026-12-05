@@ -289,6 +289,11 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	if s := conn.Spec; s.Adapter != "slack_bot" || s.BaseHost != "" || s.SecretRef != "slack-engineering" || s.SecretKey != "bot-token" {
 		t.Errorf("Connection spec = %+v, want the bot token and no host", s)
 	}
+	// The registry names the Integration for a Connection with no config, which the mint endpoint requires.
+	conn.Spec.Config.Raw = nil
+	if owner, err := projectedConnection(ctx, f.c, conn); err != nil || owner == nil || owner.Name != integ.Name {
+		t.Errorf("projectedConnection = %v, %v, want the Integration", owner, err)
+	}
 
 	integ.Spec.Endpoints.MCP = "http://slack-mcp.kora-tenant-example.svc:8080/mcp"
 	integ.Spec.Tools = &IntegrationTools{Auth: &MCPServerAuth{Headers: []MCPServerAuthHeader{{

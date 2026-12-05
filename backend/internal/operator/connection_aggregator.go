@@ -336,11 +336,11 @@ func connectionSecretRef(tenant, name string) string {
 // path-traversal backstop.
 var dotRun = regexp.MustCompile(`\.{2,}`)
 
-// rawConfig returns the connection's adapter config as JSON, normalizing an
-// empty RawExtension to a "{}" object so the gateway always parses a valid
-// object.
+// rawConfig returns the connection's adapter config as JSON. An empty or null
+// config becomes "{}": the gateway always parses an object, and a projection
+// with no config matches the stored Connection.
 func rawConfig(ext runtime.RawExtension) json.RawMessage {
-	if len(ext.Raw) == 0 {
+	if len(ext.Raw) == 0 || string(ext.Raw) == "null" {
 		return json.RawMessage("{}")
 	}
 	return ext.Raw
