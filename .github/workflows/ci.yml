@@ -64,6 +64,8 @@ jobs:
               - '.github/workflows/backend-ci.yml'
             frontend:
               - 'frontend/**'
+              # hades-check compares the Hades manifest with this chart file.
+              - 'charts/kora/files/hades-product-name.json'
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/frontend-ci.yml'
@@ -74,6 +76,10 @@ jobs:
               - 'backend/internal/agents/k8s*.go'
               - 'backend/internal/platform/config/**'
               - 'backend/internal/platform/declarative/v1alpha1/**'
+              # Sources and outputs of make generate, which generate-check diffs.
+              - 'backend/internal/platform/inferenceproviders/v1alpha1/**'
+              - 'backend/internal/platform/sandboximages/v1alpha1/**'
+              - 'backend/internal/credentials/adapters/githubapp/**'
               - 'Makefile'
               - '.github/actions/**'
               - '.github/workflows/ci.yml'
@@ -85,6 +91,8 @@ jobs:
               - 'tools/diagrams/**'
               - 'scripts/docs/**'
               - 'backend/cmd/**'
+              # docs-check fails on a make target the docs name and the Makefile dropped.
+              - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/docs-ci.yml'
             imageworkflow:

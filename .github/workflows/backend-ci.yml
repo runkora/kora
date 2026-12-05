@@ -80,6 +80,7 @@ jobs:
         run: |
           cd backend
           go mod tidy
+          go mod verify
           git diff --exit-code go.mod go.sum
 
       - name: Check formatting
@@ -221,14 +222,38 @@ jobs:
       - name: Check struct tags for the product name
         run: make brand-tags-check
 
-      - name: Check for unreachable functions
-        run: make deadcode
-
       # These tests read charts/, deploy/ and docs/, which Go's test cache does not
       # track outside the module. Test can replay a pass after those files break.
       - name: Rerun tests that read files outside backend
         working-directory: backend
         run: go test -count=1 ./internal/platform/declarative/v1alpha1/ ./internal/operator/
+
+  # Its own job: whole-program reachability takes as long as the rest of Checks together.
+  # deadcode loads packages from source, so only the module cache helps.
+  deadcode:
+    name: Deadcode
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-mod-
+
+      - name: Check for unreachable functions
+        run: make deadcode
 
   test:
     # No `needs: build` — `go test` compiles its own artifacts and shares
