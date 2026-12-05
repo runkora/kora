@@ -196,7 +196,7 @@ ones** (cite exact lines), then re-run CI to green.
 | Postgres | `docker exec kora-postgres psql -U kora -d kora -c "…"` |
 | Frontend URL | `https://local.runkora.io` |
 | CI failure log / re-run | `gh run view <run-id> --log-failed` · `gh run rerun <run-id> --failed` |
-| Quality gate | `make check` (backend) · `cd frontend && pnpm lint && pnpm tsc --noEmit` |
+| Quality gate | `make check` before each commit: fast and partial · green CI is the full gate · `make check-all` runs the CI set locally |
 
 ## Hard-won gotchas (do not relearn these)
 

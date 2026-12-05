@@ -83,17 +83,19 @@ make auth-refresh   # rotate the token pair in /tmp/kora_credentials.json
 
 If the refresh token itself is expired, run `make auth` to start a fresh session. Never refresh with raw `curl`: see `scripts/auth-refresh.sh` for why.
 
-**Run the quality gate before committing:**
+**Run the commit checks before committing. Green CI is the full gate:**
 
 ```bash
-make check             # the checks for the groups the change touches: backend, Go deadcode, docs, frontend; check-versions and the secret scan always run
-make check-all         # every check: tidy-check, generate-check, fmt-check, vet, fix-check, lint, brand-tags-check, migrate-lint, test, deadcode, secrets, docs-check, hades-check, frontend-check
+make check             # the fast commit tier for the groups the change touches: backend, docs, frontend; check-versions and the secret scan always run
+make check-all         # every check CI runs, unscoped: tidy-check, generate-check, fmt-check, vet, fix-check, lint, brand-tags-check, migrate-lint, test, deadcode, secrets, docs-check, hades-check, frontend-check
 make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatting, go.mod and go fix
 ```
 
+`make check` is fast and partial. A commit that passes it can still fail CI. It runs the Go tests of the packages that hold a changed file, without `-race` or coverage. It does not run the tests of the packages that import them. fix-check, deadcode and the `-race` test of every package run in CI and `make check-all` only. A change to `go.mod`, `go.sum` or a file at the root of `backend/` runs every package's tests.
+
 `make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every check. So does a branch with no changes or no merge base. The Go test cache ignores files outside `backend/`. A change to `charts/`, `deploy/` or another file a backend test reads runs the Go tests uncached. `make check-all` always runs them uncached. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6). deadcode, docs-check, secrets, frontend-lint and frontend-type-check skip when their inputs match an earlier run on this machine, in any clone, that passed (secrets: that completed). `scripts/check-cache.sh` keeps the markers in `$XDG_CACHE_HOME/kora-check`, by default `~/.cache/kora-check`. vitest runs only the tests that import a changed module, and every test when a setup file, config, the lockfile or a non-module file changes. `make check-all` uses no markers.
 
-`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass `make check` with zero issues.
+`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass CI with zero issues.
 
 ## Key Conventions
 
@@ -256,7 +258,7 @@ This describes what the backend test suite **actually is today**, and (separatel
 
 **What exists today:**
 
-- **Unit tests**: the bulk of coverage, table-driven, across packages. Run by `make test` (race + coverage) and by `make check`; no cluster or database required.
+- **Unit tests**: the bulk of coverage, table-driven, across packages. Run by `make test` (race + coverage) in CI and `make check-all`; `make check` runs those of the changed packages without `-race`. No cluster or database required.
 - **Postgres-backed repository tests**: named `TestPostgres_*` and gated on `KORA_TEST_DB_URL`, so they skip when it is unset and `make check` never needs a database. They live beside the repository they exercise, including:
 
   | Package                | File                                                                                                                     | Covers                                                                                                                                                                                                                  |
@@ -285,7 +287,7 @@ This describes what the backend test suite **actually is today**, and (separatel
 - **One integration suite**: `backend/tests/integration/policy/authz_test.go` (build tag `integration`): a live-cluster authz test run via `make test-integration`. It needs a full running cluster (`dev-cluster` + `cluster-platform` + `cluster-deploy` + `auth-device-k3d`) and is **not** run by CI or by `make check`.
 - **No dedicated lint-rule unit tests**: custom `golangci-lint` rules are validated empirically via `make check`; no `analysistest` harness, to keep `backend/go.mod` lean.
 
-Write tests alongside new code; unit tests are the default and must pass in `make check`.
+Write tests alongside new code; unit tests are the default and must pass in CI.
 
 ## Implementation Principles
 

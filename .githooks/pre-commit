@@ -1,5 +1,6 @@
 #!/bin/sh
-# Pre-commit hook: run the checks for the groups the change touches (see make check).
+# Pre-commit hook: run the fast commit-tier checks for the groups the change touches (see make check).
+# CI runs the full set.
 # Installed automatically via: make setup
 # To skip in an emergency: git commit --no-verify
 
