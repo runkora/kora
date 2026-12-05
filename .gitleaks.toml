@@ -10,9 +10,9 @@ useDefault = true
 #
 # Entries here suppress false-positives that are intentional or are already
 # covered by other controls (e.g. test fixtures, example config files).
-# Paths are regexes searched in the path relative to the repo root, so each
-# one is anchored at both ends. Findings in removed files are ignored by
-# fingerprint in .gitleaksignore instead.
+# Each path regex is anchored at both ends: gitleaks matches it anywhere in the
+# path relative to the repo root. Findings pinned to past commits are ignored
+# by fingerprint in .gitleaksignore instead.
 # ---------------------------------------------------------------------------
 [[allowlists]]
 description = "Test, example and mock files that hold dummy credentials"
@@ -22,16 +22,13 @@ paths = [
     # Example and template config files contain placeholder values
     '''(^|/)[^/]*\.example\.ya?ml$''',
     '''(^|/)\.env\.example$''',
-    # The gitleaks config itself may reference patterns that look like secrets
-    '''^\.gitleaks\.toml$''',
     # Storybook stories and their mock data hold fake keys for the UI to render
     '''^frontend/src/.*\.stories\.tsx$''',
     '''^frontend/src/app/\(dashboard\)/triggers/_components/triggers-story-routes\.ts$''',
 ]
 
 [[allowlists]]
-# Bedrock message IDs in recorded harness streams are identifiers, not keys.
-description = "Bedrock message IDs in recorded harness streams"
+description = "Bedrock message IDs in recorded harness streams are identifiers, not keys"
 condition = "AND"
 paths = ['''^backend/internal/agents/sessionmanager/testdata/acp/[^/]+/[^/]+\.jsonl$''']
 regexes = ['''^msg_bdrk_[a-z0-9]+$''']
