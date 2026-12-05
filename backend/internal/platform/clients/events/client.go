@@ -62,6 +62,9 @@ type Query struct {
 	After int64
 	// Live starts the stream at kora-events' current position with no replay.
 	Live bool
+	// Position, when set, is called with the position a live stream starts
+	// at, before any event.
+	Position func(seq int64) error
 	// Tenant limits the stream to one tenant. Empty reads every tenant.
 	Tenant string
 	// Categories limits the stream to these event categories, such as agents.run.
@@ -106,13 +109,25 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), maxEventBytes)
-	var data []byte
+	var data, id []byte
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		switch {
 		case bytes.HasPrefix(line, []byte("data:")):
 			data = append(data, bytes.TrimSpace(line[len("data:"):])...)
+		case bytes.HasPrefix(line, []byte("id:")):
+			id = append(id[:0], bytes.TrimSpace(line[len("id:"):])...)
+		case len(line) == 0 && len(data) == 0 && len(id) > 0:
+			// A frame with only an id is the position a live stream starts at.
+			seq, err := strconv.ParseInt(string(id), 10, 64)
+			id = id[:0]
+			if err == nil && q.Position != nil {
+				if err := q.Position(seq); err != nil {
+					return err
+				}
+			}
 		case len(line) == 0 && len(data) > 0:
+			id = id[:0]
 			var rec Record
 			err := json.Unmarshal(data, &rec)
 			data = data[:0]

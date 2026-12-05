@@ -17,6 +17,8 @@ type fakeStream struct {
 	afters  []int64
 	queries []eventsclient.Query
 	end     error
+	// head is the position a live stream starts at.
+	head int64
 }
 
 func (f *fakeStream) Stream(_ context.Context, q eventsclient.Query, handle func(eventsclient.Record) error) error {
@@ -25,6 +27,12 @@ func (f *fakeStream) Stream(_ context.Context, q eventsclient.Query, handle func
 	f.afters = append(f.afters, after)
 	f.queries = append(f.queries, q)
 	f.mu.Unlock()
+	if q.Live && q.Position != nil {
+		if err := q.Position(f.head); err != nil {
+			return err
+		}
+		after = f.head
+	}
 	for _, rec := range f.records {
 		if rec.Seq <= after {
 			continue
@@ -132,6 +140,29 @@ func TestFeedbackConsumer_StartsANewCursorAtTheHead(t *testing.T) {
 	}
 	if replay.queries[0].Live {
 		t.Error("the event trigger consumer started live and would skip events")
+	}
+}
+
+// A live start position is stored before any event, so a stream that fails
+// before its first event resumes from it and skips nothing.
+func TestFeedbackConsumer_StoresTheHeadBeforeAnyEvent(t *testing.T) {
+	cursor := &memoryCursor{}
+	stream := &fakeStream{head: 40, end: errors.New("dropped")}
+	c := NewFeedbackConsumer(NewFeedbackFollower(&followStore{}, runReaderStub{}, nil, "", silentLogger()), cursor, stream, fakeLocker{free: true}, silentLogger())
+
+	if err := c.consume(context.Background()); err == nil {
+		t.Fatal("consume should return the stream's failure")
+	}
+	if cursor.seq != 40 {
+		t.Errorf("cursor = %d, want the start position 40", cursor.seq)
+	}
+	stream.records = []eventsclient.Record{{Seq: 41, Event: []byte(`{}`)}}
+	stream.end = nil
+	if err := c.consume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if q := stream.queries[1]; q.Live || q.After != 40 {
+		t.Errorf("second query = %+v, want a resume after 40", q)
 	}
 }
 

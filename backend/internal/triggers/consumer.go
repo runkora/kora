@@ -122,8 +122,12 @@ func (c *EventConsumer) consume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The first event handled stores the cursor, and every later stream resumes from it.
 	q := eventsclient.Query{After: after, Categories: c.categories, Live: after == 0 && c.fromHead}
+	if q.Live {
+		// The start position is stored before any event, so a stream that
+		// fails before its first event resumes there rather than at a newer head.
+		q.Position = func(seq int64) error { return c.cursor.AdvanceEventCursor(ctx, seq) }
+	}
 	return c.stream.Stream(ctx, q, func(rec eventsclient.Record) error {
 		if err := c.handler.HandleEvent(ctx, rec.Event); err != nil {
 			return fmt.Errorf("handle event %d: %w", rec.Seq, err)

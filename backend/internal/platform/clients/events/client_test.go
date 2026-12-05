@@ -41,6 +41,24 @@ func TestStream_ReadsRecordsAfterTheCursor(t *testing.T) {
 	}
 }
 
+// A frame with only an id gives a live stream's start position, and is not an event.
+func TestStream_LivePosition(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "id: 41\n\n"+"id: 42\ndata: {\"seq\":42,\"event\":{\"id\":\"e-42\"}}\n\n")
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
+
+	var calls []int64
+	q := Query{Live: true, Position: func(seq int64) error { calls = append(calls, -seq); return nil }}
+	if err := c.Stream(context.Background(), q, func(r Record) error { calls = append(calls, r.Seq); return nil }); err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if !reflect.DeepEqual(calls, []int64{-41, 42}) {
+		t.Errorf("calls = %v, want position 41 then event 42", calls)
+	}
+}
+
 func TestStream_Query(t *testing.T) {
 	var got url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
