@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -182,43 +183,17 @@ func (s *Service) act(ctx context.Context, src WebhookSource, a arrival, p butto
 		return nil, nil
 	}
 	rec.UserID = who.UserID
-	presser := presserClaims(src.TenantID, who)
-
-	deliveryID, triggerID, found, err := s.repo.RunDispatch(ctx, src.TenantID, run.RunID)
-	if err == nil && !found {
-		rec.Outcome = pressRefusedNotFound
-		return presser, nil
-	}
-	var t *Trigger
-	if err == nil {
-		t, err = s.repo.GetTrigger(ctx, src.TenantID, triggerID)
-	}
-	if err != nil {
-		rec.Outcome = pressFailed
-		return presser, err
-	}
-	// A Re-run fires the trigger as it is now, so the presser needs every agent
-	// it can start and must pass its sender restriction.
-	scopes := []string{runWriteScope(run.Agent)}
-	if p.kind == integrations.ActionRerun {
-		if !senderAllowed(t.SenderRestriction, p.presser, p.named) {
-			rec.Outcome = pressRefusedForbidden
-			return presser, nil
-		}
-		for _, slug := range triggerSlugs(*t) {
-			scopes = append(scopes, runWriteScope(slug))
-		}
-	}
-	missing, err := missingScopes(ctx, s.pressEval, presser, scopes)
-	if err != nil {
-		rec.Outcome = pressFailed
-		return presser, err
-	}
-	if len(missing) > 0 {
+	// A person with no profile or no live session in the tenant is no longer known to be a member.
+	if !who.Member {
 		rec.Outcome = pressRefusedForbidden
-		return presser, nil
+		return nil, nil
 	}
-
+	presser := presserClaims(src.TenantID, who)
+	t, deliveryID, refused, err := s.authorizePress(ctx, src.TenantID, p, run, presser)
+	if err != nil || refused != "" {
+		rec.Outcome = cmp.Or(refused, pressFailed)
+		return presser, err
+	}
 	if p.kind == integrations.ActionStop {
 		rec.Outcome, err = pressStopped, s.stopRun(ctx, *t, run.RunID)
 	} else {
@@ -230,6 +205,41 @@ func (s *Service) act(ctx context.Context, src WebhookSource, a arrival, p butto
 		rec.Outcome = pressFailed
 	}
 	return presser, err
+}
+
+// authorizePress finds the trigger that started the run and checks the
+// presser may act through it. refused is the outcome of a refusal.
+func (s *Service) authorizePress(ctx context.Context, tenantID string, p buttonPress, run integrations.RunState, presser *token.PlatformClaims) (
+	t *Trigger, deliveryID, refused string, err error) {
+	deliveryID, triggerID, found, err := s.repo.RunDispatch(ctx, tenantID, run.RunID)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if !found {
+		return nil, "", pressRefusedNotFound, nil
+	}
+	if t, err = s.repo.GetTrigger(ctx, tenantID, triggerID); err != nil {
+		return nil, "", "", err
+	}
+	// A Re-run fires the trigger as it is now, so the presser needs every agent
+	// it can start and must pass its sender restriction.
+	scopes := []string{runWriteScope(run.Agent)}
+	if p.kind == integrations.ActionRerun {
+		if !senderAllowed(t.SenderRestriction, p.presser, p.named) {
+			return nil, "", pressRefusedForbidden, nil
+		}
+		for _, slug := range triggerSlugs(*t) {
+			scopes = append(scopes, runWriteScope(slug))
+		}
+	}
+	missing, err := missingScopes(ctx, s.pressEval, presser, scopes)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(missing) > 0 {
+		return nil, "", pressRefusedForbidden, nil
+	}
+	return t, deliveryID, "", nil
 }
 
 func runWriteScope(slug string) string { return "agents:runs:" + slug + ":write" }

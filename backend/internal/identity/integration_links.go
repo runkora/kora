@@ -392,13 +392,15 @@ func (s *LinkService) Counts(ctx context.Context, tenantID string) (int, map[str
 // ResolvedSender is the kora user behind an outside account. Method is
 // "none", with no user, for a sender with no match. ExternalName is the outside
 // account's own name, when identity knows it. Roles are the linked user's
-// roles from their last sign-in, set for a link only.
+// roles from their last sign-in, and Member reports that the user has a
+// profile and a live session in the tenant. Both are set for a link only.
 type ResolvedSender struct {
 	UserID       string   `json:"user_id,omitempty"`
 	DisplayName  string   `json:"display_name,omitempty"`
 	Method       string   `json:"method"`
 	ExternalName string   `json:"external_name,omitempty"`
 	Roles        []string `json:"roles,omitempty"`
+	Member       bool     `json:"member,omitempty"`
 }
 
 var unresolved = ResolvedSender{Method: linkStateNone}
@@ -505,7 +507,7 @@ func matchedSender(row IntegrationLink, name string) ResolvedSender {
 		Method: row.Method, ExternalName: row.ExternalDisplayName,
 	}
 	if row.Method == LinkMethodLink {
-		sender.Roles = row.Roles
+		sender.Roles, sender.Member = row.Roles, row.Member
 	}
 	return sender
 }

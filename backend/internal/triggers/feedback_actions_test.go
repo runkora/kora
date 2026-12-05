@@ -14,9 +14,11 @@ import (
 const runScope = "agents:runs:code-reviewer:write"
 
 var (
-	linkedDana = identityclient.ResolvedSender{UserID: "usr-dana", DisplayName: "Dana Lee", Method: identityclient.SenderMatchLink, Roles: []string{"reviewers"}}
-	emailDana  = identityclient.ResolvedSender{UserID: "usr-dana", DisplayName: "Dana Lee", Method: identityclient.SenderMatchEmail}
-	unlinked   = identityclient.ResolvedSender{Method: identityclient.SenderMatchNone}
+	linkedDana = identityclient.ResolvedSender{UserID: "usr-dana", DisplayName: "Dana Lee", Method: identityclient.SenderMatchLink, Roles: []string{"reviewers"}, Member: true}
+	// departedDana is linked but has no profile or live session in the tenant.
+	departedDana = identityclient.ResolvedSender{UserID: "usr-dana", DisplayName: "Dana Lee", Method: identityclient.SenderMatchLink, Roles: []string{"reviewers"}}
+	emailDana    = identityclient.ResolvedSender{UserID: "usr-dana", DisplayName: "Dana Lee", Method: identityclient.SenderMatchEmail}
+	unlinked     = identityclient.ResolvedSender{Method: identityclient.SenderMatchNone}
 )
 
 // pressSetup ingests a pull request delivery that starts run-1 of
@@ -65,7 +67,9 @@ func TestPress(t *testing.T) {
 	deployer := func(tr *Trigger, eval *mockEvaluator) {
 		tr.AgentSlug, eval.deny = "deployer", map[string]bool{"agents:runs:deployer:write": true}
 	}
-	octocatOnly := func(tr *Trigger, _ *mockEvaluator) { tr.SenderRestriction = &SenderRestriction{IDs: []string{"octocat"}} }
+	octocatOnly := func(tr *Trigger, _ *mockEvaluator) {
+		tr.SenderRestriction = &SenderRestriction{IDs: []string{"octocat"}}
+	}
 	tests := []struct {
 		name       string
 		presser    identityclient.ResolvedSender
@@ -82,6 +86,8 @@ func TestPress(t *testing.T) {
 		{"stop without the run scope", linkedDana, true, "stop", nil, nil, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"stop by an unlinked person", unlinked, false, "stop", nil, nil, pressRefusedUnlinked, "", 0, 1},
 		{"stop by an email match", emailDana, false, "stop", nil, nil, pressRefusedUnlinked, "", 0, 1},
+		{"stop by a linked person who is no longer a member", departedDana, false, "stop", nil, nil, pressRefusedForbidden, "", 0, 1},
+		{"re-run by a linked person who is no longer a member", departedDana, false, "rerun", nil, nil, pressRefusedForbidden, "", 0, 1},
 		{"re-run by a linked person with the run scope", linkedDana, false, "rerun", nil, nil, pressRerun, "usr-dana", 0, 2},
 		{"re-run without the run scope", linkedDana, true, "rerun", nil, nil, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"re-run by an unlinked person", unlinked, false, "rerun", nil, nil, pressRefusedUnlinked, "", 0, 1},
