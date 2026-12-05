@@ -1000,7 +1000,7 @@ test-postgres: ## Postgres-backed repository tests against the kora_test databas
 .PHONY: test
 test: ## Run unit tests with coverage (no cluster required)
 	@echo "$(COLOR_YELLOW)Running tests...$(COLOR_RESET)"
-	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic ./...
+	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic $(GOTEST_FLAGS) ./...
 	@echo ""
 	@echo "$(COLOR_BOLD)Total coverage:$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) tool cover -func=coverage.out | tail -n 1
@@ -1434,19 +1434,20 @@ CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory
 
 .PHONY: check
 check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
-	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && \
+	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && testflags="" && \
 	for g in $$groups; do case $$g in \
 	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
 	  go) targets="$$targets $(CHECK_GO)" ;; \
 	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
 	  frontend) targets="$$targets $(CHECK_FRONTEND)" ;; \
+	  uncached) testflags=-count=1 ;; \
 	esac; done && \
-	$(CHECK_RUN) $$targets && \
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags $$targets && \
 	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
 
 .PHONY: check-all
-check-all: ## Run every check, whatever the change touches
-	@$(CHECK_RUN) check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS) $(CHECK_FRONTEND)
+check-all: ## Run every check, whatever the change touches, with the Go tests uncached
+	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS) $(CHECK_FRONTEND)
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
 
 .PHONY: brand-tags-check

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prints the make check groups (backend, go, docs, frontend) that the change since the merge base with main needs.
+# Prints the make check groups (backend, go, docs, frontend, uncached) that the change since the merge base with main needs.
 # A path outside the known groups, no merge base, or no changes selects every group.
 
 set -euo pipefail
@@ -23,27 +23,27 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 
 [ -z "$changed" ] && all "no changed files"
 
-backend="" go="" docs="" frontend=""
+backend="" go="" docs="" frontend="" uncached="" every=""
 while IFS= read -r path; do
   case "$path" in
-    # A backend test reads this guide.
-    docs/guides/declarative-resources.md) backend=$path ;;
+    # The go test cache ignores files outside backend/, so a change to one a backend test reads runs the tests uncached.
+    docs/guides/declarative-resources.md) backend=$path; uncached=$path ;;
     # docs-check compares the binary table with backend/cmd.
     backend/cmd/*) backend=$path; docs=$path ;;
     backend/* | rules/* | .golangci.yml) backend=$path ;;
     # hades-check compares this chart file with the Hades manifest.
-    charts/kora/files/hades-product-name.json) backend=$path; frontend=$path ;;
+    charts/kora/files/hades-product-name.json) backend=$path; frontend=$path; uncached=$path ;;
     # Backend tests read the CRDs and charts, render the chart and load the declarative examples.
-    charts/* | deploy/*) backend=$path ;;
+    charts/* | deploy/*) backend=$path; uncached=$path ;;
     frontend/*) frontend=$path ;;
     # The check machinery: the Makefile, the tool pins and the scripts make check runs.
-    Makefile | versions.hcl | .githooks/* | .gitignore | scripts/check-* | scripts/docs/*) all "$path" ;;
+    Makefile | versions.hcl | .githooks/* | .gitignore | scripts/check-* | scripts/docs/*) every=$path ;;
     # docs-check reads every shell script for the make targets it names.
     docs/* | tools/diagrams/* | scripts/* | *.md) docs=$path ;;
     # Only the always-run checks (check-versions, secrets) read these.
     .github/* | .claude/* | config/* | infrastructure/* | tools/* | docker-bake*.hcl | docker-compose.yml \
       | Dockerfile.* | .dockerignore | .env.example | .gitleaks.toml | .mcp.json | LICENSE) ;;
-    *) all "$path" ;;
+    *) every=$path ;;
   esac
   case "$path" in
     *.md) docs=$path ;;
@@ -56,8 +56,13 @@ done <<< "$changed"
 # A deleted file can break a link in any doc.
 [ -n "$deleted" ] && docs=$(echo "$deleted" | head -1)
 
+if [ -n "$every" ]; then
+  echo "check scope: all ($every)" >&2
+  backend=$every go=$every docs=$every frontend=$every
+fi
+
 groups=""
-for g in backend go docs frontend; do
+for g in backend go docs frontend uncached; do
   path=${!g}
   if [ -n "$path" ]; then
     echo "check scope: $g (e.g. $path)" >&2
