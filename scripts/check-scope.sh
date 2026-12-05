@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints the make check groups (backend, go, docs, frontend, uncached) that the change since the merge base with main needs.
+# Prints the make check groups (backend, go, docs, frontend, uncached) that the change since the merge base with main needs,
+# and vitest-changed=<base> when vitest can run only the tests the change reaches.
 # A path outside the known groups, no merge base, or no changes selects every group.
 
 set -euo pipefail
@@ -24,7 +25,7 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 
 [ -z "$changed" ] && all "no changed files"
 
-backend="" go="" docs="" frontend="" uncached="" every=""
+backend="" go="" docs="" frontend="" uncached="" every="" allvitest=""
 while IFS= read -r path; do
   case "$path" in
     # A backend test reads this guide. The go test cache ignores files outside backend/: uncached marks the tests to rerun.
@@ -52,14 +53,33 @@ while IFS= read -r path; do
   case "$path" in
     *.go | */go.mod | */go.sum) go=$path ;;
   esac
+  # vitest --changed finds the tests that import a changed module. Setup files, config, the lockfile and files
+  # that tests read from disk (tokens.css, manifest.json) are outside that graph: a change to one runs every test.
+  case "$path" in
+    frontend/src/test-utils/* | frontend/src/packages/hades/src/test-setup.ts | frontend/*.config.*) allvitest=$path ;;
+    frontend/*.md) ;;
+    frontend/src/*.ts | frontend/src/*.tsx | frontend/eslint/*.mjs | frontend/scripts/*.ts) ;;
+    frontend/*) allvitest=$path ;;
+  esac
 done <<< "$changed"
+
+# vitest cannot map a deleted module to the tests that imported it.
+deleted_frontend=$(grep '^frontend/' <<< "$deleted" || true)
+[ -n "$deleted_frontend" ] && allvitest=$deleted_frontend
 
 # A deleted file can break a link in any doc.
 [ -n "$deleted" ] && docs=${deleted%%$'\n'*}
 
 if [ -n "$every" ]; then
   echo "check scope: all ($every)" >&2
-  backend=$every go=$every docs=$every frontend=$every
+  backend=$every go=$every docs=$every frontend=$every allvitest=$every
+fi
+
+if [ -n "$frontend" ] && [ -z "$allvitest" ]; then
+  echo "check scope: vitest runs the tests the change reaches (since ${base:0:12})" >&2
+  vitest="vitest-changed=$base"
+else
+  vitest=""
 fi
 
 groups=""
@@ -72,4 +92,4 @@ for g in backend go docs frontend uncached; do
     echo "check scope: skip $g (no changes)" >&2
   fi
 done
-echo "$groups"
+echo "$groups $vitest"

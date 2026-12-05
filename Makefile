@@ -19,6 +19,12 @@ GOLINT=golangci-lint
 BACKEND_DIR=./backend
 FRONTEND_DIR=./frontend
 
+# Gitignored frontend files that tsc or ESLint read, the installed packages and the Node version, hashed for
+# scripts/check-cache.sh: tsconfig includes next-env.d.ts and .next types, and ESLint lints the test report folders.
+FRONTEND_IGNORED_INPUTS = $$(node --version) $$(cd $(FRONTEND_DIR) && find next-env.d.ts .next/types .next/dev/types \
+  coverage test-results playwright-report node_modules/.pnpm/lock.yaml -type f 2>/dev/null | sort | tr '\n' '\0' \
+  | xargs -0 shasum 2>/dev/null | shasum)
+
 # Binary output
 BINARY_DIR=.bin
 
@@ -1028,8 +1034,10 @@ test-coverage: test ## Run tests and generate HTML coverage report
 
 .PHONY: docs-check
 docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, stale binary table, hardcoded counts)
-	@bash scripts/docs/check-docs.sh
-	@node tools/diagrams/check.mjs
+	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams, the name of every file (link targets)
+	@# and the backend/cmd folders, which may hold only ignored files.
+	@scripts/check-cache.sh docs-check "$$(node --version) $$(ls -d backend/cmd/*/ backend/cmd/*/migrations 2>/dev/null)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
+	  sh -c 'bash scripts/docs/check-docs.sh && node tools/diagrams/check.mjs'
 
 .PHONY: diagrams
 diagrams: ## Render architecture diagrams from Excalidraw sources (docs/diagrams/*.excalidraw -> *.svg)
@@ -1038,8 +1046,10 @@ diagrams: ## Render architecture diagrams from Excalidraw sources (docs/diagrams
 .PHONY: secrets
 secrets: ## Scan for secrets and leaked credentials (gitleaks)
 	@echo "$(COLOR_YELLOW)Scanning for secrets...$(COLOR_RESET)"
+	@# Inputs: every commit on every ref (gitleaks scans git log --all), .gitleaks.toml, .gitleaksignore and the gitleaks version.
 	@if command -v gitleaks > /dev/null; then \
-		gitleaks detect --source . --config .gitleaks.toml --redact || exit 1; \
+		scripts/check-cache.sh secrets "$$(gitleaks version) $$(git rev-parse HEAD) $$(git show-ref -s | shasum)" '.gitleaks.toml .gitleaksignore' '' -- \
+		  gitleaks detect --source . --config .gitleaks.toml --redact || exit 1; \
 		echo "$(COLOR_GREEN)✓ No secrets detected$(COLOR_RESET)"; \
 	else \
 		echo "$(COLOR_YELLOW)gitleaks not installed. Run 'make install-tools'$(COLOR_RESET)"; \
@@ -1160,17 +1170,21 @@ frontend-build: ## Build the frontend for production
 .PHONY: frontend-lint
 frontend-lint: ## Lint the frontend (eslint)
 	@echo "$(COLOR_YELLOW)Linting frontend...$(COLOR_RESET)"
-	@# ESLint's cache misses edits to our local rules. The cache key hashes them with the config and lockfile.
-	@cd $(FRONTEND_DIR) && key=$$(cat eslint.config.mjs eslint/*.mjs eslint/rules/*.mjs pnpm-lock.yaml | shasum | cut -c1-12) && \
-	  pnpm lint --cache --cache-location node_modules/.cache/eslint/$$key/
+	@# Inputs: every file in frontend/ that git sees, and FRONTEND_IGNORED_INPUTS.
+	@# ESLint's own cache keys on absolute paths and stays per clone. Its key hashes the local rules, which it misses.
+	@scripts/check-cache.sh frontend-lint "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	  key=$$(cat eslint.config.mjs eslint/*.mjs eslint/rules/*.mjs pnpm-lock.yaml | shasum | cut -c1-12) && \
+	  pnpm lint --cache --cache-location node_modules/.cache/eslint/$$key/'
 	@echo "$(COLOR_GREEN)✓ Frontend lint passed$(COLOR_RESET)"
 
 .PHONY: frontend-type-check
 frontend-type-check: ## Type-check the frontend and, under its own strict flags, the Hades package (tsc --noEmit)
 	@echo "$(COLOR_YELLOW)Type-checking frontend...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm type-check
+	@# Inputs: every file in frontend/ and FRONTEND_IGNORED_INPUTS. tsbuildinfo stores relative paths and stays per clone.
 	@# The app tsconfig is already incremental. Hades opts in here; its published tsconfig stays unchanged.
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo
+	@scripts/check-cache.sh frontend-type-check "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	  pnpm type-check && \
+	  pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo'
 	@echo "$(COLOR_GREEN)✓ Frontend type-check passed$(COLOR_RESET)"
 
 .PHONY: frontend-fmt
@@ -1188,14 +1202,14 @@ frontend-fmt-check: ## Fail when a frontend file is not Prettier formatted (make
 .PHONY: frontend-test-unit
 frontend-test-unit: ## Run frontend unit tests (Hades first, then app)
 	@echo "$(COLOR_YELLOW)Running frontend unit tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit
-	@cd $(FRONTEND_DIR) && pnpm run test:unit
+	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit $(VITEST_FLAGS)
+	@cd $(FRONTEND_DIR) && pnpm run test:unit $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend unit tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-integration
 frontend-test-integration: ## Run frontend integration tests (MSW + jsdom)
 	@echo "$(COLOR_YELLOW)Running frontend integration tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm run test:integration
+	@cd $(FRONTEND_DIR) && pnpm run test:integration $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend integration tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-hades
@@ -1375,7 +1389,10 @@ gen-signing-key: ## Write a 4096-bit RSA signing key to secrets/signing.key
 
 .PHONY: deadcode
 deadcode: ## Report Go functions no main package can reach
-	@DEADCODE_VERSION=$(DEADCODE_VERSION) ./scripts/check-deadcode.sh
+	@# Inputs: backend Go files, go.mod, go.sum, the script, DEADCODE_VERSION and the Go toolchain version.
+	@scripts/check-cache.sh deadcode "$(DEADCODE_VERSION) $$(cd $(BACKEND_DIR) && $(GOCMD) version)" \
+	  'backend/*.go backend/go.mod backend/go.sum scripts/check-deadcode.sh' '' -- \
+	  env DEADCODE_VERSION=$(DEADCODE_VERSION) ./scripts/check-deadcode.sh
 
 HELM_DOCS_VERSION := v1.14.2
 CONTROLLER_GEN_VERSION := v0.23.0
@@ -1434,20 +1451,21 @@ CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lane
 
 .PHONY: check
 check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
-	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && \
+	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && vitest="" && \
 	for g in $$groups; do case $$g in \
 	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
 	  go) targets="$$targets $(CHECK_GO)" ;; \
 	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
 	  frontend) fe="$(CHECK_FRONTEND)" ;; \
 	  uncached) testflags=-count=1 ;; \
+	  vitest-changed=*) vitest="--changed=$${g#vitest-changed=}" ;; \
 	esac; done && \
-	$(CHECK_RUN) GOTEST_FLAGS=$$testflags LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
-	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags VITEST_FLAGS=$$vitest LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
+	echo "$(COLOR_GREEN)✓ Checks passed:$${groups%% vitest-changed=*}$(COLOR_RESET)"
 
 .PHONY: check-all
-check-all: ## Run every check, whatever the change touches, with the Go tests uncached
-	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
+check-all: ## Run every check, whatever the change touches, with no cached results
+	@CHECK_CACHE=off $(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
 
 # The frontend group uses other tools than the rest and runs beside them: about 30% faster for no extra CPU.
