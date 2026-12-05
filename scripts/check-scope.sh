@@ -43,7 +43,7 @@ while IFS= read -r path; do
     docs/* | tools/diagrams/* | scripts/* | *.md) docs=$path ;;
     # Only the always-run checks (check-versions, secrets) read these.
     .github/* | .claude/* | config/* | infrastructure/* | tools/* | docker-bake*.hcl | docker-compose.yml \
-      | Dockerfile.* | .dockerignore | .env.example | .gitleaks.toml | .mcp.json | LICENSE) ;;
+      | Dockerfile.* | .dockerignore | .env.example | .gitleaks.toml | .gitleaksignore | .mcp.json | LICENSE) ;;
     *) every=$path ;;
   esac
   case "$path" in
