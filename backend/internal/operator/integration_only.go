@@ -33,8 +33,9 @@ func standaloneSourceMessage(ts *dv1.TriggerSource) string {
 	return fmt.Sprintf("A %s TriggerSource is part of an Integration. Declare an Integration with spec.provider %s.", ts.Spec.Provider, ts.Spec.Provider)
 }
 
-// standaloneConnection reports whether c is a GitHub App connection that no
-// Integration controls.
+// standaloneConnection reports whether c is a GitHub App or Slack bot
+// connection that no Integration controls.
 func standaloneConnection(c *Connection) bool {
-	return c.Spec.Adapter == platformconns.AdapterGitHubApp && integrationOwner(c) == nil
+	integrationOnly := c.Spec.Adapter == platformconns.AdapterGitHubApp || c.Spec.Adapter == platformconns.AdapterSlackBot
+	return integrationOnly && integrationOwner(c) == nil
 }

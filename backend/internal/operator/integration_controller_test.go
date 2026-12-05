@@ -286,7 +286,7 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	if err := f.c.Get(ctx, key, conn); err != nil {
 		t.Fatal(err)
 	}
-	if s := conn.Spec; s.Adapter != "apikey" || s.BaseHost != "" || s.SecretRef != "slack-engineering" || s.SecretKey != "bot-token" {
+	if s := conn.Spec; s.Adapter != "slack_bot" || s.BaseHost != "" || s.SecretRef != "slack-engineering" || s.SecretKey != "bot-token" {
 		t.Errorf("Connection spec = %+v, want the bot token and no host", s)
 	}
 

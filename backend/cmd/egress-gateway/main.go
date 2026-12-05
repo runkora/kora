@@ -60,6 +60,7 @@ import (
 	"github.com/runkora/kora/backend/internal/credentials/adapters/githubapp"
 	"github.com/runkora/kora/backend/internal/credentials/adapters/k8sbearer"
 	"github.com/runkora/kora/backend/internal/credentials/adapters/passthrough"
+	"github.com/runkora/kora/backend/internal/credentials/adapters/slackbot"
 	"github.com/runkora/kora/backend/internal/credentials/resolvers/k8sfile"
 	"github.com/runkora/kora/backend/internal/egressgw"
 	"github.com/runkora/kora/backend/internal/egressgw/cabundle"
@@ -366,5 +367,7 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 	// configurable headers. Serves only the host a Connection declares; other
 	// hosts stay passthrough.
 	registry.Register(apikey.New(secretResolver, logger))
+	// A Slack integration's bot token, for the mint endpoint only.
+	registry.Register(slackbot.New(secretResolver))
 	return registry
 }

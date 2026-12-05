@@ -48,6 +48,9 @@ func (c *MintController) Boot(mux *api.Mux) {
 
 type mintRequest struct {
 	TenantID string `json:"tenant_id"`
+	// Permissions narrows a GitHub App token to these permissions, or is empty
+	// for the connection's whole ceiling.
+	Permissions map[string]string `json:"permissions,omitempty"`
 }
 
 type mintResponse struct {
@@ -55,7 +58,8 @@ type mintResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// handleMint returns a token for the whole connection. It serves only a
+// handleMint returns a token for the connection, narrowed to the requested
+// permissions when the request names any. It serves only a
 // connection an Integration projects: a standalone connection belongs to no
 // integration whose components may hold its credential.
 func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
@@ -99,10 +103,13 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 			api.ConflictError(api.ErrCodeConflict, "connection cannot mint a standalone token", nil), err)
 		return
 	}
-	cred, err := minter.MintStandalone(ctx)
+	cred, err := minter.MintStandalone(ctx, req.Permissions)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to mint the connection token", nil)
-		if errors.Is(err, credentials.ErrCredentialScopeRejected) {
+		switch {
+		case errors.Is(err, credentials.ErrPermissionAboveCeiling):
+			apiErr = api.ConflictError(api.ErrCodeConflict, "a requested permission is above the connection's ceiling", nil)
+		case errors.Is(err, credentials.ErrCredentialScopeRejected):
 			apiErr = api.ConflictError(api.ErrCodeConflict, "the upstream refused the connection's permissions", nil)
 		}
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
