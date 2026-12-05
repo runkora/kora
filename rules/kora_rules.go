@@ -396,3 +396,8 @@ func noPgxpoolInEventProducers(m dsl.Matcher) {
 			`Only storage.Pool joins the context transaction that events.Publish writes through. ` +
 			`See docs/adr/2026-11-06-event-spine.md`)
 }
+
+// seedProbe is a throwaway seed: a rule edit must fail lint despite a warm cache.
+func seedProbe(m dsl.Matcher) {
+	m.Match(`errors.New($_)`).Report("seed: errors.New")
+}
