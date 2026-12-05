@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -220,6 +221,31 @@ func TestCheckEvent_OwnChecksMatchNoTrigger(t *testing.T) {
 	}
 	if len(deps.repo.actions) != 0 {
 		t.Errorf("actions = %+v, want none", deps.repo.actions)
+	}
+}
+
+// A check event whose ownership lookup fails fails the delivery and fires no trigger.
+func TestCheckEvent_LookupFailureMatchesNothing(t *testing.T) {
+	svc, deps, src, o := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
+	if _, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, CreateTriggerRequest{
+		SourceID: src.ID, Name: "check_run", AgentTypeID: "at-1", AgentSlug: "code-reviewer", EventType: "check_run", PromptTemplate: "Look",
+	}); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	deps.repo.mu.Lock()
+	deps.repo.feedbackLookupErr = errors.New("database unavailable")
+	deps.repo.mu.Unlock()
+	ingestEvent(t, svc, src, "check_run", "check-1", checkRunBody("requested_action", "stop", o.Origin.ID+"/run-1"))
+	drainPending(t, svc, deps.repo)
+
+	deps.agents.mu.Lock()
+	runs, terminated := len(deps.agents.calls), len(deps.agents.terminated)
+	deps.agents.mu.Unlock()
+	if runs != 1 || terminated != 0 || len(deps.repo.actions) != 0 {
+		t.Errorf("runs = %d, terminated = %d, actions = %d, want nothing done", runs, terminated, len(deps.repo.actions))
+	}
+	if d := deps.repo.lastDelivery(); d.Status != StatusFailed {
+		t.Errorf("delivery status = %s, want failed", d.Status)
 	}
 }
 

@@ -317,7 +317,13 @@ func (s *Service) fanOut(
 	if !a.truncated {
 		doc = decodeBody(a.body)
 	}
-	if s.checkEvent(ctx, src, adapter, a, doc) {
+	// A check event kora could not tell apart from its own fails rather than fire a trigger.
+	own, err := s.checkEvent(ctx, src, adapter, a, doc)
+	if err != nil {
+		s.recordFailure(ctx, deliveryID, fmt.Sprintf("look up a feedback check: %v", err))
+		return
+	}
+	if own {
 		s.outcomes.derive(ctx, deliveryID)
 		return
 	}

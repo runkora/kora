@@ -63,6 +63,8 @@ type mockRepository struct {
 	// actions are the recorded presses, with the subject of the claims each was recorded under.
 	actions      []feedbackAction
 	actionActors []string
+	// feedbackLookupErr fails the origin and check suite lookups.
+	feedbackLookupErr error
 
 	pending    []*pendingRow
 	retention  map[string]int          // tenant_id → payload_days
@@ -1918,6 +1920,9 @@ func (m *mockRepository) FeedbackCursor() EventCursorStore { return m }
 func (m *mockRepository) FeedbackOrigin(_ context.Context, tenantID, id string) (*feedbackOrigin, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.feedbackLookupErr != nil {
+		return nil, m.feedbackLookupErr
+	}
 	for _, o := range m.origins {
 		if o.TenantID == tenantID && o.Origin.ID == id {
 			return o, nil
@@ -1929,6 +1934,9 @@ func (m *mockRepository) FeedbackOrigin(_ context.Context, tenantID, id string) 
 func (m *mockRepository) FeedbackSuiteOwned(_ context.Context, tenantID, integration, suite string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.feedbackLookupErr != nil {
+		return false, m.feedbackLookupErr
+	}
 	return slices.ContainsFunc(m.origins, func(o *feedbackOrigin) bool {
 		return o.TenantID == tenantID && o.Integration == integration && o.Origin.Created[integrations.CreatedCheckSuite] == suite
 	}), nil

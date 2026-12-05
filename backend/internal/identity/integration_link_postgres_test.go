@@ -319,7 +319,6 @@ func TestPostgres_IntegrationLinks_MembersAndCounts(t *testing.T) {
 	}
 }
 
-// The resolve read and the member list see only the caller's tenant.
 // A linked user is a member while they have a profile and a live session and
 // refresh token in the tenant.
 func TestPostgres_IntegrationLinks_Membership(t *testing.T) {
@@ -380,6 +379,7 @@ func TestPostgres_IntegrationLinks_Membership(t *testing.T) {
 	}
 }
 
+// The resolve read and the member list see only the caller's tenant.
 func TestPostgres_IntegrationLinks_ReadsStayInTheTenant(t *testing.T) {
 	f := newLinkFixture(t)
 	ctx := context.Background()

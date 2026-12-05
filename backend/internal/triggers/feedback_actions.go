@@ -70,33 +70,29 @@ type buttonPress struct {
 
 // checkEvent reports whether a delivery is about a check run or check suite
 // that feedback created, a press of its buttons included. Such a delivery
-// matches no trigger. A press is acted on at its first arrival only.
-func (s *Service) checkEvent(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival, doc any) bool {
+// matches no trigger. A press is acted on at its first arrival only. A failed
+// lookup returns an error, and the delivery matches nothing.
+func (s *Service) checkEvent(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival, doc any) (bool, error) {
 	actions, ok := s.feedbackActions(src)
 	if !ok {
-		return false
+		return false, nil
 	}
 	ref, ok := actions.Check(a.eventType, doc)
 	if !ok {
-		return false
+		return false, nil
 	}
 	if ref.Suite != "" {
-		owned, err := s.repo.FeedbackSuiteOwned(ctx, src.TenantID, src.Integration, ref.Suite)
-		if err != nil {
-			s.logger.Error(ctx, "failed to look up a check suite", logging.Field{Key: "delivery_id", Value: a.deliveryID},
-				logging.Field{Key: "error", Value: err.Error()})
-		}
-		return owned
+		return s.repo.FeedbackSuiteOwned(ctx, src.TenantID, src.Integration, ref.Suite)
 	}
-	o, runID := s.pressTarget(ctx, src, ref.ExternalID)
-	if o == nil {
-		return false
+	o, runID, err := s.pressTarget(ctx, src, ref.ExternalID)
+	if err != nil || o == nil {
+		return false, err
 	}
 	if action, pressed := actions.Action(a.eventType, doc); pressed && a.pressable {
 		presser, named := identifySender(adapter, a.eventType, doc)
 		s.press(ctx, src, a, buttonPress{kind: action.Kind, origin: o, runID: runID, presser: presser, named: named})
 	}
-	return true
+	return true, nil
 }
 
 // feedbackActions returns the buttons of the source's integration.
@@ -119,21 +115,16 @@ func (s *Service) feedbackActions(src WebhookSource) (integrations.FeedbackActio
 // pressTarget reads an external id, "<origin id>/<run id>", as the source
 // integration's origin and the run it names. The origin is nil when the
 // tenant's integration has none with the id.
-func (s *Service) pressTarget(ctx context.Context, src WebhookSource, externalID string) (*feedbackOrigin, string) {
+func (s *Service) pressTarget(ctx context.Context, src WebhookSource, externalID string) (*feedbackOrigin, string, error) {
 	originID, runID, ok := strings.Cut(externalID, "/")
 	if !ok || uuid.Validate(originID) != nil {
-		return nil, ""
+		return nil, "", nil
 	}
 	o, err := s.repo.FeedbackOrigin(ctx, src.TenantID, originID)
-	if err != nil {
-		s.logger.Error(ctx, "failed to read a feedback origin", logging.Field{Key: "origin_id", Value: originID},
-			logging.Field{Key: "error", Value: err.Error()})
-		return nil, ""
+	if err != nil || o == nil || o.Integration != src.Integration {
+		return nil, "", err
 	}
-	if o == nil || o.Integration != src.Integration {
-		return nil, ""
-	}
-	return o, runID
+	return o, runID, nil
 }
 
 // press acts on a press and records it.
