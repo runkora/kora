@@ -32,9 +32,8 @@ spec:
         - port: {{ .Values.egressGateway.connectPort }}
           protocol: TCP
 ---
-# The tool-gateway and kora-triggers ask the egress gateway's admin port for a
-# token minted from an integration's connection. allow-mesh-sidecar does not
-# open that port.
+# The tool-gateway asks the egress gateway's admin port for the token an
+# integration's MCP server takes. allow-mesh-sidecar does not open that port.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -51,10 +50,8 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchExpressions:
-              - key: app
-                operator: In
-                values: [kora-tool-gateway, kora-triggers]
+            matchLabels:
+              app: kora-tool-gateway
       ports:
         - port: {{ .Values.egressGateway.adminPort }}
           protocol: TCP
@@ -77,6 +74,29 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "kora.egressGateway.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: {{ .Values.egressGateway.adminPort }}
+          protocol: TCP
+---
+# kora-triggers asks the same port for the token it writes run feedback with.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-triggers-egress-gateway-mint
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.egressGateway.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kora.egressGateway.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kora.triggers.selectorLabels" . | nindent 14 }}
       ports:
         - port: {{ .Values.egressGateway.adminPort }}
           protocol: TCP

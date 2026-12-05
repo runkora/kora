@@ -33,13 +33,13 @@ func init() {
 type definition struct{}
 
 // Connection holds the bot token so kora's own components can mint it. It
-// serves no host: agent calls to slack.com and other connections there are
-// unchanged. An integration with no bot token projects none.
+// serves no host, so two workspaces in one tenant never conflict and agent
+// calls to slack.com are unchanged. An integration with no bot token projects none.
 func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec {
 	if spec.Slack == nil || spec.Slack.BotTokenRef == nil {
 		return integrations.ConnectionSpec{}
 	}
-	return integrations.ConnectionSpec{Adapter: connections.AdapterAPIKey, Secret: *spec.Slack.BotTokenRef}
+	return integrations.ConnectionSpec{Adapter: connections.AdapterSlackBot, Secret: *spec.Slack.BotTokenRef}
 }
 
 func (definition) Validate(spec integrations.Spec) error {

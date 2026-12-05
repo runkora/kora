@@ -27,10 +27,14 @@ type mintConnector struct {
 	rcConnector
 	err   error
 	mints *int
+	asked *map[string]string
 }
 
-func (c mintConnector) MintStandalone(context.Context) (credentials.Credential, error) {
+func (c mintConnector) MintStandalone(_ context.Context, permissions map[string]string) (credentials.Credential, error) {
 	*c.mints++
+	if c.asked != nil {
+		*c.asked = permissions
+	}
 	return credentials.Credential{Token: mintedToken, ExpiresAt: time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC)}, c.err
 }
 
@@ -39,10 +43,11 @@ type mintAdapter struct {
 	rcAdapter
 	err   error
 	mints *int
+	asked *map[string]string
 }
 
 func (a mintAdapter) Open(credentials.Connection) (credentials.Connector, error) {
-	return mintConnector{err: a.err, mints: a.mints}, nil
+	return mintConnector{err: a.err, mints: a.mints, asked: a.asked}, nil
 }
 
 // tenantLister returns the connections of the tenant asked for.
@@ -97,6 +102,7 @@ func TestMintEndpoint(t *testing.T) {
 		{"no tenant", "github-example-org", `{}`, systemClaims("tool-gateway"), nil, http.StatusBadRequest, false},
 		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusForbidden, false},
 		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
+		{"a permission above the ceiling", "github-example-org", `{"tenant_id":"example","permissions":{"contents":"write"}}`, systemClaims("kora-triggers"), credentials.ErrPermissionAboveCeiling, http.StatusConflict, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -163,5 +169,19 @@ func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 				t.Errorf("status = %d, mints = %d, want %d: %s", rec.Code, mints, tc.want, rec.Body)
 			}
 		})
+	}
+}
+
+// The requested permissions reach the adapter unchanged.
+func TestMintEndpointPassesPermissions(t *testing.T) {
+	mints, asked := 0, map[string]string(nil)
+	reg := NewAdapterRegistry()
+	reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterGitHubApp}, mints: &mints, asked: &asked})
+	conns := tenantLister{{TenantID: "example", Name: "github-example-org", Adapter: credentials.AdapterGitHubApp, Integration: "github-example-org"}}
+	c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&bytes.Buffer{}))
+
+	rec := mintRequestAs(c, "github-example-org", `{"tenant_id":"example","permissions":{"checks":"write","issues":"write"}}`, systemClaims("kora-triggers"))
+	if rec.Code != http.StatusOK || len(asked) != 2 || asked["checks"] != "write" || asked["issues"] != "write" {
+		t.Errorf("status = %d, permissions = %v", rec.Code, asked)
 	}
 }

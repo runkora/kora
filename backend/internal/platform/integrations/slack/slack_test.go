@@ -15,11 +15,11 @@ func TestConnection(t *testing.T) {
 	}{
 		"a bot token": {
 			spec: integrations.Spec{Slack: &integrations.SlackSpec{TeamID: "T04E8R1LP", BotTokenRef: &bot}},
-			want: integrations.ConnectionSpec{Adapter: connections.AdapterAPIKey, Secret: bot},
+			want: integrations.ConnectionSpec{Adapter: connections.AdapterSlackBot, Secret: bot},
 		},
 		"a declared API endpoint": {
 			spec: integrations.Spec{Slack: &integrations.SlackSpec{BotTokenRef: &bot}, Endpoints: integrations.Endpoints{API: "https://slack.example.com/api"}},
-			want: integrations.ConnectionSpec{Adapter: connections.AdapterAPIKey, Secret: bot},
+			want: integrations.ConnectionSpec{Adapter: connections.AdapterSlackBot, Secret: bot},
 		},
 		"no bot token":  {spec: integrations.Spec{Slack: &integrations.SlackSpec{TeamID: "T04E8R1LP"}}},
 		"no slack spec": {},
