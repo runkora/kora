@@ -188,10 +188,11 @@ func (s *Service) originOf(src WebhookSource, deliveryID, eventType string, doc 
 	return &feedbackOrigin{TenantID: src.TenantID, DeliveryID: deliveryID, Integration: entry.Name, Provider: entry.Provider, Origin: origin}
 }
 
-// SetFeedback turns on origin capture and the scheduling of an origin when a
-// delivery starts or joins a run. Unset, deliveries store no origin.
-func (s *Service) SetFeedback(registry *IntegrationRegistry, follower *FeedbackFollower) {
-	s.integrations, s.feedback = registry, follower
+// SetFeedback turns on origin capture, the scheduling of an origin when a
+// delivery starts or joins a run, and check button presses checked with eval.
+// Unset, deliveries store no origin.
+func (s *Service) SetFeedback(registry *IntegrationRegistry, follower *FeedbackFollower, eval scopeChecker) {
+	s.integrations, s.feedback, s.pressEval = registry, follower, eval
 }
 
 // ─── Follower ────────────────────────────────────────────────────────────────

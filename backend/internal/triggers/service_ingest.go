@@ -159,6 +159,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// bounded by fanOut's own dispatchTimeout.
 	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
 		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body, sender: delivery.Sender,
+		pressable: true,
 	})
 
 	return IngestResult{Outcome: IngestAccepted}, nil
@@ -276,6 +277,8 @@ type arrival struct {
 	truncated bool
 	// sender is who the delivery row names, nil when it names nobody.
 	sender *DeliverySender
+	// pressable marks a first arrival: a repeat or a replay of a check button press does nothing.
+	pressable bool
 }
 
 // dispatch matches the delivery against the source's triggers and starts a run
@@ -313,6 +316,10 @@ func (s *Service) fanOut(
 	var doc any
 	if !a.truncated {
 		doc = decodeBody(a.body)
+	}
+	if s.checkEvent(ctx, src, adapter, a, doc) {
+		s.outcomes.derive(ctx, deliveryID)
+		return
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)

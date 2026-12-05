@@ -65,7 +65,7 @@ func TestFeedback_OriginStoredWithTheFire(t *testing.T) {
 			deps.repo.mu.Lock()
 			deps.repo.sources[src.ID].Integration = testIntegration
 			deps.repo.mu.Unlock()
-			svc.SetFeedback(writeRegistry(t, tt.feedback, "https://api.github.com"), nil)
+			svc.SetFeedback(writeRegistry(t, tt.feedback, "https://api.github.com"), nil, nil)
 
 			h := sign(src.Secret, originBody)
 			h.Set("X-GitHub-Event", tt.eventType)

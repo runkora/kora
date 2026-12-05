@@ -452,12 +452,14 @@ const (
 
 // ResolvedSender is the kora user behind an outside account. Method is
 // SenderMatchNone, with no user, for a sender with no match. ExternalName is
-// the outside account's own name, when identity knows it.
+// the outside account's own name, when identity knows it. Roles are the
+// linked user's roles from their last sign-in, set for a link only.
 type ResolvedSender struct {
-	UserID       string `json:"user_id"`
-	DisplayName  string `json:"display_name"`
-	Method       string `json:"method"`
-	ExternalName string `json:"external_name"`
+	UserID       string   `json:"user_id"`
+	DisplayName  string   `json:"display_name"`
+	Method       string   `json:"method"`
+	ExternalName string   `json:"external_name"`
+	Roles        []string `json:"roles"`
 }
 
 type resolveSenderRequest struct {

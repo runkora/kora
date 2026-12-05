@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -221,8 +222,11 @@ func TestPostgres_IntegrationLinks_EmailMatch(t *testing.T) {
 	}
 
 	// The row resolves while email matching is on, and the caller decides when it is off.
+	if _, err := f.raw.Exec(ctx, `UPDATE user_profiles SET roles = '{platform-admin}' WHERE tenant_id = $1 AND id = $2`, f.tenant, f.dana); err != nil {
+		t.Fatalf("set roles: %v", err)
+	}
 	got, name, err := f.repo.ByExternalID(ctx, f.tenant, matching, "U1")
-	if err != nil || got.Method != LinkMethodEmail || got.UserID != f.dana || name != "Dana Lee" {
+	if err != nil || got.Method != LinkMethodEmail || got.UserID != f.dana || name != "Dana Lee" || !slices.Equal(got.Roles, []string{"platform-admin"}) {
 		t.Fatalf("ByExternalID = %+v, %q, %v", got, name, err)
 	}
 	if _, _, err := f.repo.ByExternalID(ctx, f.tenant, IntegrationRef{Name: f.in.Name, UID: "uid-2"}, "U1"); !errors.Is(err, ErrLinkNotFound) {

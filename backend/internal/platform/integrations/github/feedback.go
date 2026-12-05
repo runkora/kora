@@ -78,6 +78,36 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 	return integrations.Origin{Kind: integrations.OriginReaction, Subject: repoID + "/" + eventType + "/" + id, Fields: fields}, true
 }
 
+// Action reads a press of the Stop button (requested_action with the stop
+// identifier) or of Re-run (rerequested) on a check run.
+func (definition) Action(eventType string, doc any) (integrations.Action, bool) {
+	target := integrations.ResolvePath(doc, "check_run.external_id")
+	if eventType != "check_run" || target == "" {
+		return integrations.Action{}, false
+	}
+	switch integrations.ResolvePath(doc, "action") {
+	case "requested_action":
+		if integrations.ResolvePath(doc, "requested_action.identifier") == stopAction.Identifier {
+			return integrations.Action{Kind: integrations.ActionStop, Target: target}, true
+		}
+	case "rerequested":
+		return integrations.Action{Kind: integrations.ActionRerun, Target: target}, true
+	}
+	return integrations.Action{}, false
+}
+
+// Check reads a check run's external id or a check suite's id.
+func (definition) Check(eventType string, doc any) (integrations.CheckRef, bool) {
+	var ref integrations.CheckRef
+	switch eventType {
+	case "check_run":
+		ref.ExternalID = integrations.ResolvePath(doc, "check_run.external_id")
+	case "check_suite":
+		ref.Suite = integrations.ResolvePath(doc, "check_suite.id")
+	}
+	return ref, ref != integrations.CheckRef{}
+}
+
 // Permissions are FeedbackPermissions, the ones the egress gateway lets
 // kora-triggers mint.
 func (definition) Permissions() map[string]string {
@@ -136,11 +166,14 @@ func (r reporter) checks(ctx context.Context, product string, origin integration
 			continue
 		}
 		run.Name, run.HeadSHA = product+" / "+agent, origin.Fields[integrations.FieldHeadSHA]
-		created, err := r.client.CreateCheckRun(ctx, r.token, r.owner, r.repo, run)
+		created, suite, err := r.client.CreateCheckRun(ctx, r.token, r.owner, r.repo, run)
 		if err != nil {
 			return err
 		}
 		origin.Created[key] = strconv.FormatInt(created, 10)
+		if suite != 0 {
+			origin.Created[integrations.CreatedCheckSuite] = strconv.FormatInt(suite, 10)
+		}
 	}
 	return nil
 }
@@ -178,17 +211,22 @@ func (r reporter) reaction(ctx context.Context, origin integrations.Origin, stat
 }
 
 // checkRun is the check run of one agent's runs. A run that waits completes
-// the check with its turn's outcome.
+// the check with its turn's outcome. The external id names the working run
+// while one works, so Stop stops it, and the latest run otherwise.
 func checkRun(originID string, runs []integrations.RunState) ghclient.CheckRun {
-	latest := runs[len(runs)-1]
+	target := runs[len(runs)-1]
+	working := slices.IndexFunc(runs, phaseIs(integrations.PhaseWorking))
+	if working >= 0 {
+		target = runs[working]
+	}
 	run := ghclient.CheckRun{
-		DetailsURL: latest.URL,
-		ExternalID: originID + "/" + latest.RunID,
+		DetailsURL: target.URL,
+		ExternalID: originID + "/" + target.RunID,
 		Actions:    []ghclient.CheckRunAction{},
 		Output:     &ghclient.CheckRunOutput{Summary: checkSummary(runs)},
 	}
 	switch {
-	case slices.ContainsFunc(runs, phaseIs(integrations.PhaseWorking)):
+	case working >= 0:
 		run.Status, run.Output.Title = "in_progress", "Working"
 		run.Actions = []ghclient.CheckRunAction{stopAction}
 	case slices.ContainsFunc(runs, phaseIs(integrations.PhaseQueued)):

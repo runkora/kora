@@ -18,8 +18,10 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
 // Compile-time interface checks.
@@ -58,6 +60,9 @@ type mockRepository struct {
 	deliveryKeys []*DeliveryKey
 	// origins are the feedback origins InsertFeedbackOrigin stored.
 	origins []*feedbackOrigin
+	// actions are the recorded presses, with the subject of the claims each was recorded under.
+	actions      []feedbackAction
+	actionActors []string
 
 	pending    []*pendingRow
 	retention  map[string]int          // tenant_id → payload_days
@@ -961,6 +966,8 @@ type agentsStub struct {
 	messageStatus map[string]int
 	// startingRuns answer a message with the 409 of a run that has not started.
 	startingRuns map[string]bool
+	// terminated records each DELETE /api/v1/runs/{id} as "<run id> <Authorization>".
+	terminated []string
 }
 
 type messageCall struct {
@@ -1104,6 +1111,12 @@ func newAgentsStub() *agentsStub {
 		default:
 			w.WriteHeader(http.StatusAccepted)
 		}
+	})
+	mux.HandleFunc("DELETE /api/v1/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		as.mu.Lock()
+		as.terminated = append(as.terminated, r.PathValue("id")+" "+r.Header.Get("Authorization"))
+		as.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/v1/runs", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -1873,5 +1886,72 @@ func (m *mockRepository) InsertFeedbackOrigin(_ context.Context, o *feedbackOrig
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.origins = append(m.origins, o)
+	return nil
+}
+
+func (m *mockRepository) RunFeedbackOrigins(context.Context, string, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
+func (m *mockRepository) FeedbackOriginID(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func (m *mockRepository) UpdateFeedbackState(context.Context, string, func(*integrations.OriginState) (bool, bool)) error {
+	return nil
+}
+
+func (m *mockRepository) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
+	return nil, nil
+}
+
+func (m *mockRepository) RecordFeedbackWrite(context.Context, feedbackWrite) error { return nil }
+
+func (m *mockRepository) DropFeedbackWrite(context.Context, string) error { return nil }
+
+func (m *mockRepository) SupersedeFeedbackOrigins(context.Context, feedbackOrigin, []string, string) error {
+	return nil
+}
+
+func (m *mockRepository) FeedbackCursor() EventCursorStore { return m }
+
+func (m *mockRepository) FeedbackOrigin(_ context.Context, tenantID, id string) (*feedbackOrigin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, o := range m.origins {
+		if o.TenantID == tenantID && o.Origin.ID == id {
+			return o, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepository) FeedbackSuiteOwned(_ context.Context, tenantID, integration, suite string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.origins, func(o *feedbackOrigin) bool {
+		return o.TenantID == tenantID && o.Integration == integration && o.Origin.Created[integrations.CreatedCheckSuite] == suite
+	}), nil
+}
+
+func (m *mockRepository) RunDispatch(_ context.Context, tenantID, runID string) (string, string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, dr := range m.deliveryRuns {
+		if dr.TenantID == tenantID && dr.Status == RunStatusDispatched && dr.RunID != nil && *dr.RunID == runID {
+			return dr.DeliveryID, dr.TriggerID, true, nil
+		}
+	}
+	return "", "", false, nil
+}
+
+func (m *mockRepository) RecordFeedbackAction(ctx context.Context, a feedbackAction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	actor := ""
+	if claims, ok := token.ClaimsFromContext(ctx); ok {
+		actor = claims.Subject
+	}
+	m.actions, m.actionActors = append(m.actions, a), append(m.actionActors, actor)
 	return nil
 }

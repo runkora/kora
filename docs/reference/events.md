@@ -137,6 +137,7 @@ Category `triggers.feedback`.
 | Type | Recorded when |
 | --- | --- |
 | `triggers.feedback.write.v1` | A run's state was written, or failed to write, to the item a delivery came from. |
+| `triggers.feedback.action.v1` | A person pressed Stop or Re-run on a run's check. |
 
 ### Budgets
 

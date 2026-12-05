@@ -312,6 +312,29 @@ func TestGetRun(t *testing.T) {
 	}
 }
 
+func TestTerminateRun(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		err    error
+	}{
+		{http.StatusNoContent, nil},
+		{http.StatusForbidden, ErrForbidden},
+		{http.StatusNotFound, ErrRunNotFound},
+		{http.StatusBadGateway, ErrUpstreamUnavailable},
+	} {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization")
+			w.WriteHeader(tc.status)
+		}))
+		err := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard)).TerminateRun(context.Background(), "trigger-tok", "run-1")
+		srv.Close()
+		if !errors.Is(err, tc.err) || got != "DELETE /api/v1/runs/run-1 Bearer trigger-tok" {
+			t.Errorf("status %d: %v, request %q", tc.status, err, got)
+		}
+	}
+}
+
 func TestSendRunMessage_Success(t *testing.T) {
 	c, cap := newTestClient(t, http.StatusAccepted, "")
 

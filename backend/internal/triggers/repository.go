@@ -28,6 +28,7 @@ type Repository interface {
 	RoutingStore
 	EventCursorStore
 	FeedbackOriginStore
+	checkEventStore
 }
 
 // FeedbackOriginStore stores the origin a delivery came from. The follower

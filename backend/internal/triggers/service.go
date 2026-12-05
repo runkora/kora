@@ -113,6 +113,7 @@ type pipelineStore interface {
 	SetRetention(ctx context.Context, tenantID string, days int) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
 	InsertFeedbackOrigin(ctx context.Context, o *feedbackOrigin) error
+	checkEventStore
 }
 
 // Service implements the Triggers business logic.
@@ -142,6 +143,8 @@ type Service struct {
 	// runs the delivery starts. Unset, deliveries get no feedback.
 	integrations integrationLookup
 	feedback     *FeedbackFollower
+	// pressEval checks a check button presser's run scope. Unset fails every press.
+	pressEval scopeChecker
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run
