@@ -36,6 +36,20 @@ const (
 // FieldHeadSHA is the Fields key of the commit a check origin reports on.
 const FieldHeadSHA = "head_sha"
 
+// CreatedMessagePrefix starts the Created key of the message Report posted
+// about a run, followed by the run id. The writer records a message write for it.
+const CreatedMessagePrefix = "message/"
+
+// MessageError is a Report that failed on the message about its runs, so the
+// writer records the failure against the message.
+type MessageError struct {
+	Err error
+}
+
+func (e *MessageError) Error() string { return "post the run message: " + e.Err.Error() }
+
+func (e *MessageError) Unwrap() error { return e.Err }
+
 // Origin is the item an event came from.
 type Origin struct {
 	// Kind is OriginCheck for a pull request and OriginReaction for a message.
@@ -47,6 +61,9 @@ type Origin struct {
 	// Fields are the provider's ids: repository, head sha, comment id,
 	// channel, message ts and sender.
 	Fields map[string]string `json:"fields"`
+	// Thread identifies the conversation the item is in, or "". The origins
+	// of one thread share the message about each run.
+	Thread string `json:"thread,omitempty"`
 	// Created are the ids Report created on the item, keyed by the
 	// integration: a check run id per agent, a reaction id.
 	Created map[string]string `json:"created,omitempty"`

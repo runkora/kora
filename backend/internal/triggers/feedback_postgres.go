@@ -176,6 +176,33 @@ func (r *postgresRepository) ClaimFeedbackOrigins(ctx context.Context, limit int
 	`, limit, lease.Seconds())
 }
 
+// ThreadRunMessages returns the run message keys and ids that the other
+// origins of o's thread recorded in Created.
+func (r *postgresRepository) ThreadRunMessages(ctx context.Context, o feedbackOrigin) (map[string]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT e.key, e.value
+		FROM trigger_feedback_origins t, jsonb_each_text(COALESCE(t.origin->'created', '{}'::jsonb)) e
+		WHERE t.tenant_id = $1 AND t.integration = $2 AND t.origin->>'thread' = $3 AND t.id <> $4
+		  AND starts_with(e.key, $5)
+	`, o.TenantID, o.Integration, o.Origin.Thread, o.Origin.ID, integrations.CreatedMessagePrefix)
+	if err != nil {
+		return nil, fmt.Errorf("query thread run messages: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var key, id string
+		if err := rows.Scan(&key, &id); err != nil {
+			return nil, fmt.Errorf("scan thread run message: %w", err)
+		}
+		out[key] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read thread run messages: %w", err)
+	}
+	return out, nil
+}
+
 // RecordFeedbackWrite stores the ids a write created and its result, with one
 // write event per run. A sent state stops being the unsent one only when no
 // newer state replaced it during the write.
@@ -210,15 +237,23 @@ func (r *postgresRepository) RecordFeedbackWrite(ctx context.Context, w feedback
 		if _, err := tx.Exec(ctx, sql, args...); err != nil {
 			return fmt.Errorf("record feedback write: %w", err)
 		}
-		for _, run := range w.Runs {
-			if err := events.Publish(ctx, r.pool, events.Event{
+		publish := func(run integrations.RunState, target, outcome, reason string) error {
+			return events.Publish(ctx, r.pool, events.Event{
 				Type: events.FeedbackWrite, Tenant: w.Origin.TenantID, Subject: "deliveries/" + w.Origin.DeliveryID,
 				RunID: run.RunID, Agent: run.Agent,
 				Entity: events.FeedbackWritePayload{
 					ID: w.Origin.Origin.ID, Integration: w.Origin.Integration, Provider: w.Origin.Provider,
-					DeliveryID: w.Origin.DeliveryID, RunID: run.RunID, Target: w.Target, Outcome: w.Outcome, Reason: w.Reason,
+					DeliveryID: w.Origin.DeliveryID, RunID: run.RunID, Target: target, Outcome: outcome, Reason: reason,
 				},
-			}); err != nil {
+			})
+		}
+		for _, run := range w.Runs {
+			if err := publish(run, w.Target, w.Outcome, w.Reason); err != nil {
+				return err
+			}
+		}
+		for _, run := range w.Messages {
+			if err := publish(run, feedbackTargetMessage, feedbackWritten, ""); err != nil {
 				return err
 			}
 		}

@@ -124,6 +124,25 @@ func (c *Client) ReactionsAdd(ctx context.Context, apiURL, token, channel, ts, e
 	return c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/reactions.add", token, form, &out, &out)
 }
 
+// ReactionsRemove removes the bot's emoji reaction from a message (reactions.remove).
+func (c *Client) ReactionsRemove(ctx context.Context, apiURL, token, channel, ts, emoji string) error {
+	var out result
+	form := url.Values{"channel": {channel}, "timestamp": {ts}, "name": {emoji}}
+	return c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/reactions.remove", token, form, &out, &out)
+}
+
+// PostEphemeral posts a message only user sees (chat.postEphemeral) and returns its ts.
+func (c *Client) PostEphemeral(ctx context.Context, apiURL, token, channel, user, threadTS, text string) (string, error) {
+	form := url.Values{"channel": {channel}, "user": {user}, "text": {text}}
+	set(form, "thread_ts", threadTS)
+	var out struct {
+		result
+		MessageTS string `json:"message_ts"`
+	}
+	err := c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/chat.postEphemeral", token, form, &out, &out.result)
+	return out.MessageTS, err
+}
+
 // UsersList reads a page of workspace members (users.list).
 func (c *Client) UsersList(ctx context.Context, apiURL, token, cursor string, limit int) ([]User, string, error) {
 	args := url.Values{"limit": {strconv.Itoa(limit)}}

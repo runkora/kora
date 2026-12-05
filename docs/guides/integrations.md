@@ -83,6 +83,7 @@ spec:
 - **`accountLinking`:** the app's OAuth client. Add `users:read` under the app's user token scopes. A person who links grants it, and kora reads their Slack name with it and then discards the token.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
 - **`endpoints.mcp`:** another MCP server for Slack tools. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
+- **`feedback.enabled`:** set `false` to write no run state back to Slack. See [Show run state on Slack](#show-run-state-on-slack).
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
 
@@ -282,6 +283,15 @@ A delivery from a GitHub integration that starts or joins runs shows their state
 - **Stop and Re-run:** a working check run carries a **Stop run** button, and GitHub's **Re-run** on a check run starts its agent again on the same event. A press acts as the presser's linked kora account and needs that account's `agents:runs:<agent>:write` scope. A Re-run also needs that scope for every agent the trigger starts now, and the presser must pass the trigger's sender restriction. The presser needs a live kora session in the tenant: a person who has not signed in within the refresh token lifetime, or whose sessions were revoked, is refused. A press from an unlinked account, or from one without the scope, changes nothing. Each press records a `triggers.feedback.action.v1` event.
 
 The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions and the `check_run` event, and a `github.permissions` ceiling must include them. A failed write records a `triggers.feedback.write.v1` event and changes no run. A `check_run` or `check_suite` trigger does not fire for kora's own check runs. Set `feedback.enabled: false` to write nothing back.
+
+## Show run state on Slack
+
+A mention or a direct message that starts or joins runs shows their state on that message. A reply in a thread shows the state of the runs it joined on the reply itself.
+
+- **Reaction:** one reaction shows all the runs: `eyes` while a run works, `x` when a run failed or ran out of budget, including a run that waits for a reply after a failed turn, `hourglass_flowing_sand` while a run waits for a reply, and `white_check_mark` when every run succeeded. A reply that resumes a waiting run moves the reaction back to `eyes`.
+- **Run link:** when a run of the message starts working, the sender gets an ephemeral message in the thread with a link to the run. A thread gets one link per run: a reply that joins a run the thread already has a link for gets none, and a reply that starts a new run gets that run's link.
+
+The bot token needs the `reactions:write` and `chat:write` scopes, and the bot must be a member of the channel. An integration without `slack.botTokenRef` writes nothing back. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
 
 ## Give agents access
 

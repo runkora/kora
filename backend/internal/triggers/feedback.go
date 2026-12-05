@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -68,7 +69,12 @@ type feedbackWrite struct {
 	RetryAt *time.Time
 	// Runs are the runs the write changed, one event each.
 	Runs []integrations.RunState
+	// Messages are the runs whose link the write posted, one message event each.
+	Messages []integrations.RunState
 }
+
+// feedbackTargetMessage is the target of a posted message about a run.
+const feedbackTargetMessage = "message"
 
 // ─── Integration registry ────────────────────────────────────────────────────
 
@@ -152,13 +158,14 @@ type integrationLookup interface {
 }
 
 // feedbackFor returns the Feedback of a tenant's integration when the
-// integration writes feedback.
+// integration writes feedback and has a connection to mint from, which a
+// Slack integration without a bot token lacks.
 func feedbackFor(reg integrationLookup, tenantID, name string) (registeredIntegration, integrations.Feedback, bool) {
 	if reg == nil || name == "" {
 		return registeredIntegration{}, nil, false
 	}
 	entry, ok := reg.get(tenantID, name)
-	if !ok || !entry.Feedback {
+	if !ok || !entry.Feedback || entry.Connection == "" {
 		return entry, nil, false
 	}
 	def, ok := integrations.ByProvider(entry.Provider)
@@ -416,6 +423,7 @@ type feedbackWriteStore interface {
 	RecordFeedbackWrite(ctx context.Context, w feedbackWrite) error
 	DropFeedbackWrite(ctx context.Context, id string) error
 	SupersedeFeedbackOrigins(ctx context.Context, o feedbackOrigin, agents []string, sha string) error
+	ThreadRunMessages(ctx context.Context, o feedbackOrigin) (map[string]string, error)
 }
 
 // connectionMinter asks the egress gateway for a token minted from a connection.
@@ -509,9 +517,16 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 		}
 		return
 	}
-	rec := feedbackWrite{Origin: o, Target: feedbackTarget(o.Origin.Kind), Outcome: feedbackWritten, Runs: changedRuns(o)}
 	writeCtx, cancel := context.WithTimeout(ctx, feedbackLease/2)
 	defer cancel()
+	o, err := w.withThreadMessages(writeCtx, o)
+	if err != nil {
+		// The claim's lease runs out and the origin is claimed again.
+		w.logger.Error(ctx, "failed to read the run messages of a feedback thread", logging.Field{Key: "origin_id", Value: o.Origin.ID},
+			logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	rec := feedbackWrite{Origin: o, Target: feedbackTarget(o.Origin.Kind), Outcome: feedbackWritten, Runs: changedRuns(o)}
 	tok, err := w.minter.MintNarrowedToken(writeCtx, o.TenantID, entry.Connection, fb.Permissions())
 	if err != nil {
 		err = fmt.Errorf("mint feedback token: %w", err)
@@ -521,9 +536,12 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 		origin, err = fb.Report(writeCtx, integrations.Writer{
 			Token: tok.Token, APIURL: entry.APIURL, Client: w.client(entry), Product: w.product, Logger: w.logger,
 		}, o.Origin, *o.Desired)
-		rec.Origin.Origin = origin
+		rec.Origin.Origin, rec.Messages = origin, postedMessages(o, origin)
 		if err != nil {
 			rec.Outcome, rec.Reason, rec.RetryAt = feedbackFailed, feedbackReason(err), w.retryAt(o, err)
+			if errors.As(err, new(*integrations.MessageError)) {
+				rec.Target = feedbackTargetMessage
+			}
 		}
 	}
 	w.log(ctx, rec, err)
@@ -535,6 +553,30 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 	if err == nil {
 		w.supersede(ctx, o)
 	}
+}
+
+// withThreadMessages adds to the origin the messages other origins of its
+// thread posted about its runs, so a thread gets one message per run.
+func (w *FeedbackWriter) withThreadMessages(ctx context.Context, o feedbackOrigin) (feedbackOrigin, error) {
+	if o.Origin.Thread == "" {
+		return o, nil
+	}
+	sent, err := w.repo.ThreadRunMessages(ctx, o)
+	if err != nil {
+		return o, fmt.Errorf("read thread run messages: %w", err)
+	}
+	created := maps.Clone(o.Origin.Created)
+	for _, r := range o.Desired.Runs {
+		key := integrations.CreatedMessagePrefix + r.RunID
+		if sent[key] != "" && created[key] == "" {
+			if created == nil {
+				created = map[string]string{}
+			}
+			created[key] = sent[key]
+		}
+	}
+	o.Origin.Created = created
+	return o, nil
 }
 
 // supersede marks older check origins of the same subject superseded when a
@@ -645,6 +687,18 @@ func changedRuns(o feedbackOrigin) []integrations.RunState {
 	}
 	if len(out) == 0 {
 		return o.Desired.Runs
+	}
+	return out
+}
+
+// postedMessages are the runs that Report gave a message key in after.
+func postedMessages(o feedbackOrigin, after integrations.Origin) []integrations.RunState {
+	var out []integrations.RunState
+	for _, r := range o.Desired.Runs {
+		key := integrations.CreatedMessagePrefix + r.RunID
+		if after.Created[key] != "" && o.Origin.Created[key] == "" {
+			out = append(out, r)
+		}
 	}
 	return out
 }
