@@ -8,6 +8,8 @@ func TestReaction(t *testing.T) {
 	waiting := run(PhaseWaiting, OutcomeSuccess)
 	failed := run(PhaseEnded, OutcomeFailure)
 	paused := run(PhaseEnded, OutcomeActionRequired)
+	erroredIdle := run(PhaseWaiting, OutcomeFailure)
+	pausedIdle := run(PhaseWaiting, OutcomeActionRequired)
 	done := run(PhaseEnded, OutcomeSuccess)
 	cancelled := run(PhaseEnded, OutcomeCancelled)
 	tests := []struct {
@@ -17,7 +19,10 @@ func TestReaction(t *testing.T) {
 	}{
 		{"working wins", []RunState{failed, waiting, working}, ReactionWorking},
 		{"queued is working", []RunState{run(PhaseQueued, ""), done}, ReactionWorking},
-		{"waiting comes before failed", []RunState{failed, waiting}, ReactionWaiting},
+		{"failed comes before waiting", []RunState{failed, waiting}, ReactionFailed},
+		{"a waiting run whose turn errored is failed", []RunState{erroredIdle, done}, ReactionFailed},
+		{"a waiting run the loop guard paused is failed", []RunState{pausedIdle}, ReactionFailed},
+		{"waiting", []RunState{waiting, done}, ReactionWaiting},
 		{"failed", []RunState{done, failed}, ReactionFailed},
 		{"action required is failed", []RunState{done, paused}, ReactionFailed},
 		{"succeeded counts cancelled", []RunState{done, cancelled}, ReactionSucceeded},

@@ -112,13 +112,14 @@ type ReactionState string
 // The reaction states, in the order their rules apply.
 const (
 	ReactionWorking   ReactionState = "working"
-	ReactionWaiting   ReactionState = "waiting"
 	ReactionFailed    ReactionState = "failed"
+	ReactionWaiting   ReactionState = "waiting"
 	ReactionSucceeded ReactionState = "succeeded"
 )
 
 // Reaction returns the state a reaction origin shows: the first rule that
-// matches of working, waiting, failed and succeeded.
+// matches of working, failed, waiting and succeeded. A waiting run whose turn
+// failed counts as failed.
 func Reaction(runs []RunState) ReactionState {
 	has := func(match func(RunState) bool) bool {
 		return slices.ContainsFunc(runs, match)
@@ -126,10 +127,10 @@ func Reaction(runs []RunState) ReactionState {
 	switch {
 	case has(func(r RunState) bool { return r.Phase == PhaseQueued || r.Phase == PhaseWorking }):
 		return ReactionWorking
-	case has(func(r RunState) bool { return r.Phase == PhaseWaiting }):
-		return ReactionWaiting
 	case has(func(r RunState) bool { return r.Outcome == OutcomeFailure || r.Outcome == OutcomeActionRequired }):
 		return ReactionFailed
+	case has(func(r RunState) bool { return r.Phase == PhaseWaiting }):
+		return ReactionWaiting
 	default:
 		return ReactionSucceeded
 	}
