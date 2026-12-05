@@ -1209,6 +1209,25 @@ func (s *RunService) RunChain(ctx context.Context, runID, tenant, agent string) 
 	return agentRunChain(ctx, s.repo, runID, tenant, agent)
 }
 
+// RunFeedback returns a run of tenant with its cost, for the state kora-triggers
+// writes back to an integration (docs/adr/2026-12-05-integration-feedback.md).
+// A run of another tenant is ErrNotFound.
+func (s *RunService) RunFeedback(ctx context.Context, runID, tenant string) (*Run, error) {
+	run, err := s.repo.GetRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if run.TenantID != tenant {
+		return nil, ErrNotFound
+	}
+	usage, err := s.repo.RunUsageTotals(ctx, tenant, []string{run.ID})
+	if err != nil {
+		return nil, fmt.Errorf("get run usage: %w", err)
+	}
+	run.Usage = usage[run.ID]
+	return run, nil
+}
+
 // ErrNoSandbox reports that a run has no sandbox. Distinct from a lookup
 // failure: the caller routes work locally for the former and refuses for the
 // latter.

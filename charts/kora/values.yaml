@@ -1099,6 +1099,8 @@ triggers:
     pullPolicy: ""
   # -- Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it.
   tenantsConfigMap: kora-tenants
+  # -- Operator-owned integration registry ConfigMap; the service reads each integration's feedback switch, API URL and connection from it.
+  integrationsConfigMap: kora-integrations
   replicas: 1
   resources:
     requests:

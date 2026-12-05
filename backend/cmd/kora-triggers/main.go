@@ -36,6 +36,7 @@ import (
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
 	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/runkora/kora/backend/internal/platform/clients/inference"
@@ -250,6 +251,18 @@ func initController(
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
 	consumer.Start(ctx)
 
+	// Integration feedback: a delivery records its origin, the follower sets
+	// the state of its runs from their events, and the writer sends that state
+	// with a token the egress gateway mints (docs/adr/2026-12-05-integration-feedback.md).
+	integrationRegistry := triggers.NewIntegrationRegistry(tc.Current.Kubernetes.IntegrationRegistryPath, logger)
+	follower := triggers.NewFeedbackFollower(repo, agentsClient, selfToken, tc.Current.Feedback.ConsoleURL, logger)
+	svc.SetFeedback(integrationRegistry, follower)
+	followerConsumer := triggers.NewFeedbackConsumer(follower, repo.FeedbackCursor(), events, storage.NewSessionLocker(db.Pool()), logger)
+	followerConsumer.Start(ctx)
+	feedbackWriter := triggers.NewFeedbackWriter(repo, integrationRegistry,
+		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), b.ProductName(), logger)
+	feedbackWriter.Start(ctx)
+
 	// The cron scheduler fires time-driven triggers. It is safe to run on every
 	// replica: each tick inserts its delivery under a unique (trigger_id,
 	// scheduled_at) key before dispatching, so a losing replica simply stops.
@@ -266,6 +279,8 @@ func initController(
 		// Let an in-flight dispatch and event fan-out finish rather than cutting them in half.
 		worker.Wait(shutdownCtx)
 		consumer.Wait(shutdownCtx)
+		followerConsumer.Wait(shutdownCtx)
+		feedbackWriter.Wait(shutdownCtx)
 	}(ctx)
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())

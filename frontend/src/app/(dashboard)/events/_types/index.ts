@@ -29,7 +29,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'triggers',
     label: 'Triggers',
-    categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery'],
+    categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery', 'triggers.feedback'],
   },
   { value: 'budgets', label: 'Budgets', categories: ['inference.budget', 'policy.tenant_budget'] },
   {

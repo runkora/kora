@@ -164,6 +164,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /internal/runs/{id}/sandbox", c.handleGetRunSandbox)
 	mux.Handle("GET /internal/runs/{id}/trace-parent", c.handleGetRunTraceParent)
 	mux.Handle("GET /internal/runs/{id}/chain", c.handleGetRunChain)
+	mux.Handle("GET /internal/runs/{id}/feedback", c.handleGetRunFeedback)
 	mux.Handle("GET /internal/runs/{id}/environments", c.handleListRunEnvironments)
 }
 
@@ -1108,6 +1109,29 @@ func (c *Controller) handleGetRunChain(w http.ResponseWriter, r *http.Request) {
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{
 		"caused_by": chain.causedBy, "chain_depth": chain.depth, "trigger_ids": triggers,
+	})
+}
+
+// handleGetRunFeedback returns the state, summary and cost of a run of the
+// tenant in the query, for the state kora-triggers writes back to an integration.
+func (c *Controller) handleGetRunFeedback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !mw.IsSystemCaller(ctx, runChainCaller) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "caller is not authorized to read a run's feedback", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	run, err := c.runs.RunFeedback(ctx, r.PathValue("id"), r.URL.Query().Get("tenant"))
+	if errors.Is(err, ErrNotFound) {
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil), nil)
+		return
+	}
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to read the run", nil), err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{
+		"agent": run.AgentSlug, "state": run.State, "summary": run.Summary, "cost_usd": run.Usage.CostUSD,
 	})
 }
 

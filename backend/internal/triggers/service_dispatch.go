@@ -177,6 +177,11 @@ func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, stat
 	_ = s.repo.UpdateDeliveryOutcome(ctx, deliveryID, StatusDispatched, &t.ID, &runID, nil)
 	s.noteSuccess(ctx, t)
 	s.outcomes.derive(ctx, deliveryID)
+	// The run's events can reach the feedback follower before this row exists,
+	// and a joined run may send no event after it.
+	if s.feedback != nil {
+		s.feedback.started(ctx, t.TenantID, deliveryID, runID)
+	}
 
 	s.logger.Info(ctx, "trigger dispatched delivery",
 		logging.Field{Key: "trigger_id", Value: t.ID},

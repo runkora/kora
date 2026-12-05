@@ -70,6 +70,20 @@ type IntegrationSpec struct {
 	AccountLinking *IntegrationAccountLinking `json:"accountLinking,omitempty"`
 	// +optional
 	Endpoints IntegrationEndpoints `json:"endpoints,omitempty"`
+	// Feedback writes the state of the runs a delivery started back to the
+	// item the event came from.
+	// +optional
+	Feedback *IntegrationFeedback `json:"feedback,omitempty"`
+}
+
+// IntegrationFeedback switches feedback for every trigger on the integration.
+//
+// +kubebuilder:object:generate=true
+type IntegrationFeedback struct {
+	// Enabled false writes nothing back to the outside system.
+	// +kubebuilder:default=true
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // IntegrationGitHub is a GitHub App installation on one organization or user.

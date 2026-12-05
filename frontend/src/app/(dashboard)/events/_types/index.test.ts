@@ -94,6 +94,7 @@ describe('filterParams', () => {
       'triggers.trigger',
       'triggers.source',
       'triggers.delivery',
+      'triggers.feedback',
     ]);
     expect(params.getAll('agent')).toEqual(['triage', 'pr-reviewer']);
     expect(params.get('q')).toBe('sandbox');

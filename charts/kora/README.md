@@ -603,6 +603,7 @@ Kubernetes: `>=1.34.0-0`
 | triggers.image.registry | string | `""` |  |
 | triggers.image.repository | string | `"kora-triggers"` |  |
 | triggers.image.tag | string | `""` |  |
+| triggers.integrationsConfigMap | string | `"kora-integrations"` | Operator-owned integration registry ConfigMap; the service reads each integration's feedback switch, API URL and connection from it. |
 | triggers.nodeSelector | object | `{}` |  |
 | triggers.podAnnotations | object | `{}` |  |
 | triggers.podLabels | object | `{}` |  |

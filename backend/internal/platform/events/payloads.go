@@ -49,6 +49,9 @@ var enums = map[string][]string{
 	"resource_source":       {"api", "crd"},
 	"delivery_status":       {"failed", "denied"},
 	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "agents_unavailable", "timeout", "dispatch_failed"},
+	"feedback_target":       {"check_run", "reaction", "message"},
+	"feedback_outcome":      {"written", "failed"},
+	"feedback_reason":       {"permission_denied", "not_found", "rate_limited", "mint_failed", "upstream_error"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
@@ -206,6 +209,18 @@ type DeliveryPayload struct {
 	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery is from, linked to the account that caused it."`
 	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
 	SenderMatch      string `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
+}
+
+// FeedbackWritePayload is one write of a run's state to the item a delivery came from.
+type FeedbackWritePayload struct {
+	ID          string `json:"id" doc:"The feedback origin."`
+	Integration string `json:"integration" doc:"The Integration the write went through."`
+	Provider    string `json:"provider" doc:"The Integration's provider."`
+	DeliveryID  string `json:"delivery_id" doc:"The delivery the item came with."`
+	RunID       string `json:"run_id" doc:"The run whose state was written."`
+	Target      string `json:"target" doc:"What the write changed on the item." enum:"feedback_target"`
+	Outcome     string `json:"outcome" doc:"Whether the write succeeded." enum:"feedback_outcome"`
+	Reason      string `json:"reason,omitempty" doc:"Why the write failed." enum:"feedback_reason"`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.

@@ -281,6 +281,37 @@ func TestRunChain(t *testing.T) {
 	}
 }
 
+func TestGetRun(t *testing.T) {
+	summary := "Reviewed the change."
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   RunFeedback
+		err    error
+	}{
+		{http.StatusOK, `{"agent":"triage","state":"completed","summary":"Reviewed the change.","cost_usd":0.5}`,
+			RunFeedback{Agent: "triage", State: "completed", Summary: &summary, CostUSD: 0.5}, nil},
+		{http.StatusForbidden, `{}`, RunFeedback{}, ErrForbidden},
+		{http.StatusNotFound, `{}`, RunFeedback{}, ErrRunNotFound},
+		{http.StatusServiceUnavailable, `{}`, RunFeedback{}, ErrUpstreamUnavailable},
+	} {
+		var gotURL string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotURL = r.URL.String()
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		got, err := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard)).GetRun(context.Background(), "tok", "run-1", "t-1")
+		srv.Close()
+		if !errors.Is(err, tc.err) || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("status %d: got %+v, %v; want %+v, %v", tc.status, got, err, tc.want, tc.err)
+		}
+		if gotURL != "/internal/runs/run-1/feedback?tenant=t-1" {
+			t.Errorf("status %d: request %s", tc.status, gotURL)
+		}
+	}
+}
+
 func TestSendRunMessage_Success(t *testing.T) {
 	c, cap := newTestClient(t, http.StatusAccepted, "")
 
