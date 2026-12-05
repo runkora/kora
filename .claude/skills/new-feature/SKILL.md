@@ -249,8 +249,8 @@ Planning is done. Summarise and stop:
 - The branch (`feat/{slug}`) and the two committed docs with their paths.
 - A short **implementation outline** — the packages/files likely to change and a rough task order,
   drawn from the ADR. A map for the next step, *not* code.
-- Remind the user that implementation is the separate next step (their call), and that `make check`
-  must pass before any PR.
+- Remind the user that implementation is the separate next step (their call), that `make check`
+  must pass on each commit, and that CI must be green before merge.
 
 Do not start coding, scaffold packages, or open a PR. If the user says "now build it", that's a new
 piece of work that begins from the approved ADR.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prints the make check groups (backend, go, docs, frontend, uncached) that the change since the merge base with main needs,
-# and vitest-changed=<base> when vitest can run only the tests the change reaches.
+# Prints the make check groups (backend, docs, frontend, uncached) that the change since the merge base with main needs,
+# gotest=<packages> for the backend group, and vitest-changed=<base> when vitest can run only the tests the change reaches.
 # A path outside the known groups, no merge base, or no changes selects every group.
 
 set -euo pipefail
@@ -9,8 +9,20 @@ CDPATH='' cd -- "$(dirname "$0")/.."
 
 all() {
   echo "check scope: all ($1)" >&2
-  echo "backend go docs frontend"
+  echo " backend docs frontend"
   exit 0
+}
+
+# The Go package folder of a changed backend file: the file's folder for Go code, else the nearest folder above it
+# with Go files. testdata and embedded files belong to the package that reads them.
+package_dir() {
+  local d=${1%/*}
+  case "$1" in
+    */testdata/*) d=${1%%/testdata/*} ;;
+    *.go) echo ".${d#backend}"; return ;;
+  esac
+  while [ "$d" != backend ] && ! compgen -G "$d/*.go" > /dev/null; do d=${d%/*}; done
+  echo ".${d#backend}"
 }
 
 # Given both refs, merge-base picks the newer base. A stale origin/main cannot hide a reverted main change.
@@ -25,7 +37,7 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 
 [ -z "$changed" ] && all "no changed files"
 
-backend="" go="" docs="" frontend="" uncached="" every="" allvitest=""
+backend="" docs="" frontend="" uncached="" every="" allvitest="" alltests="" packages=""
 while IFS= read -r path; do
   case "$path" in
     # A backend test reads this guide. The go test cache ignores files outside backend/: uncached marks the tests to rerun.
@@ -50,8 +62,16 @@ while IFS= read -r path; do
   case "$path" in
     *.md) docs=$path ;;
   esac
+  # The Go tests run for the packages that hold a changed file, not for the packages that import them.
+  # go.mod, go.sum and the Dockerfiles that tests read sit at the module root: a change there runs every package's tests.
   case "$path" in
-    *.go | */go.mod | */go.sum) go=$path ;;
+    backend/*/*) packages="$packages $(package_dir "$path")" ;;
+    backend/*) alltests=$path ;;
+  esac
+  # The bundle test parses the scope declarations in every backend source file.
+  case "$path" in
+    backend/*_test.go) ;;
+    backend/cmd/*.go | backend/internal/*.go) packages="$packages ./internal/policyservice/bundle" ;;
   esac
   # vitest --changed finds the tests that import a changed module. Setup files, config, the lockfile and files
   # that tests read from disk (tokens.css, manifest.json) are outside that graph: a change to one runs every test.
@@ -72,8 +92,16 @@ deleted_frontend=$(grep '^frontend/' <<< "$deleted" || true)
 
 if [ -n "$every" ]; then
   echo "check scope: all ($every)" >&2
-  backend=$every go=$every docs=$every frontend=$every allvitest=$every
+  backend=$every docs=$every frontend=$every allvitest=$every
 fi
+
+# A change to the module root, the check machinery or a file outside backend/ that tests read runs every package's tests.
+if [ -n "$every$uncached$alltests" ]; then
+  gotest="gotest=./..."
+else
+  gotest="gotest=$(tr ' ' '\n' <<< "$packages" | sort -u | paste -sd, - | sed 's/^,//')"
+fi
+[ -n "$backend" ] && echo "check scope: Go tests in ${gotest#gotest=}" >&2 || gotest=""
 
 if [ -n "$frontend" ] && [ -z "$allvitest" ]; then
   echo "check scope: vitest runs the tests the change reaches (since ${base:0:12})" >&2
@@ -83,7 +111,7 @@ else
 fi
 
 groups=""
-for g in backend go docs frontend uncached; do
+for g in backend docs frontend uncached; do
   path=${!g}
   if [ -n "$path" ]; then
     echo "check scope: $g (e.g. $path)" >&2
@@ -92,4 +120,4 @@ for g in backend go docs frontend uncached; do
     echo "check scope: skip $g (no changes)" >&2
   fi
 done
-echo "$groups $vitest"
+echo "$groups $gotest $vitest"
