@@ -112,6 +112,7 @@ type pipelineStore interface {
 	SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error
 	SetRetention(ctx context.Context, tenantID string, days int) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
+	InsertFeedbackOrigin(ctx context.Context, o *feedbackOrigin) error
 }
 
 // Service implements the Triggers business logic.
@@ -137,6 +138,10 @@ type Service struct {
 	senderLinks senderLinks
 	senderToken func(context.Context) (string, error)
 	objectKeys  objectKeys
+	// integrations and feedback capture a delivery's origin and give it the
+	// runs the delivery starts. Unset, deliveries get no feedback.
+	integrations integrationLookup
+	feedback     *FeedbackFollower
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run

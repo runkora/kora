@@ -9,8 +9,12 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// consumerLockKey names the advisory lock that admits one consumer at a time.
-const consumerLockKey = "kora_triggers_event_consumer"
+// The advisory locks that admit one event trigger consumer and one feedback
+// follower at a time. Separate locks let a slow provider hold only feedback.
+const (
+	consumerLockKey = "kora_triggers_event_consumer"
+	followerLockKey = "kora_triggers_feedback_follower"
+)
 
 // eventStream is the kora-events internal stream.
 type eventStream interface {
@@ -35,6 +39,12 @@ type EventConsumer struct {
 	stream  eventStream
 	locker  sessionLocker
 	logger  logging.Logger
+	lockKey string
+	// categories limits the stream, and nil reads every event.
+	categories []string
+	// fromHead starts a consumer with no cursor at the log's current head
+	// rather than replaying it.
+	fromHead bool
 	// retry is how long a replica waits to try the lock again, or to reopen a failed stream.
 	retry   time.Duration
 	stopped chan struct{}
@@ -42,7 +52,17 @@ type EventConsumer struct {
 
 // NewEventConsumer returns a consumer that has not started.
 func NewEventConsumer(handler eventHandler, cursor EventCursorStore, stream eventStream, locker sessionLocker, logger logging.Logger) *EventConsumer {
-	return &EventConsumer{handler: handler, cursor: cursor, stream: stream, locker: locker, logger: logger, retry: 10 * time.Second, stopped: make(chan struct{})}
+	return &EventConsumer{handler: handler, cursor: cursor, stream: stream, locker: locker, logger: logger,
+		lockKey: consumerLockKey, retry: 10 * time.Second, stopped: make(chan struct{})}
+}
+
+// NewFeedbackConsumer returns a consumer of run events for the feedback
+// follower, with its own lock and cursor. A new cursor starts at the log's
+// head: origins exist only for new deliveries, so older run events have none.
+func NewFeedbackConsumer(follower *FeedbackFollower, cursor EventCursorStore, stream eventStream, locker sessionLocker, logger logging.Logger) *EventConsumer {
+	c := NewEventConsumer(follower, cursor, stream, locker, logger)
+	c.lockKey, c.categories, c.fromHead = followerLockKey, []string{"agents.run"}, true
+	return c
 }
 
 // Start runs the consumer until ctx ends.
@@ -70,7 +90,7 @@ func (c *EventConsumer) Wait(ctx context.Context) {
 
 // consumeWhileHeld takes the lock and reads the stream until the lock or ctx is lost.
 func (c *EventConsumer) consumeWhileHeld(ctx context.Context) {
-	held, release, ok, err := c.locker.TryLock(ctx, consumerLockKey)
+	held, release, ok, err := c.locker.TryLock(ctx, c.lockKey)
 	if err != nil {
 		if ctx.Err() == nil {
 			c.logger.Error(ctx, "event consumer could not try its lock", logging.Field{Key: "error", Value: err.Error()})
@@ -102,7 +122,13 @@ func (c *EventConsumer) consume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.stream.Stream(ctx, eventsclient.Query{After: after}, func(rec eventsclient.Record) error {
+	q := eventsclient.Query{After: after, Categories: c.categories, Live: after == 0 && c.fromHead}
+	if q.Live {
+		// The start position is stored before any event, so a stream that
+		// fails before its first event resumes there rather than at a newer head.
+		q.Position = func(seq int64) error { return c.cursor.AdvanceEventCursor(ctx, seq) }
+	}
+	return c.stream.Stream(ctx, q, func(rec eventsclient.Record) error {
 		if err := c.handler.HandleEvent(ctx, rec.Event); err != nil {
 			return fmt.Errorf("handle event %d: %w", rec.Seq, err)
 		}

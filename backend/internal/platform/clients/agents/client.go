@@ -458,6 +458,49 @@ func (c *Client) RunTraceParent(ctx context.Context, bearer, runID string) (stri
 	}
 }
 
+// RunFeedback is the state, summary and cost of a run.
+type RunFeedback struct {
+	Agent   string  `json:"agent"`
+	State   string  `json:"state"`
+	Summary *string `json:"summary"`
+	CostUSD float64 `json:"cost_usd"`
+}
+
+// GetRun returns the state, summary and cost of a run of tenant. A run of
+// another tenant returns ErrRunNotFound. Only the kora-triggers SYSTEM token may call it.
+func (c *Client) GetRun(ctx context.Context, bearer, runID, tenant string) (RunFeedback, error) {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/internal/runs/{runID}/feedback", Params: []string{runID},
+		Query: url.Values{"tenant": {tenant}}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return RunFeedback{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var out RunFeedback
+		if err := c.DecodeJSON(span, resp, &out); err != nil {
+			return RunFeedback{}, fmt.Errorf("decode run feedback response: %w", err)
+		}
+		return out, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return RunFeedback{}, c.HandleErrorResponse(span, resp, ErrForbidden)
+	case http.StatusNotFound:
+		return RunFeedback{}, c.HandleErrorResponse(span, resp, ErrRunNotFound)
+	default:
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return RunFeedback{}, c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+		}
+		return RunFeedback{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
 // RunChain is the event chain a run is in. It is empty for a run in none.
 type RunChain struct {
 	CausedBy   string   `json:"caused_by"`

@@ -143,3 +143,38 @@ func TestHandleGetRunChain(t *testing.T) {
 		})
 	}
 }
+
+// Only kora-triggers reads a run's feedback, and only for a run of the named tenant.
+func TestHandleGetRunFeedback(t *testing.T) {
+	c, repo, _, _ := newTestController(t)
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", AgentSlug: "triage", State: RunStateIdle})
+
+	consumer := principalClaims(token.PrincipalTypeSystem, "kora-triggers")
+	cases := []struct {
+		name   string
+		query  string
+		claims *token.PlatformClaims
+		status int
+		body   string
+	}{
+		{"the tenant's run", "tenant=t-1", consumer, http.StatusOK, `{"agent":"triage","cost_usd":0,"state":"idle","summary":null}`},
+		{"another tenant", "tenant=t-2", consumer, http.StatusNotFound, ""},
+		{"other system component", "tenant=t-1", principalClaims(token.PrincipalTypeSystem, "egress-gateway"), http.StatusForbidden, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/internal/runs/run-1/feedback?"+tc.query, http.NoBody)
+			req.SetPathValue("id", "run-1")
+			req = req.WithContext(token.WithClaims(req.Context(), tc.claims))
+			w := httptest.NewRecorder()
+			c.handleGetRunFeedback(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("status = %d, want %d; body: %s", w.Code, tc.status, w.Body.String())
+			}
+			if got := strings.TrimSpace(w.Body.String()); tc.body != "" && got != tc.body {
+				t.Errorf("body = %s, want %s", got, tc.body)
+			}
+		})
+	}
+}

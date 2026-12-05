@@ -17,6 +17,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	dv1 "github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -749,6 +750,9 @@ func TestIntegrationRegistry(t *testing.T) {
 		g.WebhookPath != "/api/v1/webhooks/src-1" || g.ReadySince == nil || g.Fault != nil || g.AccountLinking == nil || *g.AccountLinking != wantLinking {
 		t.Errorf("github entry = %+v linking = %+v", g, g.AccountLinking)
 	}
+	if !g.Feedback || g.APIURL != "https://ghe.example.org/api/v3" {
+		t.Errorf("github feedback = %v api_url = %q, want feedback on and the declared API", g.Feedback, g.APIURL)
+	}
 	s := entries[1]
 	if s.DisplayName != "Engineering" || s.ReadySince != nil || s.Fault == nil || s.Fault.Kind != faultNeedsSetup || s.Fault.Reason != "Client secret is missing" ||
 		s.AccountLinking == nil || !s.AccountLinking.EmailMatching || s.AccountLinking.ExternalAccount != "T04E8R1LP" ||
@@ -781,6 +785,25 @@ func TestIntegrationRegistry(t *testing.T) {
 	}
 	if entries := f.registry(t); len(entries) != 1 || entries[0].Name != sl.Name {
 		t.Errorf("entries after delete = %+v", entries)
+	}
+}
+
+// spec.feedback.enabled defaults to true, false turns feedback off, and a
+// provider with no Feedback never has it.
+func TestIntegrationEntryFeedback(t *testing.T) {
+	github, _ := integrations.ByProvider("github")
+	gh := githubIntegration()
+	if e := integrationEntry("example", gh, github); !e.Feedback {
+		t.Error("feedback is off by default")
+	}
+	off := false
+	gh.Spec.Feedback = &IntegrationFeedback{Enabled: &off}
+	if e := integrationEntry("example", gh, github); e.Feedback {
+		t.Error("feedback.enabled false left feedback on")
+	}
+	gh.Spec.Feedback = nil
+	if e := integrationEntry("example", gh, integrations.Definition{Provider: "github", Validator: github.Validator}); e.Feedback {
+		t.Error("a provider with no Feedback has feedback on")
 	}
 }
 

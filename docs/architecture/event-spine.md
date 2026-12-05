@@ -26,13 +26,16 @@ Each replica listens for new events and fans them out to its open streams.
 | Any authenticated caller | `GET /v1/events/types`, the type catalog and each type's JSON Schema |
 | `kora-triggers`, `kora-agents` | `GET /internal/v1/events/stream`, every tenant's events in `seq` order |
 
-The public stream resumes from `Last-Event-ID`. The internal stream is open only to the `kora-triggers` and `kora-agents` identities, and `kora-agents` reads only the `agents.run` category for the live runs list.
+The public stream resumes from `Last-Event-ID`. A stream with no start point opens with a frame that carries only its start position as `id`. The internal stream is open only to the `kora-triggers` and `kora-agents` identities, and `kora-agents` reads only the `agents.run` category for the live runs list.
 
 ## Event triggers
 
-One `kora-triggers` replica at a time consumes the internal stream and keeps its position in a cursor. A restart replays from the cursor, and delivery dedup drops events it already handled.
+`kora-triggers` runs two consumers of the internal stream. Each has its own lock, so one replica at a time runs each, and its own cursor.
 
-For each event, the consumer matches the tenant's event triggers of that type against the event's fields. A match records one delivery and goes through the same admission, routing and auto-pause as any other trigger. Two guards decide whether a trigger fires:
+- **Event triggers:** reads every category. A restart replays from the cursor, and delivery dedup drops events it already handled.
+- **Integration feedback:** reads `agents.run` and sets the state of each run on the items its deliveries came from ([Integration Feedback](../adr/2026-12-05-integration-feedback.md)). A new cursor stores the head of the log before the first event, and a restart replays from the cursor.
+
+For each event, the event trigger consumer matches the tenant's event triggers of that type against the event's fields. A match records one delivery and goes through the same admission, routing and auto-pause as any other trigger. Two guards decide whether a trigger fires:
 
 | Guard | Rule | Delivery outcome |
 | --- | --- | --- |

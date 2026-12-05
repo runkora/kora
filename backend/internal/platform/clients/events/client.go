@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -62,6 +63,9 @@ type Query struct {
 	After int64
 	// Live starts the stream at kora-events' current position with no replay.
 	Live bool
+	// Position, when set, is called with the position a live stream starts
+	// at, before any event.
+	Position func(seq int64) error
 	// Tenant limits the stream to one tenant. Empty reads every tenant.
 	Tenant string
 	// Categories limits the stream to these event categories, such as agents.run.
@@ -104,15 +108,40 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
+	return c.read(ctx, resp.Body, q, handle)
+}
+
+// position passes a frame with only an id, the position a live stream starts
+// at, to q.Position.
+func position(q Query, id []byte) error {
+	seq, err := strconv.ParseInt(string(id), 10, 64)
+	if err != nil || q.Position == nil {
+		return nil
+	}
+	return q.Position(seq)
+}
+
+// read calls handle with each event of an SSE body, and q.Position with a
+// frame that carries only an id.
+func (c *Client) read(ctx context.Context, body io.Reader, q Query, handle func(Record) error) error {
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), maxEventBytes)
-	var data []byte
+	var data, id []byte
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		switch {
 		case bytes.HasPrefix(line, []byte("data:")):
 			data = append(data, bytes.TrimSpace(line[len("data:"):])...)
+		case bytes.HasPrefix(line, []byte("id:")):
+			id = append(id[:0], bytes.TrimSpace(line[len("id:"):])...)
+		case len(line) == 0 && len(data) == 0 && len(id) > 0:
+			err := position(q, id)
+			id = id[:0]
+			if err != nil {
+				return err
+			}
 		case len(line) == 0 && len(data) > 0:
+			id = id[:0]
 			var rec Record
 			err := json.Unmarshal(data, &rec)
 			data = data[:0]

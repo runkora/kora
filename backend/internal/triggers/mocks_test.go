@@ -56,6 +56,8 @@ type mockRepository struct {
 	deliveries   []*Delivery
 	deliveryRuns []*DeliveryRun
 	deliveryKeys []*DeliveryKey
+	// origins are the feedback origins InsertFeedbackOrigin stored.
+	origins []*feedbackOrigin
 
 	pending    []*pendingRow
 	retention  map[string]int          // tenant_id → payload_days
@@ -1863,5 +1865,13 @@ func (m *mockRepository) ClearDeliveryReason(_ context.Context, deliveryID strin
 			d.Reason = nil
 		}
 	}
+	return nil
+}
+
+// InsertFeedbackOrigin records the origin.
+func (m *mockRepository) InsertFeedbackOrigin(_ context.Context, o *feedbackOrigin) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.origins = append(m.origins, o)
 	return nil
 }

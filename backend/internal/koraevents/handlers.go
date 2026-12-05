@@ -332,7 +332,10 @@ func stream(w http.ResponseWriter, r *http.Request, store logReader, hub subscri
 	defer func() { cancel() }()
 	s := &sseStream{w: w, flusher: flusher, store: store, filter: f, cursor: after}
 	if s.cursor == fromHub {
+		// A frame with only an id gives a live stream's start position, so a
+		// client can resume from it without having seen an event.
 		s.cursor = position
+		_, _ = fmt.Fprintf(w, "id: %d\n\n", position)
 	}
 	if err := s.catchUp(ctx); err != nil {
 		logStreamEnd(ctx, logger, err)

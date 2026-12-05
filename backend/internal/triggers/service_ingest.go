@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -315,6 +316,7 @@ func (s *Service) fanOut(
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
+	origin := s.originOf(src, deliveryID, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload kora cannot read must never start or join a run.
@@ -342,11 +344,7 @@ func (s *Service) fanOut(
 	//               trigger (there is nobody to attribute it to) and not a
 	//               filter decision, so it does not multiply rows on a noisy
 	//               source. The fix is a missing trigger.
-	type match struct {
-		trigger Trigger
-		fields  map[string]string
-	}
-	var matched []match
+	var matched []triggerMatch
 	for _, t := range triggers {
 		if !senderAllowed(t.SenderRestriction, sender, hasSender) {
 			s.outcomes.insert(ctx, &DeliveryRun{
@@ -369,7 +367,7 @@ func (s *Service) fanOut(
 			})
 			continue
 		}
-		matched = append(matched, match{trigger: t, fields: fields})
+		matched = append(matched, triggerMatch{trigger: t, fields: fields})
 	}
 	if len(matched) == 0 {
 		// May still have filtered rows; the derived summary accounts for them.
@@ -389,16 +387,66 @@ func (s *Service) fanOut(
 	// Each match goes through admission rather than starting here. The run
 	// begins when the worker claims it, so a fire the platform acknowledged
 	// survives a restart instead of vanishing between the two.
-	var queued int
-	for _, m := range matched {
-		if admitted, _ := s.admit(ctx, m.trigger, deliveryID, m.fields); admitted {
-			queued++
-		}
-	}
-	if queued == 0 {
+	if s.admitMatched(ctx, deliveryID, matched, origin) == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
 	}
+}
+
+// triggerMatch is a trigger a delivery matched, with the fields it fires with.
+type triggerMatch struct {
+	trigger Trigger
+	fields  map[string]string
+}
+
+// admitMatched admits each match and returns how many fires it queued. A
+// delivery with an origin stores it in the transaction that queues its fires,
+// and only when one is queued; each fire has a savepoint, so a failure costs
+// only that fire.
+func (s *Service) admitMatched(ctx context.Context, deliveryID string, matched []triggerMatch, origin *feedbackOrigin) int {
+	var queued int
+	if origin == nil {
+		for _, m := range matched {
+			if admitted, _ := s.admit(ctx, m.trigger, deliveryID, m.fields); admitted {
+				queued++
+			}
+		}
+		return queued
+	}
+	// One transaction holds every fire's trigger lock, so take them in one order.
+	slices.SortFunc(matched, func(a, b triggerMatch) int { return strings.Compare(a.trigger.ID, b.trigger.ID) })
+	err := s.repo.InTransaction(ctx, func(ctx context.Context) error {
+		for _, m := range matched {
+			var admitted bool
+			err := s.repo.InSavepoint(ctx, func(ctx context.Context) (err error) {
+				admitted, err = s.admit(ctx, m.trigger, deliveryID, m.fields)
+				return err
+			})
+			if err != nil {
+				s.outcomes.insert(ctx, &DeliveryRun{
+					TenantID: m.trigger.TenantID, DeliveryID: deliveryID,
+					TriggerID: m.trigger.ID, TriggerName: m.trigger.Name,
+					Status: RunStatusDropped, Error: new(err.Error()),
+				})
+			} else if admitted {
+				queued++
+			}
+		}
+		if queued == 0 {
+			return nil
+		}
+		// The origin is feedback only: failing to store it never costs a fire.
+		if err := s.repo.InSavepoint(ctx, func(ctx context.Context) error { return s.repo.InsertFeedbackOrigin(ctx, origin) }); err != nil {
+			s.logger.Error(ctx, "failed to store the delivery's feedback origin",
+				logging.Field{Key: "delivery_id", Value: deliveryID}, logging.Field{Key: "error", Value: err.Error()})
+		}
+		return nil
+	})
+	if err != nil {
+		s.recordFailure(ctx, deliveryID, fmt.Sprintf("enqueue fires: %v", err))
+		return 0
+	}
+	return queued
 }
 
 // addMatchedContext puts the sender and the source links of a delivery a

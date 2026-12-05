@@ -4,6 +4,7 @@ import {
   deliveryIdOf,
   eventPeople,
   eventSummary,
+  eventTone,
   withoutOutsideIds,
   filterParams,
   principalName,
@@ -94,6 +95,7 @@ describe('filterParams', () => {
       'triggers.trigger',
       'triggers.source',
       'triggers.delivery',
+      'triggers.feedback',
     ]);
     expect(params.getAll('agent')).toEqual(['triage', 'pr-reviewer']);
     expect(params.get('q')).toBe('sandbox');
@@ -173,5 +175,13 @@ describe('event display', () => {
     });
     expect(triggerIdsOf(e)).toEqual(['trg_a']);
     expect(deliveryIdOf(e)).toBe('dlv_1');
+  });
+});
+
+describe('eventTone', () => {
+  it('reads a failed feedback write as an error and a written one as neutral', () => {
+    expect(eventTone('triggers.feedback.write.v1', { outcome: 'failed' })).toBe('error');
+    expect(eventTone('triggers.feedback.write.v1', { outcome: 'written' })).toBe('muted');
+    expect(eventTone('triggers.delivery.failed.v1')).toBe('error');
   });
 });

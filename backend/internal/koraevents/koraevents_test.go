@@ -386,8 +386,8 @@ func TestStream_WithoutLastEventIDStartsLive(t *testing.T) {
 	store.records = append(store.records, record(2, "t1", "agents.run.failed.v1"))
 	store.mu.Unlock()
 	hub.fetch(context.Background())
-	if got := readSeqs(t, bufio.NewScanner(resp.Body), 1); !slices.Equal(got, []string{"2"}) {
-		t.Errorf("stream = %v, want only the live event 2", got)
+	if got := readSeqs(t, bufio.NewScanner(resp.Body), 2); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("stream ids = %v, want the start position 1, then only the live event 2", got)
 	}
 }
 
@@ -451,8 +451,8 @@ func TestInternalStream_WithoutAfterStartsLive(t *testing.T) {
 	store.records = append(store.records, record(2, "t2", "agents.run.failed.v1"))
 	store.mu.Unlock()
 	hub.fetch(context.Background())
-	if got := readSeqs(t, bufio.NewScanner(resp.Body), 1); !slices.Equal(got, []string{"2"}) {
-		t.Errorf("stream = %v, want only the live event 2", got)
+	if got := readSeqs(t, bufio.NewScanner(resp.Body), 2); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("stream ids = %v, want the start position 1, then only the live event 2", got)
 	}
 }
 
