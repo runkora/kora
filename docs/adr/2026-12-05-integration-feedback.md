@@ -14,7 +14,7 @@ A delivery from an integration's trigger source starts runs, and kora writes not
 The code the decision rests on:
 
 *   **Integration contract:** `Definition` in `backend/internal/platform/integrations/integrations.go` has the optional capabilities `Events`, `Credentials`, `Tools` and `Accounts`. Each provider registers one `Definition` from its package under `backend/internal/platform/integrations/`.
-*   **Credentials:** `kora-triggers` holds no provider credential. The egress gateway holds the GitHub App key and serves `POST /internal/connections/{name}/token` (`backend/internal/egressgw/mint_controller.go`). `MintCaller` is `tool-gateway`, and the AuthorizationPolicy `kora-egress-gateway-mint` (`charts/kora/templates/egress-gateway/authorizationpolicy.yaml`) denies `/api/v1/internal/*` to every other principal. The endpoint serves only a connection whose registry entry has an `integration`. `MintStandalone` in `backend/internal/credentials/adapters/githubapp/githubapp.go` asks GitHub for the connection's whole `permissions` ceiling.
+*   **Credentials:** `kora-triggers` holds no provider credential. The egress gateway holds the GitHub App key and serves `POST /internal/connections/{name}/token` (`backend/internal/egressgw/mint_controller.go`). The endpoint admits the tool gateway as its one system caller, and the AuthorizationPolicy `kora-egress-gateway-mint` (`charts/kora/templates/egress-gateway/authorizationpolicy.yaml`) denies `/api/v1/internal/*` to every other principal. The endpoint serves only a connection whose registry entry has an `integration`. `MintStandalone` in `backend/internal/credentials/adapters/githubapp/githubapp.go` asks GitHub for the connection's whole `permissions` ceiling.
 *   **Slack:** The Slack definition (`backend/internal/platform/integrations/slack/slack.go`) has no `Credentials`. Its bot token reaches only the tool gateway through `DefaultCredential` and identity for email matching.
 *   **Run events:** The run events in `backend/internal/platform/events/catalog.go` include `agents.run.created`, `started`, `resumed`, `idle`, `completed`, `failed`, `budget_exhausted`, `terminated`, `errored`, `guardrail_paused` and `summarized`. `stateEventType` in `backend/internal/agents/spine_events.go` maps idle to active to `agents.run.resumed`. `agents.run.errored` records a turn that ended in an error while the run continued. `agents.run.message_received` records a message to a run. `RunPayload` carries the run id, the agent slug, the state, the trigger and the delivery that started the run, and carries no summary or cost.
 *   **Spine consumer:** `kora-triggers` reads the event log through `EventConsumer` (`backend/internal/triggers/consumer.go`). One replica holds an advisory lock and the cursor sits in `trigger_event_cursor`.
@@ -34,7 +34,7 @@ Provider facts:
 
 ### The Three Questions
 
-*   **Who is this agent?** Agents gain no identity. A feedback write acts as the integration's GitHub App or Slack bot. A Stop or Re-run press acts as the presser's linked kora account. kora authorizes it against that account's grants and records the account as the actor. The call to `kora-agents` carries the token of the trigger that started the run.
+*   **Who is this agent?** Agents gain no identity. A feedback write acts as the integration's GitHub App or Slack bot. A Stop or Re-run press acts as the presser's linked kora account. kora authorizes it against that account's grants and records the account as the actor of the press event. The call to `kora-agents` carries the token of the trigger that started the run.
 *   **What can it access?** Agents gain no access. `kora-triggers` gains short-lived integration tokens narrowed to the feedback permissions. A person who presses a button acts only within the run scope their own grants hold. The Slack connection serves the mint only and classifies no agent request.
 *   **How does it connect?** `kora-triggers` becomes the second caller of the egress gateway's mint endpoint. It gains egress to the provider API and calls it with the minted token through the declared-endpoint client. No new pod holds a long-lived provider credential.
 
@@ -42,7 +42,7 @@ Provider facts:
 
 *   A delivery that starts or joins runs shows their state on its origin until the runs end.
 *   Each GitHub pull request event gives one check run per agent, usable as a required check.
-*   A linked person with the agent's run scope stops or re-runs a run from its check.
+*   A linked tenant member with the run scopes stops or re-runs a run from its check.
 *   Provider logic for feedback lives in the integration package.
 *   A failed write never changes a run and records an event.
 
@@ -146,6 +146,9 @@ type OriginState struct {
 	Runs []RunState
 	// SupersededBy is the head sha of a newer push, or "".
 	SupersededBy string
+	// SupersededAgents are the agents whose check runs the newer push
+	// replaced. Report writes nothing more to their check runs.
+	SupersededAgents []string
 }
 
 // RunState is one run of the origin.
@@ -165,12 +168,24 @@ type Writer struct {
 	APIURL string
 	// Client is address-checked for the integration's namespace and pins.
 	Client *http.Client
+	// Product is the product name that text on the item starts with.
+	Product string
 }
 
 // FeedbackActions is implemented by a Feedback whose origin carries buttons.
 type FeedbackActions interface {
 	// Action reads a button press. ok is false for every other event.
 	Action(eventType string, doc any) (action Action, ok bool)
+	// Check reads the check run or check suite an event is about. ok is
+	// false for every other event.
+	Check(eventType string, doc any) (ref CheckRef, ok bool)
+}
+
+// CheckRef is the check run or check suite an event is about. ExternalID
+// is set for a check run and Suite for a check suite.
+type CheckRef struct {
+	ExternalID string
+	Suite      string
 }
 
 // Action is a press of Stop or Re-run.
@@ -227,7 +242,7 @@ The origins of a run are:
 *   Deliveries with a `dispatched` or `joined` row for the run.
 *   Reaction origins of deliveries that a coalescing window folded into one of them. The follower follows `superseded_by` through every step of the chain. It reads only the `superseded` rows of deliveries with a `trigger_delivery_keys` row for that trigger. A delivery that the `replace` overflow mode displaced is not an origin of the run.
 
-For each run event the follower updates the run's `RunState` in each origin's `desired`, sets `due_at` to now and advances its cursor.
+For each run event the follower updates the run's `RunState` in each origin's `desired`, sets `due_at` to now and advances its cursor. The follower reads the `agents.run` category only, and a new cursor starts at the head of the event log.
 
 `kora-triggers` also schedules an origin itself when it writes the `dispatched` or `joined` row. The run's events can reach the follower before that row exists. A joined delivery takes the run's current state from `GetRun`. A message that joins a working run causes no state change, and this write gives the joined origin its first reaction.
 
@@ -270,7 +285,9 @@ A writer loop in each `kora-triggers` replica claims origins whose `due_at` has 
 3.  Stores the returned `Created` ids, copies `desired` to `reported` and clears `due_at`.
 
 *   Writes for one origin run one at a time. A newer state replaces an unsent one, and the writer sends only the latest.
-*   A rate limit or a 5xx retries after the provider's `Retry-After` or with exponential backoff from 10 seconds, up to 6 attempts. A 4xx other than a rate limit does not retry.
+*   A rate limit, a 5xx, a network failure or a timeout retries after the provider's `Retry-After` or with exponential backoff from 10 seconds, up to 6 attempts. A Slack network failure retries on the same terms.
+*   A mint that fails with a 5xx, a network failure or a timeout retries on the same terms. A mint refused with a 4xx does not retry.
+*   A provider 4xx other than a rate limit does not retry.
 *   A write that fails for good clears `due_at`. The next run event schedules the origin again.
 *   The writer reads the registry entry's `feedback` before each write and drops the write when it is false.
 *   No run state, run transition or dispatch waits on a write or reads its result.
@@ -297,7 +314,7 @@ Every other event has no origin.
 *   The conclusions are `success`, `failure`, `action_required` and `cancelled`. `output.summary` carries the run's summary, its cost and the run link.
 *   While the run works, the check run carries one action: label "Stop run", identifier `stop`.
 
-**Supersede:** When a check origin first reports a run for an agent, every older origin with the same subject and a check run for that agent that is not completed gets that check run completed `skipped` with the summary "Superseded by `<sha>`". Later events of the older run write nothing to that check run. A check origin that a coalescing window folded into a newer delivery gets no check run, and the newest delivery's sha carries the agent's check.
+**Supersede:** When a check origin first reports a run for an agent, every older origin on another commit with the same subject and a check run for that agent that is not completed gets that check run completed `skipped` with the summary "Superseded by `<sha>`". Later events of the older run write nothing to that check run. A check origin that a coalescing window folded into a newer delivery gets no check run, and the newest delivery's sha carries the agent's check.
 
 **Permissions:** `Feedback.Permissions` returns `checks: write`, `issues: write` and `pull_requests: write`. The GitHub App needs these permissions and a subscription to `check_run` events. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
 
@@ -305,13 +322,16 @@ Every other event has no origin.
 
 ### 6. Slack
 
-`Feedback.Origin` reads `mention` and `direct_message` deliveries into a reaction origin on the message's channel and `ts`, with the sender and the thread in its fields. Report adds reactions with `reactions.add` and removes them with `reactions.remove`. When the first run of the origin starts working, Report posts one `chat.postEphemeral` to the sender in the thread with a link to each run started so far. Each run that starts working later gets one more ephemeral message with its own link.
+`Feedback.Origin` reads `mention` and `direct_message` deliveries into a reaction origin on the message's channel and `ts`, with the sender and the thread in its fields. A reply in a thread is an origin of its own.
+
+*   When the state changes, Report removes the emoji it added last with `reactions.remove` and adds the new one with `reactions.add`. Slack's `no_reaction` on the removal and `already_reacted` on the addition count as success.
+*   On each write, Report finds the runs that are past queued and have no link yet. It posts the sender one `chat.postEphemeral` in the thread with one line per such run: "Follow the `<agent>` run in `<product>`." with the run link. `Created` records the link of each run it named.
 
 ### 7. Credentials
 
-**Mint caller:** `MintCaller` becomes a list of `tool-gateway` and `kora-triggers`. `kora-egress-gateway-mint` admits `<trustDomain>/system/kora-triggers` beside the tool gateway. Two NetworkPolicies open the admin port between `kora-triggers` and the egress gateway: `allow-triggers-egress-gateway-mint` on the egress gateway and `allow-triggers-mint-egress` on `kora-triggers`. `kora-triggers` calls the endpoint through the typed client in `backend/internal/platform/clients/egressgateway` with its own system token.
+**Mint caller:** The mint endpoint admits two system callers, `tool-gateway` and `kora-triggers`. `kora-egress-gateway-mint` admits `<trustDomain>/system/kora-triggers` beside the tool gateway. Two NetworkPolicies open the admin port between `kora-triggers` and the egress gateway: `allow-triggers-egress-gateway-mint` on the egress gateway and `allow-triggers-mint-egress` on `kora-triggers`. `kora-triggers` calls the endpoint through the typed client in `backend/internal/platform/clients/egressgateway` with its own system token.
 
-**Provider egress:** `kora-triggers` joins the workloads that `allow-external-https` admits on port 443. The existing ServiceEntries for `api.github.com` and `slack.com` cover its calls on a `REGISTRY_ONLY` mesh. With `integrations.allowInNamespaceProviderEndpoints` on, the chart adds a NetworkPolicy for `kora-triggers` egress to tenant namespaces and a `Sidecar` entry for tenant Services. Identity and the egress gateway get the same two resources today.
+**Provider egress:** `kora-triggers` joins the workloads that `allow-external-https` admits on port 443. The existing ServiceEntries for `api.github.com` and `slack.com` cover its calls on a `REGISTRY_ONLY` mesh. With `integrations.allowInNamespaceProviderEndpoints` on, the chart adds a NetworkPolicy for `kora-triggers` egress to tenant namespaces and a `Sidecar` entry for tenant Services, beside the ones identity and the egress gateway have.
 
 **Narrowed mint:** The request body gains an optional `permissions` map. The GitHub App adapter asks GitHub for those permissions and refuses with 409 a permission above the connection's ceiling. A connection with no ceiling sends the list and GitHub refuses a permission the installation lacks. The cache key holds the permission list.
 
@@ -350,30 +370,21 @@ A press reaches `kora-triggers` as a `check_run` delivery on the integration's t
 
 `kora-triggers` handles a press in this order:
 
-1.  It loads the origin from the target and checks that the origin belongs to the source's tenant and that the run is one of its runs. Any other target changes nothing.
-2.  It resolves the presser through identity's resolve endpoint and stores the result on the delivery. A press matches no trigger, and the press path calls the endpoint itself. It requires `sender_match` `link`, and a presser without a link is refused with no write to GitHub.
-3.  It builds claims for the linked user from the subject, the tenant and the user's `roles`. Identity's resolve response gains `roles` from `user_profiles`.
-4.  It evaluates `agents:runs:<slug>:write` for the run's agent with its policy evaluator. A denial is refused with no write to GitHub.
-5.  **Stop:** It terminates the run through a new `TerminateRun` method on the agents client, with the token of the trigger that started the run and the presser's user id as the actor. The run's `agents.run.terminated` event completes the check run `cancelled`.
-6.  **Re-run:** It replays the run's delivery to the trigger that started the run only, with the presser as the new delivery's sender and the original as `redelivery_of`. The new run gets its own check run on the same sha. A delivery whose payload is purged starts nothing.
+1.  It loads the origin from the target and requires that the origin belongs to the source's tenant and integration. The check run id in the event must equal a check run id that the origin's `Created` holds. A delivery whose target fails either check is not a press, and it matches triggers as any `check_run` delivery does.
+2.  It acts on a press at the delivery's first arrival only. A repeated delivery of a press does nothing.
+3.  It requires the run to be one of the origin's runs. A press on another run is refused as `refused_not_found`.
+4.  It resolves the presser through identity's resolve endpoint and stores the result on the delivery. A press matches no trigger, and the press path calls the endpoint itself. It requires `sender_match` `link`, and refuses an email match or no match as `refused_unlinked`.
+5.  It requires the linked person to be a member of the tenant: a profile, and a live session with a refresh token in the tenant. A person without them is refused as `refused_forbidden`.
+6.  It builds claims for the linked user from the subject, the tenant and the user's `roles`. Identity's resolve response gains `roles` from `user_profiles` and the membership result.
+7.  It evaluates `agents:runs:<slug>:write` for the run's agent with its policy evaluator. A Re-run fires the trigger as it is now. It also needs that scope for every agent the trigger can start, each candidate of a routed trigger included, and the presser must pass the trigger's sender restriction. A denial is refused as `refused_forbidden`.
+8.  **Stop:** It terminates the run through a new `TerminateRun` method on the agents client with the token of the trigger that started the run. The run's `agents.run.terminated` event completes the check run `cancelled`.
+9.  **Re-run:** It replays the run's delivery to the trigger that started the run only. The new delivery records the presser as its sender and the root of the original's redelivery chain as `redelivery_of`. The new run gets its own check run on the same sha. The Re-run fails and starts nothing when the delivery's payload is purged, the delivery arrived on another source or before the source's current signing secret, or the redelivery budget of the chain is spent.
 
-Every press records `triggers.feedback.action.v1` with the integration, the run, the presser's external id and user id, the action and an outcome from `stopped`, `rerun`, `refused_unlinked`, `refused_forbidden`, `refused_not_found` and `failed`.
+A refusal writes nothing to GitHub. Every press on a check run that kora created records `triggers.feedback.action.v1` with the presser as the event's actor. The event carries the integration, the run, the presser's external id and user id, the action and an outcome from `stopped`, `rerun`, `refused_unlinked`, `refused_forbidden`, `refused_not_found` and `failed`.
 
 ### Rationale
 
 None at this time.
-
----
-
-## Implementation
-
-The work ships as one stacked chain of pull requests:
-
-1.  The PRD, this ADR, the superseded-in-part lines and the index entries.
-2.  The mint caller list, the narrowed mint, the mesh and network policies, the `slack_bot` adapter and the Slack `Credentials`.
-3.  The `Feedback` contract, origin capture and storage, the follower and the writer, GitHub reactions and check runs, `spec.feedback`, the registry fields and the registry mount in `kora-triggers`.
-4.  Stop and Re-run, the `roles` field on the resolve response and `TerminateRun`.
-5.  Slack reactions, the waiting state and the ephemeral run link.
 
 ---
 
@@ -388,7 +399,8 @@ Unit tests cover:
 *   Supersede on a new push, and no write to a superseded check run.
 *   Retries on a rate limit and a 5xx, no retry on another 4xx, and the write event for each outcome.
 *   The origin lookup through a coalescing chain, and no origin from a `replace` overflow row.
-*   Stop and Re-run with a linked person with and without the run scope, an unlinked person and a foreign target.
+*   Stop and Re-run with a linked person with and without the run scope, a linked person with no live session, an unlinked person and a foreign target.
+*   A Re-run refused for an agent of the trigger the presser cannot run, and for a presser the trigger's sender restriction excludes.
 *   The mint refusal of a caller other than the tool gateway and `kora-triggers`, and of a permission above the ceiling.
 
 `TestPostgres_*` tests cover the origin lookup through `dispatched`, `joined` and `superseded` rows, the writer claim, and the replacement of an unsent state.
@@ -430,7 +442,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 ### Neutral
 
 *   Agents keep replying through their MCP tools.
-*   Spike item S1: whether GitHub accepts an update of a completed check run back to `in_progress` when a waiting run resumes. If it refuses, a resumed run creates a new check run with the same name on the same sha.
+*   A resumed run updates its completed check run in place back to `in_progress`. Spike item S1 stays open: whether GitHub accepts that update. If GitHub refuses it, a resumed run creates a new check run with the same name on the same sha.
 
 ---
 
