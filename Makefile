@@ -307,6 +307,12 @@ tidy: ## Tidy and verify go.mod dependencies
 	@cd $(BACKEND_DIR) && $(GOMOD) verify
 	@echo "$(COLOR_GREEN)✓ Dependencies tidied$(COLOR_RESET)"
 
+.PHONY: tidy-check
+tidy-check: ## Fail when go.mod or go.sum is not tidy or a module does not verify (make tidy fixes it)
+	@cd $(BACKEND_DIR) && $(GOMOD) tidy -diff && $(GOMOD) verify \
+	  || { echo "$(COLOR_RED)✗ go.mod is not tidy, run: make tidy$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Dependencies tidy$(COLOR_RESET)"
+
 # ===========================================
 # Database Management
 # ===========================================
@@ -1063,19 +1069,33 @@ fmt: ## Format code with gofmt
 	@cd $(BACKEND_DIR) && $(GOCMD) fmt ./...
 	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
 
+.PHONY: fmt-check
+fmt-check: ## Fail when a Go file is not gofmt -s formatted (make fmt fixes it)
+	@files=$$($(GOFMT) -s -l $(BACKEND_DIR)) && [ -z "$$files" ] \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make fmt$(COLOR_RESET)"; echo "$$files"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
+
 .PHONY: vet
 vet: ## Run go vet
 	@echo "$(COLOR_YELLOW)Running go vet...$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) vet ./...
 	@echo "$(COLOR_GREEN)✓ Vet passed$(COLOR_RESET)"
 
+# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
+# embedded-struct literals), slicesbackward and errorsastype.
+GOFIX_FLAGS := -embedlit=false -slicesbackward=false -errorsastype=false
+
 .PHONY: fix
 fix: ## Run go fix
 	@echo "$(COLOR_YELLOW)Running go fix...$(COLOR_RESET)"
-	@# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
-	@# embedded-struct literals), slicesbackward and errorsastype.
-	@cd $(BACKEND_DIR) && $(GOCMD) fix -embedlit=false -slicesbackward=false -errorsastype=false ./...
+	@cd $(BACKEND_DIR) && $(GOCMD) fix $(GOFIX_FLAGS) ./...
 	@echo "$(COLOR_GREEN)✓ Fixes applied$(COLOR_RESET)"
+
+.PHONY: fix-check
+fix-check: ## Fail when go fix would change a file (make fix applies it)
+	@cd $(BACKEND_DIR) && $(GOCMD) fix -diff $(GOFIX_FLAGS) ./... \
+	  || { echo "$(COLOR_RED)✗ go fix has changes, run: make fix$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ No go fix changes$(COLOR_RESET)"
 
 # ===========================================
 # Frontend
@@ -1157,17 +1177,23 @@ frontend-fmt: ## Format frontend code (prettier --write locally, --check in CI)
 	@cd $(FRONTEND_DIR) && pnpm exec prettier $(if $(CI),--check,--write) .
 	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
 
+.PHONY: frontend-fmt-check
+frontend-fmt-check: ## Fail when a frontend file is not Prettier formatted (make frontend-fmt fixes it)
+	@cd $(FRONTEND_DIR) && pnpm exec prettier --check --cache --log-level warn . \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make frontend-fmt$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
+
 .PHONY: frontend-test-unit
 frontend-test-unit: ## Run frontend unit tests (Hades first, then app)
 	@echo "$(COLOR_YELLOW)Running frontend unit tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit
-	@cd $(FRONTEND_DIR) && pnpm run test:unit
+	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit $(VITEST_FLAGS)
+	@cd $(FRONTEND_DIR) && pnpm run test:unit $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend unit tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-integration
 frontend-test-integration: ## Run frontend integration tests (MSW + jsdom)
 	@echo "$(COLOR_YELLOW)Running frontend integration tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm run test:integration
+	@cd $(FRONTEND_DIR) && pnpm run test:integration $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend integration tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-hades
@@ -1224,7 +1250,7 @@ frontend-test-e2e: ## Run frontend E2E tests (Playwright + Chromium, spins up Ne
 frontend-test: frontend-test-unit frontend-test-integration ## Run all frontend tests (unit + integration; use frontend-test-e2e for Playwright)
 
 .PHONY: frontend-check
-frontend-check: frontend-lint frontend-type-check frontend-fmt frontend-test ## Run all frontend checks (eslint + tsc + prettier + tests)
+frontend-check: frontend-lint frontend-type-check frontend-fmt-check frontend-test ## Run all frontend checks (eslint + tsc + prettier --check + tests)
 
 .PHONY: frontend-clean
 frontend-clean: ## Remove frontend build artifacts and installed dependencies
@@ -1394,10 +1420,15 @@ chart-deps: ## Update charts/kora/Chart.lock from its Chart.yaml dependencies
 	@helm dependency update charts/kora
 
 # The check groups. scripts/check-scope.sh decides which groups a change needs.
-CHECK_BACKEND := tidy generate-check fmt vet fix lint brand-tags-check migrate-lint test
+CHECK_BACKEND := tidy-check generate-check fmt-check vet fix-check lint brand-tags-check migrate-lint test
 CHECK_GO := deadcode
 CHECK_DOCS := docs-check
 CHECK_FRONTEND := hades-check frontend-check
+
+# Cores each check uses, to keep concurrent checks from starving the machine. Override with CHECK_CPUS=n.
+# Above about six, golangci-lint and go vet get no faster and use several times the CPU.
+CHECK_CPUS ?= 6
+CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory VITEST_FLAGS=--maxWorkers=$(CHECK_CPUS)
 
 .PHONY: check
 check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
@@ -1408,11 +1439,12 @@ check: ## Run the checks for the groups the change touches (backend, go, docs, f
 	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
 	  frontend) targets="$$targets $(CHECK_FRONTEND)" ;; \
 	esac; done && \
-	$(MAKE) --no-print-directory $$targets && \
+	$(CHECK_RUN) $$targets && \
 	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
 
 .PHONY: check-all
-check-all: check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS) $(CHECK_FRONTEND) ## Run every check, whatever the change touches
+check-all: ## Run every check, whatever the change touches
+	@$(CHECK_RUN) check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS) $(CHECK_FRONTEND)
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
 
 .PHONY: brand-tags-check

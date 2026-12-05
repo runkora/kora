@@ -149,12 +149,9 @@ Sound feature, mechanical blocker → fix on the branch and push:
 - **Missing tests** — extract inline logic into a pure helper and unit-test it (vitest /
   Go table tests) rather than a fragile full-render test. Tests are mandated for new code.
 - **Flaky CI** — `gh run rerun <run-id> --failed`.
-- **Commit discipline — the `make check` pre-commit hook reformats AFTER staging.** A
-  committed file can be unformatted while your local tree is clean, so CI's `prettier --check`
-  / `gofmt -l` fails (`Frontend / Frontend Check`). **Format-then-stage:**
-  `cd frontend && pnpm exec prettier --write .` and `cd backend && make fmt`, *then* `git add`.
-  After committing, `git status`; if a just-committed file shows modified again, that's the
-  post-hook reformat — commit it too. (`go fix` similarly modernises, e.g. `Split`→`SplitSeq`.)
+- **Commit discipline — the `make check` pre-commit hook verifies and never rewrites files.**
+  It fails on unformatted Go or frontend files, an untidy `go.mod` and pending `go fix` changes.
+  **Format-then-stage:** `make fmt`, `make frontend-fmt`, `make tidy` and `make fix`, *then* `git add`.
 - Push to the **PR's branch** (`git push origin <headRefName>`), then **watch CI to green**
   — `gh pr checks N`; confirm the run's `headSha` matches HEAD (don't trust a stale run).
 - No Claude attribution in commit messages.

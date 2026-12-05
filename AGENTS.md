@@ -88,9 +88,10 @@ If the refresh token itself is expired, run `make auth` to start a fresh session
 ```bash
 make check             # the checks for the groups the change touches: backend, Go deadcode, docs, frontend; check-versions and the secret scan always run
 make check-all         # every check: tidy + fmt + vet + lint (golangci-lint) + secret scan + docs-check + Hades manifest check + tests + frontend checks
+make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatting, go.mod and go fix
 ```
 
-`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. A path outside `backend/`, `rules/`, `.golangci.yml`, `frontend/`, `docs/`, `tools/diagrams/` or Markdown runs every check. The pre-commit hook runs `make check`.
+`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. A path outside `backend/`, `rules/`, `.golangci.yml`, `frontend/`, `docs/`, `tools/diagrams/` or Markdown runs every check. The pre-commit hook runs `make check`. Each check uses at most `CHECK_CPUS` cores (default 6).
 
 `docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass `make check` with zero issues.
 
