@@ -245,7 +245,7 @@ The origins of a run are:
 *   Deliveries with a `dispatched` or `joined` row for the run.
 *   Reaction origins of deliveries that a coalescing window folded into one of them. The follower follows `superseded_by` through every step of the chain. It reads only the `superseded` rows of deliveries with a `trigger_delivery_keys` row for that trigger. A delivery that the `replace` overflow mode displaced is not an origin of the run.
 
-For each run event the follower updates the run's `RunState` in each origin's `desired`, sets `due_at` to now and advances its cursor. The follower reads the `agents.run` category only, and a new cursor starts at the head of the event log.
+For each run event the follower updates the run's `RunState` in each origin's `desired`, sets `due_at` to now and advances its cursor. The follower reads the `agents.run` category only, and a new cursor stores the head of the event log before the first event. The internal stream opens a live stream with a frame that carries only its start position as `id`.
 
 `kora-triggers` also schedules an origin itself when it writes the `dispatched` or `joined` row. The run's events can reach the follower before that row exists. A joined delivery takes the run's current state from `GetRun`. A message that joins a working run causes no state change, and this write gives the joined origin its first reaction.
 
@@ -292,6 +292,7 @@ A writer loop in each `kora-triggers` replica claims origins whose `due_at` has 
 *   A mint that fails with a 5xx, a network failure or a timeout retries on the same terms. A mint refused with a 4xx does not retry.
 *   A provider 4xx other than a rate limit does not retry.
 *   A write that fails for good clears `due_at`. The next run event schedules the origin again.
+*   A settled state retries a rate limit, a 5xx, a network failure or a timeout past 6 attempts, with backoff capped at 30 minutes, until it is written or the origin is deleted with its delivery. A check origin is settled when every run is waiting or ended, and a reaction origin when every run ended. A 4xx other than a rate limit still does not retry.
 *   The writer reads the registry entry's `feedback` before each write and drops the write when it is false.
 *   No run state, run transition or dispatch waits on a write or reads its result.
 *   Each write logs the integration, the origin and the run, and never the token.
@@ -383,9 +384,9 @@ A press reaches `kora-triggers` as a `check_run` delivery on the integration's t
 6.  It builds claims for the linked user from the subject, the tenant and the user's `roles`. Identity's resolve response gains `roles` from `user_profiles` and the membership result.
 7.  It evaluates `agents:runs:<slug>:write` for the run's agent with its policy evaluator. A Re-run fires the trigger as it is now. It also needs that scope for every agent the trigger can start, each candidate of a routed trigger included, and the presser must pass the trigger's sender restriction. A denial is refused as `refused_forbidden`.
 8.  **Stop:** It terminates the run through a new `TerminateRun` method on the agents client with the token of the trigger that started the run. The run's `agents.run.terminated` event completes the check run `cancelled`.
-9.  **Re-run:** It replays the run's delivery to the trigger that started the run only. The new delivery records the presser as its sender and the root of the original's redelivery chain as `redelivery_of`. The new run gets its own check run on the same sha. The Re-run fails and starts nothing when the delivery's payload is purged, the delivery arrived on another source or before the source's current signing secret, or the redelivery budget of the chain is spent.
+9.  **Re-run:** It replays the run's delivery to the trigger that started the run only. The new delivery records the presser as its sender and the root of the original's redelivery chain as `redelivery_of`. The new run gets its own check run on the same sha. The Re-run fails and starts nothing when the delivery's payload is purged, the delivery arrived on another source or before the source's current signing secret, or the redelivery budget of the chain is spent. A replay that the trigger refuses, such as a paused trigger or a match condition that now excludes the event, starts no run and is recorded as `rerun_no_run`.
 
-A refusal writes nothing to GitHub. Every press on a check run that kora created records `triggers.feedback.action.v1` with the presser as the event's actor. The event carries the integration, the run, the presser's external id and user id, the action and an outcome from `stopped`, `rerun`, `refused_unlinked`, `refused_forbidden`, `refused_not_found` and `failed`.
+A refusal writes nothing to GitHub. Every press on a check run that kora created records `triggers.feedback.action.v1` with the presser as the event's actor. The event carries the integration, the run, the presser's external id and user id, the action and an outcome from `stopped`, `rerun`, `rerun_no_run`, `refused_unlinked`, `refused_forbidden`, `refused_not_found` and `failed`.
 
 ### Rationale
 
