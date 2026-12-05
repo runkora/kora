@@ -95,6 +95,8 @@ func TestPress(t *testing.T) {
 		{"re-run by an unlinked person", unlinked, false, "rerun", nil, nil, pressRefusedUnlinked, "", 0, 1},
 		{"re-run of a trigger now on an agent the presser cannot run", linkedDana, false, "rerun", nil, deployer, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"re-run by a presser the trigger's sender restriction excludes", linkedDana, false, "rerun", nil, octocatOnly, pressRefusedForbidden, "usr-dana", 0, 1},
+		{"re-run of a trigger whose match condition now excludes the event", linkedDana, false, "rerun", nil,
+			func(tr *Trigger, _ *mockEvaluator) { tr.MatchCondition = map[string][]string{"action": {"closed"}} }, pressRerunNoRun, "usr-dana", 0, 1},
 		{"stop of a run the trigger's restriction does not cover", linkedDana, false, "stop", nil, octocatOnly, pressStopped, "usr-dana", 1, 1},
 		{"a run the origin does not have", linkedDana, false, "stop",
 			func(o *feedbackOrigin) string { return o.Origin.ID + "/run-9" }, nil, "", "", 0, 1},

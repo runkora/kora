@@ -32,6 +32,7 @@ type checkEventStore interface {
 const (
 	pressStopped          = "stopped"
 	pressRerun            = "rerun"
+	pressRerunNoRun       = "rerun_no_run"
 	pressRefusedUnlinked  = "refused_unlinked"
 	pressRefusedForbidden = "refused_forbidden"
 	pressRefusedNotFound  = "refused_not_found"
@@ -184,9 +185,14 @@ func (s *Service) act(ctx context.Context, src WebhookSource, a arrival, p butto
 	if p.kind == integrations.ActionStop {
 		rec.Outcome, err = pressStopped, s.stopRun(ctx, *t, run.RunID)
 	} else {
-		rec.Outcome, err = pressRerun, s.rerun(ctx, src, *t, deliveryID, DeliverySender{
+		var started bool
+		started, err = s.rerun(ctx, src, *t, deliveryID, DeliverySender{
 			ExternalID: a.sender.ExternalID, Name: a.sender.Name, UserID: who.UserID, UserName: who.DisplayName, Match: who.Method,
 		})
+		rec.Outcome = pressRerun
+		if !started {
+			rec.Outcome = pressRerunNoRun
+		}
 	}
 	if err != nil {
 		rec.Outcome = pressFailed
@@ -311,27 +317,39 @@ func (s *Service) stopRun(ctx context.Context, t Trigger, runID string) error {
 }
 
 // rerun replays the run's delivery to the trigger that started the run only,
-// with the presser as the new delivery's sender.
-func (s *Service) rerun(ctx context.Context, src WebhookSource, t Trigger, deliveryID string, presser DeliverySender) error {
+// with the presser as the new delivery's sender. started is false when the
+// trigger refused the replay, such as a paused trigger or a match condition
+// that now excludes the event.
+func (s *Service) rerun(ctx context.Context, src WebhookSource, t Trigger, deliveryID string, presser DeliverySender) (started bool, err error) {
 	original, err := s.repo.GetDelivery(ctx, src.TenantID, deliveryID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if original.SourceID != src.ID {
-		return fmt.Errorf("%w: the run's delivery arrived on another source", ErrNotRedeliverable)
+		return false, fmt.Errorf("%w: the run's delivery arrived on another source", ErrNotRedeliverable)
 	}
 	rootID := original.ID
 	if original.RedeliveryOf != nil {
 		rootID = *original.RedeliveryOf
 	}
 	if err = s.checkRedeliveryBudget(ctx, rootID); err != nil {
-		return err
+		return false, err
 	}
 	replaySrc, adapter, err := s.replaySource(ctx, src.TenantID, original)
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = s.replayWebhook(ctx, replaySrc, adapter, original, rootID, presser.UserID, &presser,
+	dup, err := s.replayWebhook(ctx, replaySrc, adapter, original, rootID, presser.UserID, &presser,
 		func(c Trigger) bool { return c.ID == t.ID })
-	return err
+	if err != nil {
+		return false, err
+	}
+	// A fire waiting in the queue has no outcome yet and starts its run later.
+	outcomes, err := s.repo.ListDeliveryRunsForDeliveries(ctx, src.TenantID, []string{dup.ID})
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(outcomes[dup.ID], func(r DeliveryRun) bool {
+		return r.TriggerID == t.ID && r.Status != RunStatusDispatched && r.Status != RunStatusJoined
+	}), nil
 }

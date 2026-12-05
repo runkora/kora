@@ -53,7 +53,7 @@ var enums = map[string][]string{
 	"feedback_outcome":      {"written", "failed"},
 	"feedback_reason":       {"permission_denied", "not_found", "rate_limited", "mint_failed", "upstream_error"},
 	"feedback_action":       {"stop", "rerun"},
-	"press_outcome":         {"stopped", "rerun", "refused_unlinked", "refused_forbidden", "refused_not_found", "failed"},
+	"press_outcome":         {"stopped", "rerun", "rerun_no_run", "refused_unlinked", "refused_forbidden", "refused_not_found", "failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
