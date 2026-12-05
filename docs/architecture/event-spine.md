@@ -30,9 +30,12 @@ The public stream resumes from `Last-Event-ID`. The internal stream is open only
 
 ## Event triggers
 
-One `kora-triggers` replica at a time consumes the internal stream and keeps its position in a cursor. A restart replays from the cursor, and delivery dedup drops events it already handled.
+`kora-triggers` runs two consumers of the internal stream. Each has its own lock, so one replica at a time runs each, and its own cursor.
 
-For each event, the consumer matches the tenant's event triggers of that type against the event's fields. A match records one delivery and goes through the same admission, routing and auto-pause as any other trigger. Two guards decide whether a trigger fires:
+- **Event triggers:** reads every category. A restart replays from the cursor, and delivery dedup drops events it already handled.
+- **Integration feedback:** reads `agents.run` and sets the state of each run on the items its deliveries came from ([Integration Feedback](../adr/2026-12-05-integration-feedback.md)). A new cursor starts at the head of the log, and a restart replays from the cursor.
+
+For each event, the event trigger consumer matches the tenant's event triggers of that type against the event's fields. A match records one delivery and goes through the same admission, routing and auto-pause as any other trigger. Two guards decide whether a trigger fires:
 
 | Guard | Rule | Delivery outcome |
 | --- | --- | --- |

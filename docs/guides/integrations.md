@@ -278,7 +278,7 @@ A webhook trigger sets exactly one of `integration` and `source`. A trigger on a
 A delivery from a GitHub integration that starts or joins runs shows their state on the item it came from. Every trigger on the integration does this with no setup.
 
 - **Pull requests:** each agent gets one check run on the head commit, named `kora / <agent>`. It moves from queued to in progress to completed with the run's conclusion, and its details link opens the run. A run that waits for a reply completes the check. A new push completes the older commit's check run as `skipped`.
-- **Issues and comments:** one reaction shows all the runs: `eyes` while a run works, `rocket` when every run waits or succeeded, and `confused` when a run failed.
+- **Issues and comments:** one reaction shows all the runs. The first rule that matches sets it: `eyes` while any run is queued or works, `rocket` while any run waits for a reply, `confused` when a run ended in failure or needs attention, and `rocket` when every run succeeded or was cancelled.
 
 The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions, and a `github.permissions` ceiling must include them. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
 
