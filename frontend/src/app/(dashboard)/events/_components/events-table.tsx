@@ -101,7 +101,7 @@ function columns(
       ),
       cell: ({ e, cause, fresh }) => (
         <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-          <StatusDot status={eventTone(e.type)} size="sm" />
+          <StatusDot status={eventTone(e.type, e.data.entity)} size="sm" />
           <Stack gap="tight" minWidth="none" grow>
             <Text size="supporting" weight="emphasis" truncate>
               {eventSummary(e)}

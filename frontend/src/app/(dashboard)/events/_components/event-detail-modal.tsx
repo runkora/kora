@@ -83,7 +83,12 @@ export function EventDetailModal({
         paddingInline="comfortable"
       >
         <Stack direction="horizontal" align="center" gap="snug">
-          <StatusDot status={eventTone(event.type)} glow role="img" aria-label={category} />
+          <StatusDot
+            status={eventTone(event.type, event.data.entity)}
+            glow
+            role="img"
+            aria-label={category}
+          />
           <Text size="supporting">{category}</Text>
         </Stack>
         <Text size="caption" color="subtle">

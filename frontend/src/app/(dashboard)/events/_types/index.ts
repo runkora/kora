@@ -112,7 +112,10 @@ export function bareType(type: string): string {
 export type EventTone = 'error' | 'degraded' | 'healthy' | 'muted';
 
 /** Failures read red, warnings amber, finished work green, everything else neutral. */
-export function eventTone(type: string): EventTone {
+export function eventTone(type: string, entity?: Record<string, unknown>): EventTone {
+  // A feedback write names its result in the entity, not the type.
+  if (bareType(type) === 'triggers.feedback.write')
+    return entity?.outcome === 'failed' ? 'error' : 'muted';
   const verb = bareType(type).split('.').pop() ?? '';
   if (['failed', 'denied', 'budget_exhausted', 'exceeded', 'autopaused', 'errored'].includes(verb))
     return 'error';

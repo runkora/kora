@@ -415,7 +415,7 @@ function ChainLink({
       </Stack>
       {event !== undefined ? (
         <Button size="xs" variant="ghost" onClick={() => onOpenEvent(id)}>
-          <StatusDot status={eventTone(event.type)} size="sm" />
+          <StatusDot status={eventTone(event.type, event.data.entity)} size="sm" />
           <Text as="span" size="caption" truncate>
             {eventSummary(event)}
           </Text>
