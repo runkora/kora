@@ -13,7 +13,7 @@
 
 > **Amended 2026-10-27**: TLS that carries an SNI on a port without a dedicated sandbox listener tunnels as `CONNECT <sni>:<dialled port>` under hostname posture, so a hostname grant covers every port of that host. See [Amendment 6 (2026-10-27)](#amendment-6-2026-10-27-tls-on-non-443-ports-tunnels-by-sni-and-dialled-port).
 
-> **Amended 2026-12-01.** A `github_app` connection exists only as the child of a GitHub `Integration`, and the connection aggregator leaves a standalone one out of `connections.json`. The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway alone, to mint the token for the MCP server an `Integration` projects. A connection's `api_base_url` comes only from its `Integration`. See [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 to 10.
+> **Amended 2026-12-01.** A `github_app` connection exists only as the child of a GitHub `Integration`, and the connection aggregator leaves a standalone one out of `connections.json`. The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway, to mint the token for the MCP server an `Integration` projects, and to `kora-triggers`, to mint the token for integration feedback writes ([Integration Feedback](2026-12-05-integration-feedback.md), section 7). A connection's `api_base_url` comes only from its `Integration`. See [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 to 10.
 
 ---
 
