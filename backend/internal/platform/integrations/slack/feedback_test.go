@@ -68,7 +68,9 @@ func TestReactions(t *testing.T) {
 	}{
 		{"working wins", []integrations.RunState{failed, waiting, working}, "eyes"},
 		{"queued is working", []integrations.RunState{run("r0", integrations.PhaseQueued, ""), done}, "eyes"},
-		{"waiting before failed", []integrations.RunState{failed, waiting}, "hourglass_flowing_sand"},
+		{"failed before waiting", []integrations.RunState{failed, waiting}, "x"},
+		{"a waiting run whose turn errored is failed", []integrations.RunState{run("r7", integrations.PhaseWaiting, integrations.OutcomeFailure), done}, "x"},
+		{"waiting", []integrations.RunState{waiting, done}, "hourglass_flowing_sand"},
 		{"failed wins over success", []integrations.RunState{done, failed}, "x"},
 		{"budget exhausted is failed", []integrations.RunState{budget}, "x"},
 		{"succeeded", []integrations.RunState{done, cancelled}, "white_check_mark"},
