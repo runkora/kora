@@ -289,7 +289,7 @@ The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: wr
 A mention or a direct message that starts or joins runs shows their state on that message. A reply in a thread shows the state of the runs it joined on the reply itself.
 
 - **Reaction:** one reaction shows all the runs: `eyes` while a run works, `hourglass_flowing_sand` while a run waits for a reply, `white_check_mark` when every run succeeded, and `x` when a run failed or ran out of budget. A reply that resumes a waiting run moves the reaction back to `eyes`.
-- **Run link:** when a run starts, the sender gets an ephemeral message in the thread with a link to the run.
+- **Run link:** when a run of the message starts working, the sender gets an ephemeral message in the thread with a link to the run. A reply that joins a run gets its own link.
 
 The bot token needs the `reactions:write` and `chat:write` scopes, and the bot must be a member of the channel. An integration without `slack.botTokenRef` writes nothing back. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
 

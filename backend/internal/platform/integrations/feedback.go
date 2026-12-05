@@ -40,6 +40,16 @@ const FieldHeadSHA = "head_sha"
 // about a run, followed by the run id. The writer records a message write for it.
 const CreatedMessagePrefix = "message/"
 
+// MessageError is a Report that failed on the message about its runs, so the
+// writer records the failure against the message.
+type MessageError struct {
+	Err error
+}
+
+func (e *MessageError) Error() string { return "post the run message: " + e.Err.Error() }
+
+func (e *MessageError) Unwrap() error { return e.Err }
+
 // Origin is the item an event came from.
 type Origin struct {
 	// Kind is OriginCheck for a pull request and OriginReaction for a message.

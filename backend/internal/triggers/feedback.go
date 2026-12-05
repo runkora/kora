@@ -530,6 +530,9 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 		rec.Origin.Origin, rec.Messages = origin, postedMessages(o, origin)
 		if err != nil {
 			rec.Outcome, rec.Reason, rec.RetryAt = feedbackFailed, feedbackReason(err), w.retryAt(o, err)
+			if errors.As(err, new(*integrations.MessageError)) {
+				rec.Target = feedbackTargetMessage
+			}
 		}
 	}
 	w.log(ctx, rec, err)

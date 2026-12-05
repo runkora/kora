@@ -119,7 +119,7 @@ func (r reporter) links(ctx context.Context, product string, origin integrations
 	thread := cmp.Or(r.fields[fieldThread], r.fields[fieldTS])
 	ts, err := r.client.PostEphemeral(ctx, r.apiURL, r.token, r.fields[fieldChannel], r.fields[fieldSender], thread, strings.Join(lines, "\n"))
 	if err != nil {
-		return err
+		return &integrations.MessageError{Err: err}
 	}
 	for _, key := range keys {
 		origin.Created[key] = cmp.Or(ts, "sent")

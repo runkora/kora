@@ -517,3 +517,28 @@ func TestFeedbackFor_NoConnection(t *testing.T) {
 		t.Error("feedbackFor = ok, want no feedback without a connection")
 	}
 }
+
+// A link Slack refuses is recorded as a failed message write.
+func TestFeedbackWriter_SlackMessageFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/chat.postEphemeral" {
+			_, _ = w.Write([]byte(`{"ok": false, "error": "user_not_in_channel"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok": true}`))
+	}))
+	defer srv.Close()
+	store := &writeStore{}
+	w := NewFeedbackWriter(store, writeEntry(t, registeredIntegration{Provider: "slack", Connection: testIntegration, Feedback: true, APIURL: srv.URL}),
+		&mintStub{}, "kora", silentLogger())
+	w.client = func(registeredIntegration) *http.Client { return srv.Client() }
+	w.write(context.Background(), feedbackOrigin{
+		TenantID: testTenant, DeliveryID: "d1", Integration: testIntegration, Provider: "slack",
+		Origin:  integrations.Origin{ID: "o1", Kind: integrations.OriginReaction, Fields: map[string]string{"channel": "C1", "ts": "1.1", "sender": "U1"}},
+		Desired: &integrations.OriginState{Runs: []integrations.RunState{{RunID: "r1", Agent: "helper", Phase: integrations.PhaseWorking}}},
+	})
+	rec := store.writes[0]
+	if rec.Target != "message" || rec.Outcome != feedbackFailed || rec.Reason != "not_found" || rec.Origin.Origin.Created["reaction"] != "eyes" {
+		t.Errorf("record = %s %s/%s created %v", rec.Target, rec.Outcome, rec.Reason, rec.Origin.Origin.Created)
+	}
+}

@@ -35,7 +35,8 @@ var (
 	// ErrRateLimited is returned, inside a RateLimitError, when Slack answers
 	// 429 or ok false with ratelimited.
 	ErrRateLimited = errors.New("slack rate limited the call")
-	// ErrUnavailable is returned with ErrUnexpectedStatus for a 5xx status.
+	// ErrUnavailable is returned for a network failure, and with
+	// ErrUnexpectedStatus for a 5xx status.
 	ErrUnavailable = errors.New("slack is unavailable")
 )
 
@@ -183,6 +184,10 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 	}
 	_, span, resp, err := c.Do(ctx, req)
 	defer span.End()
+	if err != nil && ctx.Err() == nil {
+		// A network failure, not a call the caller stopped, can succeed later.
+		return fmt.Errorf("%w: slack %s call: %w", ErrUnavailable, path, err)
+	}
 	if err != nil {
 		return fmt.Errorf("slack %s call: %w", path, err)
 	}

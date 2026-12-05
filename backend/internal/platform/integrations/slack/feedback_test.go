@@ -230,3 +230,27 @@ func TestPermissionsAreNone(t *testing.T) {
 		t.Errorf("Permissions = %v, want nil", p)
 	}
 }
+
+// A failed message keeps the reaction it wrote and fails as a message.
+func TestReportMessageFails(t *testing.T) {
+	s := &standIn{answer: `{"ok":true}`, answers: map[string]string{"chat.postEphemeral": `{"ok":false,"error":"user_not_in_channel"}`}}
+	got, err := definition{}.Report(context.Background(), s.serve(t), messageOrigin(""),
+		integrations.OriginState{Runs: []integrations.RunState{run("r1", integrations.PhaseWorking, integrations.OutcomeSuccess)}})
+	if !errors.As(err, new(*integrations.MessageError)) || !errors.Is(err, integrations.ErrFeedbackNotFound) {
+		t.Errorf("err = %v, want a not found message error", err)
+	}
+	if got.Created["reaction"] != "eyes" || got.Created["message/r1"] != "" {
+		t.Errorf("Created = %v, want the reaction and no message", got.Created)
+	}
+}
+
+// A network failure is a provider outage the writer retries.
+func TestReportNetworkFailure(t *testing.T) {
+	w := (&standIn{}).serve(t)
+	w.APIURL = "http://127.0.0.1:1/api"
+	_, err := definition{}.Report(context.Background(), w, messageOrigin(""),
+		integrations.OriginState{Runs: []integrations.RunState{run("r1", integrations.PhaseWorking, integrations.OutcomeSuccess)}})
+	if !errors.Is(err, integrations.ErrFeedbackUnavailable) {
+		t.Errorf("err = %v, want ErrFeedbackUnavailable", err)
+	}
+}
