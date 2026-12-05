@@ -299,3 +299,22 @@ func TestMint_GitBasicUser(t *testing.T) {
 		}
 	}
 }
+
+func TestMintStandalone(t *testing.T) {
+	minter, ok := mustOpen(t, "").(credentials.StandaloneMinter)
+	if !ok {
+		t.Fatal("the connector has no standalone mint")
+	}
+	cred, err := minter.MintStandalone(context.Background())
+	if err != nil || cred.Token != secretToken || !cred.ExpiresAt.IsZero() {
+		t.Errorf("MintStandalone = %+v, %v", cred, err)
+	}
+
+	c, err := open(t, stubSecrets{token: []byte(" \n")}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.(credentials.StandaloneMinter).MintStandalone(context.Background()); !errors.Is(err, apikey.ErrEmptySecret) {
+		t.Errorf("MintStandalone of a blank secret err = %v, want ErrEmptySecret", err)
+	}
+}

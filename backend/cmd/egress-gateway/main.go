@@ -192,7 +192,7 @@ func realMain() error {
 			mw.LoggingMiddleware(logger),
 		),
 		connectionsReadController,
-		// The tool-gateway's mint endpoint. Its own middleware admits no other caller.
+		// The mint endpoint. Its own middleware admits only the tool-gateway and kora-triggers.
 		egressgw.NewMintController(connRegistry, registry, verifier, logger),
 	)
 

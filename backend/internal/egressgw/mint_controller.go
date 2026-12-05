@@ -12,12 +12,14 @@ import (
 	platformtoken "github.com/runkora/kora/backend/internal/platform/token"
 )
 
-// MintCaller is the only SYSTEM component the mint endpoint answers.
-const MintCaller = "tool-gateway"
+// mintCallers are the only SYSTEM components the mint endpoint answers: the
+// tool-gateway for an integration's MCP server, and kora-triggers for the
+// feedback it writes to the item that started a run.
+var mintCallers = []string{"tool-gateway", "kora-triggers"}
 
-// MintController serves POST /internal/connections/{name}/token. The
-// tool-gateway asks it for the credential an integration's MCP server takes,
-// and the connection's secret stays in this process. See
+// MintController serves POST /internal/connections/{name}/token. It returns a
+// credential minted from an integration's connection, and the connection's
+// secret stays in this process. See
 // docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
 type MintController struct {
 	connRegistry connLister
@@ -34,9 +36,9 @@ func NewMintController(connRegistry connLister, registry *AdapterRegistry, verif
 // GroupedBy returns the route group prefix for this controller.
 func (c *MintController) GroupedBy() string { return "" }
 
-// Middleware admits the tool-gateway's own platform token and no other caller.
+// Middleware admits the platform token of a mintCallers component and no other caller.
 func (c *MintController) Middleware() mw.MiddlewareHandler {
-	return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger), mw.RequireSystemCaller(c.logger, MintCaller))
+	return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger), mw.RequireSystemCaller(c.logger, mintCallers...))
 }
 
 // Boot registers the mint route.
@@ -54,8 +56,8 @@ type mintResponse struct {
 }
 
 // handleMint returns a token for the whole connection. It serves only a
-// connection an Integration projects: a standalone connection has no MCP
-// server that may hold its credential.
+// connection an Integration projects: a standalone connection belongs to no
+// integration whose components may hold its credential.
 func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var req mintRequest
@@ -94,7 +96,7 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	minter, err := c.open(conn)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger,
-			api.ConflictError(api.ErrCodeConflict, "connection cannot mint a token for an MCP server", nil), err)
+			api.ConflictError(api.ErrCodeConflict, "connection cannot mint a standalone token", nil), err)
 		return
 	}
 	cred, err := minter.MintStandalone(ctx)
@@ -106,7 +108,12 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return
 	}
-	c.logger.Info(ctx, "returned a connection token to the tool-gateway",
+	caller := ""
+	if claims, ok := platformtoken.ClaimsFromContext(ctx); ok && claims != nil {
+		caller = claims.Kora.DisplayName
+	}
+	c.logger.Info(ctx, "returned a connection token",
+		logging.Field{Key: "caller", Value: caller},
 		logging.Field{Key: "tenant_id", Value: conn.TenantID},
 		logging.Field{Key: "connection", Value: conn.Name},
 		logging.Field{Key: "integration", Value: conn.Integration},

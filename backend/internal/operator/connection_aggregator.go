@@ -84,7 +84,7 @@ type connectionRegistryEntry struct {
 	CACert string `json:"ca_cert,omitempty"`
 
 	// Integration names the Integration that controls the Connection. The
-	// gateway mints a token for the tool-gateway only from such a connection.
+	// gateway's mint endpoint serves only such a connection.
 	Integration string `json:"integration,omitempty"`
 	// Namespace is the Connection's namespace. The gateway may reach a Service
 	// there through a declared API base URL.

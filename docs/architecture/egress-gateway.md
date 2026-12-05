@@ -16,13 +16,14 @@ Once authorized, the gateway mints a scoped, short-lived credential or static se
 
 An external system is a tenant-namespaced `Connection` custom resource naming an adapter, a host, and a secret. The operator aggregates every connection and its secret across tenants into a ConfigMap and Secret the gateway mounts and hot-reloads. Adapters are the credential mechanisms: `github_app`, `kubernetes` and `apikey`. A `github_app` connection exists only as the child of a GitHub `Integration`, and the aggregator leaves a `github_app` connection with no `Integration` owner out of the registry. The `apikey` adapter injects a static secret for exactly the Connection's declared host, in one to eight configurable headers (`config.headers`, each a name and optional prefix, with `Authorization: Bearer <secret>` by default). The gateway deletes and then sets each header. It replaces a placeholder the agent sent and adds the header when the request has none. Authorization is coarse read or write by HTTP method. On a connection with `config.gitBasicUser`, a git fetch is read, a git push is write, and git requests carry the secret as HTTP Basic. Hosts without an `apikey` Connection stay on passthrough. Passthrough is not a registrable adapter. The gateway holds it itself, and the registry refuses a connection that names it. There is no database, and connections are GitOps resources.
 
-## Minted tokens for MCP servers
+## Minted tokens for kora components
 
-The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway alone. It mints a token from the connection of an `Integration` for the MCP server that the same `Integration` projects. The `kora-egress-gateway-mint` AuthorizationPolicy admits only the tool-gateway's identity, and the edge does not route the path.
+The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway and kora-triggers alone. It mints a token from the connection of an `Integration`. The tool-gateway sends it to the MCP server that the same `Integration` projects, and kora-triggers uses it to write feedback to the item that started a run. The `kora-egress-gateway-mint` AuthorizationPolicy admits only those two identities, and the edge does not route the path.
 
 - The endpoint returns 404 for a connection the tenant does not have and 403 for a connection no `Integration` owns.
 - It returns 409 when the adapter cannot mint a standalone token or the upstream refuses the connection's `permissions` ceiling.
 - The GitHub App adapter caches the token until one minute before it expires. The egress path never returns that token.
+- The API key adapter returns the connection's secret with no expiry. A Slack integration's connection holds its bot token and serves no host, so agent calls to slack.com do not change.
 - The gateway logs the tenant, the connection, the integration and the expiry of each mint, and never the token.
 
 ## ADRs

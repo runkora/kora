@@ -162,13 +162,9 @@ func isUpgradeRequest(req *http.Request) bool {
 // with gitBasicUser gets only HTTP Basic with the secret as the password.
 // ExpiresAt is left zero: the secret is static. The secret is never logged.
 func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (credentials.Credential, error) {
-	tok, err := c.adapter.secrets.Resolve(ctx, c.conn.SecretRef)
+	token, err := c.secret(ctx)
 	if err != nil {
-		return credentials.Credential{}, fmt.Errorf("resolve apikey secret: %w", err)
-	}
-	token := strings.TrimSpace(string(tok))
-	if token == "" {
-		return credentials.Credential{}, ErrEmptySecret
+		return credentials.Credential{}, err
 	}
 
 	c.adapter.logger.Debug(ctx, "resolved apikey credential",
@@ -186,4 +182,27 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		headers = append(headers, credentials.HeaderValue{Name: h.Name, Value: h.Prefix + token})
 	}
 	return credentials.Credential{Token: token, Headers: headers}, nil
+}
+
+// MintStandalone returns the static secret for the egress gateway's internal
+// mint endpoint, which serves only a connection an Integration projects.
+func (c *connector) MintStandalone(ctx context.Context) (credentials.Credential, error) {
+	token, err := c.secret(ctx)
+	if err != nil {
+		return credentials.Credential{}, err
+	}
+	return credentials.Credential{Token: token}, nil
+}
+
+// secret reads the mounted secret and refuses a blank one.
+func (c *connector) secret(ctx context.Context) (string, error) {
+	tok, err := c.adapter.secrets.Resolve(ctx, c.conn.SecretRef)
+	if err != nil {
+		return "", fmt.Errorf("resolve apikey secret: %w", err)
+	}
+	token := strings.TrimSpace(string(tok))
+	if token == "" {
+		return "", ErrEmptySecret
+	}
+	return token, nil
 }

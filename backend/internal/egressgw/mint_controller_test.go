@@ -66,7 +66,7 @@ func mintRequestAs(c *MintController, name, body string, claims *platformtoken.P
 	}
 	rec := httptest.NewRecorder()
 	// The caller check of Middleware, without the token verification before it.
-	mw.MiddlewareChain(mw.RequireSystemCaller(c.logger, MintCaller))(http.HandlerFunc(c.handleMint)).ServeHTTP(rec, req)
+	mw.MiddlewareChain(mw.RequireSystemCaller(c.logger, mintCallers...))(http.HandlerFunc(c.handleMint)).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -82,7 +82,7 @@ func TestMintEndpoint(t *testing.T) {
 		{TenantID: "example", Name: "standalone", Adapter: credentials.AdapterGitHubApp},
 	}
 	agent := &platformtoken.PlatformClaims{}
-	agent.Kora.PrincipalType, agent.Kora.DisplayName, agent.Kora.TenantID = "AGENT", MintCaller, "example"
+	agent.Kora.PrincipalType, agent.Kora.DisplayName, agent.Kora.TenantID = "AGENT", "tool-gateway", "example"
 
 	cases := []struct {
 		name, connection, body string
@@ -91,11 +91,12 @@ func TestMintEndpoint(t *testing.T) {
 		want                   int
 		minted                 bool
 	}{
-		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusOK, true},
+		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusOK, true},
+		{"kora-triggers", "github-example-org", `{"tenant_id":"example"}`, systemClaims("kora-triggers"), nil, http.StatusOK, true},
 		{"an agent named like the tool gateway", "github-example-org", `{"tenant_id":"example"}`, agent, nil, http.StatusForbidden, false},
-		{"no tenant", "github-example-org", `{}`, systemClaims(MintCaller), nil, http.StatusBadRequest, false},
-		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims(MintCaller), nil, http.StatusForbidden, false},
-		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims(MintCaller), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
+		{"no tenant", "github-example-org", `{}`, systemClaims("tool-gateway"), nil, http.StatusBadRequest, false},
+		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusForbidden, false},
+		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,9 +130,9 @@ func TestMintEndpoint(t *testing.T) {
 	}
 }
 
-// The controller's own middleware admits the tool gateway's platform token and
-// refuses every other caller before the handler runs.
-func TestMintController_MiddlewareAdmitsOnlyTheToolGateway(t *testing.T) {
+// The controller's own middleware admits the platform tokens of the tool
+// gateway and kora-triggers, and refuses every other caller before the handler runs.
+func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 	signer := tokentest.NewSigner(t)
 	system := func(component string) string {
 		return signer.Sign(t, jwt.MapClaims{"sub": component, "jti": "jti-" + component, "kora": map[string]any{"principal_type": "SYSTEM", "display_name": component}})
@@ -140,7 +141,8 @@ func TestMintController_MiddlewareAdmitsOnlyTheToolGateway(t *testing.T) {
 		bearer string
 		want   int
 	}{
-		"the tool gateway":         {system(MintCaller), http.StatusOK},
+		"the tool gateway":         {system("tool-gateway"), http.StatusOK},
+		"kora-triggers":            {system("kora-triggers"), http.StatusOK},
 		"another system component": {system("kora-agents"), http.StatusForbidden},
 		"an agent":                 {signer.Agent(t, "agent-1", "example"), http.StatusForbidden},
 	} {
