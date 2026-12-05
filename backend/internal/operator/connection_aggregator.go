@@ -174,8 +174,9 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 			conn := &list.Items[j]
 
 			if standaloneConnection(conn) {
-				a.logger.Warn(ctx, "connection is part of an Integration only, skipping",
+				a.logger.Warn(ctx, "connection has no Integration owner, skipping",
 					logging.Field{Key: "connection", Value: conn.Name},
+					logging.Field{Key: "adapter", Value: conn.Spec.Adapter},
 					logging.Field{Key: "namespace", Value: ns},
 				)
 				continue

@@ -1160,7 +1160,6 @@ func (c *connector) ListQualifierValues(ctx context.Context) ([]string, error) {
 // for the few permissions its feedback writes need.
 func (c *connector) MintStandalone(ctx context.Context, requested map[string]string) (credentials.Credential, error) {
 	a, conn, cfg := c.adapter, c.conn, c.cfg
-	// A request with no permissions gets every permission of the installation.
 	perms := cfg.Permissions
 	if len(requested) > 0 {
 		if err := withinCeiling(requested, cfg.Permissions); err != nil {
