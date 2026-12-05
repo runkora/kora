@@ -122,7 +122,7 @@ func TestProcFilesAreSystemWide(t *testing.T) {
 		if !strings.HasPrefix(p, "/proc/") {
 			t.Errorf("%s is outside /proc", p)
 		}
-		first := strings.SplitN(strings.TrimPrefix(p, "/proc/"), "/", 2)[0]
+		first, _, _ := strings.Cut(strings.TrimPrefix(p, "/proc/"), "/")
 		if _, err := strconv.Atoi(first); err == nil || first == "self" || first == "thread-self" {
 			t.Errorf("%s is a per-process path", p)
 		}
