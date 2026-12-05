@@ -38,12 +38,8 @@ const (
 	pressFailed           = "failed"
 )
 
-var (
-	// errPayloadPurged refuses a Re-run of a delivery whose payload is no longer stored.
-	errPayloadPurged = errors.New("the run's delivery has no stored payload")
-	// errNoSenderLinks fails a press when kora-triggers cannot ask identity who pressed.
-	errNoSenderLinks = errors.New("sender resolution is not configured")
-)
+// errNoSenderLinks fails a press when kora-triggers cannot ask identity who pressed.
+var errNoSenderLinks = errors.New("sender resolution is not configured")
 
 // feedbackAction is the record of one press.
 type feedbackAction struct {
@@ -58,11 +54,10 @@ type feedbackAction struct {
 	Outcome        string
 }
 
-// buttonPress is a press of a check button on one of the integration's origins.
+// buttonPress is a press of a check button on one of the integration's check runs.
 type buttonPress struct {
-	kind   integrations.ActionKind
-	origin *feedbackOrigin
-	runID  string
+	kind integrations.ActionKind
+	run  integrations.RunState
 	// presser is the account the event names, for the trigger's sender restriction.
 	presser Sender
 	named   bool
@@ -84,13 +79,13 @@ func (s *Service) checkEvent(ctx context.Context, src WebhookSource, adapter Sou
 	if ref.Suite != "" {
 		return s.repo.FeedbackSuiteOwned(ctx, src.TenantID, src.Integration, ref.Suite)
 	}
-	o, runID, err := s.pressTarget(ctx, src, ref.ExternalID)
-	if err != nil || o == nil {
+	run, own, err := s.ownCheckRun(ctx, src, ref)
+	if err != nil || !own {
 		return false, err
 	}
 	if action, pressed := actions.Action(a.eventType, doc); pressed && a.pressable {
 		presser, named := identifySender(adapter, a.eventType, doc)
-		s.press(ctx, src, a, buttonPress{kind: action.Kind, origin: o, runID: runID, presser: presser, named: named})
+		s.press(ctx, src, a, buttonPress{kind: action.Kind, run: run, presser: presser, named: named})
 	}
 	return true, nil
 }
@@ -112,19 +107,24 @@ func (s *Service) feedbackActions(src WebhookSource) (integrations.FeedbackActio
 	return actions, ok
 }
 
-// pressTarget reads an external id, "<origin id>/<run id>", as the source
-// integration's origin and the run it names. The origin is nil when the
-// tenant's integration has none with the id.
-func (s *Service) pressTarget(ctx context.Context, src WebhookSource, externalID string) (*feedbackOrigin, string, error) {
-	originID, runID, ok := strings.Cut(externalID, "/")
+// ownCheckRun reads a check run's external id, "<origin id>/<run id>", as a
+// run of the source integration's origin. The check run is kora's only when
+// its id is the one the origin created for the run's agent, so another
+// check run that copies the external id is not.
+func (s *Service) ownCheckRun(ctx context.Context, src WebhookSource, ref integrations.CheckRef) (integrations.RunState, bool, error) {
+	originID, runID, ok := strings.Cut(ref.ExternalID, "/")
 	if !ok || uuid.Validate(originID) != nil {
-		return nil, "", nil
+		return integrations.RunState{}, false, nil
 	}
 	o, err := s.repo.FeedbackOrigin(ctx, src.TenantID, originID)
 	if err != nil || o == nil || o.Integration != src.Integration {
-		return nil, "", err
+		return integrations.RunState{}, false, err
 	}
-	return o, runID, nil
+	run, ok := originRun(o, runID)
+	if !ok || o.Origin.Created[integrations.CreatedCheckRun(run.Agent)] != ref.ID {
+		return integrations.RunState{}, false, nil
+	}
+	return run, true, nil
 }
 
 // press acts on a press and records it.
@@ -152,11 +152,7 @@ func (s *Service) press(ctx context.Context, src WebhookSource, a arrival, p but
 // act runs the press as the presser's linked account and sets its outcome on
 // rec. It returns the presser's claims once they are known.
 func (s *Service) act(ctx context.Context, src WebhookSource, a arrival, p buttonPress, rec *feedbackAction) (*token.PlatformClaims, error) {
-	run, ok := originRun(p.origin, p.runID)
-	if !ok {
-		rec.Outcome = pressRefusedNotFound
-		return nil, nil
-	}
+	run := p.run
 	rec.RunID, rec.Agent = run.RunID, run.Agent
 	if a.sender == nil {
 		rec.Outcome = pressRefusedUnlinked
@@ -321,14 +317,8 @@ func (s *Service) rerun(ctx context.Context, src WebhookSource, t Trigger, deliv
 	if err != nil {
 		return err
 	}
-	if original.PayloadPurged || len(original.Payload) == 0 {
-		return errPayloadPurged
-	}
 	if original.SourceID != src.ID {
 		return fmt.Errorf("%w: the run's delivery arrived on another source", ErrNotRedeliverable)
-	}
-	if src.SecretRotatedAt != nil && original.ReceivedAt.Before(*src.SecretRotatedAt) {
-		return fmt.Errorf("%w: the run's delivery arrived before the source's current signing secret", ErrNotRedeliverable)
 	}
 	rootID := original.ID
 	if original.RedeliveryOf != nil {
@@ -337,22 +327,11 @@ func (s *Service) rerun(ctx context.Context, src WebhookSource, t Trigger, deliv
 	if err = s.checkRedeliveryBudget(ctx, rootID); err != nil {
 		return err
 	}
-	adapter, err := s.registry.ForSource(src)
+	replaySrc, adapter, err := s.replaySource(ctx, src.TenantID, original)
 	if err != nil {
 		return err
 	}
-	dup := &Delivery{
-		ID: uuid.NewString(), TenantID: src.TenantID, SourceID: src.ID, Kind: KindWebhook,
-		ProviderDeliveryID: original.ProviderDeliveryID, EventType: original.EventType, Status: StatusVerified,
-		PayloadExcerpt: original.PayloadExcerpt, Payload: original.Payload, PayloadBytes: original.PayloadBytes,
-		FiredBy: presser.UserID, RedeliveryOf: &rootID, Sender: &presser,
-	}
-	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
-		return fmt.Errorf("record re-run: %w", err)
-	}
-	s.fanOut(ctx, src, adapter, arrival{
-		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
-		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
-	}, func(c Trigger) bool { return c.ID == t.ID })
-	return nil
+	_, err = s.replayWebhook(ctx, replaySrc, adapter, original, rootID, presser.UserID, &presser,
+		func(c Trigger) bool { return c.ID == t.ID })
+	return err
 }

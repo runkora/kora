@@ -181,18 +181,19 @@ func TestCheckRunTargetsTheWorkingRun(t *testing.T) {
 
 func TestActionAndCheck(t *testing.T) {
 	checkRun := func(action, identifier string) string {
-		return `{"action":"` + action + `","requested_action":{"identifier":"` + identifier + `"},"check_run":{"external_id":"o1/r1"}}`
+		return `{"action":"` + action + `","requested_action":{"identifier":"` + identifier + `"},"check_run":{"id":555,"external_id":"o1/r1"}}`
 	}
+	run := integrations.CheckRef{ID: "555", ExternalID: "o1/r1"}
 	tests := []struct {
 		name, event, body string
 		action            *integrations.Action
 		check             integrations.CheckRef
 	}{
-		{"stop", "check_run", checkRun("requested_action", "stop"), &integrations.Action{Kind: integrations.ActionStop, Target: "o1/r1"}, integrations.CheckRef{ExternalID: "o1/r1"}},
-		{"re-run", "check_run", checkRun("rerequested", ""), &integrations.Action{Kind: integrations.ActionRerun, Target: "o1/r1"}, integrations.CheckRef{ExternalID: "o1/r1"}},
-		{"another button", "check_run", checkRun("requested_action", "fix"), nil, integrations.CheckRef{ExternalID: "o1/r1"}},
-		{"a completed check run", "check_run", checkRun("completed", ""), nil, integrations.CheckRef{ExternalID: "o1/r1"}},
-		{"a check run with no external id", "check_run", `{"action":"rerequested","check_run":{"id":1}}`, nil, integrations.CheckRef{}},
+		{"stop", "check_run", checkRun("requested_action", "stop"), &integrations.Action{Kind: integrations.ActionStop}, run},
+		{"re-run", "check_run", checkRun("rerequested", ""), &integrations.Action{Kind: integrations.ActionRerun}, run},
+		{"another button", "check_run", checkRun("requested_action", "fix"), nil, run},
+		{"a completed check run", "check_run", checkRun("completed", ""), nil, run},
+		{"a check run with no external id", "check_run", `{"action":"completed","check_run":{"id":1}}`, nil, integrations.CheckRef{}},
 		{"a check suite", "check_suite", `{"action":"completed","check_suite":{"id":900}}`, nil, integrations.CheckRef{Suite: "900"}},
 		{"a pull request", "pull_request", checkRun("rerequested", ""), nil, integrations.CheckRef{}},
 	}
@@ -204,7 +205,7 @@ func TestActionAndCheck(t *testing.T) {
 				t.Errorf("Action = %+v, %v, want %+v", action, ok, tt.action)
 			}
 			check, ok := definition{}.Check(tt.event, doc)
-			if check != tt.check || ok != (tt.check != integrations.CheckRef{}) {
+			if ok != (tt.check != integrations.CheckRef{}) || (ok && check != tt.check) {
 				t.Errorf("Check = %+v, %v, want %+v", check, ok, tt.check)
 			}
 		})

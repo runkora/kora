@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -96,7 +97,7 @@ func TestPress(t *testing.T) {
 		{"re-run by a presser the trigger's sender restriction excludes", linkedDana, false, "rerun", nil, octocatOnly, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"stop of a run the trigger's restriction does not cover", linkedDana, false, "stop", nil, octocatOnly, pressStopped, "usr-dana", 1, 1},
 		{"a run the origin does not have", linkedDana, false, "stop",
-			func(o *feedbackOrigin) string { return o.Origin.ID + "/run-9" }, nil, pressRefusedNotFound, "", 0, 1},
+			func(o *feedbackOrigin) string { return o.Origin.ID + "/run-9" }, nil, "", "", 0, 1},
 		{"an origin of no tenant", linkedDana, false, "stop",
 			func(*feedbackOrigin) string { return uuid.NewString() + "/run-1" }, nil, "", "", 0, 1},
 		{"a check run kora did not create", linkedDana, false, "rerun",
@@ -163,17 +164,24 @@ func TestPress(t *testing.T) {
 	}
 }
 
-// A repeat of a press does nothing, and a press on another tenant's origin
-// is no press.
-func TestPress_RepeatAndForeignTenant(t *testing.T) {
+// A repeat of a press does nothing, and a press on another tenant's origin or
+// on another integration's origin in the tenant is no press.
+func TestPress_RepeatAndForeignOrigins(t *testing.T) {
 	svc, deps, src, o := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
-	foreign := *o
-	foreign.TenantID, foreign.Origin.ID = "other-tenant", uuid.NewString()
+	otherTenant, otherIntegration := *o, *o
+	otherTenant.TenantID, otherTenant.Origin.ID = "other-tenant", uuid.NewString()
+	otherIntegration.Integration, otherIntegration.Origin.ID = "github-other", uuid.NewString()
 	deps.repo.mu.Lock()
-	deps.repo.origins = append(deps.repo.origins, &foreign)
+	deps.repo.origins = append(deps.repo.origins, &otherTenant, &otherIntegration)
 	deps.repo.mu.Unlock()
 
-	ingestEvent(t, svc, src, "check_run", "press-1", checkRunBody("requested_action", "stop", foreign.Origin.ID+"/run-1"))
+	ingestEvent(t, svc, src, "check_run", "press-1", checkRunBody("requested_action", "stop", otherTenant.Origin.ID+"/run-1"))
+	ingestEvent(t, svc, src, "check_run", "press-3", checkRunBody("requested_action", "stop", otherIntegration.Origin.ID+"/run-1"))
+	deps.agents.mu.Lock()
+	if len(deps.agents.terminated) != 0 {
+		t.Errorf("terminated = %q, want nothing from a foreign origin", deps.agents.terminated)
+	}
+	deps.agents.mu.Unlock()
 	body := checkRunBody("requested_action", "stop", o.Origin.ID+"/run-1")
 	ingestEvent(t, svc, src, "check_run", "press-2", body)
 	ingestEvent(t, svc, src, "check_run", "press-2", body)
@@ -182,6 +190,69 @@ func TestPress_RepeatAndForeignTenant(t *testing.T) {
 	defer deps.repo.mu.Unlock()
 	if len(deps.repo.actions) != 1 || deps.repo.actions[0].Outcome != pressStopped {
 		t.Errorf("actions = %+v, want one stop", deps.repo.actions)
+	}
+}
+
+// A Re-run is refused or fails where a replay of the run's delivery would be,
+// and a copied external id on another check run is no press.
+func TestPress_RerunRefusals(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(t *testing.T, deps *testDeps, src *SourceResponse, o *feedbackOrigin, eval *mockEvaluator)
+		outcome string // "" records no press
+	}{
+		{"a purged payload", func(_ *testing.T, deps *testDeps, _ *SourceResponse, _ *feedbackOrigin, _ *mockEvaluator) {
+			deps.repo.deliveries[0].PayloadPurged, deps.repo.deliveries[0].Payload = true, nil
+		}, pressFailed},
+		{"a delivery from another source", func(_ *testing.T, deps *testDeps, _ *SourceResponse, _ *feedbackOrigin, _ *mockEvaluator) {
+			deps.repo.deliveries[0].SourceID = "another-source"
+		}, pressFailed},
+		{"a payload from before the current signing secret", func(_ *testing.T, deps *testDeps, src *SourceResponse, _ *feedbackOrigin, _ *mockEvaluator) {
+			rotated := time.Now().Add(time.Minute)
+			deps.repo.sources[src.ID].SecretRotatedAt = &rotated
+		}, pressFailed},
+		{"a spent redelivery budget", func(_ *testing.T, deps *testDeps, _ *SourceResponse, _ *feedbackOrigin, _ *mockEvaluator) {
+			root := deps.repo.deliveries[0].ID
+			for range maxRedeliveriesPerOriginal {
+				deps.repo.deliveries = append(deps.repo.deliveries, &Delivery{ID: uuid.NewString(), TenantID: testTenant, RedeliveryOf: &root})
+			}
+		}, pressFailed},
+		{"a routed trigger with a candidate the presser cannot run", func(_ *testing.T, deps *testDeps, _ *SourceResponse, _ *feedbackOrigin, eval *mockEvaluator) {
+			for _, tr := range deps.repo.triggers {
+				tr.TargetKind, tr.AgentTypeID, tr.AgentSlug = TargetKindRouted, "", ""
+				tr.Routing = &RoutingConfig{Candidates: []string{"at-1", "at-2"},
+					candidateSlugs: map[string]string{"at-1": "code-reviewer", "at-2": "deployer"}}
+			}
+			eval.deny = map[string]bool{"agents:runs:deployer:write": true}
+		}, pressRefusedForbidden},
+		{"a copied external id on another check run", func(_ *testing.T, _ *testDeps, _ *SourceResponse, o *feedbackOrigin, _ *mockEvaluator) {
+			o.Origin.Created[integrations.CreatedCheckRun("code-reviewer")] = "999"
+		}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			eval := &mockEvaluator{allow: true}
+			svc, deps, src, o := pressSetup(t, linkedDana, eval)
+			deps.repo.mu.Lock()
+			tt.setup(t, deps, src, o, eval)
+			deps.repo.mu.Unlock()
+			ingestEvent(t, svc, src, "check_run", "press-1", checkRunBody("rerequested", "", o.Origin.ID+"/run-1"))
+			drainPending(t, svc, deps.repo)
+
+			deps.repo.mu.Lock()
+			defer deps.repo.mu.Unlock()
+			if tt.outcome == "" && len(deps.repo.actions) != 0 {
+				t.Fatalf("actions = %+v, want none", deps.repo.actions)
+			}
+			if tt.outcome != "" && (len(deps.repo.actions) != 1 || deps.repo.actions[0].Outcome != tt.outcome) {
+				t.Fatalf("actions = %+v, want %s", deps.repo.actions, tt.outcome)
+			}
+			deps.agents.mu.Lock()
+			defer deps.agents.mu.Unlock()
+			if len(deps.agents.calls) != 1 {
+				t.Errorf("runs started = %d, want only the original", len(deps.agents.calls))
+			}
+		})
 	}
 }
 

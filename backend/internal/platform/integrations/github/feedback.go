@@ -20,10 +20,9 @@ const (
 	fieldID         = "id"
 )
 
-// Created keys: the check run of an agent, the sha that superseded it, and
-// the reaction with its content.
+// Created keys beside integrations.CreatedCheckRun: the sha that superseded an
+// agent's check run, and the reaction with its content.
 const (
-	createdCheckPrefix      = "check/"
 	createdSupersededPrefix = "superseded/"
 	createdReaction         = "reaction"
 	createdReactionContent  = "reaction_content"
@@ -81,31 +80,34 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 // Action reads a press of the Stop button (requested_action with the stop
 // identifier) or of Re-run (rerequested) on a check run.
 func (definition) Action(eventType string, doc any) (integrations.Action, bool) {
-	target := integrations.ResolvePath(doc, "check_run.external_id")
-	if eventType != "check_run" || target == "" {
+	if eventType != "check_run" {
 		return integrations.Action{}, false
 	}
 	switch integrations.ResolvePath(doc, "action") {
 	case "requested_action":
 		if integrations.ResolvePath(doc, "requested_action.identifier") == stopAction.Identifier {
-			return integrations.Action{Kind: integrations.ActionStop, Target: target}, true
+			return integrations.Action{Kind: integrations.ActionStop}, true
 		}
 	case "rerequested":
-		return integrations.Action{Kind: integrations.ActionRerun, Target: target}, true
+		return integrations.Action{Kind: integrations.ActionRerun}, true
 	}
 	return integrations.Action{}, false
 }
 
-// Check reads a check run's external id or a check suite's id.
+// Check reads a check run's id and external id, or a check suite's id. A
+// check run with no external id is not one kora created.
 func (definition) Check(eventType string, doc any) (integrations.CheckRef, bool) {
-	var ref integrations.CheckRef
 	switch eventType {
 	case "check_run":
-		ref.ExternalID = integrations.ResolvePath(doc, "check_run.external_id")
+		ref := integrations.CheckRef{
+			ID: integrations.ResolvePath(doc, "check_run.id"), ExternalID: integrations.ResolvePath(doc, "check_run.external_id"),
+		}
+		return ref, ref.ID != "" && ref.ExternalID != ""
 	case "check_suite":
-		ref.Suite = integrations.ResolvePath(doc, "check_suite.id")
+		ref := integrations.CheckRef{Suite: integrations.ResolvePath(doc, "check_suite.id")}
+		return ref, ref.Suite != ""
 	}
-	return ref, ref != integrations.CheckRef{}
+	return integrations.CheckRef{}, false
 }
 
 // Permissions are FeedbackPermissions, the ones the egress gateway lets
@@ -144,7 +146,7 @@ type reporter struct {
 func (r reporter) checks(ctx context.Context, product string, origin integrations.Origin, state integrations.OriginState) error {
 	for _, agent := range agentsOf(state.Runs) {
 		runs := runsOf(state.Runs, agent)
-		key := createdCheckPrefix + agent
+		key := integrations.CreatedCheckRun(agent)
 		id := origin.Created[key]
 		if origin.Created[createdSupersededPrefix+agent] != "" {
 			continue
