@@ -6,6 +6,7 @@
 
 set -euo pipefail -f
 name=$1 key=$2 content=$3 names=$4
+[ "${5:-}" = -- ] || { echo "usage: check-cache.sh <name> <key> <content> <names> -- <command...>" >&2; exit 2; }
 shift 5
 [ "${CHECK_CACHE:-}" = off ] && exec "$@"
 CDPATH='' cd -- "$(dirname "$0")/.."
@@ -13,7 +14,7 @@ CDPATH='' cd -- "$(dirname "$0")/.."
 # Tracked and untracked files in the working tree; a tracked file deleted from the tree is left out.
 files() {
   [ -n "$1" ] || return 0
-  git ls-files -co --exclude-standard --deduplicate -- $1 | while IFS= read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done
+  git -c core.quotePath=false ls-files -co --exclude-standard --deduplicate -- $1 | while IFS= read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done
 }
 
 # The hash covers the key, the path and content of every content input, and the path of every name-only input.
@@ -34,7 +35,7 @@ if [ -f "$marker" ]; then
   exit 0
 fi
 "$@"
-# A file edited while the check ran leaves no marker. The rename makes the marker appear whole or not at all.
+# Inputs that differ after the check from before it leave no marker. The rename makes a marker appear whole.
 if [ "$(inputs)" = "$hash" ]; then
   mkdir -p "$(dirname "$marker")"
   tmp=$(mktemp "$marker.XXXXXX") && mv -f "$tmp" "$marker"

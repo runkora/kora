@@ -54,7 +54,7 @@ while IFS= read -r path; do
     *.go | */go.mod | */go.sum) go=$path ;;
   esac
   # vitest --changed finds the tests that import a changed module. Setup files, config, the lockfile and files
-  # that tests read from disk (tokens.css, manifest.json) are outside that graph, so they run every test.
+  # that tests read from disk (tokens.css, manifest.json) are outside that graph: a change to one runs every test.
   case "$path" in
     frontend/src/test-utils/* | frontend/src/packages/hades/src/test-setup.ts) allvitest=$path ;;
     frontend/*.md) ;;

@@ -19,6 +19,12 @@ GOLINT=golangci-lint
 BACKEND_DIR=./backend
 FRONTEND_DIR=./frontend
 
+# Gitignored frontend files that tsc or ESLint read, the installed packages and the Node version, hashed for
+# scripts/check-cache.sh: tsconfig includes next-env.d.ts and .next types, and ESLint lints the test report folders.
+FRONTEND_IGNORED_INPUTS = $$(node --version) $$(cd $(FRONTEND_DIR) && find next-env.d.ts .next/types .next/dev/types \
+  coverage test-results playwright-report node_modules/.pnpm/lock.yaml -type f 2>/dev/null | sort | tr '\n' '\0' \
+  | xargs -0 shasum 2>/dev/null | shasum)
+
 # Binary output
 BINARY_DIR=.bin
 
@@ -1028,8 +1034,9 @@ test-coverage: test ## Run tests and generate HTML coverage report
 
 .PHONY: docs-check
 docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, stale binary table, hardcoded counts)
-	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams and the name of every file (link targets, backend/cmd).
-	@scripts/check-cache.sh docs-check "$$(node --version)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
+	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams, the name of every file (link targets)
+	@# and the backend/cmd folders, which may hold only ignored files.
+	@scripts/check-cache.sh docs-check "$$(node --version) $$(ls -d backend/cmd/*/ backend/cmd/*/migrations 2>/dev/null)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
 	  sh -c 'bash scripts/docs/check-docs.sh && node tools/diagrams/check.mjs'
 
 .PHONY: diagrams
@@ -1163,9 +1170,9 @@ frontend-build: ## Build the frontend for production
 .PHONY: frontend-lint
 frontend-lint: ## Lint the frontend (eslint)
 	@echo "$(COLOR_YELLOW)Linting frontend...$(COLOR_RESET)"
-	@# Inputs: every file in frontend/ (sources, ESLint config and rules, lockfile) and the Node version.
-	@# ESLint's own cache keys on absolute paths, so it stays per clone. Its key hashes the local rules, which it misses.
-	@scripts/check-cache.sh frontend-lint "$$(node --version)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	@# Inputs: every file in frontend/ that git sees, and FRONTEND_IGNORED_INPUTS.
+	@# ESLint's own cache keys on absolute paths and stays per clone. Its key hashes the local rules, which it misses.
+	@scripts/check-cache.sh frontend-lint "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
 	  key=$$(cat eslint.config.mjs eslint/*.mjs eslint/rules/*.mjs pnpm-lock.yaml | shasum | cut -c1-12) && \
 	  pnpm lint --cache --cache-location node_modules/.cache/eslint/$$key/'
 	@echo "$(COLOR_GREEN)✓ Frontend lint passed$(COLOR_RESET)"
@@ -1173,9 +1180,9 @@ frontend-lint: ## Lint the frontend (eslint)
 .PHONY: frontend-type-check
 frontend-type-check: ## Type-check the frontend and, under its own strict flags, the Hades package (tsc --noEmit)
 	@echo "$(COLOR_YELLOW)Type-checking frontend...$(COLOR_RESET)"
-	@# Inputs: every file in frontend/ and the Node version. tsbuildinfo stores paths relative to itself and stays per clone.
+	@# Inputs: every file in frontend/ and FRONTEND_IGNORED_INPUTS. tsbuildinfo stores relative paths and stays per clone.
 	@# The app tsconfig is already incremental. Hades opts in here; its published tsconfig stays unchanged.
-	@scripts/check-cache.sh frontend-type-check "$$(node --version)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	@scripts/check-cache.sh frontend-type-check "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
 	  pnpm type-check && \
 	  pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo'
 	@echo "$(COLOR_GREEN)✓ Frontend type-check passed$(COLOR_RESET)"
@@ -1454,7 +1461,7 @@ check: ## Run the checks for the groups the change touches (backend, go, docs, f
 	  vitest-changed=*) vitest="--changed=$${g#vitest-changed=}" ;; \
 	esac; done && \
 	$(CHECK_RUN) GOTEST_FLAGS=$$testflags VITEST_FLAGS=$$vitest LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
-	echo "$(COLOR_GREEN)✓ Checks passed:$$groups$(COLOR_RESET)"
+	echo "$(COLOR_GREEN)✓ Checks passed:$${groups%% vitest-changed=*}$(COLOR_RESET)"
 
 .PHONY: check-all
 check-all: ## Run every check, whatever the change touches, with no cached results
