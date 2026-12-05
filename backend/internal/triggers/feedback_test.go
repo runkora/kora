@@ -21,9 +21,15 @@ import (
 // writeRegistry writes an integrations.json with one GitHub integration and returns its registry.
 func writeRegistry(t *testing.T, feedback bool, apiURL string) *IntegrationRegistry {
 	t.Helper()
+	return writeTenantRegistry(t, testTenant, feedback, apiURL)
+}
+
+// writeTenantRegistry is writeRegistry for the tenant.
+func writeTenantRegistry(t *testing.T, tenant string, feedback bool, apiURL string) *IntegrationRegistry {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "integrations.json")
 	entries := []registeredIntegration{{
-		TenantID: testTenant, Namespace: "kora-tenant-example", Name: testIntegration, Provider: "github",
+		TenantID: tenant, Namespace: "kora-tenant-example", Name: testIntegration, Provider: "github",
 		Connection: testIntegration, Feedback: feedback, APIURL: apiURL,
 	}}
 	data, _ := json.Marshal(entries)
