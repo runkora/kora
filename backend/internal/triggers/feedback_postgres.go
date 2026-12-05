@@ -157,18 +157,21 @@ func (r *postgresRepository) UpdateFeedbackState(ctx context.Context, id string,
 // ClaimFeedbackOrigins takes up to limit due origins and holds each for lease,
 // so one origin has one write at a time. A state that arrives during the write
 // stays unsent and the write's record schedules it.
+//
+// The due ids are read once, as an array. Joined as a subquery, a nested loop
+// plan reruns it for each row, and SKIP LOCKED then passes over the rows this
+// statement already claimed and claims more than limit.
 func (r *postgresRepository) ClaimFeedbackOrigins(ctx context.Context, limit int, lease time.Duration) ([]feedbackOrigin, error) {
 	return queryList(ctx, r.pool, "feedback origins", scanFeedbackOrigin, `
 		UPDATE trigger_feedback_origins o
 		SET due_at = now() + $2::float8 * interval '1 second', updated_at = now()
-		FROM (
+		WHERE o.id = ANY(ARRAY(
 			SELECT id FROM trigger_feedback_origins
 			WHERE due_at <= now() AND desired IS NOT NULL
 			ORDER BY due_at
 			LIMIT $1
 			FOR UPDATE SKIP LOCKED
-		) due
-		WHERE o.id = due.id AND o.due_at <= now()
+		)) AND o.due_at <= now()
 		RETURNING o.id, o.tenant_id, o.delivery_id, o.integration, o.provider, o.kind, o.subject, o.origin, o.desired, o.reported, o.attempts, o.created_at
 	`, limit, lease.Seconds())
 }
