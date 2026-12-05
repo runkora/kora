@@ -1,6 +1,7 @@
 // Package slack provides a typed HTTP client for the Slack Web API: the OAuth
 // v2 code exchange and user reads account linking needs, and the messaging,
-// reaction and listing calls of kora's Slack MCP server.
+// reaction and listing calls of kora's Slack MCP server, and the reactions and
+// ephemeral messages of integration feedback.
 package slack
 
 import (
@@ -34,7 +35,18 @@ var (
 	// ErrRateLimited is returned, inside a RateLimitError, when Slack answers
 	// 429 or ok false with ratelimited.
 	ErrRateLimited = errors.New("slack rate limited the call")
+	// ErrUnavailable is returned with ErrUnexpectedStatus for a 5xx status.
+	ErrUnavailable = errors.New("slack is unavailable")
 )
+
+// RefusedError is a call Slack answered with ok false. Code is Slack's error code.
+type RefusedError struct {
+	Code string
+}
+
+func (e *RefusedError) Error() string { return ErrRefused.Error() + ": " + e.Code }
+
+func (e *RefusedError) Unwrap() error { return ErrRefused }
 
 // RateLimitError is a call Slack rate limited. RetryAfter is Slack's
 // Retry-After, or 0 when Slack sent none. Its text is written for an agent to read.
@@ -68,6 +80,12 @@ type Client struct {
 // none, so one is built per call.
 func NewClient(logger logging.Logger, namespace string, pins map[string]string) *Client {
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins)}
+}
+
+// NewDeclaredClient constructs a Slack client over httpClient, the
+// address-checked client the caller built for an integration's API.
+func NewDeclaredClient(httpClient *http.Client, logger logging.Logger) *Client {
+	return &Client{Base: httpclient.NewForDeclaredClient(tracerName, logger, httpClient)}
 }
 
 // NewWebClient constructs a Slack client for slack.com through the default
@@ -177,7 +195,11 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 	if resp.StatusCode != http.StatusOK {
 		// The body is left unread: an endpoint that echoes the form would put
 		// the client secret in the span and the log.
-		return fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
+		err := fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
+		if resp.StatusCode >= http.StatusInternalServerError {
+			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return err
 	}
 	resp.Body = http.MaxBytesReader(nil, resp.Body, maxBody)
 	if err := c.DecodeJSON(span, resp, dest); err != nil {
@@ -188,7 +210,8 @@ func (c *Client) call(ctx context.Context, method, baseURL, path, bearer string,
 		return rateLimited(resp)
 	}
 	if !res.OK {
-		return fmt.Errorf("%w: %s", c.RecordError(span, ErrRefused), httpclient.ProviderErrorCode(res.Error))
+		c.RecordError(span, ErrRefused)
+		return &RefusedError{Code: httpclient.ProviderErrorCode(res.Error)}
 	}
 	return nil
 }

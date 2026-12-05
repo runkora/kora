@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,12 +28,18 @@ func writeRegistry(t *testing.T, feedback bool, apiURL string) *IntegrationRegis
 // writeTenantRegistry is writeRegistry for the tenant.
 func writeTenantRegistry(t *testing.T, tenant string, feedback bool, apiURL string) *IntegrationRegistry {
 	t.Helper()
+	return writeEntry(t, registeredIntegration{TenantID: tenant, Provider: "github", Connection: testIntegration, Feedback: feedback, APIURL: apiURL})
+}
+
+// writeEntry writes an integrations.json with the one integration e, of the test tenant when e names none.
+func writeEntry(t *testing.T, e registeredIntegration) *IntegrationRegistry {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "integrations.json")
-	entries := []registeredIntegration{{
-		TenantID: tenant, Namespace: "kora-tenant-example", Name: testIntegration, Provider: "github",
-		Connection: testIntegration, Feedback: feedback, APIURL: apiURL,
-	}}
-	data, _ := json.Marshal(entries)
+	if e.TenantID == "" {
+		e.TenantID = testTenant
+	}
+	e.Namespace, e.Name = "kora-tenant-example", testIntegration
+	data, _ := json.Marshal([]registeredIntegration{e})
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -459,5 +466,54 @@ func TestFeedbackWriter_WritesEveryClaimedOrigin(t *testing.T) {
 	w.writeDue(context.Background())
 	if len(store.writes) != 2 {
 		t.Errorf("writes = %d, want both claimed origins written", len(store.writes))
+	}
+}
+
+// A Slack write sets the reaction, posts the run's link once, records a
+// message event for it, and mints the bot token whole.
+func TestFeedbackWriter_SlackMessage(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write([]byte(`{"ok": true, "message_ts": "1700000000.000200"}`))
+	}))
+	defer srv.Close()
+	store, mint := &writeStore{}, &mintStub{}
+	w := NewFeedbackWriter(store, writeEntry(t, registeredIntegration{Provider: "slack", Connection: testIntegration, Feedback: true, APIURL: srv.URL}),
+		mint, "kora", silentLogger())
+	w.client = func(registeredIntegration) *http.Client { return srv.Client() }
+	o := feedbackOrigin{
+		TenantID: testTenant, DeliveryID: "d1", Integration: testIntegration, Provider: "slack",
+		Origin: integrations.Origin{ID: "o1", Kind: integrations.OriginReaction, Subject: "T1/C1/1700000000.000100",
+			Fields: map[string]string{"channel": "C1", "ts": "1700000000.000100", "sender": "U1"}},
+		Desired: &integrations.OriginState{Runs: []integrations.RunState{{RunID: "r1", Agent: "helper", Phase: integrations.PhaseWorking, Outcome: integrations.OutcomeSuccess}}},
+	}
+
+	w.write(context.Background(), o)
+	o.Origin = store.writes[0].Origin.Origin
+	o.Desired.Runs[0].Phase = integrations.PhaseWaiting
+	w.write(context.Background(), o)
+
+	first, second := store.writes[0], store.writes[1]
+	if first.Outcome != feedbackWritten || first.Target != "reaction" || len(first.Messages) != 1 || first.Messages[0].RunID != "r1" {
+		t.Errorf("first write = %s target %s messages %v, want the reaction and one message", first.Outcome, first.Target, first.Messages)
+	}
+	if len(second.Messages) != 0 {
+		t.Errorf("second write messages = %v, want none", second.Messages)
+	}
+	want := "/reactions.add,/chat.postEphemeral,/reactions.remove,/reactions.add"
+	if got := strings.Join(paths, ","); got != want {
+		t.Errorf("requests = %s, want %s", got, want)
+	}
+	if mint.permissions != nil {
+		t.Errorf("mint permissions = %v, want none", mint.permissions)
+	}
+}
+
+// An integration with no connection, such as Slack without a bot token, gets no feedback.
+func TestFeedbackFor_NoConnection(t *testing.T) {
+	reg := writeEntry(t, registeredIntegration{Provider: "slack", Feedback: true})
+	if _, _, ok := feedbackFor(reg, testTenant, testIntegration); ok {
+		t.Error("feedbackFor = ok, want no feedback without a connection")
 	}
 }

@@ -36,6 +36,10 @@ const (
 // FieldHeadSHA is the Fields key of the commit a check origin reports on.
 const FieldHeadSHA = "head_sha"
 
+// CreatedMessagePrefix starts the Created key of the message Report posted
+// about a run, followed by the run id. The writer records a message write for it.
+const CreatedMessagePrefix = "message/"
+
 // Origin is the item an event came from.
 type Origin struct {
 	// Kind is OriginCheck for a pull request and OriginReaction for a message.

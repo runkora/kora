@@ -177,7 +177,7 @@ func TestPostgres_FeedbackUnsentStateReplaced(t *testing.T) {
 	ended := integrations.RunState{RunID: runID, Agent: "rev", Phase: integrations.PhaseEnded, Outcome: integrations.OutcomeSuccess}
 	_ = r.UpdateFeedbackState(ctx, o.Origin.ID, state(ended))
 	claimed.Origin.Created = map[string]string{"reaction": "9"}
-	if err := r.RecordFeedbackWrite(ctx, feedbackWrite{Origin: claimed, Target: "reaction", Outcome: feedbackWritten, Runs: claimed.Desired.Runs}); err != nil {
+	if err := r.RecordFeedbackWrite(ctx, feedbackWrite{Origin: claimed, Target: "reaction", Outcome: feedbackWritten, Runs: claimed.Desired.Runs, Messages: claimed.Desired.Runs}); err != nil {
 		t.Fatalf("RecordFeedbackWrite: %v", err)
 	}
 	next := claimOne(t, r, o.Origin.ID)
@@ -194,14 +194,14 @@ func TestPostgres_FeedbackUnsentStateReplaced(t *testing.T) {
 	if !desiredNull || dueAt(t, r, o.Origin.ID) != nil {
 		t.Error("the sent state is still unsent")
 	}
-	var written int
+	written := map[any]int{}
 	for _, ev := range outbox(t, ctx, r, tenant) {
-		if ev.Type == events.FeedbackWrite && ev.Entity["outcome"] == feedbackWritten && ev.Entity["run_id"] == runID && ev.Entity["target"] == "reaction" {
-			written++
+		if ev.Type == events.FeedbackWrite && ev.Entity["outcome"] == feedbackWritten && ev.Entity["run_id"] == runID {
+			written[ev.Entity["target"]]++
 		}
 	}
-	if written != 2 {
-		t.Errorf("write events = %d, want one per write", written)
+	if written["reaction"] != 2 || written["message"] != 1 {
+		t.Errorf("write events by target = %v, want one reaction per write and one message", written)
 	}
 
 	// A retry keeps the state unsent and counts the attempt; a final failure

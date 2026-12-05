@@ -68,7 +68,12 @@ type feedbackWrite struct {
 	RetryAt *time.Time
 	// Runs are the runs the write changed, one event each.
 	Runs []integrations.RunState
+	// Messages are the runs whose link the write posted, one message event each.
+	Messages []integrations.RunState
 }
+
+// feedbackTargetMessage is the target of a posted message about a run.
+const feedbackTargetMessage = "message"
 
 // ─── Integration registry ────────────────────────────────────────────────────
 
@@ -152,13 +157,14 @@ type integrationLookup interface {
 }
 
 // feedbackFor returns the Feedback of a tenant's integration when the
-// integration writes feedback.
+// integration writes feedback and has a connection to mint from, which a
+// Slack integration without a bot token lacks.
 func feedbackFor(reg integrationLookup, tenantID, name string) (registeredIntegration, integrations.Feedback, bool) {
 	if reg == nil || name == "" {
 		return registeredIntegration{}, nil, false
 	}
 	entry, ok := reg.get(tenantID, name)
-	if !ok || !entry.Feedback {
+	if !ok || !entry.Feedback || entry.Connection == "" {
 		return entry, nil, false
 	}
 	def, ok := integrations.ByProvider(entry.Provider)
@@ -521,7 +527,7 @@ func (w *FeedbackWriter) write(ctx context.Context, o feedbackOrigin) {
 		origin, err = fb.Report(writeCtx, integrations.Writer{
 			Token: tok.Token, APIURL: entry.APIURL, Client: w.client(entry), Product: w.product, Logger: w.logger,
 		}, o.Origin, *o.Desired)
-		rec.Origin.Origin = origin
+		rec.Origin.Origin, rec.Messages = origin, postedMessages(o, origin)
 		if err != nil {
 			rec.Outcome, rec.Reason, rec.RetryAt = feedbackFailed, feedbackReason(err), w.retryAt(o, err)
 		}
@@ -645,6 +651,18 @@ func changedRuns(o feedbackOrigin) []integrations.RunState {
 	}
 	if len(out) == 0 {
 		return o.Desired.Runs
+	}
+	return out
+}
+
+// postedMessages are the runs that Report gave a message key in after.
+func postedMessages(o feedbackOrigin, after integrations.Origin) []integrations.RunState {
+	var out []integrations.RunState
+	for _, r := range o.Desired.Runs {
+		key := integrations.CreatedMessagePrefix + r.RunID
+		if after.Created[key] != "" && o.Origin.Created[key] == "" {
+			out = append(out, r)
+		}
 	}
 	return out
 }
