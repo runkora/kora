@@ -197,3 +197,23 @@ func TestMintStandaloneNarrowed(t *testing.T) {
 		t.Errorf("a refused mint called GitHub: %d calls", len(bodies))
 	}
 }
+
+// With no declared ceiling, the requested permissions go to GitHub unchanged
+// and GitHub refuses what the installation lacks.
+func TestMintStandaloneNarrowedWithoutACeiling(t *testing.T) {
+	var bodies []ghclient.InstallationTokenRequest
+	srv := tokenServer(t, "ghs_narrow", &bodies)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	conn := credentials.Connection{
+		ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42}),
+	}
+	requested := map[string]string{"checks": "write"}
+	if _, err := open(t, a, conn).(credentials.StandaloneMinter).MintStandalone(context.Background(), requested); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || len(bodies[0].Permissions) != 1 || bodies[0].Permissions["checks"] != "write" {
+		t.Errorf("token request = %+v, want the requested permissions", bodies)
+	}
+}

@@ -52,7 +52,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `identityproxy` | `ext_proc` server, token cache, refresh loop |
 | `example` | Reference implementation, not production. Full feature layout (`models`, `repository`, `postgres`, `service`, `handlers`) with tests, demonstrating the pattern |
 | `egressgw` | The `egress-gateway` service: CONNECT proxy, connection selection, the connections catalog and the mint endpoint for an integration's connection |
-| `credentials` | JIT credential broker behind `egress-gateway`; `adapters/` (`githubapp`, `k8sbearer`, `apikey`, and the non-registrable `passthrough`) + `resolvers/` ([jit-credential-brokering-egress-gateway](adr/2026-06-06-jit-credential-brokering-egress-gateway.md)) |
+| `credentials` | JIT credential broker behind `egress-gateway`; `adapters/` (`githubapp`, `k8sbearer`, `apikey`, `slackbot`, and the non-registrable `passthrough`) + `resolvers/` ([jit-credential-brokering-egress-gateway](adr/2026-06-06-jit-credential-brokering-egress-gateway.md)) |
 | `toolgateway` | Governed MCP/tool gateway behind `tool-gateway`: server catalog, MCP controller, OAuth controller, introspector ([MCP / Tool Gateway ADRs](adr/README.md#mcp--tool-gateway)) |
 | `koraevents` | The event log behind `kora-events`: outbox relay, read API, public and internal streams, retention sweep ([event spine ADR](adr/2026-11-06-event-spine.md)) |
 | `skills` | Agent Skills behind `skills-service`: Marketplace registry, per-Marketplace GitHub App tokens, crawler, Redis cache, in-memory search and the Marketplace API ([agent skills ADR](adr/2026-08-17-agent-skills.md)) |

@@ -21,10 +21,10 @@
 //	                              treats it like any service port (no CONNECT
 //	                              filter chains), unlike the CONNECT port.
 //
-//	tool-gateway
+//	tool-gateway, kora-triggers
 //	  POST /api/v1/internal/connections/{name}/token → egress-gateway :8086
-//	                              mints the token an integration's MCP server
-//	                              takes. Only the tool-gateway may call it.
+//	                              mints a token from an integration's
+//	                              connection. No other caller may call it.
 //
 // Connections are GitOps CRs (Amendment 3): the operator aggregates each
 // tenant's Connection CRs into the kora-tenant-connections ConfigMap, which

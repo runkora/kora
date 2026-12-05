@@ -489,7 +489,7 @@ func (i *Integration) secretRefs(def integrations.Definition, spec integrations.
 		ref := def.Events.SigningSecret(spec)
 		refs = append(refs, integrationSecretRef{what: "Signing secret", name: ref.Name, key: ref.Key})
 	}
-	// The bot token comes before the connection that carries it, so a fault names it.
+	// A missing bot token is reported as the bot token, ahead of the connection that carries it.
 	if sl := i.Spec.Slack; sl != nil && sl.BotTokenRef != nil {
 		refs = append(refs, integrationSecretRef{what: "Bot token", name: sl.BotTokenRef.Name, key: sl.BotTokenRef.Key})
 	}
