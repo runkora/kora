@@ -131,8 +131,6 @@ func TestCheckSummary(t *testing.T) {
 	}
 }
 
-
-
 // standIn is a GitHub API that records each request and answers with status.
 type standIn struct {
 	mu       sync.Mutex
