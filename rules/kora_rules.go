@@ -342,7 +342,7 @@ func noHttpErrorInHandler(m dsl.Matcher) {
 //	api.JSON(ctx, w, logger, http.StatusNoContent, nil)
 func noDirectWriteHeader(m dsl.Matcher) {
 	// Matches values typed http.ResponseWriter only; a handler that wraps w in a concrete type is not flagged.
-	// Type.Is avoids Implements, which type-checks net/http from source for every linted package.
+	// Type.Is is cheap. Type.Implements type-checked net/http from source for every linted package.
 	m.Import("net/http")
 	m.Match(`$w.WriteHeader($code)`).
 		Where(m["w"].Type.Is(`http.ResponseWriter`)).

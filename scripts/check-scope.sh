@@ -12,7 +12,7 @@ all() {
   exit 0
 }
 
-# With both refs, merge-base picks the newer base, so a stale origin/main cannot hide a reverted main change.
+# Given both refs, merge-base picks the newer base. A stale origin/main cannot hide a reverted main change.
 base=$(git merge-base HEAD origin/main main 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null \
   || git merge-base HEAD main 2>/dev/null) || all "no merge base with main"
 
@@ -27,7 +27,7 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 backend="" go="" docs="" frontend="" uncached="" every=""
 while IFS= read -r path; do
   case "$path" in
-    # The go test cache ignores files outside backend/, so a change to one a backend test reads runs the tests uncached.
+    # A backend test reads this guide. The go test cache ignores files outside backend/: uncached marks the tests to rerun.
     docs/guides/declarative-resources.md) backend=$path; uncached=$path ;;
     # docs-check compares the binary table with backend/cmd.
     backend/cmd/*) backend=$path; docs=$path ;;

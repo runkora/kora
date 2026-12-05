@@ -87,11 +87,11 @@ If the refresh token itself is expired, run `make auth` to start a fresh session
 
 ```bash
 make check             # the checks for the groups the change touches: backend, Go deadcode, docs, frontend; check-versions and the secret scan always run
-make check-all         # every check: tidy + fmt + vet + lint (golangci-lint) + secret scan + docs-check + Hades manifest check + tests + frontend checks
+make check-all         # every check: tidy-check, generate-check, fmt-check, vet, fix-check, lint, brand-tags-check, migrate-lint, test, deadcode, secrets, docs-check, hades-check, frontend-check
 make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatting, go.mod and go fix
 ```
 
-`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every check. The Go test cache ignores files outside `backend/`, so a change to `charts/`, `deploy/` or another file a backend test reads runs the Go tests uncached, as `make check-all` always does. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6).
+`make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every check. So does a branch with no changes or no merge base. The Go test cache ignores files outside `backend/`. A change to `charts/`, `deploy/` or another file a backend test reads runs the Go tests uncached. `make check-all` always runs them uncached. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6).
 
 `docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass `make check` with zero issues.
 

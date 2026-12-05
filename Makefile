@@ -310,7 +310,7 @@ tidy: ## Tidy and verify go.mod dependencies
 .PHONY: tidy-check
 tidy-check: ## Fail when go.mod or go.sum is not tidy or a module does not verify (make tidy fixes it)
 	@cd $(BACKEND_DIR) && $(GOMOD) tidy -diff && $(GOMOD) verify \
-	  || { echo "$(COLOR_RED)✗ go.mod is not tidy, run: make tidy$(COLOR_RESET)"; exit 1; }
+	  || { echo "$(COLOR_RED)✗ go.mod is not tidy or a module does not verify, run: make tidy$(COLOR_RESET)"; exit 1; }
 	@echo "$(COLOR_GREEN)✓ Dependencies tidy$(COLOR_RESET)"
 
 # ===========================================
@@ -1050,7 +1050,7 @@ secrets: ## Scan for secrets and leaked credentials (gitleaks)
 lint: ## Run golangci-lint
 	@echo "$(COLOR_YELLOW)Running linters...$(COLOR_RESET)"
 	@# Concurrent agents otherwise fail on golangci-lint's machine-wide lock.
-	@# The analysis cache ignores edits to the ruleguard rules, so each version of the rules gets its own cache.
+	@# The analysis cache ignores edits to the ruleguard rules. Each version of the rules gets its own cache.
 	@if command -v golangci-lint > /dev/null; then \
 		cache=$${GOLANGCI_LINT_CACHE:-$$(dirname "$$($(GOCMD) env GOCACHE)")/golangci-lint}/rules-$$(cat rules/*.go | shasum | cut -c1-12); \
 		if cd $(BACKEND_DIR) && GOLANGCI_LINT_CACHE=$$cache $(GOLINT) run --allow-parallel-runners ./...; then \
@@ -1169,7 +1169,7 @@ frontend-lint: ## Lint the frontend (eslint)
 frontend-type-check: ## Type-check the frontend and, under its own strict flags, the Hades package (tsc --noEmit)
 	@echo "$(COLOR_YELLOW)Type-checking frontend...$(COLOR_RESET)"
 	@cd $(FRONTEND_DIR) && pnpm type-check
-	@# The app tsconfig is already incremental. Hades opts in here to keep its published tsconfig unchanged.
+	@# The app tsconfig is already incremental. Hades opts in here; its published tsconfig stays unchanged.
 	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo
 	@echo "$(COLOR_GREEN)✓ Frontend type-check passed$(COLOR_RESET)"
 
@@ -1427,7 +1427,7 @@ CHECK_GO := deadcode
 CHECK_DOCS := docs-check
 CHECK_FRONTEND := hades-check frontend-check
 
-# GOMAXPROCS for the checks, to keep concurrent checks from starving the machine.
+# GOMAXPROCS for the checks. Concurrent checks must not starve the machine.
 # Above about six, golangci-lint and go vet get no faster and use several times the CPU.
 CHECK_CPUS ?= 6
 CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lanes
@@ -1450,8 +1450,8 @@ check-all: ## Run every check, whatever the change touches, with the Go tests un
 	@$(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
 
-# The frontend group runs beside the others, which use different tools: about 30% faster for no extra CPU.
-# Each lane runs its targets in order. The frontend lane prints its output when it ends, so the lanes never interleave.
+# The frontend group uses other tools than the rest and runs beside them: about 30% faster for no extra CPU.
+# Each lane runs its targets in order. The frontend lane prints its output when it ends; the lanes never interleave.
 .PHONY: check-lanes check-lane-main check-lane-frontend
 check-lanes: check-lane-main check-lane-frontend
 check-lane-main:
