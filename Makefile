@@ -1033,7 +1033,7 @@ diagrams: ## Render architecture diagrams from Excalidraw sources (docs/diagrams
 secrets: ## Scan for secrets and leaked credentials (gitleaks)
 	@echo "$(COLOR_YELLOW)Scanning for secrets...$(COLOR_RESET)"
 	@if command -v gitleaks > /dev/null; then \
-		gitleaks detect --source . --config .gitleaks.toml --redact; \
+		gitleaks detect --source . --config .gitleaks.toml --redact || exit 1; \
 		echo "$(COLOR_GREEN)✓ No secrets detected$(COLOR_RESET)"; \
 	else \
 		echo "$(COLOR_YELLOW)gitleaks not installed. Run 'make install-tools'$(COLOR_RESET)"; \
