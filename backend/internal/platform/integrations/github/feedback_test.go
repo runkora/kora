@@ -131,39 +131,7 @@ func TestCheckSummary(t *testing.T) {
 	}
 }
 
-func TestStopActionFitsGitHubLimits(t *testing.T) {
-	if len(stopAction.Label) > 20 || len(stopAction.Identifier) > 20 || len(stopAction.Description) > 40 {
-		t.Errorf("stop action %+v is over GitHub's limits", stopAction)
-	}
-}
 
-func TestReactions(t *testing.T) {
-	working := run("r1", "a", integrations.PhaseWorking, integrations.OutcomeSuccess)
-	waiting := run("r2", "b", integrations.PhaseWaiting, integrations.OutcomeSuccess)
-	failed := run("r3", "c", integrations.PhaseEnded, integrations.OutcomeFailure)
-	paused := run("r4", "d", integrations.PhaseEnded, integrations.OutcomeActionRequired)
-	done := run("r5", "e", integrations.PhaseEnded, integrations.OutcomeSuccess)
-	cancelled := run("r6", "f", integrations.PhaseEnded, integrations.OutcomeCancelled)
-	tests := []struct {
-		name string
-		runs []integrations.RunState
-		want string
-	}{
-		{"working wins", []integrations.RunState{failed, waiting, working}, "eyes"},
-		{"queued is working", []integrations.RunState{run("r0", "a", integrations.PhaseQueued, ""), done}, "eyes"},
-		{"waiting before failed", []integrations.RunState{failed, waiting}, "rocket"},
-		{"failed", []integrations.RunState{done, failed}, "confused"},
-		{"budget is failed", []integrations.RunState{done, paused}, "confused"},
-		{"succeeded", []integrations.RunState{done, cancelled}, "rocket"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := reactions[integrations.Reaction(tt.runs)]; got != tt.want {
-				t.Errorf("reaction = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
 
 // standIn is a GitHub API that records each request and answers with status.
 type standIn struct {

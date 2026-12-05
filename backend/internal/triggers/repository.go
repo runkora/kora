@@ -27,7 +27,13 @@ type Repository interface {
 	RetentionStore
 	RoutingStore
 	EventCursorStore
-	FeedbackStore
+	FeedbackOriginStore
+}
+
+// FeedbackOriginStore stores the origin a delivery came from. The follower
+// and the writer take the rest of the feedback storage through FeedbackStore.
+type FeedbackOriginStore interface {
+	InsertFeedbackOrigin(ctx context.Context, o *feedbackOrigin) error
 }
 
 // EventCursorStore is the event consumer's position in the event log.

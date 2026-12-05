@@ -20,24 +20,23 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // Integration feedback: kora-triggers records the item a delivery came from,
 // follows the runs it started on the event spine and writes their state back.
 // See docs/adr/2026-12-05-integration-feedback.md.
 
-// FeedbackStore is the storage of feedback origins and the follower's cursor.
+// FeedbackStore is the storage of feedback origins and the follower's cursor,
+// for wiring the follower and the writer.
 type FeedbackStore interface {
-	InsertFeedbackOrigin(ctx context.Context, o *feedbackOrigin) error
-	RunFeedbackOrigins(ctx context.Context, tenantID, runID, deliveryID, triggerID string) ([]string, error)
-	FeedbackOriginID(ctx context.Context, deliveryID string) (id string, found bool, err error)
-	UpdateFeedbackState(ctx context.Context, id string, apply func(*integrations.OriginState) (changed, schedule bool)) error
-	ClaimFeedbackOrigins(ctx context.Context, limit int, lease time.Duration) ([]feedbackOrigin, error)
-	RecordFeedbackWrite(ctx context.Context, w feedbackWrite) error
-	DropFeedbackWrite(ctx context.Context, id string) error
-	SupersedeFeedbackOrigins(ctx context.Context, o feedbackOrigin, agents []string, sha string) error
+	feedbackFollowStore
+	feedbackWriteStore
 	FeedbackCursor() EventCursorStore
 }
+
+// NewFeedbackStore returns the Postgres feedback store.
+func NewFeedbackStore(pool *storage.Pool) FeedbackStore { return &postgresRepository{pool: pool} }
 
 // feedbackOrigin is a stored origin with the state the writer sends next
 // (Desired) and the one it sent last (Reported).

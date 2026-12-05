@@ -255,11 +255,12 @@ func initController(
 	// the state of its runs from their events, and the writer sends that state
 	// with a token the egress gateway mints (docs/adr/2026-12-05-integration-feedback.md).
 	integrationRegistry := triggers.NewIntegrationRegistry(tc.Current.Kubernetes.IntegrationRegistryPath, logger)
-	follower := triggers.NewFeedbackFollower(repo, agentsClient, selfToken, tc.Current.Feedback.ConsoleURL, logger)
+	feedbackStore := triggers.NewFeedbackStore(pool)
+	follower := triggers.NewFeedbackFollower(feedbackStore, agentsClient, selfToken, tc.Current.Feedback.ConsoleURL, logger)
 	svc.SetFeedback(integrationRegistry, follower)
-	followerConsumer := triggers.NewFeedbackConsumer(follower, repo.FeedbackCursor(), events, storage.NewSessionLocker(db.Pool()), logger)
+	followerConsumer := triggers.NewFeedbackConsumer(follower, feedbackStore.FeedbackCursor(), events, storage.NewSessionLocker(db.Pool()), logger)
 	followerConsumer.Start(ctx)
-	feedbackWriter := triggers.NewFeedbackWriter(repo, integrationRegistry,
+	feedbackWriter := triggers.NewFeedbackWriter(feedbackStore, integrationRegistry,
 		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), b.ProductName(), logger)
 	feedbackWriter.Start(ctx)
 

@@ -18,7 +18,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
-	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 )
@@ -1869,37 +1868,10 @@ func (m *mockRepository) ClearDeliveryReason(_ context.Context, deliveryID strin
 	return nil
 }
 
-// InsertFeedbackOrigin records the origin. The follower and the writer are
-// tested against Postgres and their own fakes.
+// InsertFeedbackOrigin records the origin.
 func (m *mockRepository) InsertFeedbackOrigin(_ context.Context, o *feedbackOrigin) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.origins = append(m.origins, o)
 	return nil
 }
-
-func (m *mockRepository) RunFeedbackOrigins(context.Context, string, string, string, string) ([]string, error) {
-	return nil, nil
-}
-
-func (m *mockRepository) FeedbackOriginID(context.Context, string) (string, bool, error) {
-	return "", false, nil
-}
-
-func (m *mockRepository) UpdateFeedbackState(context.Context, string, func(*integrations.OriginState) (bool, bool)) error {
-	return nil
-}
-
-func (m *mockRepository) ClaimFeedbackOrigins(context.Context, int, time.Duration) ([]feedbackOrigin, error) {
-	return nil, nil
-}
-
-func (m *mockRepository) RecordFeedbackWrite(context.Context, feedbackWrite) error { return nil }
-
-func (m *mockRepository) DropFeedbackWrite(context.Context, string) error { return nil }
-
-func (m *mockRepository) SupersedeFeedbackOrigins(context.Context, feedbackOrigin, []string, string) error {
-	return nil
-}
-
-func (m *mockRepository) FeedbackCursor() EventCursorStore { return m }
