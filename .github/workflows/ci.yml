@@ -54,6 +54,12 @@ jobs:
               - '.golangci.yml'
               - 'Makefile'
               - 'versions.hcl'
+              - 'scripts/check-deadcode.sh'
+              - 'scripts/check-brand-tags.go'
+              # Backend tests read these files.
+              - 'charts/kora-crds/**'
+              - 'deploy/local/declarative/**'
+              - 'docs/guides/declarative-resources.md'
               - '.github/workflows/ci.yml'
               - '.github/workflows/backend-ci.yml'
             frontend:

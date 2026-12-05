@@ -63,16 +63,18 @@ jobs:
       # Same per-commit strategy as Build and Test, plus golangci-lint's
       # analysis cache. Own key family: lint compiles with its own flag set,
       # so sharing go-build-/go-test- keys would thrash their saves.
+      # Every key carries the lint config hash: golangci-lint's cache ignores
+      # rule edits, and a stale cache would pass code a new rule rejects.
       - name: Restore Go build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: ${{ runner.os }}-go-lint-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          key: ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-go-lint-${{ hashFiles('backend/go.sum') }}-
-            ${{ runner.os }}-go-lint-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/**', '.golangci.yml') }}-
 
       - name: Verify dependencies
         run: |
@@ -221,6 +223,12 @@ jobs:
 
       - name: Check for unreachable functions
         run: make deadcode
+
+      # These tests read charts/, deploy/ and docs/, which Go's test cache does not
+      # track outside the module. Test can replay a pass after those files break.
+      - name: Rerun tests that read files outside backend
+        working-directory: backend
+        run: go test -count=1 ./internal/platform/declarative/v1alpha1/ ./internal/operator/
 
   test:
     # No `needs: build` — `go test` compiles its own artifacts and shares
