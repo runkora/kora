@@ -252,11 +252,16 @@ func TestPostgres_SupersedeFeedbackOrigins(t *testing.T) {
 	src := seedSource(t, r, tenant)
 	older := seedOrigin(t, r, tenant, src.ID, integrations.OriginCheck)
 	otherAgent := seedOrigin(t, r, tenant, src.ID, integrations.OriginCheck)
+	sameCommit := seedOrigin(t, r, tenant, src.ID, integrations.OriginCheck)
 	newer := seedOrigin(t, r, tenant, src.ID, integrations.OriginCheck)
 	_ = r.UpdateFeedbackState(ctx, older.Origin.ID, state(
 		integrations.RunState{RunID: "r1", Agent: "rev", Phase: integrations.PhaseWorking},
 		integrations.RunState{RunID: "r3", Agent: "triage", Phase: integrations.PhaseWorking}))
 	_ = r.UpdateFeedbackState(ctx, otherAgent.Origin.ID, state(integrations.RunState{RunID: "r2", Agent: "triage", Phase: integrations.PhaseWorking}))
+	_ = r.UpdateFeedbackState(ctx, sameCommit.Origin.ID, state(integrations.RunState{RunID: "r4", Agent: "rev", Phase: integrations.PhaseWorking}))
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_feedback_origins SET origin = jsonb_set(origin, '{fields,head_sha}', '"def456"') WHERE id = $1`, sameCommit.Origin.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	var created time.Time
 	if err := r.pool.QueryRow(ctx, `SELECT created_at FROM trigger_feedback_origins WHERE id = $1`, newer.Origin.ID).Scan(&created); err != nil {
@@ -272,6 +277,9 @@ func TestPostgres_SupersedeFeedbackOrigins(t *testing.T) {
 	}
 	if got := claimOne(t, r, otherAgent.Origin.ID); len(got.Desired.SupersededAgents) != 0 {
 		t.Errorf("an origin of another agent was superseded: %+v", got.Desired)
+	}
+	if got := claimOne(t, r, sameCommit.Origin.ID); len(got.Desired.SupersededAgents) != 0 {
+		t.Errorf("an origin on the same commit was superseded: %+v", got.Desired)
 	}
 
 	// A second supersede of the same agent changes nothing; another agent is added.

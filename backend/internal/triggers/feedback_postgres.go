@@ -235,7 +235,8 @@ func (r *postgresRepository) DropFeedbackWrite(ctx context.Context, id string) e
 }
 
 // SupersedeFeedbackOrigins marks the given agents superseded by sha on every
-// older check origin of o's subject with a run of one of them, and schedules it.
+// older check origin of o's subject on another commit with a run of one of
+// them, and schedules it.
 func (r *postgresRepository) SupersedeFeedbackOrigins(ctx context.Context, o feedbackOrigin, agents []string, sha string) error {
 	if _, err := r.pool.Exec(ctx, `
 		WITH older AS (
@@ -248,6 +249,7 @@ func (r *postgresRepository) SupersedeFeedbackOrigins(ctx context.Context, o fee
 			FROM trigger_feedback_origins
 			WHERE tenant_id = $1 AND integration = $2 AND subject = $3 AND kind = 'check'
 			  AND id <> $4 AND created_at < $5
+			  AND origin->'fields'->>'head_sha' IS DISTINCT FROM $6::text
 			FOR UPDATE
 		)
 		UPDATE trigger_feedback_origins o
