@@ -275,6 +275,36 @@ func pendingCheck(attempts int) feedbackOrigin {
 	}
 }
 
+// A reaction is settled only when every run ended: a waiting run is followed by
+// more run events.
+func TestFeedbackSettled(t *testing.T) {
+	origin := func(kind integrations.OriginKind, phases ...integrations.Phase) feedbackOrigin {
+		o := feedbackOrigin{Origin: integrations.Origin{Kind: kind}, Desired: &integrations.OriginState{}}
+		for _, p := range phases {
+			o.Desired.Runs = append(o.Desired.Runs, integrations.RunState{Phase: p})
+		}
+		return o
+	}
+	tests := []struct {
+		name string
+		o    feedbackOrigin
+		want bool
+	}{
+		{"every check run completed", origin(integrations.OriginCheck, integrations.PhaseEnded, integrations.PhaseWaiting), true},
+		{"a check run in progress", origin(integrations.OriginCheck, integrations.PhaseEnded, integrations.PhaseWorking), false},
+		{"every reaction run ended", origin(integrations.OriginReaction, integrations.PhaseEnded), true},
+		{"a reaction run waiting", origin(integrations.OriginReaction, integrations.PhaseEnded, integrations.PhaseWaiting), false},
+		{"no runs", origin(integrations.OriginReaction), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := settled(tt.o); got != tt.want {
+				t.Errorf("settled = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFeedbackWriter(t *testing.T) {
 	now := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	tests := []struct {
@@ -284,6 +314,7 @@ func TestFeedbackWriter(t *testing.T) {
 		feedback   bool
 		mintErr    error
 		attempts   int
+		phase      integrations.Phase
 		outcome    string
 		reason     string
 		retryAfter time.Duration
@@ -295,6 +326,9 @@ func TestFeedbackWriter(t *testing.T) {
 		{name: "a 404 does not retry", status: http.StatusNotFound, feedback: true, outcome: feedbackFailed, reason: "not_found"},
 		{name: "a 422 does not retry", status: http.StatusUnprocessableEntity, feedback: true, outcome: feedbackFailed, reason: "upstream_error"},
 		{name: "the last attempt does not retry", status: http.StatusInternalServerError, feedback: true, attempts: 5, outcome: feedbackFailed, reason: "upstream_error"},
+		{name: "a completed check retries past the last attempt", status: http.StatusInternalServerError, feedback: true, attempts: 5, phase: integrations.PhaseEnded, outcome: feedbackFailed, reason: "upstream_error", retryAfter: 320 * time.Second},
+		{name: "a waiting check retries past the last attempt with capped backoff", status: http.StatusBadGateway, feedback: true, attempts: 40, phase: integrations.PhaseWaiting, outcome: feedbackFailed, reason: "upstream_error", retryAfter: 30 * time.Minute},
+		{name: "a completed check does not retry a 403", status: http.StatusForbidden, feedback: true, attempts: 5, phase: integrations.PhaseEnded, outcome: feedbackFailed, reason: "permission_denied"},
 		{name: "an unavailable mint retries", feedback: true, mintErr: fmt.Errorf("%w: status 503", egressgateway.ErrUnavailable), outcome: feedbackFailed, reason: "mint_failed", retryAfter: 10 * time.Second},
 		{name: "a refused mint does not retry", feedback: true, mintErr: fmt.Errorf("%w: status 409", egressgateway.ErrUnexpectedStatus), outcome: feedbackFailed, reason: "mint_failed"},
 		{name: "feedback off drops the write", feedback: false},
@@ -316,7 +350,11 @@ func TestFeedbackWriter(t *testing.T) {
 			w.now = func() time.Time { return now }
 			w.client = func(registeredIntegration) *http.Client { return srv.Client() }
 
-			w.write(context.Background(), pendingCheck(tt.attempts))
+			o := pendingCheck(tt.attempts)
+			if tt.phase != "" {
+				o.Desired.Runs[0].Phase = tt.phase
+			}
+			w.write(context.Background(), o)
 
 			if !tt.feedback {
 				if len(store.dropped) != 1 || len(store.writes) != 0 || requests != 0 {

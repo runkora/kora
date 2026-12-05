@@ -397,7 +397,8 @@ func formatCost(usd float64) string {
 // ─── Writer ──────────────────────────────────────────────────────────────────
 
 // Writer bounds: a claim holds an origin for feedbackLease, a failure retries
-// with backoff from feedbackBackoff, and an origin gets feedbackMaxAttempts.
+// with backoff from feedbackBackoff up to feedbackMaxBackoff, and an origin
+// gets feedbackMaxAttempts unless its state is settled.
 const (
 	feedbackInterval    = 2 * time.Second
 	feedbackBatch       = 20
@@ -405,6 +406,7 @@ const (
 	feedbackTimeout     = 15 * time.Second
 	feedbackBackoff     = 10 * time.Second
 	feedbackMaxAttempts = 6
+	feedbackMaxBackoff  = 30 * time.Minute
 )
 
 // feedbackWriteStore is what the writer reads and writes.
@@ -563,16 +565,32 @@ func (w *FeedbackWriter) supersede(ctx context.Context, o feedbackOrigin) {
 func (w *FeedbackWriter) retryAt(o feedbackOrigin, err error) *time.Time {
 	retryable := errors.Is(err, integrations.ErrFeedbackRateLimited) || errors.Is(err, integrations.ErrFeedbackUnavailable) ||
 		errors.Is(err, egressgateway.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded)
-	if !retryable || o.Attempts+1 >= feedbackMaxAttempts {
+	if !retryable || o.Attempts+1 >= feedbackMaxAttempts && !settled(o) {
 		return nil
 	}
-	wait := feedbackBackoff << o.Attempts
+	wait := min(feedbackBackoff<<min(o.Attempts, 8), feedbackMaxBackoff)
 	var ra *integrations.RetryAfterError
 	if errors.As(err, &ra) && ra.After > 0 {
 		wait = ra.After
 	}
 	at := w.now().Add(wait)
 	return &at
+}
+
+// settled reports whether the origin's unsent state is the last one its runs
+// give it: every check run completed, or every run of a reaction ended. No
+// later run event would schedule it again, so its write retries past
+// feedbackMaxAttempts until it is sent or the origin is deleted with its delivery.
+func settled(o feedbackOrigin) bool {
+	if o.Desired == nil || len(o.Desired.Runs) == 0 {
+		return false
+	}
+	for _, r := range o.Desired.Runs {
+		if r.Phase != integrations.PhaseEnded && (o.Origin.Kind != integrations.OriginCheck || r.Phase != integrations.PhaseWaiting) {
+			return false
+		}
+	}
+	return true
 }
 
 // log records the write with the integration, the origin and its runs. The
