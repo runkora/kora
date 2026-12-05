@@ -48,7 +48,7 @@ func TestPostgres_FeedbackJoinedReplyIsWrittenWhileTheRunWorks(t *testing.T) {
 		}
 		_ = follower.HandleEvent(ctx, event(events.RunStarted))
 		_ = follower.HandleEvent(ctx, event(events.RunIdle))
-		writer.writeDue(ctx)
+		writeOwn(t, r, writer, tenant)
 
 		join := func() {
 			seedOutcome(t, r, tenant, reply.DeliveryID, "trig-a", RunStatusJoined, &run, nil)
@@ -61,7 +61,17 @@ func TestPostgres_FeedbackJoinedReplyIsWrittenWhileTheRunWorks(t *testing.T) {
 			join()
 			_ = follower.HandleEvent(ctx, event(events.RunResumed))
 		}
-		writer.writeDue(ctx)
+		// The reply is scheduled with its run working. Another test run on the
+		// same database may hold the claim for a moment, so the due time is
+		// checked as set and the write goes through this origin's own claim.
+		var scheduled bool
+		if err := r.pool.QueryRow(ctx, `SELECT due_at IS NOT NULL FROM trigger_feedback_origins WHERE id = $1`, reply.Origin.ID).Scan(&scheduled); err != nil {
+			t.Fatal(err)
+		}
+		if !scheduled {
+			t.Errorf("resume first %v: the joined reply was not scheduled", resumeFirst)
+		}
+		writer.write(ctx, claimOne(t, r, reply.Origin.ID))
 
 		srv.Close()
 		var reported []byte
@@ -73,5 +83,14 @@ func TestPostgres_FeedbackJoinedReplyIsWrittenWhileTheRunWorks(t *testing.T) {
 		if len(state.Runs) != 1 || state.Runs[0].Phase != integrations.PhaseWorking {
 			t.Errorf("resume first %v: the joined reply reported %s, want its run working", resumeFirst, reported)
 		}
+	}
+}
+
+// writeOwn writes the tenant's due origins, as writeDue does without taking
+// another test run's origins.
+func writeOwn(t *testing.T, r *postgresRepository, w *FeedbackWriter, tenant string) {
+	t.Helper()
+	for _, o := range claimOwnFeedback(t, r, tenant) {
+		w.write(context.Background(), o)
 	}
 }

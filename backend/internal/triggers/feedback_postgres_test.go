@@ -131,17 +131,10 @@ func TestPostgres_FeedbackWriterClaim(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			got, err := r.ClaimFeedbackOrigins(ctx, 50, time.Minute)
-			if err != nil {
-				t.Error(err)
-			}
+			got := claimOwnFeedback(t, r, tenant)
 			mu.Lock()
 			defer mu.Unlock()
-			for _, c := range got {
-				if c.TenantID == tenant {
-					claimed = append(claimed, c)
-				}
-			}
+			claimed = append(claimed, got...)
 		})
 	}
 	wg.Wait()
@@ -156,7 +149,7 @@ func TestPostgres_FeedbackWriterClaim(t *testing.T) {
 	if err := r.UpdateFeedbackState(ctx, o.Origin.ID, state(integrations.RunState{RunID: "r1", Agent: "rev", Phase: integrations.PhaseWorking})); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := r.ClaimFeedbackOrigins(ctx, 50, time.Minute); slices.ContainsFunc(again, func(c feedbackOrigin) bool { return c.Origin.ID == o.Origin.ID }) {
+	if again := claimOwnFeedback(t, r, tenant); slices.ContainsFunc(again, func(c feedbackOrigin) bool { return c.Origin.ID == o.Origin.ID }) {
 		t.Error("a held origin was claimed again")
 	}
 }
@@ -224,21 +217,48 @@ func TestPostgres_FeedbackUnsentStateReplaced(t *testing.T) {
 	}
 }
 
-// claimOne makes an origin due and claims it.
+// claimOwnFeedback claims the tenant's due origins and gives back the claims it took
+// on other tenants' origins: the claim is not tenant-scoped, and another test
+// run on the same database must keep its own.
+func claimOwnFeedback(t *testing.T, r *postgresRepository, tenant string) []feedbackOrigin {
+	t.Helper()
+	ctx := context.Background()
+	got, err := r.ClaimFeedbackOrigins(ctx, 1000, time.Minute)
+	if err != nil {
+		t.Error(err)
+		return nil
+	}
+	var own []feedbackOrigin
+	var foreign []string
+	for _, o := range got {
+		if o.TenantID == tenant {
+			own = append(own, o)
+		} else {
+			foreign = append(foreign, o.Origin.ID)
+		}
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_feedback_origins SET due_at = now() WHERE id = ANY($1)`, foreign); err != nil {
+		t.Error(err)
+	}
+	return own
+}
+
+// claimOne makes an origin due and claims it. It tries again while another
+// test run on the same database holds the claim for a moment.
 func claimOne(t *testing.T, r *postgresRepository, id string) feedbackOrigin {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := r.pool.Exec(ctx, `UPDATE trigger_feedback_origins SET due_at = now() WHERE id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
-	got, err := r.ClaimFeedbackOrigins(ctx, 1000, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range got {
-		if o.Origin.ID == id {
-			return o
+	for range 50 {
+		var tenant string
+		if err := r.pool.QueryRow(ctx, `UPDATE trigger_feedback_origins SET due_at = now() WHERE id = $1 RETURNING tenant_id`, id).Scan(&tenant); err != nil {
+			t.Fatal(err)
 		}
+		for _, o := range claimOwnFeedback(t, r, tenant) {
+			if o.Origin.ID == id {
+				return o
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("origin %s was not claimed", id)
 	return feedbackOrigin{}
