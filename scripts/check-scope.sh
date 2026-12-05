@@ -56,7 +56,7 @@ while IFS= read -r path; do
   # vitest --changed finds the tests that import a changed module. Setup files, config, the lockfile and files
   # that tests read from disk (tokens.css, manifest.json) are outside that graph: a change to one runs every test.
   case "$path" in
-    frontend/src/test-utils/* | frontend/src/packages/hades/src/test-setup.ts) allvitest=$path ;;
+    frontend/src/test-utils/* | frontend/src/packages/hades/src/test-setup.ts | frontend/*.config.*) allvitest=$path ;;
     frontend/*.md) ;;
     frontend/src/*.ts | frontend/src/*.tsx | frontend/eslint/*.mjs | frontend/scripts/*.ts) ;;
     frontend/*) allvitest=$path ;;
