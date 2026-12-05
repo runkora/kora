@@ -1,6 +1,6 @@
 // Package slack is the Slack integration: mention and direct message events,
-// their adapter, account linking and tools through kora's Slack MCP server. It
-// ships no connection.
+// their adapter, account linking, tools through kora's Slack MCP server, and a
+// connection for the bot token when the integration declares one.
 package slack
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/runkora/kora/backend/internal/platform/connections"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
@@ -25,11 +26,21 @@ var teamIDPattern = regexp.MustCompile(`^T[A-Z0-9]+$`)
 func init() {
 	d := definition{}
 	integrations.Register(integrations.Definition{
-		Provider: Provider, Validator: d, Events: d, Tools: d, Accounts: d,
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
 	})
 }
 
 type definition struct{}
+
+// Connection holds the bot token for kora's own components to mint. It serves
+// no host: another workspace's connection never conflicts with it, and agent
+// calls to slack.com never reach it. An integration with no bot token projects none.
+func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec {
+	if spec.Slack == nil || spec.Slack.BotTokenRef == nil {
+		return integrations.ConnectionSpec{}
+	}
+	return integrations.ConnectionSpec{Adapter: connections.AdapterSlackBot, Secret: *spec.Slack.BotTokenRef}
+}
 
 func (definition) Validate(spec integrations.Spec) error {
 	sl := spec.Slack

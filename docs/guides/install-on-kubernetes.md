@@ -115,7 +115,7 @@ Tenant admins register their own [skill marketplaces](register-skill-marketplace
 Tenant admins declare their own [GitHub, Slack, Plane, GitLab and Atlassian integrations](integrations.md). Identity calls GitHub, Slack, Plane, GitLab and Atlassian when a person links an account, and the egress gateway calls the GitHub API to mint tokens. Both reach outside hosts on port 443 under the platform network policy.
 
 - `identity.config.integrationLinksCallbackURL`: the console route an outside system redirects to after an account link sign-in. Empty builds `/api/integration-links/callback` on `frontend.config.nextPublicAppUrl`, or on `https://<frontendHost>` when that value is empty. Admins register the same URL in their GitHub App and Slack app.
-- `integrations.allowInNamespaceProviderEndpoints`: lets an integration declare a Service in its own namespace as its API or sign-in endpoint. Leave it off in production. With it on, identity and the egress gateway can reach tenant namespaces and send an integration's credentials to that Service.
+- `integrations.allowInNamespaceProviderEndpoints`: lets an integration declare a Service in its own namespace as its API or sign-in endpoint. Leave it off in production. With it on, identity, the egress gateway and kora-triggers can reach tenant namespaces and send an integration's credentials to that Service.
 
 Under `istio.outboundTrafficPolicy: REGISTRY_ONLY`, the chart registers `github.com`, `slack.com` and `api.plane.so` in the `kora-integration-sign-in` ServiceEntry, and the operator registers each MCP endpoint host. Add a ServiceEntry in `kora-system` for an API or sign-in host that an integration overrides.
 

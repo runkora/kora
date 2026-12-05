@@ -1,5 +1,5 @@
-// Package egressgateway is the tool-gateway's client for the egress gateway's
-// internal mint endpoint.
+// Package egressgateway is the client for the egress gateway's internal mint
+// endpoint, which admits the tool-gateway and kora-triggers.
 //
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
 package egressgateway
@@ -50,14 +50,27 @@ func NewClient(baseURL string, token TokenSource, logger logging.Logger) *Client
 	return &Client{Base: httpclient.New(tracerName, logger, clientTimeout), baseURL: baseURL, token: token}
 }
 
+// mintRequest is the mint endpoint's request body.
+type mintRequest struct {
+	TenantID    string            `json:"tenant_id"`
+	Permissions map[string]string `json:"permissions,omitempty"`
+}
+
 // MintConnectionToken asks for a token minted from the named connection of
-// tenantID. The token is never logged or put on a span.
+// tenantID, with the connection's whole ceiling.
 func (c *Client) MintConnectionToken(ctx context.Context, tenantID, connection string) (Token, error) {
+	return c.MintNarrowedToken(ctx, tenantID, connection, nil)
+}
+
+// MintNarrowedToken asks for a token narrowed to permissions, such as
+// {"checks": "write"} for a GitHub App connection. A permission above the
+// connection's ceiling is refused. The token is never logged or put on a span.
+func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection string, permissions map[string]string) (Token, error) {
 	self, err := c.token(ctx)
 	if err != nil {
 		return Token{}, fmt.Errorf("get platform token: %w", err)
 	}
-	body, err := c.EncodeJSON(map[string]string{"tenant_id": tenantID})
+	body, err := c.EncodeJSON(mintRequest{TenantID: tenantID, Permissions: permissions})
 	if err != nil {
 		return Token{}, fmt.Errorf("encode mint request: %w", err)
 	}

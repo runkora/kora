@@ -1153,14 +1153,20 @@ func (c *connector) ListQualifierValues(ctx context.Context) ([]string, error) {
 	return repos, nil
 }
 
-// MintStandalone returns an installation token for the whole connection: the
-// declared permission ceiling, or the installation's own permissions when
-// none is declared, across the installation's repositories. The tool-gateway
-// sends it to the integration's MCP server, where no request is classified.
-func (c *connector) MintStandalone(ctx context.Context) (credentials.Credential, error) {
+// MintStandalone returns an installation token across the installation's
+// repositories. With no requested permissions it carries the declared
+// ceiling, or the installation's own permissions when none is declared: the
+// tool-gateway sends it to the integration's MCP server. kora-triggers asks
+// for the few permissions its feedback writes need.
+func (c *connector) MintStandalone(ctx context.Context, requested map[string]string) (credentials.Credential, error) {
 	a, conn, cfg := c.adapter, c.conn, c.cfg
-	// A request with no permissions gets every permission of the installation.
 	perms := cfg.Permissions
+	if len(requested) > 0 {
+		if err := withinCeiling(requested, cfg.Permissions); err != nil {
+			return credentials.Credential{}, err
+		}
+		perms = requested
+	}
 
 	// Prefixed so the egress path never returns this token for a narrower request.
 	cacheKey := "standalone|" + c.cacheKey(nil, perms)
@@ -1266,4 +1272,20 @@ func signAppJWT(appID string, privateKeyPEM []byte, now time.Time) (string, erro
 // authenticates a GitHub App installation token as user "x-access-token".
 func basicAuth(user, pass string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+}
+
+// withinCeiling refuses a requested permission that a declared ceiling omits
+// or holds at a lower level. With no ceiling, GitHub refuses what the
+// installation lacks.
+func withinCeiling(requested, ceiling map[string]string) error {
+	if len(ceiling) == 0 {
+		return nil
+	}
+	for key, level := range requested {
+		ceilLevel, ok := ceiling[key]
+		if !ok || permissionLevels[ceilLevel] < permissionLevels[level] {
+			return fmt.Errorf("%w: %s:%s", credentials.ErrPermissionAboveCeiling, key, level)
+		}
+	}
+	return nil
 }

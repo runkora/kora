@@ -36,7 +36,7 @@ func standaloneMint(t *testing.T, a *Adapter, conn credentials.Connection) crede
 	if !ok {
 		t.Fatal("the github_app connector has no standalone mint")
 	}
-	cred, err := minter.MintStandalone(context.Background())
+	cred, err := minter.MintStandalone(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("MintStandalone: %v", err)
 	}
@@ -151,5 +151,69 @@ func TestTokenCacheFollowsTheConnectionConfig(t *testing.T) {
 	// The token minted at the first API is never returned for the second.
 	if got := mint(config{AppID: "1", InstallationID: 42, APIBaseURL: secondSrv.URL}); got != "ghs_second" || len(second) != 1 {
 		t.Errorf("after api_base_url changed: token %q, calls at the new API %d", got, len(second))
+	}
+}
+
+// A narrowed mint asks GitHub for the requested permissions alone, caches
+// them apart from the whole-connection token, and refuses a permission above
+// the declared ceiling without calling GitHub.
+func TestMintStandaloneNarrowed(t *testing.T) {
+	var bodies []ghclient.InstallationTokenRequest
+	srv := tokenServer(t, "ghs_narrow", &bodies)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	a.now = func() time.Time { return time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC) }
+	ceiling := map[string]string{"checks": "write", "issues": "write", "contents": "read"}
+	conn := credentials.Connection{
+		ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42, Permissions: ceiling}),
+	}
+	minter := open(t, a, conn).(credentials.StandaloneMinter)
+	ctx := context.Background()
+
+	narrow := map[string]string{"checks": "write", "issues": "read"}
+	if _, err := minter.MintStandalone(ctx, narrow); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || len(bodies[0].Permissions) != 2 || bodies[0].Permissions["checks"] != "write" || bodies[0].Permissions["issues"] != "read" {
+		t.Fatalf("token request = %+v, want the requested permissions", bodies)
+	}
+	if _, err := minter.MintStandalone(ctx, narrow); err != nil || len(bodies) != 1 {
+		t.Errorf("a repeated narrowed mint: err %v, calls %d, want the cached token", err, len(bodies))
+	}
+	if _, err := minter.MintStandalone(ctx, nil); err != nil || len(bodies) != 2 {
+		t.Errorf("a whole-connection mint after a narrowed one: err %v, calls %d, want a new token", err, len(bodies))
+	}
+
+	for name, above := range map[string]map[string]string{
+		"a higher level":         {"contents": "write"},
+		"a permission not there": {"pull_requests": "read"},
+	} {
+		if _, err := minter.MintStandalone(ctx, above); !errors.Is(err, credentials.ErrPermissionAboveCeiling) {
+			t.Errorf("%s: err = %v, want ErrPermissionAboveCeiling", name, err)
+		}
+	}
+	if len(bodies) != 2 {
+		t.Errorf("a refused mint called GitHub: %d calls", len(bodies))
+	}
+}
+
+// With no declared ceiling, the requested permissions go to GitHub unchanged
+// and GitHub refuses what the installation lacks.
+func TestMintStandaloneNarrowedWithoutACeiling(t *testing.T) {
+	var bodies []ghclient.InstallationTokenRequest
+	srv := tokenServer(t, "ghs_narrow", &bodies)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	conn := credentials.Connection{
+		ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42}),
+	}
+	requested := map[string]string{"checks": "write"}
+	if _, err := open(t, a, conn).(credentials.StandaloneMinter).MintStandalone(context.Background(), requested); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || len(bodies[0].Permissions) != 1 || bodies[0].Permissions["checks"] != "write" {
+		t.Errorf("token request = %+v, want the requested permissions", bodies)
 	}
 }

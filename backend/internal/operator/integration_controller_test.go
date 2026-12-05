@@ -241,8 +241,33 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 	}
 }
 
-// A Slack Integration projects a TriggerSource only, and an MCPServer with
-// the declared headers once the resource names an endpoint.
+// Removing the bot token removes the Slack Integration's Connection.
+func TestIntegrationRemovesSlackConnectionWithTheBotToken(t *testing.T) {
+	integ := slackIntegration()
+	f := newIntegrationFixture(t, integ, slackSecret())
+	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
+
+	f.reconcile(t, integ)
+	if err := f.c.Get(ctx, key, &Connection{}); err != nil {
+		t.Fatalf("Connection get with a bot token = %v", err)
+	}
+	integ.Spec.Slack.BotTokenRef, integ.Spec.AccountLinking = nil, nil
+	if err := f.c.Update(ctx, integ); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	f.childrenReady(t, integ.Name)
+	f.reconcile(t, integ)
+	if want := (IntegrationChildren{TriggerSource: integ.Name}); integ.Status.Children != want {
+		t.Errorf("children = %+v, want the TriggerSource only", integ.Status.Children)
+	}
+	if err := f.c.Get(ctx, key, &Connection{}); !isNotFound(err) || err == nil {
+		t.Errorf("Connection get after the bot token is removed = %v, want not found", err)
+	}
+}
+
+// A Slack Integration projects a TriggerSource and a Connection for the bot
+// token, and an MCPServer with the declared headers once the resource names an endpoint.
 func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	integ := slackIntegration()
 	f := newIntegrationFixture(t, integ, slackSecret(), integrationService("slack-mcp", "10.43.0.5"))
@@ -251,11 +276,23 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	f.reconcile(t, integ)
 	f.childrenReady(t, integ.Name)
 	f.reconcile(t, integ)
-	if want := (IntegrationChildren{TriggerSource: integ.Name}); integ.Status.Children != want {
-		t.Errorf("children = %+v, want the TriggerSource only", integ.Status.Children)
+	if want := (IntegrationChildren{TriggerSource: integ.Name, Connection: integ.Name}); integ.Status.Children != want {
+		t.Errorf("children = %+v, want the TriggerSource and the Connection", integ.Status.Children)
 	}
 	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
 		t.Errorf("Ready = %+v", c)
+	}
+	conn := &Connection{}
+	if err := f.c.Get(ctx, key, conn); err != nil {
+		t.Fatal(err)
+	}
+	if s := conn.Spec; s.Adapter != "slack_bot" || s.BaseHost != "" || s.SecretRef != "slack-engineering" || s.SecretKey != "bot-token" {
+		t.Errorf("Connection spec = %+v, want the bot token and no host", s)
+	}
+	// The registry names the Integration for a Connection with no config, which the mint endpoint requires.
+	conn.Spec.Config.Raw = nil
+	if owner, err := projectedConnection(ctx, f.c, conn); err != nil || owner == nil || owner.Name != integ.Name {
+		t.Errorf("projectedConnection = %v, %v, want the Integration", owner, err)
 	}
 
 	integ.Spec.Endpoints.MCP = "http://slack-mcp.kora-tenant-example.svc:8080/mcp"
