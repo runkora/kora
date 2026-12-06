@@ -1011,6 +1011,16 @@ test: ## Run unit tests with coverage (no cluster required)
 	@echo "$(COLOR_BOLD)Total coverage:$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) tool cover -func=coverage.out | tail -n 1
 
+# The packages test-fast runs. make check passes the packages that hold a changed file.
+GOTEST_PKGS ?= ./...
+
+.PHONY: test-fast
+test-fast: ## Run the unit tests of GOTEST_PKGS (default ./...) without -race or coverage (make check)
+	@# go list drops a deleted folder and a folder whose files the build tags exclude.
+	@cd $(BACKEND_DIR) && pkgs=$$($(GOCMD) list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $(GOTEST_PKGS)) && \
+	if [ -z "$(GOTEST_PKGS)" ] || [ -z "$$pkgs" ]; then echo "No changed Go packages to test"; \
+	else $(GOTEST) -timeout=5m $(GOTEST_FLAGS) $$pkgs; fi
+
 .PHONY: test-verbose
 test-verbose: ## Run tests with verbose output
 	@echo "$(COLOR_YELLOW)Running tests (verbose)...$(COLOR_RESET)"
@@ -1439,8 +1449,10 @@ chart-deps: ## Update charts/kora/Chart.lock from its Chart.yaml dependencies
 	@helm dependency update charts/kora
 
 # The check groups. scripts/check-scope.sh decides which groups a change needs.
-CHECK_BACKEND := tidy-check generate-check fmt-check vet fix-check lint brand-tags-check migrate-lint test
-CHECK_GO := deadcode
+# make check runs the commit tier: CHECK_BACKEND tests only the changed packages, without -race.
+# fix-check, deadcode and the -race test of every package run in CI and make check-all.
+CHECK_BACKEND := tidy-check generate-check fmt-check vet lint brand-tags-check migrate-lint test-fast
+CHECK_BACKEND_ALL := tidy-check generate-check fmt-check vet fix-check lint brand-tags-check migrate-lint test deadcode
 CHECK_DOCS := docs-check
 CHECK_FRONTEND := hades-check frontend-check
 
@@ -1450,22 +1462,22 @@ CHECK_CPUS ?= 6
 CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lanes
 
 .PHONY: check
-check: ## Run the checks for the groups the change touches (backend, go, docs, frontend); check-versions and secrets always run
+check: ## Run the commit-tier checks for the groups the change touches (backend, docs, frontend); CI runs the full set
 	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && vitest="" && \
-	for g in $$groups; do case $$g in \
+	pkgs=./... && for g in $$groups; do case $$g in \
 	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
-	  go) targets="$$targets $(CHECK_GO)" ;; \
 	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
 	  frontend) fe="$(CHECK_FRONTEND)" ;; \
 	  uncached) testflags=-count=1 ;; \
+	  gotest=*) pkgs=$$(echo "$${g#gotest=}" | tr , ' ') ;; \
 	  vitest-changed=*) vitest="--changed=$${g#vitest-changed=}" ;; \
 	esac; done && \
-	$(CHECK_RUN) GOTEST_FLAGS=$$testflags VITEST_FLAGS=$$vitest LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
-	echo "$(COLOR_GREEN)✓ Checks passed:$${groups%% vitest-changed=*}$(COLOR_RESET)"
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags GOTEST_PKGS="$$pkgs" VITEST_FLAGS=$$vitest LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
+	shown=$${groups%% gotest=*} && echo "$(COLOR_GREEN)✓ Checks passed:$${shown%% vitest-changed=*}$(COLOR_RESET)"
 
 .PHONY: check-all
 check-all: ## Run every check, whatever the change touches, with no cached results
-	@CHECK_CACHE=off $(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND) $(CHECK_GO) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
+	@CHECK_CACHE=off $(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND_ALL) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
 
 # The frontend group uses other tools than the rest and runs beside them: about 30% faster for no extra CPU.
