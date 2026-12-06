@@ -120,6 +120,10 @@ jobs:
     name: Backend CI
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+    # A ceiling for the called jobs. Only its cache prune job, which runs on a push to main, takes actions: write.
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/backend-ci.yml
 
   frontend:
