@@ -149,12 +149,10 @@ Sound feature, mechanical blocker → fix on the branch and push:
 - **Missing tests** — extract inline logic into a pure helper and unit-test it (vitest /
   Go table tests) rather than a fragile full-render test. Tests are mandated for new code.
 - **Flaky CI** — `gh run rerun <run-id> --failed`.
-- **Commit discipline — the `make check` pre-commit hook reformats AFTER staging.** A
-  committed file can be unformatted while your local tree is clean, so CI's `prettier --check`
-  / `gofmt -l` fails (`Frontend / Frontend Check`). **Format-then-stage:**
-  `cd frontend && pnpm exec prettier --write .` and `cd backend && make fmt`, *then* `git add`.
-  After committing, `git status`; if a just-committed file shows modified again, that's the
-  post-hook reformat — commit it too. (`go fix` similarly modernises, e.g. `Split`→`SplitSeq`.)
+- **Commit discipline: the `make check` pre-commit hook does not reformat files.**
+  It fails on unformatted Go or frontend files, an untidy `go.mod` and pending `go fix` changes.
+  It checks the working tree, not the index. Stage whole files.
+  **Format-then-stage:** `make fmt`, `make frontend-fmt`, `make tidy` and `make fix`, *then* `git add`.
 - Push to the **PR's branch** (`git push origin <headRefName>`), then **watch CI to green**
   — `gh pr checks N`; confirm the run's `headSha` matches HEAD (don't trust a stale run).
 - No Claude attribution in commit messages.
@@ -205,7 +203,7 @@ ones** (cite exact lines), then re-run CI to green.
 1. **CI green ≠ working** — verify real behaviour before calling an agent PR done.
 2. **`make redeploy-*` uses the default kube context** — switch to `k3d-kora-local` first.
 3. **Stale k3d after restart → rebuild, don't debug** (CrashLoop + DNS/SPIRE errors).
-4. **Pre-commit hook reformats after staging** → format-then-stage, or commit the reformat.
+4. **Pre-commit hook verifies formatting and does not fix it** → format-then-stage.
 5. **The static/CI lint count is incomplete** — run the full `golangci-lint` / `tsc` yourself.
 6. **Bot review "blockers" are often false positives** — verify each against the code.
 7. **Tokens expire (~15 min)** — `make auth-refresh-k3d`; re-establish port-forwards after pod restarts.
