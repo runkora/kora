@@ -67,7 +67,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-mod-
 
-      # Same per-commit strategy as Build and Test, plus golangci-lint's
+      # Same per-commit keys as Build and Test, plus golangci-lint's
       # analysis cache. Own key family: lint compiles with its own flag set,
       # so sharing go-build-/go-test- keys would thrash their saves.
       # Every key carries the ruleguard rules hash. golangci-lint's cache keys on
@@ -352,7 +352,7 @@ jobs:
     needs: [lint, build, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # The only job that deletes caches. The caller grants actions: write to this workflow for it.
+    # The only backend job with actions: write.
     permissions:
       contents: read
       actions: write

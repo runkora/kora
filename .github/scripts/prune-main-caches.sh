@@ -34,8 +34,11 @@ while [ $# -gt 0 ]; do
   ' <<<"${entries}" | while read -r id old; do
     echo "delete ${id} ${old}"
     if [ -z "${DRY_RUN:-}" ]; then
-      # A concurrent main run may have deleted it first.
-      gh cache delete -R "${repo}" "${id}" || echo "${id}: already gone"
+      # A concurrent main run may have deleted it first. Any other failure, such as a missing permission, fails the job.
+      if ! err=$(gh cache delete -R "${repo}" "${id}" 2>&1); then
+        grep -q "Could not find a cache" <<<"${err}" || { echo "${err}" >&2; exit 1; }
+        echo "${id}: already gone"
+      fi
     fi
   done
 done

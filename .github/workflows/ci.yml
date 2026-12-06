@@ -63,6 +63,7 @@ jobs:
               - '.github/actions/go-toolchain/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/backend-ci.yml'
+              - '.github/scripts/prune-main-caches.sh'
             frontend:
               - 'frontend/**'
               # hades-check compares the Hades manifest with this chart file.
@@ -83,6 +84,8 @@ jobs:
               - 'backend/internal/credentials/adapters/githubapp/**'
               - 'Makefile'
               - '.github/actions/**'
+              # Pins the chart tools. A bump on main saves the new k8s-toolchain cache.
+              - 'scripts/cluster/versions.env'
               - '.github/workflows/ci.yml'
               - '.github/workflows/charts-ci.yml'
             docs:

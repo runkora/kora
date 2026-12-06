@@ -20,7 +20,6 @@ runs:
   steps:
     # Cached binaries keep a download outage from failing the job. The key carries
     # versions.env, which pins every tool version, and the tools wanted.
-    # Restored on any event and saved only on a push to main, where every later run can read it.
     - name: Restore chart tools
       id: chart-tools-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
