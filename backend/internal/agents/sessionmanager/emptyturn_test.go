@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -91,6 +93,17 @@ func textTurn(t *testing.T) []Event {
 	}
 }
 
+// truncatedTurn is a turn whose tool call lost its input: the call arrives with
+// an empty input and its result is an error, leaving the turn with no output.
+func truncatedTurn(t *testing.T) []Event {
+	return []Event{
+		ev(t, EventTypeToolUse, ToolUsePayload{ID: "t1", Name: "Bash", Input: json.RawMessage(`{}`)}),
+		ev(t, EventTypeToolResult, ToolResultPayload{ToolUseID: "t1", IsError: true}),
+		ev(t, EventTypeMessageComplete, MessageCompletePayload{}),
+		ev(t, EventTypeMessageStop, nil),
+	}
+}
+
 func push(r *scriptRunner, evs []Event) {
 	for _, e := range evs {
 		r.events <- e
@@ -114,6 +127,77 @@ func TestDrain_EmptyTurnRepromptsThenRecovers(t *testing.T) {
 		t.Errorf("run errors = %v, want none", errs)
 	}
 	_ = reg.Close(context.Background(), "run-1")
+}
+
+// A tool call whose input was lost is retried as a truncated turn, so a run
+// that hits it twice still continues instead of failing with empty_turn.
+func TestDrain_TruncatedToolCallRetriesAndTheRunContinues(t *testing.T) {
+	reg, r, n := startEmptyTurnSession(t, false)
+	push(r, truncatedTurn(t))
+	waitFor(t, "the first retry", func() bool { return len(r.sentTexts()) == 1 })
+	if _, idles := n.snapshot(); idles != 0 {
+		t.Errorf("idle transitions after the retry = %d, want 0", idles)
+	}
+
+	push(r, truncatedTurn(t))
+	waitFor(t, "the second retry", func() bool { return len(r.sentTexts()) == 2 })
+
+	push(r, textTurn(t))
+	waitFor(t, "the run to idle", func() bool { _, idles := n.snapshot(); return idles == 1 })
+	if errs, _ := n.snapshot(); len(errs) != 0 {
+		t.Errorf("run errors = %v, want none", errs)
+	}
+	sent := r.sentTexts()
+	if len(sent) != 2 || !strings.Contains(sent[0], "Bash") {
+		t.Errorf("sent = %q, want two retries naming Bash", sent)
+	}
+	_ = reg.Close(context.Background(), "run-1")
+}
+
+// A truncated turn that follows an empty re-prompt is retried, not failed as a
+// second empty turn.
+func TestDrain_TruncatedTurnAfterAnEmptyRepromptDoesNotFail(t *testing.T) {
+	reg, r, n := startEmptyTurnSession(t, false)
+	push(r, emptyTurn(t))
+	waitFor(t, "the empty re-prompt", func() bool { return len(r.sentTexts()) == 1 })
+
+	push(r, truncatedTurn(t))
+	waitFor(t, "the truncated retry", func() bool { return len(r.sentTexts()) == 2 })
+
+	push(r, textTurn(t))
+	waitFor(t, "the run to idle", func() bool { _, idles := n.snapshot(); return idles == 1 })
+	if errs, _ := n.snapshot(); len(errs) != 0 {
+		t.Errorf("run errors = %v, want none", errs)
+	}
+	_ = reg.Close(context.Background(), "run-1")
+}
+
+// Retries for a lost tool input are bounded, so a harness that keeps truncating
+// still ends like an empty turn.
+func TestDrain_TruncatedToolCallRetriesAreBounded(t *testing.T) {
+	_, r, n := startEmptyTurnSession(t, false)
+	for i := 0; i < maxTruncatedRetries; i++ {
+		push(r, truncatedTurn(t))
+		want := i + 1
+		waitFor(t, fmt.Sprintf("retry %d", want), func() bool { return len(r.sentTexts()) == want })
+	}
+
+	// Past the bound the turn is empty: it gets the ordinary re-prompt.
+	push(r, truncatedTurn(t))
+	waitFor(t, "the empty re-prompt", func() bool { return len(r.sentTexts()) == maxTruncatedRetries+1 })
+
+	push(r, truncatedTurn(t))
+	select {
+	case failed := <-n.completed:
+		if !failed {
+			t.Error("run completed, want failed")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("run did not end after the retries were exhausted")
+	}
+	if errs, _ := n.snapshot(); !slices.Equal(errs, []string{events.RunErrorEmptyTurn}) {
+		t.Errorf("run errors = %v, want only empty_turn", errs)
+	}
 }
 
 func TestDrain_TwoEmptyTurnsFailTheRun(t *testing.T) {
@@ -212,6 +296,22 @@ func TestEmptyTurnGuard_Verdicts(t *testing.T) {
 			return []Event{ev(t, EventTypeTextBlock, TextBlockPayload{Content: "Looking."}), ev(t, EventTypeToolUse, ToolUsePayload{ID: "t1"}), stop(t)}
 		}, emptyTurnOK},
 		{"empty response after a tool result", func(t *testing.T) []Event { return emptyTurn(t) }, emptyTurnReprompt},
+		{"tool call whose input was lost", func(t *testing.T) []Event { return truncatedTurn(t) }, emptyTurnRetry},
+		{"tool call with empty input that succeeded", func(t *testing.T) []Event {
+			return []Event{
+				ev(t, EventTypeToolUse, ToolUsePayload{ID: "t1", Name: "list", Input: json.RawMessage(`{}`)}),
+				ev(t, EventTypeToolResult, ToolResultPayload{ToolUseID: "t1"}),
+				stop(t),
+			}
+		}, emptyTurnReprompt},
+		{"truncated call then the model recovers", func(t *testing.T) []Event {
+			return []Event{
+				ev(t, EventTypeToolUse, ToolUsePayload{ID: "t1", Name: "Bash", Input: json.RawMessage(`{}`)}),
+				ev(t, EventTypeToolResult, ToolResultPayload{ToolUseID: "t1", IsError: true}),
+				ev(t, EventTypeMessageComplete, MessageCompletePayload{Text: "Recovered."}),
+				stop(t),
+			}
+		}, emptyTurnOK},
 		{"subagent tool result keeps the parent's output", func(t *testing.T) []Event {
 			return []Event{ev(t, EventTypeToolUse, ToolUsePayload{ID: "a1", Name: "Agent"}), ev(t, EventTypeToolResult, ToolResultPayload{ToolUseID: "s1", ParentToolUseID: "a1"}), stop(t)}
 		}, emptyTurnOK},
