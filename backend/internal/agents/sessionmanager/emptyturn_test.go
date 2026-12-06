@@ -176,7 +176,7 @@ func TestDrain_TruncatedTurnAfterAnEmptyRepromptDoesNotFail(t *testing.T) {
 // still ends like an empty turn.
 func TestDrain_TruncatedToolCallRetriesAreBounded(t *testing.T) {
 	_, r, n := startEmptyTurnSession(t, false)
-	for i := 0; i < maxTruncatedRetries; i++ {
+	for i := range maxTruncatedRetries {
 		push(r, truncatedTurn(t))
 		want := i + 1
 		waitFor(t, fmt.Sprintf("retry %d", want), func() bool { return len(r.sentTexts()) == want })
