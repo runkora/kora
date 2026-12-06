@@ -5,6 +5,8 @@
 **Deciders:** Justin Wilkin
 **Technical Story:** Backend CI takes 10+ minutes wall clock; local full rebuilds are serial by design and no longer need to be on current hardware.
 
+> **Amendment, 2026-12-07.** Pull request and merge queue runs restore caches only. A push to main saves them, and a prune job keeps the newest main entry per Go cache prefix. The quota churn under Consequences no longer applies.
+
 ---
 
 ## Context

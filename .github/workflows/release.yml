@@ -34,11 +34,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm-install
 
       - name: The manifest and theme schema are in sync
         run: make hades-check
@@ -57,11 +54,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm-install
 
       - name: Hades type check under its strict flags
         run: cd frontend && pnpm --filter @runkora/hades run type-check
@@ -84,11 +78,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm-install
 
       # The tree stays at 0.0.0. The release tag sets the version.
       - name: Stamp the release version and pack

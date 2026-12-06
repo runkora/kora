@@ -34,11 +34,11 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      # Static Checks owns the pnpm store save. The other frontend jobs restore it.
+      - uses: ./.github/actions/pnpm-install
+        with:
+          save-cache: true
 
       - name: Lint
         run: make frontend-lint
@@ -71,11 +71,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm-install
 
       # Hades has its own vitest config; the app's unit config excludes src/packages/**.
       - name: Hades component tests
@@ -123,11 +120,8 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'pnpm'
-          cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install dependencies
-        run: cd frontend && pnpm install --frozen-lockfile
+      - uses: ./.github/actions/pnpm-install
 
       - name: Get Playwright version
         id: playwright-version

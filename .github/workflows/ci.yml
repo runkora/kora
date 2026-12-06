@@ -71,6 +71,7 @@ jobs:
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/frontend-ci.yml'
+              - '.github/actions/pnpm-install/**'
             charts:
               - 'charts/**'
               - 'deploy/reference/**'
