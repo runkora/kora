@@ -11,6 +11,7 @@ import (
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
@@ -173,7 +174,8 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: fmt.Sprintf("TriggerSource %q is not projected", spec.Source)}, nil
 	case errors.Is(err, ErrAgentProvisioning):
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: err.Error()}, nil
-	case errors.Is(err, ErrValidation):
+	case errors.Is(err, ErrValidation), errors.Is(err, limits.ErrLimitExceeded):
+		// A limit refusal is invalid until the limit or the resources change; the message names the limit.
 		return invalid(err), nil
 	case errors.Is(err, ErrAPINameTaken):
 		return nameConflict, nil

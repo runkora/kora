@@ -55,7 +55,7 @@ func TestPostgres_DeclaredSource(t *testing.T) {
 	gone := testAgentType(tenant)
 	gone.Source, gone.ResourceUID = declarative.SourceCRD, "uid-gone"
 	for _, at := range []AgentType{apiAgent, declared, gone} {
-		if err := r.CreateAgentType(ctx, at); err != nil {
+		if err := r.CreateAgentType(ctx, at, nil); err != nil {
 			t.Fatalf("CreateAgentType: %v", err)
 		}
 	}

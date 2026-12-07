@@ -16,6 +16,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/policy"
@@ -698,12 +699,23 @@ func (c *Controller) handleSetRetention(w http.ResponseWriter, r *http.Request) 
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
+// writeRefusal answers a write refused because the item or tenant is managed in git, or because a
+// tenant limit is reached. It reports whether it wrote a response.
+func (c *Controller) writeRefusal(ctx context.Context, w http.ResponseWriter, err error) bool {
+	var exceeded *limits.ExceededError
+	if errors.As(err, &exceeded) {
+		limits.Write(ctx, w, c.logger, exceeded)
+		return true
+	}
+	return declarative.WriteRefusal(ctx, w, c.logger, err)
+}
+
 func (c *Controller) writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	ctx := r.Context()
 	var ive *InputValidationError
 	var mse *MissingScopesError
 	var gre *GrantRevokeError
-	if declarative.WriteRefusal(ctx, w, c.logger, err) {
+	if c.writeRefusal(ctx, w, err) {
 		return
 	}
 	switch {

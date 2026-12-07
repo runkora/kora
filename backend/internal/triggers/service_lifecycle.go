@@ -15,6 +15,7 @@ import (
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/token"
@@ -24,7 +25,8 @@ import (
 // one source read a webhook trigger needs to find its principal, the failure
 // counter that re-enabling clears, and the declared triggers' reads and write.
 type triggerStore interface {
-	CreateTrigger(ctx context.Context, t *Trigger) error
+	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
 	GetTrigger(ctx context.Context, tenantID, id string) (*Trigger, error)
 	ListTriggers(ctx context.Context, tenantID, agentTypeID string) ([]Trigger, error)
 	TriggerStats(ctx context.Context, tenantID string, triggerIDs []string, now time.Time, w StatsWindow) (map[string]TriggerStats, TenantTriggerStats, error)
@@ -61,6 +63,28 @@ type TriggerService struct {
 	admission *Admission
 	tenants   authoringSwitch
 	logger    logging.Logger
+	// tenantLimits sets the triggers limit; nil = no limit.
+	tenantLimits limitSource
+}
+
+// limitSource reports the limits a tenant's KoraTenant sets.
+type limitSource interface {
+	TenantLimits(tenantID string) (declarative.Limits, bool)
+}
+
+// SetTenantLimits installs the source of the triggers limit. Without it a create applies no limit.
+func (s *TriggerService) SetTenantLimits(src limitSource) { s.tenantLimits = src }
+
+// triggersLimit is the tenant's triggers limit, or nil when it sets none.
+func (s *TriggerService) triggersLimit(tenantID string) *int64 {
+	if s.tenantLimits == nil {
+		return nil
+	}
+	l, _ := s.tenantLimits.TenantLimits(tenantID)
+	if l.Triggers == nil {
+		return nil
+	}
+	return new(int64(*l.Triggers))
 }
 
 // scopeChecker evaluates one scope against a caller's claims.
@@ -374,7 +398,11 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 	}
 	grants = append(grants, grantID)
 	t.GrantID = &grantID
-	if err = s.repo.CreateTrigger(ctx, t); err != nil {
+	if err = s.repo.CreateTrigger(ctx, t, s.triggersLimit(t.TenantID)); err != nil {
+		var exceeded *limits.ExceededError
+		if errors.As(err, &exceeded) {
+			s.recordRefusal(ctx, t.TenantID, exceeded)
+		}
 		return nil, err
 	}
 	s.logger.Info(ctx, "trigger created",
@@ -386,6 +414,17 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		logging.Field{Key: "agent_slug", Value: t.AgentSlug},
 	)
 	return s.readBackTrigger(ctx, t), nil
+}
+
+// recordRefusal records the event of a refused create. The refusal stands when the event cannot
+// be written.
+func (s *TriggerService) recordRefusal(ctx context.Context, tenantID string, e *limits.ExceededError) {
+	if err := s.repo.RecordLimitExceeded(ctx, tenantID, e); err != nil {
+		s.logger.Warn(ctx, "limit.exceeded_event_failed",
+			logging.Field{Key: "limit", Value: e.Limit},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // createSourceRules checks a new trigger against its source's provider: the

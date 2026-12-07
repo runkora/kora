@@ -148,7 +148,7 @@ func TestMetrics_QueueGaugesObserveLiveState(t *testing.T) {
 
 	// Claimed work is reported separately: it is in flight, not backlog, and a
 	// single total would hide a worker that claims and never finishes.
-	if err := repo.CreateTrigger(ctx, &Trigger{ID: "t-1", TenantID: testTenant, Enabled: true, MaxParallel: 4}); err != nil {
+	if err := repo.CreateTrigger(ctx, &Trigger{ID: "t-1", TenantID: testTenant, Enabled: true, MaxParallel: 4}, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	if _, err := repo.ClaimPending(ctx, 10); err != nil {
@@ -255,7 +255,7 @@ func TestMetrics_SchedulerTickRecordsDurationAndScanned(t *testing.T) {
 		if err := repo.CreateTrigger(ctx, &Trigger{
 			ID: id, TenantID: testTenant, Kind: KindScheduled, Enabled: true,
 			ScheduleConfig: &ScheduleConfig{CronExpression: "0 3 * * *", Timezone: "UTC"},
-		}); err != nil {
+		}, nil); err != nil {
 			t.Fatalf("CreateTrigger: %v", err)
 		}
 	}

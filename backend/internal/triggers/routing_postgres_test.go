@@ -24,7 +24,7 @@ func seedRoutedTrigger(t *testing.T, r *postgresRepository, tenant, sourceID str
 			candidateSlugs: map[string]string{"at-a": "coder", "at-b": "reviewer"},
 		},
 	})
-	if err := r.CreateTrigger(context.Background(), tr); err != nil {
+	if err := r.CreateTrigger(context.Background(), tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	return tr

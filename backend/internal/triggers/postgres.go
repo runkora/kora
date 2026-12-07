@@ -16,6 +16,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
@@ -337,7 +338,11 @@ func decodeEventConfig(t *Trigger, raw []byte) error {
 	return nil
 }
 
-func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) error {
+// CreateTrigger inserts a trigger. With a limit it takes the tenant's lock first, counts every
+// trigger row of the tenant (trigger sources do not count) and refuses once the count has reached
+// the limit. The threshold events of the new count record in the same transaction. The limit lock
+// comes before the name lock, so creates cannot deadlock on the two.
+func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error {
 	condJSON, err := json.Marshal(t.MatchCondition)
 	if err != nil {
 		return fmt.Errorf("marshal match condition: %w", err)
@@ -353,10 +358,18 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) erro
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if err := claimTriggerName(ctx, tx, t); err != nil {
+		before, err := limits.Admit(ctx, r.pool, t.TenantID, limits.Triggers, limit, func(ctx context.Context) (int64, error) {
+			var n int64
+			err := tx.QueryRow(ctx, `SELECT count(*) FROM triggers WHERE tenant_id = $1`, t.TenantID).Scan(&n)
+			return n, err
+		})
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if err = claimTriggerName(ctx, tx, t); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `
 			INSERT INTO triggers
 				(id, tenant_id, kind, target_kind, source_id, name, agent_type_id, agent_slug, event_type,
 				 match_condition, prompt_template, kind_config, principal_id, grant_id, grant_id_svc, enabled,
@@ -371,15 +384,24 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) erro
 			t.DedupeEnabled, t.AutopauseEnabled, cmp.Or(t.Source, declarative.SourceAPI), storage.NullIfZero(t.ResourceUID), storage.NullIfZero(t.Repository), t.IdleTimeout); err != nil {
 			return fmt.Errorf("create trigger: %w", err)
 		}
-		if err := writeRoute(ctx, tx, t); err != nil {
+		if err = writeRoute(ctx, tx, t); err != nil {
 			return err
 		}
 		created, err := r.lockTrigger(ctx, t.TenantID, t.ID)
 		if err != nil {
 			return err
 		}
-		return publishTrigger(ctx, r.pool, events.TriggerCreated, created)
+		if err = publishTrigger(ctx, r.pool, events.TriggerCreated, created); err != nil {
+			return err
+		}
+		return limits.PublishCrossed(ctx, r.pool, t.TenantID, limits.Triggers, before, limit)
 	})
+}
+
+// RecordLimitExceeded records that the triggers limit refused a create. It runs outside the
+// refused transaction, which rolled back.
+func (r *postgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
+	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
 }
 
 // lockTrigger reads a trigger and locks its row until the transaction ends.

@@ -366,7 +366,7 @@ func TestUpdateTrigger_LegacyEmptyEventTypeCanBeDisabled(t *testing.T) {
 		SourceID: f.src.ID, Name: "old", AgentTypeID: "at-1", AgentSlug: "code-reviewer",
 		PromptTemplate: "{{ pr.number }}", Enabled: true,
 	}
-	if err := f.deps.repo.CreateTrigger(context.Background(), legacy); err != nil {
+	if err := f.deps.repo.CreateTrigger(context.Background(), legacy, nil); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 	off := false

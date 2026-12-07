@@ -29,10 +29,15 @@ type Ok<T> = { ok: true; data: T };
 type Err = { ok: false; status: number; message: string };
 type Result<T> = Ok<T> | Err;
 
-/** The managed-in-git message when the body carries a declarative refusal code. */
+/**
+ * The message for a refusal the user can act on: the managed-in-git text for a declarative refusal
+ * code, or the API's own message for a tenant limit, which names the limit and its value.
+ */
 function refusalOf(body: string): string | null {
   try {
-    return declarativeRefusal((JSON.parse(body) as { code?: unknown }).code);
+    const { code, message } = JSON.parse(body) as { code?: unknown; message?: unknown };
+    if (code === 'LIMIT_EXCEEDED' && typeof message === 'string' && message) return message;
+    return declarativeRefusal(code);
   } catch {
     return null;
   }

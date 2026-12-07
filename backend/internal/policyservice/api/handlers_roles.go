@@ -8,6 +8,7 @@ import (
 
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/token"
 	"github.com/runkora/kora/backend/internal/policyservice/roles"
@@ -68,7 +69,7 @@ func (c *Controller) handleUpsertRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		platformapi.ErrorResponse(ctx, w, c.logger, roleErrorResponse(err), err)
+		c.writeRoleError(ctx, w, err)
 		return
 	}
 
@@ -296,6 +297,16 @@ func (c *Controller) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
+}
+
+// writeRoleError answers a failed role operation. A limit refusal names the limit.
+func (c *Controller) writeRoleError(ctx context.Context, w http.ResponseWriter, err error) {
+	var exceeded *limits.ExceededError
+	if errors.As(err, &exceeded) {
+		limits.Write(ctx, w, c.logger, exceeded)
+		return
+	}
+	platformapi.ErrorResponse(ctx, w, c.logger, roleErrorResponse(err), err)
 }
 
 func roleErrorResponse(err error) *platformapi.APIError {

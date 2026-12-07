@@ -15,7 +15,7 @@ func TestPostgres_AgentBundles(t *testing.T) {
 
 	at := testAgentType(tenant)
 	at.Bundles = []string{"review", "docs"}
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.GetAgentType(ctx, at.ID)
@@ -23,7 +23,7 @@ func TestPostgres_AgentBundles(t *testing.T) {
 		t.Fatalf("created bundles = %v, %v, want slug order", got.Bundles, err)
 	}
 	other := testAgentType(tenant)
-	if err := r.CreateAgentType(ctx, other); err != nil {
+	if err := r.CreateAgentType(ctx, other, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := r.GetAgentType(ctx, other.ID); got.Bundles == nil || len(got.Bundles) != 0 {
