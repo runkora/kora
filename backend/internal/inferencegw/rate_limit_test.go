@@ -1,6 +1,7 @@
 package inferencegw
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -463,5 +464,29 @@ func TestRateLimit_AnthropicErrorShape(t *testing.T) {
 				t.Errorf("body = %+v", env)
 			}
 		})
+	}
+}
+
+// A flood of refused requests logs once per tenant per window, and again in the next window.
+func TestRateLimit_RefusalLogsOncePerTenantPerWindow(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	svc := NewService(allow(), buildTestRouter(nil), NewNopPricingCache(), nil, nil, logging.NewLoggerWithOutput(&buf))
+	window := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	lines := func() int { return strings.Count(buf.String(), "request refused by the tenant request rate limit") }
+
+	for i := range 50 {
+		svc.logRateLimited(context.Background(), "acme", 5, window.Add(time.Duration(i)*time.Second))
+	}
+	if got := lines(); got != 1 {
+		t.Fatalf("%d log lines for 50 refusals in one window, want 1", got)
+	}
+	svc.logRateLimited(context.Background(), "globex", 5, window)
+	if got := lines(); got != 2 {
+		t.Errorf("%d log lines after another tenant's refusal, want 2", got)
+	}
+	svc.logRateLimited(context.Background(), "acme", 5, window.Add(time.Minute))
+	if got := lines(); got != 3 {
+		t.Errorf("%d log lines after the next window, want 3", got)
 	}
 }
