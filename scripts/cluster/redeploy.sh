@@ -47,6 +47,7 @@ Flags:
   --build-only      Build and push to localhost:5001; skip the kubectl rollout
   --no-build        Skip build+push; only do the kubectl rollout
   --print-image     Print the image name for <service> and exit
+  --registry-current  Exit 0 when the registry already holds the image to build (identity: with the current CA)
 EOF
 }
 
@@ -416,11 +417,22 @@ pin_workload() {
 
 # ── post-build hooks ──────────────────────────────────────────────────────────
 
-layer_mkcert_ca() {
+require_ca_file() {
   if [ ! -f secrets/mkcert-ca.pem ]; then
-    info "secrets/mkcert-ca.pem not found; skipping CA layer (Dex TLS trust may break)"
-    return 0
+    err "secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex."
+    echo "  Run: make setup-tls" >&2
+    exit 1
   fi
+}
+
+# A registry tag that names the CA file the identity image was built with, so a
+# changed or newly added CA reads as a missing image and gets rebuilt.
+ca_tag() {
+  printf 'ca-%s' "$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"
+}
+
+layer_mkcert_ca() {
+  require_ca_file
   log "Layering mkcert CA into kora-identity for local Dex TLS trust..."
   # The base image runs as uid 65532; update-ca-certificates needs root to
   # write /etc/ssl/certs, so switch for that step and drop back.
@@ -436,6 +448,7 @@ TENANT=""
 BUILD_ONLY=0
 NO_BUILD=0
 PRINT_IMAGE=0
+REGISTRY_CURRENT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -444,6 +457,7 @@ while [ $# -gt 0 ]; do
     --build-only) BUILD_ONLY=1; shift ;;
     --no-build) NO_BUILD=1; shift ;;
     --print-image) PRINT_IMAGE=1; shift ;;
+    --registry-current) REGISTRY_CURRENT=1; shift ;;
     --) shift; break ;;
     -*) err "Unknown flag: $1"; usage; exit 2 ;;
     *)
@@ -505,6 +519,23 @@ fi
 if [ "$PRINT_IMAGE" -eq 1 ]; then
   printf '%s\n' "$IMAGE"
   exit 0
+fi
+
+# Exit 0 when the registry holds the image this tree would build. The identity
+# image also has to carry the current CA file.
+if [ "$REGISTRY_CURRENT" -eq 1 ]; then
+  ref="localhost:5001/$IMAGE:latest"
+  if [ "$POST_BUILD" = layer_mkcert_ca ]; then
+    require_ca_file
+    ref="localhost:5001/$IMAGE:$(ca_tag)"
+  fi
+  docker buildx imagetools inspect "$ref" >/dev/null 2>&1 || exit 1
+  exit 0
+fi
+
+# Fail before the build, not after it, when the identity image has no CA to layer.
+if [ "$POST_BUILD" = layer_mkcert_ca ] && [ "$NO_BUILD" -eq 0 ]; then
+  require_ca_file
 fi
 
 # ── preflight ─────────────────────────────────────────────────────────────────
@@ -570,6 +601,10 @@ if [ "$NO_BUILD" -eq 0 ]; then
   docker tag "$IMAGE:$GIT_SHA" "localhost:5001/$IMAGE:$GIT_SHA"
   docker push --quiet "localhost:5001/$IMAGE:latest"
   docker push --quiet "localhost:5001/$IMAGE:$GIT_SHA"
+  if [ "$POST_BUILD" = layer_mkcert_ca ]; then
+    docker tag "$IMAGE:latest" "localhost:5001/$IMAGE:$(ca_tag)"
+    docker push --quiet "localhost:5001/$IMAGE:$(ca_tag)"
+  fi
   ok "localhost:5001/$IMAGE:{latest,$GIT_SHA}"
 fi
 

@@ -418,6 +418,8 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 		$(MAKE) --no-print-directory gen-signing-key; \
 	fi
 	@$(MAKE) --no-print-directory setup-tls
+	@[ -f secrets/mkcert-ca.pem ] || \
+		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
 	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
 	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
 		docker compose up -d --wait postgres redis glauth dex port-proxy
@@ -583,10 +585,9 @@ endif
 # puts the kubelet into DiskPressure and evicts the platform. Use `make redeploy`
 # to force a rebuild.
 .PHONY: redeploy-platform-missing
-redeploy-platform-missing: ## Build + push only the platform images absent from the local registry
+redeploy-platform-missing: ## Build + push only the platform images absent from the local registry (identity also when its CA file changed)
 	@for svc in $(REDEPLOY_PLATFORM_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
+		if bash scripts/cluster/redeploy.sh $$svc --registry-current; then \
 			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
 		else \
 			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
