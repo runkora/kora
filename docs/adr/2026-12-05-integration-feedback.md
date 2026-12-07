@@ -1,6 +1,6 @@
 # Integration Feedback
 
-**Status:** Accepted, Amended 2026-12-07  
+**Status:** Accepted (Amended 2026-12-07)  
 **Date:** 2026-12-05  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integration Feedback PRD](../prd/integration-feedback.md). kora writes the state of the runs a delivery started back to the GitHub or Slack item the event came from.
