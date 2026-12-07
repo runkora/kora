@@ -117,7 +117,7 @@ The `vcs.*` keys are release candidates and may be renamed by a later semconv ve
 
 ### T7: Event-Triggered Runs
 
-*   **T7-A (chosen):** `eventHead` reads `korarun`. The emitting run is `koraactingrun` when set and `korarun` otherwise. `kora-triggers` sends it as `link_run_id` on the start and join requests. `kora-agents` accepts it only from a SERVICE principal that also sets `caused_by`, ignores a run in another tenant, and passes it to `LinkRun` as a chain to join. If the emitting run has no chain, one is created for both runs.
+*   **T7-A (chosen):** `eventHead` reads `korarun`. The emitting run is `korarun` when the event has one. An agent caller names its acting run itself. `koraactingrun` is used only for an event with no `korarun` and an AGENT principal, and `kora-triggers` sends that agent as `link_run_agent`. `kora-triggers` sends the emitting run as `link_run_id` on the start and join requests. `kora-agents` accepts it only from a SERVICE principal that also sets `caused_by`. It ignores a run in another tenant, a run of another agent than `link_run_agent`, and the run being joined, and passes the rest to `LinkRun` as a chain to join. If the emitting run has no chain, one is created for both runs.
 *   **T7-B (rejected):** `kora-agents` resolves the emitter from `caused_by`. `caused_by` is an event id, and resolving it needs a call to `kora-events` on every event-triggered start.
 *   **T7-C (rejected):** `kora-triggers` forwards the emitter's sources as direct sources. The run gains no chain membership, the sources are mislabeled as direct, and later propagation misses the run.
 
