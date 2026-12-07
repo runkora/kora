@@ -117,3 +117,17 @@ func TestNamesMatchEventEnums(t *testing.T) {
 		t.Errorf("limit_level enum = %v, want %v", events.Enum("limit_level"), levels)
 	}
 }
+
+func TestCheck(t *testing.T) {
+	if err := Check(Agents, 3, 2); err != nil {
+		t.Errorf("Check below the limit = %v", err)
+	}
+	err := Check(Agents, 3, 3)
+	var exceeded *ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Limit != Agents || exceeded.Max != 3 || exceeded.Current != 3 {
+		t.Errorf("Check at the limit = %v", err)
+	}
+	if !errors.Is(Check(Roles, 0, 0), ErrLimitExceeded) {
+		t.Error("a limit of 0 refuses the first create")
+	}
+}

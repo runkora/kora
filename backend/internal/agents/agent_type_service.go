@@ -13,6 +13,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/policy"
@@ -84,6 +85,38 @@ type AgentTypeService struct {
 	pubsub *PubSub
 	// authoring can lock a tenant to its declarative resources.
 	authoring authoringSwitch
+	// tenantLimits and refusals enforce the agents limit; nil = no limit.
+	tenantLimits limitSource
+	refusals     limitRefusals
+}
+
+// limitSource reports the limits a tenant's KoraTenant sets.
+type limitSource interface {
+	TenantLimits(tenantID string) (declarative.Limits, bool)
+}
+
+// limitRefusals records the event of a refused create. It runs after the refused
+// transaction, which rolled back with the refusal.
+type limitRefusals interface {
+	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
+}
+
+// SetTenantLimits installs the source of the agents limit and the recorder of its
+// refusal events. Without it a create applies no limit.
+func (s *AgentTypeService) SetTenantLimits(src limitSource, refusals limitRefusals) {
+	s.tenantLimits, s.refusals = src, refusals
+}
+
+// agentsLimit is the tenant's agents limit, or nil when it sets none.
+func (s *AgentTypeService) agentsLimit(tenantID string) *int64 {
+	if s.tenantLimits == nil {
+		return nil
+	}
+	l, _ := s.tenantLimits.TenantLimits(tenantID)
+	if l.Agents == nil {
+		return nil
+	}
+	return new(int64(*l.Agents))
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -473,9 +506,14 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		return nil, err
 	}
 
-	if err := s.repo.CreateAgentType(ctx, at); err != nil {
+	if err := s.repo.CreateAgentType(ctx, at, s.agentsLimit(at.TenantID)); err != nil {
 		if errors.Is(err, ErrSlugTaken) {
 			return nil, ErrSlugTaken
+		}
+		var exceeded *limits.ExceededError
+		if errors.As(err, &exceeded) {
+			s.recordRefusal(ctx, at.TenantID, exceeded)
+			return nil, err
 		}
 		observability.RecordFailure(span, err, errSpanCreateAgentType)
 		return nil, fmt.Errorf("create agent type: %w", err)
@@ -501,6 +539,20 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		logging.Field{Key: "slug", Value: at.Slug},
 	)
 	return &at, nil
+}
+
+// recordRefusal records the event of a refused create. The refusal stands when the event
+// cannot be written.
+func (s *AgentTypeService) recordRefusal(ctx context.Context, tenantID string, e *limits.ExceededError) {
+	if s.refusals == nil {
+		return
+	}
+	if err := s.refusals.RecordLimitExceeded(ctx, tenantID, e); err != nil {
+		s.logger.Warn(ctx, "limit.exceeded_event_failed",
+			logging.Field{Key: "limit", Value: e.Limit},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // activeAgentTypeLister lists the active agent types of every tenant.

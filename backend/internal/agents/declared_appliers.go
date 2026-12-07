@@ -11,6 +11,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 )
 
 // The operator projects Environment, Agent and Grader resources through these Appliers, which write
@@ -191,7 +192,8 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 	switch {
 	case errors.Is(err, ErrSlugTaken):
 		return nameConflictResult("agent", name), nil
-	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable):
+	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable), errors.Is(err, limits.ErrLimitExceeded):
+		// A limit refusal is invalid until the limit or the resources change; the message names the limit.
 		return invalidResult(err), nil
 	case errors.Is(err, policyclient.ErrScopeNotInVocabulary):
 		// Another resource may publish the scope later, so the operator applies this one again.

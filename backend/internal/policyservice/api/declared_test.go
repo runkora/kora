@@ -40,6 +40,7 @@ type declaredRoles struct {
 	upserted *roles.RoleEntry
 	declared []declarative.Declared
 	deleted  []string
+	limit    *roles.Limit
 }
 
 func (r *declaredRoles) GetByRole(_ context.Context, _, role string) (*roles.RoleEntry, error) {
@@ -53,7 +54,8 @@ func (r *declaredRoles) ListByTenant(context.Context, string, []string, int, int
 	return []*roles.RoleEntry{r.stored}, nil
 }
 
-func (r *declaredRoles) UpsertDeclared(_ context.Context, e *roles.RoleEntry) error {
+func (r *declaredRoles) UpsertDeclared(_ context.Context, e *roles.RoleEntry, limit *roles.Limit) error {
+	r.limit = limit
 	r.upserted = e
 	return nil
 }
@@ -170,7 +172,9 @@ func TestRoleApplier_Projects(t *testing.T) {
 // takenRoles refuses every declared write as a role held by another item.
 type takenRoles struct{ declaredRoles }
 
-func (*takenRoles) UpsertDeclared(context.Context, *roles.RoleEntry) error { return roles.ErrRoleTaken }
+func (*takenRoles) UpsertDeclared(context.Context, *roles.RoleEntry, *roles.Limit) error {
+	return roles.ErrRoleTaken
+}
 
 func TestRoleApplier_NameConflict(t *testing.T) {
 	res, err := NewRoleApplier(newDeclaredTestService(t, &takenRoles{})).Apply(context.Background(), roleItem(t, "reviewers", map[string]any{"scopes": []string{"agents:runs:read"}}))

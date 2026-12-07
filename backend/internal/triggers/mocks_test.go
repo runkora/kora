@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,8 @@ type mockRepository struct {
 
 	createSourceErr   error
 	createTriggerErr  error
+	createLimits      []*int64 // the limit each create passed, in order
+	refusals          []*limits.ExceededError
 	insertDeliveryErr error
 	listTriggersErr   error
 
@@ -319,12 +322,31 @@ func (m *mockRepository) UpdateDeclaredTrigger(_ context.Context, t *Trigger) er
 	return nil
 }
 
-func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger) error {
+func (m *mockRepository) RecordLimitExceeded(_ context.Context, _ string, e *limits.ExceededError) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refusals = append(m.refusals, e)
+	return nil
+}
+
+func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger, limit *int64) error {
 	if m.createTriggerErr != nil {
 		return m.createTriggerErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.createLimits = append(m.createLimits, limit)
+	if limit != nil {
+		live := int64(0)
+		for _, other := range m.triggers {
+			if other.TenantID == t.TenantID {
+				live++
+			}
+		}
+		if live >= *limit {
+			return &limits.ExceededError{Limit: limits.Triggers, Max: *limit, Current: live}
+		}
+	}
 	cp := *t
 	// The database stamps these; the mock must too, or code that reasons about
 	// a trigger's age (grant propagation) sees every trigger as ancient.

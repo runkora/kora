@@ -19,22 +19,22 @@ func TestPostgres_RoleEvents(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	pool := repo.(*postgresRepository).pool
 	err := storage.WithTransaction(context.Background(), pool, func(ctx context.Context, _ pgx.Tx) error {
-		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read"}}); err != nil {
+		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read"}}, nil); err != nil {
 			t.Fatalf("Upsert: %v", err)
 		}
-		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read", "runs:read"}}); err != nil {
+		if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "eng", Scopes: []string{"agents:read", "runs:read"}}, nil); err != nil {
 			t.Fatalf("Upsert: %v", err)
 		}
 		if err := repo.Delete(ctx, tenant, "eng"); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
 		declared := &RoleEntry{TenantID: tenant, Role: "sre", Scopes: []string{"agents:read"}, ResourceName: "oncall", ResourceUID: "uid-1"}
-		if err := repo.UpsertDeclared(ctx, declared); err != nil {
+		if err := repo.UpsertDeclared(ctx, declared, nil); err != nil {
 			t.Fatalf("UpsertDeclared: %v", err)
 		}
 		// Renaming the role the resource declares deletes the old row and creates the new one.
 		renamed := &RoleEntry{TenantID: tenant, Role: "ops", Scopes: []string{"agents:read"}, ResourceName: "oncall", ResourceUID: "uid-1"}
-		if err := repo.UpsertDeclared(ctx, renamed); err != nil {
+		if err := repo.UpsertDeclared(ctx, renamed, nil); err != nil {
 			t.Fatalf("UpsertDeclared: %v", err)
 		}
 		rows, err := pool.Query(ctx, `SELECT type, envelope->>'subject' FROM event_outbox WHERE tenant_id = $1 ORDER BY position`, tenant)

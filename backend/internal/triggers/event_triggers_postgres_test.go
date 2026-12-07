@@ -16,7 +16,7 @@ func seedEventTrigger(t *testing.T, r *postgresRepository, tenant, eventType str
 		MatchContains: map[string][]string{"data.entity.error": {"sandbox"}},
 		IgnoreOwnRuns: &ignoreOwnRuns, PrincipalID: "trigger:" + uuid.NewString(), Enabled: true,
 	})
-	if err := r.CreateTrigger(context.Background(), tr); err != nil {
+	if err := r.CreateTrigger(context.Background(), tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	return tr

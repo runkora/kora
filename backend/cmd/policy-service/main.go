@@ -115,6 +115,7 @@ func realMain() error {
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, logger)
+	svc.SetTenantLimits(tenantRegistry)
 
 	// Self-register the policy service's own routes and platform scope
 	// vocabulary, and keep re-registering.

@@ -211,6 +211,7 @@ func initController(
 		tenants,
 		logger,
 	)
+	lifecycle.SetTenantLimits(tenants)
 
 	// The webhook path prefix is basePath + /webhooks/. Registered sources post
 	// to this address, so it must match the api VirtualService route.

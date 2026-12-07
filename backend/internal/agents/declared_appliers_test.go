@@ -297,7 +297,7 @@ func TestAgentApplierRefusals(t *testing.T) {
 	ctx := context.Background()
 	t.Run("name conflict", func(t *testing.T) {
 		a, repo, writer := newAgentApplier()
-		if err := repo.CreateAgentType(ctx, AgentType{ID: "a1", TenantID: applierTenant, Slug: "code-reviewer", Source: declarative.SourceAPI}); err != nil {
+		if err := repo.CreateAgentType(ctx, AgentType{ID: "a1", TenantID: applierTenant, Slug: "code-reviewer", Source: declarative.SourceAPI}, nil); err != nil {
 			t.Fatal(err)
 		}
 		res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
@@ -344,7 +344,7 @@ func TestAgentApplierDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitActive(t, repo, declared.ID)
-	if err := repo.CreateAgentType(ctx, AgentType{ID: "a2", TenantID: applierTenant, Slug: "dash", Source: declarative.SourceAPI}); err != nil {
+	if err := repo.CreateAgentType(ctx, AgentType{ID: "a2", TenantID: applierTenant, Slug: "dash", Source: declarative.SourceAPI}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"code-reviewer", "dash", "absent"} {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 )
 
 // Repository is the storage contract for the Triggers feature: the union of the
@@ -99,7 +100,12 @@ type SourceStore interface {
 // TriggerStore is the triggers themselves, plus the two matchable listings the
 // ingest and scheduler paths dispatch from.
 type TriggerStore interface {
-	CreateTrigger(ctx context.Context, t *Trigger) error
+	// CreateTrigger inserts a trigger. A non-nil limit is the most triggers the tenant may have:
+	// reaching it returns a *limits.ExceededError.
+	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	// RecordLimitExceeded records that the triggers limit refused a create, after the refused
+	// transaction rolled back.
+	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
 	GetTrigger(ctx context.Context, tenantID, id string) (*Trigger, error)
 	// ListTriggers returns triggers for a tenant, optionally filtered by
 	// agentTypeID (empty = all) — the agentTypeID filter backs the per-agent tab.

@@ -49,7 +49,7 @@ func TestPostgres_IntegrationUsage(t *testing.T) {
 	agent := func(tenantID string, connectors []Connector, tools []string) AgentType {
 		at := testAgentType(tenantID)
 		at.Connectors, at.MCPTools = connectors, append([]string{}, tools...)
-		if err := r.CreateAgentType(ctx, at); err != nil {
+		if err := r.CreateAgentType(ctx, at, nil); err != nil {
 			t.Fatalf("CreateAgentType: %v", err)
 		}
 		return at

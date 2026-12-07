@@ -19,6 +19,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
@@ -74,7 +75,11 @@ func NewPostgresRepository(pool *storage.Pool) *PostgresRepository {
 
 // ── Agent Types ───────────────────────────────────────────────────────────────
 
-func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) error {
+// CreateAgentType inserts an agent type. A non-nil limit is the most live agents the tenant may have:
+// the create takes the tenant's lock, counts the live agents and returns a *limits.ExceededError when
+// the count has reached it. Drafts are payload rows and do not count. The threshold events of the new
+// count record in the same transaction.
+func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, limit *int64) error {
 	if at.ID == "" {
 		at.ID = uuid.NewString()
 	}
@@ -88,8 +93,16 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		return fmt.Errorf("marshal connectors: %w", mErr)
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		before, err := limits.Admit(ctx, r.pool, at.TenantID, limits.Agents, limit, func(ctx context.Context) (int64, error) {
+			var n int64
+			err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_types WHERE tenant_id = $1 AND deleted_at IS NULL`, at.TenantID).Scan(&n)
+			return n, err
+		})
+		if err != nil {
+			return err
+		}
 		// max_concurrent_runs_per_pod mirrors max_concurrent_runs for N-1 binaries until a contract step drops it.
-		_, err := tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			INSERT INTO agent_types
 				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, max_concurrent_runs_per_pod, idle_timeout_secs)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18::jsonb,$19,$20,NULLIF($21, ''),$22,NULLIF($23, ''),$9,$24)`,
@@ -111,8 +124,17 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		if err != nil {
 			return err
 		}
-		return events.Publish(ctx, r.pool, agentEvent(events.AgentCreated, *created, nil))
+		if err = events.Publish(ctx, r.pool, agentEvent(events.AgentCreated, *created, nil)); err != nil {
+			return err
+		}
+		return limits.PublishCrossed(ctx, r.pool, at.TenantID, limits.Agents, before, limit)
 	})
+}
+
+// RecordLimitExceeded records that the agents limit refused a create. It runs outside the
+// refused transaction, which rolled back.
+func (r *PostgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
+	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
 }
 
 // writeAgentEnvironments replaces an agent's environment links.

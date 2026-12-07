@@ -42,7 +42,7 @@ func TestPostgres_AgentTypeRoundTrip(t *testing.T) {
 		ModelID:           new("bedrock/claude-sonnet-4-5"),
 		CreatedBy:         "alice",
 	}
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 
@@ -147,7 +147,7 @@ func TestPostgres_MaxConcurrentRunsDualWrite(t *testing.T) {
 	at := AgentType{ID: uuid.NewString(), TenantID: tenant, Name: "Dual", Slug: "dual-" + uuid.NewString()[:8],
 		Framework: AgentFrameworkClaudeCode, GrantScopes: []string{}, Connectors: []Connector{}, MCPTools: []string{},
 		MaxConcurrentRuns: 4, State: AgentTypeStateActive}
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	if total, perPod := maxRunColumns(t, r, at.ID); total != 4 || perPod != 4 {
