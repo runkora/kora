@@ -179,15 +179,25 @@ func TestRenderIdempotent(t *testing.T) {
 	}
 }
 
-// A swap that removed the old reaction and failed to add the new one keeps no
-// reaction for the next render to remove.
+// A failed add keeps no reaction but marks one pending. The next render adds its
+// reaction and removes the bot's others, such as one whose add answer was lost.
 func TestRenderSwapFailsPartWay(t *testing.T) {
 	s := &standIn{answers: map[string]string{"reactions.add": `{"ok":false,"error":"internal_error"}`}}
+	w := s.serve(t)
 	origin := messageOrigin()
 	origin.State = integrations.State{"reaction": "eyes"}
-	state, err := definition{}.Render(context.Background(), s.serve(t), origin, []integrations.RunView{run("r1", integrations.PhaseEnded, integrations.OutcomeSuccess)})
-	if !errors.Is(err, integrations.ErrFeedbackUnavailable) || state["reaction"] != "" {
-		t.Errorf("Render = %v, %v, want no reaction and an outage", state, err)
+	state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", integrations.PhaseEnded, integrations.OutcomeSuccess)})
+	if !errors.Is(err, integrations.ErrFeedbackUnavailable) || state["reaction"] != "" || state["reaction_pending"] == "" {
+		t.Fatalf("Render = %v, %v, want a pending reaction and an outage", state, err)
+	}
+	s.mu.Lock()
+	s.calls, s.answers = nil, nil
+	s.mu.Unlock()
+	origin.State = state
+	state, err = definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", integrations.PhaseEnded, integrations.OutcomeFailure)})
+	want := "reactions.add x,reactions.remove eyes,reactions.remove hourglass_flowing_sand,reactions.remove white_check_mark,chat.postEphemeral "
+	if err != nil || state["reaction"] != "x" || state["reaction_pending"] != "" || strings.Join(s.calls, ",") != want {
+		t.Errorf("Render = %v, %v, calls %q, want %q", state, err, s.calls, want)
 	}
 }
 

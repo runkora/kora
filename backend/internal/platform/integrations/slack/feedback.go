@@ -19,8 +19,9 @@ const (
 	fieldThread  = "thread_ts"
 	fieldSender  = "sender"
 
-	stateReaction = "reaction"
-	stateLink     = "link/"
+	stateReaction        = "reaction"
+	stateReactionPending = "reaction_pending"
+	stateLink            = "link/"
 )
 
 // reactions is the emoji that shows each state.
@@ -69,18 +70,9 @@ func (definition) Render(ctx context.Context, w integrations.Writer, origin inte
 	}
 	client := newClient(w.Logger, w.Namespace, w.Pins)
 	channel, ts := origin.Fields[fieldChannel], origin.Fields[fieldTS]
-
-	if name := reactions[integrations.Reaction(runs)]; state[stateReaction] != name {
-		if old := state[stateReaction]; old != "" {
-			if err := client.ReactionsRemove(ctx, w.APIURL, w.Token, channel, ts, old); err != nil && !refused(err, "no_reaction") {
-				return state, feedbackError(err)
-			}
-			delete(state, stateReaction)
-		}
-		if err := client.ReactionsAdd(ctx, w.APIURL, w.Token, channel, ts, name); err != nil && !refused(err, "already_reacted") {
-			return state, feedbackError(err)
-		}
-		state[stateReaction] = name
+	r := reacter{client: client, w: w, channel: channel, ts: ts}
+	if err := r.set(ctx, state, reactions[integrations.Reaction(runs)]); err != nil {
+		return state, feedbackError(err)
 	}
 
 	for _, run := range runs {
@@ -94,6 +86,49 @@ func (definition) Render(ctx context.Context, w integrations.Writer, origin inte
 		state[stateLink+run.RunID] = "sent"
 	}
 	return state, nil
+}
+
+// reacter writes the bot's reaction on one message.
+type reacter struct {
+	client      *slackclient.Client
+	w           integrations.Writer
+	channel, ts string
+}
+
+// set swaps the bot's reaction for name when it changed. After an add whose
+// answer was lost it removes the bot's other reactions; Slack removes only its own.
+func (r reacter) set(ctx context.Context, state integrations.State, name string) error {
+	recovering := state[stateReactionPending] != ""
+	if state[stateReaction] == name && !recovering {
+		return nil
+	}
+	if old := state[stateReaction]; old != "" {
+		if err := r.remove(ctx, old); err != nil {
+			return err
+		}
+		delete(state, stateReaction)
+	}
+	state[stateReactionPending] = "true"
+	if err := r.client.ReactionsAdd(ctx, r.w.APIURL, r.w.Token, r.channel, r.ts, name); err != nil && !refused(err, "already_reacted") {
+		return err
+	}
+	for _, other := range slices.Sorted(maps.Values(reactions)) {
+		if recovering && other != name {
+			if err := r.remove(ctx, other); err != nil {
+				return err
+			}
+		}
+	}
+	delete(state, stateReactionPending)
+	state[stateReaction] = name
+	return nil
+}
+
+func (r reacter) remove(ctx context.Context, name string) error {
+	if err := r.client.ReactionsRemove(ctx, r.w.APIURL, r.w.Token, r.channel, r.ts, name); err != nil && !refused(err, "no_reaction") {
+		return err
+	}
+	return nil
 }
 
 // refused reports whether Slack answered err with ok false and code.
