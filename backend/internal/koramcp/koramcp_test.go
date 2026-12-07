@@ -1163,6 +1163,7 @@ func TestIntegrationAndPersonTools(t *testing.T) {
 		{"triggers.deliveries.list", map[string]any{"sender_user": "usr-1"}, "/api/v1/trigger-deliveries", "sender_user=usr-1"},
 		{"integrations.list", map[string]any{}, "/api/v1/integrations", ""},
 		{"integrations.get", map[string]any{"name": "github-example-org"}, "/api/v1/integrations/github-example-org", ""},
+		{"tenant.usage", map[string]any{}, "/api/v1/tenant/usage", ""},
 		{"analytics.started_by", map[string]any{"days": 7}, "/v1/analytics/started-by", "days=7"},
 		{"analytics.started_by", map[string]any{}, "/v1/analytics/started-by", ""},
 	} {

@@ -1,0 +1,32 @@
+{{- if .Values.platform.spiffe.enabled }}
+{{- /*
+policy-service serves the tenant's role count at /api/v1/internal/usage/roles
+for kora-agents, which writes it into the usage status of the tenant's
+KoraTenant (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md,
+Decision 10). The service refuses every other principal, and the mesh refuses
+them first. kora-triggers needs no matching policy: its caller allow-list
+admits kora-agents (triggers.authorizationPolicy.systemPrincipals).
+
+Principals are written without "spiffe://": Istio adds it.
+*/}}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: kora-policy-service-usage-counts
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app: kora-policy-service
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            paths: ["/api/v1/internal/usage/*"]
+      from:
+        - source:
+            notPrincipals:
+              - "{{ include "kora.trustDomain" . }}/system/kora-agents"
+{{- end }}

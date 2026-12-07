@@ -601,6 +601,16 @@ func (s *Service) rolesLimit(tenantID string) *roles.Limit {
 	return &roles.Limit{Max: *max, Exclude: bundle.ReservedRoleNames}
 }
 
+// CountRoles counts the tenant's roles as the roles limit does: the stored roles,
+// without the reserved ones.
+func (s *Service) CountRoles(ctx context.Context, tenantID string) (int64, error) {
+	n, err := s.roleRepo.CountByTenant(ctx, tenantID, bundle.ReservedRoleNames)
+	if err != nil {
+		return 0, fmt.Errorf("count roles: %w", err)
+	}
+	return int64(n), nil
+}
+
 // UpsertRole creates or replaces the scope mapping for a role within a tenant.
 // Scopes are validated as for grants, except that per-host and connector egress
 // scopes stay agent grants: a role holds only egress scopes registered in the

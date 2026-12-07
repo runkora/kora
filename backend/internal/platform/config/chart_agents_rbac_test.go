@@ -100,3 +100,26 @@ func TestChartPoolSizeBounds(t *testing.T) {
 		t.Errorf("size 0: render err = %v, want it accepted", err)
 	}
 }
+
+// kora-agents writes the tenant's use of each limit into the status of its KoraTenant. It may patch the status
+// and nothing else of the resource beyond the get it already holds (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md).
+func TestChartAgentsClusterRolePatchesKoraTenantStatus(t *testing.T) {
+	if got := agentsClusterRoleVerbs(t, "runkora.io", "koratenants/status"); !slices.Equal(got, []string{"patch"}) {
+		t.Errorf("koratenants/status verbs = %v, want [patch]", got)
+	}
+	if got := agentsClusterRoleVerbs(t, "runkora.io", "koratenants"); !slices.Equal(got, []string{"get"}) {
+		t.Errorf("koratenants verbs = %v, want [get]", got)
+	}
+}
+
+// policy-service refuses its usage count endpoint to every principal but kora-agents, and the triggers
+// caller allow-list admits kora-agents for the trigger count.
+func TestChartUsageCountCallers(t *testing.T) {
+	out := renderChart(t, "platform:\n  spiffe:\n    enabled: true\n")
+	if !strings.Contains(out, "name: kora-policy-service-usage-counts") || !strings.Contains(out, "/api/v1/internal/usage/*") {
+		t.Error("the policy-service usage count AuthorizationPolicy is not rendered")
+	}
+	if !strings.Contains(out, "/system/kora-agents\"") {
+		t.Error("no policy admits the kora-agents principal")
+	}
+}

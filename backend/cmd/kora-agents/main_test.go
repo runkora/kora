@@ -169,3 +169,24 @@ func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
 		}
 	}
 }
+
+// The tenant usage read needs the limits read scope, which the registration declares so that
+// platform-admin, which holds every scope in the vocabulary, holds it.
+func TestTenantUsageRouteNeedsLimitsRead(t *testing.T) {
+	got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/tenant/usage")
+	if !ok || got != "platform:limits:read" {
+		t.Errorf("GET /api/v1/tenant/usage resolves to %q (matched %v), want platform:limits:read", got, ok)
+	}
+	if _, ok := mw.ResolveRequiredScope(agentRoutes(), "POST", "/api/v1/tenant/usage"); ok {
+		t.Error("POST /api/v1/tenant/usage matches a route, want none: the usage is read-only")
+	}
+	declared := false
+	for _, s := range agentScopes(nil) {
+		if s.Scope == "platform:limits:read" {
+			declared = true
+		}
+	}
+	if !declared {
+		t.Error("platform:limits:read is not declared in the scope vocabulary")
+	}
+}

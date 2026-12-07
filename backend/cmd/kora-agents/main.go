@@ -24,6 +24,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	triggersclient "github.com/runkora/kora/backend/internal/platform/clients/triggers"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -331,6 +332,17 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger)
 	integrationController := agents.NewIntegrationController(integrationSvc, verifier, eval, agentRoutes(), cfg.Server.BasePath, logger)
 
+	// kora-agents is the single writer of status.usage on each tenant's KoraTenant, and serves
+	// it back to the tenant's admins (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+	go agents.NewUsageReporter(tenants, agents.UsageSources{
+		Rows:      repo,
+		Sandboxes: k8s,
+		Triggers:  triggersclient.NewClient(cfg.Platform.TriggersURL, selfToken, logger),
+		Roles:     pc,
+		Namespace: cfg.TenantNamespace,
+	}, k8s, logger).Start(ctx)
+	usageController := agents.NewTenantUsageController(k8s, mw.AuthMiddleware(verifier, logger), eval, agentRoutes(), cfg.Server.BasePath, logger)
+
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.
 	resolver := agents.NewScopeResolver(repo, catalog)
@@ -385,6 +397,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		controller,
 		catalogController,
 		integrationController,
+		usageController,
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader).WithEvents(pool),
 	)
 	scaler := agents.NewScaler(repo, k8s, sm, agents.ScalerConfig{
@@ -522,6 +535,8 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
 		// Integrations are declared resources. The list and detail are the only routes.
 		{PathPrefix: "/api/v1/integrations", Method: "GET", RequiredScope: "platform:integrations:read"},
+		// The tenant's use of each limit it sets, read from the status of its KoraTenant.
+		{PathPrefix: "/api/v1/tenant/usage", Method: "GET", RequiredScope: "platform:limits:read"},
 		// Starting a run is authenticated-only at the route layer, on the same
 		// reasoning as the agent-type writes above: the scope that governs it is
 		// per-agent (agents:runs:{slug}:write), and the slug comes from the agent
@@ -576,6 +591,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
+		{Scope: "platform:limits:read", ResourceType: "platform", PathSegments: []string{"limits"}, Action: "read", Description: "View the tenant's use of each limit it sets"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,
