@@ -1,9 +1,10 @@
 # Integrations: Contract and Projection
 
-**Status:** Accepted (Amended 2026-12-03)  
+**Status:** Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
-**Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.
+**Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.  
+**Superseded in part by:** [Integration Feedback](2026-12-05-integration-feedback.md) (2026-12-05). A Slack integration with a bot token projects a `slack_bot` connection that serves the mint endpoint only. The mint endpoint admits `kora-triggers` beside the tool gateway. The tool gateway keeps the static header path of Decision 9.
 
 ---
 
@@ -525,7 +526,7 @@ For an accepted server the aggregator writes the connection name to the `servers
 
 *   The request body is `{"tenant_id": "example"}`.
 *   The response is `{"token": "ghs_...", "expires_at": "2026-12-01T10:30:00Z"}` with `Cache-Control: no-store`.
-*   The chain is `AuthMiddleware` and `mw.RequireSystemCaller(logger, "tool-gateway")`. The AuthorizationPolicy `kora-egress-gateway-mint` denies `/api/v1/internal/*` to every principal except `<trustDomain>/system/tool-gateway`, and the edge does not route it.
+*   The chain is `AuthMiddleware` and `mw.RequireSystemCaller` for `tool-gateway` and `kora-triggers`. The AuthorizationPolicy `kora-egress-gateway-mint` denies `/api/v1/internal/*` to every principal except `<trustDomain>/system/tool-gateway` and `<trustDomain>/system/kora-triggers`, and the edge does not route it. [Integration Feedback](2026-12-05-integration-feedback.md), section 7, binds each caller to the adapters and permissions it may mint.
 *   It answers 404 for a connection the tenant does not have, 403 for a connection whose registry entry has no `integration`, and 409 for a connection whose adapter cannot mint a standalone token or whose upstream refuses the declared permissions.
 *   The GitHub App adapter gains a mint with no classified action. It asks for the connection's `permissions` ceiling across the installation's repositories. A connection with no ceiling sends no permission list, and GitHub then grants the installation's permissions. It caches the token until one minute before expiry under its own cache key prefix, and the egress path never returns that token. Every cache key of the adapter holds the App id, the installation id and the API base URL. A token minted before an `Integration` changes one of them is not used after the change.
 *   The gateway logs the tenant, the connection, the integration and the expiry of each mint, and never the token.
