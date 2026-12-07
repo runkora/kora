@@ -281,6 +281,24 @@ func TestRunChain(t *testing.T) {
 	}
 }
 
+func TestTerminateRun(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		err    error
+	}{
+		{http.StatusNoContent, nil},
+		{http.StatusForbidden, ErrForbidden},
+		{http.StatusNotFound, ErrRunNotFound},
+		{http.StatusBadGateway, ErrUpstreamUnavailable},
+	} {
+		c, cap := newTestClient(t, tc.status, "")
+		err := c.TerminateRun(context.Background(), "trigger-tok", "run-1")
+		if !errors.Is(err, tc.err) || cap.method != http.MethodDelete || cap.path != "/api/v1/runs/run-1" || cap.auth != "Bearer trigger-tok" {
+			t.Errorf("status %d: %v, request %s %s %s", tc.status, err, cap.method, cap.path, cap.auth)
+		}
+	}
+}
+
 func TestSendRunMessage_Success(t *testing.T) {
 	c, cap := newTestClient(t, http.StatusAccepted, "")
 

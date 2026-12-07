@@ -136,8 +136,9 @@ func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connec
 	return &Feedback{repo: repo, registry: registry, minter: minter, consoleURL: consoleURL, product: product, logger: logger, byProvider: integrations.ByProvider}
 }
 
-// SetFeedback turns on feedback. Unset, deliveries keep no origin.
-func (s *Service) SetFeedback(f *Feedback) { s.feedback = f }
+// SetFeedback turns on feedback, and button presses checked with eval.
+// Unset, deliveries keep no origin.
+func (s *Service) SetFeedback(f *Feedback, eval scopeChecker) { s.feedback, s.pressEval = f, eval }
 
 // feedbackFor returns the Feedback of an integration that writes feedback.
 func (f *Feedback) feedbackFor(tenantID, name string) (registeredIntegration, integrations.Feedback, bool) {
@@ -163,14 +164,22 @@ func (f *Feedback) originOf(src WebhookSource, eventType string, doc any) *deliv
 }
 
 // authored reports whether a delivery is about an item the integration's
-// feedback wrote. It matches no trigger.
-func (f *Feedback) authored(src WebhookSource, eventType string, doc any) bool {
+// feedback wrote, which matches no trigger, and returns a press of a button on it.
+func (f *Feedback) authored(src WebhookSource, eventType string, doc any) (authored bool, press *integrations.Interaction) {
 	if f == nil || doc == nil || src.Integration == "" {
-		return false
+		return false, nil
 	}
 	entry, ok := f.registry.get(src.TenantID, src.Integration)
 	def, known := f.byProvider(entry.Provider)
-	return ok && known && def.Feedback != nil && entry.Author != "" && def.Feedback.Authored(eventType, doc, entry.Author)
+	if !ok || !known || def.Feedback == nil || entry.Author == "" || !def.Feedback.Authored(eventType, doc, entry.Author) {
+		return false, nil
+	}
+	if buttons, ok := def.Feedback.(integrations.Interactions); ok {
+		if in, ok := buttons.Interaction(eventType, doc); ok {
+			return true, &in
+		}
+	}
+	return true, nil
 }
 
 // capture stores the origin of a delivery that queued a fire. A failure costs no fire.

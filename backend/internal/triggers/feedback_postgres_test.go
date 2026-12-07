@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 
+	jwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
 // seedFeedback stores a delivery with an origin on supersede group group.
@@ -332,5 +334,56 @@ func TestPostgres_RecordFeedbackOncePerStreak(t *testing.T) {
 	}
 	if !slices.Equal(reasons, []string{"unavailable", "mint_failed", "unavailable"}) {
 		t.Errorf("recorded %v, want one event per streak and reason", reasons)
+	}
+}
+
+// A press reads the agent of a run on a delivery with feedback of the
+// tenant's integration, and the delivery and trigger that started the run. A
+// delivery of another integration or tenant is not found. The press event
+// names the presser as its principal.
+func TestPostgres_PressTarget(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	run := uuid.NewString()
+	started := seedFeedback(t, r, tenant, src.ID, "", false)
+	seedOutcome(t, r, tenant, started, "trig-a", RunStatusDispatched, run)
+	joined := seedFeedback(t, r, tenant, src.ID, "", false)
+	seedOutcome(t, r, tenant, joined, "trig-b", RunStatusJoined, run)
+	if err := r.MarkRunFeedback(ctx, tenant, run, started, runEntry{Agent: "reviewer", State: "active"}, turnChange{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, id := range []string{started, joined} {
+		got, found, err := r.PressTarget(ctx, tenant, testIntegration, id, run)
+		if err != nil || !found || got != (pressTarget{Agent: "reviewer", DeliveryID: started, TriggerID: "trig-a"}) {
+			t.Errorf("PressTarget(%s) = %+v, %v, %v, want the run and its starting delivery", id, got, found, err)
+		}
+	}
+	if got, found, err := r.PressTarget(ctx, tenant, testIntegration, started, uuid.NewString()); err != nil || !found || got != (pressTarget{}) {
+		t.Errorf("PressTarget of another run = %+v, %v, %v, want found with no run", got, found, err)
+	}
+	for _, c := range []struct{ tenant, integration string }{{tenant, "github-other"}, {"other-" + tenant, testIntegration}} {
+		if _, found, err := r.PressTarget(ctx, c.tenant, c.integration, started, run); err != nil || found {
+			t.Errorf("PressTarget from %s/%s = %v, %v, want not found", c.tenant, c.integration, found, err)
+		}
+	}
+
+	if _, err := r.pool.Exec(ctx, `DELETE FROM event_outbox WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	presser := &token.PlatformClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "usr-dana"},
+		Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: tenant}}
+	press := events.FeedbackActionPayload{Integration: testIntegration, DeliveryID: started, RunID: run, Action: "stop", Outcome: "stopped"}
+	if err := r.RecordFeedbackAction(token.WithClaims(ctx, presser), tenant, "reviewer", press); err != nil {
+		t.Fatal(err)
+	}
+	var principal string
+	if err := r.pool.QueryRow(ctx, `SELECT envelope->>'koraprincipal' FROM event_outbox WHERE tenant_id = $1`, tenant).Scan(&principal); err != nil {
+		t.Fatal(err)
+	}
+	evs := outbox(t, ctx, r, tenant)
+	if len(evs) != 1 || evs[0].Type != events.FeedbackAction || evs[0].Agent != "reviewer" || evs[0].Entity["outcome"] != "stopped" || principal != "usr-dana" {
+		t.Errorf("events = %+v, principal %q, want one press by usr-dana", evs, principal)
 	}
 }

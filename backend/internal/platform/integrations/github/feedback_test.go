@@ -328,6 +328,30 @@ func TestRenderReactionRemovesAStray(t *testing.T) {
 	}
 }
 
+// Stop and Re-run on a check run name the delivery and run of its external id.
+func TestInteraction(t *testing.T) {
+	body := func(action, identifier, externalID string) string {
+		return `{"action":"` + action + `","requested_action":{"identifier":"` + identifier + `"},"check_run":{"id":555,"external_id":"` + externalID + `"}}`
+	}
+	tests := []struct {
+		name, event, body string
+		want              *integrations.Interaction
+	}{
+		{"stop", "check_run", body("requested_action", "stop", "d1/r1"), &integrations.Interaction{DeliveryID: "d1", RunID: "r1", Kind: integrations.InteractionStop}},
+		{"re-run", "check_run", body("rerequested", "", "d1/r1"), &integrations.Interaction{DeliveryID: "d1", RunID: "r1", Kind: integrations.InteractionRerun}},
+		{"another button", "check_run", body("requested_action", "fix", "d1/r1"), nil},
+		{"a completed check run", "check_run", body("completed", "", "d1/r1"), nil},
+		{"an external id with no run", "check_run", body("rerequested", "", "d1"), nil},
+		{"a check suite", "check_suite", body("rerequested", "", "d1/r1"), nil},
+	}
+	for _, tt := range tests {
+		got, ok := definition{}.Interaction(tt.event, decodeBody([]byte(tt.body)))
+		if ok != (tt.want != nil) || (ok && got != *tt.want) {
+			t.Errorf("%s: Interaction = %+v, %v, want %+v", tt.name, got, ok, tt.want)
+		}
+	}
+}
+
 // One reaction shows every run. A changed state removes the reaction kora
 // added and adds the new one. The same state writes nothing.
 func TestRenderReaction(t *testing.T) {

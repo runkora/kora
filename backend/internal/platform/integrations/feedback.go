@@ -130,3 +130,27 @@ var (
 	ErrFeedbackUnavailable = errors.New("the provider failed or rate-limited the feedback write")
 	ErrFeedbackRefused     = errors.New("the provider refused the feedback write")
 )
+
+// Interactions is implemented by a Feedback whose writes carry buttons. The
+// host asks it only about an event Authored reports.
+type Interactions interface {
+	// Interaction reads a press of a button. ok is false for every other event.
+	Interaction(eventType string, doc any) (press Interaction, ok bool)
+}
+
+// InteractionKind is the button a person pressed.
+type InteractionKind string
+
+// The buttons.
+const (
+	InteractionStop  InteractionKind = "stop"
+	InteractionRerun InteractionKind = "rerun"
+)
+
+// Interaction is a press of a button on an item written for one of a
+// delivery's runs. The presser is the event's sender.
+type Interaction struct {
+	DeliveryID string
+	RunID      string
+	Kind       InteractionKind
+}
