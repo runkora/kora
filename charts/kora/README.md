@@ -598,7 +598,6 @@ Kubernetes: `>=1.34.0-0`
 | triggers.authorizationPolicy.systemPrincipals[0] | string | `"frontend"` |  |
 | triggers.authorizationPolicy.systemPrincipals[1] | string | `"kora-mcp"` |  |
 | triggers.authorizationPolicy.systemPrincipals[2] | string | `"ingress-gateway"` |  |
-| triggers.authorizationPolicy.systemPrincipals[3] | string | `"kora-agents"` |  |
 | triggers.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | triggers.extraEnv | list | `[]` |  |
 | triggers.extraVolumeMounts | list | `[]` |  |

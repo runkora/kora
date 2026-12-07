@@ -79,14 +79,15 @@ type UsageReporter struct {
 	status  usageStatus
 	logger  logging.Logger
 	now     func() time.Time
-	// empty holds the tenants whose status was read with no usage while they set
-	// no limit, so a tenant that never sets one costs no read after the first pass.
-	empty map[string]bool
+	// empty holds when each tenant's status was last read with no usage while the tenant set no limit.
+	// A tenant that never sets one costs no read until usageHeartbeat has passed since, and then one
+	// read again, so an entry a hand edit or an older writer left in the status is still removed.
+	empty map[string]time.Time
 }
 
 // NewUsageReporter builds a reporter. Start runs it.
 func NewUsageReporter(tenants usageTenants, src UsageSources, status usageStatus, logger logging.Logger) *UsageReporter {
-	return &UsageReporter{tenants: tenants, src: src, status: status, logger: logger, now: time.Now, empty: map[string]bool{}}
+	return &UsageReporter{tenants: tenants, src: src, status: status, logger: logger, now: time.Now, empty: map[string]time.Time{}}
 }
 
 // Start reports every usageReportInterval until ctx ends. It runs a pass at once.
@@ -105,7 +106,14 @@ func (u *UsageReporter) Start(ctx context.Context) {
 
 // pass reports every tenant. A tenant that fails is logged and the pass goes on.
 func (u *UsageReporter) pass(ctx context.Context) {
-	for _, id := range u.tenants.TenantIDs() {
+	ids := u.tenants.TenantIDs()
+	// A tenant that left the registry is forgotten, so one that returns is read afresh.
+	for id := range u.empty {
+		if !slices.Contains(ids, id) {
+			delete(u.empty, id)
+		}
+	}
+	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
@@ -139,18 +147,22 @@ func reportedLimits(l declarative.Limits) map[string]int64 {
 func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	l, _ := u.tenants.TenantLimits(tenantID)
 	wanted := reportedLimits(l)
-	if len(wanted) == 0 && u.empty[tenantID] {
+	now := u.now()
+	if checked, ok := u.empty[tenantID]; ok && len(wanted) == 0 && now.Sub(checked) < usageHeartbeat {
 		return nil
 	}
 	current, err := u.status.TenantUsage(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	u.empty[tenantID] = len(wanted) == 0 && len(current) == 0
+	if len(wanted) == 0 && len(current) == 0 {
+		u.empty[tenantID] = now
+	} else {
+		delete(u.empty, tenantID)
+	}
 
-	now := u.now()
 	next := map[string]limits.Usage{}
-	for name, max := range wanted {
+	for name, ceiling := range wanted {
 		used, err := u.count(ctx, tenantID, name)
 		if err != nil {
 			// The entry keeps its last value until the count answers again.
@@ -161,7 +173,7 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 			)
 			continue
 		}
-		next[name] = limits.Usage{Used: used, Limit: max, Level: limits.Level(used, max), UpdatedAt: now}
+		next[name] = limits.Usage{Used: used, Limit: ceiling, Level: limits.Level(used, ceiling), UpdatedAt: now}
 	}
 
 	var remove []string

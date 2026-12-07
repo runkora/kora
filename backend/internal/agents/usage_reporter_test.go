@@ -70,6 +70,7 @@ func (f *fakeCounts) CountRoles(context.Context, string) (int64, error) {
 type fakeStatus struct {
 	usage   map[string]map[string]limits.Usage
 	readErr error
+	reads   int
 	patches []usagePatch
 	patch   error
 }
@@ -81,6 +82,7 @@ type usagePatch struct {
 }
 
 func (f *fakeStatus) TenantUsage(_ context.Context, id string) (map[string]limits.Usage, error) {
+	f.reads++
 	return f.usage[id], f.readErr
 }
 
@@ -254,6 +256,27 @@ func TestUsageReporterLeavesTenantWithoutLimitsAlone(t *testing.T) {
 	f.pass()
 	if len(f.status.patches) != 0 {
 		t.Errorf("patches = %+v, want none for a tenant that sets no limit", f.status.patches)
+	}
+}
+
+// A tenant with no limit and an empty status costs no read within a heartbeat. After it the status is read
+// again, so an entry left by a hand edit is removed.
+func TestUsageReporterReReadsAnEmptyTenantAfterTheHeartbeat(t *testing.T) {
+	f := newReporter(t, usageRegistry{"plain": {}})
+	f.pass()
+	f.pass()
+	if f.status.reads != 1 {
+		t.Fatalf("status reads = %d after two passes, want 1", f.status.reads)
+	}
+
+	f.status.usage = map[string]map[string]limits.Usage{"plain": {limits.Roles: {Used: 1, Limit: 2, UpdatedAt: usageStart}}}
+	f.now = f.now.Add(usageHeartbeat)
+	f.pass()
+	if f.status.reads != 2 {
+		t.Errorf("status reads = %d after the heartbeat, want 2", f.status.reads)
+	}
+	if len(f.status.patches) != 1 || !slices.Equal(f.status.patches[0].remove, []string{limits.Roles}) {
+		t.Errorf("patches = %+v, want the entry the hand edit left removed", f.status.patches)
 	}
 }
 

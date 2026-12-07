@@ -1145,8 +1145,6 @@ triggers:
       - frontend
       - kora-mcp
       - ingress-gateway
-      # kora-agents reads the trigger count for the tenant's usage status.
-      - kora-agents
     # Mesh identities without a kora registration. kora's own gateway is
     # registered as a system component; an existing gateway goes here as
     # ns/<namespace>/sa/<serviceaccount>.
