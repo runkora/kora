@@ -130,6 +130,14 @@ Category `triggers.source`.
 | `triggers.source.updated.v1` | A webhook source was changed. |
 | `triggers.source.deleted.v1` | A webhook source was deleted. |
 
+### Integration feedback
+
+Category `triggers.feedback`.
+
+| Type | Recorded when |
+| --- | --- |
+| `triggers.feedback.write.v1` | The state of a delivery's runs failed to write to the item the delivery came from. |
+
 ### Budgets
 
 Category `inference.budget`.

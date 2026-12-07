@@ -50,6 +50,13 @@ type integrationRegistryEntry struct {
 	ReadySince     *metav1.Time               `json:"ready_since"`
 	Fault          *IntegrationFault          `json:"fault"`
 	AccountLinking *integrationAccountLinking `json:"account_linking"`
+	// Feedback is spec.feedback.enabled for a provider that writes feedback,
+	// and false for a refused spec.
+	Feedback bool `json:"feedback"`
+	// FeedbackAuthor is the provider's id of the account feedback writes as.
+	FeedbackAuthor string `json:"feedback_author,omitempty"`
+	// APIURL is the provider's API base URL after the declared override.
+	APIURL string `json:"api_url"`
 }
 
 // integrationAccountLinking is the sign-in client identity links accounts with.
@@ -116,7 +123,7 @@ func (a *IntegrationAggregator) Sync(ctx context.Context, current *Integration) 
 		entry := integrationEntry(tenantID, integ, def)
 		// A refused spec publishes no sign-in client: its endpoints are unchecked.
 		if meta.IsStatusConditionFalse(integ.Status.Conditions, condAccepted) || def.Validator.Validate(integ.contractSpec()) != nil {
-			entry.AccountLinking = nil
+			entry.AccountLinking, entry.Feedback = nil, false
 		} else if err = a.collectSecrets(ctx, integ, secrets); err != nil {
 			return err
 		}
@@ -198,6 +205,14 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 		WebhookPath:   integ.Status.WebhookPath,
 		EndpointPins:  integ.Status.EndpointPins,
 		Fault:         integ.Status.Fault,
+	}
+	if def.Feedback != nil {
+		feedback := integ.Spec.Feedback
+		entry.Feedback = feedback == nil || feedback.Enabled == nil || *feedback.Enabled
+		entry.FeedbackAuthor = def.Feedback.Author(spec)
+	}
+	if def.Accounts != nil {
+		entry.APIURL = def.Accounts.OAuth(spec.Endpoints).APIURL
 	}
 	if ready := meta.FindStatusCondition(integ.Status.Conditions, condReady); ready != nil && ready.Status == metav1.ConditionTrue {
 		entry.ReadySince = &ready.LastTransitionTime

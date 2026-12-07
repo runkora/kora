@@ -35,6 +35,11 @@ The external frontend host and the derived API host (ADR 2026-07-04).
 {{- required "frontendHost must be set: the external host of the frontend, e.g. example.com" .Values.frontendHost }}
 {{- end }}
 
+{{/* The console's base URL with no trailing slash: nextPublicAppUrl, or https://<frontendHost>. */}}
+{{- define "kora.consoleURL" -}}
+{{- .Values.frontend.config.nextPublicAppUrl | default (printf "https://%s" (include "kora.frontendHost" .)) | trimSuffix "/" }}
+{{- end }}
+
 {{/*
 Public hosts for OAuth discovery validation. Explicit publicHosts wins; otherwise
 the API host and the frontend host, derived from frontendHost.

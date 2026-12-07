@@ -25,6 +25,9 @@ var (
 	ErrUnexpectedStatus = errors.New("unexpected status from the egress gateway mint endpoint")
 	// ErrMissingToken is returned for a 200 response that carries no token.
 	ErrMissingToken = errors.New("egress gateway mint response carries no token")
+	// ErrUnavailable is returned with a 5xx, a network failure or a timeout:
+	// the mint can succeed when tried again. A 4xx is a refusal and is not.
+	ErrUnavailable = errors.New("egress gateway mint endpoint is unavailable")
 )
 
 // TokenSource returns the caller's own platform token.
@@ -67,7 +70,7 @@ func (c *Client) MintConnectionToken(ctx context.Context, tenantID, connection s
 func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection string, permissions map[string]string) (Token, error) {
 	self, err := c.token(ctx)
 	if err != nil {
-		return Token{}, fmt.Errorf("get platform token: %w", err)
+		return Token{}, fmt.Errorf("%w: get platform token: %w", ErrUnavailable, err)
 	}
 	body, err := c.EncodeJSON(mintRequest{TenantID: tenantID, Permissions: permissions})
 	if err != nil {
@@ -81,12 +84,16 @@ func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection str
 	})
 	defer span.End()
 	if err != nil {
-		return Token{}, fmt.Errorf("mint connection token: %w", err)
+		return Token{}, fmt.Errorf("%w: mint connection token: %w", ErrUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return Token{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		err := c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		if resp.StatusCode >= http.StatusInternalServerError {
+			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		return Token{}, err
 	}
 	var tok Token
 	if err := c.DecodeJSON(span, resp, &tok); err != nil {

@@ -62,6 +62,18 @@ type Config struct {
 		InternalURL string `yaml:"internalURL"`
 	} `yaml:"events"`
 
+	EgressGateway struct {
+		// InternalURL is the egress gateway's admin listener with its base
+		// path. Feedback writes ask it for an integration's token.
+		InternalURL string `yaml:"internalURL"`
+	} `yaml:"egressGateway"`
+
+	Feedback struct {
+		// ConsoleURL is the console's public URL, the base of the run page
+		// links feedback writes.
+		ConsoleURL string `yaml:"consoleURL"`
+	} `yaml:"feedback"`
+
 	Policy struct {
 		// PolicyServiceInternalURL is the base URL for route+scope registration.
 		PolicyServiceInternalURL string `yaml:"policyServiceInternalURL"`
@@ -83,6 +95,9 @@ type Config struct {
 	Kubernetes struct {
 		// TenantsPath is where the chart mounts the kora-tenants registry.
 		TenantsPath string `yaml:"tenantsPath"`
+		// IntegrationRegistryPath is where the chart mounts the operator's
+		// integrations.json.
+		IntegrationRegistryPath string `yaml:"integrationRegistryPath"`
 	} `yaml:"kubernetes"`
 }
 

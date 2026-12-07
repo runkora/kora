@@ -27,6 +27,7 @@ type Repository interface {
 	RetentionStore
 	RoutingStore
 	EventCursorStore
+	feedbackStore
 }
 
 // EventCursorStore is the event consumer's position in the event log.

@@ -315,6 +315,11 @@ func (s *Service) fanOut(
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
+	if s.feedback.authored(src, eventType, doc) {
+		s.outcomes.derive(ctx, deliveryID)
+		return
+	}
+	origin := s.feedback.originOf(src, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload kora cannot read must never start or join a run.
@@ -398,7 +403,9 @@ func (s *Service) fanOut(
 	if queued == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
+		return
 	}
+	s.feedback.capture(ctx, src.TenantID, deliveryID, origin)
 }
 
 // addMatchedContext puts the sender and the source links of a delivery a

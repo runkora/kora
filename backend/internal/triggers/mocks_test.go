@@ -36,6 +36,8 @@ func silentLogger() logging.Logger { return logging.NewLoggerWithOutput(io.Disca
 // ── mockRepository ──────────────────────────────────────────────────────────
 
 type mockRepository struct {
+	fakeFeedbackStore
+
 	// derived counts DeriveDeliveryStatus calls per delivery.
 	derived map[string]int
 
