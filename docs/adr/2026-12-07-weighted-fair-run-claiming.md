@@ -39,7 +39,7 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 **Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
 
-**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by `created_at`. The shares are exact across ticks and replicas. A weight change applies on the next claim.
+**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at the floor share ties with an active tenant. The shares are exact across ticks and replicas. A weight change applies on the next claim.
 
 **Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
 
@@ -64,14 +64,14 @@ The migration comes from `make migrate-create service=kora-agents name=tenant_cl
 
 On every claim a tenant's effective virtual time is `GREATEST(vtime, min(vtime))` over tenants that have eligible runs. A tenant with no row takes the minimum. A tenant that returns from idle starts at the current minimum and cannot bank credit.
 
-The existing run retention sweep deletes rows not updated for seven days. The CRD limits `weight` to 1000 and the stride is `1,000,000,000 / weight`. Integer truncation stays under 0.0001 percent.
+A row is one per tenant and no sweep prunes it. The CRD limits `weight` to 1000 and the stride is `1,000,000,000 / weight`. Integer truncation stays under 0.0001 percent.
 
 ### Decision 3: Claim Transaction
 
 The claim runs in one transaction:
 
 1. Set `lock_timeout` to two seconds and take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas. A lock timeout skips the tick and the next tick retries.
-2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then `created_at`, and limit to `$1`.
+2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then least recent claim, then `created_at`, and limit to `$1`.
 3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and add `stride * claimed_count` to each tenant's `vtime` with an upsert.
 
 Weights and limits reach the query as `unnest` arrays built from the registry. A tenant missing from the arrays has weight 1 and no limit.

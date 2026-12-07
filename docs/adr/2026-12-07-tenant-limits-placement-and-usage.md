@@ -167,9 +167,9 @@ type LimitUsage struct {
 }
 ```
 
-kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /v1/usage/triggers` and `GET /v1/usage/roles`) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at most once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
+kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at most once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
 
-A tenant admin reads usage through `GET /v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires a tenant-scoped read scope that the usage phase adds to the policy vocabulary and the route table.
+A tenant admin reads usage through `GET /v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
 **Option A (chosen):** Services patch their own keys. The counts live in service tables, and the status write needs only the Kubernetes client the services have.
 
