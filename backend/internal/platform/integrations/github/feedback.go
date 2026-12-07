@@ -121,13 +121,14 @@ type renderer struct {
 
 // statuses sets each agent's commit status that changed since it was last sent.
 // GitHub keeps one status per context, so a repeated write replaces itself.
-// Only the runs the origin's delivery started get a status: a joined run has one
-// from the delivery that started it. A superseded origin marks its pending statuses once.
+// A run the origin's delivery joined has a status from the delivery that started it,
+// so it gets none here, unless the origin is a push: its new commit has no status yet.
+// A superseded origin marks its pending statuses once.
 func (r renderer) statuses(ctx context.Context, product string, origin integrations.Origin, runs []integrations.RunView) error {
 	if r.state[stateSuperseded] != "" {
 		return nil
 	}
-	agents, byAgent := groupByAgent(slices.DeleteFunc(slices.Clone(runs), func(r integrations.RunView) bool { return !r.Started }))
+	agents, byAgent := groupByAgent(slices.DeleteFunc(slices.Clone(runs), func(r integrations.RunView) bool { return !r.Started && !origin.Replaces }))
 	for _, agent := range agents {
 		status := commitStatus(product, byAgent[agent])
 		sent := r.state[stateSent+agent]

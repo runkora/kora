@@ -202,7 +202,7 @@ A run's view is held by the delivery in the event's `RunPayload.DeliveryID` and 
 
 `created`, `idle`, `completed`, `failed`, `budget_exhausted` and `terminated` keep the outcome. A delivery becomes due only when the run's view on it changed.
 
-When `kora-triggers` writes the `dispatched` or `joined` row, a delivery with no view of the run yet takes the view of the delivery that started the run, or a queued view of the trigger's agent. The run's events can reach the consumer before that row exists, and a joined run may record no event after it. The view on the delivery in `RunPayload.DeliveryID` is marked as started. A GitHub commit status follows only a started view. A run has one status, written by the delivery that started it.
+When `kora-triggers` writes the `dispatched` or `joined` row, a delivery with no view of the run yet takes the view of the delivery that started the run, or a queued view of the trigger's agent. The run's events can reach the consumer before that row exists, and a joined run may record no event after it. The view on the delivery in `RunPayload.DeliveryID` is marked as started. A GitHub commit status follows a started view, and a joined view on a push origin (section 5).
 
 ### 4. Rendering, Writes and Retries
 
@@ -264,7 +264,7 @@ A failed render records `triggers.feedback.write.v1` on the spine once per failu
 
 Every other event has no origin.
 
-**Commit statuses:** A status origin writes one commit status per agent for the runs its delivery started. A run it joined has no status from it. Runs of one agent from one origin share that status.
+**Commit statuses:** A status origin writes one commit status per agent for the runs its delivery started. A run it joined has no status from it, except on an origin that replaces its group: a push carries a new commit, and the joined run gets its status there. Runs of one agent from one origin share that status.
 
 *   The context is `<product> / <agent>` with the product name from `internal/platform/brand` (e.g., `kora / code-reviewer`).
 *   `target_url` is the run page of the working run, else of the waiting run, else of the latest run.
@@ -337,7 +337,7 @@ Unit tests cover:
 *   The reaction for each mix of run states on GitHub and Slack, including a waiting run whose turn errored.
 *   One Slack link per run the delivery started, and none for a joined run.
 *   The commit status state, description and link for each phase and outcome, including a waiting run after a failed turn.
-*   A status written per agent and written again only when it changed, and none for a joined run.
+*   A status written per agent and written again only when it changed, none for a joined review, and one on the new commit for a joined push.
 *   A superseded origin marking its pending statuses superseded once, and writing nothing after.
 *   A retry one minute later for an outage, a timeout and an unavailable mint, no retry for a refusal or a refused mint, and the failed write event.
 *   The view each run event writes.

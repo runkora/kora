@@ -279,6 +279,29 @@ func TestRenderStatuses_JoinedRunGetsNone(t *testing.T) {
 	}
 }
 
+// A push that joins a run writes the run's status on its own new commit, pending
+// and then the run's end, since no other delivery writes to that commit.
+func TestRenderStatuses_JoinedPushGetsItsOwn(t *testing.T) {
+	s := &standIn{}
+	w := s.serve(t)
+	push := statusOrigin(false)
+	push.Replaces, push.Fields["head_sha"] = true, "def456"
+	joined := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)
+	joined.Started = false
+	for _, want := range []string{"pending", "success"} {
+		state, err := definition{}.Render(context.Background(), w, push, []integrations.RunView{joined})
+		if err != nil {
+			t.Fatal(err)
+		}
+		push.State = state
+		requests, bodies := s.take()
+		if len(requests) != 1 || requests[0] != "POST /repos/example-org/api/statuses/def456" || bodies[0]["state"] != want {
+			t.Errorf("requests = %v, bodies %v, want %s on the push's commit", requests, bodies, want)
+		}
+		joined.Phase = integrations.PhaseEnded
+	}
+}
+
 // The GitHub reaction keeps eyes while a run works or waits, shows confused
 // once a turn failed, and rocket once every run ended well.
 func TestReactionContent(t *testing.T) {

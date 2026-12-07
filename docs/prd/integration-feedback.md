@@ -102,7 +102,7 @@ None at this time.
 - [ ] The status passes only when the run ends with success.
 - [ ] A run that fails, or ends after a failed turn, fails the status.
 - [ ] A run that ran out of budget, was paused by the loop guard or was stopped shows an error.
-- [ ] A pull request event that joins a run another event started adds no second status.
+- [ ] A review that joins a run another event started adds no second status. A push that joins it sets the status on the new commit.
 - [ ] A branch protection rule can require the status.
 
 ### US-004: Follow the latest push
