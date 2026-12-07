@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-11-06-event-spine.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-11-25: internal stream callers and filters, by [Runs List Live Stream](2026-11-25-runs-list-live-stream.md))  
+**Status:** Accepted (Amended 2026-11-25: internal stream callers and filters, by [Runs List Live Stream](2026-11-25-runs-list-live-stream.md). Amended 2026-12-07: run sources and `agents.run.linked.v1`, by [Run Linking](2026-12-07-run-linking.md))  
 **Date:** 2026-11-06  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Event Spine PRD](../prd/event-spine.md). Record tenant-scoped platform events durably, fire triggers on them, and serve them to the Events page and the kora MCP.
@@ -396,6 +396,8 @@ These producers call `PublishOnce`. Its dedup lasts as long as the earlier event
 *   `GrantPayload`, `RolePayload` and `TenantBudgetPayload`: the `policy.grant.*`, `policy.role.*` and `policy.tenant_budget.*` types.
 *   `DeclaredResourcePayload`: `declarative.resource.failed.v1`.
 
+[Run Linking](2026-12-07-run-linking.md) adds `sources`, `link_chain_id` and `message_sources` to `RunPayload` and registers `agents.run.linked.v1` with `RunPayload`.
+
 `events.TypeSchema(type)` derives a JSON Schema (draft 2020-12) from the type's struct by reflection:
 
 *   The `json` tag gives the field name, and the Go type gives the JSON type.
@@ -536,3 +538,4 @@ The work ships as one stack of nine pull requests:
 *   [Run Activity Events](2026-09-29-run-activity-events.md)
 *   [Declarative Resources](2026-10-24-declarative-resources.md)
 *   [Dynamic Route Scope Registration](2026-04-14-dynamic-route-scope-registration.md)
+*   [Run Linking](2026-12-07-run-linking.md)

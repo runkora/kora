@@ -1,6 +1,6 @@
 # Run Sources
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-07 by [Run Linking](2026-12-07-run-linking.md))  
 **Date:** 2026-11-07  
 **Deciders:** Platform Team  
 **Technical Story:** FAC-2, Run row links to active PR, repository, branch, slack messages
@@ -43,3 +43,16 @@ This touches **Who is this agent?** only in attribution: the SERVICE-only rule k
 - Links are stored as given: the label is a snapshot, and a link can go stale if the target is deleted.
 - A trigger's SERVICE principal can attach any https URL to its own tenant's runs. The platform does not check that the URL matches the delivery.
 - Only what the trigger delivery carries is recorded. Links for what the agent creates during the run are out of scope.
+
+---
+
+## Amendment 1 (2026-12-07): Run Linking
+
+[Run Linking](2026-12-07-run-linking.md) changes these decisions:
+
+*   **Decision 1:** `kind` is one of `trigger`, `pull_request`, `repository`, `branch`, `issue`, `thread` and `link`. `provider` is one of `github`, `slack`, `alertmanager`, `plane`, `gitlab` and `atlassian`. A source gains the optional fields `object`, `origin` and `from_run`.
+*   **Decision 2:** Only `kora-agents` writes `origin` and `from_run`. A client request that sets either is refused with 400.
+*   **Decision 4:** A run deduplicates its sources by object key and then by URL. A source with a higher origin replaces a lower one. Inherited sources fill a run to at most 40 of its 50 sources. The join's append runs in the message transaction and is limited to the run's tenant.
+*   **Consequences:** Links for what the agent creates are no longer out of scope. The egress gateway records the branches and pull requests a run creates as `observed` sources parsed from the upstream's responses.
+
+**Last Updated:** 2026-12-07 (Amendment 1: Run Linking)
