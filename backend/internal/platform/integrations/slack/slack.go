@@ -1,6 +1,5 @@
 // Package slack is the Slack integration: mention and direct message events,
-// their adapter, account linking, tools through kora's Slack MCP server, and a
-// connection for the bot token when the integration declares one.
+// account linking, tools, the bot token connection, and feedback on messages.
 package slack
 
 import (
@@ -26,7 +25,7 @@ var teamIDPattern = regexp.MustCompile(`^T[A-Z0-9]+$`)
 func init() {
 	d := definition{}
 	integrations.Register(integrations.Definition{
-		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d, Feedback: d,
 	})
 }
 

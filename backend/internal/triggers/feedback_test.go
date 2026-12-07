@@ -239,7 +239,7 @@ func TestFeedbackSweep_RetriesAndStops(t *testing.T) {
 	}
 }
 
-// An integration with feedback off, or a delivery with no run named yet,
+// Feedback off, no connection (Slack without a bot token) or no named run
 // writes nothing and settles.
 func TestFeedbackSweep_NothingToWrite(t *testing.T) {
 	fx := newFeedbackFixture(nil)
@@ -247,9 +247,13 @@ func TestFeedbackSweep_NothingToWrite(t *testing.T) {
 	fx.host.sweepOnce(context.Background())
 	off := newFeedbackFixture(nil)
 	off.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "active"}})
-	off.host.registry = fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example"}}
+	off.host.registry = fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example", Connection: testIntegration}}
 	off.host.sweepOnce(context.Background())
-	for _, f := range []*feedbackFixture{fx, off} {
+	noConnection := newFeedbackFixture(nil)
+	noConnection.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "active"}})
+	noConnection.host.registry = fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example", Feedback: true}}
+	noConnection.host.sweepOnce(context.Background())
+	for _, f := range []*feedbackFixture{fx, off, noConnection} {
 		if len(f.provider.renders) != 0 || f.minter.calls != 0 || f.store.origins[0].DueAt != nil || f.store.records[0].Reason != "" {
 			t.Errorf("renders %d mints %d record %+v, want none and the delivery settled", len(f.provider.renders), f.minter.calls, f.store.records[0])
 		}

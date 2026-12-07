@@ -140,10 +140,11 @@ func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connec
 // Unset, deliveries keep no origin.
 func (s *Service) SetFeedback(f *Feedback, eval scopeChecker) { s.feedback, s.pressEval = f, eval }
 
-// feedbackFor returns the Feedback of an integration that writes feedback.
+// feedbackFor returns the Feedback of an integration that writes feedback and
+// has a connection to mint from.
 func (f *Feedback) feedbackFor(tenantID, name string) (registeredIntegration, integrations.Feedback, bool) {
 	entry, ok := f.registry.get(tenantID, name)
-	if !ok || !entry.Feedback {
+	if !ok || !entry.Feedback || entry.Connection == "" {
 		return entry, nil, false
 	}
 	def, ok := f.byProvider(entry.Provider)
