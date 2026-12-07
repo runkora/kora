@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/runkora/kora/backend/internal/operator/preflight"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -465,5 +466,98 @@ func TestSandboxImage_WarmerIstioReadError(t *testing.T) {
 	}
 	if _, ok := warmer(t, c, "go"); ok {
 		t.Error("a warmer was written without the istio-proxy image")
+	}
+}
+
+// declareTenantPlacement labels the test namespace with a tenant and creates its KoraTenant with placement.
+func declareTenantPlacement(t *testing.T, c client.Client, placement *declarative.Placement) *KoraTenant {
+	t.Helper()
+	ns := &corev1.Namespace{}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: testNS}, ns); err != nil {
+		t.Fatal(err)
+	}
+	ns.Labels[nsLabelTenant] = "acme"
+	if err := c.Update(context.Background(), ns); err != nil {
+		t.Fatal(err)
+	}
+	kt := &KoraTenant{ObjectMeta: metav1.ObjectMeta{Name: "acme"}, Spec: KoraTenantSpec{Placement: placement}}
+	if err := c.Create(context.Background(), kt); err != nil {
+		t.Fatal(err)
+	}
+	return kt
+}
+
+// The tenant's node selector and tolerations lie over the install-wide warmer placement.
+func TestSandboxImage_WarmerFollowsTenantPlacement(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+	r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+	r.Placement.Tolerations = []corev1.Toleration{{Key: "install", Operator: corev1.TolerationOpExists}}
+	declareTenantPlacement(t, c, &declarative.Placement{
+		NodeSelector: map[string]string{"pool": "team-a", "zone": "a"},
+		Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
+	})
+
+	reconcileImage(t, r, c, "go")
+	ds, ok := warmer(t, c, "go")
+	if !ok {
+		t.Fatal("no warmer")
+	}
+	pod := ds.Spec.Template.Spec
+	if got := pod.NodeSelector; got["pool"] != "team-a" || got["zone"] != "a" || len(got) != 2 {
+		t.Errorf("nodeSelector = %v, want the tenant's selector over the install's", got)
+	}
+	if got := pod.Tolerations; len(got) != 2 || got[0].Key != "install" || got[1].Key != "dedicated" {
+		t.Errorf("tolerations = %v, want the install toleration then the tenant's", got)
+	}
+}
+
+// placement.warming.enabled false removes the warmer, and turning it back on renders it again.
+func TestSandboxImage_WarmingDisabledByTenant(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+	r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+	reconcileImage(t, r, c, "go")
+	if _, ok := warmer(t, c, "go"); !ok {
+		t.Fatal("no warmer before the tenant turns warming off")
+	}
+
+	off := false
+	kt := declareTenantPlacement(t, c, &declarative.Placement{Warming: &declarative.Warming{Enabled: &off}})
+	img, _ := reconcileImage(t, r, c, "go")
+	if _, ok := warmer(t, c, "go"); ok {
+		t.Error("the warmer is still rendered with warming disabled")
+	}
+	if w := condition(img, si.ConditionWarm); w.Status != metav1.ConditionFalse || w.Reason != reasonWarmDisabled {
+		t.Errorf("Warm = %+v, want Disabled", w)
+	}
+	if !img.Valid() {
+		t.Error("disabling warming made the image invalid")
+	}
+
+	on := true
+	kt.Spec.Placement.Warming.Enabled = &on
+	if err := c.Update(context.Background(), kt); err != nil {
+		t.Fatal(err)
+	}
+	reconcileImage(t, r, c, "go")
+	if _, ok := warmer(t, c, "go"); !ok {
+		t.Error("the warmer did not come back when warming was enabled")
+	}
+}
+
+// A change to a KoraTenant requeues the SandboxImages in its namespaces and no others.
+func TestSandboxImage_TenantChangeRequeuesItsImages(t *testing.T) {
+	reg := &fakeRegistry{configs: map[string]imageConfig{}}
+	other := sandboxImage("elsewhere", "ghcr.io/acme/x:1", true)
+	other.Namespace = "kora-tenant-globex"
+	r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true), sandboxImage("rust", "ghcr.io/acme/rust:1", false), other)
+	kt := declareTenantPlacement(t, c, nil)
+
+	got := r.imagesOfTenant(context.Background(), kt)
+	names := map[string]bool{}
+	for _, req := range got {
+		names[req.Namespace+"/"+req.Name] = true
+	}
+	if len(names) != 2 || !names[testNS+"/go"] || !names[testNS+"/rust"] {
+		t.Errorf("requeued %v, want the two images in %s", names, testNS)
 	}
 }

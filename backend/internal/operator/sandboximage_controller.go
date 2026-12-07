@@ -25,9 +25,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/runkora/kora/backend/internal/operator/preflight"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -61,6 +64,7 @@ var errPullSecret = errors.New("pull secret unreadable")
 // sandboxImageClient is what the reconciler calls on the API server.
 type sandboxImageClient interface {
 	Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error
+	List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error
 	Apply(ctx context.Context, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error
 	Delete(ctx context.Context, obj client.Object, opts ...client.DeleteOption) error
 	Status() client.SubResourceWriter
@@ -173,6 +177,53 @@ func (r *SandboxImageReconciler) inTenantNamespace(ctx context.Context, img *si.
 	return true, nil
 }
 
+// tenantOf returns the KoraTenant that owns the namespace, found through the
+// tenant label the operator puts on it. It returns nil when the namespace
+// names no tenant or the tenant is gone, which leaves the warmer on the
+// install-wide placement.
+func (r *SandboxImageReconciler) tenantOf(ctx context.Context, namespace string) (*KoraTenant, error) {
+	ns := &corev1.Namespace{}
+	if err := r.Client.Get(ctx, types.NamespacedName{Name: namespace}, ns); err != nil {
+		return nil, fmt.Errorf("get namespace %q: %w", namespace, err)
+	}
+	name := ns.Labels[nsLabelTenant]
+	if name == "" {
+		return nil, nil
+	}
+	tenant := &KoraTenant{}
+	if err := r.Client.Get(ctx, types.NamespacedName{Name: name}, tenant); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get KoraTenant %q: %w", name, err)
+	}
+	return tenant, nil
+}
+
+// imagesOfTenant maps a KoraTenant to the SandboxImages in its namespaces, so a
+// change to its placement reaches their warmers without waiting for the resync.
+func (r *SandboxImageReconciler) imagesOfTenant(ctx context.Context, obj client.Object) []reconcile.Request {
+	namespaces := &corev1.NamespaceList{}
+	if err := r.Client.List(ctx, namespaces, client.MatchingLabels{nsLabelTenant: obj.GetName()}); err != nil {
+		r.Logger.Warn(ctx, "list namespaces of a tenant to requeue its warmers failed",
+			logging.Field{Key: "tenant", Value: obj.GetName()}, logging.Field{Key: "error", Value: err.Error()})
+		return nil
+	}
+	var out []reconcile.Request
+	for _, ns := range namespaces.Items {
+		images := &si.SandboxImageList{}
+		if err := r.Client.List(ctx, images, client.InNamespace(ns.Name)); err != nil {
+			r.Logger.Warn(ctx, "list sandbox images of a tenant to requeue its warmers failed",
+				logging.Field{Key: "namespace", Value: ns.Name}, logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
+		for _, img := range images.Items {
+			out = append(out, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: img.Namespace, Name: img.Name}})
+		}
+	}
+	return out
+}
+
 // inspect reads the image config and judges it. The returned error is a
 // registry or pull secret failure. reason and message describe it for status.
 func (r *SandboxImageReconciler) inspect(ctx context.Context, img *si.SandboxImage) (imageConfig, string, string, error) {
@@ -231,11 +282,23 @@ func (r *SandboxImageReconciler) reconcileWarmer(ctx context.Context, img *si.Sa
 		setCondition(img, si.ConditionWarm, metav1.ConditionFalse, reasonWarmDisabled, "spec.warm is false")
 		return r.deleteWarmer(ctx, img)
 	}
+	tenant, err := r.tenantOf(ctx, img.Namespace)
+	if err != nil {
+		return err
+	}
+	var placement declarative.Placement
+	if tenant != nil && tenant.Spec.Placement != nil {
+		placement = *tenant.Spec.Placement
+	}
+	if !placement.WarmingEnabled() {
+		setCondition(img, si.ConditionWarm, metav1.ConditionFalse, reasonWarmDisabled, "the tenant's placement.warming.enabled is false")
+		return r.deleteWarmer(ctx, img)
+	}
 	istio, err := r.istioProxyImage(ctx)
 	if err != nil {
 		return err
 	}
-	ds := r.warmerDaemonSet(img, istio)
+	ds := r.warmerDaemonSet(img, istio, placement)
 	if err := controllerutil.SetControllerReference(img, ds, r.Scheme); err != nil {
 		return fmt.Errorf("own DaemonSet for %q: %w", img.Name, err)
 	}
@@ -341,7 +404,12 @@ func warmerResources() corev1.ResourceRequirements {
 // warmerDaemonSet idles one pod per sandbox node with the pinned image. Its init
 // containers pull the sidecar images. The pod webhooks recognize its pods by their
 // creator and inject no sidecars (docs/adr/2026-10-03-sandbox-environments.md, Amendment 4).
-func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio preflight.ProxyImage) *appsv1.DaemonSet {
+//
+// The warmer runs where the tenant's sandboxes run: the tenant's node selector and
+// tolerations lie over the install-wide warmer placement, the way kora-agents lays
+// them over the sandbox workload placement
+// (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 9).
+func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio preflight.ProxyImage, tenant declarative.Placement) *appsv1.DaemonSet {
 	labels := map[string]string{
 		"app.kubernetes.io/component":  warmerComponent,
 		"app.kubernetes.io/managed-by": "kora-operator",
@@ -371,8 +439,8 @@ func (r *SandboxImageReconciler) warmerDaemonSet(img *si.SandboxImage, istio pre
 					EnableServiceLinks:            new(false),
 					TerminationGracePeriodSeconds: new(int64(5)),
 					ImagePullSecrets:              pullSecrets,
-					NodeSelector:                  r.Placement.NodeSelector,
-					Tolerations:                   r.Placement.Tolerations,
+					NodeSelector:                  tenant.NodeSelectorOver(r.Placement.NodeSelector),
+					Tolerations:                   tenant.TolerationsOver(r.Placement.Tolerations),
 					Affinity:                      r.Placement.Affinity,
 					TopologySpreadConstraints:     r.Placement.TopologySpreadConstraints,
 					PriorityClassName:             r.Placement.PriorityClassName,
@@ -428,6 +496,7 @@ func (r *SandboxImageReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&si.SandboxImage{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&appsv1.DaemonSet{}).
+		Watches(&KoraTenant{}, handler.EnqueueRequestsFromMapFunc(r.imagesOfTenant), builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		WithOptions(controller.Options{MaxConcurrentReconciles: sandboxImageWorkers}).
 		Complete(r)
 }

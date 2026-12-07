@@ -444,7 +444,7 @@ func (p *K8sProvisioner) SizePool(ctx context.Context, namespace string, waits i
 	if err != nil {
 		return fmt.Errorf("read cached pool deployment of %s: %w", namespace, err)
 	}
-	want := p.cfg.PoolSize + waits
+	want := p.tenantPlacement(dep.Labels[tenantLabel]).PoolSizeOr(p.cfg.PoolSize) + waits
 	if dep.Spec.Replicas != nil && *dep.Spec.Replicas == want {
 		return nil
 	}

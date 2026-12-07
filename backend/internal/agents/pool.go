@@ -71,8 +71,8 @@ func (p *K8sProvisioner) buildTenantPool(tenantID, namespace string) (appsv1.Dep
 		template.Annotations = map[string]string{}
 	}
 	template.Annotations[poolTemplateAnnotation] = hex.EncodeToString(sum[:8])
-	replicas := p.cfg.PoolSize
-	labels := map[string]string{"runkora.io/tenant": tenantID, poolLabel: "true"}
+	replicas := p.tenantPlacement(tenantID).PoolSizeOr(p.cfg.PoolSize)
+	labels := map[string]string{tenantLabel: tenantID, poolLabel: "true"}
 	return appsv1.Deployment{
 		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: poolName, Namespace: namespace, Labels: labels},

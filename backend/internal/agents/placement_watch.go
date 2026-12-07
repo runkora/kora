@@ -1,0 +1,138 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+)
+
+// placementPollInterval is how often the watcher compares the registry with
+// what it last saw. The registry re-reads its file only when the file's
+// modification time or size changes, so a pass over an unchanged file is cheap.
+const placementPollInterval = 30 * time.Second
+
+// placementApplier re-renders one agent's resources, the pool among them.
+type placementApplier interface {
+	ProvisionAgentType(ctx context.Context, at AgentType, namespace string) error
+}
+
+// placementRegistry is the part of the kora-tenants registry the watcher reads.
+type placementRegistry interface {
+	TenantIDs() []string
+	TenantPlacement(tenantID string) (declarative.Placement, bool)
+}
+
+// PlacementWatcher re-renders the agents of a tenant whose placement changed
+// in the kora-tenants registry. The pool Deployment of that tenant gets the new
+// node selector, tolerations and replicas. A changed selector or toleration
+// changes the pool pod template hash, which rolls the tenant's pool pods and,
+// through the scaler, its bound agent pods (docs/adr/2026-11-22-agent-cold-tier.md).
+// A new sandbox pod reads the placement when it is built, so it needs no re-render.
+// See docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 8.
+type PlacementWatcher struct {
+	registry placementRegistry
+	lister   activeAgentTypeLister
+	applier  placementApplier
+	// namespaceFn maps a tenant ID to its namespace.
+	namespaceFn func(tenantID string) string
+	logger      logging.Logger
+	interval    time.Duration
+	// seen holds the encoded placement last applied for each tenant.
+	seen map[string]string
+}
+
+// NewPlacementWatcher returns a watcher over registry. ApplyAll covers the
+// placement present at startup, so the watcher only records it.
+func NewPlacementWatcher(registry placementRegistry, lister activeAgentTypeLister, applier placementApplier, namespaceFn func(string) string, logger logging.Logger) *PlacementWatcher {
+	return &PlacementWatcher{
+		registry: registry, lister: lister, applier: applier, namespaceFn: namespaceFn,
+		logger: logger, interval: placementPollInterval, seen: map[string]string{},
+	}
+}
+
+// Start runs until ctx ends.
+func (w *PlacementWatcher) Start(ctx context.Context) {
+	ticker := time.NewTicker(w.interval)
+	defer ticker.Stop()
+	for {
+		w.Sync(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Sync compares each tenant's placement with the one last seen and re-renders
+// the agents of every tenant that changed. A tenant seen for the first time is
+// only recorded. A tenant whose re-render fails keeps its old record, so the
+// next pass tries again.
+func (w *PlacementWatcher) Sync(ctx context.Context) {
+	ids := w.registry.TenantIDs()
+	current := make(map[string]string, len(ids))
+	var changed []string
+	for _, id := range ids {
+		placement, _ := w.registry.TenantPlacement(id)
+		encoded, err := json.Marshal(placement)
+		if err != nil {
+			w.logger.Warn(ctx, "encode tenant placement failed",
+				logging.Field{Key: "tenant_id", Value: id}, logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
+		current[id] = string(encoded)
+		if prev, known := w.seen[id]; known && prev != current[id] {
+			changed = append(changed, id)
+		}
+	}
+	// A tenant gone from the registry is forgotten, so one that returns is recorded afresh.
+	w.seen = current
+	if len(changed) == 0 {
+		return
+	}
+	ats, err := w.lister.ListActiveAgentTypes(ctx)
+	if err != nil {
+		w.logger.Error(ctx, "list agent types to re-render placement failed", logging.Field{Key: "error", Value: err.Error()})
+		w.retryLater(changed)
+		return
+	}
+	for _, id := range changed {
+		if !w.reapply(ctx, id, ats) {
+			w.retryLater([]string{id})
+		}
+	}
+}
+
+// reapply re-renders every agent of the tenant and reports whether all succeeded.
+// The pool is per tenant, so after the first agent the others find it unchanged.
+func (w *PlacementWatcher) reapply(ctx context.Context, tenantID string, ats []AgentType) bool {
+	ok := true
+	for _, at := range ats {
+		if at.TenantID != tenantID {
+			continue
+		}
+		if err := w.applier.ProvisionAgentType(ctx, at, w.namespaceFn(tenantID)); err != nil {
+			ok = false
+			w.logger.Warn(ctx, "re-render agent for tenant placement failed",
+				logging.Field{Key: "tenant_id", Value: tenantID},
+				logging.Field{Key: "slug", Value: at.Slug},
+				logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
+	return ok
+}
+
+// retryLater marks each tenant as not applied, so the next pass sees it as
+// changed again. Deleting the record would make the tenant read as first seen,
+// which skips the retry, so a marker no placement encodes stands in for it.
+func (w *PlacementWatcher) retryLater(tenantIDs []string) {
+	for _, id := range tenantIDs {
+		w.seen[id] = unappliedPlacement
+	}
+}
+
+// unappliedPlacement marks a tenant whose last re-render failed.
+const unappliedPlacement = "unapplied"

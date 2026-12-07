@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -143,6 +145,42 @@ type Placement struct {
 	// Warming configures the sandbox image warmers of the tenant.
 	// +optional
 	Warming *Warming `json:"warming,omitempty"`
+}
+
+// NodeSelectorOver returns base with the tenant's node selector laid over it.
+// The tenant wins on a key both set, and a key only base sets stays. It
+// returns base itself when the tenant sets none.
+func (p Placement) NodeSelectorOver(base map[string]string) map[string]string {
+	if len(p.NodeSelector) == 0 {
+		return base
+	}
+	out := make(map[string]string, len(base)+len(p.NodeSelector))
+	maps.Copy(out, base)
+	maps.Copy(out, p.NodeSelector)
+	return out
+}
+
+// TolerationsOver returns base followed by the tenant's tolerations. It
+// returns base itself when the tenant sets none.
+func (p Placement) TolerationsOver(base []corev1.Toleration) []corev1.Toleration {
+	if len(p.Tolerations) == 0 {
+		return base
+	}
+	return append(slices.Clone(base), p.Tolerations...)
+}
+
+// PoolSizeOr returns the tenant's pool size, or fallback when it sets none.
+func (p Placement) PoolSizeOr(fallback int32) int32 {
+	if p.PoolSize == nil {
+		return fallback
+	}
+	return *p.PoolSize
+}
+
+// WarmingEnabled reports whether the tenant's sandbox image warmers run. They
+// run unless the tenant turns them off.
+func (p Placement) WarmingEnabled() bool {
+	return p.Warming == nil || p.Warming.Enabled == nil || *p.Warming.Enabled
 }
 
 // Warming configures the per-tenant sandbox image warmers.

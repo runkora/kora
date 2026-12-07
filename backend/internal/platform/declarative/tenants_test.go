@@ -1,12 +1,14 @@
 package declarative
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/runkora/kora/backend/internal/platform/crdtest"
@@ -273,6 +275,48 @@ tenants:
 	}
 	if got, ok := r.TenantForNamespace("dup-ns"); ok {
 		t.Errorf("other duplicates must still fail closed, got %q", got)
+	}
+}
+
+func TestPlacementLayering(t *testing.T) {
+	base := map[string]string{"pool": "shared", "arch": "arm64"}
+	baseTol := []corev1.Toleration{{Key: "install", Operator: corev1.TolerationOpExists}}
+
+	var none Placement
+	if got := none.NodeSelectorOver(base); !maps.Equal(got, base) {
+		t.Errorf("empty placement changed the selector: %v", got)
+	}
+	if got := none.TolerationsOver(baseTol); !slices.Equal(got, baseTol) {
+		t.Errorf("empty placement changed the tolerations: %v", got)
+	}
+	if got := none.PoolSizeOr(3); got != 3 {
+		t.Errorf("PoolSizeOr = %d, want the fallback 3", got)
+	}
+	if !none.WarmingEnabled() {
+		t.Error("warming is off for a tenant that sets nothing")
+	}
+
+	size, off := int32(0), false
+	p := Placement{
+		NodeSelector: map[string]string{"pool": "team-a"},
+		Tolerations:  []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpExists}},
+		PoolSize:     &size,
+		Warming:      &Warming{Enabled: &off},
+	}
+	if got := p.NodeSelectorOver(base); !maps.Equal(got, map[string]string{"pool": "team-a", "arch": "arm64"}) {
+		t.Errorf("selector = %v, want the tenant key to win and the install key to stay", got)
+	}
+	if base["pool"] != "shared" {
+		t.Error("NodeSelectorOver mutated its base")
+	}
+	if got := p.TolerationsOver(baseTol); len(got) != 2 || got[1].Key != "dedicated" {
+		t.Errorf("tolerations = %v", got)
+	}
+	if got := p.PoolSizeOr(3); got != 0 {
+		t.Errorf("PoolSizeOr = %d, want an explicit 0 to win", got)
+	}
+	if p.WarmingEnabled() {
+		t.Error("warming enabled: false was ignored")
 	}
 }
 

@@ -235,6 +235,11 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		return nil, nil, nil, nil, nil, nil, fmt.Errorf("initialize k8s provisioner: %w", err)
 	}
 
+	// The kora-tenants registry can lock a tenant's agents and environments to its declarative resources,
+	// and carries each tenant's placement and pool size.
+	tenants := declarative.NewRegistry(cfg.Kubernetes.TenantsPath)
+	k8s.SetTenantPlacements(tenants)
+
 	pool := storage.NewPool(db.Pool())
 	repo := agents.NewPostgresRepository(pool)
 	// The session-manager on each agent pod authenticates its caller and checks
@@ -245,13 +250,13 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	authz := agents.NewAuthz(eval)
-	// The kora-tenants registry can lock a tenant's agents and environments to its declarative resources.
-	tenants := declarative.NewRegistry(cfg.Kubernetes.TenantsPath)
-
 	atSvc := agents.NewAgentTypeService(repo, repo, k8s, authz, pubsub, tenants, agents.AgentTypeServiceConfig{
 		MaxConcurrentRuns: cfg.Agents.MaxConcurrentRuns,
 		TenantNamespaceFn: cfg.TenantNamespace,
 	}, logger)
+
+	// A change to a tenant's placement in the registry re-renders that tenant's pools. ApplyAll covers startup.
+	go agents.NewPlacementWatcher(tenants, repo, k8s, cfg.TenantNamespace, logger).Start(ctx)
 
 	sizes := environmentSizes(cfg)
 	if validateErr := sizes.Validate(); validateErr != nil {
