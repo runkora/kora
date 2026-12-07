@@ -117,7 +117,7 @@ type ExceededError struct {
 }
 
 func (e *ExceededError) Error() string
-func Write(ctx context.Context, w http.ResponseWriter, logger *logging.Logger, err *ExceededError)
+func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, err *ExceededError)
 ```
 
 The response is 403 with `{"code":"LIMIT_EXCEEDED","message":"the tenant limit of 20 agents is reached","details":{"limit":"agents","max":20,"current":20}}`. A count or size refusal is not transient. The request rate limit is transient and returns 429 under the same code (see [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md)). Agent runtimes retry 429 and do not retry 403, the reason the budget refusal uses 403 (`backend/internal/inferencegw/controller.go:172-179`). The code is upper case to match `BUDGET_EXCEEDED`. The other `api.ErrCode*` constants are lower snake case, and the constant carries a comment that says why. The session-manager notifier (`backend/internal/agents/sessionmanager/notifier.go:223`) falls through to an unexpected-status error for a 403 today. The count phase adds a `LIMIT_EXCEEDED` case that the notifier treats as terminal.
@@ -171,7 +171,7 @@ kora-agents is the single writer of `status.usage`. It counts agents, concurrent
 
 A tenant admin reads usage through `GET /v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
-**Option A (chosen):** Services patch their own keys. The counts live in service tables, and the status write needs only the Kubernetes client the services have.
+**Option A (chosen):** kora-agents is the single writer. It reads the trigger and role counts through service-authenticated endpoints, and only kora-agents needs `patch` on the status subresource.
 
 **Option B (rejected):** Each service patches its own keys. kora-triggers and policy-service would need a Kubernetes client and a ClusterRole, and a cluster-wide `patch` on the status subresource lets each service write any key.
 

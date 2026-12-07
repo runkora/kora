@@ -39,7 +39,7 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 **Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
 
-**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at the floor share ties with an active tenant. The shares are exact across ticks and replicas. A weight change applies on the next claim.
+**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at V share ties with an active tenant. The shares are exact across ticks and replicas. A weight change applies on the next claim.
 
 **Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
 
@@ -62,7 +62,9 @@ CREATE INDEX idx_runs_tenant_live ON runs (tenant_id)
 
 The migration comes from `make migrate-create service=kora-agents name=tenant_claim_state` and follows the expand-only rule of [Database Migrations](2026-09-10-database-migrations.md). The partial index serves the per-tenant live count. The existing run indexes lead with `agent_type_id`.
 
-On every claim a tenant's effective virtual time is `GREATEST(vtime, min(vtime))` over tenants that have eligible runs. A tenant with no row takes the minimum. A tenant that returns from idle starts at the current minimum and cannot bank credit.
+The table also holds one sentinel row with an empty `tenant_id`. It stores V, the global virtual clock, and the claim upsert creates it. A migration cannot insert the row under the migration rules.
+
+On every claim a tenant's effective virtual time is `GREATEST(vtime, V)`, and a tenant with no row has the effective time V. After the claim, V becomes `GREATEST(V, lowest effective vtime among the tenants that claimed)` and never decreases. A tenant that returns from idle starts at V and cannot bank credit, however old its stored row is.
 
 A row is one per tenant and no sweep prunes it. The CRD limits `weight` to 1000 and the stride is `1,000,000,000 / weight`. Integer truncation stays under 0.0001 percent.
 
@@ -92,7 +94,7 @@ type TenantClaimConfig struct {
 
 ### Decision 4: Release and the Hard Check
 
-A claim charges the tenant at claim time. `ReleaseRunClaim` keeps its signature (`postgres.go:772`) and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at the minimum. `ReclaimStaleRunClaims` (`postgres.go:791`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to the minimum bounds the error. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `postgres.go:1097`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
+A claim charges the tenant at claim time. `ReleaseRunClaim` keeps its signature (`postgres.go:772`) and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at V. `ReclaimStaleRunClaims` (`postgres.go:791`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `postgres.go:1097`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
 
 ### Decision 5: Threshold Events
 
@@ -105,7 +107,7 @@ Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Pl
 1. Add the migration, `tenant_claim_state` access, and the registry accessors for weight and limit.
 2. Replace the claim query and the `runQueue` signature. Update `mocks_test.go`.
 3. Add the tenant lock and limit check at placement and the threshold event.
-4. Add `TestPostgres_*` cases in `run_queue_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
+4. Add `TestPostgres_*` cases in `run_queue_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, including one with a stale low row, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
 
 The phase is one PR that passes `make check` alone and records a local `make test-postgres` run in its description. CI skips the Postgres tests.
 
