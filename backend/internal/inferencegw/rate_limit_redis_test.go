@@ -45,9 +45,7 @@ func TestRedis_RequestLimiterIsAtomic(t *testing.T) {
 	var allowed atomic.Int32
 	var wg sync.WaitGroup
 	for range callers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ok, _, err := l.Allow(ctx, tenant, limit, now)
 			if err != nil {
 				t.Errorf("Allow: %v", err)
@@ -56,7 +54,7 @@ func TestRedis_RequestLimiterIsAtomic(t *testing.T) {
 			if ok {
 				allowed.Add(1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := allowed.Load(); got != limit {
