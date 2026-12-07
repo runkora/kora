@@ -164,8 +164,7 @@ func connectorClientErrorResponse(err error) *api.APIError {
 func rateLimitedResponse(err error) *api.APIError {
 	resp := api.TooManyRequestsError(api.ErrCodeLimitExceeded,
 		"the tenant request rate limit has been reached; retry after the Retry-After interval", nil)
-	var limited *rateLimitedError
-	if errors.As(err, &limited) {
+	if limited, ok := errors.AsType[*rateLimitedError](err); ok {
 		resp.Message = fmt.Sprintf("the tenant request rate limit of %d requests per minute has been reached; retry after the Retry-After interval", limited.limit)
 		resp.Details = map[string]any{"limit": limits.RequestsPerMinute, "max": limited.limit}
 		resp.RetryAfter = limited.retryAfter
