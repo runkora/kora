@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
@@ -66,7 +67,9 @@ func (r *PostgresRepository) SetTenantWeights(src TenantWeightSource) { r.weight
 //
 // A window query cannot carry FOR UPDATE, so locked re-selects the picked ids. SKIP LOCKED leaves a run that
 // a terminate holds for a later claim. The upsert charges each tenant for the runs that were really locked,
-// and the clock row moves up to the lowest effective vtime among the tenants that claimed.
+// and the clock row moves up to the lowest effective vtime among the tenants that claimed. The charge adds
+// the stride to the row as it is when the upsert gets its lock, not to the value this statement read, so a
+// ReleaseRunClaim that commits in between keeps its refund.
 var claimQuery = `
 	WITH cfg AS (
 	    SELECT * FROM unnest($3::text[], $4::int[], $5::int[]) AS c(tenant_id, weight, lim)
@@ -135,7 +138,11 @@ var claimQuery = `
 	    INSERT INTO tenant_claim_state (tenant_id, vtime, updated_at)
 	    SELECT t.tenant_id, t.vtime + t.stride * p.n, $2
 	    FROM   tenants t JOIN per_tenant p ON p.tenant_id = t.tenant_id
-	    ON CONFLICT (tenant_id) DO UPDATE SET vtime = EXCLUDED.vtime, updated_at = EXCLUDED.updated_at
+	    ON CONFLICT (tenant_id) DO UPDATE SET
+	        vtime = GREATEST(tenant_claim_state.vtime, (SELECT v FROM clock))
+	                + (SELECT t.stride * p.n FROM tenants t JOIN per_tenant p ON p.tenant_id = t.tenant_id
+	                   WHERE t.tenant_id = EXCLUDED.tenant_id),
+	        updated_at = EXCLUDED.updated_at
 	    RETURNING tenant_id
 	),
 	advanced AS (
@@ -219,12 +226,12 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 		if err != nil {
 			return fmt.Errorf("release run claim: %w", err)
 		}
-		weight := DefaultClaimWeight
+		weight := declarative.DefaultTenantWeight
 		if r.weights != nil {
 			weight = r.weights.TenantWeight(tenantID)
 		}
-		// One UPDATE locks the tenant's row, so a concurrent claim charge and this refund apply one after the
-		// other. The clamp is the clock row: V only moves forward, so a refund never takes a tenant below the
+		// One UPDATE locks the tenant's row. The claim charge is relative to the row it finds under that lock,
+		// so a concurrent charge and this refund compose in either order. The clamp is the clock row: V only moves forward, so a refund never takes a tenant below the
 		// point a returning tenant would start from.
 		if _, err := tx.Exec(ctx, `
 			UPDATE tenant_claim_state SET vtime = GREATEST(vtime - $2, COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0))
@@ -234,9 +241,6 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 		return nil
 	})
 }
-
-// DefaultClaimWeight is the weight of a tenant the registry does not know.
-const DefaultClaimWeight int32 = 1
 
 // LockTenantRuns takes the tenant's concurrent run lock until the transaction in ctx ends. Placement
 // takes it after the agent lock, so the order is always agent then tenant.

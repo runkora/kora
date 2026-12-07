@@ -384,3 +384,55 @@ func TestPostgres_CountTenantLiveRuns(t *testing.T) {
 		t.Fatalf("live runs = %d, err = %v, want 4", got, err)
 	}
 }
+
+// A refund that commits between the claim's read and its upsert is kept: the charge adds the stride to the row it
+// finds under the row lock, so the two compose in either order.
+func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	ctx := context.Background()
+	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), time.Second)
+	const stride = strideUnit
+	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ($1, $2)`, tenants[0].id, 5*stride); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refund holds the tenant's row, as a ReleaseRunClaim does before it commits.
+	refund, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = refund.Rollback(ctx) }()
+	if _, err := refund.Exec(ctx, `UPDATE tenant_claim_state SET vtime = vtime - $2 WHERE tenant_id = $1`, tenants[0].id, stride); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.ClaimPendingRuns(ctx, 1, time.Now(), nil)
+		done <- err
+	}()
+	// The claim has read the old row and now waits on the refund's lock.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%tenant_claim_state%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the claim never waited on the tenant's row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := refund.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("ClaimPendingRuns: %v", err)
+	}
+	if got := claimVTime(t, r, tenants[0].id); got != 5*stride {
+		t.Fatalf("vtime = %d, want %d: the refund and the charge each apply once", got, 5*stride)
+	}
+}
