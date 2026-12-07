@@ -157,7 +157,8 @@ type Origin struct {
 	Fields     map[string]string // the provider's ids the writes need
 	State      State             // what Render kept on the origin
 	Supersede  string            // groups the origins of one item, such as a pull request
-	Replaces   bool              // an origin that supersedes the older origins of its group
+	Replaces   bool              // an origin that supersedes the origins of its group with a lower Order
+	Order      string            // the provider's time of the item, kept by a replay
 	Superseded bool              // set on an origin a newer one of its group replaced
 }
 
@@ -189,7 +190,7 @@ CREATE INDEX idx_trigger_delivery_runs_run ON trigger_delivery_runs (run_id) WHE
 *   `feedback_due_at` is when the writer renders the delivery next.
 *   Delivery retention deletes the feedback with its delivery.
 *   A redelivery and a Re-run store their own origin.
-*   An origin that replaces its group marks the group's older deliveries of the same integration superseded and due.
+*   An origin that replaces its group marks the group's origins of the same integration with a lower `Order` superseded and due. An origin stored after a replacing origin of a higher `Order` is stored superseded. A replay of an old push keeps its old `Order` and supersedes nothing newer.
 
 ### 3. Following Runs
 
@@ -203,7 +204,7 @@ A run's view is held by the delivery in the event's `RunPayload.DeliveryID` and 
 
 `created`, `idle`, `completed`, `failed`, `budget_exhausted` and `terminated` keep the outcome. A delivery becomes due only when the run's view on it changed.
 
-When `kora-triggers` writes the `dispatched` or `joined` row, a delivery with no view of the run yet takes the view of the delivery that started the run, or a queued view. The run's events can reach the consumer before that row exists, and a joined run may record no event after it. The view on the delivery in `RunPayload.DeliveryID` is marked as started.
+When `kora-triggers` writes the `dispatched` or `joined` row, a delivery with no view of the run yet takes the view of the delivery that started the run, or a queued view of the trigger's agent. The run's events can reach the consumer before that row exists, and a joined run may record no event after it. The view on the delivery in `RunPayload.DeliveryID` is marked as started.
 
 ### 4. Rendering, Writes and Retries
 
@@ -245,6 +246,7 @@ Failures follow these rules:
 
 *   A provider outage, a rate limit, a network failure, a timeout and a mint that fails with a 5xx set `feedback_due_at` one minute later. The sweep renders the delivery again from the current views.
 *   Any other provider failure, and a mint refused with a 4xx, clear `feedback_due_at`. The next change of one of the delivery's runs makes it due again.
+*   A render cut off by a lost lock or a stopping replica keeps the delivery due and records no event.
 *   A run change during a render keeps the delivery due. The write record changes `feedback_due_at` only while it holds the value the sweep read.
 *   A delivery stops retrying when retention deletes it.
 *   The sweep reads the registry entry's `feedback` before each render, and a delivery of an integration with feedback off settles with no write.
@@ -257,7 +259,7 @@ A failed render records `triggers.feedback.write.v1` on the spine. The event car
 
 `Feedback.Origin` reads these events:
 
-*   **`pull_request` and `pull_request_review`:** A check origin on `pull_request.head.sha`. The supersede group is the repository id and the pull request number. A `pull_request` event with action `synchronize` replaces the group.
+*   **`pull_request` and `pull_request_review`:** A check origin on `pull_request.head.sha`. The supersede group is the repository id and the pull request number. A `pull_request` event with action `synchronize` replaces the group. `Order` is `pull_request.updated_at`.
 *   **`issues`:** A reaction origin on the issue.
 *   **`issue_comment`:** A reaction origin on the comment.
 *   **`pull_request_review_comment`:** A reaction origin on the review comment.
@@ -404,6 +406,8 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   One replica renders every delivery. A slow provider delays the renders of other deliveries in the same sweep.
 *   A write that keeps failing for now is tried every minute until its delivery ages out.
 *   The event log shows failed writes only.
+*   Two deliveries about one issue or comment share its reaction. A swap by one removes the other's reaction.
+*   An unreadable registry file counts as feedback off until it is readable again.
 *   A button press uses the roles of the presser's last sign-in.
 *   A superseded run keeps running after its check run is skipped.
 *   A `check_run` or `check_suite` trigger never fires for kora's own check runs.
