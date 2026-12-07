@@ -6,20 +6,9 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
-	"github.com/runkora/kora/backend/internal/platform/logging"
 )
-
-// NewDeclaredClient is NewClient over httpClient, the address-checked client
-// the caller built for the integration's API base URL.
-func NewDeclaredClient(baseURL string, httpClient *http.Client, logger logging.Logger) *Client {
-	return &Client{
-		Base:    httpclient.NewForDeclaredClient(tracerName, logger, httpClient),
-		baseURL: strings.TrimRight(baseURL, "/"),
-	}
-}
 
 // CheckRun is the writable part of a check run. Conclusion is set only with
 // status completed.
@@ -83,9 +72,8 @@ const (
 	ReactionOnReviewComment = "/pulls/comments/{id}/reactions"
 )
 
-// CreateReaction adds content to the item at on, one of the ReactionOn paths,
-// with id the issue number or comment id, and returns the reaction's id.
-// GitHub returns the existing reaction when the App already reacted with content.
+// CreateReaction adds content to the item at on (a ReactionOn path) and returns
+// the reaction's id, the existing one when the App already reacted with content.
 func (c *Client) CreateReaction(ctx context.Context, token, owner, repo, on, id, content string) (int64, error) {
 	var out struct {
 		ID int64 `json:"id"`

@@ -39,8 +39,7 @@ type EventConsumer struct {
 	// retry is how long a replica waits to try the lock again, or to reopen a failed stream.
 	retry   time.Duration
 	stopped chan struct{}
-	// whileHeld runs beside the stream for as long as this replica holds the
-	// lock, so one replica at a time runs it.
+	// whileHeld runs beside the stream only while this replica holds the lock.
 	whileHeld []func(ctx context.Context)
 }
 

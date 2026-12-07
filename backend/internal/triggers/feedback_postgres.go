@@ -13,10 +13,8 @@ import (
 
 // ─── Integration feedback (docs/adr/2026-12-05-integration-feedback.md) ──────
 
-// SetDeliveryFeedback stores a delivery's origin, due at once. An origin that
-// replaces its group marks the group's origins of a lower order superseded
-// and due, and an origin that a higher replacing one already holds the group
-// for is stored superseded.
+// SetDeliveryFeedback stores a delivery's origin, due at once, and supersedes
+// the older origins of its group, or this one when a newer origin replaced it.
 func (r *postgresRepository) SetDeliveryFeedback(ctx context.Context, tenantID, deliveryID string, f deliveryFeedback) error {
 	doc, err := json.Marshal(f)
 	if err != nil {
@@ -51,9 +49,7 @@ func (r *postgresRepository) SetDeliveryFeedback(ctx context.Context, tenantID, 
 }
 
 // MarkRunFeedback writes the run's view on the deliveries that started or
-// joined it, and makes each delivery whose view changed due. A start or a
-// resume clears the outcome of the last turn, and an errored turn or a
-// guardrail pause sets it.
+// joined it, and makes due each one whose view changed.
 func (r *postgresRepository) MarkRunFeedback(ctx context.Context, tenantID, runID, deliveryID string, e runEntry, turn turnChange) error {
 	if _, err := r.pool.Exec(ctx, `
 		WITH holders AS (
@@ -118,24 +114,30 @@ func (r *postgresRepository) DueFeedback(ctx context.Context, limit int) ([]feed
 	`, limit)
 }
 
-// RecordFeedback stores the state a render kept and the next attempt, and
-// records a failed write as an event. A run change during the render keeps
-// the delivery due.
+// RecordFeedback stores a render's state and next attempt, keeping the delivery
+// due after a run change. A failure records one event per streak of one reason.
 func (r *postgresRepository) RecordFeedback(ctx context.Context, w feedbackWrite) error {
 	state, err := json.Marshal(w.State)
 	if err != nil {
 		return fmt.Errorf("encode feedback state: %w", err)
 	}
+	failed := w.Origin.Feedback.Failed
+	switch {
+	case w.Reason != "":
+		failed = w.Reason
+	case w.RetryAt == nil:
+		failed = ""
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
 			UPDATE trigger_deliveries
-			SET feedback = jsonb_set(feedback, '{state}', $2),
+			SET feedback = (jsonb_set(feedback, '{state}', $2) - 'failed') || jsonb_strip_nulls(jsonb_build_object('failed', NULLIF($5::text, ''))),
 			    feedback_due_at = CASE WHEN feedback_due_at IS NOT DISTINCT FROM $3 THEN $4 ELSE feedback_due_at END
 			WHERE id = $1 AND feedback IS NOT NULL
-		`, w.Origin.DeliveryID, state, w.Origin.DueAt, w.RetryAt); err != nil {
+		`, w.Origin.DeliveryID, state, w.Origin.DueAt, w.RetryAt, failed); err != nil {
 			return fmt.Errorf("record feedback: %w", err)
 		}
-		if w.Reason == "" {
+		if w.Reason == "" || w.Reason == w.Origin.Feedback.Failed {
 			return nil
 		}
 		return events.Publish(ctx, r.pool, events.Event{

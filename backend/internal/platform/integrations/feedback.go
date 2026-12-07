@@ -3,28 +3,22 @@ package integrations
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // Feedback writes the state of a delivery's runs back to the item the event
-// came from. The host stores the origin on the delivery, keeps a view of each
-// run from its events and calls Render whenever one of them changes.
-//
-// See docs/adr/2026-12-05-integration-feedback.md.
+// came from (docs/adr/2026-12-05-integration-feedback.md).
 type Feedback interface {
 	// Origin reads the item an event came from. ok is false for an event
 	// that gets no feedback.
 	Origin(eventType string, doc any) (origin Origin, ok bool)
-	// Render writes the state of runs to the origin and returns the state it
-	// keeps there. Every write is idempotent: the host calls Render again
-	// after a failure. Render returns the state it kept with the error of a
-	// write that failed part way.
+	// Render writes the runs' state to the origin and returns the state it
+	// keeps there, also after a write that failed part way. The host retries a failure.
 	Render(ctx context.Context, w Writer, origin Origin, runs []RunView) (State, error)
-	// Permissions are the permissions the minted token asks for, or nil.
-	Permissions() map[string]string
+	// Permissions are the permissions a token for writes to origin asks for, or nil.
+	Permissions(origin Origin) map[string]string
 	// Author returns the provider's id of the account the writes act as,
 	// such as a GitHub App id, or "".
 	Author(spec Spec) string
@@ -85,8 +79,7 @@ type RunView struct {
 	URL     string
 	Phase   Phase
 	Outcome Outcome
-	// Started is set for a run the origin's delivery started, and unset for
-	// one it joined.
+	// Started marks a run the origin's delivery started rather than joined.
 	Started bool
 }
 
@@ -94,9 +87,10 @@ type RunView struct {
 type Writer struct {
 	Token  string
 	APIURL string
-	// Client is address-checked for the integration's namespace and pins.
-	Client *http.Client
-	// Product is the product name text on the item starts with.
+	// Namespace and Pins are the integration's, for an address-checked client.
+	Namespace string
+	Pins      map[string]string
+	// Product is the name the written text starts with.
 	Product string
 	// Author is the id Feedback.Author returned for the integration.
 	Author string

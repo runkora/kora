@@ -17,7 +17,7 @@ cmd/kora-triggers:
   egressGateway:
     internalURL: {{ printf "%s:%v/api/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-egress-gateway")) .Values.egressGateway.adminPort | toJson }}
   feedback:
-    consoleURL: {{ .Values.frontend.config.nextPublicAppUrl | default (printf "https://%s" (include "kora.frontendHost" .)) | trimSuffix "/" | toJson }}
+    consoleURL: {{ include "kora.consoleURL" . | toJson }}
   policy:
     policyServiceInternalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-policy-service") | toJson }}
     bundleEndpoint: {{ include "kora.bundleEndpoint" . | toJson }}

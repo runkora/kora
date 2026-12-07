@@ -248,10 +248,8 @@ func initController(
 	svc.SetSenderLinks(identityClient, selfToken)
 	// Identity reads the key a source link shows, such as a Plane project's identifier.
 	svc.SetObjectKeys(identityClient)
-	// Integration feedback: a delivery keeps the item it came from, a run
-	// event updates the run's view on it, and the replica that holds the
-	// consumer's lock renders due items with a token the egress gateway mints
-	// (docs/adr/2026-12-05-integration-feedback.md).
+	// Integration feedback, rendered by the consumer's lock holder with minted
+	// tokens (docs/adr/2026-12-05-integration-feedback.md).
 	feedback := triggers.NewFeedback(repo, triggers.NewIntegrationRegistry(tc.Current.Kubernetes.IntegrationRegistryPath),
 		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b.ProductName(), logger)
 	svc.SetFeedback(feedback)

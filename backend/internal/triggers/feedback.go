@@ -11,16 +11,13 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
-	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// Integration feedback: a delivery keeps the item it came from and a view of
-// each run it started or joined, written from the run's events. The replica
-// that holds the event consumer's lock renders due deliveries through the
-// integration's Feedback (docs/adr/2026-12-05-integration-feedback.md).
+// Integration feedback: a delivery keeps its origin and a view of its runs from
+// their events (docs/adr/2026-12-05-integration-feedback.md).
 
 const (
 	feedbackInterval     = 2 * time.Second
@@ -34,6 +31,8 @@ type deliveryFeedback struct {
 	Integration string `json:"integration"`
 	integrations.Origin
 	Runs map[string]runEntry `json:"runs,omitempty"`
+	// Failed is the reason of the current failure streak, recorded once per streak.
+	Failed string `json:"failed,omitempty"`
 }
 
 // runEntry is a run as its events last showed it. Outcome is a last turn
@@ -68,8 +67,8 @@ type feedbackWrite struct {
 	Provider, Reason string
 }
 
-// FeedbackStore is the storage of delivery feedback.
-type FeedbackStore interface {
+// feedbackStore is the storage of delivery feedback.
+type feedbackStore interface {
 	SetDeliveryFeedback(ctx context.Context, tenantID, deliveryID string, f deliveryFeedback) error
 	MarkRunFeedback(ctx context.Context, tenantID, runID, deliveryID string, entry runEntry, turn turnChange) error
 	SeedRunFeedback(ctx context.Context, tenantID, deliveryID, runID, agent string, started bool) error
@@ -118,7 +117,7 @@ type connectionMinter interface {
 
 // Feedback stores a delivery's origin, follows its runs and renders it.
 type Feedback struct {
-	repo       FeedbackStore
+	repo       feedbackStore
 	registry   integrationLookup
 	minter     connectionMinter
 	consoleURL string
@@ -129,7 +128,7 @@ type Feedback struct {
 
 // NewFeedback returns the feedback host. consoleURL is the base of run page
 // links and product the product name the written text starts with.
-func NewFeedback(repo FeedbackStore, registry IntegrationRegistry, minter connectionMinter, consoleURL, product string, logger logging.Logger) *Feedback {
+func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connectionMinter, consoleURL, product string, logger logging.Logger) *Feedback {
 	return &Feedback{repo: repo, registry: registry, minter: minter, consoleURL: consoleURL, product: product, logger: logger, byProvider: integrations.ByProvider}
 }
 
@@ -160,7 +159,7 @@ func (f *Feedback) originOf(src WebhookSource, eventType string, doc any) *deliv
 }
 
 // authored reports whether a delivery is about an item the integration's
-// feedback wrote, such as kora's own check run. It matches no trigger.
+// feedback wrote. It matches no trigger.
 func (f *Feedback) authored(src WebhookSource, eventType string, doc any) bool {
 	if f == nil || doc == nil || src.Integration == "" {
 		return false
@@ -177,8 +176,8 @@ func (f *Feedback) capture(ctx context.Context, tenantID, deliveryID string, d *
 	}
 }
 
-// started gives a delivery the run it started or joined. The run's events
-// can come before the delivery's run row, and a joined run may send none after it.
+// started gives a delivery the run it started or joined, whose events may
+// precede the run row or never follow it.
 func (f *Feedback) started(ctx context.Context, tenantID, deliveryID, runID, agent string, started bool) {
 	if f != nil {
 		f.logFailure(ctx, "give a delivery its run's feedback", deliveryID, f.repo.SeedRunFeedback(ctx, tenantID, deliveryID, runID, agent, started))
@@ -191,8 +190,7 @@ func (f *Feedback) logFailure(ctx context.Context, what, deliveryID string, err 
 	}
 }
 
-// runEventTurns are the run events feedback follows, with what each does to
-// the outcome of the run's last turn.
+// runEventTurns are the run events feedback follows, with each one's effect on the last turn's outcome.
 var runEventTurns = map[events.Type]turnChange{
 	events.RunCreated: {}, events.RunIdle: {}, events.RunCompleted: {}, events.RunFailed: {},
 	events.RunBudgetExhausted: {}, events.RunTerminated: {},
@@ -203,19 +201,17 @@ var runEventTurns = map[events.Type]turnChange{
 
 // HandleRunEvent writes the run's view on the deliveries that hold the run.
 // The event consumer calls it for every event in order.
-func (f *Feedback) HandleRunEvent(ctx context.Context, envelope []byte) error {
+func (f *Feedback) HandleRunEvent(ctx context.Context, head eventHead, envelope []byte) error {
+	turn, ok := runEventTurns[events.Type(head.Type)]
+	if f == nil || !ok {
+		return nil
+	}
 	var ev struct {
-		Type   events.Type `json:"type"`
-		Tenant string      `json:"koratenant"`
-		Data   struct {
+		Data struct {
 			Entity events.RunPayload `json:"entity"`
 		} `json:"data"`
 	}
-	if f == nil || json.Unmarshal(envelope, &ev) != nil || ev.Tenant == "" || ev.Data.Entity.ID == "" {
-		return nil
-	}
-	turn, ok := runEventTurns[ev.Type]
-	if !ok {
+	if json.Unmarshal(envelope, &ev) != nil || ev.Data.Entity.ID == "" {
 		return nil
 	}
 	run := ev.Data.Entity
@@ -223,11 +219,11 @@ func (f *Feedback) HandleRunEvent(ctx context.Context, envelope []byte) error {
 	if run.StartedAt != nil {
 		entry.StartedAt = run.StartedAt.UTC().Format(time.RFC3339Nano)
 	}
-	return f.repo.MarkRunFeedback(ctx, ev.Tenant, run.ID, run.DeliveryID, entry, turn)
+	return f.repo.MarkRunFeedback(ctx, head.Tenant, run.ID, run.DeliveryID, entry, turn)
 }
 
-// Sweep renders due deliveries until ctx ends. The event consumer runs it
-// while it holds its lock, so one writer renders at a time.
+// Sweep renders due deliveries until ctx ends. The event consumer runs it only
+// while it holds its lock, keeping one writer.
 func (f *Feedback) Sweep(ctx context.Context) {
 	ticker := time.NewTicker(feedbackInterval)
 	defer ticker.Stop()
@@ -256,8 +252,8 @@ func (f *Feedback) sweepOnce(ctx context.Context) {
 	}
 }
 
-// render writes the delivery's runs to its origin. A failure that can pass is
-// tried again after feedbackRetry, and any other waits for a run to change.
+// render writes the delivery's runs to its origin. A passing failure is retried
+// after feedbackRetry; any other waits for a run to change.
 func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 	rec := feedbackWrite{Origin: o, State: o.Feedback.State}
 	entry, fb, ok := f.feedbackFor(o.TenantID, o.Feedback.Integration)
@@ -268,14 +264,14 @@ func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 	rec.Provider, rec.Reason = entry.Provider, "unavailable"
 	ctx, cancel := context.WithTimeout(ctx, feedbackWriteTimeout)
 	defer cancel()
-	tok, err := f.minter.MintNarrowedToken(ctx, o.TenantID, entry.Connection, fb.Permissions())
+	origin := o.Feedback.Origin
+	origin.ID = o.DeliveryID
+	tok, err := f.minter.MintNarrowedToken(ctx, o.TenantID, entry.Connection, fb.Permissions(origin))
 	if err != nil {
 		rec.Reason = "mint_failed"
 	} else {
-		origin := o.Feedback.Origin
-		origin.ID = o.DeliveryID
-		client := httpclient.NewDeclaredEndpointClient(entry.Namespace, entry.EndpointPins, feedbackWriteTimeout/2)
-		rec.State, err = fb.Render(ctx, integrations.Writer{Token: tok.Token, APIURL: entry.APIURL, Client: client, Product: f.product, Author: entry.Author, Logger: f.logger}, origin, runs)
+		rec.State, err = fb.Render(ctx, integrations.Writer{Token: tok.Token, APIURL: entry.APIURL, Namespace: entry.Namespace,
+			Pins: entry.EndpointPins, Product: f.product, Author: entry.Author, Logger: f.logger}, origin, runs)
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -307,28 +303,33 @@ func (f *Feedback) views(entries map[string]runEntry) []integrations.RunView {
 		if turn == "" {
 			turn = integrations.OutcomeSuccess
 		}
-		v := integrations.RunView{RunID: id, Agent: e.Agent, Started: e.Started, Phase: integrations.PhaseEnded,
+		v := integrations.RunView{RunID: id, Agent: e.Agent, Started: e.Started,
 			URL: f.consoleURL + "/agents/" + url.PathEscape(e.Agent) + "/runs/" + url.PathEscape(id)}
-		switch e.State {
-		case "active", "completing":
-			v.Phase, v.Outcome = integrations.PhaseWorking, integrations.OutcomeSuccess
-		case "idle":
-			v.Phase, v.Outcome = integrations.PhaseWaiting, turn
-		case "completed":
-			v.Outcome = turn
-		case "failed":
-			v.Outcome = integrations.OutcomeFailure
-		case "budget_exhausted":
-			v.Outcome = integrations.OutcomeActionRequired
-		case "terminated":
-			v.Outcome = integrations.OutcomeCancelled
-		default:
-			v.Phase = integrations.PhaseQueued
-		}
+		v.Phase, v.Outcome = runPhase(e.State, turn)
 		runs = append(runs, v)
 	}
 	slices.SortFunc(runs, func(a, b integrations.RunView) int {
 		return strings.Compare(entries[a.RunID].StartedAt+"|"+a.RunID, entries[b.RunID].StartedAt+"|"+b.RunID)
 	})
 	return runs
+}
+
+// runPhase maps a run state to its phase and outcome. turn is the last turn's outcome.
+func runPhase(state string, turn integrations.Outcome) (integrations.Phase, integrations.Outcome) {
+	switch state {
+	case "active", "completing":
+		return integrations.PhaseWorking, integrations.OutcomeSuccess
+	case "idle":
+		return integrations.PhaseWaiting, turn
+	case "completed":
+		return integrations.PhaseEnded, turn
+	case "failed":
+		return integrations.PhaseEnded, integrations.OutcomeFailure
+	case "budget_exhausted":
+		return integrations.PhaseEnded, integrations.OutcomeActionRequired
+	case "terminated":
+		return integrations.PhaseEnded, integrations.OutcomeCancelled
+	default:
+		return integrations.PhaseQueued, ""
+	}
 }

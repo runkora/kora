@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -100,9 +101,8 @@ func TestCheckRun(t *testing.T) {
 	}
 }
 
-// standIn is a GitHub API that records each request. It answers with status
-// when set, lists the check runs of the requested App, and creates check run 555
-// and reaction 777.
+// standIn is a GitHub API that records each request, answers status when set,
+// and creates check run 555 and reaction 777.
 type standIn struct {
 	mu       sync.Mutex
 	requests []string
@@ -140,7 +140,31 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return integrations.Writer{Token: "tok", APIURL: srv.URL, Client: srv.Client(), Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
+	// The address-checked client refuses loopback; the test reaches its server directly.
+	previous := newClient
+	t.Cleanup(func() { newClient = previous })
+	newClient = func(baseURL, _ string, _ map[string]string, logger logging.Logger) *ghclient.Client {
+		return ghclient.NewClient(baseURL, logger)
+	}
+	return integrations.Writer{Token: "tok", APIURL: srv.URL, Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
+}
+
+// Each origin asks for only the permission its writes need.
+func TestPermissions(t *testing.T) {
+	for _, tc := range []struct {
+		fields map[string]string
+		want   string
+	}{
+		{map[string]string{"head_sha": "abc123"}, "checks"},
+		{map[string]string{"on": ghclient.ReactionOnIssue}, "issues"},
+		{map[string]string{"on": ghclient.ReactionOnIssueComment}, "issues"},
+		{map[string]string{"on": ghclient.ReactionOnReviewComment}, "pull_requests"},
+	} {
+		got := definition{}.Permissions(integrations.Origin{Fields: tc.fields})
+		if len(got) != 1 || got[tc.want] != "write" || FeedbackPermissions[tc.want] != "write" {
+			t.Errorf("Permissions(%v) = %v, want %s: write", tc.fields, got, tc.want)
+		}
+	}
 }
 
 func (s *standIn) take() []string {
@@ -167,10 +191,8 @@ func checkWriter(w integrations.Writer) integrations.Writer {
 	return w
 }
 
-// A check run is created, its id kept, and updated by that id after. A check
-// run whose create result was lost is found among kora's App's check runs by
-// name and external id. Another App's check run with the same name and
-// external id is never kora's.
+// A check run is created, then updated by its kept id only when it changed. A
+// lost create is found among kora's App's check runs, never another App's.
 func TestRenderChecks_CreateThenUpdate(t *testing.T) {
 	s := &standIn{}
 	w := checkWriter(s.serve(t))
@@ -185,11 +207,15 @@ func TestRenderChecks_CreateThenUpdate(t *testing.T) {
 	origin := checkOrigin("d1", false)
 	origin.State = state
 	runs[0].Phase, runs[0].Outcome = integrations.PhaseEnded, integrations.OutcomeSuccess
-	if state, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil || state["done/rev"] == "" {
+	if state, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil || !strings.HasPrefix(state["sent/rev"], "completed|") {
 		t.Fatalf("Render = %v, %v", state, err)
 	}
-	if got := s.take(); strings.Join(got, ",") != "PATCH /repos/example-org/api/check-runs/555,PATCH /repos/example-org/api/check-runs/555" {
-		t.Errorf("requests = %v, want each kept check run updated by id", got)
+	if got := s.take(); strings.Join(got, ",") != "PATCH /repos/example-org/api/check-runs/555" {
+		t.Errorf("requests = %v, want the changed check run updated by id and the unchanged one left", got)
+	}
+	origin.State = state
+	if _, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil || len(s.take()) != 0 {
+		t.Errorf("an unchanged render wrote again: %v", err)
 	}
 
 	s.checks = map[string]string{
@@ -211,14 +237,13 @@ func TestRenderChecks_CreateThenUpdate(t *testing.T) {
 	}
 }
 
-// A superseded origin completes its open check runs as skipped once, leaves a
-// completed one, and then writes nothing.
+// A superseded origin skips its open check runs once, leaves a completed one, then writes nothing.
 func TestRenderChecks_Superseded(t *testing.T) {
 	s := &standIn{}
 	w := checkWriter(s.serve(t))
 	runs := []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "triage", integrations.PhaseEnded, integrations.OutcomeSuccess)}
 	origin := checkOrigin("d1", true)
-	origin.State = integrations.State{"check/rev": "11", "check/triage": "12", "done/triage": "true"}
+	origin.State = integrations.State{"check/rev": "11", "check/triage": "12", "sent/triage": "completed|success|d1/r2|Succeeded"}
 	state, err := definition{}.Render(context.Background(), w, origin, runs)
 	if err != nil || state["superseded"] == "" {
 		t.Fatalf("Render = %v, %v", state, err)

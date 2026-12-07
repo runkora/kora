@@ -92,7 +92,9 @@ func (f *fakeFeedback) Render(_ context.Context, _ integrations.Writer, o integr
 	return integrations.State{"kept": "1"}, f.err
 }
 
-func (f *fakeFeedback) Permissions() map[string]string { return map[string]string{"checks": "write"} }
+func (f *fakeFeedback) Permissions(integrations.Origin) map[string]string {
+	return map[string]string{"checks": "write"}
+}
 
 func (f *fakeFeedback) Author(integrations.Spec) string { return "" }
 
@@ -254,13 +256,10 @@ func TestFeedbackSweep_NothingToWrite(t *testing.T) {
 	}
 }
 
-// Each run event writes the run's view from its payload, with what it does
-// to the outcome of the last turn. Other events write nothing.
+// Each run event writes the run's view and its effect on the last turn; other events write nothing.
 func TestFeedbackHandleRunEvent(t *testing.T) {
-	envelope := func(typ events.Type) []byte {
-		return []byte(`{"type":"` + string(typ) + `","koratenant":"` + testTenant +
-			`","data":{"entity":{"id":"run-1","agent":"reviewer","state":"idle","delivery_id":"d-1","started_at":"2026-12-07T09:00:00+10:00"}}}`)
-	}
+	envelope := []byte(`{"data":{"entity":{"id":"run-1","agent":"reviewer","state":"idle","delivery_id":"d-1","started_at":"2026-12-07T09:00:00+10:00"}}}`)
+	head := func(typ events.Type) eventHead { return eventHead{Type: string(typ), Tenant: testTenant} }
 	entry := runEntry{Agent: "reviewer", State: "idle", StartedAt: "2026-12-06T23:00:00Z"}
 	cases := []struct {
 		typ  events.Type
@@ -279,7 +278,7 @@ func TestFeedbackHandleRunEvent(t *testing.T) {
 	}
 	for _, tc := range cases {
 		fx := newFeedbackFixture(nil)
-		if err := fx.host.HandleRunEvent(context.Background(), envelope(tc.typ)); err != nil {
+		if err := fx.host.HandleRunEvent(context.Background(), head(tc.typ), envelope); err != nil {
 			t.Fatalf("%s: %v", tc.typ, err)
 		}
 		var want []markCall
@@ -291,7 +290,7 @@ func TestFeedbackHandleRunEvent(t *testing.T) {
 		}
 	}
 	var none *Feedback
-	if err := none.HandleRunEvent(context.Background(), envelope(events.RunCreated)); err != nil {
+	if err := none.HandleRunEvent(context.Background(), head(events.RunCreated), envelope); err != nil {
 		t.Errorf("no feedback: %v", err)
 	}
 }

@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The item a delivery came from, the state its integration keeps there, the
--- runs the delivery started or joined, and when the writer renders it next
+-- A delivery's origin, its runs' view and when the writer renders it next
 -- (docs/adr/2026-12-05-integration-feedback.md).
 ALTER TABLE trigger_deliveries ADD COLUMN feedback JSONB;
 ALTER TABLE trigger_deliveries ADD COLUMN feedback_due_at TIMESTAMPTZ;

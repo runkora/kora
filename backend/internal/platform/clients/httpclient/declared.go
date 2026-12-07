@@ -52,12 +52,6 @@ func NewForDeclaredEndpoint(tracerName string, logger logging.Logger, timeout ti
 	}
 }
 
-// NewForDeclaredClient constructs a Base over client, an *http.Client from
-// NewDeclaredEndpointClient that the caller built for the endpoint.
-func NewForDeclaredClient(tracerName string, logger logging.Logger, client *http.Client) *Base {
-	return &Base{httpClient: client, logger: logger, tracer: otel.Tracer(tracerName), declared: true}
-}
-
 // NewDeclaredEndpointClient returns the *http.Client for calls to an endpoint
 // an Integration in namespace declares, for an SDK that takes a client. It
 // uses no proxy, follows no redirect to another host or scheme, and opens a

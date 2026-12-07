@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -65,10 +66,8 @@ func settleFeedback(t *testing.T, r *postgresRepository, ids ...string) {
 	}
 }
 
-// A run event writes the run's view on the delivery that started it and on
-// the deliveries that joined it, and makes each due only when its view
-// changed. A failed turn's outcome sticks until a start or a resume. Another
-// tenant and a delivery that holds no run of it are left alone.
+// A run event writes the view on its starting and joined deliveries, due only
+// on a change, and a failed turn sticks until a start or resume.
 func TestPostgres_MarkRunFeedback(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
@@ -155,9 +154,8 @@ func TestPostgres_SeedRunFeedback(t *testing.T) {
 	}
 }
 
-// A delivery that replaces its group marks the group's origins of a lower
-// order superseded and due, and leaves other groups alone. A replay of an
-// older push supersedes nothing newer and is stored superseded itself.
+// A replacing delivery supersedes the older origins of its group only, and a
+// replay of an older push is stored superseded itself.
 func TestPostgres_SupersedeFeedback(t *testing.T) {
 	r, tenant := testRepo(t)
 	src := seedSource(t, r, tenant)
@@ -180,9 +178,8 @@ func TestPostgres_SupersedeFeedback(t *testing.T) {
 	}
 }
 
-// A record keeps the state, and a run change during the render keeps the
-// delivery due. Without one the next attempt becomes the retry time, or none.
-// Only a failure records an event.
+// A record keeps the state and the next attempt, stays due after a run change
+// during the render, and records an event for a failure only.
 func TestPostgres_RecordFeedback(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
@@ -243,5 +240,47 @@ func TestPostgres_RecordFeedback(t *testing.T) {
 	}
 	if _, at := loadFeedback(t, r, id); at == nil || at.Sub(retry).Abs() > time.Millisecond {
 		t.Errorf("due %v, want the retry %v", at, retry)
+	}
+	if evs := outbox(t, ctx, r, tenant); len(evs) != 1 {
+		t.Errorf("events = %d, want a repeat of one failure recorded once", len(evs))
+	}
+}
+
+// A failure streak records one event per reason, and a written render ends the streak.
+func TestPostgres_RecordFeedbackOncePerStreak(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	id := seedFeedback(t, r, tenant, seedSource(t, r, tenant).ID, "", false)
+	for _, reason := range []string{"unavailable", "unavailable", "mint_failed", "", "unavailable"} {
+		if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET feedback_due_at = now() - interval '1 second' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		all, err := r.DueFeedback(ctx, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(all, func(o feedbackOrigin) bool { return o.DeliveryID == id })
+		if i < 0 {
+			t.Fatal("the delivery is not due")
+		}
+		w := feedbackWrite{Origin: all[i], Reason: reason}
+		if reason != "" {
+			w.RetryAt = new(time.Now().Add(time.Minute))
+		}
+		if err := r.RecordFeedback(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := loadFeedback(t, r, id); f.Failed != reason {
+			t.Errorf("after %q failed = %q", reason, f.Failed)
+		}
+	}
+	var reasons []string
+	for _, ev := range outbox(t, ctx, r, tenant) {
+		if ev.Type == events.FeedbackWrite {
+			reasons = append(reasons, ev.Entity["reason"].(string))
+		}
+	}
+	if !slices.Equal(reasons, []string{"unavailable", "mint_failed", "unavailable"}) {
+		t.Errorf("recorded %v, want one event per streak and reason", reasons)
 	}
 }
