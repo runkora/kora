@@ -838,6 +838,10 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	if err != nil {
 		return err
 	}
+	if linkRunID == runID {
+		// An event of the run itself, routed back to it, links nothing.
+		linkRunID = ""
+	}
 
 	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)

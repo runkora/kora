@@ -210,3 +210,25 @@ func TestStartRun_LinkRun(t *testing.T) {
 		t.Errorf("link run without caused_by: err = %v, want ErrInvalidChain", err)
 	}
 }
+
+func TestSendMessage_LinkRun(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", MaxConcurrentRuns: 5})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle, PodName: "pod-0"})
+	seedRun(t, repo, Run{ID: "emitter", TenantID: "t-1", AgentTypeID: at.ID, AgentSlug: "bot", State: RunStateCompleted})
+	trig := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeService, "trigger:trig-1")
+	cause := "7b1f6d2e-3c4a-4b5d-8e9f-0a1b2c3d4e5f"
+	for linkRun, want := range map[string]string{"emitter": "emitter", "run-1": ""} {
+		req := SendMessageRequest{Content: "event", TriggerID: "trig-1", CausedBy: cause, ChainDepth: 1, LinkRunID: linkRun}
+		if err := f.run.SendMessage(trig, "run-1", req); err != nil {
+			t.Fatalf("SendMessage linking %s: %v", linkRun, err)
+		}
+		if got := repo.messages[len(repo.messages)-1].LinkRunID; got != want {
+			t.Errorf("link run %s = %q, want %q", linkRun, got, want)
+		}
+	}
+	human := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeHuman, "user-1")
+	if err := f.run.SendMessage(human, "run-1", SendMessageRequest{Content: "x", LinkRunID: "emitter"}); !errors.Is(err, ErrInvalidChain) {
+		t.Errorf("person's link run: err = %v, want ErrInvalidChain", err)
+	}
+}

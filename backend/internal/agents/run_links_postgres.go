@@ -112,6 +112,9 @@ func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string
 	// A run that stays in its chain only adds its new sources to the others.
 	from := ""
 	if !link.joined && len(link.merged) == 0 {
+		if len(own) == 0 {
+			return link, nil
+		}
 		from = runID
 	}
 	return link, r.propagateSources(ctx, tenantID, link.chainID, from, own)
