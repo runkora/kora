@@ -285,6 +285,49 @@ func TestAuthored(t *testing.T) {
 	}
 }
 
+// A create whose answer was lost leaves its reaction behind. The next render
+// adds the new reaction and removes the App's stray one, and no one else's.
+func TestRenderReactionRemovesAStray(t *testing.T) {
+	var requests []string
+	lost := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodPost && lost:
+			lost = false
+			w.WriteHeader(http.StatusBadGateway)
+		case r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"id": 778, "content": "confused", "user": {"id": 9}}`)
+		case r.Method == http.MethodGet:
+			_, _ = io.WriteString(w, `[{"id": 777, "content": "eyes", "user": {"id": 9}}, {"id": 778, "content": "confused", "user": {"id": 9}},
+				{"id": 5, "content": "eyes", "user": {"id": 1}}]`)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	previous := newClient
+	t.Cleanup(func() { newClient = previous })
+	newClient = func(baseURL, _ string, _ map[string]string, logger logging.Logger) *ghclient.Client {
+		return ghclient.NewClient(baseURL, logger)
+	}
+	w := integrations.Writer{Token: "tok", APIURL: srv.URL, Logger: logging.NewLoggerWithOutput(io.Discard)}
+	origin := integrations.Origin{ID: "d1", Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "1001"}}
+
+	state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)})
+	if err == nil || state["reaction_pending"] == "" {
+		t.Fatalf("Render = %v, %v, want a pending reaction after the lost answer", state, err)
+	}
+	origin.State = state
+	state, err = definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)})
+	path := "/repos/example-org/api/issues/comments/1001/reactions"
+	want := []string{"POST " + path, "POST " + path, "GET " + path, "DELETE " + path + "/777"}
+	if err != nil || state["reaction"] != "778" || state["reaction_pending"] != "" || strings.Join(requests, ",") != strings.Join(want, ",") {
+		t.Errorf("Render = %v, %v, requests %v, want the stray 777 removed", state, err, requests)
+	}
+}
+
 // One reaction shows every run. A changed state removes the reaction kora
 // added and adds the new one. The same state writes nothing.
 func TestRenderReaction(t *testing.T) {

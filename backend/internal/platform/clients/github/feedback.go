@@ -72,15 +72,29 @@ const (
 	ReactionOnReviewComment = "/pulls/comments/{id}/reactions"
 )
 
-// CreateReaction adds content to the item at on (a ReactionOn path) and returns
-// the reaction's id, the existing one when the App already reacted with content.
-func (c *Client) CreateReaction(ctx context.Context, token, owner, repo, on, id, content string) (int64, error) {
-	var out struct {
+// Reaction is a reaction on an item and the account that added it.
+type Reaction struct {
+	ID      int64  `json:"id"`
+	Content string `json:"content"`
+	User    struct {
 		ID int64 `json:"id"`
-	}
+	} `json:"user"`
+}
+
+// CreateReaction adds content to the item at on (a ReactionOn path) and returns
+// the reaction, the existing one when the App already reacted with content.
+func (c *Client) CreateReaction(ctx context.Context, token, owner, repo, on, id, content string) (Reaction, error) {
+	var out Reaction
 	err := c.send(ctx, token, http.MethodPost, "/repos/{owner}/{repo}"+on, []string{owner, repo, id}, nil,
 		map[string]string{"content": content}, &out)
-	return out.ID, err
+	return out, err
+}
+
+// ListReactions returns up to 100 reactions on the item at on.
+func (c *Client) ListReactions(ctx context.Context, token, owner, repo, on, id string) ([]Reaction, error) {
+	var out []Reaction
+	err := c.send(ctx, token, http.MethodGet, "/repos/{owner}/{repo}"+on, []string{owner, repo, id}, url.Values{"per_page": {"100"}}, nil, &out)
+	return out, err
 }
 
 // DeleteReaction removes the reaction with reactionID from the item at on.

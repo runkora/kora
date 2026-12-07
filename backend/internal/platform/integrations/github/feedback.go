@@ -22,6 +22,7 @@ const (
 
 	stateReaction        = "reaction"
 	stateReactionContent = "reaction_content"
+	stateReactionPending = "reaction_pending"
 	stateSuperseded      = "superseded"
 	stateCheck           = "check/"
 	stateSent            = "sent/"
@@ -196,11 +197,12 @@ func (r renderer) checkID(ctx context.Context, sha, name, appID, originID, agent
 	return 0, nil
 }
 
-// reaction replaces the reaction it added when the state it shows changes.
-// GitHub returns the existing reaction for one the App already added.
+// reaction replaces the reaction it added when the state it shows changes. After a
+// create whose answer was lost, it also removes the App's other reactions on the item.
 func (r renderer) reaction(ctx context.Context, origin integrations.Origin, runs []integrations.RunView) error {
 	content := reactions[integrations.Reaction(runs)]
-	if r.state[stateReactionContent] == content {
+	recovering := r.state[stateReactionPending] != ""
+	if r.state[stateReactionContent] == content && !recovering {
 		return nil
 	}
 	on, id := origin.Fields[fieldOn], origin.Fields[fieldID]
@@ -212,13 +214,32 @@ func (r renderer) reaction(ctx context.Context, origin integrations.Origin, runs
 		delete(r.state, stateReaction)
 		delete(r.state, stateReactionContent)
 	}
+	r.state[stateReactionPending] = "true"
 	created, err := r.client.CreateReaction(ctx, r.token, r.owner, r.repo, on, id, content)
+	if err == nil && recovering {
+		err = r.removeStrays(ctx, on, id, created)
+	}
 	if err != nil {
 		return err
 	}
-	r.state[stateReaction] = strconv.FormatInt(created, 10)
+	delete(r.state, stateReactionPending)
+	r.state[stateReaction] = strconv.FormatInt(created.ID, 10)
 	r.state[stateReactionContent] = content
 	return nil
+}
+
+// removeStrays removes the reactions the App added to the item other than kept.
+func (r renderer) removeStrays(ctx context.Context, on, id string, kept ghclient.Reaction) error {
+	all, err := r.client.ListReactions(ctx, r.token, r.owner, r.repo, on, id)
+	for _, reaction := range all {
+		if err == nil && reaction.User.ID == kept.User.ID && reaction.ID != kept.ID {
+			err = r.client.DeleteReaction(ctx, r.token, r.owner, r.repo, on, id, strconv.FormatInt(reaction.ID, 10))
+			if errors.Is(err, ghclient.ErrNotFound) {
+				err = nil
+			}
+		}
+	}
+	return err
 }
 
 // checkRun is the check run of one agent's runs. Its external id names the
