@@ -98,4 +98,23 @@ describe('RunSourceChips', () => {
     expect(screen.getAllByRole('link')).toHaveLength(1);
     expect(screen.queryByText('bad')).toBeNull();
   });
+
+  it('names how kora obtained a source and the run an inherited one came from', async () => {
+    const inherited: RunSource = {
+      kind: 'issue',
+      url: 'https://example-org.atlassian.net/browse/GEO-12',
+      label: 'GEO-12',
+      provider: 'atlassian',
+      origin: 'inherited',
+      from_run: '7c3e9a51-2b4d-4f6e-8a1b-9d0c2e3f4a5b',
+    };
+    const observed: RunSource = { ...branch, origin: 'observed' };
+    render(<RunSourceChips sources={[pr, inherited, observed]} />);
+    expect(screen.getByRole('link', { name: /PR #12 \(opens/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '2 more links' }));
+    expect(
+      await screen.findByRole('link', { name: 'GEO-12 (From run 7c3e9a51) (opens in a new tab)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Created by this run')).toBeInTheDocument();
+  });
 });

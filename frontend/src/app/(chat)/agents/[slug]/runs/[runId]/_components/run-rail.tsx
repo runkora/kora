@@ -18,7 +18,7 @@ import {
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
-import { sourceIcon } from '@runkora/components';
+import { sourceIcon, sourceOrigin } from '@runkora/components';
 import {
   ENDED,
   harnessLabel,
@@ -150,18 +150,26 @@ function Links({ run }: { run: RunView }) {
     <Stack gap="cozy">
       <Label>Links</Label>
       {run.sources.map((src) => (
-        <Stack key={src.url} direction="horizontal" align="center" gap="snug">
+        <Stack key={src.url} direction="horizontal" align="start" gap="snug">
           <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
-          <Text size="supporting" truncate>
-            {/* A source URL is recorded data; only an http(s) one becomes a link. */}
-            {isSafeUrl(src.url) ? (
-              <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
-                {branchName(src.label)}
-              </Anchor>
-            ) : (
-              branchName(src.label)
+          <Stack gap="none" minWidth="none">
+            <Text size="supporting" truncate>
+              {/* A source URL is recorded data; only an http(s) one becomes a link. */}
+              {isSafeUrl(src.url) ? (
+                <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
+                  {branchName(src.label)}
+                </Anchor>
+              ) : (
+                branchName(src.label)
+              )}
+            </Text>
+            {/* An inherited source names its run in full on hover. */}
+            {sourceOrigin(src) && (
+              <Text size="caption" color="subtle" truncate title={src.from_run}>
+                {sourceOrigin(src)}
+              </Text>
             )}
-          </Text>
+          </Stack>
         </Stack>
       ))}
     </Stack>

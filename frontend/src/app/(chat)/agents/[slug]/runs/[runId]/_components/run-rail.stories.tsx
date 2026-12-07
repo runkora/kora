@@ -177,3 +177,37 @@ export const SenderUnrecognized: StoryObj = senderStory({
   external_id: 'U04ABCD12',
   match: 'none',
 });
+
+/** A review run in a link chain: an issue inherited from the build run and a branch it created. */
+export const LinkedSources: StoryObj = (() => {
+  const run = doneRun();
+  run.body.data.id = 'linked-run';
+  run.body.data.sources = [
+    ...(run.body.data.sources ?? []),
+    {
+      kind: 'issue',
+      url: 'https://example-org.atlassian.net/browse/GEO-12',
+      label: 'GEO-12',
+      provider: 'atlassian',
+      origin: 'inherited',
+      from_run: '7c3e9a51-2b4d-4f6e-8a1b-9d0c2e3f4a5b',
+    },
+    {
+      kind: 'branch',
+      url: 'https://github.com/example-org/geo-utils/tree/GEO-12-followup',
+      label: 'branch GEO-12-followup',
+      provider: 'github',
+      origin: 'observed',
+    },
+  ];
+  return {
+    decorators: runStory([run]),
+    render: () => (
+      <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+        <RunProvider slug="code-reviewer" runId={run.body.data.id}>
+          <Rail />
+        </RunProvider>
+      </Stack>
+    ),
+  };
+})();
