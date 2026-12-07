@@ -63,8 +63,8 @@ services:
     environment:
       - GLAUTH_DEV_PASSWORD_HASH=${GLAUTH_DEV_PASSWORD_HASH:-5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8}
     volumes:
-      - ./config/glauth/config.cfg:/etc/glauth/config.cfg.in:ro
-      - ./config/glauth/entrypoint.sh:/etc/glauth/entrypoint.sh:ro
+      - ./config/glauth/config.cfg:/etc/glauth/config.cfg.in:ro,z
+      - ./config/glauth/entrypoint.sh:/etc/glauth/entrypoint.sh:ro,z
     healthcheck:
       test: ["CMD-SHELL", "while IFS= read -r l; do case $$l in *:0F35*) exit 0;; esac; done </proc/net/tcp6; exit 1"]
       interval: 10s
@@ -98,9 +98,9 @@ services:
     ports:
       - "5556:5556"
     volumes:
-      - ./config/dex/config.yaml:/etc/dex/config.yaml:ro
-      - ./secrets/tls.crt:/etc/dex/tls.crt:ro
-      - ./secrets/tls.key:/etc/dex/tls.key:ro
+      - ./config/dex/config.yaml:/etc/dex/config.yaml:ro,z
+      - ./secrets/tls.crt:/etc/dex/tls.crt:ro,z
+      - ./secrets/tls.key:/etc/dex/tls.key:ro,z
     healthcheck:
       test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://localhost:5556/dex/healthz || exit 1"]
       interval: 10s
@@ -125,7 +125,7 @@ services:
       - "443:443"
       - "80:80"
     volumes:
-      - ./config/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./config/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro,z
     healthcheck:
       test: ["CMD-SHELL", "haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg"]
       interval: 30s
