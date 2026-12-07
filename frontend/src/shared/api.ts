@@ -1846,3 +1846,22 @@ export interface StartIntegrationLinkResponse {
 export interface IntegrationLinkCallbackResponse extends IntegrationLink {
   return_to: string;
 }
+
+// ---------------------------------------------------------------------------
+// Tenant limits domain  (kora-agents GET /api/v1/tenant/usage)
+// ---------------------------------------------------------------------------
+
+/** The use of one count limit, as the KoraTenant status holds it. */
+export interface TenantLimitUsageRaw {
+  used: number;
+  limit: number;
+  /** The highest of 0, 50, 80 and 100 that `used` has reached of `limit`. */
+  level: number;
+  /** ISO 8601 time kora-agents last wrote the entry. */
+  updatedAt: string;
+}
+
+/** GET /api/v1/tenant/usage. The map is empty when the tenant sets no limit. */
+export interface TenantUsageResponse {
+  usage: Record<string, TenantLimitUsageRaw>;
+}

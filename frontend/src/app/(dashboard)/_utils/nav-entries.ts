@@ -44,6 +44,12 @@ const MAIN_NAV: NavEntry[] = [
     requiredScope: 'triggers:read',
   },
   { label: 'Events', href: APP_ROUTES.events, icon: 'activity', requiredScope: 'events:read' },
+  {
+    label: 'Limits',
+    href: APP_ROUTES.limits,
+    icon: 'gauge',
+    requiredScope: 'platform:limits:read',
+  },
 ];
 
 const POLICY_NAV: NavEntry[] = [
