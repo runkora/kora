@@ -67,6 +67,10 @@ func TestBuildRegistryYAMLDeclarativeFields(t *testing.T) {
 	locked.Spec.APIAuthoring = declarative.APIAuthoringDisabled
 	locked.Spec.Budget = &declarative.Budget{LimitUSD: 1000, ResetCadence: "monthly"}
 	locked.Spec.Events = &declarative.Events{RetentionDays: 90}
+	agents, weight, pool := int32(20), int32(4), int32(3)
+	locked.Spec.Limits = &declarative.Limits{Agents: &agents, SandboxSize: &declarative.SandboxSizeCap{Memory: "4Gi"}}
+	locked.Spec.Placement = &declarative.Placement{NodeSelector: map[string]string{"pool": "a"}, PoolSize: &pool}
+	locked.Spec.Scheduling = &declarative.Scheduling{Weight: &weight}
 	refused := tenantAt("beta", "kora-tenant-acme", t0.Add(time.Hour))
 	suspended := tenantAt("gamma", "", t0)
 	suspended.Spec.Active = false
@@ -92,6 +96,18 @@ func TestBuildRegistryYAMLDeclarativeFields(t *testing.T) {
 	}
 	if acme.Events == nil || acme.Events.RetentionDays != 90 {
 		t.Errorf("acme events = %+v", acme.Events)
+	}
+	if acme.Limits == nil || *acme.Limits.Agents != 20 || acme.Limits.SandboxSize.Memory != "4Gi" {
+		t.Errorf("acme limits = %+v", acme.Limits)
+	}
+	if acme.Placement == nil || acme.Placement.NodeSelector["pool"] != "a" || *acme.Placement.PoolSize != 3 {
+		t.Errorf("acme placement = %+v", acme.Placement)
+	}
+	if acme.Scheduling == nil || *acme.Scheduling.Weight != 4 {
+		t.Errorf("acme scheduling = %+v", acme.Scheduling)
+	}
+	if beta.Limits != nil || beta.Placement != nil || beta.Scheduling != nil {
+		t.Errorf("beta carries tenant settings it did not declare: %+v", beta)
 	}
 	if beta.APIAuthoring != "" || beta.Budget != nil || beta.Events != nil {
 		t.Errorf("beta = %+v", beta)

@@ -231,6 +231,15 @@ Category `skills.bundle`.
 | `skills.bundle.updated.v1` | A skill bundle was changed. |
 | `skills.bundle.deleted.v1` | A skill bundle was deleted. |
 
+### Tenant limits
+
+Category `tenant.limit`.
+
+| Type | Recorded when |
+| --- | --- |
+| `tenant.limit.threshold_crossed.v1` | Use of a tenant limit passed 50%, 80% or 100% of the limit. |
+| `tenant.limit.exceeded.v1` | A tenant limit refused an action. |
+
 ### Declared resources
 
 Category `declarative.resource`.
