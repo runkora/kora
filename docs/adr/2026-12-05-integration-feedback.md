@@ -287,7 +287,7 @@ Every other event has no origin.
 `Feedback.Origin` reads `mention` and `direct_message` deliveries into a reaction origin on the message's channel and `ts`, with the sender and the thread in its fields. A reply in a thread is an origin of its own.
 
 *   Render swaps the emoji with `reactions.remove` and `reactions.add`. Slack's `no_reaction` on the removal and `already_reacted` on the addition count as success.
-*   Render posts the sender one `chat.postEphemeral` in the thread for each run the delivery started once it is past queued: "Follow the `<agent>` run in `<product>`." with the run link. `State` records each run it posted. A reply that joins a run posts no link.
+*   Render posts the sender one `chat.postEphemeral` in the thread for each run the delivery started once it is past queued: "Follow the `<agent>` run in `<product>`." with the run link. `State` records each run it posted. A reply that joins a run posts no link. A render that fails after a post can post that link again on the retry. kora accepts this rare duplicate: recording the post before the call could lose the link for good, and a lost link is worse than a repeated one.
 
 ### 7. Credentials
 
