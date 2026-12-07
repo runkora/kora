@@ -161,7 +161,7 @@ func TestSandboxLimit_RetryOfAnExistingPodIsExempt(t *testing.T) {
 	}
 }
 
-// A replace removes the pod it replaces first, so the tenant at its limit still gets the successor.
+// A dead pod of the run's name does not count, so the tenant at its limit still gets the successor.
 func TestSandboxLimit_ReplaceAtTheLimitPasses(t *testing.T) {
 	for name, old := range map[string]*corev1.Pod{
 		"terminating": terminatingPod("sandbox-run-1"),
@@ -174,6 +174,65 @@ func TestSandboxLimit_ReplaceAtTheLimitPasses(t *testing.T) {
 				t.Fatalf("created %v before %d err %v, want the replacement admitted", created, before, err)
 			}
 		})
+	}
+}
+
+// The wait for a dead pod to go away happens between two holds of the lock, never inside one.
+func TestSandboxLimit_DeadPodWaitRunsOutsideTheLock(t *testing.T) {
+	p, client := provisionerWith(limitPod("sandbox-run-1", corev1.PodFailed), limitPod("sandbox-a", corev1.PodRunning))
+	probe := &guardProbe{}
+	var insideAtGet []bool
+	client.PrependReactor("get", "pods", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		if a.(clienttesting.GetAction).GetName() == "sandbox-run-1" {
+			insideAtGet = append(insideAtGet, probe.inside)
+		}
+		return false, nil, nil
+	})
+
+	created, _, err := createUnderLimit(t, p, probe.limit(2))
+	if err != nil || !created {
+		t.Fatalf("created %v err %v, want the dead pod replaced", created, err)
+	}
+	if probe.holds != 2 {
+		t.Errorf("lock holds = %d, want 2: one to remove the dead pod, one to create", probe.holds)
+	}
+	// The first get reads the dead pod under the lock. Every get after the delete polls outside it.
+	if len(insideAtGet) < 2 || !insideAtGet[0] {
+		t.Fatalf("gets of the sandbox pod inside the lock = %v, want the first inside", insideAtGet)
+	}
+	for _, in := range insideAtGet[1:] {
+		if in {
+			t.Errorf("the wait for the pod to go polled under the tenant lock: %v", insideAtGet)
+		}
+	}
+}
+
+// A replace that the limit refuses leaves the run its sandbox, and one it admits swaps the pods.
+func TestSandboxLimit_ReplaceExistingKeepsTheOldPodOnRefusal(t *testing.T) {
+	limitOf := func(maxSandboxes int64) *SandboxLimit {
+		l := (&guardProbe{}).limit(maxSandboxes)
+		l.ReplaceExisting = true
+		return l
+	}
+	// The tenant's other sandboxes already fill the limit, so the successor is refused.
+	p, client := provisionerWith(limitPod("sandbox-run-1", corev1.PodRunning), limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning))
+	created, _, err := createUnderLimit(t, p, limitOf(2))
+	if !errors.Is(err, limits.ErrLimitExceeded) || created {
+		t.Fatalf("created %v err %v, want a refusal", created, err)
+	}
+	if !podExists(t, client, "sandbox-run-1") {
+		t.Fatal("a refused replace deleted the run's sandbox")
+	}
+
+	p, client = provisionerWith(limitPod("sandbox-run-1", corev1.PodRunning), limitPod("sandbox-a", corev1.PodRunning))
+	deleted := false
+	client.PrependReactor("delete", "pods", func(clienttesting.Action) (bool, runtime.Object, error) {
+		deleted = true
+		return false, nil, nil
+	})
+	created, _, err = createUnderLimit(t, p, limitOf(2))
+	if err != nil || !created || !deleted {
+		t.Fatalf("created %v deleted %v err %v, want the old pod replaced", created, deleted, err)
 	}
 }
 

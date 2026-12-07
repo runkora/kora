@@ -1378,7 +1378,11 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	spec.Limit = s.sandboxLimit(run.TenantID)
 
 	if switching {
-		if _, err = s.k8s.DeleteSandbox(ctx, runID, namespace); err != nil {
+		// Under a limit the provision removes the old pod itself, after the limit has admitted the
+		// successor. A refusal then leaves the run the sandbox it has.
+		if spec.Limit != nil {
+			spec.Limit.ReplaceExisting = true
+		} else if _, err = s.k8s.DeleteSandbox(ctx, runID, namespace); err != nil {
 			return Sandbox{}, failSpan(span, errProvisionPod, fmt.Errorf("delete sandbox: %w", err))
 		}
 		// The target is recorded before the start to keep a failed start on the requested environment.
