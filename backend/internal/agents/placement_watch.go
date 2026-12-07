@@ -42,10 +42,13 @@ type PlacementWatcher struct {
 	interval    time.Duration
 	// seen holds the encoded placement last applied for each tenant.
 	seen map[string]string
+	// started is set once the first pass has recorded the registry. ApplyAll covers what the registry held
+	// at startup, so only a tenant first seen after that pass needs an apply of its own.
+	started bool
 }
 
 // NewPlacementWatcher returns a watcher over registry. ApplyAll covers the
-// placement present at startup, so the watcher only records it.
+// placement present at startup, so the first pass only records it.
 func NewPlacementWatcher(registry placementRegistry, lister activeAgentTypeLister, applier placementApplier, namespaceFn func(string) string, logger logging.Logger) *PlacementWatcher {
 	return &PlacementWatcher{
 		registry: registry, lister: lister, applier: applier, namespaceFn: namespaceFn,
@@ -68,9 +71,11 @@ func (w *PlacementWatcher) Start(ctx context.Context) {
 }
 
 // Sync compares each tenant's placement with the one last seen and re-renders
-// the agents of every tenant that changed. A tenant seen for the first time is
-// only recorded. A tenant whose re-render fails keeps its old record, so the
-// next pass tries again.
+// the agents of every tenant that changed. The first pass only records the
+// registry. After it, a tenant seen for the first time is re-rendered too: the
+// registry may have been empty at startup, and a tenant that was suspended and
+// is active again may have changed its placement while it was gone. A tenant
+// whose re-render fails keeps its old record, so the next pass tries again.
 func (w *PlacementWatcher) Sync(ctx context.Context) {
 	ids := w.registry.TenantIDs()
 	current := make(map[string]string, len(ids))
@@ -84,10 +89,12 @@ func (w *PlacementWatcher) Sync(ctx context.Context) {
 			continue
 		}
 		current[id] = string(encoded)
-		if prev, known := w.seen[id]; known && prev != current[id] {
+		prev, known := w.seen[id]
+		if (known && prev != current[id]) || (!known && w.started) {
 			changed = append(changed, id)
 		}
 	}
+	w.started = true
 	// A tenant gone from the registry is forgotten, so one that returns is recorded afresh.
 	w.seen = current
 	if len(changed) == 0 {

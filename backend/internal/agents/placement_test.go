@@ -255,3 +255,31 @@ func TestPlacementWatcher_RetriesAFailedApply(t *testing.T) {
 		t.Error("kept re-rendering after success")
 	}
 }
+
+// A registry that is empty at startup and gains a tenant later still has that tenant's placement applied,
+// as does a tenant that leaves the registry and returns.
+func TestPlacementWatcher_AppliesTenantFirstSeenAfterStartup(t *testing.T) {
+	reg := fakePlacements{}
+	applier := &fakeApplier{}
+	w := newTestWatcher(reg, applier)
+	w.Sync(t.Context())
+
+	reg["acme"] = teamAPlacement(1)
+	w.Sync(t.Context())
+	if want := []string{"ns-acme/a", "ns-acme/b"}; !reflect.DeepEqual(applier.applied, want) {
+		t.Fatalf("applied %v for a tenant first seen after startup, want %v", applier.applied, want)
+	}
+	w.Sync(t.Context())
+	if len(applier.applied) != 2 {
+		t.Errorf("applied again with no change: %v", applier.applied)
+	}
+
+	// Suspended: the tenant leaves the registry, and comes back with another placement.
+	delete(reg, "acme")
+	w.Sync(t.Context())
+	reg["acme"] = teamAPlacement(3)
+	w.Sync(t.Context())
+	if len(applier.applied) != 4 {
+		t.Errorf("applied %v after the tenant was reactivated, want a second render of both agents", applier.applied)
+	}
+}

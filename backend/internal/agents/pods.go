@@ -432,7 +432,8 @@ func noPoolPod(namespace, template string) error {
 	return fmt.Errorf("%w in %s", errNoPoolPod, namespace)
 }
 
-// SizePool sets the tenant pool's replicas to agents.pool.size plus waits, the agents in the namespace with a
+// SizePool sets the tenant pool's replicas to the tenant's placement pool size, or agents.pool.size when the
+// tenant sets none, plus waits, the agents in the namespace with a
 // pending run and no bound pod (docs/adr/2026-11-22-agent-cold-tier.md, D5). A bound pod leaves the pool's
 // ReplicaSet, which refills it, so the size counts only the pods the pool keeps. A pool already at that size
 // is left alone.
