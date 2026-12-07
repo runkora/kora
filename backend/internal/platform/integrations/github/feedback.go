@@ -35,10 +35,11 @@ var reactionTargets = map[string]struct{ on, idPath string }{
 	"pull_request_review_comment": {ghclient.ReactionOnReviewComment, "comment.id"},
 }
 
-// reactions is the reaction that shows each state. GitHub has no check or cross mark.
+// reactions is the reaction that shows each state. GitHub has no check or cross
+// mark, and no hourglass, so a waiting run keeps eyes.
 var reactions = map[integrations.ReactionState]string{
 	integrations.ReactionWorking:   "eyes",
-	integrations.ReactionWaiting:   "rocket",
+	integrations.ReactionWaiting:   "eyes",
 	integrations.ReactionSucceeded: "rocket",
 	integrations.ReactionFailed:    "confused",
 }
@@ -161,19 +162,20 @@ type renderer struct {
 
 // checks writes each agent's check run that changed since it was last sent, found
 // by kept id or else looked up to avoid a second create. A superseded origin skips its open ones once.
+// Only the runs the origin's delivery started get a check run: a joined run has one from its own delivery.
 func (r renderer) checks(ctx context.Context, w integrations.Writer, origin integrations.Origin, runs []integrations.RunView) error {
 	if r.state[stateSuperseded] != "" {
 		return nil
 	}
 	sha := origin.Fields[fieldHeadSHA]
-	agents, byAgent := groupByAgent(runs)
+	agents, byAgent := groupByAgent(slices.DeleteFunc(slices.Clone(runs), func(r integrations.RunView) bool { return !r.Started }))
 	for _, agent := range agents {
 		name := w.Product + " / " + agent
 		id, err := r.checkID(ctx, sha, name, w.Author, origin.ID, agent)
 		if err != nil {
 			return err
 		}
-		run := checkRun(origin.ID, byAgent[agent])
+		run := checkRun(origin.ID, w.Product, byAgent[agent])
 		sent := run.Status + "|" + run.Conclusion + "|" + run.ExternalID + "|" + run.Output.Title
 		switch {
 		case origin.Superseded && (id == 0 || strings.HasPrefix(r.state[stateSent+agent], "completed|")):
@@ -265,12 +267,16 @@ func (r renderer) removeStrays(ctx context.Context, on, id string, kept ghclient
 }
 
 // checkRun is the check run of one agent's runs. Its external id names the
-// working run for Stop, or else the latest run.
-func checkRun(originID string, runs []integrations.RunView) ghclient.CheckRun {
+// working run for Stop, or else the waiting run, or else the latest run. A
+// waiting run keeps the check in progress: GitHub never reopens a completed check run.
+func checkRun(originID, product string, runs []integrations.RunView) ghclient.CheckRun {
 	target := runs[len(runs)-1]
 	working := slices.IndexFunc(runs, phaseIs(integrations.PhaseWorking))
+	waiting := slices.IndexFunc(runs, phaseIs(integrations.PhaseWaiting))
 	if working >= 0 {
 		target = runs[working]
+	} else if waiting >= 0 {
+		target = runs[waiting]
 	}
 	run := ghclient.CheckRun{
 		DetailsURL: target.URL,
@@ -282,14 +288,13 @@ func checkRun(originID string, runs []integrations.RunView) ghclient.CheckRun {
 	case working >= 0:
 		run.Status, run.Output.Title = "in_progress", "Working"
 		run.Actions = []ghclient.CheckRunAction{stopAction}
+	case waiting >= 0:
+		run.Status, run.Output.Title = "in_progress", "Waiting in "+product
 	case slices.ContainsFunc(runs, phaseIs(integrations.PhaseQueued)):
 		run.Status, run.Output.Title = "queued", "Queued"
 	default:
 		run.Status, run.Conclusion = "completed", string(conclusion(runs))
 		run.Output.Title = conclusionTitles[integrations.Outcome(run.Conclusion)]
-		if slices.ContainsFunc(runs, phaseIs(integrations.PhaseWaiting)) {
-			run.Output.Title = "Waiting for a reply"
-		}
 	}
 	return run
 }

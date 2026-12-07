@@ -59,7 +59,7 @@ func TestFeedbackOrigin(t *testing.T) {
 }
 
 func run(id, agent string, phase integrations.Phase, outcome integrations.Outcome) integrations.RunView {
-	return integrations.RunView{RunID: id, Agent: agent, URL: "https://console.example/agents/" + agent + "/runs/" + id, Phase: phase, Outcome: outcome}
+	return integrations.RunView{RunID: id, Agent: agent, URL: "https://console.example/agents/" + agent + "/runs/" + id, Phase: phase, Outcome: outcome, Started: true}
 }
 
 func TestCheckRun(t *testing.T) {
@@ -72,8 +72,13 @@ func TestCheckRun(t *testing.T) {
 	}{
 		{"queued", []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")}, "queued", "", "Queued", false, "r1"},
 		{"working", []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}, "in_progress", "", "Working", true, "r1"},
-		{"waiting", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "completed", "success", "Waiting for a reply", false, "r1"},
-		{"waiting after an errored turn", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "completed", "failure", "Waiting for a reply", false, "r1"},
+		{"waiting", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "in_progress", "", "Waiting in Example Agents", false, "r1"},
+		{"waiting after a failed turn", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "in_progress", "", "Waiting in Example Agents", false, "r1"},
+		{"waiting after a guardrail pause", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeActionRequired)}, "in_progress", "", "Waiting in Example Agents", false, "r1"},
+		{"ended after a failed turn", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "completed", "failure", "Failed", false, "r1"},
+		{"one run waiting beside a newer ended run", []integrations.RunView{
+			run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess), run("r2", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess),
+		}, "in_progress", "", "Waiting in Example Agents", false, "r1"},
 		{"succeeded", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)}, "completed", "success", "Succeeded", false, "r1"},
 		{"failed", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "completed", "failure", "Failed", false, "r1"},
 		{"budget", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeActionRequired)}, "completed", "action_required", "Needs attention", false, "r1"},
@@ -87,7 +92,7 @@ func TestCheckRun(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := checkRun("origin-1", tt.runs)
+			got := checkRun("origin-1", "Example Agents", tt.runs)
 			if got.Status != tt.status || got.Conclusion != tt.conclusion || got.Output.Title != tt.title {
 				t.Errorf("checkRun = %s/%s %q, want %s/%s %q", got.Status, got.Conclusion, got.Output.Title, tt.status, tt.conclusion, tt.title)
 			}
@@ -257,6 +262,75 @@ func TestRenderChecks_Superseded(t *testing.T) {
 	}
 	if supersededCheck.Conclusion != "skipped" || supersededCheck.Status != "completed" {
 		t.Errorf("superseded check = %+v", supersededCheck)
+	}
+}
+
+// A run that goes idle keeps its check run in progress, and the check run
+// completes only when the run ends.
+func TestRenderChecks_CompleteAtRunEnd(t *testing.T) {
+	s := &standIn{}
+	w := checkWriter(s.serve(t))
+	origin := checkOrigin("d1", false)
+	for _, step := range []struct {
+		phase              integrations.Phase
+		outcome            integrations.Outcome
+		status, conclusion string
+	}{
+		{integrations.PhaseWorking, integrations.OutcomeSuccess, "in_progress", ""},
+		{integrations.PhaseWaiting, integrations.OutcomeSuccess, "in_progress", ""},
+		{integrations.PhaseWorking, integrations.OutcomeSuccess, "in_progress", ""},
+		{integrations.PhaseWaiting, integrations.OutcomeFailure, "in_progress", ""},
+		{integrations.PhaseEnded, integrations.OutcomeFailure, "completed", "failure"},
+	} {
+		state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", step.phase, step.outcome)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		origin.State = state
+		s.mu.Lock()
+		body := s.bodies[len(s.bodies)-1]
+		s.mu.Unlock()
+		if body["status"] != step.status || (body["conclusion"] != nil && body["conclusion"] != step.conclusion) {
+			t.Errorf("%s/%s wrote %v, want %s %s", step.phase, step.outcome, body, step.status, step.conclusion)
+		}
+		s.take()
+	}
+}
+
+// A check origin writes check runs only for the runs its delivery started. A
+// run it joined already has a check run from the delivery that started it.
+func TestRenderChecks_JoinedRunGetsNoCheck(t *testing.T) {
+	s := &standIn{}
+	w := checkWriter(s.serve(t))
+	joined := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)
+	joined.Started = false
+	state, err := definition{}.Render(context.Background(), w, checkOrigin("d2", false), []integrations.RunView{joined})
+	if err != nil || len(state) != 0 {
+		t.Fatalf("Render = %v, %v", state, err)
+	}
+	if got := s.take(); len(got) != 0 {
+		t.Errorf("requests = %v, want no check run for a joined run", got)
+	}
+}
+
+// The GitHub reaction keeps eyes while a run works or waits, shows confused
+// once a turn failed, and rocket once every run ended well.
+func TestReactionContent(t *testing.T) {
+	for _, tc := range []struct {
+		runs []integrations.RunView
+		want string
+	}{
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeActionRequired)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)}, "rocket"},
+	} {
+		if got := reactions[integrations.Reaction(tc.runs)]; got != tc.want {
+			t.Errorf("reaction for %s/%s = %s, want %s", tc.runs[0].Phase, tc.runs[0].Outcome, got, tc.want)
+		}
 	}
 }
 
