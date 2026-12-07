@@ -48,6 +48,8 @@ func NoBody(w http.ResponseWriter, status int) {
 func ErrorResponse(ctx context.Context, w http.ResponseWriter, logger logging.Logger, apiErr *APIError, underlyingErr error) {
 	RecordError(ctx, logger, apiErr, underlyingErr)
 
+	apiErr.SetRetryAfter(w.Header())
+
 	// Write the APIError as JSON (will only include code, message, details)
 	JSON(ctx, w, logger, apiErr.StatusCode, apiErr)
 }

@@ -31,3 +31,7 @@ catalog:
   # Virtual model writes through the API. The chart renders
   # inferenceGateway.catalog.apiAuthoring here.
   apiAuthoring: true
+
+kubernetes:
+  # Where the chart mounts the kora-tenants ConfigMap.
+  tenantsPath: /etc/kora/tenants.yaml

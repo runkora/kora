@@ -297,6 +297,7 @@ func (c *Controller) writeAnthropicError(ctx context.Context, w http.ResponseWri
 			"message": apiErr.Message,
 		},
 	}
+	apiErr.SetRetryAfter(w.Header())
 	api.JSON(ctx, w, c.logger, apiErr.StatusCode, body)
 }
 
@@ -310,6 +311,8 @@ func anthropicErrorType(code string) string {
 		return "authentication_error"
 	case "policy_denied":
 		return "permission_error"
+	case api.ErrCodeLimitExceeded:
+		return "rate_limit_error"
 	default:
 		return "api_error"
 	}
