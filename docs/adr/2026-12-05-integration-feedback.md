@@ -152,7 +152,6 @@ type Feedback interface {
 
 // Origin is the item an event came from.
 type Origin struct {
-	ID         string            // the delivery's id
 	Fields     map[string]string // the provider's ids the writes need
 	State      State             // what Render kept on the origin
 	Supersede  string            // groups the origins of one item, such as a pull request
@@ -269,7 +268,7 @@ Every other event has no origin.
 
 *   The context is `<product> / <agent>` with the product name from `internal/platform/brand` (e.g., `kora / code-reviewer`).
 *   `target_url` is the run page of the working run, else of the waiting run, else of the latest run.
-*   `State` keeps the state and description last sent per agent. Render skips an agent whose status would not change, and otherwise posts the status again. A repeated post replaces the status of its context. Render keeps no status id and makes no lookup.
+*   `State` keeps the state, description and link last sent per agent. Render skips an agent whose status would not change, and otherwise posts the status again. A repeated post replaces the status of its context. Render keeps no status id and makes no lookup.
 *   The status stays `pending` while any of the agent's runs is queued, works or waits for a reply, with the description "Queued", "Working" or "Waiting in `<product>`". It completes only when every run ended.
 *   An ended run sets `success` for outcome success, `failure` for outcome failure, and `error` for outcome action_required ("Needs attention") and cancelled ("Stopped"). A run that ends after a failed turn keeps outcome failure.
 

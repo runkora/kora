@@ -258,7 +258,6 @@ func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 	ctx, cancel := context.WithTimeout(ctx, feedbackWriteTimeout)
 	defer cancel()
 	origin := o.Feedback.Origin
-	origin.ID = o.DeliveryID
 	tok, err := f.minter.MintNarrowedToken(ctx, o.TenantID, entry.Connection, fb.Permissions(origin))
 	if err != nil {
 		rec.Reason = "mint_failed"

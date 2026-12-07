@@ -115,7 +115,7 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 }
 
 func messageOrigin() integrations.Origin {
-	return integrations.Origin{ID: "d1", Fields: map[string]string{"channel": "C1", "ts": "1.2", "thread_ts": "1.1", "sender": "U1"}}
+	return integrations.Origin{Fields: map[string]string{"channel": "C1", "ts": "1.2", "thread_ts": "1.1", "sender": "U1"}}
 }
 
 // The reaction follows the runs, an unchanged render calls nothing, and the

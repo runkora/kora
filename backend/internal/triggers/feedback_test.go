@@ -185,7 +185,7 @@ func TestFeedbackSweep_Writes(t *testing.T) {
 	fx.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "active", Started: true}})
 	fx.host.sweepOnce(context.Background())
 	rec := fx.store.records[0]
-	if len(fx.provider.renders) != 1 || fx.provider.origins[0].ID != "d-1" || rec.Reason != "" || rec.RetryAt != nil || rec.State["kept"] != "1" {
+	if len(fx.provider.renders) != 1 || len(fx.provider.origins) != 1 || rec.Reason != "" || rec.RetryAt != nil || rec.State["kept"] != "1" {
 		t.Fatalf("record = %+v, renders %+v, want one written render", rec, fx.provider.renders)
 	}
 	fx.host.sweepOnce(context.Background())

@@ -165,9 +165,9 @@ func (s *standIn) take() ([]string, []map[string]any) {
 	return requests, bodies
 }
 
-func statusOrigin(id string, superseded bool) integrations.Origin {
+func statusOrigin(superseded bool) integrations.Origin {
 	return integrations.Origin{
-		ID: id, Superseded: superseded, Fields: map[string]string{"repository": "example-org/api", "head_sha": "abc123", "id": "7"},
+		Superseded: superseded, Fields: map[string]string{"repository": "example-org/api", "head_sha": "abc123", "id": "7"},
 	}
 }
 
@@ -179,7 +179,7 @@ func TestRenderStatuses_WritesOnlyChanges(t *testing.T) {
 	s := &standIn{}
 	w := s.serve(t)
 	runs := []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, ""), run("r2", "triage", integrations.PhaseWorking, integrations.OutcomeSuccess)}
-	origin := statusOrigin("d1", false)
+	origin := statusOrigin(false)
 	state, err := definition{}.Render(context.Background(), w, origin, runs)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestRenderStatuses_Superseded(t *testing.T) {
 		run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "triage", integrations.PhaseEnded, integrations.OutcomeSuccess),
 		run("r3", "docs", integrations.PhaseWorking, integrations.OutcomeSuccess),
 	}
-	origin := statusOrigin("d1", true)
+	origin := statusOrigin(true)
 	origin.State = integrations.State{"sent/rev": "pending|Working", "sent/triage": "success|Succeeded"}
 	state, err := definition{}.Render(context.Background(), w, origin, runs)
 	if err != nil || state["superseded"] == "" {
@@ -240,7 +240,7 @@ func TestRenderStatuses_Superseded(t *testing.T) {
 func TestRenderStatuses_CompleteAtRunEnd(t *testing.T) {
 	s := &standIn{}
 	w := s.serve(t)
-	origin := statusOrigin("d1", false)
+	origin := statusOrigin(false)
 	for _, step := range []struct {
 		phase   integrations.Phase
 		outcome integrations.Outcome
@@ -270,7 +270,7 @@ func TestRenderStatuses_JoinedRunGetsNone(t *testing.T) {
 	w := s.serve(t)
 	joined := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)
 	joined.Started = false
-	state, err := definition{}.Render(context.Background(), w, statusOrigin("d2", false), []integrations.RunView{joined})
+	state, err := definition{}.Render(context.Background(), w, statusOrigin(false), []integrations.RunView{joined})
 	if err != nil || len(state) != 0 {
 		t.Fatalf("Render = %v, %v", state, err)
 	}
@@ -328,7 +328,7 @@ func TestRenderReactionRemovesAStray(t *testing.T) {
 		return ghclient.NewClient(baseURL, logger)
 	}
 	w := integrations.Writer{Token: "tok", APIURL: srv.URL, Logger: logging.NewLoggerWithOutput(io.Discard)}
-	origin := integrations.Origin{ID: "d1", Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "1001"}}
+	origin := integrations.Origin{Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "1001"}}
 
 	state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)})
 	if err == nil || state["reaction_pending"] == "" {
@@ -348,7 +348,7 @@ func TestRenderReactionRemovesAStray(t *testing.T) {
 func TestRenderReaction(t *testing.T) {
 	s := &standIn{}
 	w := s.serve(t)
-	origin := integrations.Origin{ID: "d1", Fields: map[string]string{
+	origin := integrations.Origin{Fields: map[string]string{
 		"repository": "example-org/api", "on": "/issues/comments/{id}/reactions", "id": "1001",
 	}}
 	working := []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}
@@ -395,7 +395,7 @@ func TestRenderErrorClasses(t *testing.T) {
 	for _, tt := range tests {
 		s := &standIn{status: tt.status}
 		w := s.serve(t)
-		_, err := definition{}.Render(context.Background(), w, statusOrigin("d1", false), []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")})
+		_, err := definition{}.Render(context.Background(), w, statusOrigin(false), []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")})
 		if !errors.Is(err, tt.want) {
 			t.Errorf("status %d: err = %v, want %v", tt.status, err, tt.want)
 		}

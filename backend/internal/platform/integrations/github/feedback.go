@@ -136,14 +136,14 @@ func (r renderer) statuses(ctx context.Context, product string, origin integrati
 			continue
 		case origin.Superseded:
 			status.State, status.Description = "success", "Superseded by a newer commit."
-		case sent == status.State+"|"+status.Description:
+		case sent == status.State+"|"+status.Description+"|"+status.TargetURL:
 			continue
 		}
 		status.Context = product + " / " + agent
 		if err := r.client.CreateCommitStatus(ctx, r.token, r.owner, r.repo, origin.Fields[fieldHeadSHA], status); err != nil {
 			return err
 		}
-		r.state[stateSent+agent] = status.State + "|" + status.Description
+		r.state[stateSent+agent] = status.State + "|" + status.Description + "|" + status.TargetURL
 	}
 	if origin.Superseded {
 		r.state[stateSuperseded] = "true"

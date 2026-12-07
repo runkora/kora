@@ -64,12 +64,12 @@ func TestMintConnectionTokenRefused(t *testing.T) {
 func TestMintNarrowedToken(t *testing.T) {
 	c := newClient(t, &bytes.Buffer{}, func(w http.ResponseWriter, r *http.Request) {
 		var body mintRequest
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TenantID != "example" || len(body.Permissions) != 1 || body.Permissions["checks"] != "write" {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.TenantID != "example" || len(body.Permissions) != 1 || body.Permissions["statuses"] != "write" {
 			t.Errorf("body %+v (%v)", body, err)
 		}
 		_, _ = w.Write([]byte(`{"token":"ghs_narrow","expires_at":"2026-12-01T10:30:00Z"}`))
 	})
-	tok, err := c.MintNarrowedToken(context.Background(), "example", "github-example-org", map[string]string{"checks": "write"})
+	tok, err := c.MintNarrowedToken(context.Background(), "example", "github-example-org", map[string]string{"statuses": "write"})
 	if err != nil || tok.Token != "ghs_narrow" {
 		t.Errorf("MintNarrowedToken = %+v, %v", tok, err)
 	}

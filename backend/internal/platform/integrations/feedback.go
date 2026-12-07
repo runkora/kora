@@ -23,8 +23,6 @@ type Feedback interface {
 
 // Origin is the item an event came from.
 type Origin struct {
-	// ID is the delivery's id.
-	ID string `json:"-"`
 	// Fields are the provider's ids the writes need.
 	Fields map[string]string `json:"fields"`
 	// State is what Render kept on the origin, such as a reaction's id.
