@@ -124,6 +124,28 @@ Concurrent creates cannot overshoot a limit. kora serializes them per tenant and
 
 To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers`, `limits/roles` or `limits/concurrent_sandboxes` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
 
+### Request rate limit
+
+`requestsPerMinute` caps the inference requests one tenant sends through the inference gateway in a minute. It counts every model call (chat completions, messages, responses, embeddings and System One), whoever in the tenant sends it. A tenant with no limit set is never counted.
+
+A request over the limit is refused with `429`, the code `LIMIT_EXCEEDED` and a `Retry-After` header in whole seconds, the time left in the current minute:
+
+```json
+{
+  "code": "LIMIT_EXCEEDED",
+  "message": "the tenant request rate limit of 600 requests per minute has been reached; retry after the Retry-After interval",
+  "details": { "limit": "requests_per_minute", "max": 600 }
+}
+```
+
+The `/v1/messages` endpoint returns the Anthropic error shape with the type `rate_limit_error`. The refusal comes before the budget check and before any model call, and writes no usage row. A budget refusal is a `403`, and this one is a `429`. The agent runtimes retry a `429` after the `Retry-After` interval.
+
+The gateway counts in one-minute windows shared by every gateway replica. A tenant can send up to twice its limit across a window boundary. A change to the limit reaches the gateway within about a minute.
+
+If Redis is unreachable the gateway allows the request. It logs once when it stops counting and once when it resumes, and the limit is not enforced in between.
+
+`kora_inference_gateway_rate_limited_total` counts refusals across all tenants, and `kora_inference_gateway_rate_limit_unavailable_total` counts the checks allowed without a count. Neither has a tenant label. The gateway log line `request refused by the tenant request rate limit` names the tenant.
+
 ### Sandbox limits
 
 `concurrentSandboxes` caps the sandbox pods the tenant has at one time, and `sandboxSize` caps the size of one sandbox.

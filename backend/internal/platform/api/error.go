@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+	"strconv"
+	"time"
 )
 
 // APIError represents a structured API error with code, message, and optional details
@@ -17,11 +19,25 @@ type APIError struct {
 
 	// StatusCode is the HTTP status code to return (not serialized to JSON)
 	StatusCode int `json:"-"`
+
+	// RetryAfter, when positive, is sent as the Retry-After header in whole
+	// seconds, rounded up to at least one (not serialized to JSON).
+	RetryAfter time.Duration `json:"-"`
 }
 
 // Error implements the error interface
 func (e *APIError) Error() string {
 	return e.Message
+}
+
+// SetRetryAfter sets the Retry-After header of the response when the error
+// carries a wait. The value is whole seconds, rounded up, and never below one.
+func (e *APIError) SetRetryAfter(h http.Header) {
+	if e.RetryAfter <= 0 {
+		return
+	}
+	secs := int64((e.RetryAfter + time.Second - 1) / time.Second)
+	h.Set("Retry-After", strconv.FormatInt(secs, 10))
 }
 
 // Common error constructors

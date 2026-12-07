@@ -417,6 +417,8 @@ inferenceGateway:
     tag: ""
     digest: ""
     pullPolicy: ""
+  # -- Operator-owned tenant registry ConfigMap; the gateway reads each tenant's requests per minute limit from it.
+  tenantsConfigMap: kora-tenants
   # Run two or more replicas in production. With one, a rollout leaves no pod
   # to serve new requests while the old pod drains.
   replicas: 1
