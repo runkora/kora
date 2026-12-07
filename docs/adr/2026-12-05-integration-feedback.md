@@ -18,7 +18,7 @@ The code the decision rests on:
 *   **Slack:** The Slack definition (`backend/internal/platform/integrations/slack/slack.go`) has no `Credentials`. Its bot token reaches only the tool gateway through `DefaultCredential` and identity for email matching.
 *   **Run events:** The run events in `backend/internal/platform/events/catalog.go` include `agents.run.created`, `started`, `resumed`, `idle`, `completed`, `failed`, `budget_exhausted`, `terminated`, `errored`, `guardrail_paused` and `summarized`. `agents.run.errored` records a turn that ended in an error while the run continued. `RunPayload` carries the run id, the agent slug, the state, the start time, the trigger and the delivery that started the run, and carries no summary, no cost and no outcome of a turn. kora-agents stores no outcome of a turn on the run.
 *   **Spine consumer:** `kora-triggers` reads the event log through `EventConsumer` (`backend/internal/triggers/consumer.go`). One replica at a time holds the consumer's advisory lock, and the cursor sits in `trigger_event_cursor`.
-*   **Deliveries:** `trigger_delivery_runs` records each trigger outcome of a delivery with its `run_id`. The `dispatched` row is written after `StartRun` returns (`backend/internal/triggers/service_ingest.go`). A delivery replaced by a newer fire gets a `superseded` row whose `superseded_by` names the replacing delivery. The `replace` overflow mode writes the same row for an unrelated waiting fire (`backend/internal/triggers/admission.go`). A coalescing trigger records each delivery's key in `trigger_delivery_keys`, and a third fire in one window replaces the second ([Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md)). A routed delivery that joins a run gets a `joined` row with that run ([Trigger Routing](2026-10-19-trigger-routing.md)).
+*   **Deliveries:** `trigger_delivery_runs` records each trigger outcome of a delivery with its `run_id`. The `dispatched` row is written after `StartRun` returns (`backend/internal/triggers/service_ingest.go`). A delivery that a newer fire replaced gets a `superseded` row. A routed delivery that joins a run gets a `joined` row with that run ([Trigger Routing](2026-10-19-trigger-routing.md)).
 *   **Senders:** For a delivery that matched a trigger, `kora-triggers` resolves the sender through identity's `POST /identity/internal/integration-links/resolve` (`addMatchedContext` in `backend/internal/triggers/service_ingest.go`) and stores `sender_user_id` and `sender_match` on the delivery ([Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md)). `user_profiles` stores each person's `roles` from their last sign-in.
 *   **Run scopes:** `agents:runs:<slug>:write` covers starting, messaging and terminating runs of one agent (`backend/cmd/kora-agents/main.go`). `kora-triggers` holds a policy evaluator (`policy.NewEvaluator` in `backend/cmd/kora-triggers/main.go`).
 *   **Idle runs:** A run that waits for a reply ends when its session's idle timer fires (`backend/internal/agents/sessionmanager/session.go`). The session then closes on purpose and `CompleteRun` moves the run from idle to completed. A trigger run takes the trigger's `idle_timeout_secs` or the chart's `agents.idleTimeout.triggerSecs` (300 seconds), and a person's message moves it to the agent's own or the manual timeout (`backend/internal/agents/idle_timeout.go`).
@@ -98,12 +98,12 @@ Provider facts:
 ### Decision 5: How Writes Are Scheduled
 
 *   **Option A (chosen):** Each change of a run's view marks the deliveries that hold the run due, and one writer renders each due delivery with idempotent writes. The writer runs under the existing event consumer's lock, and a failed write is tried again by a sweep one minute later.
-*   **Option B (rejected):** A write queue with its own event consumer, its own cursor table and a change to the kora-events stream. The queue stores a desired and a reported state per origin, and each replica claims origins under a lease with attempt counts and exponential backoff. The second consumer, the stream change, the leases and the attempt tiers add state and failure modes that re-rendering with idempotent writes does not need.
+*   **Option B (rejected):** A write queue with its own consumer, desired and reported states, and leased claims. It adds state and failure modes that re-rendering with idempotent writes does not need.
 
 ### Decision 6: Where the Run View Comes From
 
 *   **Option A (chosen):** The run event payloads. Each run event writes the run's agent, state, start time and the outcome of its last turn on the deliveries that hold the run.
-*   **Option B (rejected):** Each render reads the run's state, summary and cost from a kora-agents endpoint. It needs a new endpoint, a second store for the outcome of a turn that kora-agents does not keep, and a comparison with the last written view to skip writes.
+*   **Option B (rejected):** Each render reads the run from a new kora-agents endpoint. kora-agents keeps no outcome of a turn.
 
 ### Decision 7: How a New Push Supersedes Older Checks
 
@@ -141,10 +141,9 @@ type Feedback interface {
 	// Origin reads the item an event came from. ok is false for an event that gets no feedback.
 	Origin(eventType string, doc any) (origin Origin, ok bool)
 	// Render writes the state of runs to the origin and returns the state it keeps there.
-	// Every write is idempotent.
 	Render(ctx context.Context, w Writer, origin Origin, runs []RunView) (State, error)
-	// Permissions are the permissions the minted token asks for, or nil.
-	Permissions() map[string]string
+	// Permissions are the permissions a token for writes to origin asks for, or nil.
+	Permissions(origin Origin) map[string]string
 	// Author returns the provider's id of the account the writes act as, such as a GitHub App id.
 	Author(spec Spec) string
 	// Authored reports whether an event is about an item written as author.
@@ -171,7 +170,7 @@ type RunView struct {
 }
 ```
 
-`Writer` carries the minted token, the API base URL, the address-checked `*http.Client`, the product name and the author. `fanOut` matches no trigger for a delivery that `Authored` reports, before any other step. `Render` returns `ErrFeedbackUnavailable` for a failure that can pass and `ErrFeedbackRefused` for any other. `Render` uses the provider's typed client in `backend/internal/platform/clients/github` or `backend/internal/platform/clients/slack` over `Writer.Client`. The contract package holds no provider code, and `backend/internal/triggers` holds no provider field name.
+`Writer` carries the minted token, the API base URL, the integration's namespace and endpoint pins, the product name and the author. `fanOut` matches no trigger for a delivery that `Authored` reports, before any other step. `Render` returns `ErrFeedbackUnavailable` for a failure that can pass and `ErrFeedbackRefused` for any other. `Render` builds the provider's existing address-checked client, `NewEndpointClient` in `backend/internal/platform/clients/github` or `NewClient` in `backend/internal/platform/clients/slack`, from the namespace and pins. The contract package holds no provider code, and `backend/internal/triggers` holds no provider field name.
 
 ### 2. Origin on the Delivery
 
@@ -213,7 +212,7 @@ The replica that holds the event consumer's advisory lock runs the sweep beside 
 For each delivery the sweep:
 
 1.  Builds the `RunView` of each run with a known agent, oldest first by start time. The run page URL comes from the console URL that the chart renders into `kora-triggers`' config.
-2.  Mints a token for the integration's connection.
+2.  Mints a token for the integration's connection with the permissions `Feedback.Permissions` returns for the origin.
 3.  Calls `Render` and stores the returned `State`.
 
 The view's state sets the phase and outcome:
@@ -240,7 +239,7 @@ Each provider shows the state with one reaction:
 *   **GitHub:** `eyes` for working, `rocket` for waiting and succeeded, and `confused` for failed.
 *   **Slack:** `eyes` for working, `hourglass_flowing_sand` for waiting, `white_check_mark` for succeeded and `x` for failed.
 
-Every provider write is idempotent. A write either finds what kora wrote before and updates it, or repeats a write whose second effect is none. A render that fails part way returns the `State` it kept, and the next render continues from it.
+Every provider write except the Slack link post is idempotent. A write either finds what kora wrote before and updates it, or repeats a write whose second effect is none. `State` records each Slack link sent, and a render posts no link twice unless a post's answer was lost. `State` also records what each item last showed, and a render makes no call for an item that has not changed. A render that fails part way returns the `State` it kept, and the next render continues from it.
 
 Failures follow these rules:
 
@@ -253,7 +252,7 @@ Failures follow these rules:
 *   No run state, run transition or dispatch waits on a write or reads its result.
 *   Each write logs the integration and the delivery, and never the token.
 
-A failed render records `triggers.feedback.write.v1` on the spine. The event carries the integration, the provider, the delivery and a reason from `unavailable`, `refused` and `mint_failed`. A successful render records no event.
+A failed render records `triggers.feedback.write.v1` on the spine once per failure streak and reason. The delivery's feedback keeps the reason of the current streak, and a successful render clears it. The event carries the integration, the provider, the delivery and a reason from `unavailable`, `refused` and `mint_failed`. A successful render records no event.
 
 ### 5. GitHub
 
@@ -270,7 +269,7 @@ Every other event has no origin.
 
 *   The name is `<product> / <agent>` with the product name from `internal/platform/brand` (e.g., `kora / code-reviewer`).
 *   `details_url` is the run page, and `external_id` is `<delivery id>/<run id>` of the working run, or of the latest run when none works.
-*   `State` keeps each agent's check run id, and Render updates the check run by that id. A check run with no kept id is looked up among the App's check runs (`app_id`) by its name on the head commit with an external id that starts with the delivery id. Render updates the check run it finds and creates one when none matches.
+*   `State` keeps each agent's check run id, and Render updates the check run by that id. A check run with no kept id is looked up among the App's check runs (`app_id`) by its name on the head commit with an external id that starts with the delivery id. Render updates the check run it finds and creates one when none matches. `State` keeps the status, conclusion, title and external id last sent per agent, and Render skips an agent whose check run would not change.
 *   Status follows the phase: queued to `queued`, working to `in_progress`, waiting to `completed` with the outcome's conclusion, ended to `completed` with the outcome's conclusion.
 *   The conclusions are `success`, `failure`, `action_required` and `cancelled`. `output.summary` carries the run link.
 *   While the run works, the check run carries one action: label "Stop run", identifier `stop`.
@@ -281,7 +280,7 @@ Every other event has no origin.
 
 **Own checks:** `Author` returns `spec.github.appId`. `Authored` reports a `check_run` or `check_suite` event whose `app.id` is that App.
 
-**Permissions:** `Feedback.Permissions` returns `checks: write`, `issues: write` and `pull_requests: write`. The GitHub App needs these permissions. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
+**Permissions:** `Feedback.Permissions` returns `checks: write` for a check origin, `pull_requests: write` for a review comment and `issues: write` for an issue or an issue comment. An App without `checks: write` still writes reactions. The egress gateway lets `kora-triggers` mint only subsets of these three. The GitHub App needs these permissions. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
 
 ### 6. Slack
 
@@ -312,7 +311,7 @@ Every other event has no origin.
 *   The ValidatingAdmissionPolicy `kora-integration-children` refuses a `slack_bot` `Connection` without an `Integration` owner. It applies the rule it applies to a `github_app` connection.
 *   The tool gateway keeps sending the bot token through the static header path.
 
-**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap and reads the file on each lookup in `backend/internal/triggers/feedback.go`. Each registry entry gains `feedback`, `feedback_author` (the integration's `Author`) and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer.Client` comes from `NewDeclaredEndpointClient` with the entry's namespace and `endpoint_pins`.
+**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap and reads the file on each lookup in `backend/internal/triggers/feedback.go`. Each registry entry gains `feedback`, `feedback_author` (the integration's `Author`) and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer` carries the entry's namespace and `endpoint_pins`. This reader is a known duplicate of the `integrations.json` readers in `kora-agents` (`backend/internal/agents/integrations.go`) and identity (`backend/internal/identity/integration_registry.go`).
 
 ### 8. The Feedback Setting
 
@@ -333,7 +332,7 @@ A press reaches `kora-triggers` as a `check_run` delivery on the integration's t
 
 `kora-triggers` handles a press in this order:
 
-1.  It loads the delivery the external id names and requires that its feedback belongs to the source's tenant and integration, and that `check_run.app.id` is the integration's App. A delivery that fails either check is not a press, and it matches triggers as any `check_run` delivery does. A `check_run` or `check_suite` delivery of kora's App already matched no trigger (section 5).
+1.  It requires that `check_run.app.id` is the integration's App. A `check_run` of another App is not a press and matches triggers as any `check_run` delivery does. It then loads the delivery the external id names and requires that its feedback belongs to the source's tenant and integration. A press on another tenant's or integration's delivery is not a press and records nothing. Every `check_run` or `check_suite` delivery of kora's App matches no trigger (section 5).
 2.  It acts on a press at the delivery's first arrival only. A repeated delivery of a press does nothing.
 3.  It requires the run to be one of the delivery's runs. A press on another run is refused as `refused_not_found`.
 4.  It resolves the presser through identity's resolve endpoint and stores the result on the delivery. A press matches no trigger, and the press path calls the endpoint itself. It requires `sender_match` `link`, and refuses an email match or no match as `refused_unlinked`.
@@ -418,7 +417,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 ### Neutral
 
 *   Agents keep replying through their MCP tools.
-*   A resumed run updates its completed check run in place back to `in_progress`. Spike item S1 stays open: whether GitHub accepts that update. If GitHub refuses it, a resumed run creates a new check run with the same name on the same sha.
+*   A resumed run updates its completed check run in place back to `in_progress`. Spike item S1 stays open: whether GitHub accepts that update. If GitHub refuses it, the write records a refusal and the check run stays completed until a later change is accepted.
 
 ---
 

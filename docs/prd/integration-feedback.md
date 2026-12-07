@@ -2,7 +2,7 @@
 
 **Status:** Approved  
 **Created:** 2026-12-05  
-**Last Updated:** 2026-12-05  
+**Last Updated:** 2026-12-07  
 **Owner:** Justin Wilkin  
 **Stakeholders:** Platform Team, tenant admins, trigger authors, engineers who work in GitHub and Slack
 
@@ -130,7 +130,7 @@ None at this time.
 - [ ] GitHub's re-run action on a check starts the agent again on the same event.
 - [ ] Only a person who has linked their GitHub account to kora can use the buttons.
 - [ ] The linked person needs kora access to run that agent.
-- [ ] A re-run also needs access to every agent the trigger starts, and the person must be one the trigger accepts events from.
+- [ ] A re-run also needs access to every agent the trigger starts. When the trigger accepts events only from named people, the person must be one of them.
 - [ ] A person who has not signed in to kora recently cannot use the buttons.
 - [ ] A press from a person without a link or without access changes nothing.
 
