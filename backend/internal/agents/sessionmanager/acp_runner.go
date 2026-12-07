@@ -690,17 +690,23 @@ func (r *acpRunner) runTurns(text string) {
 				logging.Field{Key: "input_tokens", Value: res.Usage.InputTokens},
 				logging.Field{Key: "output_tokens", Value: res.Usage.OutputTokens})...)
 		}
-		r.tr.endTurn(res.StopReason, rpcErr)
-
+		// Decide under the lock whether the queue is empty and clear inFlight
+		// before endTurn emits message_stop, so a client that interrupts right
+		// after the stop never finds a turn in flight. A queued next turn
+		// keeps inFlight set.
 		r.mu.Lock()
-		if len(r.queue) == 0 || r.closing {
+		last := len(r.queue) == 0 || r.closing
+		if last {
 			r.inFlight, r.queue = false, nil
 			r.ownTurn, r.ownStopped = false, false
-			r.mu.Unlock()
+		} else {
+			text, r.queue = r.queue[0], r.queue[1:]
+		}
+		r.mu.Unlock()
+		r.tr.endTurn(res.StopReason, rpcErr)
+		if last {
 			return
 		}
-		text, r.queue = r.queue[0], r.queue[1:]
-		r.mu.Unlock()
 	}
 }
 
