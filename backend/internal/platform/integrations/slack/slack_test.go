@@ -33,8 +33,8 @@ func TestConnection(t *testing.T) {
 	}
 }
 
-// The connection serves no host, so it conflicts with no other connection,
-// including another Slack workspace's and a declared apikey one on slack.com.
+// The hostless connection conflicts with none, including another workspace's
+// and a declared apikey one on slack.com.
 func TestConnectionConflictsWithNone(t *testing.T) {
 	bot := integrations.SecretKeyRef{Name: "slack-engineering", Key: "bot-token"}
 	c := definition{}.Connection(integrations.Spec{Slack: &integrations.SlackSpec{BotTokenRef: &bot}})

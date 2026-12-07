@@ -182,9 +182,8 @@ spec:
             matchLabels:
               runkora.io/role: tenant
 ---
-# The same setting lets an Integration declare its API as a Service in its
-# tenant namespace. kora-triggers writes run feedback there, to the pinned
-# address only.
+# The same setting lets kora-triggers write run feedback to an Integration API
+# declared as a Service in its tenant namespace, at the pinned address only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -154,9 +154,8 @@ func TestTokenCacheFollowsTheConnectionConfig(t *testing.T) {
 	}
 }
 
-// A narrowed mint asks GitHub for the requested permissions alone, caches
-// them apart from the whole-connection token, and refuses a permission above
-// the declared ceiling without calling GitHub.
+// A narrowed mint asks for the requested permissions alone, caches apart from the
+// whole token, and refuses a permission above the ceiling without calling GitHub.
 func TestMintStandaloneNarrowed(t *testing.T) {
 	var bodies []ghclient.InstallationTokenRequest
 	srv := tokenServer(t, "ghs_narrow", &bodies)

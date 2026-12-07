@@ -1,8 +1,5 @@
-// Package slackbot implements the credential adapter for a Slack
-// integration's connection. It returns the integration's bot token to kora's
-// own components through the egress gateway's mint endpoint, and refuses every
-// agent request: an agent reaches Slack only through the Slack MCP server. See
-// docs/adr/2026-12-05-integration-feedback.md, section 7.
+// Package slackbot mints a Slack integration's bot token for kora's own components
+// and refuses agents, which reach Slack only through the Slack MCP server.
 package slackbot
 
 import (
@@ -61,9 +58,8 @@ func (c *connector) Mint(context.Context, credentials.CallerIdentity) (credentia
 	return credentials.Credential{}, errNoAgentMint
 }
 
-// MintStandalone returns the bot token with no expiry. A bot token cannot be
-// narrowed, so requested permissions are ignored and the bot's own Slack
-// scopes bound what it can do. The token is never logged.
+// MintStandalone returns the bot token, unlogged and with no expiry. A bot token
+// cannot be narrowed: the bot's own Slack scopes bound it.
 func (c *connector) MintStandalone(ctx context.Context, _ map[string]string) (credentials.Credential, error) {
 	tok, err := c.secrets.Resolve(ctx, c.secretRef)
 	if err != nil {

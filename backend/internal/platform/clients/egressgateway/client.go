@@ -62,9 +62,8 @@ func (c *Client) MintConnectionToken(ctx context.Context, tenantID, connection s
 	return c.MintNarrowedToken(ctx, tenantID, connection, nil)
 }
 
-// MintNarrowedToken asks for a token narrowed to permissions, such as
-// {"checks": "write"} for a GitHub App connection. A permission above the
-// connection's ceiling is refused. The token is never logged or put on a span.
+// MintNarrowedToken asks for a token narrowed to permissions, refused above the
+// connection's ceiling. The token is never logged or put on a span.
 func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection string, permissions map[string]string) (Token, error) {
 	self, err := c.token(ctx)
 	if err != nil {

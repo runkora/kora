@@ -1153,11 +1153,8 @@ func (c *connector) ListQualifierValues(ctx context.Context) ([]string, error) {
 	return repos, nil
 }
 
-// MintStandalone returns an installation token across the installation's
-// repositories. With no requested permissions it carries the declared
-// ceiling, or the installation's own permissions when none is declared: the
-// tool-gateway sends it to the integration's MCP server. kora-triggers asks
-// for the few permissions its feedback writes need.
+// MintStandalone returns an installation token across all repositories, narrowed
+// to requested, or else carrying the ceiling or the installation's permissions.
 func (c *connector) MintStandalone(ctx context.Context, requested map[string]string) (credentials.Credential, error) {
 	a, conn, cfg := c.adapter, c.conn, c.cfg
 	perms := cfg.Permissions
@@ -1274,9 +1271,8 @@ func basicAuth(user, pass string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
 }
 
-// withinCeiling refuses a requested permission that a declared ceiling omits
-// or holds at a lower level. With no ceiling, GitHub refuses what the
-// installation lacks.
+// withinCeiling refuses a requested permission above a declared ceiling. With
+// no ceiling, GitHub refuses what the installation lacks.
 func withinCeiling(requested, ceiling map[string]string) error {
 	if len(ceiling) == 0 {
 		return nil

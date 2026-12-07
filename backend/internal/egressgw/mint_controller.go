@@ -19,13 +19,11 @@ const (
 )
 
 // mintCallers are the only SYSTEM components the mint endpoint answers: the
-// tool-gateway for an integration's MCP server, and kora-triggers for the
-// feedback it writes to the item that started a run.
+// tool-gateway for MCP servers and kora-triggers for feedback writes.
 var mintCallers = []string{toolGatewayCaller, koraTriggersCaller}
 
-// mintGrant is what one caller may mint. narrowTo, when set, holds the only
-// GitHub App permissions the caller may ask for, and the caller must ask for
-// at least one: it never gets the connection's whole ceiling.
+// mintGrant is what one caller may mint. narrowTo, when set, lists the GitHub App
+// permissions the caller must ask from, keeping it off the whole ceiling.
 type mintGrant struct {
 	adapters map[credentials.AdapterType]bool
 	narrowTo map[string]string
@@ -52,9 +50,8 @@ func callerOf(r *http.Request) string {
 // errMintNotGranted is the refusal of a mint outside the caller's grant.
 var errMintNotGranted = errors.New("the caller may not mint this token")
 
-// allows reports whether the grant admits a mint of adapter with permissions.
-// A narrowed caller names GitHub App permissions from its list, and names none
-// for a bot token, which cannot be narrowed.
+// allows reports whether the grant admits a mint of adapter with permissions. A
+// narrowed caller names some of its list, or none for a bot token.
 func (g mintGrant) allows(adapter credentials.AdapterType, permissions map[string]string) bool {
 	if !g.adapters[adapter] {
 		return false

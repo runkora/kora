@@ -187,9 +187,8 @@ func TestMintEndpointPassesPermissions(t *testing.T) {
 	}
 }
 
-// Each caller mints only the adapters and permissions it uses. kora-triggers
-// never gets a GitHub App connection's whole ceiling, and the tool gateway
-// never gets a Slack bot token.
+// Each caller mints only its adapters and permissions: kora-triggers never the
+// whole GitHub ceiling, the tool gateway never a Slack bot token.
 func TestMintEndpointBindsEachCaller(t *testing.T) {
 	conns := tenantLister{
 		{TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, Integration: "github"},
@@ -230,8 +229,7 @@ func TestMintEndpointBindsEachCaller(t *testing.T) {
 	}
 }
 
-// kora-triggers may mint exactly the permissions the GitHub integration's
-// feedback asks for, so the two cannot drift apart.
+// kora-triggers may mint each of the GitHub integration's feedback permissions.
 func TestKoraTriggersMintsTheFeedbackPermissions(t *testing.T) {
 	grant := mintGrants[koraTriggersCaller]
 	if !grant.allows(credentials.AdapterGitHubApp, github.FeedbackPermissions) {
