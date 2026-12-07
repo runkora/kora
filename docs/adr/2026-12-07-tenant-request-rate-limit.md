@@ -35,9 +35,9 @@ The repository has no rate limiter. The charts hold EnvoyFilters only for ext_pr
 
 ### Decision 1: Where to Enforce
 
-**Option A (chosen):** A `Service` step before `checkBudget` at the eight call sites, through one helper `checkRateLimit`. The refusal writes a failed usage row with a new status `rate_limited`, as the budget refusal does.
+**Option A (chosen):** A `Service` step before `checkBudget` at the eight call sites, through one helper `checkRateLimit`. A refusal writes no usage row. The `inference_usage_status_check` constraint (`cmd/inference-gateway/migrations/20260910000011_create_inference_usage.sql:41`) has no `rate_limited` value, and a database write per refused request would load the component that sheds load. A counter metric `inference_rate_limited_total` with a `tenant` label records refusals.
 
-**Option B (rejected):** A controller middleware after `AuthMiddleware`. It refuses before the body of up to 100 MB decodes. It must be scoped to the inference POST routes and reads the tenant a second time. The service step keeps the usage row and the single tenant lookup.
+**Option B (rejected):** A controller middleware after `AuthMiddleware`. It refuses before the body of up to 100 MB decodes. It must be scoped to the inference POST routes and reads the tenant a second time. The service step reuses the tenant lookup of the call.
 
 **Option C (rejected):** Rate limiting at the Istio edge. The tenant is in the JWT and not in a header. Envoy local rate limiting is per pod, and global rate limiting needs a separate service, Redis and per-tenant limits pushed into it.
 
@@ -70,9 +70,9 @@ If Redis is unreachable the limiter allows the request, logs once per transition
 
 ### Decision 4: Response
 
-The refusal is `ErrRateLimited`, a package-level sentinel, mapped in `inferenceErrorResponse` to HTTP 429 with code `LIMIT_EXCEEDED` and details `{"limit":"requests_per_minute","max":N}`. `api.APIError` has no header field. `api.ErrorResponse` gains an optional `RetryAfter` that writes the `Retry-After` header in whole seconds. `writeAnthropicError` and the mid-stream error path add the header. `anthropicErrorType` maps the code to `rate_limit_error`.
+The refusal is `ErrRateLimited`, a package-level sentinel, mapped in `inferenceErrorResponse` to HTTP 429 with code `LIMIT_EXCEEDED`, the one code every tenant limit uses, and details `{"limit":"requests_per_minute","max":N}`. `api.APIError` has no header field. `api.ErrorResponse` gains an optional `RetryAfter` that writes the `Retry-After` header in whole seconds. `writeAnthropicError` and the mid-stream error path add the header. `anthropicErrorType` maps the code to `rate_limit_error`.
 
-The typed client maps any 429 to `ErrRateLimited` (`platform/clients/inference/client.go:239`). A gateway 429 is therefore indistinguishable there from a provider 429, and the runtime retry behavior fits both.
+`api.ErrCodeTooManyRequests` (`error.go:191`) stays for generic use. The gateway sentinel `ErrRateLimited` is distinct from the client sentinel of the same name in `platform/clients/inference`. The typed client maps any 429 to `ErrRateLimited` (`platform/clients/inference/client.go:239`). A gateway 429 is therefore indistinguishable there from a provider 429, and the runtime retry behavior fits both.
 
 ---
 
@@ -80,7 +80,7 @@ The typed client maps any 429 to `ErrRateLimited` (`platform/clients/inference/c
 
 1. Add `limits.requestsPerMinute` handling to the registry accessor, the gateway registry, the chart mount and `tenantsPath`.
 2. Add the limiter, its fake-backed unit tests with an injected clock, and a Redis-gated atomicity test.
-3. Add `checkRateLimit` at the eight sites, the usage status, the 429 mapping and `Retry-After`.
+3. Add `checkRateLimit` at the eight sites, the refusal metric, the 429 mapping and `Retry-After`.
 4. Document the limit in `docs/guides/tenants.md`.
 
 The phase is one PR and passes `make check` alone.
