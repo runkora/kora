@@ -50,6 +50,7 @@ Several tenants can share one install, but the install treats them as one pool.
 *   Token-per-minute limits (budgets already bound spend).
 *   Rate limits per agent or per principal.
 *   Priority classes beyond the per-tenant weight.
+*   Period quotas: a ceiling on total runs or total compute time per period, for example per month. Soft limits and overage are the later companion to period quotas.
 *   Connectivity or harness allow-lists.
 
 ---
@@ -69,7 +70,11 @@ Several tenants can share one install, but the install treats them as one pool.
 
 ### Limits and placement on `KoraTenant`
 
-`KoraTenantSpec` gains `limits`, `placement` and `scheduling` blocks. A field left unset applies no limit and keeps today's install-wide value. The operator applies the set fields to the tenant's workloads.
+`KoraTenantSpec` gains `limits`, `placement` and `scheduling` blocks. A field left unset applies no limit and keeps today's install-wide value. kora-agents reads the set fields from the tenant registry and applies placement and pool size to the tenant's pool and sandbox pods.
+
+The operator renders the per-tenant sandbox image warmers on the tenant placement. Warming is the placement of those warmers, and an `enabled` switch removes them.
+
+The blocks are additive. A later field joins `limits` or the status usage without a breaking change.
 
 ### Enforcement
 
@@ -81,10 +86,10 @@ Several tenants can share one install, but the install treats them as one pool.
 
 ### Fair claiming
 
-Run claiming rotates across tenants with pending runs:
+Run claiming uses weighted fair queuing across tenants with pending runs. Each tenant keeps a virtual time that advances by a stride of `1 / weight` for each claimed run, and the claimer takes the runs with the lowest virtual time:
 
-*   A tenant with weight 3 receives three claims for each claim of a tenant with weight 1. The default weight is 1.
-*   A tenant at its concurrent run limit is skipped.
+*   A tenant with weight 3 receives three claims for each claim of a tenant with weight 1. The default weight is 1 and the weight is an integer from 1 to 1000.
+*   A tenant at its concurrent run limit is skipped. Its runs stay queued and start when a run ends. The run is not refused and the refusal code does not apply.
 *   Runs inside a tenant stay in `created_at` order.
 
 ### Usage and events
@@ -98,9 +103,9 @@ Run claiming rotates across tenants with pending runs:
 ### In Scope
 
 *   The `limits`, `placement` and `scheduling` fields and the regenerated CRD.
-*   Operator changes for per-tenant workloads.
+*   Per-tenant placement, pool size and warmer placement.
 *   Limit enforcement in kora-agents, kora-triggers and the policy service.
-*   Weighted round-robin run claiming.
+*   Weight-proportional run claiming.
 *   Inference gateway rate limiting.
 *   Tenant status usage, threshold events, a read-only console view and docs.
 *   Replacing "platform administrators" with "install operators" in `docs/guides/tenants.md`.
@@ -111,11 +116,11 @@ Run claiming rotates across tenants with pending runs:
 
 ---
 
-## Open Questions
+## Decisions on Earlier Open Questions
 
-*   Whether a namespace `ResourceQuota` is part of the first cut.
-*   Which sandbox size dimensions the size cap covers.
-*   Whether the per-tenant manifest patch mechanism can carry placement for pool Deployments, or the operator must render them.
+*   A namespace `ResourceQuota` is not part of the first cut.
+*   The sandbox size cap covers `cpu`, `memory` and `disk`.
+*   kora-agents applies per-tenant placement from the registry. The manifest patch mechanism cannot carry it and the operator does not render pool Deployments.
 
 ---
 
