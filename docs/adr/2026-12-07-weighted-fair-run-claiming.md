@@ -9,7 +9,7 @@
 
 ## Context
 
-`ClaimPendingRuns` (`backend/internal/agents/postgres.go:724-756`) is one CTE that updates `runs.claimed_at` over a subselect ordered by `created_at` with `LIMIT` and `FOR UPDATE OF q SKIP LOCKED`. The subselect takes runs that are `pending`, unclaimed, due (`not_before <= now`) and not deleted, whose agent has fewer live runs than `agent_types.max_concurrent_runs`. The ordering has no tenant term. A tenant with an older backlog claims every slot until the backlog drains, and a newer tenant waits.
+`ClaimPendingRuns` (`backend/internal/agents/postgres.go:724-755`) is one CTE that updates `runs.claimed_at` over a subselect ordered by `created_at` with `LIMIT` and `FOR UPDATE OF q SKIP LOCKED`. The subselect takes runs that are `pending`, unclaimed, due (`not_before <= now`) and not deleted, whose agent has fewer live runs than `agent_types.max_concurrent_runs`. The ordering has no tenant term. A tenant with an older backlog claims every slot until the backlog drains, and a newer tenant waits.
 
 The scheduler ticks every second and each replica claims up to its free worker slots, at most 16 (`backend/internal/agents/run_scheduler.go:97-120`, `cmd/kora-agents/config/base.yaml:88`). A tick often claims one or two runs.
 
@@ -39,7 +39,7 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 **Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
 
-**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by `created_at`. The shares are exact across ticks and replicas. A weight change applies on the next claim.
+**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by `created_at`. The shares are exact across ticks and replicas. A weight change applies on the next claim.
 
 **Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
 
@@ -62,13 +62,13 @@ CREATE INDEX idx_runs_tenant_live ON runs (tenant_id)
 
 The migration comes from `make migrate-create service=kora-agents name=tenant_claim_state` and follows the expand-only rule of [Database Migrations](2026-09-10-database-migrations.md). The partial index serves the per-tenant live count. The existing run indexes lead with `agent_type_id`.
 
-A tenant with no row takes `min(vtime)` over tenants that have eligible runs. A tenant that returns from idle starts at the current minimum and cannot bank credit. Rows not updated for seven days are deleted by the existing run retention sweep.
+On every claim a tenant's effective virtual time is `GREATEST(vtime, min(vtime))` over tenants that have eligible runs, and a tenant with no row takes the minimum. A tenant that returns from idle starts at the current minimum and cannot bank credit. Rows not updated for seven days are deleted by the existing run retention sweep. `weight` has a CRD maximum of 1000 and the stride is `1,000,000,000 / weight`, so integer truncation stays under 0.0001 percent.
 
 ### Decision 3: Claim Transaction
 
 The claim runs in one transaction:
 
-1. Take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas.
+1. Set `lock_timeout` to two seconds and take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas. A lock timeout skips the tick and the next tick retries.
 2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then `created_at`, and limit to `$1`.
 3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and add `stride * claimed_count` to each tenant's `vtime` with an upsert.
 
@@ -77,8 +77,7 @@ Weights and limits reach the query as `unnest` arrays built from the registry. A
 ```go
 // runQueue is the part of the repository the scheduler claims through.
 type runQueue interface {
-	ClaimPendingRuns(ctx context.Context, now time.Time, limit int, tenants []TenantClaimConfig) ([]Run, error)
-	ReleaseRunClaim(ctx context.Context, runID string, stride int64) error
+	ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error)
 }
 
 // TenantClaimConfig carries one tenant's share and ceiling into a claim.
@@ -91,7 +90,7 @@ type TenantClaimConfig struct {
 
 ### Decision 4: Release and the Hard Check
 
-A claim charges the tenant at claim time. `ReleaseRunClaim` returns the stride of a run released at placement. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` beside the agent lock and refuses to start a run that would pass the tenant limit. The run returns to the queue.
+A claim charges the tenant at claim time. `ReleaseRunClaim` keeps its signature (`postgres.go:772`) and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at the minimum. `ReclaimStaleRunClaims` (`postgres.go:791`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to the minimum bounds the error. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `postgres.go:1097`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
 
 ### Decision 5: Threshold Events
 
