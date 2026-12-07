@@ -97,6 +97,7 @@ export {
   PROVIDER_NAME,
   RunSourceChips,
   sourceIcon,
+  sourceKey,
   sourceOrigin,
 } from './run-source-chips';
 export type { RunSourceChipsProps } from './run-source-chips';

@@ -18,7 +18,7 @@ import {
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
-import { sourceIcon, sourceOrigin } from '@runkora/components';
+import { sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
 import {
   ENDED,
   harnessLabel,
@@ -150,7 +150,7 @@ function Links({ run }: { run: RunView }) {
     <Stack gap="cozy">
       <Label>Links</Label>
       {run.sources.map((src) => (
-        <Stack key={src.url} direction="horizontal" align="start" gap="snug">
+        <Stack key={sourceKey(src)} direction="horizontal" align="start" gap="snug">
           <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
           <Stack gap="none" minWidth="none">
             <Text size="supporting" truncate>
@@ -163,10 +163,10 @@ function Links({ run }: { run: RunView }) {
                 branchName(src.label)
               )}
             </Text>
-            {/* An inherited source names its run in full on hover. */}
+            {/* An inherited source names its run in full. */}
             {sourceOrigin(src) && (
-              <Text size="caption" color="subtle" truncate title={src.from_run}>
-                {sourceOrigin(src)}
+              <Text size="caption" color="subtle" truncate>
+                {src.from_run ? `From run ${src.from_run}` : sourceOrigin(src)}
               </Text>
             )}
           </Stack>

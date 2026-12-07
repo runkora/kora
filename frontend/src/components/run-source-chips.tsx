@@ -53,7 +53,7 @@ export function sourceIcon(source: RunSource): IconName {
 export function sourceOrigin(source: RunSource): string | undefined {
   switch (source.origin) {
     case 'observed':
-      return 'Created by this run';
+      return "Recorded from this run's activity";
     case 'inferred':
       return 'Inferred from a key in a branch or title';
     case 'inherited':
@@ -69,7 +69,8 @@ const describe = (s: RunSource) => {
   return origin ? `${s.label} (${origin})` : s.label;
 };
 
-const sourceKey = (s: RunSource) => `${s.kind}:${s.url}`;
+/** A source's key, as kora-agents deduplicates them: the object key when there is one, else the URL. */
+export const sourceKey = (s: RunSource) => `${s.kind}:${s.object?.key ?? s.url}`;
 
 // A chip sits inside a clickable row; its clicks must not also open the run.
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
@@ -89,6 +90,11 @@ function SourceChip({ source }: { source: RunSource }) {
         <Text as="span" size="caption" color="foreground" truncate>
           {source.label}
         </Text>
+        {source.origin === 'inherited' && (
+          <Text as="span" size="caption" color="subtle">
+            linked
+          </Text>
+        )}
       </a>
     </Badge>
   );
