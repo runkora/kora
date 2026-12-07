@@ -239,8 +239,7 @@ func TestFeedbackSweep_RetriesAndStops(t *testing.T) {
 	}
 }
 
-// An integration with feedback off or with no connection, such as a Slack
-// integration without a bot token, or a delivery with no run named yet,
+// Feedback off, no connection (Slack without a bot token) or no named run
 // writes nothing and settles.
 func TestFeedbackSweep_NothingToWrite(t *testing.T) {
 	fx := newFeedbackFixture(nil)
