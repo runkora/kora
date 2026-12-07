@@ -1,0 +1,345 @@
+package agents
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The weighted fair claim against real SQL; gated on KORA_TEST_DB_URL (see testRunRepo).
+// Other tests leave pending runs and claim state in the shared database. claimFixture sets them aside so
+// the claims below see only the tenants of the test.
+
+// claimTenant is a tenant of a claim test with its own agent type.
+type claimTenant struct {
+	id, agentTypeID string
+}
+
+// claimFixture creates n tenants derived from the test's tenant, each with an agent type, and parks every
+// other tenant's queued runs and claim state. Runs of the tenants it creates are cleaned with the tenant.
+func claimFixture(t *testing.T, n int) (*PostgresRepository, []claimTenant) {
+	t.Helper()
+	r, base := testRunRepo(t)
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET not_before = now() + interval '1 day'
+		WHERE state = 'pending' AND claimed_at IS NULL AND tenant_id NOT LIKE $1`, base+"%"); err != nil {
+		t.Fatalf("park foreign runs: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `DELETE FROM tenant_claim_state WHERE tenant_id NOT LIKE $1`, base+"%"); err != nil {
+		t.Fatalf("clear foreign claim state: %v", err)
+	}
+	tenants := make([]claimTenant, n)
+	for i := range tenants {
+		id := base
+		if i > 0 {
+			id = base + "-" + string(rune('a'+i))
+			tid := id
+			t.Cleanup(func() {
+				_, _ = r.pool.Exec(ctx, `DELETE FROM event_outbox WHERE tenant_id=$1`, tid)
+				_, _ = r.pool.Exec(ctx, `DELETE FROM events WHERE tenant_id=$1`, tid)
+				_, _ = r.pool.Exec(ctx, `DELETE FROM runs WHERE tenant_id=$1`, tid)
+				_, _ = r.pool.Exec(ctx, `DELETE FROM tenant_claim_state WHERE tenant_id=$1`, tid)
+				_, _ = r.pool.Exec(ctx, `DELETE FROM agent_types WHERE tenant_id=$1`, tid)
+			})
+		}
+		tenants[i] = claimTenant{id: id, agentTypeID: seedRunAgentType(t, r, id, IdentityModeAutonomous).ID}
+	}
+	return r, tenants
+}
+
+// seedQueue queues count runs for the tenant, created step apart from first.
+func seedQueue(t *testing.T, r *PostgresRepository, ct claimTenant, count int, first time.Time, step time.Duration) []string {
+	t.Helper()
+	past := time.Now().UTC().Add(-time.Hour)
+	ids := make([]string, count)
+	for i := range ids {
+		ids[i] = queueRun(t, r, ct.id, ct.agentTypeID, first.Add(time.Duration(i)*step), &past)
+	}
+	return ids
+}
+
+// claimOne claims one run and returns its tenant, or "" when nothing was claimable.
+func claimOne(t *testing.T, r *PostgresRepository, cfgs []TenantClaimConfig) string {
+	t.Helper()
+	runs, err := r.ClaimPendingRuns(context.Background(), 1, time.Now(), cfgs)
+	if err != nil {
+		t.Fatalf("ClaimPendingRuns: %v", err)
+	}
+	if len(runs) == 0 {
+		return ""
+	}
+	return runs[0].TenantID
+}
+
+func claimVTime(t *testing.T, r *PostgresRepository, tenant string) int64 {
+	t.Helper()
+	var v int64
+	if err := r.pool.QueryRow(context.Background(), `SELECT vtime FROM tenant_claim_state WHERE tenant_id = $1`, tenant).Scan(&v); err != nil {
+		t.Fatalf("read vtime of %s: %v", tenant, err)
+	}
+	return v
+}
+
+// interleave seeds the tenants' runs so created_at alternates between them, the first tenant first.
+func interleave(t *testing.T, r *PostgresRepository, tenants []claimTenant, each int) {
+	t.Helper()
+	first := time.Now().UTC().Add(-time.Hour)
+	for i := range each {
+		for j, ct := range tenants {
+			at := first.Add(time.Duration(i*len(tenants)+j) * time.Millisecond)
+			seedQueue(t, r, ct, 1, at, 0)
+		}
+	}
+}
+
+func TestPostgres_ClaimEqualWeightsAlternate(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	interleave(t, r, tenants, 6)
+	var got []string
+	for range 8 {
+		got = append(got, claimOne(t, r, nil))
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i] == got[i-1] {
+			t.Fatalf("claims %v do not alternate", got)
+		}
+	}
+}
+
+// A tenant with an older backlog does not hold a newer tenant back.
+func TestPostgres_ClaimOlderBacklogDoesNotStarveNewTenant(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	seedQueue(t, r, tenants[0], 30, time.Now().UTC().Add(-3*time.Hour), time.Second)
+	seedQueue(t, r, tenants[1], 5, time.Now().UTC().Add(-time.Hour), time.Second)
+	b := 0
+	for range 10 {
+		if claimOne(t, r, nil) == tenants[1].id {
+			b++
+		}
+	}
+	if b < 4 || b > 6 {
+		t.Fatalf("the newer tenant claimed %d of 10, want about half", b)
+	}
+}
+
+func TestPostgres_ClaimWeightedShares(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	interleave(t, r, tenants, 45)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 3}, {TenantID: tenants[1].id, Weight: 1}}
+	counts := map[string]int{}
+	for range 40 {
+		counts[claimOne(t, r, cfgs)]++
+	}
+	if a, b := counts[tenants[0].id], counts[tenants[1].id]; a < 29 || a > 31 || b < 9 || b > 11 {
+		t.Fatalf("weight 3 against 1 claimed %d and %d of 40, want 30 and 10", a, b)
+	}
+}
+
+func TestPostgres_ClaimSkipsTenantAtConcurrentRunLimit(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	ctx := context.Background()
+	interleave(t, r, tenants, 6)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 1, ConcurrentRuns: new(int32(2))}}
+	counts := map[string]int{}
+	for range 6 {
+		counts[claimOne(t, r, cfgs)]++
+	}
+	if counts[tenants[0].id] != 2 || counts[tenants[1].id] != 4 {
+		t.Fatalf("claims = %v, want the limited tenant at 2 and the other at 4", counts)
+	}
+
+	// Claimed runs that start count as live, and an idle run holds its slot.
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = 'idle' WHERE tenant_id = $1 AND claimed_at IS NOT NULL`, tenants[0].id); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got := claimOne(t, r, cfgs); got != tenants[1].id {
+			t.Fatalf("claimed a run of %q while the limited tenant is at its limit and the other has runs", got)
+		}
+	}
+	if got := claimOne(t, r, cfgs); got != "" {
+		t.Fatalf("claimed a run of %q with the other tenant drained and the limited one at its limit", got)
+	}
+
+	// An ended run frees a slot.
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = 'completed' WHERE id = (
+		SELECT id FROM runs WHERE tenant_id = $1 AND state = 'idle' LIMIT 1)`, tenants[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimOne(t, r, cfgs); got != tenants[0].id {
+		t.Fatalf("claimed %q after a slot freed, want the limited tenant", got)
+	}
+}
+
+// A batch cannot pass the limit either: only limit minus in flight runs of a tenant are taken.
+func TestPostgres_ClaimBatchStaysWithinLimit(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	seedQueue(t, r, tenants[0], 8, time.Now().UTC().Add(-time.Hour), time.Second)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 1, ConcurrentRuns: new(int32(3))}}
+	runs, err := r.ClaimPendingRuns(context.Background(), 100, time.Now(), cfgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 3 {
+		t.Fatalf("claimed %d runs in one batch, want the limit of 3", len(runs))
+	}
+}
+
+// A tenant that was idle starts at the current minimum, so it takes its share and no catch-up burst.
+func TestPostgres_ClaimReturningTenantBanksNoCredit(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	seedQueue(t, r, tenants[0], 30, time.Now().UTC().Add(-3*time.Hour), time.Second)
+	for range 10 {
+		if got := claimOne(t, r, nil); got != tenants[0].id {
+			t.Fatalf("claimed %q while only the first tenant has runs", got)
+		}
+	}
+	seedQueue(t, r, tenants[1], 10, time.Now().UTC().Add(-time.Hour), time.Second)
+	b := 0
+	for range 6 {
+		if claimOne(t, r, nil) == tenants[1].id {
+			b++
+		}
+	}
+	if b < 2 || b > 4 {
+		t.Fatalf("the returning tenant claimed %d of 6, want about half and not a burst", b)
+	}
+}
+
+func TestPostgres_ClaimFIFOInsideTenant(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	base := time.Now().UTC().Add(-time.Hour)
+	var want []string
+	for _, off := range []int{3, 1, 4, 0, 2} {
+		id := seedQueue(t, r, tenants[0], 1, base.Add(time.Duration(off)*time.Minute), 0)[0]
+		want = append(want, id)
+	}
+	// want is in insertion order; the claim follows created_at.
+	order := []int{3, 1, 4, 0, 2}
+	sorted := make([]string, len(want))
+	for i, off := range order {
+		sorted[off] = want[i]
+	}
+	var got []string
+	for range 5 {
+		runs, err := r.ClaimPendingRuns(context.Background(), 1, time.Now(), nil)
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("claim: runs=%d err=%v", len(runs), err)
+		}
+		got = append(got, runs[0].ID)
+	}
+	if !slices.Equal(got, sorted) {
+		t.Fatalf("claimed %v, want created_at order %v", got, sorted)
+	}
+}
+
+func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	ctx := context.Background()
+	seedQueue(t, r, tenants[0], 2, time.Now().UTC().Add(-time.Hour), time.Second)
+	r.SetTenantWeights(fakeTenantRuns{weights: map[string]int32{tenants[0].id: 4}})
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 4}}
+
+	// The second tenant sits at a lower vtime, which is the clamp.
+	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ($1, 0), ($2, 5000000000)`,
+		tenants[1].id, tenants[0].id); err != nil {
+		t.Fatal(err)
+	}
+	claimedAt := time.Now()
+	runs, err := r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("claim: runs=%d err=%v", len(runs), err)
+	}
+	const stride = 250_000_000
+	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000+stride {
+		t.Fatalf("vtime after the claim = %d, want %d", got, 5_000_000_000+stride)
+	}
+	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+		t.Fatalf("ReleaseRunClaim: %v", err)
+	}
+	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000 {
+		t.Fatalf("vtime after the release = %d, want the stride refunded to 5000000000", got)
+	}
+
+	// A refund never goes below the lowest vtime.
+	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 100 WHERE tenant_id = $1`, tenants[0].id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 90 WHERE tenant_id = $1`, tenants[1].id); err != nil {
+		t.Fatal(err)
+	}
+	claimedAt = time.Now()
+	if runs, err = r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs); err != nil || len(runs) != 1 {
+		t.Fatalf("second claim: runs=%d err=%v", len(runs), err)
+	}
+	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := claimVTime(t, r, tenants[0].id); got != 100 {
+		t.Fatalf("vtime after a refund below the minimum = %d, want it kept at the 100 the claim floor set", got)
+	}
+}
+
+// Replicas claiming at once hand out no run twice and leave none behind, with weights and limits in play.
+func TestPostgres_ClaimConcurrentWithTenantConfigs(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	interleave(t, r, tenants, 40)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 2}, {TenantID: tenants[1].id, Weight: 1}}
+	var mu sync.Mutex
+	var got []string
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for {
+				runs, err := r.ClaimPendingRuns(context.Background(), 3, time.Now(), cfgs)
+				if err != nil {
+					t.Errorf("ClaimPendingRuns: %v", err)
+					return
+				}
+				if len(runs) == 0 {
+					return
+				}
+				mu.Lock()
+				got = append(got, runIDs(runs)...)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(got) != 80 || len(slices.Compact(slices.Sorted(slices.Values(got)))) != 80 {
+		t.Fatalf("claimed %d runs (%d unique), want each of 80 once", len(got), len(slices.Compact(slices.Sorted(slices.Values(got)))))
+	}
+}
+
+// A tenant that sets nothing, beside tenants that do, claims in created_at order.
+func TestPostgres_ClaimTenantWithNoSettingsClaimsAsBefore(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	ids := seedQueue(t, r, tenants[0], 4, time.Now().UTC().Add(-time.Hour), time.Second)
+	cfgs := []TenantClaimConfig{{TenantID: "someone-else", Weight: 5, ConcurrentRuns: new(int32(1))}}
+	runs, err := r.ClaimPendingRuns(context.Background(), 10, time.Now(), cfgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(runIDs(runs), ids) {
+		t.Fatalf("claimed %v, want %v", runIDs(runs), ids)
+	}
+}
+
+// The placement helpers count runs that hold a pod and exclude pending ones.
+func TestPostgres_CountTenantLiveRuns(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	ctx := context.Background()
+	ids := seedQueue(t, r, tenants[0], 5, time.Now().UTC().Add(-time.Hour), time.Second)
+	for i, state := range []string{"starting", "active", "idle", "completing", "completed"} {
+		if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = $2 WHERE id = $1`, ids[i], state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedQueue(t, r, tenants[0], 2, time.Now().UTC(), time.Second)
+	got, err := r.CountTenantLiveRuns(ctx, tenants[0].id)
+	if err != nil || got != 4 {
+		t.Fatalf("live runs = %d, err = %v, want 4", got, err)
+	}
+}

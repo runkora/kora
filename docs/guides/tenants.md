@@ -98,7 +98,7 @@ spec:
     weight: 2
 ```
 
-`limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the exception: a run over it waits in the queue and is never refused. A limit of `0` refuses every create of a counted resource. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
+`limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the one limit that never refuses: a run over it waits in the queue (see [Concurrent runs](#concurrent-runs-and-run-claiming)). A limit of `0` refuses every create of a counted resource. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
 
 ### Count limits
 
@@ -154,7 +154,13 @@ Placement layers over the install-wide values in this order: the `agents.workloa
 
 kora-agents checks the registry every 30 seconds and re-renders the pool of a tenant whose placement changed. A changed `nodeSelector` or toleration changes the pool pod template hash. The tenant's pool pods roll and its agent runtime pods follow. A changed `poolSize` alone rolls no pod. Running sandbox pods keep the placement they started with. Under `ReadWriteOnce` a placement change reaches existing sandboxes only when their agent runtime pod rolls. Under `ReadWriteMany` new sandboxes take the new placement.
 
-`scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
+### Concurrent runs and run claiming
+
+`concurrentRuns` caps the runs the tenant has holding a pod at one time. A run holds a pod from `starting` until it ends. An `idle` run counts. A run over the limit is never refused. `StartRun` accepts it, it stays `pending`, and the claimer skips the tenant until a run ends and frees a place. Runs of other tenants are not held back. The per-agent `max_concurrent_runs` keeps its meaning and applies together with the tenant limit.
+
+kora checks the limit twice. The claim counts the tenant's live runs and its claimed runs that are still pending, and takes no more than the room that is left. Placement then counts again under the agent lock and a per-tenant lock, and returns the run to the queue if the tenant is at the limit. Two replicas cannot pass the limit together. The threshold events for `limits/concurrent_runs` record when a run starts.
+
+`scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`. Each claim advances the tenant's virtual time by a stride of `1,000,000,000` divided by its weight, and the claimer takes runs from the tenants with the lowest virtual time first. Shares hold across polls and replicas. A tenant that had no runs waiting starts at the current minimum and does not catch up on the time it was idle. Inside a tenant, runs claim in the order they were created. A run that placement returns to the queue gives its stride back, and a claim that a dead replica left is released without a refund.
 
 A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 

@@ -30,7 +30,7 @@ func queueRun(t *testing.T, r *PostgresRepository, tenant, agentTypeID string, c
 // claimOwn claims runs at now and keeps only this test's tenant, since the queue is shared.
 func claimOwn(t *testing.T, r *PostgresRepository, tenant string, now time.Time) []Run {
 	t.Helper()
-	runs, err := r.ClaimPendingRuns(context.Background(), 1000, now)
+	runs, err := r.ClaimPendingRuns(context.Background(), 1000, now, nil)
 	if err != nil {
 		t.Fatalf("ClaimPendingRuns: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestPostgres_ClaimPendingRunsConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for {
-				runs, err := r.ClaimPendingRuns(context.Background(), 3, time.Now())
+				runs, err := r.ClaimPendingRuns(context.Background(), 3, time.Now(), nil)
 				if err != nil {
 					t.Errorf("ClaimPendingRuns: %v", err)
 					return
