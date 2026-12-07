@@ -169,7 +169,7 @@ type LimitUsage struct {
 
 kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at most once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
 
-A tenant admin reads usage through `GET /v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
+A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
 **Option A (chosen):** kora-agents is the single writer. It reads the trigger and role counts through service-authenticated endpoints, and only kora-agents needs `patch` on the status subresource.
 
@@ -197,7 +197,7 @@ A refusal aborts the create transaction. The `exceeded` event therefore publishe
 4. **Sandbox limits:** sandbox count and size cap in kora-agents, and the `LIMIT_EXCEEDED` case in the session-manager notifier. The concurrent run limit ships with [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md).
 5. **Weighted fair claiming:** see the claiming ADR.
 6. **Rate limit:** see the rate limit ADR.
-7. **Usage:** the count endpoints of kora-triggers and policy-service, the `status.usage` writer in kora-agents, `GET /v1/tenant/usage`, its scope, route and policy vocabulary entry, and RBAC.
+7. **Usage:** the count endpoints of kora-triggers and policy-service, the `status.usage` writer in kora-agents, `GET /api/v1/tenant/usage`, its scope, route and policy vocabulary entry, and RBAC.
 8. **Console and docs:** the read-only usage view, `docs/guides/tenants.md`, `docs/reference/events.md`.
 
 Each phase is one PR in the stack and passes `make check` alone.
@@ -221,7 +221,7 @@ Period quotas are a ceiling on total runs or total compute time per period, for 
 ### Negative
 
 *   A change to a limit takes about one minute to reach a service.
-*   The sandbox count can overshoot by one pod between a pod create and the run update.
+*   A pod that never becomes Ready still counts against the sandbox limit until it ends. The lock is released before `waitForPodReady`.
 *   kora-agents needs `patch` on the tenant status subresource.
 
 ### Neutral

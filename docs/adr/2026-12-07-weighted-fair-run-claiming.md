@@ -107,7 +107,7 @@ Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Pl
 1. Add the migration, `tenant_claim_state` access, and the registry accessors for weight and limit.
 2. Replace the claim query and the `runQueue` signature. Update `mocks_test.go`.
 3. Add the tenant lock and limit check at placement and the threshold event.
-4. Add `TestPostgres_*` cases in `run_queue_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, including one with a stale low row, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
+4. Add `TestPostgres_*` cases in `run_claim_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, including one with a stale low row, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
 
 The phase is one PR that passes `make check` alone and records a local `make test-postgres` run in its description. CI skips the Postgres tests.
 
