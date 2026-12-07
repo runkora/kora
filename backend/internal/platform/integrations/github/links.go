@@ -135,9 +135,17 @@ func (a *githubAdapter) ReferenceText(_ string, doc any) []integrations.TextFiel
 	}
 	add(integrations.TextBranch, integrations.ResolvePath(doc, "pull_request.head.ref"))
 	add(integrations.TextTitle, integrations.ResolvePath(doc, "pull_request.title"))
-	if ref, ok := strings.CutPrefix(integrations.ResolvePath(doc, "ref"), "refs/heads/"); ok {
+	if integrations.ResolvePath(doc, "issue.pull_request.html_url") != "" {
+		add(integrations.TextTitle, integrations.ResolvePath(doc, "issue.title"))
+	}
+	ref := integrations.ResolvePath(doc, "ref")
+	if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+		add(integrations.TextBranch, branch)
+	} else if integrations.ResolvePath(doc, "ref_type") == "branch" {
 		add(integrations.TextBranch, ref)
 	}
 	add(integrations.TextBranch, integrations.ResolvePath(doc, "workflow_run.head_branch"))
+	add(integrations.TextBranch, integrations.ResolvePath(doc, "check_suite.head_branch"))
+	add(integrations.TextBranch, integrations.ResolvePath(doc, "check_run.check_suite.head_branch"))
 	return out
 }

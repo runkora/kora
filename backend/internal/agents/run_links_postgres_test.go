@@ -376,6 +376,24 @@ func TestPostgres_RunLinkingReferences(t *testing.T) {
 	if c := start(r, tenant, at.ID, RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-99", Field: "title"}); c.LinkChainID != "" || len(c.Sources) != 1 {
 		t.Errorf("unheld reference linked: %+v", c)
 	}
+	// A join cites keys in order. An object the run holds takes none of the three slots.
+	refs := []RunReference{{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "title"}}
+	for _, key := range []string{"KORA-20", "KORA-21", "KORA-22"} {
+		held := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/"+key, true)
+		held.Object.Ref = key
+		startLinked(t, r, tenant, at.ID, held)
+		refs = append(refs, RunReference{Provider: RunSourceProviderAtlassian, Ref: key, Field: "title"})
+	}
+	if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: a.ID, TenantID: tenant, Content: "join", References: refs}); err != nil || linkErr != nil {
+		t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
+	}
+	joined := reread(t, r, a.ID)
+	for _, key := range []string{"KORA-20", "KORA-21", "KORA-22"} {
+		if s, ok := sourceByKey(joined, "atlassian:acme.atlassian.net/"+key); !ok || s.Origin != RunSourceInferred {
+			t.Errorf("join's inferred %s = %+v, %v", key, s, ok)
+		}
+	}
+
 	// Another tenant's object is not held by this one.
 	if d := start(other, otherTenant, seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous).ID,
 		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "branch"}); d.LinkChainID != "" || len(d.Sources) != 1 {

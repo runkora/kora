@@ -120,4 +120,17 @@ func TestReferenceText(t *testing.T) {
 	if got := a.ReferenceText("push", decodeBody([]byte(`{"ref":"refs/tags/v1"}`))); got != nil {
 		t.Errorf("tag push text = %+v, want none", got)
 	}
+	for event, body := range map[string]string{
+		"issue_comment": `{"issue":{"title":"KORA-3 retry","pull_request":{"html_url":"https://github.com/o/r/pull/3"}}}`,
+		"create":        `{"ref":"KORA-3-x","ref_type":"branch"}`,
+		"check_suite":   `{"check_suite":{"head_branch":"KORA-3-x"}}`,
+		"check_run":     `{"check_run":{"check_suite":{"head_branch":"KORA-3-x"}}}`,
+	} {
+		if got := a.ReferenceText(event, decodeBody([]byte(body))); len(got) != 1 {
+			t.Errorf("%s text = %+v, want one field", event, got)
+		}
+	}
+	if got := a.ReferenceText("issue_comment", decodeBody([]byte(`{"issue":{"title":"KORA-3"}}`))); got != nil {
+		t.Errorf("issue title = %+v, want none: an issue's title is not a pull request's", got)
+	}
 }

@@ -86,13 +86,25 @@ const (
 	TextTitle  = "title"
 )
 
-// MatchReferences returns the distinct matches of pattern in text, in order.
+// ReferencePattern matches key, a pattern such as [A-Z][A-Z0-9_]+-[1-9][0-9]*,
+// where no letter or digit adjoins it. An underscore, a slash or a dash may.
+func ReferencePattern(key string) *regexp.Regexp {
+	return regexp.MustCompile(`(?:^|[^A-Za-z0-9])(` + key + `)(?:[^A-Za-z0-9]|$)`)
+}
+
+// MatchReferences returns the distinct keys a ReferencePattern finds in text, in order.
 func MatchReferences(pattern *regexp.Regexp, text string) []string {
 	var out []string
-	for _, m := range pattern.FindAllString(text, -1) {
-		if !slices.Contains(out, m) {
+	// A match takes the character after the key, so a key right after another starts the next search there.
+	for len(text) > 0 {
+		loc := pattern.FindStringSubmatchIndex(text)
+		if loc == nil {
+			break
+		}
+		if m := text[loc[2]:loc[3]]; !slices.Contains(out, m) {
 			out = append(out, m)
 		}
+		text = text[loc[3]:]
 	}
 	return out
 }

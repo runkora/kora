@@ -11,7 +11,7 @@ import (
 var issueKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[1-9][0-9]*$`)
 
 // issueKeyReference is a Jira key in text: uppercase, as Jira itself matches it.
-var issueKeyReference = regexp.MustCompile(`\b[A-Z][A-Z0-9_]+-[1-9][0-9]*\b`)
+var issueKeyReference = integrations.ReferencePattern(`[A-Z][A-Z0-9_]+-[1-9][0-9]*`)
 
 // References finds Jira keys in text, such as KORA-12 in feat/KORA-12-retry.
 func (definition) References(text string) []string {

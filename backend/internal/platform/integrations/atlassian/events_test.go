@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -221,8 +222,13 @@ func TestSchemaEvents(t *testing.T) {
 }
 
 func TestReferences(t *testing.T) {
-	got := definition{}.References("feat/KORA-12-retry: fixes KORA-12, A-1, kora-13 and X1-2")
+	got := definition{}.References("feat/KORA-12-retry: fixes KORA-12, A-1, kora-13, xKORA-14 and X1-2")
 	if !slices.Equal(got, []string{"KORA-12", "X1-2"}) {
 		t.Errorf("References = %v, want KORA-12 and X1-2 once each", got)
+	}
+	for text, want := range map[string]string{"feat/KORA-12_retry": "KORA-12", "feat_OPS-3": "OPS-3", "OPS-4/OPS-5": "OPS-4,OPS-5", "ABC-1a": ""} {
+		if got := strings.Join(definition{}.References(text), ","); got != want {
+			t.Errorf("References(%q) = %q, want %q", text, got, want)
+		}
 	}
 }
