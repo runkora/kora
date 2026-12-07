@@ -97,6 +97,7 @@ services:
     command: ["dex", "serve", "/etc/dex/config.yaml"]
     # On Linux a bind-mounted file keeps its host owner, so `make dev-up` sets
     # KORA_DEX_USER to the host user and the private key can stay mode 600.
+    # Start Dex through `make dev-up`; a bare `docker compose up` runs it as `dex`.
     user: "${KORA_DEX_USER:-dex}"
     ports:
       - "5556:5556"

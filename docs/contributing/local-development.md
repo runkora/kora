@@ -10,7 +10,7 @@ Local development runs kora in a k3d cluster on your machine ([kubernetes-only-l
 - nvm
 - Homebrew, on macOS
 
-`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `mkcert`, `k3d`, `kubectl`, and `helm`.
+`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `k3d`, `kubectl`, and `helm`. On macOS it also installs `mkcert`.
 
 It also runs `mkcert -install`. That adds a local CA to your system trust store and prompts for your password once. Your browser then trusts `https://local.runkora.io`.
 
@@ -18,7 +18,7 @@ It also runs `mkcert -install`. That adds a local CA to your system trust store 
 
 On Linux, `make setup` runs `setup-tls` and writes `secrets/tls.crt`, `secrets/tls.key` and `secrets/mkcert-ca.pem`.
 
-- **With `mkcert` on `PATH`:** `setup-tls` uses it as on macOS. If `mkcert -install` cannot write to the trust store, the script continues and prints a warning. Run `mkcert -install` yourself, then `FORCE=1 make setup-tls`.
+- **With `mkcert` on `PATH`:** `setup-tls` uses it as on macOS. If `mkcert -install` cannot write to the trust store, the script continues and prints a warning. Run `mkcert -install` yourself, then `FORCE=1 make setup-tls` and `docker compose restart dex`.
 - **Without `mkcert`:** `setup-tls` creates a local CA with `openssl`, limited to `local.runkora.io` and its subdomains, and signs the server certificate with it. The CA key is deleted after signing. Browsers do not trust this CA.
 
 `mkcert-ca.pem` is the CA that the identity image trusts to verify Dex. `make up` stops when the file is missing, and rebuilds the identity image when the file changes.

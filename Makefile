@@ -1352,7 +1352,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for *.local.runkora.io (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for *.local.runkora.io (mkcert, or an openssl CA on Linux without it). Restart Dex after regenerating: docker compose restart dex
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 

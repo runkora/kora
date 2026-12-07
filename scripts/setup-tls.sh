@@ -59,7 +59,7 @@ esac
 if [[ -f "${CERT_FILE}" && -f "${KEY_FILE}" && -f "${SECRETS_DIR}/mkcert-ca.pem" && "${FORCE:-}" != "1" ]] \
   && openssl x509 -in "${CERT_FILE}" -noout -text 2>/dev/null | grep -q "DNS:\*\.local\.runkora\.io"; then
   ok "TLS certificate for *.local.runkora.io already exists (secrets/tls.crt). Skipping."
-  ok "To regenerate, run: FORCE=1 make setup-tls"
+  ok "To regenerate, run: FORCE=1 make setup-tls (then restart a running Dex: docker compose restart dex)"
   exit 0
 fi
 
@@ -165,5 +165,5 @@ echo ""
 echo "  The local stack will work, but browsers will show a warning until you"
 echo "  open https://dex.local.runkora.io:5556/dex/.well-known/openid-configuration"
 echo "  and accept the certificate once. To avoid the warning, install mkcert and"
-echo "  run: FORCE=1 make setup-tls"
+echo "  run: FORCE=1 make setup-tls, then: docker compose restart dex"
 echo ""
