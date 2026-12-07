@@ -276,7 +276,7 @@ Every other event has no origin.
 
 **Supersede:** A superseded origin completes each of its check runs that it did not last write as completed as `skipped` with the summary "Superseded by a newer commit." It does this once, records it in `State` and then writes nothing.
 
-**Reactions:** When the reaction's state changes, Render removes the reaction it added by the id in `State` and adds the new one. A removal that GitHub answers with 404 counts as success.
+**Reactions:** When the reaction's state changes, Render removes the reaction it added by the id in `State` and adds the new one. A removal that GitHub answers with 404 counts as success. `State` marks a reaction pending until its create answers. After a create whose answer was lost, the next render lists the item's reactions and removes the others by the App's bot. The reaction it creates names that bot.
 
 **Own checks:** `Author` returns `spec.github.appId`. `Authored` reports a `check_run` or `check_suite` event whose `app.id` is that App.
 
@@ -286,7 +286,7 @@ Every other event has no origin.
 
 `Feedback.Origin` reads `mention` and `direct_message` deliveries into a reaction origin on the message's channel and `ts`, with the sender and the thread in its fields. A reply in a thread is an origin of its own.
 
-*   Render swaps the emoji with `reactions.remove` and `reactions.add`. Slack's `no_reaction` on the removal and `already_reacted` on the addition count as success.
+*   Render swaps the emoji with `reactions.remove` and `reactions.add`. Slack's `no_reaction` on the removal and `already_reacted` on the addition count as success. After an addition whose answer was lost, the next render also removes the bot's other feedback emoji. Slack removes only the caller's own reaction.
 *   Render posts the sender one `chat.postEphemeral` in the thread for each run the delivery started once it is past queued: "Follow the `<agent>` run in `<product>`." with the run link. `State` records each run it posted. A reply that joins a run posts no link. A render that fails after a post can post that link again on the retry. kora accepts this rare duplicate: recording the post before the call could lose the link for good, and a lost link is worse than a repeated one.
 
 ### 7. Credentials
@@ -311,7 +311,7 @@ Every other event has no origin.
 *   The ValidatingAdmissionPolicy `kora-integration-children` refuses a `slack_bot` `Connection` without an `Integration` owner. It applies the rule it applies to a `github_app` connection.
 *   The tool gateway keeps sending the bot token through the static header path.
 
-**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap and reads the file on each lookup in `backend/internal/triggers/feedback.go`. Each registry entry gains `feedback`, `feedback_author` (the integration's `Author`) and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer` carries the entry's namespace and `endpoint_pins`. This reader is a known duplicate of the `integrations.json` readers in `kora-agents` (`backend/internal/agents/integrations.go`) and identity (`backend/internal/identity/integration_registry.go`).
+**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap. Each registry entry gains `feedback`, `feedback_author` (the integration's `Author`) and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer` carries the entry's namespace and `endpoint_pins`. `kora-triggers`, `kora-agents` and identity read `integrations.json` through one reader, `integrations.Registry` in `backend/internal/platform/integrations/registry.go`, each into its own entry type. It re-reads the file when its modification time or size changes, and keeps the last good contents while the file does not parse.
 
 ### 8. The Feedback Setting
 
@@ -339,7 +339,7 @@ A press reaches `kora-triggers` as a `check_run` delivery on the integration's t
 5.  It requires the linked person to be a member of the tenant: a profile, and a live session with a refresh token in the tenant. A person without them is refused as `refused_forbidden`.
 6.  It builds claims for the linked user from the subject, the tenant and the user's `roles`. Identity's resolve response gains `roles` from `user_profiles` and the membership result.
 7.  It evaluates `agents:runs:<slug>:write` for the run's agent with its policy evaluator. A Re-run fires the trigger as it is now. It also needs that scope for every agent the trigger can start, each candidate of a routed trigger included. When the trigger's sender restriction lists ids, the presser must be one of them. A `check_run` event carries no repository role. The press skips the restriction's roles, and the replay applies the whole restriction to the original event's sender. A denial is refused as `refused_forbidden`.
-8.  **Stop:** It refuses a run whose state on the delivery's run view is `completed`, `failed`, `budget_exhausted` or `terminated` as `refused_not_live`. Otherwise it terminates the run through a new `TerminateRun` method on the agents client with the token of the trigger that started the run. The run's `agents.run.terminated` event completes the check run `cancelled`.
+8.  **Stop:** It refuses a run whose state on the delivery's run view is `completed`, `failed`, `budget_exhausted` or `terminated` as `refused_not_live`. It then reads the run's live state from kora-agents (`RunState` on the agents client) with the token of the trigger that started the run, and refuses an ended or missing run the same way. The view can lag the run. Otherwise it terminates the run through a new `TerminateRun` method on the agents client with the same token. The run's `agents.run.terminated` event completes the check run `cancelled`.
 9.  **Re-run:** It replays the run's delivery to the trigger that started the run only. The new delivery records the presser as its sender and the root of the original's redelivery chain as `redelivery_of`. The new run gets its own check run on the same sha. The Re-run fails and starts nothing when the delivery's payload is purged, the delivery arrived on another source or before the source's current signing secret, or the redelivery budget of the chain is spent. A replay is recorded as `rerun_no_run` unless the trigger dispatched or joined a run for it or queued its fire. A trigger that a person turned off, an auto-paused trigger and a match condition that now excludes the event start no run.
 
 A refusal writes nothing to GitHub. Every press on a check run that kora created records `triggers.feedback.action.v1` with the presser as the event's actor. The event carries the integration, the run, the presser's external id and user id, the action and an outcome from `stopped`, `rerun`, `rerun_no_run`, `refused_unlinked`, `refused_forbidden`, `refused_not_found`, `refused_not_live` and `failed`.
