@@ -204,6 +204,12 @@ Each phase is one PR in the stack and passes `make check` alone.
 
 ---
 
+## Future Work
+
+Period quotas are a ceiling on total runs or total compute time per period, for example per month. Soft limits and overage are the later companion. Neither is part of this change. The `limits` block and `status.usage` are additive: a new limit is a new optional field in `limits` and a new key in `usage`, and an existing reader ignores both.
+
+---
+
 ## Consequences
 
 ### Positive
