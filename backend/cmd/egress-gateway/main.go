@@ -145,13 +145,12 @@ func realMain() error {
 	if err != nil {
 		return fmt.Errorf("load brand: %w", err)
 	}
-	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, logger)
-	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
 	selfToken := identityclient.NewClient(egc.Current.Identity.InternalURL, logger).SelfTokenSource()
 	agents := agentsclient.NewClient(egc.Current.Agents.InternalURL, logger)
-	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(agents, selfToken, logger))
 	objectReporter := egressgw.NewObjectReporter(agents, selfToken, logger)
-	proxyHandler.WithObjectReporter(objectReporter)
+	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, objectReporter, logger)
+	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
+	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(agents, selfToken, logger))
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 

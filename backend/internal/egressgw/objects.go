@@ -221,7 +221,7 @@ func pushCommandsRead(request []byte) bool {
 func acceptedSource(s agentsclient.RunSource) bool {
 	o := s.Object
 	return len(s.URL) <= agentsclient.MaxRunSourceURLBytes && o != nil && len(o.Key) <= agentsclient.MaxRunObjectKeyBytes &&
-		utf8.RuneCountInString(o.Ref) <= agentsclient.MaxRunReferenceRunes
+		utf8.RuneCountInString(o.Ref) <= agentsclient.MaxRunObjectRefRunes
 }
 
 // branchSource is a branch of the repository at repoURL, an https clone or web

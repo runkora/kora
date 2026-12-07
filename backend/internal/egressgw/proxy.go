@@ -38,14 +38,12 @@ type productNamer interface {
 // NewProxyHandler constructs a ProxyHandler. transport is the base transport for
 // the forward leg, cloned per connection that declares its own CA. Every
 // transport handed to the proxy is traced, so spans cover each forwarded call.
-// brand supplies the product name denial messages read.
-func NewProxyHandler(broker *Broker, transport *http.Transport, brand productNamer, logger logging.Logger) *ProxyHandler {
-	return &ProxyHandler{broker: broker, transports: NewTransportCache(transport), brand: brand, logger: logger}
+// brand supplies the product name denial messages read. objects reports the
+// branches, pull requests and merge requests runs create, and nil reports none
+// (docs/adr/2026-12-07-run-linking.md, T5).
+func NewProxyHandler(broker *Broker, transport *http.Transport, brand productNamer, objects *ObjectReporter, logger logging.Logger) *ProxyHandler {
+	return &ProxyHandler{broker: broker, transports: NewTransportCache(transport), brand: brand, objects: objects, logger: logger}
 }
-
-// WithObjectReporter reports the branches, pull requests and merge requests
-// runs create through the proxy (docs/adr/2026-12-07-run-linking.md, T5).
-func (p *ProxyHandler) WithObjectReporter(o *ObjectReporter) { p.objects = o }
 
 // Transports exposes the handler's TransportCache so the owning binary can
 // wire cache invalidation into the connection registry's reload hook (a
