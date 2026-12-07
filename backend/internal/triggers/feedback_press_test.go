@@ -143,8 +143,7 @@ func TestPress(t *testing.T) {
 		{"re-run by an unlinked person", unlinked, false, "rerun", nil, nil, pressRefusedUnlinked, "", 0, 1},
 		{"re-run of a trigger now on an agent the presser cannot run", linkedDana, false, "rerun", nil, deployer, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"re-run by a presser the trigger's sender restriction excludes", linkedDana, false, "rerun", nil, octocatOnly, pressRefusedForbidden, "usr-dana", 0, 1},
-		// A press carries no role, so a role restriction is left to the replay,
-		// which applies it to the event's sender: here one with no role.
+		// The replay applies a role restriction to the event's sender, here one with no role.
 		{"re-run of a trigger restricted by role", linkedDana, false, "rerun", nil,
 			func(tr *Trigger, _ *mockEvaluator) {
 				tr.SenderRestriction = &SenderRestriction{Roles: []string{"MEMBER"}}
@@ -223,7 +222,7 @@ func TestPress(t *testing.T) {
 
 // Stop refuses a run that has ended and terminates nothing. An idle run is live.
 func TestPress_StopRefusesAnEndedRun(t *testing.T) {
-	for _, state := range append(slices.Clone(endedRunStates), "idle") {
+	for _, state := range []string{"completed", "failed", "budget_exhausted", "terminated", "idle"} {
 		svc, deps, src, d := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
 		deps.repo.fmu.Lock()
 		deps.repo.origins[0].Feedback.Runs["run-1"] = runEntry{Agent: "code-reviewer", State: state, Started: true}
@@ -265,9 +264,8 @@ func TestPress_RepeatAndForeignDeliveries(t *testing.T) {
 	}
 }
 
-// A check_run event of another App is no press, even with a copied external
-// id, and matches triggers as any delivery does. One of the integration's App
-// matches no trigger.
+// Another App's check_run event is no press, even with a copied external id,
+// and matches triggers; one of the integration's App matches none.
 func TestPress_AnotherAppsCheckRun(t *testing.T) {
 	svc, deps, src, d := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
 	if _, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, CreateTriggerRequest{
@@ -288,9 +286,8 @@ func TestPress_AnotherAppsCheckRun(t *testing.T) {
 	}
 }
 
-// A Re-run fails where a replay of the run's delivery would, and is refused
-// for a routed trigger's candidate the presser cannot run. A failed lookup
-// fails the press.
+// A Re-run fails where a replay would or on a failed lookup, and is refused for
+// a routed candidate the presser cannot run.
 func TestPress_RerunFailures(t *testing.T) {
 	tests := []struct {
 		name    string

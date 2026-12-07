@@ -161,9 +161,8 @@ func (r *postgresRepository) RecordFeedback(ctx context.Context, w feedbackWrite
 	})
 }
 
-// PressTarget returns the run a press names on a delivery with feedback of the
-// tenant's integration with its state, and the delivery and trigger that started the run.
-// found is false for a delivery of another integration or tenant.
+// PressTarget returns the named run of the tenant integration's delivery with its starting
+// delivery and trigger. found is false for another integration's or tenant's delivery.
 func (r *postgresRepository) PressTarget(ctx context.Context, tenantID, integration, deliveryID, runID string) (pressTarget, bool, error) {
 	var t pressTarget
 	err := r.pool.QueryRow(ctx, `

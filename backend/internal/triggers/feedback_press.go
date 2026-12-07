@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	jwt "github.com/golang-jwt/jwt/v5"
@@ -32,10 +31,6 @@ const (
 	pressFailed           = "failed"
 )
 
-// endedRunStates are the run states Stop refuses: terminating an ended run
-// would only delete it.
-var endedRunStates = []string{"completed", "failed", "budget_exhausted", "terminated"}
-
 // errNoSenderLinks fails a press when kora-triggers cannot ask identity who pressed.
 var errNoSenderLinks = errors.New("sender resolution is not configured")
 
@@ -45,17 +40,14 @@ type pressStore interface {
 	RecordFeedbackAction(ctx context.Context, tenantID, agent string, press events.FeedbackActionPayload) error
 }
 
-// pressTarget is the run a press names. Agent is empty for a run the delivery
-// did not start or join, and TriggerID for a run no trigger started.
-// State is the run's state as its events last showed it. DeliveryID is the
-// delivery that started the run.
+// pressTarget is the run a press names, with the delivery and trigger that
+// started it. Agent is empty for a run the delivery does not hold.
 type pressTarget struct {
 	Agent, State, DeliveryID, TriggerID string
 }
 
-// press acts on a press of a button on an item the source's integration
-// wrote, at its first arrival, and records it. A press on a delivery of
-// another integration or tenant is no press and records nothing.
+// press acts on and records a button press at its first arrival. A press on
+// another integration's or tenant's delivery is ignored.
 func (s *Service) press(ctx context.Context, src WebhookSource, a arrival, press *integrations.Interaction, presser Sender, named bool) {
 	if press == nil || !a.first {
 		return
@@ -73,14 +65,14 @@ func (s *Service) press(ctx context.Context, src WebhookSource, a arrival, press
 	fields := []logging.Field{{Key: "delivery_id", Value: a.deliveryID}, {Key: "run_id", Value: in.RunID}, {Key: "action", Value: string(in.Kind)}}
 	if err != nil {
 		rec.Outcome = pressFailed
-		s.logger.Warn(ctx, "check button press failed", append(fields, logging.Field{Key: "error", Value: err.Error()})...)
+		s.logger.Warn(ctx, "button press failed", append(fields, logging.Field{Key: "error", Value: err.Error()})...)
 	}
 	// The presser's claims make them the event's actor.
 	if claims != nil {
 		ctx = token.WithClaims(ctx, claims)
 	}
 	if err := s.repo.RecordFeedbackAction(ctx, src.TenantID, target.Agent, rec); err != nil {
-		s.logger.Error(ctx, "failed to record a check button press", append(fields, logging.Field{Key: "error", Value: err.Error()})...)
+		s.logger.Error(ctx, "failed to record a button press", append(fields, logging.Field{Key: "error", Value: err.Error()})...)
 	}
 }
 
@@ -99,10 +91,8 @@ func (s *Service) actOnPress(ctx context.Context, src WebhookSource, a arrival, 
 	if err != nil {
 		return claims, "", err
 	}
-	// A Re-run fires the trigger as it is now, so the presser needs every agent
-	// it can start and must be one of the ids its sender restriction names. A
-	// check_run event carries no repository role, so a role restriction is
-	// left to the replay, which applies the whole restriction to the event's sender.
+	// A Re-run fires the trigger as it is now: it needs every agent's scope and
+	// the restriction's ids. A press carries no role; the replay applies the roles.
 	scopes := []string{runWriteScope(target.Agent)}
 	if in.Kind == integrations.InteractionRerun {
 		if t.SenderRestriction != nil && !senderAllowed(&SenderRestriction{IDs: t.SenderRestriction.IDs}, presser, named) {
@@ -132,9 +122,8 @@ func (s *Service) actOnPress(ctx context.Context, src WebhookSource, a arrival, 
 	return claims, pressRerun, err
 }
 
-// presserClaims resolves the presser to a linked member of the tenant and
-// returns the claims their grants are evaluated with: the user, the tenant
-// and the roles of their last sign-in. claims is nil with the outcome of a refusal.
+// presserClaims resolves the presser to a linked tenant member and returns
+// claims with their last sign-in's roles, or nil and the refusal.
 func (s *Service) presserClaims(ctx context.Context, src WebhookSource, a arrival, rec *events.FeedbackActionPayload) (
 	who identityclient.ResolvedSender, claims *token.PlatformClaims, refused string, err error) {
 	if a.sender == nil {
@@ -198,10 +187,10 @@ func (s *Service) resolvePresser(ctx context.Context, src WebhookSource, deliver
 	return who, nil
 }
 
-// stopRun terminates a run that has not ended under the token of the trigger
-// that started it. state is the run's state as its events last showed it.
+// stopRun terminates a run that has not ended, with the starting trigger's
+// token. Terminating an ended run would only delete it.
 func (s *Service) stopRun(ctx context.Context, t Trigger, runID, state string) (string, error) {
-	if slices.Contains(endedRunStates, state) {
+	if phase, _ := runPhase(state, ""); phase == integrations.PhaseEnded {
 		return pressRefusedNotLive, nil
 	}
 	tok, err := s.triggerToken(ctx, t)
@@ -214,10 +203,8 @@ func (s *Service) stopRun(ctx context.Context, t Trigger, runID, state string) (
 	return pressStopped, nil
 }
 
-// rerun replays the delivery that started the run to the trigger that
-// started it, with the presser as the new delivery's sender. queued is false
-// when the trigger queued no fire: a paused trigger or a match condition that
-// now excludes the event starts none.
+// rerun replays the run's starting delivery to its trigger with the presser as
+// sender. queued is false when the trigger queued no fire.
 func (s *Service) rerun(ctx context.Context, src WebhookSource, t Trigger, deliveryID string, presser DeliverySender) (queued bool, err error) {
 	original, err := s.repo.GetDelivery(ctx, src.TenantID, deliveryID)
 	if err != nil {

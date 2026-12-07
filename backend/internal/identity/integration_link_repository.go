@@ -298,10 +298,8 @@ func (r *PostgresIntegrationLinkRepository) ListForUser(ctx context.Context, ten
 	return links, nil
 }
 
-// ByExternalID returns the row of an outside account with its user's roles
-// and membership, and the user's display name, or ErrLinkNotFound. The IdP
-// asserts membership only at sign-in, so a member is a user with a profile and
-// a live session and refresh token in the tenant, as a tenant switch requires.
+// ByExternalID returns an outside account's row with its user's roles, membership
+// and display name. A member has a profile and a live refresh session in the tenant.
 func (r *PostgresIntegrationLinkRepository) ByExternalID(ctx context.Context, tenantID string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error) {
 	var (
 		l    IntegrationLink

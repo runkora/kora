@@ -82,7 +82,7 @@ type pipelineStore interface {
 	outcomeStore
 	// The key-first lookup and the decision record of a routed trigger.
 	RoutingStore
-	// The run a check button press names, and the press's record.
+	// The run a button press names, and the press's record.
 	pressStore
 
 	AutoPause(ctx context.Context, triggerID string) error
@@ -142,7 +142,7 @@ type Service struct {
 	// feedback records a delivery's origin and follows its runs. Nil writes
 	// no feedback.
 	feedback *Feedback
-	// pressEval checks a check button presser's run scopes. Nil fails every press.
+	// pressEval checks a button presser's run scopes. Nil fails every press.
 	pressEval scopeChecker
 }
 

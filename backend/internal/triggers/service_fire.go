@@ -393,8 +393,8 @@ func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPri
 // cause was fixed, and replaying against the old configuration would replay the
 // failure with it.
 //
-// The new delivery names sender and is offered to the triggers considers
-// admits, all of them when it is nil. queued reports whether a trigger queued a fire.
+// The replay names sender, goes to the triggers considers admits (all when nil),
+// and reports whether a trigger queued a fire.
 func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, original *Delivery, rootID, firedBy string,
 	sender *DeliverySender, considers func(Trigger) bool) (dup *Delivery, queued bool, err error) {
 	if original.PayloadPurged || len(original.Payload) == 0 {

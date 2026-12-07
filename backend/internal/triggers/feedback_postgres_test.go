@@ -337,10 +337,8 @@ func TestPostgres_RecordFeedbackOncePerStreak(t *testing.T) {
 	}
 }
 
-// A press reads the agent of a run on a delivery with feedback of the
-// tenant's integration, and the delivery and trigger that started the run. A
-// delivery of another integration or tenant is not found. The press event
-// names the presser as its principal.
+// A press finds its run and starter only on the tenant integration's delivery,
+// and its event names the presser as principal.
 func TestPostgres_PressTarget(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
