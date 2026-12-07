@@ -140,6 +140,8 @@ type StartRunRequest struct {
 	// LinkRunID is the run that emitted the event behind CausedBy. Only a trigger
 	// that sets CausedBy may set it, and the run joins its link chain (docs/adr/2026-12-07-run-linking.md).
 	LinkRunID string `json:"link_run_id,omitempty"`
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to, or the run joins no chain.
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources link to what started the run. Only a SERVICE principal may set them.
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the first message. Only a SERVICE principal may set it.
@@ -167,6 +169,8 @@ type SendMessageRequest struct {
 	// LinkRunID is the run that emitted the event behind CausedBy. Only a trigger
 	// that sets CausedBy may set it, and the run joins its link chain.
 	LinkRunID string `json:"link_run_id,omitempty"`
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to, or the run joins no chain.
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources link to what sent the message and are appended to the run's
 	// sources. Only a SERVICE principal may set them.
 	Sources []RunSource `json:"sources,omitempty"`

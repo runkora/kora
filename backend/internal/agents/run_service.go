@@ -303,7 +303,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if err != nil {
 		return nil, err
 	}
-	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, tenantID)
+	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, req.LinkRunAgent, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -834,7 +834,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		return err
 	}
 	s.nameMessageSender(ctx, run.TenantID, from)
-	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, run.TenantID)
+	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, req.LinkRunAgent, run.TenantID)
 	if err != nil {
 		return err
 	}
@@ -940,8 +940,9 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 
 // linkRunOf is the emitting run a trigger names for the run to join, "" for
 // none. Only a trigger that reports the event may name one. A run that is not
-// in the tenant, or cannot be read, is left out and the start or join goes on.
-func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *StartedByTrigger, causedBy, linkRunID, tenantID string) (string, error) {
+// in the tenant, is not agent's when agent is set, or cannot be read, is left
+// out and the start or join goes on.
+func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *StartedByTrigger, causedBy, linkRunID, agent, tenantID string) (string, error) {
 	if linkRunID == "" {
 		return "", nil
 	}
@@ -951,8 +952,8 @@ func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *Start
 		return "", err
 	}
 	run, err := s.repo.GetRun(ctx, linkRunID)
-	if err != nil || run.TenantID != tenantID {
-		reason := "the run is in another tenant"
+	if err != nil || run.TenantID != tenantID || (agent != "" && run.AgentSlug != agent) {
+		reason := "the run is in another tenant or of another agent"
 		if err != nil {
 			reason = err.Error()
 		}

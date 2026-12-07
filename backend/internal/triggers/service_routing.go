@@ -351,15 +351,16 @@ func runClosed(err error) bool {
 // joinRun sends the delivery's prompt to a run as a trigger message.
 func (s *Service) joinRun(ctx context.Context, t Trigger, tok, runID, prompt, deliveryID string, chain eventChain, sources []agentsclient.RunSource, event *agentsclient.RunEventSummary, sender *agentsclient.RunSender) error {
 	return s.agents.SendRunMessage(ctx, tok, runID, agentsclient.SendRunMessageRequest{
-		Content:     prompt,
-		TriggerID:   t.ID,
-		TriggerName: t.Name,
-		DeliveryID:  deliveryID,
-		CausedBy:    chain.causedBy,
-		ChainDepth:  chain.depth,
-		LinkRunID:   chain.linkRun,
-		Sources:     sources,
-		Event:       event,
-		Sender:      sender,
+		Content:      prompt,
+		TriggerID:    t.ID,
+		TriggerName:  t.Name,
+		DeliveryID:   deliveryID,
+		CausedBy:     chain.causedBy,
+		ChainDepth:   chain.depth,
+		LinkRunID:    chain.linkRun,
+		LinkRunAgent: chain.linkAgent,
+		Sources:      sources,
+		Event:        event,
+		Sender:       sender,
 	})
 }

@@ -114,17 +114,24 @@ func TestChainOf(t *testing.T) {
 	if got := chainOf(map[string]string{eventDocField: string(env)}); got != (eventChain{causedBy: head.ID, depth: 3, linkRun: "r-1"}) {
 		t.Errorf("chainOf = %+v, want the event id at depth 3 from run r-1", got)
 	}
-	// An agent's event links the run it acted from, not the run it is about.
-	acting, err := stampChain(env, agentsclient.RunChain{})
-	if err != nil {
-		t.Fatal(err)
+	// The run the event is about wins over the run an agent acted from.
+	withActing := func(principalType string, run string) eventChain {
+		var doc map[string]any
+		_ = json.Unmarshal(env, &doc)
+		doc["koraactingrun"], doc["koraprincipaltype"], doc["koraprincipalname"], doc["korarun"] = "r-acting", principalType, "triage", run
+		b, _ := json.Marshal(doc)
+		return chainOf(map[string]string{eventDocField: string(b)})
 	}
-	var doc map[string]any
-	_ = json.Unmarshal(acting, &doc)
-	doc["koraactingrun"] = "r-acting"
-	acting, _ = json.Marshal(doc)
-	if got := chainOf(map[string]string{eventDocField: string(acting)}); got.linkRun != "r-acting" {
-		t.Errorf("chainOf linkRun = %q, want the acting run", got.linkRun)
+	if got := withActing(events.PrincipalAgent, "r-1"); got.linkRun != "r-1" || got.linkAgent != "" {
+		t.Errorf("chain = %+v, want the event's run", got)
+	}
+	// With no run, an agent's acting run links, checked against the agent.
+	if got := withActing(events.PrincipalAgent, ""); got.linkRun != "r-acting" || got.linkAgent != "triage" {
+		t.Errorf("chain = %+v, want the acting run of agent triage", got)
+	}
+	// An acting run with no agent to check it against links nothing.
+	if got := withActing(events.PrincipalUser, ""); got.linkRun != "" {
+		t.Errorf("chain = %+v, want no link run", got)
 	}
 	if got := chainOf(map[string]string{"var.date": "x"}); got != (eventChain{}) {
 		t.Errorf("a fire with no event has chain %+v", got)
