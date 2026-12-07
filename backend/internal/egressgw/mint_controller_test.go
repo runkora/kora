@@ -98,7 +98,7 @@ func TestMintEndpoint(t *testing.T) {
 		minted                 bool
 	}{
 		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusOK, true},
-		{"kora-triggers", "github-example-org", `{"tenant_id":"example","permissions":{"checks":"write"}}`, systemClaims("kora-triggers"), nil, http.StatusOK, true},
+		{"kora-triggers", "github-example-org", `{"tenant_id":"example","permissions":{"statuses":"write"}}`, systemClaims("kora-triggers"), nil, http.StatusOK, true},
 		{"an agent named like the tool gateway", "github-example-org", `{"tenant_id":"example"}`, agent, nil, http.StatusForbidden, false},
 		{"no tenant", "github-example-org", `{}`, systemClaims("tool-gateway"), nil, http.StatusBadRequest, false},
 		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusForbidden, false},
@@ -161,7 +161,7 @@ func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 			c := NewMintController(conns, reg, signer.Verifier, logging.NewLoggerWithOutput(&bytes.Buffer{}))
 
 			req := tokentest.Request(http.MethodPost, "/internal/connections/github-example-org/token", tc.bearer, "")
-			req.Body = io.NopCloser(strings.NewReader(`{"tenant_id":"example","permissions":{"checks":"write"}}`))
+			req.Body = io.NopCloser(strings.NewReader(`{"tenant_id":"example","permissions":{"statuses":"write"}}`))
 			req.SetPathValue("name", "github-example-org")
 			rec := httptest.NewRecorder()
 			c.Middleware()(http.HandlerFunc(c.handleMint)).ServeHTTP(rec, req)
@@ -181,8 +181,8 @@ func TestMintEndpointPassesPermissions(t *testing.T) {
 	conns := tenantLister{{TenantID: "example", Name: "github-example-org", Adapter: credentials.AdapterGitHubApp, Integration: "github-example-org"}}
 	c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&bytes.Buffer{}))
 
-	rec := mintRequestAs(c, "github-example-org", `{"tenant_id":"example","permissions":{"checks":"write","issues":"write"}}`, systemClaims("kora-triggers"))
-	if rec.Code != http.StatusOK || len(asked) != 2 || asked["checks"] != "write" || asked["issues"] != "write" {
+	rec := mintRequestAs(c, "github-example-org", `{"tenant_id":"example","permissions":{"statuses":"write","issues":"write"}}`, systemClaims("kora-triggers"))
+	if rec.Code != http.StatusOK || len(asked) != 2 || asked["statuses"] != "write" || asked["issues"] != "write" {
 		t.Errorf("status = %d, permissions = %v", rec.Code, asked)
 	}
 }
@@ -201,13 +201,13 @@ func TestMintEndpointBindsEachCaller(t *testing.T) {
 		claims                 *platformtoken.PlatformClaims
 		want                   int
 	}{
-		{"kora-triggers with the feedback permissions", "github", `{"tenant_id":"example","permissions":{"checks":"write","issues":"write","pull_requests":"write"}}`, triggers, http.StatusOK},
+		{"kora-triggers with the feedback permissions", "github", `{"tenant_id":"example","permissions":{"statuses":"write","issues":"write","pull_requests":"write"}}`, triggers, http.StatusOK},
 		{"kora-triggers with the whole ceiling", "github", `{"tenant_id":"example"}`, triggers, http.StatusForbidden},
 		{"kora-triggers with an empty permissions map", "github", `{"tenant_id":"example","permissions":{}}`, triggers, http.StatusForbidden},
-		{"kora-triggers with another permission", "github", `{"tenant_id":"example","permissions":{"checks":"write","contents":"write"}}`, triggers, http.StatusForbidden},
-		{"kora-triggers at another level", "github", `{"tenant_id":"example","permissions":{"checks":"read"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers with another permission", "github", `{"tenant_id":"example","permissions":{"statuses":"write","contents":"write"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers at another level", "github", `{"tenant_id":"example","permissions":{"statuses":"read"}}`, triggers, http.StatusForbidden},
 		{"kora-triggers with a bot token", "slack", `{"tenant_id":"example"}`, triggers, http.StatusOK},
-		{"kora-triggers narrowing a bot token", "slack", `{"tenant_id":"example","permissions":{"checks":"write"}}`, triggers, http.StatusForbidden},
+		{"kora-triggers narrowing a bot token", "slack", `{"tenant_id":"example","permissions":{"statuses":"write"}}`, triggers, http.StatusForbidden},
 		{"kora-triggers with an API key", "plane", `{"tenant_id":"example"}`, triggers, http.StatusForbidden},
 		{"the tool gateway with the whole ceiling", "github", `{"tenant_id":"example"}`, tools, http.StatusOK},
 		{"the tool gateway with a bot token", "slack", `{"tenant_id":"example"}`, tools, http.StatusForbidden},

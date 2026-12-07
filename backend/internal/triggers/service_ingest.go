@@ -157,7 +157,7 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	// request context so a client that hangs up mid-enqueue cannot abort it, and
 	// bounded by fanOut's own dispatchTimeout.
 	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
-		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body, sender: delivery.Sender, first: true,
+		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body, sender: delivery.Sender,
 	})
 
 	return IngestResult{Outcome: IngestAccepted}, nil
@@ -275,8 +275,6 @@ type arrival struct {
 	truncated bool
 	// sender is who the delivery row names, nil when it names nobody.
 	sender *DeliverySender
-	// first marks a first arrival. Only a first arrival of a button press acts.
-	first bool
 }
 
 // dispatch matches the delivery against the source's triggers and starts a run
@@ -300,14 +298,13 @@ func (s *Service) dispatchDuplicate(ctx context.Context, src WebhookSource, adap
 // considers narrows which triggers this delivery is even offered to (nil means
 // all of them). It is applied before matching so that a trigger excluded here
 // records nothing at all, rather than a 'filtered' row it never had a say in.
-// It reports whether a trigger queued a fire.
 func (s *Service) fanOut(
 	ctx context.Context,
 	src WebhookSource,
 	adapter SourceAdapter,
 	a arrival,
 	considers func(Trigger) bool,
-) bool {
+) {
 	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
 	defer cancel()
 
@@ -318,17 +315,12 @@ func (s *Service) fanOut(
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
-	if authored, press := s.feedback.authored(src, eventType, doc); authored {
-		s.press(ctx, src, a, press, sender, hasSender)
-		s.outcomes.derive(ctx, deliveryID)
-		return false
-	}
 	origin := s.feedback.originOf(src, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload kora cannot read must never start or join a run.
 		s.outcomes.derive(ctx, deliveryID)
-		return false
+		return
 	}
 
 	addEventSummary(meta, adapter, eventType, doc)
@@ -336,7 +328,7 @@ func (s *Service) fanOut(
 	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)
 	if err != nil {
 		s.recordFailure(ctx, deliveryID, fmt.Sprintf("list triggers: %v", err))
-		return false
+		return
 	}
 	triggers = listening(triggers, eventType, considers)
 
@@ -383,7 +375,7 @@ func (s *Service) fanOut(
 	if len(matched) == 0 {
 		// May still have filtered rows; the derived summary accounts for them.
 		s.outcomes.derive(ctx, deliveryID)
-		return false
+		return
 	}
 	fields := make([]map[string]string, len(matched))
 	for i, m := range matched {
@@ -407,10 +399,9 @@ func (s *Service) fanOut(
 	if queued == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
-		return false
+		return
 	}
 	s.feedback.capture(ctx, src.TenantID, deliveryID, origin)
-	return true
 }
 
 // addMatchedContext puts the sender and the source links of a delivery a

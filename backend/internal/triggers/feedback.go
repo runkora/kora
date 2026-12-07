@@ -84,7 +84,6 @@ type registeredIntegration struct {
 	Connection   string            `json:"connection"`
 	EndpointPins map[string]string `json:"endpoint_pins"`
 	Feedback     bool              `json:"feedback"`
-	Author       string            `json:"feedback_author"`
 	APIURL       string            `json:"api_url"`
 }
 
@@ -136,9 +135,8 @@ func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connec
 	return &Feedback{repo: repo, registry: registry, minter: minter, consoleURL: consoleURL, product: product, logger: logger, byProvider: integrations.ByProvider}
 }
 
-// SetFeedback turns on feedback, and button presses checked with eval.
-// Unset, deliveries keep no origin.
-func (s *Service) SetFeedback(f *Feedback, eval scopeChecker) { s.feedback, s.pressEval = f, eval }
+// SetFeedback turns on feedback. Unset, deliveries keep no origin.
+func (s *Service) SetFeedback(f *Feedback) { s.feedback = f }
 
 // feedbackFor returns the Feedback of an integration that writes feedback and
 // has a connection to mint from.
@@ -162,25 +160,6 @@ func (f *Feedback) originOf(src WebhookSource, eventType string, doc any) *deliv
 		}
 	}
 	return nil
-}
-
-// authored reports whether a delivery is about an item the integration's
-// feedback wrote, which matches no trigger, and returns a press of a button on it.
-func (f *Feedback) authored(src WebhookSource, eventType string, doc any) (authored bool, press *integrations.Interaction) {
-	if f == nil || doc == nil || src.Integration == "" {
-		return false, nil
-	}
-	entry, ok := f.registry.get(src.TenantID, src.Integration)
-	def, known := f.byProvider(entry.Provider)
-	if !ok || !known || def.Feedback == nil || entry.Author == "" || !def.Feedback.Authored(eventType, doc, entry.Author) {
-		return false, nil
-	}
-	if buttons, ok := def.Feedback.(integrations.Interactions); ok {
-		if in, ok := buttons.Interaction(eventType, doc); ok {
-			return true, &in
-		}
-	}
-	return true, nil
 }
 
 // capture stores the origin of a delivery that queued a fire. A failure costs no fire.
@@ -285,7 +264,7 @@ func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 		rec.Reason = "mint_failed"
 	} else {
 		rec.State, err = fb.Render(ctx, integrations.Writer{Token: tok.Token, APIURL: entry.APIURL, Namespace: entry.Namespace,
-			Pins: entry.EndpointPins, Product: f.product, Author: entry.Author, Logger: f.logger}, origin, runs)
+			Pins: entry.EndpointPins, Product: f.product, Logger: f.logger}, origin, runs)
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

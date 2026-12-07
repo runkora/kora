@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/url"
-	"reflect"
 	"testing"
 	"time"
 
@@ -543,8 +542,8 @@ func TestLinkService_CompleteChecksMembership(t *testing.T) {
 
 func TestLinkService_Resolve(t *testing.T) {
 	ctx := context.Background()
-	linked := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-dana", Method: LinkMethodLink, Roles: []string{"platform-admin"}, Member: true}
-	byEmail := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U3", UserID: "usr-sam", Method: LinkMethodEmail, Roles: []string{"platform-admin"}}
+	linked := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U1", UserID: "usr-dana", Method: LinkMethodLink}
+	byEmail := IntegrationLink{Integration: "slack-engineering", IntegrationUID: "uid-sl", ExternalUserID: "U3", UserID: "usr-sam", Method: LinkMethodEmail}
 
 	tests := []struct {
 		name          string
@@ -554,7 +553,7 @@ func TestLinkService_Resolve(t *testing.T) {
 		want          ResolvedSender
 		wantCalls     int
 	}{
-		{"a linked account", "slack-engineering", "U1", false, ResolvedSender{UserID: "usr-dana", DisplayName: "Name of usr-dana", Method: "link", Roles: []string{"platform-admin"}, Member: true}, 0},
+		{"a linked account", "slack-engineering", "U1", false, ResolvedSender{UserID: "usr-dana", DisplayName: "Name of usr-dana", Method: "link"}, 0},
 		{"a stored email match", "slack-engineering", "U3", true, ResolvedSender{UserID: "usr-sam", DisplayName: "Name of usr-sam", Method: "email"}, 0},
 		{"a stored email match with email matching off", "slack-engineering", "U3", false, unresolved, 1},
 		{"a new sender with a matching verified email", "slack-engineering", "U2", true, ResolvedSender{UserID: "usr-kim", DisplayName: "Kim Wells", Method: "email", ExternalName: "slack-U2"}, 1},
@@ -579,7 +578,7 @@ func TestLinkService_Resolve(t *testing.T) {
 			}
 
 			got, err := h.svc.Resolve(ctx, "t1", tt.integration, tt.sender)
-			if err != nil || !reflect.DeepEqual(got, tt.want) {
+			if err != nil || got != tt.want {
 				t.Errorf("Resolve = %+v, %v, want %+v", got, err, tt.want)
 			}
 			if h.slack.calls != tt.wantCalls {
@@ -619,7 +618,7 @@ func TestLinkService_ResolveLeavesOutTheSubject(t *testing.T) {
 	h.slack.emails = map[string]string{"U2": "kim.wells@example.org"}
 
 	want := ResolvedSender{UserID: "usr-kim", Method: LinkMethodEmail, ExternalName: "slack-U2"}
-	if got, err := h.svc.Resolve(context.Background(), "t1", "slack-engineering", "U2"); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := h.svc.Resolve(context.Background(), "t1", "slack-engineering", "U2"); err != nil || got != want {
 		t.Errorf("Resolve = %+v, %v, want %+v", got, err, want)
 	}
 }

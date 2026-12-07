@@ -244,10 +244,9 @@ func TestRenderErrorClasses(t *testing.T) {
 	})
 }
 
-// The bot token is minted whole, and kora's own messages already match no trigger.
-func TestFeedbackMintAndAuthor(t *testing.T) {
-	d := definition{}
-	if d.Permissions(integrations.Origin{}) != nil || d.Author(integrations.Spec{}) != "" || d.Authored("mention", nil, "") {
-		t.Errorf("Permissions %v Author %q Authored %v, want nil, empty and false", d.Permissions(integrations.Origin{}), d.Author(integrations.Spec{}), d.Authored("mention", nil, ""))
+// The bot token is minted whole.
+func TestFeedbackPermissions(t *testing.T) {
+	if got := (definition{}).Permissions(integrations.Origin{}); got != nil {
+		t.Errorf("Permissions = %v, want nil", got)
 	}
 }
