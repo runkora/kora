@@ -578,10 +578,12 @@ fi
 # a fresh cluster would render digests from the previous registry. Even with
 # NO_BUILD=1 the registry is queried for a deterministic reference.
 # `docker buildx imagetools inspect --format` is unreliable across versions,
-# so grep the default output for the Digest line.
+# so grep the default output for the Digest line. awk reads to the end rather
+# than exiting at the first match: an early exit closes the pipe while buildx
+# is still writing, and under pipefail the script dies with buildx's status 255.
 if [ -n "$VALUES_KEY" ] || { [ "$RESTART" = "true" ] && [ "$WORKLOAD" != "on-demand" ]; }; then
   DIGEST="$(docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" 2>/dev/null \
-    | awk '/^Digest:/ {print $2; exit}')"
+    | awk '/^Digest:/ {print $2}')"
 fi
 
 # Record the pushed digest in local.generated.yaml for subsequent Helmfile renders.
