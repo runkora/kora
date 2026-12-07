@@ -89,7 +89,7 @@ A name-based key breaks on a repository rename or a Jira rekey. `ExternalID` is 
 
 ### T3: Propagation
 
-*   **T3-A (chosen):** `CreateRun` and `AppendRunMessage` call `LinkRun` inside their existing transaction under a savepoint. A failed savepoint is logged and recorded on the span, and the start or join still commits. Propagation is two set-based updates: the linking run gains the chain's non-inherited sources, and every other run in the chain gains the linking run's non-inherited sources. The join's source append moves into the message transaction and gains a tenant predicate.
+*   **T3-A (chosen):** `CreateRun` and `AppendRunMessage` record the run's own sources and objects in their existing transaction and link the run under a savepoint. A failed savepoint is logged and recorded on the span, and the start or join still commits with the run's own sources. Propagation reads the chain's runs under row locks. A run that joins a chain or merges chains gives every run in it the others' non-inherited sources. A run that stays in its chain adds only its new sources to the others. The join's source append moves into the message transaction and gains a tenant predicate.
 *   **T3-B (fallback):** A `run_link_jobs` table written in the start or join transaction and drained by a `FOR UPDATE SKIP LOCKED` worker. It keeps start latency flat and retries failures. It adds a table, a worker, a reaper and metrics, and `agents.run.created.v1` cannot carry inherited sources. T3-B replaces T3-A if the p99 of the `agents.LinkRun` span shows link latency on the start path.
 *   **T3-C (rejected):** A synchronous link for the new run and a job for back-propagation. It carries the code of both mechanisms.
 
@@ -113,7 +113,7 @@ A name-based key breaks on a repository rename or a Jira rekey. `ExternalID` is 
 
 The `vcs.*` keys are release candidates and may be renamed by a later semconv version.
 
-`RunPayload` gains `sources` and `link_chain_id`. `agents.run.created.v1` carries the run's sources after linking, and `agents.run.message_received.v1` carries the delivery's own sources in `message_sources`. A new `agents.run.linked.v1` records each link operation for the run that linked, with the chain id, the merged chain ids, the objects and their origin. Runs that only gained inherited sources get no event. A CloudEvents-style `korachain` envelope extension was rejected: a chain id changes on a merge, and the payload field with `merged_into` resolves an old id.
+`RunPayload` gains `sources` and `link_chain_id`. `agents.run.created.v1` carries the run's sources after linking, and `agents.run.message_received.v1` carries the delivery's own sources in `message_sources`. Other run events carry the chain id and no sources. A new `agents.run.linked.v1` records each link operation for the run that linked, with the chain id, the merged chain ids, the objects and their origin. Runs that only gained inherited sources get no event. A CloudEvents-style `korachain` envelope extension was rejected: a chain id changes on a merge, and the payload field with `merged_into` resolves an old id.
 
 ### T7: Event-Triggered Runs
 
