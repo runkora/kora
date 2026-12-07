@@ -83,7 +83,7 @@ spec:
 - **`accountLinking`:** the app's OAuth client. Add `users:read` under the app's user token scopes. A person who links grants it, and kora reads their Slack name with it and then discards the token.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
 - **`endpoints.mcp`:** another MCP server for Slack tools. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
-- **`feedback.enabled`:** set `false` to write no run state back to Slack. See [Show run state on Slack](#show-run-state-on-slack).
+- **`feedback.enabled`:** `false` turns off [run state on Slack](#show-run-state-on-slack).
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
 
@@ -288,10 +288,10 @@ The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: wr
 
 A mention or a direct message that starts or joins runs shows their state on that message. A reply in a thread shows the state of its own runs on the reply.
 
-- **Reaction:** one reaction shows all the runs. The first rule that matches sets it: `eyes` while any run is queued or works, `x` when a run failed or needs attention, including a run that waits for a reply after a failed turn, `hourglass_flowing_sand` while any run waits for a reply, and `white_check_mark` when every run succeeded or was cancelled. A reply that resumes a waiting run sets `eyes` again.
+- **Reaction:** the GitHub reaction rules apply, shown as `eyes` for working, `x` for failed, `hourglass_flowing_sand` for waiting and `white_check_mark` for succeeded. A reply that resumes a waiting run sets `eyes` again.
 - **Run link:** when a run the message started begins to work, the sender gets an ephemeral message in the thread with a link to the run. A message that joins a run gets no link.
 
-The bot token needs the `reactions:write` and `chat:write` scopes, and the bot must be a member of the channel. An integration without `slack.botTokenRef` writes nothing back. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
+Slack feedback needs the bot scopes `reactions:write` and `chat:write`, and the bot in the channel. An integration without `slack.botTokenRef` writes nothing back. Failed writes and `feedback.enabled` work as they do on GitHub.
 
 ## Give agents access
 
