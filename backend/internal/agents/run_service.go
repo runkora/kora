@@ -21,6 +21,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 
@@ -101,6 +102,9 @@ type RunService struct {
 	selfToken  ServiceTokenSource
 	grades     gradeReader
 	chains     linkChainReader
+	// tenantLimits and sandboxLimiter enforce the concurrent sandbox limit and the sandbox size cap; nil = no limit.
+	tenantLimits   limitSource
+	sandboxLimiter sandboxLimiter
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -1371,6 +1375,7 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	}
 	spec.KubeClusters = kubeClusters
 	spec.PlaceholderEnvs = s.sandboxPlaceholderEnvs(ctx, *at)
+	spec.Limit = s.sandboxLimit(run.TenantID)
 
 	if switching {
 		if _, err = s.k8s.DeleteSandbox(ctx, runID, namespace); err != nil {
@@ -1382,6 +1387,7 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 		}
 	}
 	sandbox, err := s.k8s.ProvisionSandbox(ctx, *run, at.Slug, namespace, spec)
+	s.recordSandboxLimit(ctx, run.TenantID, spec.Limit, sandbox, err)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errProvisionPod, fmt.Errorf("provision sandbox pod: %w", err))
 	}
@@ -1424,6 +1430,9 @@ func (s *RunService) chooseSandbox(ctx context.Context, span trace.Span, run Run
 	switching = live && env.ID != current
 	if switching && !replace {
 		return SandboxSpec{}, false, failSpan(span, errResolveEnvironment, fmt.Errorf("%w; call replace_environment to switch to %q", ErrEnvironmentSwitch, env.Slug))
+	}
+	if err = s.sandboxSizeRefusal(run.TenantID, env.Size); err != nil {
+		return SandboxSpec{}, false, failSpan(span, limits.ErrLimitExceeded, err)
 	}
 	spec, err = s.sandboxSpec(ctx, namespace, env)
 	if err != nil {

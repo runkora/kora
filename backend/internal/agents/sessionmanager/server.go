@@ -754,6 +754,10 @@ func (c *Controller) writeSandboxError(ctx context.Context, w http.ResponseWrite
 	case errors.Is(err, ErrEnvironmentRejected):
 		apiErr := api.ConflictError(api.ErrCodeConflict, strings.TrimPrefix(err.Error(), ErrEnvironmentRejected.Error()+": "), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+	case errors.Is(err, ErrSandboxLimit):
+		// A 403, which the runtime relays to the agent as the tool error and does not retry.
+		apiErr := api.ForbiddenError(api.ErrCodeLimitExceeded, strings.TrimPrefix(err.Error(), ErrSandboxLimit.Error()+": "), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 	default:
 		apiErr := api.InternalError(api.ErrCodeInternalError, failed, nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)

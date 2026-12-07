@@ -158,6 +158,25 @@ func (r *PostgresRepository) RecordLimitExceeded(ctx context.Context, tenantID s
 	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
 }
 
+// WithSandboxLock runs fn in a transaction that holds the tenant's concurrent sandbox lock. The
+// sandbox itself is a pod, so the lock is all the transaction holds.
+func (r *PostgresRepository) WithSandboxLock(ctx context.Context, tenantID string, fn func(ctx context.Context) error) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := limits.Lock(ctx, r.pool, tenantID, limits.ConcurrentSandboxes); err != nil {
+			return err
+		}
+		return fn(ctx)
+	})
+}
+
+// RecordSandboxCrossed records the threshold events that one more sandbox passes, in a
+// transaction of their own: the pod is already created.
+func (r *PostgresRepository) RecordSandboxCrossed(ctx context.Context, tenantID string, before, max int64) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		return limits.PublishCrossed(ctx, r.pool, tenantID, limits.ConcurrentSandboxes, before, &max)
+	})
+}
+
 // writeAgentEnvironments replaces an agent's environment links.
 func writeAgentEnvironments(ctx context.Context, tx pgx.Tx, agentTypeID string, envs []AgentEnvironment) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM agent_environments WHERE agent_type_id=$1`, agentTypeID); err != nil {

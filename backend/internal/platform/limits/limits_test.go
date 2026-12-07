@@ -171,3 +171,22 @@ func TestRecordRefusal(t *testing.T) {
 		t.Error("a nil recorder still reports the refusal")
 	}
 }
+
+func TestExceededError_Dimension(t *testing.T) {
+	err := &ExceededError{Limit: SandboxSize, Dimension: "memory", Max: 4 << 30, Current: 8 << 30, MaxText: "4Gi", CurrentText: "8Gi"}
+	if got, want := err.Error(), "the tenant sandbox size limit for memory is 4Gi, and 8Gi is above it"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+
+	rec := httptest.NewRecorder()
+	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), err)
+	var body struct {
+		Details map[string]any `json:"details"`
+	}
+	if jerr := json.Unmarshal(rec.Body.Bytes(), &body); jerr != nil {
+		t.Fatal(jerr)
+	}
+	if body.Details["dimension"] != "memory" || body.Details["max_text"] != "4Gi" || body.Details["current_text"] != "8Gi" || body.Details["limit"] != "sandbox_size" {
+		t.Errorf("details = %v", body.Details)
+	}
+}
