@@ -203,7 +203,7 @@ func projectedConnection(ctx context.Context, c client.Reader, conn *Connection)
 	}
 	w, have := want.connection, conn.Spec
 	var wantConfig, haveConfig any
-	if json.Unmarshal(w.Config.Raw, &wantConfig) != nil || json.Unmarshal(rawConfig(have.Config), &haveConfig) != nil {
+	if json.Unmarshal(rawConfig(w.Config), &wantConfig) != nil || json.Unmarshal(rawConfig(have.Config), &haveConfig) != nil {
 		return nil, nil
 	}
 	if w.Adapter != have.Adapter || w.BaseHost != have.BaseHost || w.SecretRef != have.SecretRef ||

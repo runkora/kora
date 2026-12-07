@@ -29,7 +29,7 @@ var connTestEpoch = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 // that projects it.
 func testConnection(name, adapter, baseHost, owner string, age int) *Connection {
 	c := standaloneTestConnection(name, adapter, baseHost, owner, age)
-	if adapter == "github_app" {
+	if adapter == "github_app" || adapter == "slack_bot" {
 		yes := true
 		c.OwnerReferences = []metav1.OwnerReference{{APIVersion: GroupVersion.String(), Kind: "Integration", Name: name, UID: "uid-" + types.UID(name), Controller: &yes}}
 	}
@@ -123,6 +123,10 @@ func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T)
 		// A GitHub App connection no Integration controls is left out, whatever its age.
 		standaloneTestConnection("a-standalone-github", "github_app", "github.com", "northwind", 0),
 		standaloneTestConnection("apikey-registry", "apikey", "registry.example.com", "", 4),
+		// A Slack bot connection is part of an Integration only, and two serve no common host.
+		standaloneTestConnection("a-standalone-slack", "slack_bot", "", "", 0),
+		testConnection("slack-engineering", "slack_bot", "", "", 6),
+		testConnection("slack-support", "slack_bot", "", "", 7),
 		testConnection("contoso-github", "github_app", "github.com", "contoso", 0),
 		testConnection("fabrikam-github", "github_app", "github.com", "fabrikam", 3),
 		testConnection("a-same-time", "kubernetes", "k8s.example:443", "", 1),
@@ -149,7 +153,7 @@ func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T)
 	for _, e := range entries {
 		names = append(names, e.Name)
 	}
-	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github"; got != want {
+	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github,slack-engineering,slack-support"; got != want {
 		t.Errorf("rendered %s, want %s", got, want)
 	}
 
@@ -172,7 +176,7 @@ func TestConnectionAggregator_KeepsEarlierOfConflictingConnections(t *testing.T)
 	for _, e := range entries {
 		names = append(names, e.Name)
 	}
-	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github"; got != want {
+	if got, want := strings.Join(names, ","), "a-same-time,apikey-registry,contoso-github,fabrikam-github,slack-engineering,slack-support"; got != want {
 		t.Errorf("rendered %s, want %s", got, want)
 	}
 }

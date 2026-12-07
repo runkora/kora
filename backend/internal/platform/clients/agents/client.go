@@ -391,6 +391,20 @@ func (c *Client) StartRun(ctx context.Context, bearer string, req StartRunReques
 // run is not in the caller's tenant. A delegated caller's delegation token is
 // forwarded so kora-agents applies the delegated rules.
 func (c *Client) CanReadRun(ctx context.Context, bearer, delegation, runID string) error {
+	return c.getRun(ctx, bearer, delegation, runID, nil)
+}
+
+// RunState reads a run's state under bearer, with CanReadRun's errors.
+func (c *Client) RunState(ctx context.Context, bearer, runID string) (string, error) {
+	var run struct {
+		State string `json:"state"`
+	}
+	err := c.getRun(ctx, bearer, "", runID, &run)
+	return run.State, err
+}
+
+// getRun reads a run from kora-agents and decodes it into out when out is set.
+func (c *Client) getRun(ctx context.Context, bearer, delegation, runID string, out any) error {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+bearer)
 	header.Set("Accept", "application/json")
@@ -409,7 +423,10 @@ func (c *Client) CanReadRun(ctx context.Context, bearer, delegation, runID strin
 
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return nil
+		if out == nil {
+			return nil
+		}
+		return c.DecodeJSON(span, resp, out)
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return c.HandleErrorResponse(span, resp, ErrForbidden)
 	case http.StatusNotFound:
@@ -455,6 +472,35 @@ func (c *Client) RunTraceParent(ctx context.Context, bearer, runID string) (stri
 			return "", c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
 		}
 		return "", c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
+// TerminateRun terminates a run under bearer. kora-agents answers a run the
+// bearer may not act on with ErrRunNotFound.
+func (c *Client) TerminateRun(ctx context.Context, bearer, runID string) error {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodDelete, BaseURL: c.baseURL, Path: "/api/v1/runs/{runID}", Params: []string{runID}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch {
+	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+		return nil
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return c.HandleErrorResponse(span, resp, ErrForbidden)
+	case resp.StatusCode == http.StatusNotFound:
+		return c.HandleErrorResponse(span, resp, ErrRunNotFound)
+	case resp.StatusCode >= http.StatusInternalServerError:
+		return c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+	default:
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 }
 

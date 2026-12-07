@@ -151,12 +151,13 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Agent Run Guardrails](2026-09-29-agent-run-guardrails.md) — `Accepted (Amended 2026-09-30)` · 2026-09-29
 - [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) — `Accepted` · 2026-10-13
 - [Trigger Routing](2026-10-19-trigger-routing.md) — `Accepted` · 2026-10-19
-- [Chat Command Triggers](2026-10-20-chat-command-triggers.md) — `Accepted (Slack source creation and app manifest superseded in part 2026-12-01)` · 2026-10-20
+- [Chat Command Triggers](2026-10-20-chat-command-triggers.md) — `Accepted (Slack source creation and app manifest superseded in part 2026-12-01, chat acknowledgement and Slack credentials connection non-goals superseded in part 2026-12-05)` · 2026-10-20
 - [Generic Webhook Source](2026-10-27-generic-webhook-source.md) — `Accepted (config editing after create superseded in part 2026-11-23: attribution is editable)` · 2026-10-27
 - [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) — `Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01)` · 2026-11-11
 - [Graders](2026-11-19-graders.md) — `Proposed` · 2026-11-19
 - [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) — `Accepted` · 2026-11-23
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-11-26)` · 2026-11-25
+- [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted` · 2026-12-05
 
 ### MCP / Tool Gateway
 
@@ -181,7 +182,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01)` · 2026-10-24
-- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03)` · 2026-12-01
+- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)` · 2026-12-01
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -343,7 +344,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-15 | [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) | Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01) | — |
 | 2026-10-19 | [Trigger Routing](2026-10-19-trigger-routing.md) | Accepted | — |
 | 2026-10-19 | [Explain GitHub's Workflow-File Push Refusal at the Egress Gateway](2026-10-19-workflow-push-refusal-message.md) | Accepted (repo:write opt-in superseded 2026-11-15) | — |
-| 2026-10-20 | [Chat Command Triggers](2026-10-20-chat-command-triggers.md) | Accepted (Slack source creation and app manifest superseded in part 2026-12-01) | — |
+| 2026-10-20 | [Chat Command Triggers](2026-10-20-chat-command-triggers.md) | Accepted (Slack source creation and app manifest superseded in part 2026-12-01, chat acknowledgement and Slack credentials connection non-goals superseded in part 2026-12-05) | — |
 | 2026-10-20 | [Non-Text Model Discovery on Compatible Providers](2026-10-20-compatible-non-text-model-discovery.md) | Accepted | — |
 | 2026-10-20 | [Per-Run Cost on the Run Record](2026-10-20-run-cost-on-run-record.md) | Proposed | — |
 | 2026-10-19 | [Repository Id Owner Selection in the Egress Gateway](2026-10-19-repository-id-owner-selection.md) | Accepted | — |
@@ -372,10 +373,11 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
-| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03) | — |
+| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |
 | 2026-12-02 | [Plane Integration](2026-12-02-plane-integration.md) | Accepted | — |
 | 2026-12-02 | [kora MCP Response Cap and Compact Defaults](2026-12-02-mcp-response-cap-and-compact-defaults.md) | Accepted | — |
 | 2026-12-03 | [GitLab Integration](2026-12-03-gitlab-integration.md) | Accepted | — |
 | 2026-12-03 | [Atlassian Integration](2026-12-03-atlassian-integration.md) | Accepted | — |
+| 2026-12-05 | [Integration Feedback](2026-12-05-integration-feedback.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

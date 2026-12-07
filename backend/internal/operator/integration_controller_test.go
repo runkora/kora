@@ -17,6 +17,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	dv1 "github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -241,8 +242,33 @@ func TestIntegrationProjectsGitHubChildren(t *testing.T) {
 	}
 }
 
-// A Slack Integration projects a TriggerSource only, and an MCPServer with
-// the declared headers once the resource names an endpoint.
+// Removing the bot token removes the Slack Integration's Connection.
+func TestIntegrationRemovesSlackConnectionWithTheBotToken(t *testing.T) {
+	integ := slackIntegration()
+	f := newIntegrationFixture(t, integ, slackSecret())
+	ctx, key := context.Background(), client.ObjectKeyFromObject(integ)
+
+	f.reconcile(t, integ)
+	if err := f.c.Get(ctx, key, &Connection{}); err != nil {
+		t.Fatalf("Connection get with a bot token = %v", err)
+	}
+	integ.Spec.Slack.BotTokenRef, integ.Spec.AccountLinking = nil, nil
+	if err := f.c.Update(ctx, integ); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, integ)
+	f.childrenReady(t, integ.Name)
+	f.reconcile(t, integ)
+	if want := (IntegrationChildren{TriggerSource: integ.Name}); integ.Status.Children != want {
+		t.Errorf("children = %+v, want the TriggerSource only", integ.Status.Children)
+	}
+	if err := f.c.Get(ctx, key, &Connection{}); !isNotFound(err) || err == nil {
+		t.Errorf("Connection get after the bot token is removed = %v, want not found", err)
+	}
+}
+
+// A Slack Integration projects a TriggerSource and a Connection for the bot
+// token, and an MCPServer with the declared headers once the resource names an endpoint.
 func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	integ := slackIntegration()
 	f := newIntegrationFixture(t, integ, slackSecret(), integrationService("slack-mcp", "10.43.0.5"))
@@ -251,11 +277,23 @@ func TestIntegrationProjectsSlackChildren(t *testing.T) {
 	f.reconcile(t, integ)
 	f.childrenReady(t, integ.Name)
 	f.reconcile(t, integ)
-	if want := (IntegrationChildren{TriggerSource: integ.Name}); integ.Status.Children != want {
-		t.Errorf("children = %+v, want the TriggerSource only", integ.Status.Children)
+	if want := (IntegrationChildren{TriggerSource: integ.Name, Connection: integ.Name}); integ.Status.Children != want {
+		t.Errorf("children = %+v, want the TriggerSource and the Connection", integ.Status.Children)
 	}
 	if c := integrationCondition(t, integ, condReady); c.Status != metav1.ConditionTrue {
 		t.Errorf("Ready = %+v", c)
+	}
+	conn := &Connection{}
+	if err := f.c.Get(ctx, key, conn); err != nil {
+		t.Fatal(err)
+	}
+	if s := conn.Spec; s.Adapter != "slack_bot" || s.BaseHost != "" || s.SecretRef != "slack-engineering" || s.SecretKey != "bot-token" {
+		t.Errorf("Connection spec = %+v, want the bot token and no host", s)
+	}
+	// The registry names the Integration for a Connection with no config, which the mint endpoint requires.
+	conn.Spec.Config.Raw = nil
+	if owner, err := projectedConnection(ctx, f.c, conn); err != nil || owner == nil || owner.Name != integ.Name {
+		t.Errorf("projectedConnection = %v, %v, want the Integration", owner, err)
 	}
 
 	integ.Spec.Endpoints.MCP = "http://slack-mcp.kora-tenant-example.svc:8080/mcp"
@@ -712,6 +750,9 @@ func TestIntegrationRegistry(t *testing.T) {
 		g.WebhookPath != "/api/v1/webhooks/src-1" || g.ReadySince == nil || g.Fault != nil || g.AccountLinking == nil || *g.AccountLinking != wantLinking {
 		t.Errorf("github entry = %+v linking = %+v", g, g.AccountLinking)
 	}
+	if !g.Feedback || g.APIURL != "https://ghe.example.org/api/v3" {
+		t.Errorf("github feedback = %v api_url = %q, want feedback on and the declared API", g.Feedback, g.APIURL)
+	}
 	s := entries[1]
 	if s.DisplayName != "Engineering" || s.ReadySince != nil || s.Fault == nil || s.Fault.Kind != faultNeedsSetup || s.Fault.Reason != "Client secret is missing" ||
 		s.AccountLinking == nil || !s.AccountLinking.EmailMatching || s.AccountLinking.ExternalAccount != "T04E8R1LP" ||
@@ -744,6 +785,25 @@ func TestIntegrationRegistry(t *testing.T) {
 	}
 	if entries := f.registry(t); len(entries) != 1 || entries[0].Name != sl.Name {
 		t.Errorf("entries after delete = %+v", entries)
+	}
+}
+
+// spec.feedback.enabled defaults to true, false turns feedback off, and a
+// provider with no Feedback never has it.
+func TestIntegrationEntryFeedback(t *testing.T) {
+	github, _ := integrations.ByProvider("github")
+	gh := githubIntegration()
+	if e := integrationEntry("example", gh, github); !e.Feedback || e.FeedbackAuthor != gh.Spec.GitHub.AppID || e.FeedbackAuthor == "" {
+		t.Errorf("entry feedback %v author %q, want on with the App id", e.Feedback, e.FeedbackAuthor)
+	}
+	off := false
+	gh.Spec.Feedback = &IntegrationFeedback{Enabled: &off}
+	if e := integrationEntry("example", gh, github); e.Feedback {
+		t.Error("feedback.enabled false left feedback on")
+	}
+	gh.Spec.Feedback = nil
+	if e := integrationEntry("example", gh, integrations.Definition{Provider: "github", Validator: github.Validator}); e.Feedback {
+		t.Error("a provider with no Feedback has feedback on")
 	}
 }
 

@@ -26,6 +26,7 @@ type Definition struct {
 	Credentials Credentials
 	Tools       Tools
 	Accounts    Accounts
+	Feedback    Feedback
 }
 
 // Spec is the part of an Integration resource a Definition reads.
@@ -169,7 +170,8 @@ type SourceConfigurer interface {
 // Credentials is the connection an integration projects.
 type Credentials interface {
 	// Connection returns the adapter type, the adapter config and the
-	// Secret key the projected Connection carries.
+	// Secret key the projected Connection carries. A zero Adapter means the
+	// spec projects no Connection.
 	Connection(spec Spec) ConnectionSpec
 }
 

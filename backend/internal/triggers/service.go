@@ -82,6 +82,8 @@ type pipelineStore interface {
 	outcomeStore
 	// The key-first lookup and the decision record of a routed trigger.
 	RoutingStore
+	// The run a button press names, and the press's record.
+	pressStore
 
 	AutoPause(ctx context.Context, triggerID string) error
 	RecordDispatchFailure(ctx context.Context, dr *DeliveryRun, reason string) error
@@ -137,6 +139,11 @@ type Service struct {
 	senderLinks senderLinks
 	senderToken func(context.Context) (string, error)
 	objectKeys  objectKeys
+	// feedback records a delivery's origin and follows its runs. Nil writes
+	// no feedback.
+	feedback *Feedback
+	// pressEval checks a button presser's run scopes. Nil fails every press.
+	pressEval scopeChecker
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run

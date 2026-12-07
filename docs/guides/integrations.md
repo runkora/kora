@@ -1,8 +1,8 @@
 # Connect GitHub, Slack, Plane, GitLab and Atlassian
 
-An `Integration` connects a tenant to one GitHub organization, one Slack workspace, one Plane workspace, one GitLab group or one Atlassian Cloud site. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, an MCP server that gives agents Slack tools. A Plane integration projects a trigger source, a connection agents use to call the Plane API, and an MCP server that gives agents Plane's tools. A GitLab integration projects a trigger source, a connection agents use to call the GitLab API and git, and an MCP server that gives agents GitLab's tools. An Atlassian integration projects a trigger source for Jira events, a connection agents use to call Jira and Confluence, and an MCP server that gives agents Atlassian's tools.
+An `Integration` connects a tenant to one GitHub organization, one Slack workspace, one Plane workspace, one GitLab group or one Atlassian Cloud site. From one declared resource kora projects the children the outside system supports and links a person's account there to their kora account. A GitHub integration projects a trigger source that receives the organization's events, a connection agents use to call GitHub, and an MCP server that gives agents GitHub's tools. A Slack integration projects a trigger source and, with a bot token, a connection that holds the bot token and an MCP server that gives agents Slack tools. A Plane integration projects a trigger source, a connection agents use to call the Plane API, and an MCP server that gives agents Plane's tools. A GitLab integration projects a trigger source, a connection agents use to call the GitLab API and git, and an MCP server that gives agents GitLab's tools. An Atlassian integration projects a trigger source for Jira events, a connection agents use to call Jira and Confluence, and an MCP server that gives agents Atlassian's tools.
 
-GitHub, Slack, Plane, GitLab and Atlassian are available only as integrations. A `TriggerSource` with the provider `github`, `slack`, `plane`, `gitlab` or `atlassian`, and a `Connection` with the adapter `github_app`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
+GitHub, Slack, Plane, GitLab and Atlassian are available only as integrations. A `TriggerSource` with the provider `github`, `slack`, `plane`, `gitlab` or `atlassian`, and a `Connection` with the adapter `github_app` or `slack_bot`, exist only as the children of an `Integration`. The API, the console and the cluster refuse one declared on its own.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one.
 
@@ -44,6 +44,7 @@ spec:
 - **`github.permissions`:** an optional ceiling on what a token minted for an agent can do.
 - **`accountLinking`:** the App's OAuth client. Leave the block out to turn account linking off.
 - **`tools.enabled`:** set `false` to provide no MCP server.
+- **`feedback.enabled`:** set `false` to write no run state back to GitHub. See [Show run state on GitHub](#show-run-state-on-github).
 - **`displayName`:** the account label the console shows, `github.owner` by default.
 
 Set the App's webhook URL to the path in `status.webhookPath` on the API host. Set its callback URL to `https://<console host>/api/integration-links/callback` for account linking. The chart builds this URL from `frontend.config.nextPublicAppUrl`, or from `https://<frontendHost>` when that value is empty. Set the chart value `identity.config.integrationLinksCallbackURL` to replace the whole URL.
@@ -78,10 +79,11 @@ spec:
 - **`displayName`:** the workspace name the console shows. A Slack integration requires it.
 - **`slack.teamId`:** the workspace ID.
 - **`slack.signingSecretRef`:** the app's signing secret that kora verifies every request with.
-- **`slack.botTokenRef`:** the app's bot token. Agents call Slack tools with it, kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.
+- **`slack.botTokenRef`:** the app's bot token. The projected connection holds it, agents call Slack tools with it, kora reads the name of an unmatched Slack sender with it, and `accountLinking.emailMatching` requires it.
 - **`accountLinking`:** the app's OAuth client. Add `users:read` under the app's user token scopes. A person who links grants it, and kora reads their Slack name with it and then discards the token.
 - **`accountLinking.emailMatching`:** set `true` to match a Slack sender to the kora user with the same verified email.
 - **`endpoints.mcp`:** another MCP server for Slack tools. Set its credential under `tools.auth.headers`, in the shape [Register an MCP server](register-mcp-server.md#servers-that-need-a-credential) describes.
+- **`feedback.enabled`:** `false` turns off [run state on Slack](#show-run-state-on-slack).
 
 The app's Events API request URL and its redirect URL take the same two values as a GitHub App's webhook URL and callback URL.
 
@@ -271,6 +273,25 @@ spec:
 ```
 
 A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. A trigger on a Plane integration listens for an event such as `workitem.updated` or `workitem.comment.created`. A trigger on a GitLab integration listens for an event such as `note` or `merge_request`, and one on an Atlassian integration for an event such as `comment_created`. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
+
+## Show run state on GitHub
+
+A delivery from a GitHub integration that starts or joins runs shows their state on the item it came from. Every trigger on the integration does this with no setup.
+
+- **Pull requests:** each agent gets one check run on the head commit, named `kora / <agent>`. It moves from queued to in progress to completed with the run's conclusion, and its details link opens the run. A run that waits for a reply completes the check. A new push completes the open check runs of the older commits as `skipped`.
+- **Issues and comments:** one reaction shows all the runs. The first rule that matches sets it: `eyes` while any run is queued or works, `confused` when a run failed or needs attention, including a run that waits for a reply after a failed turn, `rocket` while any run waits for a reply, and `rocket` when every run succeeded or was cancelled.
+- **Stop and Re-run:** a working check run has a **Stop run** button. GitHub's **Re-run** on a check run fires the run's trigger again on the same event. A press acts as the presser's linked kora account and needs its `agents:runs:<agent>:write` scope. A Re-run also needs that scope for every agent the trigger can start. When the trigger's sender restriction lists ids, the presser must be one of them. The replayed event still passes the whole restriction. Stop refuses a run that has already ended. The presser needs a live kora session in the tenant. A press from an unlinked account, or from one without the scope, changes nothing. Each press records a `triggers.feedback.action.v1` event.
+
+The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions and the `check_run` event, and a `github.permissions` ceiling must include them. A `check_run` or `check_suite` trigger does not fire for kora's own check runs. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
+
+## Show run state on Slack
+
+A mention or a direct message that starts or joins runs shows their state on that message. A reply in a thread shows the state of its own runs on the reply.
+
+- **Reaction:** the GitHub reaction rules apply, shown as `eyes` for working, `x` for failed, `hourglass_flowing_sand` for waiting and `white_check_mark` for succeeded. A reply that resumes a waiting run sets `eyes` again.
+- **Run link:** when a run the message started begins to work, the sender gets an ephemeral message in the thread with a link to the run. A message that joins a run gets no link.
+
+Slack feedback needs the bot scopes `reactions:write` and `chat:write`, and the bot in the channel. An integration without `slack.botTokenRef` writes nothing back. Failed writes and `feedback.enabled` work as they do on GitHub.
 
 ## Give agents access
 

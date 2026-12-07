@@ -154,13 +154,17 @@ func eventFilter(t Trigger, head eventHead, fields map[string]string) string {
 
 // HandleEvent records one delivery for an event that a trigger of its tenant
 // matches, and fans it out. An event no trigger's filters match, and an event
-// already delivered, record nothing. An error means the event must be read again.
+// already delivered, record nothing. A run event also marks the run's feedback
+// origins due. An error means the event must be read again.
 func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	var head eventHead
 	if err := json.Unmarshal(envelope, &head); err != nil || head.ID == "" || head.Tenant == "" || head.Type == "" {
 		s.logger.Warn(ctx, "skipping an event the consumer cannot read",
 			logging.Field{Key: "event_id", Value: head.ID})
 		return nil
+	}
+	if err := s.feedback.HandleRunEvent(ctx, head, envelope); err != nil {
+		return fmt.Errorf("mark run feedback due: %w", err)
 	}
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, head.Tenant, head.Type)
 	if err != nil {

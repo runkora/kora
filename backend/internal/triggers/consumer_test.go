@@ -99,3 +99,24 @@ func TestEventConsumer_WaitsForTheLock(t *testing.T) {
 		t.Error("a replica without the lock must not read the stream")
 	}
 }
+
+// A WhileHeld function runs only on the replica that holds the lock, and
+// returns before the lock is released.
+func TestEventConsumer_RunsWhileHeld(t *testing.T) {
+	for _, free := range []bool{true, false} {
+		repo := newMockRepository()
+		c := NewEventConsumer(&failingHandler{}, repo, &fakeStream{end: errors.New("closed")}, fakeLocker{free: free}, silentLogger())
+		var ran, returned bool
+		c.WhileHeld(func(ctx context.Context) {
+			ran = true
+			<-ctx.Done()
+			returned = true
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		c.consumeWhileHeld(ctx)
+		cancel()
+		if ran != free || returned != free {
+			t.Errorf("lock free %v: ran %v, returned before release %v", free, ran, returned)
+		}
+	}
+}

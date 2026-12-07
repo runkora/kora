@@ -177,6 +177,7 @@ func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, stat
 	_ = s.repo.UpdateDeliveryOutcome(ctx, deliveryID, StatusDispatched, &t.ID, &runID, nil)
 	s.noteSuccess(ctx, t)
 	s.outcomes.derive(ctx, deliveryID)
+	s.feedback.started(ctx, t.TenantID, deliveryID, runID, t.AgentSlug, status == RunStatusDispatched)
 
 	s.logger.Info(ctx, "trigger dispatched delivery",
 		logging.Field{Key: "trigger_id", Value: t.ID},

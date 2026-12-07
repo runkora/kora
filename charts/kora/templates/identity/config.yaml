@@ -10,8 +10,7 @@ https://<frontendHost> when not.
 {{- define "kora.identity.linkCallbackURL" -}}
 {{- $url := .Values.identity.config.integrationLinksCallbackURL -}}
 {{- if not $url -}}
-{{- $console := .Values.frontend.config.nextPublicAppUrl | default (printf "https://%s" (include "kora.frontendHost" .)) -}}
-{{- $url = printf "%s/api/integration-links/callback" (trimSuffix "/" $console) -}}
+{{- $url = printf "%s/api/integration-links/callback" (include "kora.consoleURL" .) -}}
 {{- end -}}
 {{- if not (regexMatch "^https?://[^/?#\\s]+(/[^\\s]*)?$" $url) -}}
 {{- fail (printf "the account link callback URL must be an absolute http or https URL, got %q" $url) -}}

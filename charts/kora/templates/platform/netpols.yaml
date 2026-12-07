@@ -181,6 +181,27 @@ spec:
         - namespaceSelector:
             matchLabels:
               runkora.io/role: tenant
+---
+# The same setting lets kora-triggers write run feedback to an Integration API
+# declared as a Service in its tenant namespace, at the pinned address only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-triggers-egress-tenant
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kora.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kora-triggers
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              runkora.io/role: tenant
 {{- end }}
 ---
 {{- /*
@@ -369,7 +390,8 @@ spec:
 # Outbound HTTPS for the services that call out of the cluster: model
 # providers (inference-gateway), brokered upstreams (egress-gateway), the OIDC
 # issuer and JWKS (identity), external MCP servers (tool-gateway), the Slack
-# Web API (kora-slack-mcp, held to slack.com by its Sidecar).
+# Web API (kora-slack-mcp, held to slack.com by its Sidecar), and the provider
+# APIs kora-triggers writes run feedback to.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -382,7 +404,7 @@ spec:
     matchExpressions:
       - key: app
         operator: In
-        values: [kora-inference-gateway, kora-egress-gateway, kora-identity, kora-tool-gateway, kora-skills-service, kora-slack-mcp]
+        values: [kora-inference-gateway, kora-egress-gateway, kora-identity, kora-tool-gateway, kora-skills-service, kora-slack-mcp, kora-triggers]
   policyTypes:
     - Egress
   egress:

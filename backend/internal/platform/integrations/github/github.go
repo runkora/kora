@@ -14,6 +14,10 @@ import (
 // Provider is the value of Integration.spec.provider.
 const Provider = "github"
 
+// FeedbackPermissions are the only GitHub App permissions the egress gateway lets
+// kora-triggers mint, for check runs and reactions.
+var FeedbackPermissions = map[string]string{"checks": "write", "issues": "write", "pull_requests": "write"}
+
 const (
 	defaultAPI       = "https://api.github.com"
 	defaultAuthorize = "https://github.com/login/oauth/authorize"
@@ -30,7 +34,7 @@ var (
 func init() {
 	d := definition{}
 	integrations.Register(integrations.Definition{
-		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d, Feedback: d,
 	})
 }
 
