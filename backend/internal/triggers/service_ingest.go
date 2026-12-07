@@ -617,6 +617,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		TriggerIdleTimeoutSecs: t.IdleTimeoutSecs(),
 		CausedBy:               chain.causedBy,
 		ChainDepth:             chain.depth,
+		LinkRunID:              chain.linkRun,
 		Sources:                sources,
 		Event:                  event,
 		Sender:                 sender,

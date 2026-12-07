@@ -173,3 +173,30 @@ func TestMergeRunSources_Cap(t *testing.T) {
 		t.Errorf("stored list = %d, want 45", len(got))
 	}
 }
+
+func TestStartRun_LinkRun(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+	seedRun(t, repo, Run{ID: "emitter", TenantID: "t1", AgentTypeID: at.ID, State: RunStateCompleted})
+	seedRun(t, repo, Run{ID: "elsewhere", TenantID: "t2", AgentTypeID: at.ID, State: RunStateCompleted})
+	trig := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-1")
+	cause := "7b1f6d2e-3c4a-4b5d-8e9f-0a1b2c3d4e5f"
+
+	run, err := f.run.StartRun(trig, StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", CausedBy: cause, ChainDepth: 1, LinkRunID: "emitter"})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	if stored := repo.runs[run.ID]; stored.LinkRunID != "emitter" {
+		t.Errorf("link run = %q, want the emitter", stored.LinkRunID)
+	}
+	run, err = f.run.StartRun(trig, StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", CausedBy: cause, ChainDepth: 1, LinkRunID: "elsewhere"})
+	if err != nil {
+		t.Fatalf("StartRun across tenants: %v", err)
+	}
+	if stored := repo.runs[run.ID]; stored.LinkRunID != "" {
+		t.Errorf("link run in another tenant = %q, want it left out", stored.LinkRunID)
+	}
+	if _, err := f.run.StartRun(trig, StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", LinkRunID: "emitter"}); !errors.Is(err, ErrInvalidChain) {
+		t.Errorf("link run without caused_by: err = %v, want ErrInvalidChain", err)
+	}
+}

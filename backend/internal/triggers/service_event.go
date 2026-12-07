@@ -42,6 +42,7 @@ type eventHead struct {
 	Tenant        string   `json:"koratenant"`
 	PrincipalType string   `json:"koraprincipaltype"`
 	PrincipalName string   `json:"koraprincipalname"`
+	Run           string   `json:"korarun"`
 	ActingRun     string   `json:"koraactingrun"`
 	ChainDepth    int      `json:"korachaindepth"`
 	Triggers      []string `json:"koratriggers"`
@@ -113,20 +114,27 @@ func stampChain(envelope []byte, chain agentsclient.RunChain) ([]byte, error) {
 	return out, nil
 }
 
-// eventChain is the cause and depth a fire reports to kora-agents.
+// eventChain is the cause and depth a fire reports to kora-agents, and the run
+// that emitted the event, whose link chain the run joins (docs/adr/2026-12-07-run-linking.md).
 type eventChain struct {
 	causedBy string
 	depth    int
+	linkRun  string
 }
 
-// chainOfEnvelope is the chain of a fire on the event: its id, and its depth plus one.
-// It is empty for no envelope.
+// chainOfEnvelope is the chain of a fire on the event: its id, its depth plus
+// one, and the emitting run. The emitting run is the run an agent acted from,
+// else the run the event is about. It is empty for no envelope.
 func chainOfEnvelope(envelope []byte) eventChain {
 	var head eventHead
 	if len(envelope) == 0 || json.Unmarshal(envelope, &head) != nil || head.ID == "" {
 		return eventChain{}
 	}
-	return eventChain{causedBy: head.ID, depth: head.ChainDepth + 1}
+	linkRun := head.ActingRun
+	if linkRun == "" {
+		linkRun = head.Run
+	}
+	return eventChain{causedBy: head.ID, depth: head.ChainDepth + 1, linkRun: linkRun}
 }
 
 // chainOf is the chain of a queued fire. Fires of other kinds carry none.

@@ -357,6 +357,7 @@ func (s *Service) joinRun(ctx context.Context, t Trigger, tok, runID, prompt, de
 		DeliveryID:  deliveryID,
 		CausedBy:    chain.causedBy,
 		ChainDepth:  chain.depth,
+		LinkRunID:   chain.linkRun,
 		Sources:     sources,
 		Event:       event,
 		Sender:      sender,

@@ -111,8 +111,20 @@ func TestChainOf(t *testing.T) {
 	env := envelope(t, testTenant, "agents.run.failed.v1", 2, nil, nil)
 	var head eventHead
 	_ = json.Unmarshal(env, &head)
-	if got := chainOf(map[string]string{eventDocField: string(env)}); got != (eventChain{causedBy: head.ID, depth: 3}) {
-		t.Errorf("chainOf = %+v, want the event id at depth 3", got)
+	if got := chainOf(map[string]string{eventDocField: string(env)}); got != (eventChain{causedBy: head.ID, depth: 3, linkRun: "r-1"}) {
+		t.Errorf("chainOf = %+v, want the event id at depth 3 from run r-1", got)
+	}
+	// An agent's event links the run it acted from, not the run it is about.
+	acting, err := stampChain(env, agentsclient.RunChain{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	_ = json.Unmarshal(acting, &doc)
+	doc["koraactingrun"] = "r-acting"
+	acting, _ = json.Marshal(doc)
+	if got := chainOf(map[string]string{eventDocField: string(acting)}); got.linkRun != "r-acting" {
+		t.Errorf("chainOf linkRun = %q, want the acting run", got.linkRun)
 	}
 	if got := chainOf(map[string]string{"var.date": "x"}); got != (eventChain{}) {
 		t.Errorf("a fire with no event has chain %+v", got)
@@ -146,7 +158,7 @@ func TestHandleEvent_StartsARunWithTheChain(t *testing.T) {
 	if !ok || deps.agents.callCount() != 1 {
 		t.Fatalf("runs started = %d, want 1", deps.agents.callCount())
 	}
-	if call.causedBy != head.ID || call.chainDepth != 2 || call.triggerID != tr.ID || call.triggerKind != KindEvent {
+	if call.causedBy != head.ID || call.chainDepth != 2 || call.triggerID != tr.ID || call.triggerKind != KindEvent || call.linkRunID != "r-1" {
 		t.Errorf("start = %+v, want caused_by %s at depth 2 from event trigger %s", call, head.ID, tr.ID)
 	}
 	if !strings.Contains(call.initialMessage, "<delivery-data>") || !strings.Contains(call.initialMessage, `"error": "sandbox_lost"`) {
