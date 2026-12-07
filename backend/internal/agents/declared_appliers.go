@@ -88,7 +88,8 @@ func (a *EnvironmentApplier) Apply(ctx context.Context, item declarative.Item) (
 	switch {
 	case errors.Is(err, ErrEnvironmentSlugTaken):
 		return nameConflictResult("environment", item.Name), nil
-	case errors.Is(err, ErrInvalidEnvironment):
+	case errors.Is(err, ErrInvalidEnvironment), errors.Is(err, limits.ErrLimitExceeded):
+		// An environment over the tenant's size cap is invalid until the cap or the size changes.
 		return invalidResult(err), nil
 	case err != nil:
 		return declarative.Result{}, fmt.Errorf("apply environment %q: %w", item.Name, err)

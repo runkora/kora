@@ -23,6 +23,7 @@ var (
 	errSpanCreateEnvironment              = errors.New("create environment")
 	errSpanCreateRun                      = errors.New("create run")
 	errSpanCreateSandboxPod               = errors.New("create sandbox pod")
+	errSpanListSandboxPods                = errors.New("list sandbox pods")
 	errSpanDeleteDraft                    = errors.New("delete draft")
 	errSpanDeleteEnvironment              = errors.New("delete environment")
 	errSpanTerminateRun                   = errors.New("terminate run")

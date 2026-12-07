@@ -43,10 +43,20 @@ type ExceededError struct {
 	Max int64
 	// Current is the use of the limit when the action was refused.
 	Current int64
+	// Dimension names the part of a limit that has several, such as the cpu of
+	// a sandbox size. It is empty for a count limit.
+	Dimension string
+	// MaxText and CurrentText are Max and Current as the quantity strings the
+	// tenant wrote, for a limit whose values are not counts. Max and Current
+	// hold them in base units: millicores for cpu, bytes for memory and disk.
+	MaxText, CurrentText string
 }
 
 // Error describes the refusal in the words a tenant admin reads.
 func (e *ExceededError) Error() string {
+	if e.Dimension != "" {
+		return fmt.Sprintf("the tenant %s limit for %s is %s, and %s is above it", e.display(), e.Dimension, e.MaxText, e.CurrentText)
+	}
 	return fmt.Sprintf("the tenant limit of %d %s is reached", e.Max, e.display())
 }
 
@@ -70,6 +80,11 @@ func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, er
 		"limit":   err.Limit,
 		"max":     err.Max,
 		"current": err.Current,
+	}
+	if err.Dimension != "" {
+		details["dimension"] = err.Dimension
+		details["max_text"] = err.MaxText
+		details["current_text"] = err.CurrentText
 	}
 	var apiErr *api.APIError
 	if err.Limit == RequestsPerMinute {

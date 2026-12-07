@@ -44,6 +44,7 @@ import (
 	"k8s.io/client-go/util/retry"
 
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
@@ -407,6 +408,20 @@ type Sandbox struct {
 	// Folder is the sandbox pod's UID when the node agent mounts its working folder. The
 	// session-manager waits for a mount from that pod. Empty when SandboxMount is off.
 	Folder string `json:"folder,omitempty"`
+	// SandboxesBefore is the count of the tenant's other live sandbox pods when this call
+	// created the pod under a SandboxLimit. The threshold events start from it.
+	SandboxesBefore int64 `json:"-"`
+}
+
+// SandboxLimit asks ProvisionSandbox to hold the tenant's concurrent sandbox limit around
+// the pod create (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 5).
+type SandboxLimit struct {
+	// Max is the most live sandbox pods the tenant may have.
+	Max int64
+	// Guard runs fn holding the tenant's sandbox lock, which it releases when fn returns.
+	// ProvisionSandbox calls it around the pod list and the pod create only, never the
+	// wait for the pod to become Ready.
+	Guard func(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
 // SandboxSpec is what the run's environment decides about its sandbox pod.
@@ -422,6 +437,8 @@ type SandboxSpec struct {
 	// PlaceholderEnvs names env vars set to kubeconfig.PlaceholderToken, one per
 	// granted apikey connection with config.placeholderEnv.
 	PlaceholderEnvs []string
+	// Limit holds the tenant's concurrent sandbox limit around the pod create. Nil applies none.
+	Limit *SandboxLimit
 }
 
 // Sandbox pod annotations naming its environment.
@@ -485,31 +502,9 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 		return Sandbox{}, fmt.Errorf("apply Pod patches: %w", err)
 	}
 
-	_, err = p.client.CoreV1().Pods(namespace).Create(ctx, &podVal, metav1.CreateOptions{})
-	created := err == nil
-	switch {
-	case err == nil:
-		p.logger.Info(ctx, "Sandbox pod created, waiting for ready",
-			logging.Field{Key: "run_id", Value: run.ID},
-			logging.Field{Key: "pod", Value: podName},
-			logging.Field{Key: "namespace", Value: namespace},
-		)
-	case apierrors.IsAlreadyExists(err):
-		// Reuse an existing pod if alive; replace it if dead or terminating.
-		replaced, repErr := p.replaceIfDeadSandboxPod(ctx, &podVal, namespace)
-		if repErr != nil {
-			observability.RecordFailure(span, repErr, errSpanReplaceDeadSandboxPod)
-			return Sandbox{}, repErr
-		}
-		created = replaced
-		p.logger.Info(ctx, "Sandbox pod already exists",
-			logging.Field{Key: "run_id", Value: run.ID},
-			logging.Field{Key: "pod", Value: podName},
-			logging.Field{Key: "replaced_dead_pod", Value: replaced},
-		)
-	default:
-		observability.RecordFailure(span, err, errSpanCreateSandboxPod)
-		return Sandbox{}, fmt.Errorf("create sandbox pod: %w", err)
+	created, before, err := p.createSandboxPod(ctx, span, run.ID, &podVal, namespace, spec.Limit)
+	if err != nil {
+		return Sandbox{}, err
 	}
 
 	ready, err := p.waitForPodReady(ctx, podName, namespace)
@@ -537,12 +532,96 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 		observability.RecordFailure(span, ErrEnvironmentSwitch, ErrEnvironmentSwitch)
 		return Sandbox{}, fmt.Errorf("%w; call replace_environment to switch to %q", ErrEnvironmentSwitch, spec.Environment)
 	}
-	sandbox := Sandbox{Endpoint: endpoint, ExecToken: liveToken, Created: created}
+	sandbox := Sandbox{Endpoint: endpoint, ExecToken: liveToken, Created: created, SandboxesBefore: before}
 	// A pod created before the feature was on has no folder, and nothing will mount it.
 	if p.cfg.SandboxMount && hasFolderMount(ready) {
 		sandbox.Folder = string(ready.UID)
 	}
 	return sandbox, nil
+}
+
+// createSandboxPod creates the sandbox pod, or reuses the live one an earlier attempt created, and
+// reports whether this call started it. Under a limit it takes the tenant's sandbox lock around the
+// count and the create, and before is the count of the tenant's other live sandbox pods then.
+func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string, limit *SandboxLimit) (created bool, before int64, err error) {
+	if limit == nil {
+		created, err = p.createOrReuseSandboxPod(ctx, span, runID, pod, namespace)
+		return created, 0, err
+	}
+	err = limit.Guard(ctx, func(ctx context.Context) error {
+		live, exempt, cErr := p.liveSandboxPods(ctx, namespace, pod.Name)
+		if cErr != nil {
+			observability.RecordFailure(span, cErr, errSpanListSandboxPods)
+			return cErr
+		}
+		if !exempt && live >= limit.Max {
+			exceeded := &limits.ExceededError{Limit: limits.ConcurrentSandboxes, Max: limit.Max, Current: live}
+			observability.RecordFailure(span, exceeded, limits.ErrLimitExceeded)
+			return exceeded
+		}
+		before = live
+		var createErr error
+		created, createErr = p.createOrReuseSandboxPod(ctx, span, runID, pod, namespace)
+		return createErr
+	})
+	return created, before, err
+}
+
+// liveSandboxPods counts the sandbox pods of the namespace that hold capacity: those not
+// finished and not terminating. The pod named own is left out of the count, because a replace
+// removes it before its successor starts. exempt reports that own is live, so the run already
+// has its sandbox and a retry must not be refused for it. Headroom and wake-reserve pods carry
+// no sandbox role label, and the list does not see them.
+func (p *K8sProvisioner) liveSandboxPods(ctx context.Context, namespace, own string) (live int64, exempt bool, err error) {
+	pods, err := p.client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: sandboxfolder.RoleLabel + "=" + sandboxfolder.RoleSandbox,
+	})
+	if err != nil {
+		return 0, false, fmt.Errorf("list sandbox pods: %w", err)
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if pod.DeletionTimestamp != nil || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		if pod.Name == own {
+			exempt = true
+			continue
+		}
+		live++
+	}
+	return live, exempt, nil
+}
+
+// createOrReuseSandboxPod creates the pod. A pod of the same name that is live is reused, and one
+// that is dead or terminating is replaced.
+func (p *K8sProvisioner) createOrReuseSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string) (bool, error) {
+	_, err := p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{})
+	switch {
+	case err == nil:
+		p.logger.Info(ctx, "Sandbox pod created, waiting for ready",
+			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "pod", Value: pod.Name},
+			logging.Field{Key: "namespace", Value: namespace},
+		)
+		return true, nil
+	case apierrors.IsAlreadyExists(err):
+		// Reuse an existing pod if alive; replace it if dead or terminating.
+		replaced, repErr := p.replaceIfDeadSandboxPod(ctx, pod, namespace)
+		if repErr != nil {
+			observability.RecordFailure(span, repErr, errSpanReplaceDeadSandboxPod)
+			return false, repErr
+		}
+		p.logger.Info(ctx, "Sandbox pod already exists",
+			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "pod", Value: pod.Name},
+			logging.Field{Key: "replaced_dead_pod", Value: replaced},
+		)
+		return replaced, nil
+	default:
+		observability.RecordFailure(span, err, errSpanCreateSandboxPod)
+		return false, fmt.Errorf("create sandbox pod: %w", err)
+	}
 }
 
 // errSandboxUnusable reports a sandbox pod that exists but cannot serve the

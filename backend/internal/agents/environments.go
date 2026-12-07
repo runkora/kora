@@ -247,7 +247,13 @@ type EnvironmentService struct {
 	authoring authoringSwitch
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
+	// tenantLimits supplies the tenant's sandbox size cap; nil applies none.
+	tenantLimits limitSource
 }
+
+// SetTenantLimits installs the source of the tenant's sandbox size cap. Without it an
+// environment is held to the install-wide maximum only.
+func (s *EnvironmentService) SetTenantLimits(src limitSource) { s.tenantLimits = src }
 
 // SetScopeResolver installs the resolver that checks connector actions.
 func (s *EnvironmentService) SetScopeResolver(r *ScopeResolver) { s.resolver = r }
@@ -410,7 +416,15 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 }
 
 // validate checks the fields and that the named SandboxImage is valid.
+// A size above the tenant's cap returns a *limits.ExceededError naming the dimension; it is the
+// smaller of the cap and EnvironmentSizes.Max that refuses.
 func (s *EnvironmentService) validate(ctx context.Context, env Environment) error {
+	if err := env.Size.positive(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
+	}
+	if exceeded := exceedsSizeCap(env.Size, sandboxSizeCap(s.tenantLimits, env.TenantID), s.cfg.EnvironmentSizes.Max); exceeded != nil {
+		return exceeded
+	}
 	if err := env.Validate(s.cfg.EnvironmentSizes.Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}

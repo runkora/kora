@@ -26,6 +26,17 @@ var errNotifierUnexpectedStatus = errors.New("kora-agents returned unexpected st
 // chose. Its message tells the agent why. Retrying does not help.
 var ErrEnvironmentRejected = errors.New("environment refused")
 
+// ErrSandboxLimit means kora-agents refused the sandbox because the tenant is at its concurrent
+// sandbox limit or the environment is above its size cap. The limit does not lift on a retry, so
+// provisioning stops, and the message tells the agent which limit refused.
+var ErrSandboxLimit = errors.New("sandbox limit reached")
+
+// sandboxRefused reports an error that kora-agents answered with a refusal that a retry cannot
+// change: a refused environment choice or a tenant limit. It leaves the sandbox as it was.
+func sandboxRefused(err error) bool {
+	return errors.Is(err, ErrEnvironmentRejected) || errors.Is(err, ErrSandboxLimit)
+}
+
 // ErrSandboxUnschedulable means no node could place the sandbox pod. Its message carries the scheduler's reason.
 var ErrSandboxUnschedulable = errors.New("no node can run the sandbox")
 
@@ -220,6 +231,8 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 			switch {
 			case resp.StatusCode == http.StatusConflict:
 				return Sandbox{}, fmt.Errorf("%w: %s", ErrEnvironmentRejected, apiErr.Message)
+			case apiErr.Code == api.ErrCodeLimitExceeded:
+				return Sandbox{}, fmt.Errorf("%w: %s", ErrSandboxLimit, apiErr.Message)
 			case apiErr.Code == smclient.ErrCodeSandboxUnschedulable:
 				return Sandbox{}, &unschedulableError{reason: apiErr.Message}
 			case apiErr.Code == smclient.ErrCodeSandboxNotReady:
