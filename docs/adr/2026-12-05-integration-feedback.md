@@ -204,6 +204,7 @@ CREATE UNIQUE INDEX idx_trigger_feedback_origins_delivery ON trigger_feedback_or
 CREATE INDEX idx_trigger_feedback_origins_subject ON trigger_feedback_origins (tenant_id, integration, subject);
 CREATE INDEX idx_trigger_feedback_origins_due ON trigger_feedback_origins (next_attempt_at) WHERE next_attempt_at IS NOT NULL;
 CREATE INDEX idx_trigger_delivery_runs_run ON trigger_delivery_runs (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX idx_trigger_delivery_runs_superseded_by ON trigger_delivery_runs (superseded_by) WHERE superseded_by IS NOT NULL;
 ```
 
 *   `state` is the integration's `State`. `kora-triggers` stores it and never reads a key of it.
@@ -280,7 +281,7 @@ Failures follow these rules:
 *   No run state, run transition or dispatch waits on a write or reads its result.
 *   Each write logs the integration, the origin and the runs, and never the token.
 
-Each render that calls the provider records `triggers.feedback.write.v1` on the spine for each run whose view changed. The event carries the integration, the provider, the delivery, the run, the origin's target and an outcome of `written` or `failed`. A failed write adds a reason from `permission_denied`, `not_found`, `rate_limited`, `mint_failed` and `upstream_error`.
+Each render records `triggers.feedback.write.v1` on the spine for each run whose view changed. The event carries the integration, the provider, the delivery, the run, the origin's target and an outcome of `written` or `failed`. A failed write adds a reason from `permission_denied`, `not_found`, `rate_limited`, `mint_failed` and `upstream_error`.
 
 ### 5. GitHub
 
