@@ -21,8 +21,8 @@ An external system is a tenant-namespaced `Connection` custom resource naming an
 The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway and kora-triggers alone. It mints a token from the connection of an `Integration`. The tool-gateway sends it to the MCP server that the same `Integration` projects, and kora-triggers uses it to write feedback to the item that started a run. The `kora-egress-gateway-mint` AuthorizationPolicy admits only those two identities, and the edge does not route the path.
 
 - The endpoint returns 404 for a connection the tenant does not have and 403 for a connection no `Integration` owns.
-- A request may name `permissions`, such as `{"checks": "write"}`. The GitHub App adapter asks GitHub for those permissions alone.
-- Each caller mints only what it uses, and the endpoint refuses anything else with 403. The tool-gateway mints `github_app` connections with their whole ceiling. kora-triggers mints `slack_bot` connections, and `github_app` connections only with a non-empty `permissions` drawn from `checks`, `issues` and `pull_requests` at `write`.
+- A request may name `permissions`, such as `{"statuses": "write"}`. The GitHub App adapter asks GitHub for those permissions alone.
+- Each caller mints only what it uses, and the endpoint refuses anything else with 403. The tool-gateway mints `github_app` connections with their whole ceiling. kora-triggers mints `slack_bot` connections, and `github_app` connections only with a non-empty `permissions` drawn from `statuses`, `issues` and `pull_requests` at `write`.
 - It returns 409 when the adapter cannot mint a standalone token, a requested permission is above the connection's `permissions` ceiling, or the upstream refuses the permissions.
 - The GitHub App adapter caches each token until one minute before it expires. The egress path never returns that token.
 - The `slack_bot` adapter returns the bot token with no expiry. It serves no host and refuses every agent request.

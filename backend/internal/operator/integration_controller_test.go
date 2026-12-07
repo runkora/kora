@@ -793,8 +793,8 @@ func TestIntegrationRegistry(t *testing.T) {
 func TestIntegrationEntryFeedback(t *testing.T) {
 	github, _ := integrations.ByProvider("github")
 	gh := githubIntegration()
-	if e := integrationEntry("example", gh, github); !e.Feedback || e.FeedbackAuthor != gh.Spec.GitHub.AppID || e.FeedbackAuthor == "" {
-		t.Errorf("entry feedback %v author %q, want on with the App id", e.Feedback, e.FeedbackAuthor)
+	if e := integrationEntry("example", gh, github); !e.Feedback {
+		t.Errorf("entry feedback %v, want on", e.Feedback)
 	}
 	off := false
 	gh.Spec.Feedback = &IntegrationFeedback{Enabled: &off}

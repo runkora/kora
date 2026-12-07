@@ -53,8 +53,6 @@ type integrationRegistryEntry struct {
 	// Feedback is spec.feedback.enabled for a provider that writes feedback,
 	// and false for a refused spec.
 	Feedback bool `json:"feedback"`
-	// FeedbackAuthor is the provider's id of the account feedback writes as.
-	FeedbackAuthor string `json:"feedback_author,omitempty"`
 	// APIURL is the provider's API base URL after the declared override.
 	APIURL string `json:"api_url"`
 }
@@ -209,7 +207,6 @@ func integrationEntry(tenantID string, integ *Integration, def integrations.Defi
 	if def.Feedback != nil {
 		feedback := integ.Spec.Feedback
 		entry.Feedback = feedback == nil || feedback.Enabled == nil || *feedback.Enabled
-		entry.FeedbackAuthor = def.Feedback.Author(spec)
 	}
 	if def.Accounts != nil {
 		entry.APIURL = def.Accounts.OAuth(spec.Endpoints).APIURL

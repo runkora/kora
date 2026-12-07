@@ -364,15 +364,7 @@ func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPri
 
 	switch original.Kind {
 	case KindWebhook:
-		if err := requireRunAccessForSource(ctx, s.repo, s.agents, original.SourceID); err != nil {
-			return nil, err
-		}
-		// A replay names who the original named, whatever the links say now.
-		dup, _, err := s.redeliverWebhook(ctx, tenantID, original, rootID, callerPrincipalID, original.Sender, nil)
-		if err != nil {
-			return nil, err
-		}
-		return &RedeliverResponse{DeliveryID: dup.ID, RedeliveryOf: rootID}, nil
+		return s.redeliverWebhook(ctx, tenantID, original, rootID, callerPrincipalID)
 	case KindManual:
 		return s.redeliverManual(ctx, tenantID, original, rootID, callerPrincipalID)
 	case KindEvent:
@@ -392,26 +384,22 @@ func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPri
 // That is the point of the endpoint: the usual reason to replay is that the
 // cause was fixed, and replaying against the old configuration would replay the
 // failure with it.
-//
-// The replay names sender, goes to the triggers considers admits (all when nil),
-// and reports whether a trigger queued a fire.
-func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, original *Delivery, rootID, firedBy string,
-	sender *DeliverySender, considers func(Trigger) bool) (dup *Delivery, queued bool, err error) {
+func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, original *Delivery, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
 	if original.PayloadPurged || len(original.Payload) == 0 {
-		return nil, false, fmt.Errorf("%w: this delivery's payload is no longer stored, so there is nothing to replay", ErrNotRedeliverable)
+		return nil, fmt.Errorf("%w: this delivery's payload is no longer stored, so there is nothing to replay", ErrNotRedeliverable)
 	}
 	src, err := s.repo.GetSource(ctx, tenantID, original.SourceID)
 	if err != nil {
 		if errors.Is(err, ErrSourceNotFound) {
-			return nil, false, fmt.Errorf("%w: the source this delivery arrived on no longer exists", ErrNotRedeliverable)
+			return nil, fmt.Errorf("%w: the source this delivery arrived on no longer exists", ErrNotRedeliverable)
 		}
-		return nil, false, err
+		return nil, err
 	}
 	if !src.Enabled {
-		return nil, false, fmt.Errorf("%w: the source this delivery arrived on is disabled", ErrNotRedeliverable)
+		return nil, fmt.Errorf("%w: the source this delivery arrived on is disabled", ErrNotRedeliverable)
 	}
 	if s.registry.standalone(src) {
-		return nil, false, fmt.Errorf("%w: the source this delivery arrived on is not connected to an integration", ErrNotRedeliverable)
+		return nil, fmt.Errorf("%w: the source this delivery arrived on is not connected to an integration", ErrNotRedeliverable)
 	}
 	// A payload that arrived before the current signing secret was issued is
 	// not replayable. Replay is the one path that re-runs a stored body without
@@ -420,18 +408,21 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	// before the rotation would re-run, under the platform's own authority,
 	// something the rotation was meant to render unusable.
 	if src.SecretRotatedAt != nil && original.ReceivedAt.Before(*src.SecretRotatedAt) {
-		return nil, false, fmt.Errorf("%w: this payload arrived before the source's current signing secret was issued", ErrNotRedeliverable)
+		return nil, fmt.Errorf("%w: this payload arrived before the source's current signing secret was issued", ErrNotRedeliverable)
 	}
 	adapter, err := s.registry.ForSource(*src)
 	if err != nil {
-		return nil, false, err
+		return nil, err
+	}
+	if err := requireRunAccessForSource(ctx, s.repo, s.agents, src.ID); err != nil {
+		return nil, err
 	}
 
 	// No signature check. The body was verified when it first arrived and has
 	// been stored under the platform's control since; re-verifying would fail
 	// for any source whose secret has been rotated, which is exactly the kind of
 	// fix that precedes a replay.
-	dup = &Delivery{
+	dup := &Delivery{
 		ID:                 uuid.NewString(),
 		TenantID:           tenantID,
 		SourceID:           src.ID,
@@ -442,28 +433,30 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 		PayloadExcerpt:     original.PayloadExcerpt,
 		Payload:            original.Payload,
 		PayloadBytes:       original.PayloadBytes,
-		FiredBy:            firedBy,
+		FiredBy:            callerPrincipalID,
 		RedeliveryOf:       &rootID,
-		Sender:             sender,
+		// A replay names who the original named, whatever the links say now.
+		Sender: original.Sender,
 	}
 	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
-		return nil, false, fmt.Errorf("record redelivery: %w", err)
+		return nil, fmt.Errorf("record redelivery: %w", err)
 	}
 
 	s.logger.Info(ctx, "webhook delivery replayed",
 		logging.Field{Key: "delivery_id", Value: dup.ID},
 		logging.Field{Key: "redelivery_of", Value: rootID},
-		logging.Field{Key: "requested_by", Value: firedBy},
+		logging.Field{Key: "requested_by", Value: callerPrincipalID},
 	)
 
 	// Inline, before the replay is acknowledged: the same durability rule as
 	// ingest. A crash before the rows exist means no 2xx and the caller can
 	// retry, rather than a replay the platform reported accepted and then lost.
-	queued = s.fanOut(context.WithoutCancel(ctx), *src, adapter, arrival{
+	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
 		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
 		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
-	}, considers)
-	return dup, queued, nil
+	})
+
+	return &RedeliverResponse{DeliveryID: dup.ID, RedeliveryOf: rootID}, nil
 }
 
 // redeliverManual replays a manual fire with the values it was given, validated

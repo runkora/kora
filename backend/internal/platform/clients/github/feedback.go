@@ -5,64 +5,21 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 )
 
-// CheckRun is the writable part of a check run. Conclusion is set only with
-// status completed.
-type CheckRun struct {
-	Name       string           `json:"name,omitempty"`
-	HeadSHA    string           `json:"head_sha,omitempty"`
-	Status     string           `json:"status"`
-	Conclusion string           `json:"conclusion,omitempty"`
-	DetailsURL string           `json:"details_url,omitempty"`
-	ExternalID string           `json:"external_id,omitempty"`
-	Output     *CheckRunOutput  `json:"output,omitempty"`
-	Actions    []CheckRunAction `json:"actions"`
-}
-
-// CheckRunOutput is the title and summary GitHub shows on a check run.
-type CheckRunOutput struct {
-	Title   string `json:"title"`
-	Summary string `json:"summary"`
-}
-
-// CheckRunAction is a button on a check run.
-type CheckRunAction struct {
-	Label       string `json:"label"`
+// CommitStatus is a commit status. GitHub keeps the latest status per Context.
+type CommitStatus struct {
+	State       string `json:"state"`
+	TargetURL   string `json:"target_url,omitempty"`
 	Description string `json:"description"`
-	Identifier  string `json:"identifier"`
+	Context     string `json:"context"`
 }
 
-// CheckRunRef is a check run's id and external id.
-type CheckRunRef struct {
-	ID         int64  `json:"id"`
-	ExternalID string `json:"external_id"`
-}
-
-// CreateCheckRun creates a check run.
-func (c *Client) CreateCheckRun(ctx context.Context, token, owner, repo string, run CheckRun) (CheckRunRef, error) {
-	var out CheckRunRef
-	err := c.send(ctx, token, http.MethodPost, "/repos/{owner}/{repo}/check-runs", []string{owner, repo}, nil, run, &out)
-	return out, err
-}
-
-// UpdateCheckRun updates the check run with id.
-func (c *Client) UpdateCheckRun(ctx context.Context, token, owner, repo string, id int64, run CheckRun) error {
-	return c.send(ctx, token, http.MethodPatch, "/repos/{owner}/{repo}/check-runs/{id}",
-		[]string{owner, repo, strconv.FormatInt(id, 10)}, nil, run, nil)
-}
-
-// ListCheckRuns returns the check runs of the App appID named name on the commit sha.
-func (c *Client) ListCheckRuns(ctx context.Context, token, owner, repo, sha, name, appID string) ([]CheckRunRef, error) {
-	var out struct {
-		CheckRuns []CheckRunRef `json:"check_runs"`
-	}
-	query := url.Values{"check_name": {name}, "app_id": {appID}, "filter": {"all"}, "per_page": {"100"}}
-	err := c.send(ctx, token, http.MethodGet, "/repos/{owner}/{repo}/commits/{sha}/check-runs", []string{owner, repo, sha}, query, nil, &out)
-	return out.CheckRuns, err
+// CreateCommitStatus sets a status on the commit sha.
+func (c *Client) CreateCommitStatus(ctx context.Context, token, owner, repo, sha string, status CommitStatus) error {
+	return c.send(ctx, token, http.MethodPost, "/repos/{owner}/{repo}/statuses/{sha}", []string{owner, repo, sha}, nil, status, nil)
 }
 
 // The items a reaction can be on, as the path under a repository.

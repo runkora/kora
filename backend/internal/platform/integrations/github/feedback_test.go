@@ -59,57 +59,52 @@ func TestFeedbackOrigin(t *testing.T) {
 }
 
 func run(id, agent string, phase integrations.Phase, outcome integrations.Outcome) integrations.RunView {
-	return integrations.RunView{RunID: id, Agent: agent, URL: "https://console.example/agents/" + agent + "/runs/" + id, Phase: phase, Outcome: outcome}
+	return integrations.RunView{RunID: id, Agent: agent, URL: "https://console.example/agents/" + agent + "/runs/" + id, Phase: phase, Outcome: outcome, Started: true}
 }
 
-func TestCheckRun(t *testing.T) {
+func TestCommitStatus(t *testing.T) {
 	tests := []struct {
-		name                      string
-		runs                      []integrations.RunView
-		status, conclusion, title string
-		stop                      bool
-		target                    string
+		name               string
+		runs               []integrations.RunView
+		state, description string
+		target             string
 	}{
-		{"queued", []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")}, "queued", "", "Queued", false, "r1"},
-		{"working", []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}, "in_progress", "", "Working", true, "r1"},
-		{"waiting", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "completed", "success", "Waiting for a reply", false, "r1"},
-		{"waiting after an errored turn", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "completed", "failure", "Waiting for a reply", false, "r1"},
-		{"succeeded", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)}, "completed", "success", "Succeeded", false, "r1"},
-		{"failed", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "completed", "failure", "Failed", false, "r1"},
-		{"budget", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeActionRequired)}, "completed", "action_required", "Needs attention", false, "r1"},
-		{"cancelled", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeCancelled)}, "completed", "cancelled", "Cancelled", false, "r1"},
-		{"cancelled beside a success", []integrations.RunView{
+		{"queued", []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")}, "pending", "Queued", "r1"},
+		{"working", []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}, "pending", "Working", "r1"},
+		{"waiting", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "pending", "Waiting in Example Agents", "r1"},
+		{"waiting after a failed turn", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "pending", "Waiting in Example Agents", "r1"},
+		{"waiting after a guardrail pause", []integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeActionRequired)}, "pending", "Waiting in Example Agents", "r1"},
+		{"succeeded", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)}, "success", "Succeeded", "r1"},
+		{"failed, or ended after a failed turn", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "failure", "Failed", "r1"},
+		{"budget or guardrail", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeActionRequired)}, "error", "Needs attention", "r1"},
+		{"terminated", []integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeCancelled)}, "error", "Stopped", "r1"},
+		{"terminated beside a success", []integrations.RunView{
 			run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeCancelled), run("r2", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess),
-		}, "completed", "success", "Succeeded", false, "r2"},
+		}, "success", "Succeeded", "r2"},
+		{"one run waiting beside a newer ended run", []integrations.RunView{
+			run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess), run("r2", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess),
+		}, "pending", "Waiting in Example Agents", "r1"},
 		{"one run still working", []integrations.RunView{
 			run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "rev", integrations.PhaseEnded, integrations.OutcomeFailure),
-		}, "in_progress", "", "Working", true, "r1"},
+		}, "pending", "Working", "r1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := checkRun("origin-1", tt.runs)
-			if got.Status != tt.status || got.Conclusion != tt.conclusion || got.Output.Title != tt.title {
-				t.Errorf("checkRun = %s/%s %q, want %s/%s %q", got.Status, got.Conclusion, got.Output.Title, tt.status, tt.conclusion, tt.title)
-			}
-			if (len(got.Actions) == 1 && got.Actions[0] == stopAction) != tt.stop || (!tt.stop && len(got.Actions) != 0) {
-				t.Errorf("actions = %+v, want stop %v", got.Actions, tt.stop)
-			}
-			if got.ExternalID != "origin-1/"+tt.target || !strings.HasSuffix(got.DetailsURL, "/runs/"+tt.target) {
-				t.Errorf("external_id %q details_url %q, want run %s", got.ExternalID, got.DetailsURL, tt.target)
+			got := commitStatus("Example Agents", tt.runs)
+			if got.State != tt.state || got.Description != tt.description || !strings.HasSuffix(got.TargetURL, "/runs/"+tt.target) {
+				t.Errorf("commitStatus = %+v, want %s %q linked to %s", got, tt.state, tt.description, tt.target)
 			}
 		})
 	}
 }
 
 // standIn is a GitHub API that records each request, answers status when set,
-// and creates check run 555 and reaction 777.
+// and creates reaction 777.
 type standIn struct {
 	mu       sync.Mutex
 	requests []string
 	bodies   []map[string]any
 	status   int
-	// checks are the check runs on the commit, by App id.
-	checks map[string]string
 }
 
 func (s *standIn) serve(t *testing.T) integrations.Writer {
@@ -125,11 +120,6 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 		switch {
 		case s.status != 0:
 			w.WriteHeader(s.status)
-		case r.Method == http.MethodGet:
-			_, _ = io.WriteString(w, `{"check_runs": [`+s.checks[r.URL.Query().Get("app_id")]+`]}`)
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/check-runs"):
-			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"id": 555}`)
 		case r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, `{"id": 777}`)
@@ -155,7 +145,7 @@ func TestPermissions(t *testing.T) {
 		fields map[string]string
 		want   string
 	}{
-		{map[string]string{"head_sha": "abc123"}, "checks"},
+		{map[string]string{"head_sha": "abc123"}, "statuses"},
 		{map[string]string{"on": ghclient.ReactionOnIssue}, "issues"},
 		{map[string]string{"on": ghclient.ReactionOnIssueComment}, "issues"},
 		{map[string]string{"on": ghclient.ReactionOnReviewComment}, "pull_requests"},
@@ -167,121 +157,169 @@ func TestPermissions(t *testing.T) {
 	}
 }
 
-func (s *standIn) take() []string {
+func (s *standIn) take() ([]string, []map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.requests
+	requests, bodies := s.requests, s.bodies
 	s.requests, s.bodies = nil, nil
-	return out
+	return requests, bodies
 }
 
-func checkOrigin(id string, superseded bool) integrations.Origin {
+func statusOrigin(superseded bool) integrations.Origin {
 	return integrations.Origin{
-		ID: id, Superseded: superseded, Fields: map[string]string{"repository": "example-org/api", "head_sha": "abc123", "id": "7"},
+		Superseded: superseded, Fields: map[string]string{"repository": "example-org/api", "head_sha": "abc123", "id": "7"},
 	}
 }
 
-const (
-	listChecks = "GET /repos/example-org/api/commits/abc123/check-runs"
-	postCheck  = "POST /repos/example-org/api/check-runs"
-)
+const postStatus = "POST /repos/example-org/api/statuses/abc123"
 
-func checkWriter(w integrations.Writer) integrations.Writer {
-	w.Author = "42"
-	return w
-}
-
-// A check run is created, then updated by its kept id only when it changed. A
-// lost create is found among kora's App's check runs, never another App's.
-func TestRenderChecks_CreateThenUpdate(t *testing.T) {
+// Each agent gets one status, named by the product and the agent and linked to
+// the run. A render writes only the statuses that changed.
+func TestRenderStatuses_WritesOnlyChanges(t *testing.T) {
 	s := &standIn{}
-	w := checkWriter(s.serve(t))
+	w := s.serve(t)
 	runs := []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, ""), run("r2", "triage", integrations.PhaseWorking, integrations.OutcomeSuccess)}
-	state, err := definition{}.Render(context.Background(), w, checkOrigin("d1", false), runs)
-	if err != nil || state["check/rev"] != "555" || state["check/triage"] != "555" {
-		t.Fatalf("Render = %v, %v", state, err)
+	origin := statusOrigin(false)
+	state, err := definition{}.Render(context.Background(), w, origin, runs)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := s.take(); strings.Join(got, ",") != strings.Join([]string{listChecks, postCheck, listChecks, postCheck}, ",") {
-		t.Errorf("requests = %v, want a lookup and a create per agent", got)
+	requests, bodies := s.take()
+	if strings.Join(requests, ",") != postStatus+","+postStatus || bodies[0]["context"] != "Example Agents / rev" ||
+		bodies[1]["target_url"] != runs[1].URL || bodies[1]["state"] != "pending" {
+		t.Errorf("requests = %v, bodies %v, want a pending status per agent", requests, bodies)
 	}
-	origin := checkOrigin("d1", false)
 	origin.State = state
 	runs[0].Phase, runs[0].Outcome = integrations.PhaseEnded, integrations.OutcomeSuccess
-	if state, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil || !strings.HasPrefix(state["sent/rev"], "completed|") {
-		t.Fatalf("Render = %v, %v", state, err)
+	if state, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil {
+		t.Fatal(err)
 	}
-	if got := s.take(); strings.Join(got, ",") != "PATCH /repos/example-org/api/check-runs/555" {
-		t.Errorf("requests = %v, want the changed check run updated by id and the unchanged one left", got)
+	if requests, bodies = s.take(); len(requests) != 1 || bodies[0]["context"] != "Example Agents / rev" || bodies[0]["state"] != "success" {
+		t.Errorf("requests = %v, bodies %v, want only the changed status written", requests, bodies)
 	}
 	origin.State = state
-	if _, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil || len(s.take()) != 0 {
-		t.Errorf("an unchanged render wrote again: %v", err)
-	}
-
-	s.checks = map[string]string{
-		"42":  `{"id": 654, "external_id": "d1/r1"}`,
-		"999": `{"id": 321, "external_id": "d2/r9"}`,
-	}
-	foreign := checkOrigin("d2", false)
-	if _, err := (definition{}).Render(context.Background(), w, foreign, runs[:1]); err != nil {
+	if _, err = (definition{}).Render(context.Background(), w, origin, runs); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.take(); strings.Join(got, ",") != listChecks+","+postCheck {
-		t.Errorf("requests = %v, want another App's check run ignored and one created", got)
-	}
-	if _, err := (definition{}).Render(context.Background(), w, checkOrigin("d1", false), runs[:1]); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.take(); strings.Join(got, ",") != listChecks+",PATCH /repos/example-org/api/check-runs/654" {
-		t.Errorf("requests = %v, want kora's lost check run found and updated", got)
+	if requests, _ = s.take(); len(requests) != 0 {
+		t.Errorf("an unchanged render wrote %v", requests)
 	}
 }
 
-// A superseded origin skips its open check runs once, leaves a completed one, then writes nothing.
-func TestRenderChecks_Superseded(t *testing.T) {
+// A superseded origin marks its pending statuses once, leaves an ended one and
+// an agent it never wrote, then writes nothing.
+func TestRenderStatuses_Superseded(t *testing.T) {
 	s := &standIn{}
-	w := checkWriter(s.serve(t))
-	runs := []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "triage", integrations.PhaseEnded, integrations.OutcomeSuccess)}
-	origin := checkOrigin("d1", true)
-	origin.State = integrations.State{"check/rev": "11", "check/triage": "12", "sent/triage": "completed|success|d1/r2|Succeeded"}
+	w := s.serve(t)
+	runs := []integrations.RunView{
+		run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess), run("r2", "triage", integrations.PhaseEnded, integrations.OutcomeSuccess),
+		run("r3", "docs", integrations.PhaseWorking, integrations.OutcomeSuccess),
+	}
+	origin := statusOrigin(true)
+	origin.State = integrations.State{"sent/rev": "pending|Working", "sent/triage": "success|Succeeded"}
 	state, err := definition{}.Render(context.Background(), w, origin, runs)
 	if err != nil || state["superseded"] == "" {
 		t.Fatalf("Render = %v, %v", state, err)
 	}
-	if got := s.take(); strings.Join(got, ",") != "PATCH /repos/example-org/api/check-runs/11" {
-		t.Fatalf("requests = %v, want only the open check run skipped", got)
+	requests, bodies := s.take()
+	if len(requests) != 1 || bodies[0]["context"] != "Example Agents / rev" || bodies[0]["state"] != "success" ||
+		bodies[0]["description"] != "Superseded by a newer commit." {
+		t.Fatalf("requests = %v, bodies %v, want only the pending status superseded", requests, bodies)
 	}
 	origin.State = state
-	if _, err := (definition{}).Render(context.Background(), w, origin, runs); err != nil || len(s.take()) != 0 {
-		t.Errorf("a superseded origin wrote again: %v", err)
+	if _, err := (definition{}).Render(context.Background(), w, origin, runs); err != nil {
+		t.Fatal(err)
 	}
-	if supersededCheck.Conclusion != "skipped" || supersededCheck.Status != "completed" {
-		t.Errorf("superseded check = %+v", supersededCheck)
+	if requests, _ = s.take(); len(requests) != 0 {
+		t.Errorf("a superseded origin wrote again: %v", requests)
 	}
 }
 
-// A check_run or check_suite event is kora's when its App id is the
-// integration's. Author is the App id.
-func TestAuthored(t *testing.T) {
-	if got := (definition{}).Author(integrations.Spec{GitHub: &integrations.GitHubSpec{AppID: "42"}}); got != "42" {
-		t.Errorf("Author = %q", got)
-	}
-	tests := []struct {
-		event, body string
-		want        bool
+// A run that goes idle keeps its status pending, and the status completes only
+// when the run ends, with the outcome of a failed turn.
+func TestRenderStatuses_CompleteAtRunEnd(t *testing.T) {
+	s := &standIn{}
+	w := s.serve(t)
+	origin := statusOrigin(false)
+	for _, step := range []struct {
+		phase   integrations.Phase
+		outcome integrations.Outcome
+		want    string
 	}{
-		{"check_run", `{"check_run": {"app": {"id": 42}}}`, true},
-		{"check_suite", `{"check_suite": {"app": {"id": 42}}}`, true},
-		{"check_run", `{"check_run": {"app": {"id": 7}}}`, false},
-		{"pull_request", `{"check_run": {"app": {"id": 42}}}`, false},
-	}
-	for _, tt := range tests {
-		if got := (definition{}).Authored(tt.event, decodeBody([]byte(tt.body)), "42"); got != tt.want {
-			t.Errorf("Authored(%s, %s) = %v, want %v", tt.event, tt.body, got, tt.want)
+		{integrations.PhaseWorking, integrations.OutcomeSuccess, "pending"},
+		{integrations.PhaseWaiting, integrations.OutcomeSuccess, "pending"},
+		{integrations.PhaseWorking, integrations.OutcomeSuccess, "pending"},
+		{integrations.PhaseWaiting, integrations.OutcomeFailure, "pending"},
+		{integrations.PhaseEnded, integrations.OutcomeFailure, "failure"},
+	} {
+		state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", step.phase, step.outcome)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		origin.State = state
+		if _, bodies := s.take(); len(bodies) == 0 || bodies[len(bodies)-1]["state"] != step.want {
+			t.Errorf("%s/%s wrote %v, want %s", step.phase, step.outcome, bodies, step.want)
 		}
 	}
-	if (definition{}).Authored("check_run", decodeBody([]byte(`{"check_run": {"app": {"id": 42}}}`)), "") {
-		t.Error("an integration with no App id authored an event")
+}
+
+// A status origin writes statuses only for the runs its delivery started. A run
+// it joined already has a status from the delivery that started it.
+func TestRenderStatuses_JoinedRunGetsNone(t *testing.T) {
+	s := &standIn{}
+	w := s.serve(t)
+	joined := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)
+	joined.Started = false
+	state, err := definition{}.Render(context.Background(), w, statusOrigin(false), []integrations.RunView{joined})
+	if err != nil || len(state) != 0 {
+		t.Fatalf("Render = %v, %v", state, err)
+	}
+	if requests, _ := s.take(); len(requests) != 0 {
+		t.Errorf("requests = %v, want no status for a joined run", requests)
+	}
+}
+
+// A push that joins a run writes the run's status on its own new commit, pending
+// and then the run's end, since no other delivery writes to that commit.
+func TestRenderStatuses_JoinedPushGetsItsOwn(t *testing.T) {
+	s := &standIn{}
+	w := s.serve(t)
+	push := statusOrigin(false)
+	push.Replaces, push.Fields["head_sha"] = true, "def456"
+	joined := run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)
+	joined.Started = false
+	for _, want := range []string{"pending", "success"} {
+		state, err := definition{}.Render(context.Background(), w, push, []integrations.RunView{joined})
+		if err != nil {
+			t.Fatal(err)
+		}
+		push.State = state
+		requests, bodies := s.take()
+		if len(requests) != 1 || requests[0] != "POST /repos/example-org/api/statuses/def456" || bodies[0]["state"] != want {
+			t.Errorf("requests = %v, bodies %v, want %s on the push's commit", requests, bodies, want)
+		}
+		joined.Phase = integrations.PhaseEnded
+	}
+}
+
+// The GitHub reaction keeps eyes while a run works or waits, shows confused
+// once a turn failed, and rocket once every run ended well.
+func TestReactionContent(t *testing.T) {
+	for _, tc := range []struct {
+		runs []integrations.RunView
+		want string
+	}{
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeSuccess)}, "eyes"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseWaiting, integrations.OutcomeFailure)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeFailure)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeActionRequired)}, "confused"},
+		{[]integrations.RunView{run("r1", "rev", integrations.PhaseEnded, integrations.OutcomeSuccess)}, "rocket"},
+	} {
+		if got := reactions[integrations.Reaction(tc.runs)]; got != tc.want {
+			t.Errorf("reaction for %s/%s = %s, want %s", tc.runs[0].Phase, tc.runs[0].Outcome, got, tc.want)
+		}
 	}
 }
 
@@ -313,7 +351,7 @@ func TestRenderReactionRemovesAStray(t *testing.T) {
 		return ghclient.NewClient(baseURL, logger)
 	}
 	w := integrations.Writer{Token: "tok", APIURL: srv.URL, Logger: logging.NewLoggerWithOutput(io.Discard)}
-	origin := integrations.Origin{ID: "d1", Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "1001"}}
+	origin := integrations.Origin{Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "1001"}}
 
 	state, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)})
 	if err == nil || state["reaction_pending"] == "" {
@@ -328,36 +366,12 @@ func TestRenderReactionRemovesAStray(t *testing.T) {
 	}
 }
 
-// Stop and Re-run on a check run name the delivery and run of its external id.
-func TestInteraction(t *testing.T) {
-	body := func(action, identifier, externalID string) string {
-		return `{"action":"` + action + `","requested_action":{"identifier":"` + identifier + `"},"check_run":{"id":555,"external_id":"` + externalID + `"}}`
-	}
-	tests := []struct {
-		name, event, body string
-		want              *integrations.Interaction
-	}{
-		{"stop", "check_run", body("requested_action", "stop", "d1/r1"), &integrations.Interaction{DeliveryID: "d1", RunID: "r1", Kind: integrations.InteractionStop}},
-		{"re-run", "check_run", body("rerequested", "", "d1/r1"), &integrations.Interaction{DeliveryID: "d1", RunID: "r1", Kind: integrations.InteractionRerun}},
-		{"another button", "check_run", body("requested_action", "fix", "d1/r1"), nil},
-		{"a completed check run", "check_run", body("completed", "", "d1/r1"), nil},
-		{"an external id with no run", "check_run", body("rerequested", "", "d1"), nil},
-		{"a check suite", "check_suite", body("rerequested", "", "d1/r1"), nil},
-	}
-	for _, tt := range tests {
-		got, ok := definition{}.Interaction(tt.event, decodeBody([]byte(tt.body)))
-		if ok != (tt.want != nil) || (ok && got != *tt.want) {
-			t.Errorf("%s: Interaction = %+v, %v, want %+v", tt.name, got, ok, tt.want)
-		}
-	}
-}
-
 // One reaction shows every run. A changed state removes the reaction kora
 // added and adds the new one. The same state writes nothing.
 func TestRenderReaction(t *testing.T) {
 	s := &standIn{}
 	w := s.serve(t)
-	origin := integrations.Origin{ID: "d1", Fields: map[string]string{
+	origin := integrations.Origin{Fields: map[string]string{
 		"repository": "example-org/api", "on": "/issues/comments/{id}/reactions", "id": "1001",
 	}}
 	working := []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)}
@@ -366,8 +380,11 @@ func TestRenderReaction(t *testing.T) {
 		t.Fatalf("Render = %v, %v", state, err)
 	}
 	origin.State = state
-	if _, err := (definition{}).Render(context.Background(), w, origin, working); err != nil || len(s.take()) != 1 {
-		t.Fatalf("the same reaction wrote again: %v", err)
+	if _, err := (definition{}).Render(context.Background(), w, origin, working); err != nil {
+		t.Fatal(err)
+	}
+	if requests, _ := s.take(); len(requests) != 1 {
+		t.Fatalf("the same reaction wrote again: %v", requests)
 	}
 
 	// A failed run wins over a waiting one.
@@ -382,7 +399,7 @@ func TestRenderReaction(t *testing.T) {
 		"DELETE /repos/example-org/api/issues/comments/1001/reactions/777",
 		"POST /repos/example-org/api/issues/comments/1001/reactions",
 	}
-	if got := s.take(); strings.Join(got, ",") != strings.Join(want, ",") || state["reaction_content"] != "confused" {
+	if got, _ := s.take(); strings.Join(got, ",") != strings.Join(want, ",") || state["reaction_content"] != "confused" {
 		t.Errorf("requests = %v, state %v, want the reaction replaced with confused", got, state)
 	}
 }
@@ -401,7 +418,7 @@ func TestRenderErrorClasses(t *testing.T) {
 	for _, tt := range tests {
 		s := &standIn{status: tt.status}
 		w := s.serve(t)
-		_, err := definition{}.Render(context.Background(), w, checkOrigin("d1", false), []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")})
+		_, err := definition{}.Render(context.Background(), w, statusOrigin(false), []integrations.RunView{run("r1", "rev", integrations.PhaseQueued, "")})
 		if !errors.Is(err, tt.want) {
 			t.Errorf("status %d: err = %v, want %v", tt.status, err, tt.want)
 		}

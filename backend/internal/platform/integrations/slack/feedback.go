@@ -52,12 +52,6 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 // Permissions is nil: a bot token cannot be narrowed.
 func (definition) Permissions(integrations.Origin) map[string]string { return nil }
 
-// Author is "": a bot's messages already match no trigger.
-func (definition) Author(integrations.Spec) string { return "" }
-
-// Authored is false: see Author.
-func (definition) Authored(string, any, string) bool { return false }
-
 // newClient is the address-checked Slack client. Tests replace it to reach a local server.
 var newClient = slackclient.NewClient
 
