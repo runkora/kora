@@ -47,6 +47,16 @@ spec:
       to:
         - operation:
             paths: ["/api/v1/internal/declared/*"]
+    # kora-agents reads the tenant's trigger count for the usage status of its
+    # KoraTenant, and reaches only the usage count endpoints. It is not in the
+    # blanket list above: that list reaches every triggers route.
+    - from:
+        - source:
+            principals:
+              - "{{ include "kora.trustDomain" . }}/system/kora-agents"
+      to:
+        - operation:
+            paths: ["/api/v1/internal/usage/*"]
     {{- if .Values.triggers.authorizationPolicy.metricsScraperPrincipals }}
     # Prometheus /metrics scrape traffic, scoped to the metrics port only: the
     # metrics endpoint carries no trigger-management authority, so a

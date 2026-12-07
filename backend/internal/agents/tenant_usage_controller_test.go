@@ -57,11 +57,16 @@ var claimsFromHeaders = mw.NewMiddleware(func(next http.Handler) http.Handler {
 
 var usageRoutes = []routescopes.RouteScope{{PathPrefix: "/api/v1/tenant/usage", Method: "GET", RequiredScope: "platform:limits:read"}}
 
+// activeTenants is the registry's list of active tenants.
+type activeTenants []string
+
+func (a activeTenants) TenantIDs() []string { return a }
+
 func usageServer(t *testing.T, reader tenantUsageReader) *httptest.Server {
 	t.Helper()
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	eval := limitsReadEvaluator{holders: map[string]bool{"admin": true}}
-	c := NewTenantUsageController(reader, claimsFromHeaders, eval, usageRoutes, "", logger)
+	c := NewTenantUsageController(reader, activeTenants{"acme", "other"}, claimsFromHeaders, eval, usageRoutes, "", logger)
 	srv := httptest.NewServer(api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "", nil, c).Handler)
 	t.Cleanup(srv.Close)
 	return srv
@@ -111,6 +116,21 @@ func TestTenantUsageAdminReadsOwnTenant(t *testing.T) {
 	}
 	if len(reader.asked) != 1 || reader.asked[0] != "acme" {
 		t.Errorf("read tenants %v, want only the tenant in the token", reader.asked)
+	}
+}
+
+// A tenant that is not active in the registry has no usage to read, whatever its KoraTenant status still holds.
+func TestTenantUsageOfATenantNotInTheRegistryIsEmpty(t *testing.T) {
+	reader := &usageByTenant{usage: map[string]map[string]limits.Usage{
+		"suspended": {limits.Agents: {Used: 8, Limit: 10, Level: 80}},
+	}}
+	srv := usageServer(t, reader)
+	code, body := getTenantUsage(t, srv, "suspended", "admin")
+	if code != http.StatusOK || len(body["usage"]) != 0 {
+		t.Fatalf("status %d usage %v, want 200 and an empty map", code, body["usage"])
+	}
+	if len(reader.asked) != 0 {
+		t.Errorf("read the status of %v, want no read for a tenant outside the registry", reader.asked)
 	}
 }
 

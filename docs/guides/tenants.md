@@ -155,7 +155,7 @@ The `tenant.usage` tool in the kora MCP server returns the same answer.
 }
 ```
 
-The map is empty when the tenant sets no limit or `kora-agents` has not written its usage yet. The status can lag the tables by up to 15 seconds. The refusal of a create is the exact check.
+The map is empty when the tenant sets no limit, `kora-agents` has not written its usage yet, or the tenant is not active. A suspended tenant keeps its last `status.usage`, and the endpoint does not serve it. The status can lag the tables by up to 15 seconds. The refusal of a create is the exact check.
 
 The `kora-agents` ClusterRole holds `patch` on `koratenants/status` for this. `kora-triggers` and `kora-policy-service` serve the counts at `/api/v1/internal/usage/triggers` and `/api/v1/internal/usage/roles`. Only `kora-agents` may call them, the edge does not route them, and each takes the tenant as the `tenant_id` query parameter.
 

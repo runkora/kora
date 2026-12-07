@@ -4,8 +4,9 @@ policy-service serves the tenant's role count at /api/v1/internal/usage/roles
 for kora-agents, which writes it into the usage status of the tenant's
 KoraTenant (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md,
 Decision 10). The service refuses every other principal, and the mesh refuses
-them first. kora-triggers needs no matching policy: its caller allow-list
-admits kora-agents (triggers.authorizationPolicy.systemPrincipals).
+them first. kora-triggers has its own rule for the same caller and path in
+its caller allow-list (templates/triggers/authorizationpolicy.yaml), which
+admits kora-agents to the usage count endpoints only.
 
 Principals are written without "spiffe://": Istio adds it.
 */}}
