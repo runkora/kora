@@ -169,7 +169,7 @@ func TestEndpointPinsReachTheRegistries(t *testing.T) {
 	if err := json.Unmarshal([]byte(cm.Data[aggregatedConnectionsConfigMapKey]), &conns); err != nil {
 		t.Fatal(err)
 	}
-	if len(conns) != 1 || conns[0].Integration != integ.Name || conns[0].EndpointPins[host] != pin {
+	if len(conns) != 1 || conns[0].Integration != integ.Name || conns[0].Provider != integ.Spec.Provider || conns[0].Provider == "" || conns[0].EndpointPins[host] != pin {
 		t.Errorf("connections.json = %s", cm.Data[aggregatedConnectionsConfigMapKey])
 	}
 }

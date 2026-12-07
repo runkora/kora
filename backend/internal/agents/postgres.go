@@ -434,10 +434,27 @@ func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID
 	if err != nil {
 		return nil, err
 	}
-	if err := events.Publish(ctx, r.pool, event(*run)); err != nil {
-		return nil, err
+	if event != nil {
+		if err := events.Publish(ctx, r.pool, event(*run)); err != nil {
+			return nil, err
+		}
 	}
 	return linkErr, r.publishLinked(ctx, *run, link)
+}
+
+// LinkRunSources adds sources to the run and links it, with no start or join
+// (docs/adr/2026-12-07-run-linking.md, T5). A failed link is returned as linkErr
+// with the sources still recorded.
+func (r *PostgresRepository) LinkRunSources(ctx context.Context, tenantID, runID string, sources []RunSource) (linkErr, txErr error) {
+	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		var err error
+		linkErr, err = r.linkAndPublish(ctx, tenantID, runID, linkInput{own: sources}, r.lockInSavepoint(ctx, tenantID), nil)
+		return err
+	})
+	if txErr != nil {
+		return nil, txErr
+	}
+	return linkErr, nil
 }
 
 // linkOwnSources records the run's own sources and the objects its references

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -398,5 +399,32 @@ func TestPostgres_RunLinkingReferences(t *testing.T) {
 	if d := start(other, otherTenant, seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous).ID,
 		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"}); d.LinkChainID != "" || len(d.Sources) != 1 {
 		t.Errorf("reference linked across tenants: %+v", d)
+	}
+}
+
+// A pull request the egress gateway saw a run open links the run the pull request's webhook starts.
+func TestPostgres_RunLinkingObserved(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	build := startLinked(t, r, tenant, at.ID, linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-7", true))
+	pr := linkSource(RunSourcePullRequest, "github:github.com/o/r#70", true)
+	observed := pr
+	observed.Kind, observed.Origin = RunSourcePullRequest, RunSourceObserved
+	if linkErr, err := r.LinkRunSources(ctx, tenant, build.ID, []RunSource{observed}); err != nil || linkErr != nil {
+		t.Fatalf("LinkRunSources: %v, link %v", err, linkErr)
+	}
+	if s, ok := sourceByKey(reread(t, r, build.ID), pr.Object.Key); !ok || s.Origin != RunSourceObserved {
+		t.Fatalf("observed pull request = %+v, %v", s, ok)
+	}
+	review := startLinked(t, r, tenant, at.ID, pr)
+	if review.LinkChainID == "" || review.LinkChainID != reread(t, r, build.ID).LinkChainID {
+		t.Errorf("review run is not in the build run's chain")
+	}
+	if _, ok := sourceByKey(review, "atlassian:acme.atlassian.net/KORA-7"); !ok {
+		t.Error("review run did not inherit the issue")
+	}
+	if _, err := r.LinkRunSources(ctx, "other-"+tenant, build.ID, []RunSource{observed}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("objects for another tenant's run: err = %v, want ErrNotFound", err)
 	}
 }

@@ -148,8 +148,10 @@ func realMain() error {
 	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, logger)
 	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
 	selfToken := identityclient.NewClient(egc.Current.Identity.InternalURL, logger).SelfTokenSource()
-	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(
-		agentsclient.NewClient(egc.Current.Agents.InternalURL, logger), selfToken, logger))
+	agents := agentsclient.NewClient(egc.Current.Agents.InternalURL, logger)
+	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(agents, selfToken, logger))
+	objectReporter := egressgw.NewObjectReporter(agents, selfToken, logger)
+	proxyHandler.WithObjectReporter(objectReporter)
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 
@@ -236,6 +238,7 @@ func realMain() error {
 		republish()
 	})
 	go connRegistry.Watch(ctx)
+	go objectReporter.Run(ctx)
 	go caBundle.Watch(ctx)
 	go routescopes.KeepRegistered(ctx, logger, egressgw.ServiceName, registerScopes)
 

@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/runkora/kora/backend/internal/platform/brand"
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
@@ -1248,6 +1249,39 @@ func (s *RunService) AuthorizeAgentCallback(ctx context.Context, runID string) e
 	if agentSlugFromClaims(claims) != at.Slug {
 		return ErrForbidden
 	}
+	return nil
+}
+
+// ErrRunObjectsInvalid is returned for observed objects kora-agents cannot record.
+var ErrRunObjectsInvalid = errors.New("invalid run objects")
+
+// RecordRunObjects records the objects the egress gateway saw a run of the
+// tenant create, as observed sources, and links the run
+// (docs/adr/2026-12-07-run-linking.md, T5). The caller is authorized by the
+// handler. A run of another tenant is ErrNotFound.
+func (s *RunService) RecordRunObjects(ctx context.Context, runID, tenantID string, sources []RunSource) error {
+	ctx, span := agentsTracer.Start(ctx, "agents.RecordRunObjects", trace.WithAttributes(observability.RunIDKey.String(runID)))
+	defer span.End()
+	if len(sources) == 0 || len(sources) > agentsclient.MaxRunSourcesPerRequest {
+		err := fmt.Errorf("%w: send 1 to %d objects", ErrRunObjectsInvalid, agentsclient.MaxRunSourcesPerRequest)
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return err
+	}
+	for i, src := range sources {
+		if err := validateRunSource(src); err != nil || src.Object == nil {
+			err = fmt.Errorf("%w: object %d: %w", ErrRunObjectsInvalid, i, errors.Join(err, errRunObjectInvalid))
+			observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+			return err
+		}
+		sources[i].Origin = RunSourceObserved
+	}
+	span.SetAttributes(sourceSpanAttributes(sources)...)
+	linkErr, err := s.repo.LinkRunSources(ctx, tenantID, runID, sources)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanLinkRun)
+		return err
+	}
+	s.recordLinkFailure(ctx, span, runID, linkErr)
 	return nil
 }
 

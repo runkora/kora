@@ -605,6 +605,48 @@ func (c *Client) SendRunMessage(ctx context.Context, bearer, runID string, req S
 	}
 }
 
+// RecordRunObjectsRequest is the body of POST /internal/runs/{id}/objects:
+// the objects the egress gateway saw a run of tenant create.
+type RecordRunObjectsRequest struct {
+	Tenant  string      `json:"tenant"`
+	Objects []RunSource `json:"objects"`
+}
+
+// RecordRunObjects reports the objects a run created. Only the egress gateway's
+// SYSTEM token may call it (docs/adr/2026-12-07-run-linking.md, T5).
+func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req RecordRunObjectsRequest) error {
+	body, err := c.EncodeJSON(req)
+	if err != nil {
+		return fmt.Errorf("encode run objects: %w", err)
+	}
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/internal/runs/{runID}/objects", Params: []string{runID}, Header: header, Body: body,
+	})
+	defer span.End()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch resp.StatusCode {
+	case http.StatusAccepted, http.StatusOK:
+		return nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return c.HandleErrorResponse(span, resp, ErrForbidden)
+	case http.StatusNotFound:
+		return c.HandleErrorResponse(span, resp, ErrRunNotFound)
+	default:
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+		}
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
 // conflictReason reads the reason detail of a 409 from POST
 // /api/v1/runs/{id}/messages, leaving the body for the error that wraps it.
 func conflictReason(resp *http.Response) error {
