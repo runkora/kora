@@ -28,7 +28,7 @@ type tenantRunStore interface {
 	// CountTenantLiveRuns counts the tenant's runs that hold a pod, idle runs included.
 	CountTenantLiveRuns(ctx context.Context, tenantID string) (int64, error)
 	// RecordRunsCrossed records the threshold events that one more run passes.
-	RecordRunsCrossed(ctx context.Context, tenantID string, before, max int64) error
+	RecordRunsCrossed(ctx context.Context, tenantID string, before, ceiling int64) error
 }
 
 // SetTenantRuns installs the registry that supplies tenant weights and run limits to the claim, and the
@@ -64,8 +64,8 @@ func (s *RunService) runLimit(tenantID string) *int64 {
 	if l.ConcurrentRuns == nil {
 		return nil
 	}
-	max := int64(*l.ConcurrentRuns)
-	return &max
+	ceiling := int64(*l.ConcurrentRuns)
+	return &ceiling
 }
 
 // admitTenantRun runs under the agent lock. It takes the tenant's run lock after it, counts the tenant's
