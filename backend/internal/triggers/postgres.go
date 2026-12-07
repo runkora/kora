@@ -338,6 +338,15 @@ func decodeEventConfig(t *Trigger, raw []byte) error {
 	return nil
 }
 
+// CountTriggers counts the tenant's triggers without a lock.
+func (r *postgresRepository) CountTriggers(ctx context.Context, tenantID string) (int64, error) {
+	var n int64
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM triggers WHERE tenant_id = $1`, tenantID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count triggers: %w", err)
+	}
+	return n, nil
+}
+
 // CreateTrigger inserts a trigger. With a limit it takes the tenant's lock first, counts every
 // trigger row of the tenant (trigger sources do not count) and refuses once the count has reached
 // the limit. The threshold events of the new count record in the same transaction. The limit lock

@@ -120,7 +120,7 @@ The limit applies to creates through the API and to resources declared in git al
 
 The console shows the message. A declared resource over a limit reports the `Invalid` outcome with the same message, and recovers the next time the operator applies it after you raise the limit or free a place. Lowering a limit below the current count removes nothing. It refuses further creates until deletes bring the count under it.
 
-Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset, or a registry that cannot be read, applies no limit.
+Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset applies no limit, and neither does a registry that cannot be read or has not loaded an entry for the tenant yet.
 
 To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time use passed 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers` or `limits/roles` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. Use that falls and climbs again records the thresholds again.
 
