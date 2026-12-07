@@ -65,12 +65,14 @@ type mockRepository struct {
 	seenDeliv  map[string]bool         // source_id|provider_delivery_id → seen (dedup)
 	replayKeys map[string]replayKeyRow // source_id|body_hash → what was seen
 
-	createSourceErr   error
-	createTriggerErr  error
-	createLimits      []*int64 // the limit each create passed, in order
-	refusals          []*limits.ExceededError
-	insertDeliveryErr error
-	listTriggersErr   error
+	createSourceErr  error
+	createTriggerErr error
+	createLimits     []*int64 // the limit each create passed, in order
+	// countTriggersOverride, when set, is what CountTriggers reports in place of the stored count.
+	countTriggersOverride *int64
+	refusals              []*limits.ExceededError
+	insertDeliveryErr     error
+	listTriggersErr       error
 
 	triggerStats map[string]TriggerStats
 	tenantStats  TenantTriggerStats
@@ -327,6 +329,23 @@ func (m *mockRepository) RecordLimitExceeded(_ context.Context, _ string, e *lim
 	defer m.mu.Unlock()
 	m.refusals = append(m.refusals, e)
 	return nil
+}
+
+// CountTriggers counts the tenant's stored triggers, or returns countTriggersOverride when a test sets it
+// to stand for a count that races with another create.
+func (m *mockRepository) CountTriggers(_ context.Context, tenantID string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.countTriggersOverride != nil {
+		return *m.countTriggersOverride, nil
+	}
+	n := int64(0)
+	for _, other := range m.triggers {
+		if other.TenantID == tenantID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger, limit *int64) error {

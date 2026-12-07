@@ -75,7 +75,35 @@ func TestTriggersLimitRefusesAtTheLimit(t *testing.T) {
 	if len(deps.repo.refusals) != 1 || deps.repo.refusals[0] != exceeded {
 		t.Errorf("recorded refusals = %v, want the refusal", deps.repo.refusals)
 	}
-	// The grants made before the insert are removed with the refusal.
+	// The pre-check refuses before any grant exists.
+	deps.policy.mu.Lock()
+	made := deps.policy.counter - granted
+	deps.policy.mu.Unlock()
+	if made != 0 || len(deps.policy.created) != granted {
+		t.Errorf("refused create made %d grants; %d remain, want none made and the %d of the stored triggers", made, len(deps.policy.created), granted)
+	}
+}
+
+// A count that is stale at the pre-check still meets the locked check in the insert, and the grants made
+// before it are removed with the refusal.
+func TestTriggersLimitLockedCheckRefusesAfterAStalePrecheck(t *testing.T) {
+	_, deps := newTestService(t)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(2))}})
+	ctx := context.Background()
+	for _, n := range []string{"a", "b"} {
+		if _, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest(n)); err != nil {
+			t.Fatalf("create %s below the limit: %v", n, err)
+		}
+	}
+	deps.policy.mu.Lock()
+	granted := deps.policy.counter
+	deps.policy.mu.Unlock()
+	deps.repo.countTriggersOverride = new(int64(1))
+
+	_, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest("c"))
+	if !errors.Is(err, limits.ErrLimitExceeded) {
+		t.Fatalf("create past a stale pre-check = %v, want the locked check to refuse", err)
+	}
 	deps.policy.mu.Lock()
 	made := deps.policy.counter - granted
 	deps.policy.mu.Unlock()

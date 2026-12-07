@@ -26,6 +26,7 @@ import (
 // counter that re-enabling clears, and the declared triggers' reads and write.
 type triggerStore interface {
 	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	CountTriggers(ctx context.Context, tenantID string) (int64, error)
 	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
 	GetTrigger(ctx context.Context, tenantID, id string) (*Trigger, error)
 	ListTriggers(ctx context.Context, tenantID, agentTypeID string) ([]Trigger, error)
@@ -376,6 +377,9 @@ func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 // source's. Grants are removed if the create fails.
 func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string) (_ *Trigger, err error) {
 	t.ID = uuid.NewString()
+	if err = s.precheckTriggersLimit(ctx, t.TenantID); err != nil {
+		return nil, err
+	}
 	var grants []string
 	defer func() {
 		if err != nil {
@@ -414,6 +418,30 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		logging.Field{Key: "agent_slug", Value: t.AgentSlug},
 	)
 	return s.readBackTrigger(ctx, t), nil
+}
+
+// precheckTriggersLimit refuses a create that is already over the triggers limit before any grant exists, so
+// a tenant at its limit does not make the policy service create and delete grants on every attempt. The
+// count is not locked and only advisory: the insert under the tenant lock is the authoritative check, and a
+// count that cannot be read lets the create go on to it.
+func (s *TriggerService) precheckTriggersLimit(ctx context.Context, tenantID string) error {
+	limit := s.triggersLimit(tenantID)
+	if limit == nil {
+		return nil
+	}
+	n, err := s.repo.CountTriggers(ctx, tenantID)
+	if err != nil {
+		s.logger.Debug(ctx, "triggers limit pre-check skipped",
+			logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
+		return nil
+	}
+	if err = limits.Check(limits.Triggers, *limit, n); err != nil {
+		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+			s.recordRefusal(ctx, tenantID, exceeded)
+		}
+		return err
+	}
+	return nil
 }
 
 // recordRefusal records the event of a refused create. The refusal stands when the event cannot

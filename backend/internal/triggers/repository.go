@@ -103,6 +103,9 @@ type TriggerStore interface {
 	// CreateTrigger inserts a trigger. A non-nil limit is the most triggers the tenant may have:
 	// reaching it returns a *limits.ExceededError.
 	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	// CountTriggers counts the tenant's triggers. It is the unlocked read behind the advisory pre-check of
+	// the triggers limit.
+	CountTriggers(ctx context.Context, tenantID string) (int64, error)
 	// RecordLimitExceeded records that the triggers limit refused a create, after the refused
 	// transaction rolled back.
 	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
