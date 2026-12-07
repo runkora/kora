@@ -11,7 +11,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
@@ -55,6 +57,8 @@ func (r *PostgresRepository) recordOwnSources(ctx context.Context, tenantID, run
 // alone, and the caller still commits the start or join with the run's own
 // sources. The caller holds the tenant lock.
 func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runID string, own []RunSource, chain string) (runLink, error) {
+	ctx, span := agentsTracer.Start(ctx, "agents.LinkRun", trace.WithAttributes(observability.RunIDKey.String(runID)))
+	defer span.End()
 	var link runLink
 	err := storage.WithSavepoint(ctx, func(ctx context.Context) error {
 		var err error
@@ -62,8 +66,16 @@ func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runI
 		return err
 	})
 	if err != nil {
+		observability.RecordFailure(span, err, errSpanLinkRun)
 		return runLink{}, err
 	}
+	if link.chainID != "" {
+		span.SetAttributes(observability.LinkChainIDKey.String(link.chainID))
+	}
+	if len(own) > 0 {
+		span.SetAttributes(observability.SourceOriginKey.String(string(originOrDirect(own[0].Origin))))
+	}
+	span.SetAttributes(sourceSpanAttributes(own)...)
 	return link, nil
 }
 

@@ -1,5 +1,11 @@
 package agents
 
+import (
+	"go.opentelemetry.io/otel/attribute"
+
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+)
+
 // Run linking joins runs that hold the same outside object into one link
 // chain, and copies each run's own sources to every other run in the chain.
 // See docs/adr/2026-12-07-run-linking.md.
@@ -53,4 +59,15 @@ func inheritedSources(runID string, members []linkMember) []RunSource {
 		}
 	}
 	return out
+}
+
+// sourceSpanAttributes describe the objects of sources on a span.
+func sourceSpanAttributes(sources []RunSource) []attribute.KeyValue {
+	var objs []integrations.SpanObject
+	for _, s := range sources {
+		if o := s.Object; o != nil {
+			objs = append(objs, integrations.SpanObject{Key: o.Key, Kind: integrations.ObjectKind(o.Kind), Ref: o.Ref})
+		}
+	}
+	return integrations.SpanAttributes(objs)
 }
