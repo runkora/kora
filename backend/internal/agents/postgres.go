@@ -66,6 +66,8 @@ var ErrRunStarting = errors.New("run is starting")
 // PostgresRepository implements Repository. Its writes record their spine events in the same transaction.
 type PostgresRepository struct {
 	pool *storage.Pool
+	// weights supplies the weight a released claim refunds at; nil refunds at the default weight.
+	weights TenantWeightSource
 }
 
 // NewPostgresRepository creates a repository backed by the given pool.
@@ -861,66 +863,12 @@ func (r *PostgresRepository) AssignPod(ctx context.Context, runID string, claime
 	})
 }
 
-// ClaimPendingRuns claims up to limit due pending runs, oldest first, with SKIP LOCKED.
-// A run of an agent at its total of live runs is left for a later claim.
-// The claim time now is the token that AssignPod and ReleaseRunClaim check.
-func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
-	rows, err := r.pool.Query(ctx, `
-		WITH claimed AS (
-		    UPDATE runs SET claimed_at = $2, updated_at = $2
-		    WHERE id IN (
-		        SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
-		        WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
-		        AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
-		        ORDER  BY q.created_at
-		        LIMIT  $1
-		        FOR UPDATE OF q SKIP LOCKED)
-		    RETURNING id, initial_message)
-		SELECT `+runColumns+`, c.initial_message
-		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id JOIN claimed c ON c.id = r.id
-		ORDER BY r.created_at`,
-		limit, claimToken(now))
-	if err != nil {
-		return nil, fmt.Errorf("claim pending runs: %w", err)
-	}
-	defer rows.Close()
-	var out []Run
-	for rows.Next() {
-		var msg string
-		run, err := scanRun(rows, &msg)
-		if err != nil {
-			return nil, err
-		}
-		run.InitialMessage = msg
-		out = append(out, *run)
-	}
-	return out, rows.Err()
-}
-
 // QueueRun makes a pending run claimable from notBefore. Returns ErrConflict when
 // the run is gone or has left pending.
 func (r *PostgresRepository) QueueRun(ctx context.Context, runID string, notBefore time.Time) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE runs SET not_before = $2 WHERE id = $1 AND state = 'pending'`, runID, notBefore)
 	if err != nil {
 		return fmt.Errorf("queue run: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrConflict
-	}
-	return nil
-}
-
-// ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore.
-// Returns ErrConflict when the run is gone, has moved on, or another worker holds it.
-func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE runs SET state = 'pending', pod_name = NULL, started_at = NULL,
-		       claimed_at = NULL, not_before = $3, updated_at = $4
-		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
-		id, claimToken(claimedAt), notBefore, time.Now().UTC(),
-	)
-	if err != nil {
-		return fmt.Errorf("release run claim: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrConflict

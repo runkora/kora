@@ -49,7 +49,7 @@ var (
 // runQueue is the run queue the scheduler and StartRun use.
 type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
-	ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error)
+	ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error)
 	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
@@ -98,7 +98,7 @@ func (s *RunService) pollQueue(ctx context.Context, slots chan struct{}) {
 	}
 	now := time.Now()
 	// A claim that commits must be read, or its runs wait out the stale window.
-	runs, err := s.queue.ClaimPendingRuns(context.WithoutCancel(ctx), free, now)
+	runs, err := s.queue.ClaimPendingRuns(context.WithoutCancel(ctx), free, now, s.claimConfigs())
 	if err != nil {
 		s.logger.Error(ctx, "claim pending runs failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -340,7 +340,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 		s.logger.Info(ctx, "run left the queue before its pod was assigned", logging.Field{Key: "run_id", Value: run.ID})
 		return
 	case !errors.Is(err, errNoReadyPod):
-		// Full pods and the agent's total keep the run queued with no time limit.
+		// Full pods, the agent's total and the tenant's run limit keep the run queued with no time limit.
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
@@ -413,6 +413,10 @@ func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time
 		if counts.atTotal(at.MaxConcurrentRuns) {
 			return errAgentAtTotal
 		}
+		before, limit, err := s.admitTenantRun(ctx, run.TenantID)
+		if err != nil {
+			return err
+		}
 		// Another start or the scaler may have bound a pod since the cache was read.
 		live, err := s.k8s.LiveAgentPods(ctx, *at, namespace)
 		if err != nil {
@@ -425,7 +429,10 @@ func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time
 		if pod, err = s.k8s.BindPod(ctx, *at, namespace, true); err != nil {
 			return err
 		}
-		return s.placement.AssignPod(ctx, run.ID, claimedAt, pod)
+		if err := s.placement.AssignPod(ctx, run.ID, claimedAt, pod); err != nil {
+			return err
+		}
+		return s.recordTenantRun(ctx, run.TenantID, before, limit)
 	})
 	if err != nil {
 		return "", time.Time{}, err
@@ -634,6 +641,10 @@ func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.T
 	if counts.atTotal(at.MaxConcurrentRuns) {
 		return agentPod{}, errAgentAtTotal
 	}
+	before, limit, err := s.admitTenantRun(ctx, run.TenantID)
+	if err != nil {
+		return agentPod{}, err
+	}
 	starting, err := s.placement.StartingRunsPerPod(ctx, at.ID, time.Now().Add(-s.cfg.StartingRunWindow))
 	if err != nil {
 		return agentPod{}, err
@@ -651,7 +662,10 @@ func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.T
 	if !live {
 		return agentPod{}, errNoFreePod
 	}
-	return pod, s.placement.AssignPod(ctx, run.ID, claimedAt, pod.Name)
+	if err := s.placement.AssignPod(ctx, run.ID, claimedAt, pod.Name); err != nil {
+		return agentPod{}, err
+	}
+	return pod, s.recordTenantRun(ctx, run.TenantID, before, limit)
 }
 
 // podWaker grows a warm agent pod before a run is sent to it (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 3).

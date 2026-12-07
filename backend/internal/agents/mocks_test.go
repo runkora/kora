@@ -71,6 +71,13 @@ type mockRepository struct {
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
+	// claimTenants is the tenant configs of the latest claim.
+	claimTenants []TenantClaimConfig
+	// tenantLive, runCrossed and tenantLocks stand for the tenant run limit's store: the live count it returns,
+	// the thresholds recorded and the tenants locked.
+	tenantLive  int64
+	runCrossed  [][2]int64
+	tenantLocks []string
 	// reclaims counts stale-claim sweeps.
 	reclaims int
 	// agentLock stands in for the agent's advisory lock, and agentLockHeld reports whether it is held.
@@ -538,9 +545,10 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 
 // ClaimPendingRuns returns the queued runs that are still pending. It keeps no
 // claim, so a run returned once comes back until it leaves pending.
-func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time) ([]Run, error) {
+func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time, tenants []TenantClaimConfig) ([]Run, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.claimTenants = tenants
 	var out []Run
 	for _, id := range m.queued {
 		if r := m.runs[id]; r != nil && r.State == RunStatePending && len(out) < limit {
@@ -1392,7 +1400,7 @@ func startAndSchedule(ctx context.Context, svc *RunService, req StartRunRequest)
 		return nil, err
 	}
 	now := time.Now()
-	claimed, err := svc.queue.ClaimPendingRuns(ctx, 100, now)
+	claimed, err := svc.queue.ClaimPendingRuns(ctx, 100, now, svc.claimConfigs())
 	if err != nil {
 		return nil, err
 	}
@@ -1512,4 +1520,24 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 	cp := r
 	repo.runs[r.ID] = &cp
 	return r
+}
+
+func (m *mockRepository) LockTenantRuns(_ context.Context, tenantID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tenantLocks = append(m.tenantLocks, tenantID)
+	return nil
+}
+
+func (m *mockRepository) CountTenantLiveRuns(context.Context, string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tenantLive, nil
+}
+
+func (m *mockRepository) RecordRunsCrossed(_ context.Context, _ string, before, max int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.runCrossed = append(m.runCrossed, [2]int64{before, max})
+	return nil
 }

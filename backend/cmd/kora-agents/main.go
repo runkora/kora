@@ -299,6 +299,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	runSvc.SetLinkChainReader(repo)
 
 	runSvc.SetTenantLimits(tenants, repo)
+	runSvc.SetTenantRuns(tenants, repo)
+	repo.SetTenantWeights(tenants)
 	envSvc := agents.NewEnvironmentService(repo, repo, k8s, k8s, atSvc, tenants, agents.EnvironmentServiceConfig{
 		TenantNamespaceFn: cfg.TenantNamespace,
 		EnvironmentSizes:  sizes,
