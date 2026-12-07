@@ -71,7 +71,8 @@ None at this time.
 
 - [ ] A comment, an issue, a pull request review comment or a Slack message that starts runs gets an "eyes" reaction while any of its runs is working.
 - [ ] One message carries one set of reactions for all the runs it started.
-- [ ] A message that joins a run already working, or that is folded into a newer event, gets the same reactions as that run's own message.
+- [ ] A message that joins a run already working gets the same reactions as that run's own message.
+- [ ] A message that a newer event replaced before its run started gets no reaction.
 - [ ] A message that starts no run gets no reaction.
 
 ### US-002: See when the work is done
@@ -103,7 +104,7 @@ None at this time.
 - [ ] A run that fails fails the check.
 - [ ] A run that ran out of budget or was paused by the loop guard asks for action and links to the run.
 - [ ] A run that was stopped shows the check as cancelled.
-- [ ] The check's summary carries the run's summary, its cost and the link to the run.
+- [ ] The check's summary carries the link to the run.
 - [ ] A branch protection rule can require the check.
 
 ### US-004: Follow the latest push
@@ -114,7 +115,7 @@ None at this time.
 
 **Acceptance Criteria:**
 
-- [ ] A new push that starts a run for the same agent marks the older commit's working check as skipped, superseded by the new commit.
+- [ ] A new push that starts runs marks the open checks of the older commits as skipped, superseded by a newer commit.
 - [ ] Pushes that arrive close together and start one run put the check on the latest commit only.
 
 ### US-005: Stop or re-run from the pull request
@@ -164,7 +165,7 @@ None at this time.
 
 **Acceptance Criteria:**
 
-- [ ] Each feedback write appears in the event log with the integration, and a failed write also shows the reason.
+- [ ] Each failed feedback write appears in the event log with the integration and the reason.
 - [ ] A failed feedback write never changes the run.
 
 ---
@@ -178,7 +179,7 @@ None at this time.
 1.  A trigger on a GitHub integration starts runs from a pull request event.
 2.  Each agent's check appears on the pull request's latest commit as queued, then in progress.
 3.  The check links to the run page and offers "Stop run" while it works.
-4.  The check completes with the run's result, summary and cost.
+4.  The check completes with the run's result.
 5.  A run started from a comment, an issue or a review comment shows its state as a reaction on that item.
 
 #### Slack
