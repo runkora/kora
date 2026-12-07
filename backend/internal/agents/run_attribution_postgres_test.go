@@ -208,9 +208,9 @@ func TestPostgres_RunSources(t *testing.T) {
 	if len(capped.Sources) != maxRunSourcesPerRun {
 		t.Errorf("sources = %d, want capped at %d", len(capped.Sources), maxRunSourcesPerRun)
 	}
-	// A join names the run's tenant. Another tenant's join adds nothing to it.
-	if linkErr, _ := r.AppendRunMessage(ctx, RunMessage{RunID: none.ID, TenantID: "other-" + tenant, Content: "join", Sources: []RunSource{srcPR}}); !errors.Is(linkErr, ErrNotFound) {
-		t.Errorf("join across tenants: link err = %v, want ErrNotFound", linkErr)
+	// A join names the run's tenant. A join with sources from another tenant is refused.
+	if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: none.ID, TenantID: "other-" + tenant, Content: "join", Sources: []RunSource{srcPR}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("join across tenants: err = %v, want ErrNotFound", err)
 	}
 }
 

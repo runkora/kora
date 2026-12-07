@@ -269,3 +269,32 @@ func TestPostgres_RunLinkingConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// A failed link rolls back the link alone. The join keeps its message and its own sources.
+func TestPostgres_RunLinkingFailureKeepsTheJoin(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-3", true)
+	a := startLinked(t, r, tenant, at.ID, jira)
+	b := startLinked(t, r, tenant, at.ID, jira)
+	// b's stored sources cannot be decoded, so propagating to it fails.
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET sources = '{}' WHERE id = $1`, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	pr := linkSource(RunSourcePullRequest, "github:github.com/o/r#3", true)
+	linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: a.ID, TenantID: tenant, Content: "join", Sources: []RunSource{pr}})
+	if err != nil || linkErr == nil {
+		t.Fatalf("AppendRunMessage = %v, link %v, want the message stored and the link failed", err, linkErr)
+	}
+	if _, ok := sourceByKey(reread(t, r, a.ID), pr.Object.Key); !ok {
+		t.Error("the join's own source was rolled back with the link")
+	}
+	var n int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM run_messages WHERE run_id = $1`, a.ID).Scan(&n); err != nil || n != 1 {
+		t.Errorf("messages = %d, %v, want 1", n, err)
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM run_objects WHERE run_id = $1 AND object_key = $2`, a.ID, pr.Object.Key).Scan(&n); err != nil || n != 1 {
+		t.Errorf("objects = %d, %v, want the pull request recorded", n, err)
+	}
+}

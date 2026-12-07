@@ -94,7 +94,7 @@ type RunPayload struct {
 	MessageSenderUserID     string             `json:"message_sender_user_id,omitempty" doc:"The person the message is from, linked to that account."`
 	MessageSenderMatch      string             `json:"message_sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
 	MessageSenderProvider   string             `json:"message_sender_provider,omitempty" doc:"The provider of the integration the delivery arrived through."`
-	Sources                 []RunSourcePayload `json:"sources,omitempty" doc:"The run's sources: links to what started or joined it, and to what other runs in its link chain hold."`
+	Sources                 []RunSourcePayload `json:"sources,omitempty" doc:"The run's sources, on agents.run.created and agents.run.linked: links to what started or joined it, and to what other runs in its link chain hold."`
 	LinkChainID             string             `json:"link_chain_id,omitempty" doc:"The link chain the run belongs to. A merged chain id stays valid on older events."`
 	// MessageSources is set only on agents.run.message_received.
 	MessageSources []RunSourcePayload `json:"message_sources,omitempty" doc:"The sources the message's delivery named."`

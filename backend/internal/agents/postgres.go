@@ -395,13 +395,16 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 		inserted = true
 		var link runLink
 		if len(run.Sources) > 0 {
-			link, linkErr = r.linkInSavepoint(ctx, run.TenantID, run.ID, run.Sources)
+			link, linkErr, err = r.linkOwnSources(ctx, run.TenantID, run.ID, run.Sources, r.lockInSavepoint(ctx, run.TenantID))
+			if err != nil {
+				return err
+			}
 		}
 		created, err := r.GetRun(ctx, run.ID)
 		if err != nil {
 			return err
 		}
-		if err := events.Publish(ctx, r.pool, runEvent(events.RunCreated, *created, newRunEntity(*created))); err != nil {
+		if err := events.Publish(ctx, r.pool, createdEvent(*created)); err != nil {
 			return err
 		}
 		return r.publishLinked(ctx, *created, link)
@@ -410,6 +413,22 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 		return false, nil, txErr
 	}
 	return inserted, linkErr, nil
+}
+
+// linkOwnSources records the run's own sources and links it in a savepoint.
+// lockErr is the result of taking the tenant lock: without it the run is not
+// linked, and lockErr is the link's error. err fails the caller's transaction.
+func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID string, own []RunSource, lockErr error) (link runLink, linkErr, err error) {
+	chain, added, err := r.recordOwnSources(ctx, tenantID, runID, own)
+	if err != nil {
+		return runLink{}, nil, err
+	}
+	if lockErr != nil {
+		return runLink{}, lockErr, nil
+	}
+	link, linkErr = r.linkInSavepoint(ctx, tenantID, runID, own, chain)
+	link.objects = added
+	return link, linkErr, nil
 }
 
 // publishLinked records agents.run.linked for a link that changed the run's chain or objects.
@@ -1277,12 +1296,10 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 		m.ID = uuid.NewString()
 	}
 	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		// The tenant lock comes before the run's row lock, the order every linker takes them in.
-		linking := len(m.Sources) > 0
-		if linking {
-			if linkErr = storage.WithSavepoint(ctx, func(ctx context.Context) error { return r.lockTenantLinks(ctx, m.TenantID) }); linkErr != nil {
-				linking = false
-			}
+		// The tenant lock comes before the run's row lock.
+		var lockErr error
+		if len(m.Sources) > 0 {
+			lockErr = r.lockInSavepoint(ctx, m.TenantID)
 		}
 		var senderID, senderType, senderName *string
 		if m.Sender != nil {
@@ -1316,8 +1333,10 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 			}
 		}
 		var link runLink
-		if linking {
-			link, linkErr = r.linkInSavepoint(ctx, m.TenantID, m.RunID, m.Sources)
+		if len(m.Sources) > 0 {
+			if link, linkErr, err = r.linkOwnSources(ctx, m.TenantID, m.RunID, m.Sources, lockErr); err != nil {
+				return err
+			}
 		}
 		run, err := r.GetRun(ctx, m.RunID)
 		if err != nil {

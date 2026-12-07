@@ -52,8 +52,15 @@ func newRunEntity(r Run) events.RunPayload {
 	if r.EnvironmentID != nil {
 		e.EnvironmentID = *r.EnvironmentID
 	}
-	e.Sources, e.LinkChainID = sourcePayloads(r.Sources), r.LinkChainID
+	e.LinkChainID = r.LinkChainID
 	return e
+}
+
+// createdEvent records the creation of run r with its sources after linking.
+func createdEvent(r Run) events.Event {
+	entity := newRunEntity(r)
+	entity.Sources = sourcePayloads(r.Sources)
+	return runEvent(events.RunCreated, r, entity)
 }
 
 // sourcePayloads are sources as an event carries them. An empty origin is direct.
@@ -85,6 +92,7 @@ func originOrDirect(o RunSourceOrigin) RunSourceOrigin {
 // linkedEvent records a link of run r.
 func linkedEvent(r Run, link runLink) events.Event {
 	entity := newRunEntity(r)
+	entity.Sources = sourcePayloads(r.Sources)
 	entity.Link = &events.RunLinkPayload{ChainID: link.chainID, MergedChainIDs: link.merged}
 	for _, s := range link.objects {
 		entity.Link.Objects = append(entity.Link.Objects, events.RunLinkedObject{

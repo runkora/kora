@@ -16,7 +16,8 @@ import (
 )
 
 // lockTenantLinks serializes linking in a tenant until the transaction ends.
-// Every write to runs.sources or run_objects holds it, and takes it before any run row lock.
+// A join takes it before any run row lock. A start takes it after inserting its
+// own row, which no other transaction can see yet.
 func (r *PostgresRepository) lockTenantLinks(ctx context.Context, tenantID string) error {
 	if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('kora_run_link:' || $1, 0))`, tenantID); err != nil {
 		return fmt.Errorf("lock tenant links: %w", err)
@@ -24,16 +25,40 @@ func (r *PostgresRepository) lockTenantLinks(ctx context.Context, tenantID strin
 	return nil
 }
 
-// linkInSavepoint takes the tenant lock and links the run in a savepoint. A
-// failure rolls back the link alone. The caller still commits the start or join.
-func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runID string, own []RunSource) (runLink, error) {
+// lockInSavepoint takes the tenant lock in a savepoint. A failure leaves the transaction usable.
+func (r *PostgresRepository) lockInSavepoint(ctx context.Context, tenantID string) error {
+	return storage.WithSavepoint(ctx, func(ctx context.Context) error { return r.lockTenantLinks(ctx, tenantID) })
+}
+
+// recordOwnSources adds the run's own sources to it and records their objects,
+// in the caller's transaction. It returns the run's link chain, "" for none,
+// and the sources whose objects are new to the run.
+func (r *PostgresRepository) recordOwnSources(ctx context.Context, tenantID, runID string, own []RunSource) (string, []RunSource, error) {
+	chain, err := r.appendOwnSources(ctx, tenantID, runID, own)
+	if err != nil {
+		return "", nil, err
+	}
+	keys, err := r.insertRunObjects(ctx, tenantID, runID, own)
+	if err != nil {
+		return "", nil, err
+	}
+	var added []RunSource
+	for _, s := range own {
+		if s.Object != nil && slices.Contains(keys, s.Object.Key) {
+			added = append(added, s)
+		}
+	}
+	return chain, added, nil
+}
+
+// linkInSavepoint links the run in a savepoint. A failure rolls back the link
+// alone, and the caller still commits the start or join with the run's own
+// sources. The caller holds the tenant lock.
+func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runID string, own []RunSource, chain string) (runLink, error) {
 	var link runLink
 	err := storage.WithSavepoint(ctx, func(ctx context.Context) error {
-		if err := r.lockTenantLinks(ctx, tenantID); err != nil {
-			return err
-		}
 		var err error
-		link, err = r.linkRun(ctx, tenantID, runID, own)
+		link, err = r.linkRun(ctx, tenantID, runID, own, chain)
 		return err
 	})
 	if err != nil {
@@ -42,24 +67,10 @@ func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runI
 	return link, nil
 }
 
-// linkRun adds the run's own sources to it, records their objects, joins the
-// run with every run of the tenant that holds one of its linkable objects, and
-// propagates sources across the chain. The caller holds the tenant lock.
-func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string, own []RunSource) (runLink, error) {
+// linkRun joins the run, whose chain is chain, with every run of the tenant
+// that holds one of its linkable objects, and propagates sources across the chain.
+func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string, own []RunSource, chain string) (runLink, error) {
 	var link runLink
-	chain, err := r.appendOwnSources(ctx, tenantID, runID, own)
-	if err != nil {
-		return link, err
-	}
-	keys, err := r.insertRunObjects(ctx, tenantID, runID, own)
-	if err != nil {
-		return link, err
-	}
-	for _, s := range own {
-		if s.Object != nil && slices.Contains(keys, s.Object.Key) {
-			link.objects = append(link.objects, s)
-		}
-	}
 	peers, peerChains, err := r.linkPeers(ctx, tenantID, runID, own)
 	if err != nil {
 		return link, err
@@ -85,7 +96,12 @@ func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string
 		return link, fmt.Errorf("join link chain: %w", err)
 	}
 	link.joined = tag.RowsAffected() > 0
-	return link, r.propagateSources(ctx, tenantID, link.chainID)
+	// A run that stays in its chain only adds its new sources to the others.
+	from := ""
+	if !link.joined && len(link.merged) == 0 {
+		from = runID
+	}
+	return link, r.propagateSources(ctx, tenantID, link.chainID, from, own)
 }
 
 // appendOwnSources merges sources into the run's stored list and returns the run's link chain, "" for none.
@@ -104,11 +120,11 @@ func (r *PostgresRepository) appendOwnSources(ctx context.Context, tenantID, run
 	if err := json.Unmarshal(stored, &existing); err != nil {
 		return "", fmt.Errorf("decode run sources: %w", err)
 	}
-	return storage.Deref(chain), r.writeSources(ctx, runID, existing, own)
+	return storage.Deref(chain), r.writeSources(ctx, tenantID, runID, existing, own)
 }
 
 // writeSources merges add into the run's existing sources and writes them when they changed.
-func (r *PostgresRepository) writeSources(ctx context.Context, runID string, existing, add []RunSource) error {
+func (r *PostgresRepository) writeSources(ctx context.Context, tenantID, runID string, existing, add []RunSource) error {
 	merged := mergeRunSources(existing, add)
 	if len(merged) == len(existing) && (len(merged) == 0 || reflect.DeepEqual(merged, existing)) {
 		return nil
@@ -117,7 +133,7 @@ func (r *PostgresRepository) writeSources(ctx context.Context, runID string, exi
 	if err != nil {
 		return fmt.Errorf("encode run sources: %w", err)
 	}
-	if _, err := r.pool.Exec(ctx, `UPDATE runs SET sources = $2, updated_at = $3 WHERE id = $1`, runID, b, time.Now().UTC()); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET sources = $2, updated_at = $3 WHERE id = $1 AND tenant_id = $4`, runID, b, time.Now().UTC(), tenantID); err != nil {
 		return fmt.Errorf("write run sources: %w", err)
 	}
 	return nil
@@ -225,8 +241,9 @@ func (r *PostgresRepository) mergeChains(ctx context.Context, tenantID string, c
 	return winner, losers, nil
 }
 
-// propagateSources gives every run of the chain the own sources of every other run in it.
-func (r *PostgresRepository) propagateSources(ctx context.Context, tenantID, chainID string) error {
+// propagateSources gives every run of the chain the own sources of every other
+// run in it. With from set, the other runs gain only added, as from's sources.
+func (r *PostgresRepository) propagateSources(ctx context.Context, tenantID, chainID, from string, added []RunSource) error {
 	rows, err := r.pool.Query(ctx, `
 		SELECT id, sources FROM runs WHERE tenant_id = $1 AND link_chain_id = $2
 		ORDER BY created_at, id FOR UPDATE`, tenantID, chainID)
@@ -251,8 +268,12 @@ func (r *PostgresRepository) propagateSources(ctx context.Context, tenantID, cha
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("read link chain: %w", err)
 	}
+	source := members
+	if from != "" {
+		source = []linkMember{{id: from, sources: added}}
+	}
 	for _, m := range members {
-		if err := r.writeSources(ctx, m.id, m.sources, inheritedSources(m.id, members)); err != nil {
+		if err := r.writeSources(ctx, tenantID, m.id, m.sources, inheritedSources(m.id, source)); err != nil {
 			return err
 		}
 	}
