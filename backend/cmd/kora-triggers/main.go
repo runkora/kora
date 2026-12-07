@@ -36,6 +36,7 @@ import (
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/clients/egressgateway"
 	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/runkora/kora/backend/internal/platform/clients/inference"
@@ -247,7 +248,15 @@ func initController(
 	svc.SetSenderLinks(identityClient, selfToken)
 	// Identity reads the key a source link shows, such as a Plane project's identifier.
 	svc.SetObjectKeys(identityClient)
+	// Integration feedback: a delivery keeps the item it came from, a run
+	// event updates the run's view on it, and the replica that holds the
+	// consumer's lock renders due items with a token the egress gateway mints
+	// (docs/adr/2026-12-05-integration-feedback.md).
+	feedback := triggers.NewFeedback(repo, triggers.NewIntegrationRegistry(tc.Current.Kubernetes.IntegrationRegistryPath),
+		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b.ProductName(), logger)
+	svc.SetFeedback(feedback)
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
+	consumer.WhileHeld(feedback.Sweep)
 	consumer.Start(ctx)
 
 	// The cron scheduler fires time-driven triggers. It is safe to run on every

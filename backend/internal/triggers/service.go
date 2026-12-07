@@ -137,6 +137,9 @@ type Service struct {
 	senderLinks senderLinks
 	senderToken func(context.Context) (string, error)
 	objectKeys  objectKeys
+	// feedback records a delivery's origin and follows its runs. Nil writes
+	// no feedback.
+	feedback *Feedback
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run

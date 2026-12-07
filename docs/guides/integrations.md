@@ -44,6 +44,7 @@ spec:
 - **`github.permissions`:** an optional ceiling on what a token minted for an agent can do.
 - **`accountLinking`:** the App's OAuth client. Leave the block out to turn account linking off.
 - **`tools.enabled`:** set `false` to provide no MCP server.
+- **`feedback.enabled`:** set `false` to write no run state back to GitHub. See [Show run state on GitHub](#show-run-state-on-github).
 - **`displayName`:** the account label the console shows, `github.owner` by default.
 
 Set the App's webhook URL to the path in `status.webhookPath` on the API host. Set its callback URL to `https://<console host>/api/integration-links/callback` for account linking. The chart builds this URL from `frontend.config.nextPublicAppUrl`, or from `https://<frontendHost>` when that value is empty. Set the chart value `identity.config.integrationLinksCallbackURL` to replace the whole URL.
@@ -271,6 +272,15 @@ spec:
 ```
 
 A webhook trigger sets exactly one of `integration` and `source`. A trigger on a Slack integration listens for the `mention` and `direct_message` events. A trigger on a Plane integration listens for an event such as `workitem.updated` or `workitem.comment.created`. A trigger on a GitLab integration listens for an event such as `note` or `merge_request`, and one on an Atlassian integration for an event such as `comment_created`. In the console, the trigger wizard lists the integration's source beside the other sources. See [Create a trigger](create-a-trigger.md) for filters, prompts and routing.
+
+## Show run state on GitHub
+
+A delivery from a GitHub integration that starts or joins runs shows their state on the item it came from. Every trigger on the integration does this with no setup.
+
+- **Pull requests:** each agent gets one check run on the head commit, named `kora / <agent>`. It moves from queued to in progress to completed with the run's conclusion, and its details link opens the run. A run that waits for a reply completes the check. A new push completes the open check runs of the older commits as `skipped`.
+- **Issues and comments:** one reaction shows all the runs. The first rule that matches sets it: `eyes` while any run is queued or works, `confused` when a run failed or needs attention, including a run that waits for a reply after a failed turn, `rocket` while any run waits for a reply, and `rocket` when every run succeeded or was cancelled.
+
+The GitHub App needs the `checks: write`, `issues: write` and `pull_requests: write` permissions, and a `github.permissions` ceiling must include them. A failed write records a `triggers.feedback.write.v1` event and changes no run. Set `feedback.enabled: false` to write nothing back.
 
 ## Give agents access
 

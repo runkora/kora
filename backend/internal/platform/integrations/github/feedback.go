@@ -1,0 +1,303 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
+)
+
+// Origin fields and the State keys Render keeps.
+const (
+	fieldRepository = "repository"
+	fieldHeadSHA    = "head_sha"
+	fieldOn         = "on"
+	fieldID         = "id"
+
+	stateReaction        = "reaction"
+	stateReactionContent = "reaction_content"
+	stateSuperseded      = "superseded"
+	stateCheck           = "check/"
+	stateDone            = "done/"
+)
+
+// reactionTargets maps an event to the item a reaction is on and the path of its id.
+var reactionTargets = map[string]struct{ on, idPath string }{
+	"issues":                      {ghclient.ReactionOnIssue, "issue.number"},
+	"issue_comment":               {ghclient.ReactionOnIssueComment, "comment.id"},
+	"pull_request_review_comment": {ghclient.ReactionOnReviewComment, "comment.id"},
+}
+
+// reactions is the reaction that shows each state. GitHub has no check or cross mark.
+var reactions = map[integrations.ReactionState]string{
+	integrations.ReactionWorking:   "eyes",
+	integrations.ReactionWaiting:   "rocket",
+	integrations.ReactionSucceeded: "rocket",
+	integrations.ReactionFailed:    "confused",
+}
+
+// stopAction is a working check run's button. GitHub caps the label at 20 characters.
+var stopAction = ghclient.CheckRunAction{Label: "Stop run", Description: "Terminate the run", Identifier: "stop"}
+
+// Origin reads a check origin from a pull request event and a reaction origin
+// from an issue, an issue comment or a review comment. The check origins of a
+// pull request share a supersede group, and a push to it replaces the older ones.
+func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) {
+	repo := integrations.ResolvePath(doc, "repository.full_name")
+	repoID := integrations.ResolvePath(doc, "repository.id")
+	if repo == "" || repoID == "" {
+		return integrations.Origin{}, false
+	}
+	fields := map[string]string{fieldRepository: repo}
+	if eventType == "pull_request" || eventType == "pull_request_review" {
+		sha, number := integrations.ResolvePath(doc, "pull_request.head.sha"), integrations.ResolvePath(doc, "pull_request.number")
+		if sha == "" || number == "" {
+			return integrations.Origin{}, false
+		}
+		fields[fieldHeadSHA], fields[fieldID] = sha, number
+		return integrations.Origin{
+			Fields: fields, Supersede: repoID + "#" + number, Order: integrations.ResolvePath(doc, "pull_request.updated_at"),
+			Replaces: eventType == "pull_request" && integrations.ResolvePath(doc, "action") == "synchronize",
+		}, true
+	}
+	target, ok := reactionTargets[eventType]
+	if !ok {
+		return integrations.Origin{}, false
+	}
+	id := integrations.ResolvePath(doc, target.idPath)
+	if id == "" {
+		return integrations.Origin{}, false
+	}
+	fields[fieldOn], fields[fieldID] = target.on, id
+	return integrations.Origin{Fields: fields}, true
+}
+
+// Author is the GitHub App id: kora's check runs carry it as app.id.
+func (definition) Author(spec integrations.Spec) string {
+	if spec.GitHub == nil {
+		return ""
+	}
+	return spec.GitHub.AppID
+}
+
+// Authored reports whether a check_run or check_suite event is about a check
+// run or suite of the App author.
+func (definition) Authored(eventType string, doc any, author string) bool {
+	return (eventType == "check_run" || eventType == "check_suite") && author != "" &&
+		integrations.ResolvePath(doc, eventType+".app.id") == author
+}
+
+// Permissions are FeedbackPermissions, the ones the egress gateway lets
+// kora-triggers mint.
+func (definition) Permissions() map[string]string {
+	return FeedbackPermissions
+}
+
+// Render writes one check run per agent to a pull request's head commit, and
+// one reaction for all runs to an issue or a comment.
+func (definition) Render(ctx context.Context, w integrations.Writer, origin integrations.Origin, runs []integrations.RunView) (integrations.State, error) {
+	state := maps.Clone(origin.State)
+	if state == nil {
+		state = integrations.State{}
+	}
+	owner, repo, ok := strings.Cut(origin.Fields[fieldRepository], "/")
+	if !ok {
+		return state, fmt.Errorf("%w: origin has no repository", integrations.ErrFeedbackRefused)
+	}
+	r := renderer{client: ghclient.NewDeclaredClient(w.APIURL, w.Client, w.Logger), token: w.Token, owner: owner, repo: repo, state: state}
+	var err error
+	if origin.Fields[fieldHeadSHA] != "" {
+		err = r.checks(ctx, w, origin, runs)
+	} else {
+		err = r.reaction(ctx, origin, runs)
+	}
+	return state, feedbackError(err)
+}
+
+type renderer struct {
+	client      *ghclient.Client
+	token       string
+	owner, repo string
+	state       integrations.State
+}
+
+// checks writes each agent's check run by the id kept in State. A check run
+// with no kept id is looked up among the App's check runs by its name and the
+// origin's external id prefix, so a create whose result was lost is not
+// repeated, and created when none matches. A superseded origin completes its
+// open check runs as skipped once and then writes nothing.
+func (r renderer) checks(ctx context.Context, w integrations.Writer, origin integrations.Origin, runs []integrations.RunView) error {
+	if r.state[stateSuperseded] != "" {
+		return nil
+	}
+	sha := origin.Fields[fieldHeadSHA]
+	agents, byAgent := groupByAgent(runs)
+	for _, agent := range agents {
+		name := w.Product + " / " + agent
+		id, err := r.checkID(ctx, sha, name, w.Author, origin.ID, agent)
+		if err != nil {
+			return err
+		}
+		run := checkRun(origin.ID, byAgent[agent])
+		switch {
+		case origin.Superseded && (id == 0 || r.state[stateDone+agent] != ""):
+			continue
+		case origin.Superseded:
+			err = r.client.UpdateCheckRun(ctx, r.token, r.owner, r.repo, id, supersededCheck)
+		case id != 0:
+			err = r.client.UpdateCheckRun(ctx, r.token, r.owner, r.repo, id, run)
+		default:
+			run.Name, run.HeadSHA = name, sha
+			var ref ghclient.CheckRunRef
+			ref, err = r.client.CreateCheckRun(ctx, r.token, r.owner, r.repo, run)
+			id = ref.ID
+		}
+		if err != nil {
+			return err
+		}
+		r.state[stateCheck+agent] = strconv.FormatInt(id, 10)
+		if !origin.Superseded && run.Status == "completed" {
+			r.state[stateDone+agent] = "true"
+		} else {
+			delete(r.state, stateDone+agent)
+		}
+	}
+	if origin.Superseded {
+		r.state[stateSuperseded] = "true"
+	}
+	return nil
+}
+
+// checkID returns the agent's check run id from State, or the id of the
+// App's check run named name on sha with the origin's external id prefix, or 0.
+func (r renderer) checkID(ctx context.Context, sha, name, appID, originID, agent string) (int64, error) {
+	if id, err := strconv.ParseInt(r.state[stateCheck+agent], 10, 64); err == nil {
+		return id, nil
+	}
+	refs, err := r.client.ListCheckRuns(ctx, r.token, r.owner, r.repo, sha, name, appID)
+	if err != nil {
+		return 0, err
+	}
+	for _, ref := range refs {
+		if strings.HasPrefix(ref.ExternalID, originID+"/") {
+			return ref.ID, nil
+		}
+	}
+	return 0, nil
+}
+
+// reaction replaces the reaction it added when the state it shows changes.
+// GitHub returns the existing reaction for one the App already added.
+func (r renderer) reaction(ctx context.Context, origin integrations.Origin, runs []integrations.RunView) error {
+	content := reactions[integrations.Reaction(runs)]
+	if r.state[stateReactionContent] == content {
+		return nil
+	}
+	on, id := origin.Fields[fieldOn], origin.Fields[fieldID]
+	if old := r.state[stateReaction]; old != "" {
+		err := r.client.DeleteReaction(ctx, r.token, r.owner, r.repo, on, id, old)
+		if err != nil && !errors.Is(err, ghclient.ErrNotFound) {
+			return err
+		}
+		delete(r.state, stateReaction)
+		delete(r.state, stateReactionContent)
+	}
+	created, err := r.client.CreateReaction(ctx, r.token, r.owner, r.repo, on, id, content)
+	if err != nil {
+		return err
+	}
+	r.state[stateReaction] = strconv.FormatInt(created, 10)
+	r.state[stateReactionContent] = content
+	return nil
+}
+
+// checkRun is the check run of one agent's runs. A run that waits completes
+// the check with its turn's outcome. The external id names the working run
+// while one works, so Stop stops it, and the latest run otherwise.
+func checkRun(originID string, runs []integrations.RunView) ghclient.CheckRun {
+	target := runs[len(runs)-1]
+	working := slices.IndexFunc(runs, phaseIs(integrations.PhaseWorking))
+	if working >= 0 {
+		target = runs[working]
+	}
+	run := ghclient.CheckRun{
+		DetailsURL: target.URL,
+		ExternalID: originID + "/" + target.RunID,
+		Actions:    []ghclient.CheckRunAction{},
+		Output:     &ghclient.CheckRunOutput{Summary: "[View the run](" + target.URL + ")"},
+	}
+	switch {
+	case working >= 0:
+		run.Status, run.Output.Title = "in_progress", "Working"
+		run.Actions = []ghclient.CheckRunAction{stopAction}
+	case slices.ContainsFunc(runs, phaseIs(integrations.PhaseQueued)):
+		run.Status, run.Output.Title = "queued", "Queued"
+	default:
+		run.Status, run.Conclusion = "completed", string(conclusion(runs))
+		run.Output.Title = conclusionTitles[integrations.Outcome(run.Conclusion)]
+		if slices.ContainsFunc(runs, phaseIs(integrations.PhaseWaiting)) {
+			run.Output.Title = "Waiting for a reply"
+		}
+	}
+	return run
+}
+
+var conclusionTitles = map[integrations.Outcome]string{
+	integrations.OutcomeSuccess:        "Succeeded",
+	integrations.OutcomeFailure:        "Failed",
+	integrations.OutcomeActionRequired: "Needs attention",
+	integrations.OutcomeCancelled:      "Cancelled",
+}
+
+// conclusion is the worst outcome of the runs, where cancelled counts only
+// when every run was cancelled.
+func conclusion(runs []integrations.RunView) integrations.Outcome {
+	for _, o := range []integrations.Outcome{integrations.OutcomeFailure, integrations.OutcomeActionRequired, integrations.OutcomeSuccess} {
+		if slices.ContainsFunc(runs, func(r integrations.RunView) bool { return r.Outcome == o }) {
+			return o
+		}
+	}
+	return integrations.OutcomeCancelled
+}
+
+var supersededCheck = ghclient.CheckRun{
+	Status: "completed", Conclusion: "skipped", Actions: []ghclient.CheckRunAction{},
+	Output: &ghclient.CheckRunOutput{Title: "Superseded", Summary: "Superseded by a newer commit."},
+}
+
+func phaseIs(p integrations.Phase) func(integrations.RunView) bool {
+	return func(r integrations.RunView) bool { return r.Phase == p }
+}
+
+// groupByAgent returns the agents in the order they first appear, and each agent's runs.
+func groupByAgent(runs []integrations.RunView) ([]string, map[string][]integrations.RunView) {
+	var agents []string
+	byAgent := map[string][]integrations.RunView{}
+	for _, r := range runs {
+		if byAgent[r.Agent] == nil {
+			agents = append(agents, r.Agent)
+		}
+		byAgent[r.Agent] = append(byAgent[r.Agent], r)
+	}
+	return agents, byAgent
+}
+
+// feedbackError puts a client error in the class the host retries on: an
+// outage, a rate limit or a timeout is tried again, and any other failure is
+// a refusal.
+func feedbackError(err error) error {
+	switch {
+	case err == nil, errors.Is(err, integrations.ErrFeedbackRefused):
+		return err
+	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", integrations.ErrFeedbackUnavailable, err)
+	default:
+		return fmt.Errorf("%w: %w", integrations.ErrFeedbackRefused, err)
+	}
+}

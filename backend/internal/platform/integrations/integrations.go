@@ -26,6 +26,7 @@ type Definition struct {
 	Credentials Credentials
 	Tools       Tools
 	Accounts    Accounts
+	Feedback    Feedback
 }
 
 // Spec is the part of an Integration resource a Definition reads.
