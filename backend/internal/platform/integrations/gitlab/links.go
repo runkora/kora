@@ -35,13 +35,14 @@ func (a *gitlabAdapter) Objects(eventType string, doc any) []integrations.Linked
 		return nil
 	}
 	src := integrations.LinkedSource{Kind: "trigger", URL: link, Provider: Provider}
-	if p, ok := ParseProjectURL(link); ok {
-		p.Path = strings.ToLower(project)
-		build := p.Issue
+	// The host comes from the link, and the path from the payload's project, which names a subgroup exactly.
+	if u, ok := ParseProjectURL(link); ok {
+		p := Project{Host: u.Host, Path: strings.ToLower(project)}
+		obj, ok := p.Issue(iid)
 		if mr {
-			build = p.MergeRequest
+			obj, ok = p.MergeRequest(iid)
 		}
-		if obj, ok := build(iid); ok {
+		if ok {
 			src.Object = &obj
 		}
 	}
