@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -48,34 +50,81 @@ func TestCreatedBranches(t *testing.T) {
 
 func TestObservedPullRequests(t *testing.T) {
 	rest := `{"number":12,"html_url":"https://github.com/acme/api/pull/12","head":{"ref":"feat/x","repo":{"html_url":"https://github.com/fork/api","default_branch":"main"}}}`
-	if got := keys(observedObjects(observeGitHubPull, "github", "api.github.com", "/repos/acme/api/pulls", http.StatusCreated, "", nil, []byte(rest))); strings.Join(got, " ") != "github:github.com/acme/api#12 github:github.com/fork/api@feat/x" {
-		t.Errorf("REST = %v", got)
+	got := observedObjects(observeGitHubPull, "github", "api.github.com", "/repos/acme/api/pulls", http.StatusCreated, "", nil, []byte(rest))
+	if strings.Join(keys(got), " ") != "github:github.com/acme/api#12 github:github.com/fork/api@feat/x" || !got[1].Object.Linkable {
+		t.Errorf("REST = %+v", got)
 	}
 	if got := observedObjects(observeGitHubPull, "github", "api.github.com", "/repos/acme/api/pulls", http.StatusUnprocessableEntity, "", nil, []byte(rest)); got != nil {
 		t.Errorf("a refused create = %+v", got)
+	}
+	// A pull request outside the repository the path names, or on another host, is not the one created.
+	for _, host := range []string{"ghe.example.com"} {
+		if got := observedObjects(observeGitHubPull, "github", host, "/api/v3/repos/acme/api/pulls", http.StatusCreated, "", nil, []byte(rest)); got != nil {
+			t.Errorf("a pull request on another host = %+v", got)
+		}
+	}
+	if got := observedObjects(observeGitHubPull, "github", "api.github.com", "/repos/acme/other/pulls", http.StatusCreated, "", nil, []byte(rest)); got != nil {
+		t.Errorf("a pull request of another repository = %+v", got)
+	}
+	// A head branch that is, or may be, the default branch never links.
+	for _, head := range []string{`{"ref":"main","repo":{"html_url":"https://github.com/acme/api","default_branch":"main"}}`, `{"ref":"feat/x","repo":{"html_url":"https://github.com/acme/api"}}`} {
+		body := strings.Replace(rest, `{"ref":"feat/x","repo":{"html_url":"https://github.com/fork/api","default_branch":"main"}}`, head, 1)
+		if got := observedObjects(observeGitHubPull, "github", "api.github.com", "/repos/acme/api/pulls", http.StatusCreated, "", nil, []byte(body)); len(got) != 2 || got[1].Object.Linkable {
+			t.Errorf("head %s = %+v, want a branch that does not link", head, got)
+		}
+	}
+
+	ghCreate, err := os.ReadFile("../credentials/adapters/githubapp/testdata/gh/pr-create-3-PullRequestCreate.json")
+	if err != nil {
+		t.Fatal(err)
 	}
 	graphql := `{"data":{"createPullRequest":{"pullRequest":{"id":"PR_1","url":"https://github.com/acme/api/pull/13"}}}}`
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
 	_, _ = zw.Write([]byte(graphql))
 	_ = zw.Close()
-	if got := keys(observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "gzip", nil, gz.Bytes())); strings.Join(got, " ") != "github:github.com/acme/api#13" {
-		t.Errorf("GraphQL = %v", got)
+	if got := keys(observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "gzip", ghCreate, gz.Bytes())); strings.Join(got, " ") != "github:github.com/acme/api#13" {
+		t.Errorf("gh pr create = %v", got)
 	}
-	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", nil, []byte(`{"data":{"repository":{}}}`)); got != nil {
-		t.Errorf("a query = %+v", got)
+	gql := func(doc string) []byte {
+		b, _ := json.Marshal(map[string]string{"query": doc})
+		return b
 	}
-	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "br", nil, []byte(graphql)); got != nil {
+	for name, doc := range map[string]string{
+		"aliased query":        `{ createPullRequest: repository(owner: "acme", name: "api") { pullRequest: pullRequest(number: 5) { url } } }`,
+		"aliased mutation":     `mutation { createPullRequest: closePullRequest(input: {}) { pullRequest { url } } }`,
+		"aliased pull request": `mutation { createPullRequest(input: {}) { pullRequest: clientMutationId { url } } }`,
+		"aliased url":          `mutation { createPullRequest(input: {}) { pullRequest { url: body } } }`,
+		"a second root field":  `mutation { createPullRequest(input: {}) { pullRequest { url } } other: closePullRequest(input: {}) { clientMutationId } }`,
+		"a fragment":           `mutation { createPullRequest(input: {}) { pullRequest { ...F } } } fragment F on PullRequest { url }`,
+		"two operations":       `mutation A { createPullRequest(input: {}) { pullRequest { url } } } mutation B { createPullRequest(input: {}) { pullRequest { url } } }`,
+	} {
+		if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", gql(doc), []byte(graphql)); got != nil {
+			t.Errorf("%s = %+v, want nothing", name, got)
+		}
+	}
+	withErrors := `{"errors":[{"message":"x"}],"data":{"createPullRequest":{"pullRequest":{"url":"https://github.com/acme/api/pull/13"}}}}`
+	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", ghCreate, []byte(withErrors)); got != nil {
+		t.Errorf("a response with errors = %+v", got)
+	}
+	if got := observedObjects(observeGitHubGraphQL, "github", "ghe.example.com", "/api/graphql", http.StatusOK, "", ghCreate, []byte(graphql)); got != nil {
+		t.Errorf("a pull request on another host = %+v", got)
+	}
+	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "br", ghCreate, []byte(graphql)); got != nil {
 		t.Errorf("an unread encoding = %+v", got)
 	}
+
 	mr := `{"iid":4,"web_url":"https://gitlab.com/group/proj/-/merge_requests/4","source_branch":"KORA-1","source_project_id":7,"target_project_id":7}`
-	got := observedObjects(observeGitLabMergeRequest, "gitlab", "gitlab.com", "/api/v4/projects/7/merge_requests", http.StatusCreated, "", nil, []byte(mr))
-	if strings.Join(keys(got), " ") != "gitlab:gitlab.com/group/proj!4 gitlab:gitlab.com/group/proj@KORA-1" || got[0].Label != "group/proj!4" {
-		t.Errorf("merge request = %+v", got)
+	got = observedObjects(observeGitLabMergeRequest, "gitlab", "gitlab.com", "/api/v4/projects/7/merge_requests", http.StatusCreated, "", nil, []byte(mr))
+	if strings.Join(keys(got), " ") != "gitlab:gitlab.com/group/proj!4 gitlab:gitlab.com/group/proj@KORA-1" || got[0].Label != "group/proj!4" || !got[0].Object.Linkable || got[1].Object.Linkable {
+		t.Errorf("merge request = %+v, want the merge request linkable and its branch not", got)
 	}
 	fork := strings.Replace(mr, `"source_project_id":7`, `"source_project_id":8`, 1)
 	if got := observedObjects(observeGitLabMergeRequest, "gitlab", "gitlab.com", "/api/v4/projects/7/merge_requests", http.StatusCreated, "", nil, []byte(fork)); len(got) != 1 {
 		t.Errorf("merge request from a fork = %+v, want no branch", got)
+	}
+	if got := observedObjects(observeGitLabMergeRequest, "gitlab", "gitlab.example.org", "/api/v4/projects/7/merge_requests", http.StatusCreated, "", nil, []byte(mr)); got != nil {
+		t.Errorf("a merge request on another host = %+v", got)
 	}
 }
 
@@ -136,6 +185,7 @@ func TestObservationReportsOnClose(t *testing.T) {
 	dst := &fakeRunObjects{}
 	o := testReporter(dst)
 	req := httptest.NewRequest(http.MethodPost, "https://api.github.com/repos/acme/api/pulls", http.NoBody)
+	req.URL.Path = "/repos/acme/api/pulls"
 	d := Decision{Connection: &credentials.Connection{Adapter: credentials.AdapterGitHubApp}}
 	if o.observe(context.Background(), req, d, "api.github.com", "t-1", "") != nil {
 		t.Fatal("a call with no run is observed")
@@ -200,5 +250,48 @@ func TestObservationGitPush(t *testing.T) {
 	_ = resp.Body.Close()
 	if r := <-o.queue; len(r.objects) != 1 || r.objects[0].Object.Key != "github:github.com/acme/api@KORA-3" {
 		t.Errorf("report = %+v", r)
+	}
+}
+
+func TestObservationEdges(t *testing.T) {
+	// glab and python-gitlab name a project by its escaped path.
+	r := httptest.NewRequest(http.MethodPost, "https://gitlab.com/api/v4/projects/group%2Fsub%2Fproj/merge_requests", http.NoBody)
+	if got := observedKindOf(r, "gitlab"); got != observeGitLabMergeRequest {
+		t.Errorf("escaped project path kind = %d", got)
+	}
+
+	// A push whose pack runs past the copy still reports: its commands came first.
+	o := testReporter(&fakeRunObjects{})
+	newID := strings.Repeat("d", 40)
+	push := pkt(zeroID+" "+newID+" refs/heads/KORA-4\x00report-status\n") + "0000PACK" + strings.Repeat("x", maxObservedRequest)
+	req := httptest.NewRequest(http.MethodPost, "https://github.com/acme/api.git/git-receive-pack", strings.NewReader(push))
+	gh := Decision{Connection: &credentials.Connection{Adapter: credentials.AdapterGitHubApp}}
+	ob := o.observe(context.Background(), req, gh, "github.com", "t-1", "run-1")
+	_, _ = io.ReadAll(ob.teeRequest(req.Body))
+	resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(pkt("unpack ok\n") + pkt("ok refs/heads/KORA-4\n") + "0000"))}
+	ob.watch(resp)
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if len(o.queue) != 1 {
+		t.Fatalf("large push reports = %d, want 1", len(o.queue))
+	}
+	<-o.queue
+
+	// A GraphQL query's response is not copied at all.
+	query := `{"query":"{ viewer { login } }"}`
+	req = httptest.NewRequest(http.MethodPost, "https://api.github.com/graphql", strings.NewReader(query))
+	ob = o.observe(context.Background(), req, gh, "api.github.com", "t-1", "run-1")
+	_, _ = io.ReadAll(ob.teeRequest(req.Body))
+	body := io.NopCloser(strings.NewReader(`{"data":{}}`))
+	resp = &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: body}
+	ob.watch(resp)
+	if resp.Body != body {
+		t.Error("a query's response was wrapped")
+	}
+
+	// A source kora-agents would refuse is dropped, and the rest still report.
+	long := agentsclient.RunSource{URL: "https://github.com/" + strings.Repeat("a", agentsclient.MaxRunSourceURLBytes), Object: &agentsclient.RunObject{Key: "k"}}
+	if acceptedSource(long) {
+		t.Error("an over-long URL is accepted")
 	}
 }

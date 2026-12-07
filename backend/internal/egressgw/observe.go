@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -130,9 +131,9 @@ func (o *ObjectReporter) observe(ctx context.Context, r *http.Request, d Decisio
 	}
 }
 
-// teeRequest copies the start of the request body. Only a push reads it.
+// teeRequest copies the start of the request body. A push and a GraphQL request read it.
 func (ob *observation) teeRequest(body io.ReadCloser) io.ReadCloser {
-	if ob == nil || ob.kind != observeGitPush || body == nil {
+	if ob == nil || (ob.kind != observeGitPush && ob.kind != observeGitHubGraphQL) || body == nil {
 		return body
 	}
 	return readCloser{Reader: io.TeeReader(body, ob.request), Closer: body}
@@ -142,6 +143,11 @@ func (ob *observation) teeRequest(body io.ReadCloser) io.ReadCloser {
 // when the body is closed. The response reaches the agent unchanged.
 func (ob *observation) watch(resp *http.Response) {
 	if ob == nil || resp.Body == nil {
+		return
+	}
+	// Only a GraphQL request that creates a pull request has a response worth a copy.
+	// The transport has sent the request by the time its response arrives.
+	if ob.kind == observeGitHubGraphQL && (ob.request.isTruncated() || !createsPullRequest(ob.request.snapshot())) {
 		return
 	}
 	buf := &cappedBuffer{limit: maxObservedResponse}
@@ -154,10 +160,13 @@ func (ob *observation) watch(resp *http.Response) {
 }
 
 func (ob *observation) report(status int, encoding string, response *cappedBuffer) {
-	if response.truncated || ob.request.truncated && ob.kind == observeGitPush {
+	request := ob.request.snapshot()
+	// A push's commands come before its pack, so a copy cut inside the pack still holds them.
+	if response.isTruncated() || (ob.request.isTruncated() && (ob.kind != observeGitPush || !pushCommandsRead(request))) {
 		return
 	}
-	objects := observedObjects(ob.kind, ob.provider, ob.host, ob.path, status, encoding, ob.request.Bytes(), response.Bytes())
+	objects := slices.DeleteFunc(observedObjects(ob.kind, ob.provider, ob.host, ob.path, status, encoding, request, response.snapshot()),
+		func(s agentsclient.RunSource) bool { return !acceptedSource(s) })
 	if len(objects) > agentsclient.MaxRunSourcesPerRequest {
 		objects = objects[:agentsclient.MaxRunSourcesPerRequest]
 	}
@@ -166,22 +175,39 @@ func (ob *observation) report(status int, encoding string, response *cappedBuffe
 	}
 }
 
-// cappedBuffer keeps the first limit bytes written to it and notes whether more came.
+// cappedBuffer keeps the first limit bytes written to it and notes whether
+// more came. The transport writes a request copy while a response may read it.
 type cappedBuffer struct {
-	bytes.Buffer
+	mu        sync.Mutex
+	buf       bytes.Buffer
 	limit     int
 	truncated bool
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if room := b.limit - b.Len(); room < len(p) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := b.limit - b.buf.Len(); room < len(p) {
 		b.truncated = true
 		if room > 0 {
-			b.Buffer.Write(p[:room])
+			b.buf.Write(p[:room])
 		}
 		return len(p), nil
 	}
-	return b.Buffer.Write(p)
+	return b.buf.Write(p)
+}
+
+// snapshot is a copy of the bytes kept so far.
+func (b *cappedBuffer) snapshot() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return bytes.Clone(b.buf.Bytes())
+}
+
+func (b *cappedBuffer) isTruncated() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.truncated
 }
 
 type readCloser struct {

@@ -11,6 +11,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/parser"
 
 	"github.com/runkora/kora/backend/internal/credentials"
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
@@ -64,7 +68,8 @@ func observedKindOf(r *http.Request, provider string) observedKind {
 	if r.Method != http.MethodPost {
 		return 0
 	}
-	path := r.URL.Path
+	// A GitLab project path is escaped in the URL, such as group%2Fproj.
+	path := r.URL.EscapedPath()
 	switch {
 	case strings.HasSuffix(path, "/git-receive-pack") && (provider == github.Provider || provider == gitlab.Provider):
 		return observeGitPush
@@ -96,17 +101,17 @@ func observedObjects(kind observedKind, provider, host, path string, status int,
 		if status != http.StatusCreated {
 			return nil
 		}
-		return githubPullRequest(body)
+		return githubPullRequest(host, path, body)
 	case observeGitHubGraphQL:
-		if status != http.StatusOK {
+		if status != http.StatusOK || !createsPullRequest(request) {
 			return nil
 		}
-		return githubGraphQLPullRequest(body)
+		return githubGraphQLPullRequest(host, body)
 	case observeGitLabMergeRequest:
 		if status != http.StatusCreated {
 			return nil
 		}
-		return gitlabMergeRequest(body)
+		return gitlabMergeRequest(host, body)
 	}
 	return nil
 }
@@ -146,7 +151,7 @@ func createdBranches(provider, host, repoPath string, request, report []byte) []
 		if !ok || !accepted[fields[2]] {
 			continue
 		}
-		if src, ok := branchSource(provider, "https://"+host+repoPath, ref); ok {
+		if src, ok := branchSource(provider, "https://"+host+repoPath, ref, true); ok {
 			out = append(out, src)
 		}
 	}
@@ -182,20 +187,45 @@ func acceptedRefs(report []byte) map[string]bool {
 
 // pktLines splits git pkt-lines up to the first flush packet or the end of data.
 func pktLines(data []byte) [][]byte {
+	lines, _ := pktLinesFlushed(data)
+	return lines
+}
+
+// pktLinesFlushed is pktLines, and whether a flush packet ended the lines.
+func pktLinesFlushed(data []byte) ([][]byte, bool) {
 	var out [][]byte
 	for len(data) >= 4 {
 		n, err := strconv.ParseUint(string(data[:4]), 16, 16)
-		if err != nil || n == 0 || int(n) > len(data) || n < 4 {
+		if err == nil && n == 0 {
+			return out, true
+		}
+		if err != nil || int(n) > len(data) || n < 4 {
 			break
 		}
 		out = append(out, data[4:n])
 		data = data[n:]
 	}
-	return out
+	return out, false
 }
 
-// branchSource is a branch of the repository at repoURL, an https clone or web URL.
-func branchSource(provider, repoURL, ref string) (agentsclient.RunSource, bool) {
+// pushCommandsRead reports whether a receive-pack request copy holds every
+// command: the flush packet that ends them came within the copy.
+func pushCommandsRead(request []byte) bool {
+	_, flushed := pktLinesFlushed(request)
+	return flushed
+}
+
+// acceptedSource reports whether kora-agents accepts a source's sizes. The
+// gateway drops one it would refuse, so the rest of a report still records.
+func acceptedSource(s agentsclient.RunSource) bool {
+	o := s.Object
+	return len(s.URL) <= agentsclient.MaxRunSourceURLBytes && o != nil && len(o.Key) <= agentsclient.MaxRunObjectKeyBytes &&
+		utf8.RuneCountInString(o.Ref) <= agentsclient.MaxRunReferenceRunes
+}
+
+// branchSource is a branch of the repository at repoURL, an https clone or web
+// URL. linkable is false for a branch that may be the repository's default branch.
+func branchSource(provider, repoURL, ref string, linkable bool) (agentsclient.RunSource, bool) {
 	var obj integrations.Object
 	var web string
 	switch provider {
@@ -204,7 +234,7 @@ func branchSource(provider, repoURL, ref string) (agentsclient.RunSource, bool) 
 		if !ok {
 			return agentsclient.RunSource{}, false
 		}
-		if obj, ok = repo.Branch(ref, false); !ok {
+		if obj, ok = repo.Branch(ref, !linkable); !ok {
 			return agentsclient.RunSource{}, false
 		}
 		web = "https://" + repo.Host + "/" + repo.Owner + "/" + repo.Name + "/tree/" + escapeRef(ref)
@@ -213,7 +243,7 @@ func branchSource(provider, repoURL, ref string) (agentsclient.RunSource, bool) 
 		if !ok {
 			return agentsclient.RunSource{}, false
 		}
-		if obj, ok = project.Branch(ref, false); !ok {
+		if obj, ok = project.Branch(ref, !linkable); !ok {
 			return agentsclient.RunSource{}, false
 		}
 		web = "https://" + project.Host + "/" + project.Path + "/-/tree/" + escapeRef(ref)
@@ -231,8 +261,11 @@ func escapeRef(ref string) string {
 	return strings.Join(parts, "/")
 }
 
-// githubPullRequest reads a pull request from the 201 body of POST /repos/{owner}/{repo}/pulls.
-func githubPullRequest(body []byte) []agentsclient.RunSource {
+// githubPullRequest reads a pull request from the 201 body of POST
+// /repos/{owner}/{repo}/pulls to host. The pull request must be in the
+// repository the path names. Its head branch links only when the response
+// shows it is not the head repository's default branch.
+func githubPullRequest(host, path string, body []byte) []agentsclient.RunSource {
 	var pr struct {
 		Number  int    `json:"number"`
 		HTMLURL string `json:"html_url"`
@@ -247,22 +280,109 @@ func githubPullRequest(body []byte) []agentsclient.RunSource {
 	if json.Unmarshal(body, &pr) != nil {
 		return nil
 	}
-	out := pullRequestSource(pr.HTMLURL)
-	if out == nil {
+	target, ok := github.ParseRepoURL("https://" + host + path)
+	if !ok {
 		return nil
 	}
-	if r := pr.Head.Repo; r != nil && pr.Head.Ref != "" && pr.Head.Ref != r.DefaultBranch {
-		if src, ok := branchSource(github.Provider, r.HTMLURL, pr.Head.Ref); ok {
+	out := pullRequestSource(host, pr.HTMLURL)
+	if out == nil || out[0].Object.Key != mustPullRequestKey(target, strconv.Itoa(pr.Number)) {
+		return nil
+	}
+	if r := pr.Head.Repo; r != nil && pr.Head.Ref != "" {
+		linkable := r.DefaultBranch != "" && pr.Head.Ref != r.DefaultBranch
+		if src, ok := branchSource(github.Provider, r.HTMLURL, pr.Head.Ref, linkable); ok {
 			out = append(out, src)
 		}
 	}
 	return out
 }
 
-// githubGraphQLPullRequest reads a pull request from a createPullRequest mutation's response.
-func githubGraphQLPullRequest(body []byte) []agentsclient.RunSource {
+// mustPullRequestKey is the key of pull request n in repo, "" when n is not a number.
+func mustPullRequestKey(repo github.Repo, n string) string {
+	obj, ok := repo.PullRequest(n)
+	if !ok {
+		return ""
+	}
+	return obj.Key()
+}
+
+// webHost is the web host of a GitHub API host: api.github.com serves github.com.
+func webHost(host string) string {
+	host = integrations.ObjectHost(host)
+	if host == "api.github.com" {
+		return "github.com"
+	}
+	return host
+}
+
+// createsPullRequest reports whether a GraphQL request is one mutation whose
+// only root field is an unaliased createPullRequest that selects an unaliased
+// pullRequest.url. The agent writes the document. An alias or another field
+// could make a query's response read like a created pull request.
+func createsPullRequest(request []byte) bool {
+	var req struct {
+		Query string `json:"query"`
+	}
+	if json.Unmarshal(request, &req) != nil || req.Query == "" {
+		return false
+	}
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: req.Query}, graphqlTokenLimit)
+	if err != nil || len(doc.Operations) != 1 || len(doc.Fragments) != 0 || doc.Operations[0].Operation != ast.Mutation {
+		return false
+	}
+	pr, ok := soleField(doc.Operations[0].SelectionSet, "createPullRequest")
+	if !ok {
+		return false
+	}
+	pull, ok := selectedField(pr.SelectionSet, "pullRequest")
+	if !ok {
+		return false
+	}
+	_, ok = selectedField(pull.SelectionSet, "url")
+	return ok
+}
+
+// graphqlTokenLimit bounds the parser's work on a document the agent wrote.
+const graphqlTokenLimit = 20000
+
+// soleField is the only selection of set when it is the unaliased field name.
+func soleField(set ast.SelectionSet, name string) (*ast.Field, bool) {
+	if len(set) != 1 {
+		return nil, false
+	}
+	return selectedField(set, name)
+}
+
+// selectedField is the unaliased field name in set. A field whose response key
+// is name but whose field is another fails.
+func selectedField(set ast.SelectionSet, name string) (*ast.Field, bool) {
+	var found *ast.Field
+	for _, sel := range set {
+		f, ok := sel.(*ast.Field)
+		if !ok {
+			return nil, false
+		}
+		key := f.Alias
+		if key == "" {
+			key = f.Name
+		}
+		if key != name {
+			continue
+		}
+		if f.Name != name || found != nil {
+			return nil, false
+		}
+		found = f
+	}
+	return found, found != nil
+}
+
+// githubGraphQLPullRequest reads a pull request from a createPullRequest
+// mutation's response to host. A response with errors records nothing.
+func githubGraphQLPullRequest(host string, body []byte) []agentsclient.RunSource {
 	var resp struct {
-		Data struct {
+		Errors json.RawMessage `json:"errors"`
+		Data   struct {
 			CreatePullRequest struct {
 				PullRequest struct {
 					URL string `json:"url"`
@@ -270,16 +390,17 @@ func githubGraphQLPullRequest(body []byte) []agentsclient.RunSource {
 			} `json:"createPullRequest"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(body, &resp) != nil {
+	if json.Unmarshal(body, &resp) != nil || (len(resp.Errors) > 0 && string(resp.Errors) != "null") {
 		return nil
 	}
-	return pullRequestSource(resp.Data.CreatePullRequest.PullRequest.URL)
+	return pullRequestSource(host, resp.Data.CreatePullRequest.PullRequest.URL)
 }
 
-// pullRequestSource is the pull request at a web URL such as https://github.com/acme/api/pull/12.
-func pullRequestSource(webURL string) []agentsclient.RunSource {
+// pullRequestSource is the pull request at a web URL such as
+// https://github.com/acme/api/pull/12, on the web host of the API host the request went to.
+func pullRequestSource(host, webURL string) []agentsclient.RunSource {
 	repo, ok := github.ParseRepoURL(webURL)
-	if !ok {
+	if !ok || repo.Host != webHost(host) {
 		return nil
 	}
 	u, err := url.Parse(webURL)
@@ -298,9 +419,11 @@ func pullRequestSource(webURL string) []agentsclient.RunSource {
 	return []agentsclient.RunSource{runSource("pull_request", webURL, "PR #"+n, github.Provider, obj)}
 }
 
-// gitlabMergeRequest reads a merge request from the 201 body of POST /api/v4/projects/{id}/merge_requests.
-// Its source branch is recorded when it is in the same project.
-func gitlabMergeRequest(body []byte) []agentsclient.RunSource {
+// gitlabMergeRequest reads a merge request from the 201 body of POST
+// /api/v4/projects/{id}/merge_requests to host. Its source branch is recorded
+// when it is in the same project. The response does not show the project's
+// default branch, so the branch never links.
+func gitlabMergeRequest(host string, body []byte) []agentsclient.RunSource {
 	var mr struct {
 		IID             int    `json:"iid"`
 		WebURL          string `json:"web_url"`
@@ -313,7 +436,7 @@ func gitlabMergeRequest(body []byte) []agentsclient.RunSource {
 	}
 	u, err := url.Parse(mr.WebURL)
 	project, ok := gitlab.ParseProjectURL(mr.WebURL)
-	if err != nil || !ok || u.Scheme != "https" {
+	if err != nil || !ok || u.Scheme != "https" || project.Host != integrations.ObjectHost(host) {
 		return nil
 	}
 	n := strconv.Itoa(mr.IID)
@@ -323,7 +446,7 @@ func gitlabMergeRequest(body []byte) []agentsclient.RunSource {
 	}
 	out := []agentsclient.RunSource{runSource("pull_request", mr.WebURL, project.Path+"!"+n, gitlab.Provider, obj)}
 	if mr.SourceBranch != "" && mr.SourceProjectID == mr.TargetProjectID {
-		if src, ok := branchSource(gitlab.Provider, mr.WebURL, mr.SourceBranch); ok {
+		if src, ok := branchSource(gitlab.Provider, mr.WebURL, mr.SourceBranch, false); ok {
 			out = append(out, src)
 		}
 	}
