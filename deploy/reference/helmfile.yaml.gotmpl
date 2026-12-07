@@ -90,6 +90,9 @@ releases:
       {{- range (.Values | get "koraValuesFiles" list) }}
       - {{ . }}
       {{- end }}
+      {{- if and (eq .Environment.Name "local") (eq (env "OBSERVABILITY" | default "") "1") }}
+      - values/kora.observability.local.yaml
+      {{- end }}
     set:
       - name: global.trustDomain
         value: {{ .Values.trustDomain }}
