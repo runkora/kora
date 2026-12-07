@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { toLimitRows, usagePercent } from './index';
+
+const entry = (used: number, limit: number, level: number) => ({
+  used,
+  limit,
+  level,
+  updatedAt: '2026-12-07T10:15:00Z',
+});
+
+describe('toLimitRows', () => {
+  it('returns no rows for an empty map', () => {
+    expect(toLimitRows({})).toEqual([]);
+  });
+
+  it('lists known limits in a fixed order and skips those not set', () => {
+    const rows = toLimitRows({
+      concurrent_runs: entry(2, 4, 50),
+      agents: entry(8, 10, 80),
+    });
+    expect(rows.map((r) => r.name)).toEqual(['agents', 'concurrent_runs']);
+    expect(rows[0]).toMatchObject({ label: 'Agents', used: 8, limit: 10, level: 80, percent: 80 });
+  });
+
+  it('keeps a name it does not know, after the known ones', () => {
+    const rows = toLimitRows({
+      zeta: entry(1, 2, 50),
+      agents: entry(1, 10, 0),
+      alpha: entry(0, 1, 0),
+    });
+    expect(rows.map((r) => r.name)).toEqual(['agents', 'alpha', 'zeta']);
+    expect(rows[1]?.label).toBe('alpha');
+  });
+
+  it('reads an unknown level as the highest known level below it', () => {
+    expect(toLimitRows({ agents: entry(9, 10, 90) })[0]?.level).toBe(80);
+  });
+});
+
+describe('usagePercent', () => {
+  it('holds the share to 100 when use passes the limit', () => {
+    expect(usagePercent(12, 10)).toBe(100);
+  });
+  it('reads a limit of 0 as full once anything is used', () => {
+    expect(usagePercent(0, 0)).toBe(0);
+    expect(usagePercent(1, 0)).toBe(100);
+  });
+});
