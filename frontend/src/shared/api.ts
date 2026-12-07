@@ -442,7 +442,7 @@ export interface AgentBudget {
 }
 
 /** A source's kind, and the kind of the outside object it is about. */
-export type RunSourceKind =
+type RunSourceKind =
   'trigger' | 'pull_request' | 'repository' | 'branch' | 'issue' | 'thread' | 'link';
 
 /** Where a run came from: a link to what a trigger delivery named, or to what another run in its link chain holds. Mirrors Go: agents.RunSource */

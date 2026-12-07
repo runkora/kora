@@ -290,6 +290,14 @@ const (
 	MaxRunSourceURLBytes    = 2048
 )
 
+// Limits on a run source's object. kora-agents refuses an object over them,
+// and its senders keep to them. A reference's ref is an object's ref and shares the limit.
+const (
+	MaxRunObjectKeyBytes        = 1024
+	MaxRunObjectRefRunes        = 100
+	MaxRunObjectExternalIDRunes = 100
+)
+
 // ValidRunSourceURL reports whether s may be a run source URL: an absolute https URL with a host.
 func ValidRunSourceURL(s string) bool {
 	u, err := url.Parse(s)

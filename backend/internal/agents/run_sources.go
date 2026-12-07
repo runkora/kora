@@ -104,13 +104,6 @@ const maxRunSourcesPerRun = 50
 // source. The rest stay free for the run's own joins and observations.
 const maxInheritedFill = maxRunSourcesPerRun - agentsclient.MaxRunSourcesPerRequest
 
-// Limits on a source's object.
-const (
-	maxRunObjectKeyBytes        = 1024
-	maxRunObjectRefRunes        = 100
-	maxRunObjectExternalIDRunes = 100
-)
-
 var (
 	// ErrRunSourcesRefused is returned when a caller that is not a SERVICE principal sends sources.
 	ErrRunSourcesRefused = errors.New("only a service principal may record run sources")
@@ -181,14 +174,14 @@ func validateRunObject(o *RunObject) error {
 	}
 	provider, rest, ok := strings.Cut(o.Key, ":")
 	switch {
-	case !ok || rest == "" || !strings.Contains(rest, "/") || len(o.Key) > maxRunObjectKeyBytes:
-		return fmt.Errorf("%w: key must be <provider>:<instance>/<path> of at most %d bytes", errRunObjectInvalid, maxRunObjectKeyBytes)
+	case !ok || rest == "" || !strings.Contains(rest, "/") || len(o.Key) > agentsclient.MaxRunObjectKeyBytes:
+		return fmt.Errorf("%w: key must be <provider>:<instance>/<path> of at most %d bytes", errRunObjectInvalid, agentsclient.MaxRunObjectKeyBytes)
 	case !validSourceProvider(RunSourceProvider(provider)) || provider == "":
 		return fmt.Errorf("%w: key has unknown provider %q", errRunObjectInvalid, provider)
 	case o.Kind == RunSourceTrigger || !validSourceKind(o.Kind):
 		return fmt.Errorf("%w: unknown kind %q", errRunObjectInvalid, o.Kind)
-	case utf8.RuneCountInString(o.Ref) > maxRunObjectRefRunes || utf8.RuneCountInString(o.ExternalID) > maxRunObjectExternalIDRunes:
-		return fmt.Errorf("%w: ref and external_id are at most %d characters", errRunObjectInvalid, maxRunObjectRefRunes)
+	case utf8.RuneCountInString(o.Ref) > agentsclient.MaxRunObjectRefRunes || utf8.RuneCountInString(o.ExternalID) > agentsclient.MaxRunObjectExternalIDRunes:
+		return fmt.Errorf("%w: ref and external_id are at most %d characters", errRunObjectInvalid, agentsclient.MaxRunObjectRefRunes)
 	}
 	return nil
 }

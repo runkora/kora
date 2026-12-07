@@ -288,6 +288,11 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	env := Environment{ID: "env-1", Slug: "go", Name: "Go", SandboxImage: "img", Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "5Gi"}}
 	grader := Grader{ID: "g1", TenantID: "t1", Name: "reviews", AgentTypeID: "a1", AgentSlug: "reviewer", Description: "d", MinPassRate: new(90), CurrentVersion: "v1"}
 	failed, _ := stateEvent(RunStateActive, run, events.RunErrorSandboxLost)
+	linked := run
+	linked.LinkChainID = uuid.NewString()
+	inherited := withObject(srcRepo, "github:github.com/o/r", false)
+	inherited.Origin, inherited.FromRun = RunSourceInherited, uuid.NewString()
+	linked.Sources = []RunSource{withObject(srcPR, "github:github.com/o/r#12", true), inherited, srcSlack}
 	warned, _ := activityEvent(Run{ID: run.ID, TenantID: "t1", State: RunStateActive},
 		RunEvent{EventType: "guardrail_warning", Payload: []byte(`{"kind":"repeated_call","count":5,"tool":"Bash"}`)})
 	errored, _ := activityEvent(Run{ID: run.ID, TenantID: "t1", State: RunStateActive},
@@ -295,7 +300,8 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	ready, _ := activityEvent(run, RunEvent{EventType: "sandbox_status", Payload: []byte(`{"phase":"egress_ready"}`)})
 	skipped, _ := activityEvent(run, RunEvent{EventType: "sandbox_status", Payload: []byte(`{"phase":"egress_skipped"}`)})
 	for _, ev := range []events.Event{
-		failed, warned, errored, ready, skipped, sandboxDeletedEvent(run), messageEvent(run, &StartedByTrigger{TriggerID: "trg"}, nil),
+		failed, warned, errored, ready, skipped, sandboxDeletedEvent(run), messageEvent(run, &StartedByTrigger{TriggerID: "trg"}, []RunSource{srcPR}),
+		createdEvent(linked), linkedEvent(linked, runLink{chainID: linked.LinkChainID, merged: []string{uuid.NewString()}, objects: linked.Sources[:1]}),
 		agentEvent(events.AgentUpdated, at, nil), environmentEvent(events.EnvironmentUpdated, env, nil),
 		graderEvent(events.GraderUpdated, grader, nil),
 	} {

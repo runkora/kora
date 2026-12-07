@@ -55,6 +55,7 @@ type mockRepository struct {
 	setAgentTypeStateErr error
 	deleteAgentTypeErr   error
 	createRunErr         error
+	linkErr              error // returned as the link error of a start or join that still succeeds
 	getRunErr            error
 	listRunsErr          error
 	// lastRunList is the query ListRuns last received. The SQL filters are tested against Postgres.
@@ -320,7 +321,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error
 		cp.CreatedAt = time.Now()
 	}
 	m.runs[r.ID] = &cp
-	return true, nil, nil
+	return true, m.linkErr, nil
 }
 
 func (m *mockRepository) GetRun(_ context.Context, id string) (*Run, error) {
@@ -814,7 +815,7 @@ func (m *mockRepository) AppendRunMessage(_ context.Context, msg RunMessage) (er
 	if r, ok := m.runs[msg.RunID]; ok {
 		r.Sources = mergeRunSources(r.Sources, msg.Sources)
 	}
-	return nil, nil
+	return m.linkErr, nil
 }
 
 // SetRunSummary mirrors the real postgres set-once semantics: the first summary

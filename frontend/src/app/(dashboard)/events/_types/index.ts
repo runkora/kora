@@ -175,7 +175,7 @@ export function eventSummary(e: KoraEvent): string {
     case 'agents.run.summarized':
       return 'Run summary set';
     case 'agents.run.linked':
-      return 'Run linked to related runs';
+      return 'Run joined or updated its link chain';
     case 'agents.sandbox.created':
       return 'Sandbox provisioning';
     case 'agents.sandbox.replaced':
