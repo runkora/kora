@@ -96,6 +96,6 @@ Other keys under `config` are rejected. The connection grants `connection:<name>
 
 ### slack_bot
 
-Holds a Slack integration's bot token for kora's own components. A `slack_bot` connection comes from a Slack `Integration` that sets `slack.botTokenRef`, and the cluster refuses one declared on its own. It serves no host and has no actions. An agent connector on it grants nothing. Agents reach Slack through the Slack MCP server. See [Connect GitHub, Slack, Plane, GitLab and Atlassian](integrations.md).
+Holds the bot token of a Slack [integration](integrations.md) that sets `slack.botTokenRef`, for kora's own components. The cluster refuses a `slack_bot` connection declared on its own. It serves no host and has no actions, and an agent connector on it grants nothing: agents reach Slack through the Slack MCP server.
 
 See [connectivity](../architecture/connectivity.md) and [egress gateway](../architecture/egress-gateway.md) for how credentials are brokered.
