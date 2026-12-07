@@ -52,7 +52,7 @@ This touches **Who is this agent?** only in attribution: the SERVICE-only rule k
 
 *   **Decision 1:** `kind` is one of `trigger`, `pull_request`, `repository`, `branch`, `issue`, `thread` and `link`. `provider` is one of `github`, `slack`, `alertmanager`, `plane`, `gitlab` and `atlassian`. A source gains the optional fields `object`, `origin` and `from_run`.
 *   **Decision 2:** Only `kora-agents` writes `origin` and `from_run`. A client request that sets either is refused with 400.
-*   **Decision 4:** A run deduplicates its sources by object key and then by URL. A source with a higher origin replaces a lower one. Inherited sources fill a run to at most 40 of its 50 sources. The join's append runs in the message transaction and is limited to the run's tenant.
+*   **Decision 4:** A run deduplicates its sources by object key when present and by URL otherwise. A source with a higher origin replaces a lower one. Inherited sources fill a run to at most 40 of its 50 sources. The join's append runs in the message transaction and is limited to the run's tenant. A failed write of the join's sources fails the message, and only a failed link is logged.
 *   **Consequences:** Links for what the agent creates are no longer out of scope. The egress gateway records the branches and pull requests a run creates as `observed` sources parsed from the upstream's responses.
 
 **Last Updated:** 2026-12-07 (Amendment 1: Run Linking)

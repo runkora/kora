@@ -30,7 +30,7 @@ The code the decision rests on:
 
 *   **Who is this agent?** Sources stay an audit record of why a run exists. Only a SERVICE principal writes a client source. Only `kora-agents` writes a source's origin and the run it came from. The egress gateway takes the run from the verified sandbox token, and an event trigger takes the emitting run from the event envelope. No identity, policy or credential decision reads a link.
 *   **What can it access?** Agents gain no access. A person sees the URL and label of an inherited source from a run they cannot open (PD6). The `from_run` field exposes an opaque run id.
-*   **How does it connect?** The egress gateway reads upstream responses on the path it already proxies. It changes no request, response, credential or decision, and it reports through a SYSTEM-only route on `kora-agents`.
+*   **How does it connect?** The egress gateway reads upstream responses on the path it already proxies. It changes no request, response, credential or decision, and it reports through a `kora-agents` route that only the egress gateway may call.
 
 ### Goals
 
@@ -43,7 +43,7 @@ The code the decision rests on:
 ### Non-Goals
 
 *   The PRD non-goals: agent context, a chain view, a source filter, cross-tenant links, removing an inferred link and provider API calls.
-*   Observing objects that MCP tool calls create. A later change can report from the tool gateway through the route this ADR adds.
+*   Observing objects that MCP tool calls create. A later change can report from the tool gateway once the route admits it.
 *   Linking a run that an agent starts directly from its acting run. Only a run started by an event trigger joins the emitting run's chain (PD8).
 
 ---
@@ -101,7 +101,7 @@ A name-based key breaks on a repository rename or a Jira rekey. `ExternalID` is 
 
 ### T5: Observing Created Objects
 
-*   **T5-A (chosen):** The egress gateway parses created objects from responses it already proxies and reports them to a SYSTEM-only `POST /internal/runs/{id}/objects` route on `kora-agents` through the typed client. It parses a created branch from a `git-receive-pack` command with a zero old object id and an `ok` report, a GitHub pull request from a REST `POST /repos/{owner}/{repo}/pulls` or a GraphQL `createPullRequest` response, and a GitLab merge request from `POST /api/v4/projects/{id}/merge_requests`. The agent writes the GraphQL document. A GraphQL pull request is recorded only from a single mutation whose root field is an unaliased `createPullRequest` selecting an unaliased `pullRequest.url`, with no errors in the response. A pull request or merge request is recorded only on the host the request went to, and a REST pull request only in the repository the path names. A head branch links only when the response shows it is not the default branch. A GitLab merge request's response does not show the project's default branch, and its source branch never links. It decompresses a gzip response from its own copy. The operator projects the provider of a connection's Integration into the connection registry, and the gateway uses it to tell a GitLab push from a GitHub push. A bounded queue drained by a worker sends each report with 3 tries. A full queue or a final failure drops the report and logs it. Updated refs are not recorded: the gateway does not know the default branch, and a push to `main` must never link. The run id comes from the verified per-run sandbox token, and a call without one reports nothing. `kora-agents` checks the run's tenant and links the objects as observed.
+*   **T5-A (chosen):** The egress gateway parses created objects from responses it already proxies and reports them through the typed client to `POST /internal/runs/{id}/objects` on `kora-agents`, a route only the egress gateway may call. It parses a created branch from a `git-receive-pack` command with a zero old object id and an `ok` report, a GitHub pull request from a REST `POST /repos/{owner}/{repo}/pulls` or a GraphQL `createPullRequest` response, and a GitLab merge request from `POST /api/v4/projects/{id}/merge_requests`. The agent writes the GraphQL document. A GraphQL pull request is recorded only from a single mutation whose root field is an unaliased `createPullRequest` selecting an unaliased `pullRequest.url`, with no errors in the response. A pull request or merge request is recorded only on the host the request went to, and a REST pull request only in the repository the path names. A head branch links only when the response shows it is not the default branch. A GitLab merge request's response does not show the project's default branch, and its source branch never links. It decompresses a gzip response from its own copy. The operator projects the provider of a connection's Integration into the connection registry, and the gateway uses it to tell a GitLab push from a GitHub push. A bounded queue drained by a worker sends each report with 3 tries. A full queue or a final failure drops the report and logs it. Updated refs are not recorded: the gateway does not know the default branch, and a push to `main` must never link. The run id comes from the verified per-run sandbox token, and a call without one reports nothing. `kora-agents` checks the run's tenant and links the objects as observed.
 *   **T5-B (rejected):** The gateway publishes a spine event through `event_outbox`. The internet-facing gateway would gain Postgres credentials, and `kora-agents` runs no spine consumer.
 *   **T5-C (rejected):** `kora-agents` parses `tool_use` and `tool_result` run events. They are truncated text the agent produces, and an agent could assert links.
 
@@ -113,7 +113,7 @@ A name-based key breaks on a repository rename or a Jira rekey. `ExternalID` is 
 
 The `vcs.*` keys are release candidates and may be renamed by a later semconv version.
 
-`RunPayload` gains `sources` and `link_chain_id`. `agents.run.created.v1` carries the run's sources after linking, and `agents.run.message_received.v1` carries the delivery's own sources in `message_sources`. Other run events carry the chain id and no sources. A new `agents.run.linked.v1` records each link operation for the run that linked, with the chain id, the merged chain ids, the objects and their origin. Runs that only gained inherited sources get no event. A CloudEvents-style `korachain` envelope extension was rejected: a chain id changes on a merge, and the payload field with `merged_into` resolves an old id.
+`RunPayload` gains `sources`, `link_chain_id`, `message_sources` and `link`. `agents.run.created.v1` and `agents.run.linked.v1` carry the run's sources after linking, and other run events carry the chain id and no sources. `agents.run.message_received.v1` carries the delivery's own sources in `message_sources`. A new `agents.run.linked.v1` records each link operation for the run that linked. Its `link` field holds `chain_id`, `merged_chain_ids` and the `objects` with their origin. Runs that only gained inherited sources get no event. A CloudEvents-style `korachain` envelope extension was rejected: a chain id changes on a merge, and the payload field with `merged_into` resolves an old id.
 
 ### T7: Event-Triggered Runs
 
@@ -175,7 +175,7 @@ The source kinds gain `issue`, `thread` and `link`. An inherited `trigger` sourc
 
 ### Neutral
 
-*   `kora-agents` gains three migrations with DDL only and no backfill. Old runs have no chain and join one on their first link.
+*   `kora-agents` gains two migrations with DDL only and no backfill. Old runs have no chain and join one on their first link.
 *   `kora-triggers`, `kora-events` and the egress gateway gain no migration.
 *   Objects with no `Ref` are matched only by their exact key.
 

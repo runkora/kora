@@ -396,7 +396,7 @@ These producers call `PublishOnce`. Its dedup lasts as long as the earlier event
 *   `GrantPayload`, `RolePayload` and `TenantBudgetPayload`: the `policy.grant.*`, `policy.role.*` and `policy.tenant_budget.*` types.
 *   `DeclaredResourcePayload`: `declarative.resource.failed.v1`.
 
-[Run Linking](2026-12-07-run-linking.md) adds `sources`, `link_chain_id` and `message_sources` to `RunPayload` and registers `agents.run.linked.v1` with `RunPayload`.
+[Run Linking](2026-12-07-run-linking.md) adds `sources`, `link_chain_id`, `message_sources` and `link` to `RunPayload` and registers `agents.run.linked.v1` with `RunPayload`.
 
 `events.TypeSchema(type)` derives a JSON Schema (draft 2020-12) from the type's struct by reflection:
 
