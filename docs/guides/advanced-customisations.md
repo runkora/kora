@@ -33,7 +33,7 @@ agents:
           - name: registry-credentials
 ```
 
-Settings in `agents.workloads` and `agents.workspace` apply before manifest patches. When both set a field, the patch wins. Prefer those settings when they cover your need, and use a patch for the rest.
+Settings in `agents.workloads` and `agents.workspace` apply before manifest patches, and a tenant's `placement` on its `KoraTenant` applies between the two. When both set a field, the patch wins. Prefer those settings when they cover your need, and use a patch for the rest.
 
 ## Preview the result
 

@@ -102,6 +102,14 @@ spec:
 
 `placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`. `poolSize` is at most `1000`, each toleration needs a `key`, and a node selector holds at most 32 entries. The operator ignores the whole placement when a node selector has an invalid label key or value, or a toleration has an invalid label key, an unknown operator or effect, an `Equal` value that is not a valid label value, an `Exists` operator with a value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition, and the tenant keeps the install-wide placement for every field, including `poolSize` and `warming`.
 
+Placement layers over the install-wide values in this order: the `agents.workloads` values, then the tenant's `placement`, then [manifest patches](advanced-customisations.md). A tenant `nodeSelector` key replaces the same key from the install and leaves the others. Tenant `tolerations` follow the install's. The tenant placement applies to agent runtime pods and sandbox pods alike and never separates a sandbox from its agent runtime pod. When the install places the two on different node pools, the workspace must still be `ReadWriteMany`, as in [Configure sandboxes on your cluster](sandbox-nodes.md#move-sandboxes-to-their-own-node-pool).
+
+`poolSize` replaces `agents.pool.size` for the tenant, and `0` keeps no spare pool pods. A tenant with no `placement` renders the same manifests as an install without the field.
+
+`warming.enabled` governs the per-tenant pre-pull DaemonSets of the tenant's warm `SandboxImage` resources. They follow the tenant's `nodeSelector` and tolerations. With `warming.enabled: false` the operator deletes them and the `Warm` condition of each image reports `Disabled`. Capacity warming and the wake reserve stay install-wide Helm values.
+
+kora-agents checks the registry every 30 seconds and re-renders the pool of a tenant whose placement changed. A changed `nodeSelector` or toleration changes the pool pod template hash. The tenant's pool pods roll and its agent runtime pods follow. A changed `poolSize` alone rolls no pod. Running sandbox pods keep the placement they started with, and new sandboxes take the new one.
+
 `scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
 
 A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when use passes 50%, 80% and 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).

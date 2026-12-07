@@ -48,7 +48,7 @@ func RenderResources(cfg K8sProvisionerConfig, at AgentType, namespace string, r
 	out = append(out, &sa, &pool)
 
 	if renderSandbox {
-		pod, err := p.sampleSandboxPod("sample-run", at.Slug, namespace)
+		pod, err := p.sampleSandboxPod("sample-run", at.TenantID, at.Slug, namespace)
 		if err != nil {
 			return nil, err
 		}
@@ -85,9 +85,9 @@ func (p *K8sProvisioner) applyStatefulSetPatches(ss appsv1.StatefulSet) (appsv1.
 // affinity, which ProvisionSandbox reads from the live session-manager pod, and
 // a placeholder exec token, since nothing will call it. ProvisionSandbox builds
 // the real pod from the run.
-func (p *K8sProvisioner) sampleSandboxPod(runID, agentTypeSlug, namespace string) (corev1.Pod, error) {
+func (p *K8sProvisioner) sampleSandboxPod(runID, tenantID, agentTypeSlug, namespace string) (corev1.Pod, error) {
 	spec := SandboxSpec{Environment: DefaultEnvironmentName, Image: p.cfg.SandboxImage, Size: p.cfg.DefaultEnvironmentSize, KubeClusters: []kubeconfig.Cluster{}}
-	built, err := p.buildSandboxPod(Run{ID: runID, PodName: poolName + "-sample"}, agentTypeSlug, namespace, spec, "sample-not-a-real-token")
+	built, err := p.buildSandboxPod(Run{ID: runID, TenantID: tenantID, PodName: poolName + "-sample"}, agentTypeSlug, namespace, spec, "sample-not-a-real-token")
 	if err != nil {
 		return corev1.Pod{}, err
 	}
@@ -113,7 +113,7 @@ func (p *K8sProvisioner) checkSandboxPlacement(at AgentType, namespace string) e
 	if err != nil {
 		return err
 	}
-	pod, err := p.sampleSandboxPod("placement-check", at.Slug, namespace)
+	pod, err := p.sampleSandboxPod("placement-check", at.TenantID, at.Slug, namespace)
 	if err != nil {
 		return err
 	}
