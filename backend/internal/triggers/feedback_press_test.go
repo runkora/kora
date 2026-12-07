@@ -87,7 +87,7 @@ func pressSetup(t *testing.T, presser identityclient.ResolvedSender, eval *mockE
 	t.Helper()
 	svc, deps, src := senderSetup(t, testIntegration, &fakeSenderLinks{answer: presser})
 	fx := newFeedbackFixture(&deps.repo.fakeFeedbackStore)
-	fx.host.registry = fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "github", Feedback: true, Author: "42"}}
+	fx.host.registry = fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "github", Connection: testIntegration, Feedback: true, Author: "42"}}
 	fx.host.byProvider = integrations.ByProvider
 	svc.SetFeedback(fx.host, eval)
 	d := ingestEvent(t, svc, deps, src, "pull_request", "pr-1", pressPRBody)

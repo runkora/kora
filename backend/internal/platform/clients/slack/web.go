@@ -124,6 +124,20 @@ func (c *Client) ReactionsAdd(ctx context.Context, apiURL, token, channel, ts, e
 	return c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/reactions.add", token, form, &out, &out)
 }
 
+// ReactionsRemove removes the bot's emoji reaction from a message (reactions.remove).
+func (c *Client) ReactionsRemove(ctx context.Context, apiURL, token, channel, ts, emoji string) error {
+	var out result
+	form := url.Values{"channel": {channel}, "timestamp": {ts}, "name": {emoji}}
+	return c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/reactions.remove", token, form, &out, &out)
+}
+
+// PostEphemeral posts a message in a thread that only user sees (chat.postEphemeral).
+func (c *Client) PostEphemeral(ctx context.Context, apiURL, token, channel, user, threadTS, text string) error {
+	var out result
+	form := url.Values{"channel": {channel}, "user": {user}, "thread_ts": {threadTS}, "text": {text}}
+	return c.call(ctx, http.MethodPost, strings.TrimRight(apiURL, "/"), "/chat.postEphemeral", token, form, &out, &out)
+}
+
 // UsersList reads a page of workspace members (users.list).
 func (c *Client) UsersList(ctx context.Context, apiURL, token, cursor string, limit int) ([]User, string, error) {
 	args := url.Values{"limit": {strconv.Itoa(limit)}}
