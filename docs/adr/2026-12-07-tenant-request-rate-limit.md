@@ -35,7 +35,7 @@ The repository has no rate limiter. The charts hold EnvoyFilters only for ext_pr
 
 ### Decision 1: Where to Enforce
 
-**Option A (chosen):** A `Service` step before `checkBudget` at the eight call sites, through one helper `checkRateLimit`. A refusal writes no usage row. The `inference_usage_status_check` constraint (`cmd/inference-gateway/migrations/20260910000011_create_inference_usage.sql:41`) has no `rate_limited` value, and a database write per refused request would load the component that sheds load. A counter metric `inference_rate_limited_total` with a `tenant` label records refusals.
+**Option A (chosen):** A `Service` step before `checkBudget` at the eight call sites, through one helper `checkRateLimit`. A refusal writes no usage row. The `inference_usage_status_check` constraint (`cmd/inference-gateway/migrations/20260910000011_create_inference_usage.sql:41`) has no `rate_limited` value, and a database write per refused request would load the component that sheds load. Two unlabelled counters record refusals and fail-open checks. The tenant appears in a warning log line and on the request span. [Prometheus Metrics Endpoints](2026-10-06-prometheus-metrics-endpoints.md) forbids tenant labels on the unauthenticated endpoint.
 
 **Option B (rejected):** A controller middleware after `AuthMiddleware`. It refuses before the body of up to 100 MB decodes. It must be scoped to the inference POST routes and reads the tenant a second time. The service step reuses the tenant lookup of the call.
 
