@@ -80,6 +80,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) — `Accepted` · 2026-07-24
 - [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02)` · 2026-10-01
 - [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) — `Accepted` · 2026-10-10
+- [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md) — `Proposed` · 2026-12-07
 
 ### Agents Control Plane & Execution
 
@@ -111,6 +112,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Run Scheduling](2026-10-12-run-scheduling.md) — `Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23)` · 2026-10-12
 - [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) — `Accepted (Amended 2026-11-22; StatefulSet replicas, surge partition and per-agent PDB superseded in part 2026-11-23)` · 2026-11-09
 - [Agent Cold Tier](2026-11-22-agent-cold-tier.md) — `Accepted (Amended 2026-11-24, 2026-11-29)` · 2026-11-22
+- [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md) — `Proposed` · 2026-12-07
 - [Per-Run Cost on the Run Record](2026-10-20-run-cost-on-run-record.md) — `Proposed` · 2026-10-20
 - [Agent Event Streaming Protocol](2026-05-11-agent-event-streaming-protocol.md) — `Accepted` · 2026-05-11
 - [Agent Workspace Model](2026-05-11-agent-workspace-model.md) — `Accepted` · 2026-05-11
@@ -188,6 +190,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
+- [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) — `Proposed` · 2026-12-07
 
 ### Frontend & Design System
 
@@ -384,4 +387,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-05 | [Integration Feedback](2026-12-05-integration-feedback.md) | Accepted (Amended 2026-12-11) | — |
 | 2026-12-07 | [Run Linking](2026-12-07-run-linking.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
+| 2026-12-07 | [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) | Proposed | — |
+| 2026-12-07 | [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md) | Proposed | — |
+| 2026-12-07 | [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md) | Proposed | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

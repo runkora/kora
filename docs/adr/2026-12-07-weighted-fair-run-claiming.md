@@ -1,0 +1,135 @@
+# Weighted Fair Run Claiming
+
+**Status:** Proposed  
+**Date:** 2026-12-07  
+**Deciders:** Justin Wilkin  
+**Technical Story:** [Tenant Limits and Fair Scheduling](../prd/tenant-limits-and-fair-scheduling.md). Pending runs are claimed across tenants in proportion to each tenant's weight, and a tenant at its concurrent run limit is skipped.  
+
+---
+
+## Context
+
+`ClaimPendingRuns` (`backend/internal/agents/postgres.go:724-756`) is one CTE that updates `runs.claimed_at` over a subselect ordered by `created_at` with `LIMIT` and `FOR UPDATE OF q SKIP LOCKED`. The subselect takes runs that are `pending`, unclaimed, due (`not_before <= now`) and not deleted, whose agent has fewer live runs than `agent_types.max_concurrent_runs`. The ordering has no tenant term. A tenant with an older backlog claims every slot until the backlog drains, and a newer tenant waits.
+
+The scheduler ticks every second and each replica claims up to its free worker slots, at most 16 (`backend/internal/agents/run_scheduler.go:97-120`, `cmd/kora-agents/config/base.yaml:88`). A tick often claims one or two runs.
+
+The per-agent count in the claim is advisory. It does not count the rest of its own batch or claimed runs that are still `pending`. The hard check runs again under the agent lock at placement (`run_scheduler.go:413`, `run_scheduler.go:634`). The lock is `pg_advisory_xact_lock(hashtext('agent/'||id))` (`postgres.go:1097-1111`).
+
+`runs.tenant_id` identifies the tenant. No weight and no tenant concurrency limit exist. [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) adds both to the `kora-tenants` registry that kora-agents already reads (`cmd/kora-agents/main.go:250-251`).
+
+### Goals
+
+*   Tenants with pending runs receive claims in proportion to their integer weight. The default weight is 1.
+*   A tenant at its concurrent run limit is skipped.
+*   Runs inside a tenant claim in `created_at` order.
+*   A tenant that sets nothing claims as it does today when it is the only tenant with pending runs.
+
+### Non-Goals
+
+*   Priority classes beyond the weight.
+*   A refusal at `StartRun`. A run over the limit waits in the queue.
+
+---
+
+## Decision
+
+**Chosen Option:** Option B, persisted virtual time.
+
+### Decision 1: Algorithm
+
+**Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
+
+**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by `created_at`. The shares are exact across ticks and replicas. A weight change applies on the next claim.
+
+**Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
+
+**Option D (rejected):** Option A ordered by recent claims taken from `runs.started_at`. It needs no table. The window has edge effects, and `started_at` lags the claim by one attempt.
+
+### Decision 2: State
+
+kora-agents owns one new table.
+
+```sql
+CREATE TABLE tenant_claim_state (
+    tenant_id  TEXT PRIMARY KEY,
+    vtime      BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_runs_tenant_live ON runs (tenant_id)
+    WHERE state IN ('starting', 'active', 'idle', 'completing');
+```
+
+The migration comes from `make migrate-create service=kora-agents name=tenant_claim_state` and follows the expand-only rule of [Database Migrations](2026-09-10-database-migrations.md). The partial index serves the per-tenant live count. The existing run indexes lead with `agent_type_id`.
+
+A tenant with no row takes `min(vtime)` over tenants that have eligible runs. A tenant that returns from idle starts at the current minimum and cannot bank credit. Rows not updated for seven days are deleted by the existing run retention sweep.
+
+### Decision 3: Claim Transaction
+
+The claim runs in one transaction:
+
+1. Take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas.
+2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then `created_at`, and limit to `$1`.
+3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and add `stride * claimed_count` to each tenant's `vtime` with an upsert.
+
+Weights and limits reach the query as `unnest` arrays built from the registry. A tenant missing from the arrays has weight 1 and no limit.
+
+```go
+// runQueue is the part of the repository the scheduler claims through.
+type runQueue interface {
+	ClaimPendingRuns(ctx context.Context, now time.Time, limit int, tenants []TenantClaimConfig) ([]Run, error)
+	ReleaseRunClaim(ctx context.Context, runID string, stride int64) error
+}
+
+// TenantClaimConfig carries one tenant's share and ceiling into a claim.
+type TenantClaimConfig struct {
+	TenantID       string
+	Weight         int32
+	ConcurrentRuns *int32
+}
+```
+
+### Decision 4: Release and the Hard Check
+
+A claim charges the tenant at claim time. `ReleaseRunClaim` returns the stride of a run released at placement. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` beside the agent lock and refuses to start a run that would pass the tenant limit. The run returns to the queue.
+
+### Decision 5: Threshold Events
+
+Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) Decision 11 when a run starts, inside the placement transaction.
+
+---
+
+## Implementation
+
+1. Add the migration, `tenant_claim_state` access, and the registry accessors for weight and limit.
+2. Replace the claim query and the `runQueue` signature. Update `mocks_test.go`.
+3. Add the tenant lock and limit check at placement and the threshold event.
+4. Add `TestPostgres_*` cases in `run_queue_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
+
+The phase is one PR and passes `make check` alone. The PR description records a local `make test-postgres` run. CI does not run those tests.
+
+---
+
+## Consequences
+
+### Positive
+
+*   Tenant shares match the weights across ticks and replicas.
+*   A lone tenant with pending runs claims in `created_at` order.
+
+### Negative
+
+*   One new table and a global claim lock.
+*   A run can be claimed and then returned to the queue when placement finds the tenant at its limit.
+
+### Neutral
+
+*   `max_concurrent_runs` per agent keeps its meaning and applies together with the tenant limit.
+
+---
+
+## Related Decisions
+
+*   [Run Scheduling](2026-10-12-run-scheduling.md)
+*   [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md)
+*   [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md)
