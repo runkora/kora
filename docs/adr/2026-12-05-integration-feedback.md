@@ -145,6 +145,10 @@ type Feedback interface {
 	Render(ctx context.Context, w Writer, origin Origin, runs []RunView) (State, error)
 	// Permissions are the permissions the minted token asks for, or nil.
 	Permissions() map[string]string
+	// Author returns the provider's id of the account the writes act as, such as a GitHub App id.
+	Author(spec Spec) string
+	// Authored reports whether an event is about an item written as author.
+	Authored(eventType string, doc any, author string) bool
 }
 
 // Origin is the item an event came from.
@@ -166,7 +170,7 @@ type RunView struct {
 }
 ```
 
-`Writer` carries the minted token, the API base URL, the address-checked `*http.Client` and the product name. `Render` returns `ErrFeedbackUnavailable` for a failure that can pass and `ErrFeedbackRefused` for any other. `Render` uses the provider's typed client in `backend/internal/platform/clients/github` or `backend/internal/platform/clients/slack` over `Writer.Client`. The contract package holds no provider code, and `backend/internal/triggers` holds no provider field name.
+`Writer` carries the minted token, the API base URL, the address-checked `*http.Client`, the product name and the author. `fanOut` matches no trigger for a delivery that `Authored` reports, before any other step. `Render` returns `ErrFeedbackUnavailable` for a failure that can pass and `ErrFeedbackRefused` for any other. `Render` uses the provider's typed client in `backend/internal/platform/clients/github` or `backend/internal/platform/clients/slack` over `Writer.Client`. The contract package holds no provider code, and `backend/internal/triggers` holds no provider field name.
 
 ### 2. Origin on the Delivery
 
@@ -264,14 +268,16 @@ Every other event has no origin.
 
 *   The name is `<product> / <agent>` with the product name from `internal/platform/brand` (e.g., `kora / code-reviewer`).
 *   `details_url` is the run page, and `external_id` is `<delivery id>/<run id>` of the working run, or of the latest run when none works.
-*   Each render looks up the check run by its name on the head commit with an external id that starts with the delivery id. Render updates the check run it finds and creates one when none matches.
+*   `State` keeps each agent's check run id, and Render updates the check run by that id. A check run with no kept id is looked up among the App's check runs (`app_id`) by its name on the head commit with an external id that starts with the delivery id. Render updates the check run it finds and creates one when none matches.
 *   Status follows the phase: queued to `queued`, working to `in_progress`, waiting to `completed` with the outcome's conclusion, ended to `completed` with the outcome's conclusion.
 *   The conclusions are `success`, `failure`, `action_required` and `cancelled`. `output.summary` carries the run link.
 *   While the run works, the check run carries one action: label "Stop run", identifier `stop`.
 
-**Supersede:** A superseded origin completes each of its check runs that is not completed as `skipped` with the summary "Superseded by a newer commit." It does this once, records it in `State` and then writes nothing.
+**Supersede:** A superseded origin completes each of its check runs that it did not last write as completed as `skipped` with the summary "Superseded by a newer commit." It does this once, records it in `State` and then writes nothing.
 
 **Reactions:** When the reaction's state changes, Render removes the reaction it added by the id in `State` and adds the new one. A removal that GitHub answers with 404 counts as success.
+
+**Own checks:** `Author` returns `spec.github.appId`. `Authored` reports a `check_run` or `check_suite` event whose `app.id` is that App.
 
 **Permissions:** `Feedback.Permissions` returns `checks: write`, `issues: write` and `pull_requests: write`. The GitHub App needs these permissions. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
 
@@ -304,7 +310,7 @@ Every other event has no origin.
 *   The ValidatingAdmissionPolicy `kora-integration-children` refuses a `slack_bot` `Connection` without an `Integration` owner. It applies the rule it applies to a `github_app` connection.
 *   The tool gateway keeps sending the bot token through the static header path.
 
-**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap and reads the file on each lookup in `backend/internal/triggers/feedback.go`. Each registry entry gains `feedback` and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer.Client` comes from `NewDeclaredEndpointClient` with the entry's namespace and `endpoint_pins`.
+**API endpoint:** `kora-triggers` mounts the `kora-integrations` ConfigMap and reads the file on each lookup in `backend/internal/triggers/feedback.go`. Each registry entry gains `feedback`, `feedback_author` (the integration's `Author`) and `api_url`. `api_url` is the integration's API base URL after its declared override. `Writer.Client` comes from `NewDeclaredEndpointClient` with the entry's namespace and `endpoint_pins`.
 
 ### 8. The Feedback Setting
 
@@ -325,7 +331,7 @@ A press reaches `kora-triggers` as a `check_run` delivery on the integration's t
 
 `kora-triggers` handles a press in this order:
 
-1.  It loads the delivery the external id names and requires that its feedback belongs to the source's tenant and integration, and that `check_run.app.id` is the integration's App. A delivery that fails either check is not a press, and it matches triggers as any `check_run` delivery does. A `check_run` or `check_suite` delivery about a check run kora wrote matches no trigger.
+1.  It loads the delivery the external id names and requires that its feedback belongs to the source's tenant and integration, and that `check_run.app.id` is the integration's App. A delivery that fails either check is not a press, and it matches triggers as any `check_run` delivery does. A `check_run` or `check_suite` delivery of kora's App already matched no trigger (section 5).
 2.  It acts on a press at the delivery's first arrival only. A repeated delivery of a press does nothing.
 3.  It requires the run to be one of the delivery's runs. A press on another run is refused as `refused_not_found`.
 4.  It resolves the presser through identity's resolve endpoint and stores the result on the delivery. A press matches no trigger, and the press path calls the endpoint itself. It requires `sender_match` `link`, and refuses an email match or no match as `refused_unlinked`.
@@ -352,7 +358,8 @@ Unit tests cover:
 *   The reaction for each mix of run states on GitHub and Slack, including a waiting run whose turn errored.
 *   One Slack link per run the delivery started, and none for a joined run.
 *   The check run status, conclusion, action and link for each phase.
-*   A check run found by its name and external id and updated, and created when none matches.
+*   A check run created, kept and updated by its id, and a lost create found among the App's check runs only, with another App's check run of the same name and external id ignored.
+*   A `check_run` or `check_suite` event of the integration's App matching no trigger, and one of another App matching as any event.
 *   A superseded origin completing its open check runs as skipped once, and writing nothing after.
 *   A retry one minute later for an outage, a timeout and an unavailable mint, no retry for a refusal or a refused mint, and the failed write event.
 *   The view each run event writes.
@@ -392,7 +399,7 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 *   The mint request body names the tenant. An admitted caller can mint for any tenant's integration connection within its binding. The tool gateway shares this limit.
 *   `kora-triggers` holds provider tokens in memory for the length of a write.
 *   A Slack integration projects a `Connection` that appears in the connection catalog with no actions.
-*   Each render of a check origin lists the check runs of each agent before it writes. Each render costs provider API calls against the App's or bot's rate limit.
+*   Each render costs provider API calls against the App's or bot's rate limit.
 *   Each run event updates the `trigger_deliveries` rows that hold the run.
 *   One replica renders every delivery. A slow provider delays the renders of other deliveries in the same sweep.
 *   A write that keeps failing for now is tried every minute until its delivery ages out.
