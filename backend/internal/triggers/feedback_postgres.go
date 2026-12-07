@@ -13,8 +13,8 @@ import (
 
 // ─── Integration feedback (docs/adr/2026-12-05-integration-feedback.md) ──────
 
-// SetDeliveryFeedback stores a delivery's origin, due at once, and supersedes
-// the older origins of its group, or this one when a newer origin replaced it.
+// SetDeliveryFeedback stores a delivery's origin, due at once, with the runs a fast worker already
+// recorded for it, and supersedes its group's older origins, or this one when a newer one replaced it.
 func (r *postgresRepository) SetDeliveryFeedback(ctx context.Context, tenantID, deliveryID string, f deliveryFeedback) error {
 	doc, err := json.Marshal(f)
 	if err != nil {
@@ -22,7 +22,18 @@ func (r *postgresRepository) SetDeliveryFeedback(ctx context.Context, tenantID, 
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `
-			UPDATE trigger_deliveries SET feedback = $3, feedback_due_at = now() WHERE tenant_id = $1 AND id = $2
+			UPDATE trigger_deliveries SET feedback_due_at = now(), feedback = $3::jsonb || jsonb_build_object('runs', COALESCE((
+			    SELECT jsonb_object_agg(dr.run_id, COALESCE((
+			        SELECT (s.feedback->'runs'->dr.run_id) - 'started' FROM trigger_deliveries s
+			        JOIN trigger_delivery_runs sr ON sr.delivery_id = s.id
+			        WHERE sr.tenant_id = $1 AND sr.run_id = dr.run_id AND sr.status = 'dispatched' AND (s.feedback->'runs') ? dr.run_id
+			        LIMIT 1
+			    ), jsonb_strip_nulls(jsonb_build_object('state', 'pending', 'agent', NULLIF(t.agent_slug, ''))))
+			        || (CASE WHEN dr.status = 'dispatched' THEN '{"started": true}' ELSE '{}' END)::jsonb)
+			    FROM trigger_delivery_runs dr LEFT JOIN triggers t ON t.id = dr.trigger_id
+			    WHERE dr.tenant_id = $1 AND dr.delivery_id = $2 AND dr.status IN ('dispatched', 'joined') AND dr.run_id IS NOT NULL
+			), '{}'))
+			WHERE tenant_id = $1 AND id = $2
 		`, tenantID, deliveryID, doc); err != nil {
 			return fmt.Errorf("store delivery feedback: %w", err)
 		}

@@ -154,6 +154,56 @@ func TestPostgres_SeedRunFeedback(t *testing.T) {
 	}
 }
 
+// A run seeded before or after the origin's capture ends up on the delivery:
+// a capture keeps a fast worker's dispatched and joined runs.
+func TestPostgres_CaptureKeepsEarlierRuns(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, src.ID, "rev", 1)
+	origin := deliveryFeedback{Integration: testIntegration, Origin: integrations.Origin{Fields: map[string]string{"id": "7"}}}
+	starter := seedFeedback(t, r, tenant, src.ID, "", false)
+	run, joinedRun := uuid.NewString(), uuid.NewString()
+	seedOutcome(t, r, tenant, starter, tr.ID, RunStatusDispatched, joinedRun)
+	if err := r.MarkRunFeedback(ctx, tenant, joinedRun, starter, runEntry{Agent: "a", State: "idle"}, turnChange{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, seedFirst := range []bool{true, false} {
+		d := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: src.ID, ProviderDeliveryID: uuid.NewString(), Status: StatusVerified}
+		if _, err := r.InsertDelivery(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+		seed := func() {
+			seedOutcome(t, r, tenant, d.ID, tr.ID, RunStatusDispatched, run)
+			seedOutcome(t, r, tenant, d.ID, tr.ID, RunStatusJoined, joinedRun)
+			for _, s := range []struct {
+				id      string
+				started bool
+			}{{run, true}, {joinedRun, false}} {
+				if err := r.SeedRunFeedback(ctx, tenant, d.ID, s.id, "a", s.started); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if seedFirst {
+			seed()
+		}
+		if err := r.SetDeliveryFeedback(ctx, tenant, d.ID, origin); err != nil {
+			t.Fatal(err)
+		}
+		if !seedFirst {
+			seed()
+		}
+		f, due := loadFeedback(t, r, d.ID)
+		if due == nil || f.Fields["id"] != "7" || f.Runs[run] != (runEntry{Agent: "a", State: "pending", Started: true}) ||
+			f.Runs[joinedRun] != (runEntry{Agent: "a", State: "idle"}) {
+			t.Errorf("seed first %v: feedback = %+v due %v, want the origin with both runs", seedFirst, f, due)
+		}
+		run = uuid.NewString()
+	}
+}
+
 // A replacing delivery supersedes the older origins of its group only, and a
 // replay of an older push is stored superseded itself.
 func TestPostgres_SupersedeFeedback(t *testing.T) {
