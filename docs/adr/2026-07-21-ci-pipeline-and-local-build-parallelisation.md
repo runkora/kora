@@ -1,6 +1,6 @@
 # CI Pipeline and Local Build Parallelisation
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-07-21
 **Deciders:** Justin Wilkin
 **Technical Story:** Backend CI takes 10+ minutes wall clock; local full rebuilds are serial by design and no longer need to be on current hardware.
