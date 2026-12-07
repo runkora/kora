@@ -69,7 +69,7 @@ None at this time.
 
 *   [ ] A run started by a delivery that names an object an earlier run recorded joins that run's chain.
 *   [ ] A run that creates a branch or opens a pull request records it as a source.
-*   [ ] A branch name or pull request title that contains the key of an issue the tenant's chains already hold links the run to that issue's chain.
+*   [ ] A branch name or pull request title that contains the key of an issue a run in the tenant already holds links the run to that issue's chain.
 *   [ ] A new member of a chain gains the chain's sources, and every earlier run gains the new run's sources, including finished runs.
 *   [ ] Each source shows whether kora took it from the run's own delivery, inherited it from another run or inferred it.
 *   [ ] An inherited source identifies the run it came from.
@@ -104,7 +104,7 @@ None at this time.
 
 **PD1: Three ways to link:** A run joins a chain through an object its delivery names, an object kora saw the run create through the egress gateway, or a matched issue key. Links from the delivery and the egress gateway are exact, and a matched key is inferred. **Accepted cost:** an inferred link depends on the agent or a person using the key in the branch name or title.
 
-**PD2: Inferred links match known objects only:** An integration accepts a matched key only when a chain in the tenant already holds that object. An inferred link never starts a chain. **Accepted cost:** a pull request that cites an issue no run has touched does not link to it.
+**PD2: Inferred links match known objects only:** An integration accepts a matched key only when a run in the tenant already holds that object. An inferred link never creates a chain from an object no run holds. **Accepted cost:** a pull request that cites an issue no run has touched does not link to it.
 
 **PD3: Inferred links apply automatically:** kora applies an inferred link and marks it as inferred. **Accepted cost:** a wrong match merges two chains until it is corrected.
 
