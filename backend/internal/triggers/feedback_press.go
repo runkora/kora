@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	jwt "github.com/golang-jwt/jwt/v5"
@@ -27,8 +28,13 @@ const (
 	pressRefusedUnlinked  = "refused_unlinked"
 	pressRefusedForbidden = "refused_forbidden"
 	pressRefusedNotFound  = "refused_not_found"
+	pressRefusedNotLive   = "refused_not_live"
 	pressFailed           = "failed"
 )
+
+// endedRunStates are the run states Stop refuses: terminating an ended run
+// would only delete it.
+var endedRunStates = []string{"completed", "failed", "budget_exhausted", "terminated"}
 
 // errNoSenderLinks fails a press when kora-triggers cannot ask identity who pressed.
 var errNoSenderLinks = errors.New("sender resolution is not configured")
@@ -41,9 +47,10 @@ type pressStore interface {
 
 // pressTarget is the run a press names. Agent is empty for a run the delivery
 // did not start or join, and TriggerID for a run no trigger started.
-// DeliveryID is the delivery that started the run.
+// State is the run's state as its events last showed it. DeliveryID is the
+// delivery that started the run.
 type pressTarget struct {
-	Agent, DeliveryID, TriggerID string
+	Agent, State, DeliveryID, TriggerID string
 }
 
 // press acts on a press of a button on an item the source's integration
@@ -93,10 +100,12 @@ func (s *Service) actOnPress(ctx context.Context, src WebhookSource, a arrival, 
 		return claims, "", err
 	}
 	// A Re-run fires the trigger as it is now, so the presser needs every agent
-	// it can start and must pass its sender restriction.
+	// it can start and must be one of the ids its sender restriction names. A
+	// check_run event carries no repository role, so a role restriction is
+	// left to the replay, which applies the whole restriction to the event's sender.
 	scopes := []string{runWriteScope(target.Agent)}
 	if in.Kind == integrations.InteractionRerun {
-		if !senderAllowed(t.SenderRestriction, presser, named) {
+		if t.SenderRestriction != nil && !senderAllowed(&SenderRestriction{IDs: t.SenderRestriction.IDs}, presser, named) {
 			return claims, pressRefusedForbidden, nil
 		}
 		for _, slug := range triggerSlugs(*t) {
@@ -111,7 +120,8 @@ func (s *Service) actOnPress(ctx context.Context, src WebhookSource, a arrival, 
 		return claims, pressRefusedForbidden, nil
 	}
 	if in.Kind == integrations.InteractionStop {
-		return claims, pressStopped, s.stopRun(ctx, *t, in.RunID)
+		outcome, stopErr := s.stopRun(ctx, *t, in.RunID, target.State)
+		return claims, outcome, stopErr
 	}
 	queued, err := s.rerun(ctx, src, *t, target.DeliveryID, DeliverySender{
 		ExternalID: a.sender.ExternalID, Name: a.sender.Name, UserID: who.UserID, UserName: who.DisplayName, Match: who.Method,
@@ -188,16 +198,20 @@ func (s *Service) resolvePresser(ctx context.Context, src WebhookSource, deliver
 	return who, nil
 }
 
-// stopRun terminates the run under the token of the trigger that started it.
-func (s *Service) stopRun(ctx context.Context, t Trigger, runID string) error {
+// stopRun terminates a run that has not ended under the token of the trigger
+// that started it. state is the run's state as its events last showed it.
+func (s *Service) stopRun(ctx context.Context, t Trigger, runID, state string) (string, error) {
+	if slices.Contains(endedRunStates, state) {
+		return pressRefusedNotLive, nil
+	}
 	tok, err := s.triggerToken(ctx, t)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := s.agents.TerminateRun(ctx, tok, runID); err != nil {
-		return fmt.Errorf("terminate run: %w", err)
+		return "", fmt.Errorf("terminate run: %w", err)
 	}
-	return nil
+	return pressStopped, nil
 }
 
 // rerun replays the delivery that started the run to the trigger that

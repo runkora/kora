@@ -356,7 +356,7 @@ func TestPostgres_PressTarget(t *testing.T) {
 
 	for _, id := range []string{started, joined} {
 		got, found, err := r.PressTarget(ctx, tenant, testIntegration, id, run)
-		if err != nil || !found || got != (pressTarget{Agent: "reviewer", DeliveryID: started, TriggerID: "trig-a"}) {
+		if err != nil || !found || got != (pressTarget{Agent: "reviewer", State: "active", DeliveryID: started, TriggerID: "trig-a"}) {
 			t.Errorf("PressTarget(%s) = %+v, %v, %v, want the run and its starting delivery", id, got, found, err)
 		}
 	}

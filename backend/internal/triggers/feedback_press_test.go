@@ -33,7 +33,7 @@ func (m *mockRepository) PressTarget(_ context.Context, tenantID, integration, d
 	})
 	var t pressTarget
 	if i >= 0 {
-		t.Agent = m.origins[i].Feedback.Runs[runID].Agent
+		t.Agent, t.State = m.origins[i].Feedback.Runs[runID].Agent, m.origins[i].Feedback.Runs[runID].State
 	}
 	m.fmu.Unlock()
 	if i < 0 {
@@ -143,6 +143,16 @@ func TestPress(t *testing.T) {
 		{"re-run by an unlinked person", unlinked, false, "rerun", nil, nil, pressRefusedUnlinked, "", 0, 1},
 		{"re-run of a trigger now on an agent the presser cannot run", linkedDana, false, "rerun", nil, deployer, pressRefusedForbidden, "usr-dana", 0, 1},
 		{"re-run by a presser the trigger's sender restriction excludes", linkedDana, false, "rerun", nil, octocatOnly, pressRefusedForbidden, "usr-dana", 0, 1},
+		// A press carries no role, so a role restriction is left to the replay,
+		// which applies it to the event's sender: here one with no role.
+		{"re-run of a trigger restricted by role", linkedDana, false, "rerun", nil,
+			func(tr *Trigger, _ *mockEvaluator) {
+				tr.SenderRestriction = &SenderRestriction{Roles: []string{"MEMBER"}}
+			}, pressRerunNoRun, "usr-dana", 0, 1},
+		{"re-run of a trigger restricted by role and the presser's id", linkedDana, false, "rerun", nil,
+			func(tr *Trigger, _ *mockEvaluator) {
+				tr.SenderRestriction = &SenderRestriction{IDs: []string{"dana-lee"}, Roles: []string{"MEMBER"}}
+			}, pressRerun, "usr-dana", 0, 2},
 		{"re-run of a trigger a person paused", linkedDana, false, "rerun", nil,
 			func(tr *Trigger, _ *mockEvaluator) { tr.Enabled = false }, pressRerunNoRun, "usr-dana", 0, 1},
 		{"re-run of an auto-paused trigger", linkedDana, false, "rerun", nil,
@@ -208,6 +218,25 @@ func TestPress(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Stop refuses a run that has ended and terminates nothing. An idle run is live.
+func TestPress_StopRefusesAnEndedRun(t *testing.T) {
+	for _, state := range append(slices.Clone(endedRunStates), "idle") {
+		svc, deps, src, d := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
+		deps.repo.fmu.Lock()
+		deps.repo.origins[0].Feedback.Runs["run-1"] = runEntry{Agent: "code-reviewer", State: state, Started: true}
+		deps.repo.fmu.Unlock()
+		ingestEvent(t, svc, deps, src, "check_run", "press-1", checkRunBody(42, "requested_action", "stop", d.ID+"/run-1"))
+
+		want, terminated := pressRefusedNotLive, 0
+		if state == "idle" {
+			want, terminated = pressStopped, 1
+		}
+		if len(deps.repo.actions) != 1 || deps.repo.actions[0].Outcome != want || len(deps.agents.terminated) != terminated {
+			t.Errorf("%s: actions = %+v, terminated = %q, want %s", state, deps.repo.actions, deps.agents.terminated, want)
+		}
 	}
 }
 

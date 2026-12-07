@@ -162,12 +162,13 @@ func (r *postgresRepository) RecordFeedback(ctx context.Context, w feedbackWrite
 }
 
 // PressTarget returns the run a press names on a delivery with feedback of the
-// tenant's integration, and the delivery and trigger that started the run.
+// tenant's integration with its state, and the delivery and trigger that started the run.
 // found is false for a delivery of another integration or tenant.
 func (r *postgresRepository) PressTarget(ctx context.Context, tenantID, integration, deliveryID, runID string) (pressTarget, bool, error) {
 	var t pressTarget
 	err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(d.feedback->'runs'->$4->>'agent', ''), COALESCE(dr.delivery_id, ''), COALESCE(dr.trigger_id, '')
+		SELECT COALESCE(d.feedback->'runs'->$4->>'agent', ''), COALESCE(d.feedback->'runs'->$4->>'state', ''),
+		       COALESCE(dr.delivery_id, ''), COALESCE(dr.trigger_id, '')
 		FROM trigger_deliveries d
 		LEFT JOIN LATERAL (
 			SELECT delivery_id, trigger_id FROM trigger_delivery_runs
@@ -175,7 +176,7 @@ func (r *postgresRepository) PressTarget(ctx context.Context, tenantID, integrat
 			ORDER BY created_at LIMIT 1
 		) dr ON true
 		WHERE d.tenant_id = $1 AND d.id = $2 AND d.feedback->>'integration' = $3
-	`, tenantID, deliveryID, integration, runID).Scan(&t.Agent, &t.DeliveryID, &t.TriggerID)
+	`, tenantID, deliveryID, integration, runID).Scan(&t.Agent, &t.State, &t.DeliveryID, &t.TriggerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return pressTarget{}, false, nil
 	}
