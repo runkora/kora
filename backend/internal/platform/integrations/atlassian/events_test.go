@@ -219,3 +219,10 @@ func TestSchemaEvents(t *testing.T) {
 		t.Errorf("schema events = %v, want %v", got, want)
 	}
 }
+
+func TestReferences(t *testing.T) {
+	got := definition{}.References("feat/KORA-12-retry: fixes KORA-12, A-1, kora-13 and X1-2")
+	if !slices.Equal(got, []string{"KORA-12", "X1-2"}) {
+		t.Errorf("References = %v, want KORA-12 and X1-2 once each", got)
+	}
+}

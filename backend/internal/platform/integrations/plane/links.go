@@ -3,6 +3,7 @@ package plane
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -36,6 +37,15 @@ func workspaceURL(config map[string]any) (string, error) {
 		return "", ErrInvalidConfig
 	}
 	return strings.TrimRight(raw, "/"), nil
+}
+
+// workItemReference is a Plane work item key in text: a project identifier of
+// up to 12 uppercase letters and digits, and the item's number.
+var workItemReference = regexp.MustCompile(`\b[A-Z][A-Z0-9]{0,11}-[1-9][0-9]*\b`)
+
+// References finds Plane work item keys in text, such as FAC-161 in fac/FAC-161-retry.
+func (definition) References(text string) []string {
+	return integrations.MatchReferences(workItemReference, text)
 }
 
 // WorkItem is a Plane work item by its id in the workspace at workspaceURL.

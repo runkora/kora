@@ -298,3 +298,49 @@ func (r *PostgresRepository) propagateSources(ctx context.Context, tenantID, cha
 	}
 	return nil
 }
+
+// inferredSources are the sources of objects the tenant already holds that
+// refs cite, at most maxInferredObjects (PD2: a reference never starts a
+// chain). Each copies the link of a run that holds the object and takes the
+// origin inferred. An object that no run's source list still shows is left
+// out. The caller holds the tenant lock.
+func (r *PostgresRepository) inferredSources(ctx context.Context, tenantID, runID string, refs []RunReference) ([]RunSource, error) {
+	providers, values := make([]string, len(refs)), make([]string, len(refs))
+	for i, ref := range refs {
+		providers[i], values[i] = string(ref.Provider), ref.Ref
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT ON (o.object_key) o.kind, o.linkable, s.src
+		FROM run_objects o
+		JOIN unnest($2::text[], $3::text[]) AS q(provider, ref) ON q.provider = o.provider AND q.ref = o.ref
+		CROSS JOIN LATERAL (
+		    SELECT e AS src FROM runs h, jsonb_array_elements(h.sources) e
+		    WHERE h.id = o.run_id AND h.tenant_id = o.tenant_id AND e->'object'->>'key' = o.object_key
+		    LIMIT 1) s
+		WHERE o.tenant_id = $1 AND o.run_id <> $4
+		ORDER BY o.object_key, o.created_at
+		LIMIT $5`, tenantID, providers, values, runID, maxInferredObjects)
+	if err != nil {
+		return nil, fmt.Errorf("find referenced objects: %w", err)
+	}
+	defer rows.Close()
+	var out []RunSource
+	for rows.Next() {
+		var kind string
+		var linkable bool
+		var s RunSource
+		if err := rows.Scan(&kind, &linkable, &s); err != nil {
+			return nil, fmt.Errorf("scan referenced object: %w", err)
+		}
+		if s.Object == nil {
+			continue
+		}
+		s.Kind, s.Origin, s.FromRun = RunSourceKind(kind), RunSourceInferred, ""
+		s.Object.Kind, s.Object.Linkable = RunSourceKind(kind), linkable
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find referenced objects: %w", err)
+	}
+	return out, nil
+}

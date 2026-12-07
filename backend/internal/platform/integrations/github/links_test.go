@@ -105,3 +105,19 @@ func TestParseRepoURL(t *testing.T) {
 		t.Error("empty branch ok, want refused")
 	}
 }
+
+func TestReferenceText(t *testing.T) {
+	a := &githubAdapter{}
+	pr := decodeBody([]byte(`{"pull_request":{"head":{"ref":"feat/KORA-1"},"title":"Retry"}}`))
+	want := []integrations.TextField{{Field: "branch", Value: "feat/KORA-1"}, {Field: "title", Value: "Retry"}}
+	if got := a.ReferenceText("pull_request", pr); !reflect.DeepEqual(got, want) {
+		t.Errorf("pull request text = %+v, want %+v", got, want)
+	}
+	push := decodeBody([]byte(`{"ref":"refs/heads/KORA-2-x"}`))
+	if got := a.ReferenceText("push", push); len(got) != 1 || got[0].Value != "KORA-2-x" {
+		t.Errorf("push text = %+v", got)
+	}
+	if got := a.ReferenceText("push", decodeBody([]byte(`{"ref":"refs/tags/v1"}`))); got != nil {
+		t.Errorf("tag push text = %+v, want none", got)
+	}
+}

@@ -123,3 +123,21 @@ func escapeRefPath(ref string) string {
 	}
 	return strings.Join(parts, "/")
 }
+
+// ReferenceText offers a delivery's branch names and pull request title for
+// matching references to other integrations' objects, such as a Jira key.
+func (a *githubAdapter) ReferenceText(_ string, doc any) []integrations.TextField {
+	var out []integrations.TextField
+	add := func(field, value string) {
+		if value != "" {
+			out = append(out, integrations.TextField{Field: field, Value: value})
+		}
+	}
+	add(integrations.TextBranch, integrations.ResolvePath(doc, "pull_request.head.ref"))
+	add(integrations.TextTitle, integrations.ResolvePath(doc, "pull_request.title"))
+	if ref, ok := strings.CutPrefix(integrations.ResolvePath(doc, "ref"), "refs/heads/"); ok {
+		add(integrations.TextBranch, ref)
+	}
+	add(integrations.TextBranch, integrations.ResolvePath(doc, "workflow_run.head_branch"))
+	return out
+}

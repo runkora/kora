@@ -1,6 +1,10 @@
 package integrations
 
-import "strings"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // ObjectKind is the kind of an outside object. Each value is also a run source kind.
 type ObjectKind string
@@ -74,6 +78,23 @@ type ReferenceText interface {
 type Referencer interface {
 	// References returns the distinct refs text cites, in order.
 	References(text string) []string
+}
+
+// Text fields a delivery offers for reference matching.
+const (
+	TextBranch = "branch"
+	TextTitle  = "title"
+)
+
+// MatchReferences returns the distinct matches of pattern in text, in order.
+func MatchReferences(pattern *regexp.Regexp, text string) []string {
+	var out []string
+	for _, m := range pattern.FindAllString(text, -1) {
+		if !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // ObjectHost lowercases a host and drops a trailing dot and a default https port.

@@ -307,6 +307,10 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if err != nil {
 		return nil, err
 	}
+	if err = authorizeRunReferences(ctx, req.References); err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return nil, err
+	}
 
 	run := Run{
 		ID:          uuid.NewString(),
@@ -327,6 +331,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
 		LinkRunID:      linkRunID,
+		References:     req.References,
 	}
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
@@ -834,13 +839,9 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		return err
 	}
 	s.nameMessageSender(ctx, run.TenantID, from)
-	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, req.LinkRunAgent, run.TenantID)
+	linkRunID, err := s.messageLinkRun(ctx, span, from, req, run)
 	if err != nil {
 		return err
-	}
-	if linkRunID == runID {
-		// An event of the run itself, routed back to it, links nothing.
-		linkRunID = ""
 	}
 
 	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
@@ -848,6 +849,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	linkErr, err := s.repo.AppendRunMessage(ctx, RunMessage{
 		RunID: runID, TenantID: run.TenantID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth,
 		Triggers: chain.triggers, Sender: sender, Sources: sources, LinkRunID: linkRunID,
+		References: req.References,
 	})
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)
@@ -940,6 +942,23 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 	}
 	span.SetAttributes(sourceSpanAttributes(sources)...)
 	return sources, nil
+}
+
+// messageLinkRun checks what a join links: the emitting run it names, and its references.
+// An event of the run itself, routed back to it, links nothing.
+func (s *RunService) messageLinkRun(ctx context.Context, span trace.Span, from *StartedByTrigger, req SendMessageRequest, run *Run) (string, error) {
+	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, req.LinkRunAgent, run.TenantID)
+	if err != nil {
+		return "", err
+	}
+	if err = authorizeRunReferences(ctx, req.References); err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return "", err
+	}
+	if linkRunID == run.ID {
+		return "", nil
+	}
+	return linkRunID, nil
 }
 
 // linkRunOf is the emitting run a trigger names for the run to join, "" for

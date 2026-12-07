@@ -239,6 +239,8 @@ type StartRunRequest struct {
 	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources link to what started the run. kora-agents accepts them only from a SERVICE principal.
 	Sources []RunSource `json:"sources,omitempty"`
+	// References cite other objects in the delivery's text. kora-agents links those its tenant already holds.
+	References []RunReference `json:"references,omitempty"`
 	// Event summarizes the event behind the first message. kora-agents accepts it only from a SERVICE principal.
 	Event *RunEventSummary `json:"event,omitempty"`
 	// Sender is who caused the delivery that starts the run. kora-agents
@@ -285,6 +287,20 @@ type RunObject struct {
 	Linkable   bool   `json:"linkable"`
 	ExternalID string `json:"external_id,omitempty"`
 }
+
+// RunReference is a short reference to another integration's object that a
+// delivery's text cites, such as KORA-12 in a branch name. Field is branch or title.
+type RunReference struct {
+	Provider string `json:"provider"`
+	Ref      string `json:"ref"`
+	Field    string `json:"field"`
+}
+
+// Limits on the references of one start or join request.
+const (
+	MaxRunReferencesPerRequest = 10
+	MaxRunReferenceRunes       = 100
+)
 
 // Limits on the run sources of one start or join request. kora-agents refuses a
 // request over them, and kora-triggers drops links that break them, so the two cannot drift apart.
@@ -546,6 +562,8 @@ type SendRunMessageRequest struct {
 	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources are appended to the run's sources, de-duplicated by object key, then URL.
 	Sources []RunSource `json:"sources,omitempty"`
+	// References cite other objects in the delivery's text. kora-agents links those its tenant already holds.
+	References []RunReference `json:"references,omitempty"`
 	// Event summarizes the event behind the message.
 	Event *RunEventSummary `json:"event,omitempty"`
 	// Sender is who caused the delivery that sends the message. kora-agents

@@ -53,3 +53,27 @@ func (a *gitlabAdapter) Objects(eventType string, doc any) []integrations.Linked
 	src.Label = label
 	return []integrations.LinkedSource{src}
 }
+
+// ReferenceText offers a merge request's source branch and title, and a push's
+// branch, for matching references to other integrations' objects.
+func (a *gitlabAdapter) ReferenceText(eventType string, doc any) []integrations.TextField {
+	var out []integrations.TextField
+	add := func(field, value string) {
+		if value != "" {
+			out = append(out, integrations.TextField{Field: field, Value: value})
+		}
+	}
+	switch eventType {
+	case "merge_request":
+		add(integrations.TextBranch, integrations.ResolvePath(doc, "object_attributes.source_branch"))
+		add(integrations.TextTitle, integrations.ResolvePath(doc, "object_attributes.title"))
+	case "note", "confidential_note":
+		add(integrations.TextBranch, integrations.ResolvePath(doc, "merge_request.source_branch"))
+		add(integrations.TextTitle, integrations.ResolvePath(doc, "merge_request.title"))
+	case "push":
+		if ref, ok := strings.CutPrefix(integrations.ResolvePath(doc, "ref"), "refs/heads/"); ok {
+			add(integrations.TextBranch, ref)
+		}
+	}
+	return out
+}

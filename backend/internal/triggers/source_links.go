@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
+	"slices"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -18,6 +20,10 @@ import (
 // links, JSON-encoded, from fanOut to the worker that starts or joins the run.
 // It is not a catalog field: no trigger template or condition reads it.
 const metaSourceLinks = "meta.source_links"
+
+// metaSourceRefs is the reserved meta key that carries the references a
+// delivery's text cites, JSON-encoded, like metaSourceLinks.
+const metaSourceRefs = "meta.source_refs"
 
 // sourceKindTrigger is the run source kind of the thing that fired, as kora-agents stores it.
 const sourceKindTrigger = "trigger"
@@ -101,6 +107,69 @@ func encodeSourceLinks(links []agentsclient.RunSource) string {
 		return ""
 	}
 	return string(b)
+}
+
+// runLinks are what a start or join records about the delivery: its sources
+// and the references its text cites.
+type runLinks struct {
+	sources    []agentsclient.RunSource
+	references []agentsclient.RunReference
+}
+
+// linksFromFields decodes the sources and references fanOut stored in a delivery's fields.
+func linksFromFields(fields map[string]string) runLinks {
+	return runLinks{sources: sourcesFromFields(fields), references: referencesFromFields(fields)}
+}
+
+// deliveryReferences matches every integration's references in the text
+// fields the delivery's adapter offers. It returns at most
+// MaxRunReferencesPerRequest, deduplicated by provider and ref.
+func deliveryReferences(adapter SourceAdapter, eventType string, doc any) []agentsclient.RunReference {
+	rt, ok := adapter.(integrations.ReferenceText)
+	if !ok || doc == nil {
+		return nil
+	}
+	var out []agentsclient.RunReference
+	for _, f := range rt.ReferenceText(eventType, doc) {
+		for _, d := range integrations.All() {
+			if d.Referencer == nil {
+				continue
+			}
+			for _, ref := range d.Referencer.References(f.Value) {
+				r := agentsclient.RunReference{Provider: d.Provider, Ref: ref, Field: f.Field}
+				seen := slices.ContainsFunc(out, func(o agentsclient.RunReference) bool { return o.Provider == r.Provider && o.Ref == r.Ref })
+				if !seen && len(out) < agentsclient.MaxRunReferencesPerRequest && utf8.RuneCountInString(ref) <= agentsclient.MaxRunReferenceRunes {
+					out = append(out, r)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// encodeJSON returns v as a meta value, or "" for an empty list.
+func encodeJSON[T any](v []T) string {
+	if len(v) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// referencesFromFields decodes the references fanOut stored. Malformed values yield none.
+func referencesFromFields(fields map[string]string) []agentsclient.RunReference {
+	raw := fields[metaSourceRefs]
+	if raw == "" {
+		return nil
+	}
+	var refs []agentsclient.RunReference
+	if err := json.Unmarshal([]byte(raw), &refs); err != nil {
+		return nil
+	}
+	return refs
 }
 
 // sourcesFromFields decodes the links fanOut stored in a delivery's fields.

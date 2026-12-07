@@ -393,11 +393,12 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 			return nil
 		}
 		inserted = true
+		in := linkInput{own: run.Sources, linkRunID: run.LinkRunID, references: run.References}
 		var lockErr error
-		if hasLinks(run.Sources, run.LinkRunID) {
+		if in.any() {
 			lockErr = r.lockInSavepoint(ctx, run.TenantID)
 		}
-		linkErr, err = r.linkAndPublish(ctx, run.TenantID, run.ID, run.Sources, run.LinkRunID, lockErr, createdEvent)
+		linkErr, err = r.linkAndPublish(ctx, run.TenantID, run.ID, in, lockErr, createdEvent)
 		return err
 	})
 	if txErr != nil {
@@ -406,16 +407,26 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 	return inserted, linkErr, nil
 }
 
-// hasLinks reports whether a start or join has anything to link.
-func hasLinks(own []RunSource, linkRunID string) bool { return len(own) > 0 || linkRunID != "" }
+// linkInput is what a start or join links: the run's own sources, the run
+// that emitted its event, and the references its delivery's text cites.
+type linkInput struct {
+	own        []RunSource
+	linkRunID  string
+	references []RunReference
+}
+
+// any reports whether a start or join has anything to link.
+func (in linkInput) any() bool {
+	return len(in.own) > 0 || in.linkRunID != "" || len(in.references) > 0
+}
 
 // linkAndPublish links the run when it has anything to link, then records the
 // event the run's re-read row gives and the run's agents.run.linked event.
-func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID string, own []RunSource, linkRunID string, lockErr error,
+func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID string, in linkInput, lockErr error,
 	event func(Run) events.Event) (linkErr, err error) {
 	var link runLink
-	if hasLinks(own, linkRunID) {
-		if link, linkErr, err = r.linkOwnSources(ctx, tenantID, runID, own, linkRunID, lockErr); err != nil {
+	if in.any() {
+		if link, linkErr, err = r.linkOwnSources(ctx, tenantID, runID, in, lockErr); err != nil {
 			return nil, err
 		}
 	}
@@ -429,11 +440,22 @@ func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID
 	return linkErr, r.publishLinked(ctx, *run, link)
 }
 
-// linkOwnSources records the run's own sources and links it in a savepoint,
-// with linkRunID's chain when it is set. lockErr is the result of taking the
-// tenant lock: without it the run is not linked, and lockErr is the link's
-// error. err fails the caller's transaction.
-func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID string, own []RunSource, linkRunID string, lockErr error) (link runLink, linkErr, err error) {
+// linkOwnSources records the run's own sources and the objects its references
+// match, and links it in a savepoint with linkRunID's chain when it is set.
+// lockErr is the result of taking the tenant lock: without it the run is not
+// linked and gains no inferred source, and lockErr is the link's error. err
+// fails the caller's transaction.
+func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID string, in linkInput, lockErr error) (link runLink, linkErr, err error) {
+	own := in.own
+	if lockErr == nil && len(in.references) > 0 {
+		var inferred []RunSource
+		if linkErr = storage.WithSavepoint(ctx, func(ctx context.Context) error {
+			inferred, err = r.inferredSources(ctx, tenantID, runID, in.references)
+			return err
+		}); linkErr == nil {
+			own = slices.Concat(own, inferred)
+		}
+	}
 	chain, added, err := r.recordOwnSources(ctx, tenantID, runID, own)
 	if err != nil {
 		return runLink{}, nil, err
@@ -441,9 +463,9 @@ func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID
 	if lockErr != nil {
 		return runLink{}, lockErr, nil
 	}
-	link, linkErr = r.linkInSavepoint(ctx, tenantID, runID, own, chain, linkRunID)
+	link, err = r.linkInSavepoint(ctx, tenantID, runID, own, chain, in.linkRunID)
 	link.objects = added
-	return link, linkErr, nil
+	return link, errors.Join(linkErr, err), nil
 }
 
 // publishLinked records agents.run.linked for a link that changed the run's chain or objects.
@@ -1312,8 +1334,9 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 	}
 	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		// The tenant lock comes before the run's row lock.
+		in := linkInput{own: m.Sources, linkRunID: m.LinkRunID, references: m.References}
 		var lockErr error
-		if hasLinks(m.Sources, m.LinkRunID) {
+		if in.any() {
 			lockErr = r.lockInSavepoint(ctx, m.TenantID)
 		}
 		var senderID, senderType, senderName *string
@@ -1347,7 +1370,7 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 				return fmt.Errorf("record message trigger: %w", err)
 			}
 		}
-		linkErr, err = r.linkAndPublish(ctx, m.TenantID, m.RunID, m.Sources, m.LinkRunID, lockErr, func(run Run) events.Event {
+		linkErr, err = r.linkAndPublish(ctx, m.TenantID, m.RunID, in, lockErr, func(run Run) events.Event {
 			return messageEvent(run, m.From, m.Sources)
 		})
 		return err

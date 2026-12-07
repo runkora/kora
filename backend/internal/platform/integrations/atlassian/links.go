@@ -10,6 +10,14 @@ import (
 // issueKeyPattern is a Jira issue key, such as KORA-12.
 var issueKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*-[1-9][0-9]*$`)
 
+// issueKeyReference is a Jira key in text: uppercase, as Jira itself matches it.
+var issueKeyReference = regexp.MustCompile(`\b[A-Z][A-Z0-9_]+-[1-9][0-9]*\b`)
+
+// References finds Jira keys in text, such as KORA-12 in feat/KORA-12-retry.
+func (definition) References(text string) []string {
+	return integrations.MatchReferences(issueKeyReference, text)
+}
+
 // Issue is the Jira issue key on site. id is the issue's numeric id, or "".
 func Issue(site, key, id string) (integrations.Object, bool) {
 	if site == "" || !issueKeyPattern.MatchString(key) {
