@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -89,15 +88,20 @@ type registeredIntegration struct {
 	APIURL       string            `json:"api_url"`
 }
 
-// IntegrationRegistry reads the operator's integrations.json on each lookup.
-type IntegrationRegistry struct{ path string }
+// IntegrationRegistry reads the operator's integrations.json.
+type IntegrationRegistry struct {
+	file *integrations.Registry[registeredIntegration]
+}
 
 // NewIntegrationRegistry returns the registry at path.
-func NewIntegrationRegistry(path string) IntegrationRegistry { return IntegrationRegistry{path: path} }
+func NewIntegrationRegistry(path string) IntegrationRegistry {
+	return IntegrationRegistry{file: integrations.NewRegistry[registeredIntegration](path, nil)}
+}
 
+// get finds an entry. A registry that cannot be read has none.
 func (r IntegrationRegistry) get(tenantID, name string) (registeredIntegration, bool) {
-	var entries []registeredIntegration
-	if data, err := os.ReadFile(r.path); err != nil || json.Unmarshal(data, &entries) != nil {
+	entries, err := r.file.Entries()
+	if err != nil {
 		return registeredIntegration{}, false
 	}
 	i := slices.IndexFunc(entries, func(e registeredIntegration) bool { return e.TenantID == tenantID && e.Name == name })
