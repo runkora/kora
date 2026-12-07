@@ -242,7 +242,7 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 	r.SetTenantWeights(fakeTenantRuns{weights: map[string]int32{tenants[0].id: 4}})
 	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 4}}
 
-	// The second tenant sits at a lower vtime, which is the clamp.
+	// The second tenant's low row sits below the clock the claim sets, so it is not the clamp.
 	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ($1, 0), ($2, 5000000000)`,
 		tenants[1].id, tenants[0].id); err != nil {
 		t.Fatal(err)
@@ -263,22 +263,63 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 		t.Fatalf("vtime after the release = %d, want the stride refunded to 5000000000", got)
 	}
 
-	// A refund never goes below the lowest vtime.
-	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 100 WHERE tenant_id = $1`, tenants[0].id); err != nil {
+	// A refund never goes below the global clock V.
+	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ('', 100)
+		ON CONFLICT (tenant_id) DO UPDATE SET vtime = 100`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 90 WHERE tenant_id = $1`, tenants[1].id); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 100 WHERE tenant_id = $1`, tenants[0].id); err != nil {
 		t.Fatal(err)
 	}
 	claimedAt = time.Now()
 	if runs, err = r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs); err != nil || len(runs) != 1 {
 		t.Fatalf("second claim: runs=%d err=%v", len(runs), err)
 	}
+	if got := claimVTime(t, r, tenants[0].id); got != 100+stride {
+		t.Fatalf("vtime after the second claim = %d, want %d", got, 100+stride)
+	}
 	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if got := claimVTime(t, r, tenants[0].id); got != 100 {
-		t.Fatalf("vtime after a refund below the minimum = %d, want it kept at the 100 the claim floor set", got)
+		t.Fatalf("vtime after the refund = %d, want 100", got)
+	}
+}
+
+// A tenant that returns with a stale low row must not bank credit: the clock V lifts its effective vtime,
+// so the two tenants alternate instead of the returning tenant taking a long run of claims.
+func TestPostgres_ClaimStaleRowReturningTenantAlternates(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	ctx := context.Background()
+	seedQueue(t, r, tenants[0], 30, time.Now().UTC().Add(-3*time.Hour), time.Second)
+	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ($1, 5000000000), ($2, 1000)`,
+		tenants[0].id, tenants[1].id); err != nil {
+		t.Fatal(err)
+	}
+	// While only the first tenant has runs the clock follows it up to its vtime.
+	for range 4 {
+		if got := claimOne(t, r, nil); got != tenants[0].id {
+			t.Fatalf("claimed %q while only the first tenant has runs", got)
+		}
+	}
+	seedQueue(t, r, tenants[1], 30, time.Now().UTC().Add(-time.Hour), time.Second)
+	var got []string
+	for range 8 {
+		got = append(got, claimOne(t, r, nil))
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i] == got[i-1] && i > 1 {
+			t.Fatalf("claims %v: tenants must alternate, not run in bursts", got)
+		}
+	}
+	b := 0
+	for _, g := range got {
+		if g == tenants[1].id {
+			b++
+		}
+	}
+	if b < 3 || b > 5 {
+		t.Fatalf("the returning tenant claimed %d of 8 (%v), want about half", b, got)
 	}
 }
 

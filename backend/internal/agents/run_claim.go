@@ -49,56 +49,71 @@ func (r *PostgresRepository) SetTenantWeights(src TenantWeightSource) { r.weight
 // claimQuery picks the runs to claim. $1 is the number of runs, $2 the claim time and $3, $4 and $5 are the
 // tenant ids, weights and limits. A tenant with no entry takes weight 1 and no limit.
 //
-//   - elig ranks each tenant's due runs in created_at order. The per-agent total is advisory here, as it
-//     always was: the hard check runs under the agent lock at placement.
-//   - flight counts a limited tenant's runs that hold a pod plus the claimed runs still pending.
-//   - tenants gives every tenant with a claimable run its room under the limit. The minimum stored vtime
-//     of those tenants is the floor, so a tenant that returns from idle, or has no row, starts at the floor
-//     and cannot bank credit.
+//   - clock reads V, the global virtual clock, from the sentinel row of tenant_claim_state whose tenant_id is
+//     empty. V only moves forward. A tenant's effective vtime is GREATEST(stored, V), so a tenant that
+//     returns from idle with an old row, or has no row, starts at V and cannot bank credit.
+//   - live counts the runs that hold a pod once per agent, so the per-agent total is not a subquery per
+//     queued run. The total is advisory here, as it always was: the hard check runs under the agent lock at
+//     placement.
+//   - due ranks each tenant's runs in created_at order and keeps the first $1 of each. One claim never
+//     takes more than $1 runs from a tenant, so the rest of a deep backlog stays out of the ordering.
+//   - flight counts a limited tenant's runs that hold a pod, and its claimed runs that are still pending,
+//     in two counts that each follow an index.
+//   - tenants gives every tenant with a claimable run its room under the limit and its effective vtime.
 //   - picked orders runs by vtime + (rn - 1) * stride, then the tenant that claimed least recently, then
-//     created_at, and keeps the first $1. A tenant at the floor shares its vtime with the tenants ahead of
-//     it, and without the recency tie-break the tenant with the older run would win every such tie.
+//     created_at, and keeps the first $1. A tenant at V shares its vtime with the tenants ahead of it, and
+//     without the recency tie-break the tenant with the older run would win every such tie.
 //
 // A window query cannot carry FOR UPDATE, so locked re-selects the picked ids. SKIP LOCKED leaves a run that
-// a terminate holds for a later claim. The upsert charges each tenant for the runs that were really locked.
+// a terminate holds for a later claim. The upsert charges each tenant for the runs that were really locked,
+// and the clock row moves up to the lowest effective vtime among the tenants that claimed.
 var claimQuery = `
 	WITH cfg AS (
 	    SELECT * FROM unnest($3::text[], $4::int[], $5::int[]) AS c(tenant_id, weight, lim)
 	),
-	elig AS (
+	clock AS (
+	    SELECT COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0) AS v
+	),
+	live AS (
+	    SELECT agent_type_id, COUNT(*) AS n FROM runs WHERE state IN (` + "%[1]s" + `) GROUP BY agent_type_id
+	),
+	ranked AS (
 	    SELECT q.id, q.tenant_id, q.created_at,
 	           row_number() OVER (PARTITION BY q.tenant_id ORDER BY q.created_at, q.id) AS rn
 	    FROM   runs q JOIN agent_types qa ON qa.id = q.agent_type_id
+	    LEFT   JOIN live l ON l.agent_type_id = q.agent_type_id
 	    WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
-	    AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (` + "%[1]s" + `)) < qa.max_concurrent_runs
+	    AND    COALESCE(l.n, 0) < qa.max_concurrent_runs
+	),
+	due AS (
+	    SELECT * FROM ranked WHERE rn <= $1
 	),
 	flight AS (
-	    SELECT r.tenant_id, COUNT(*) AS n
-	    FROM   runs r
-	    WHERE  r.tenant_id IN (SELECT tenant_id FROM cfg WHERE lim IS NOT NULL)
-	    AND    (r.state IN (` + "%[1]s" + `) OR (r.state = 'pending' AND r.claimed_at IS NOT NULL))
-	    GROUP  BY r.tenant_id
+	    SELECT tenant_id, SUM(n) AS n FROM (
+	        SELECT r.tenant_id, COUNT(*) AS n FROM runs r
+	        WHERE  r.tenant_id IN (SELECT tenant_id FROM cfg WHERE lim IS NOT NULL) AND r.state IN (` + "%[1]s" + `)
+	        GROUP  BY r.tenant_id
+	        UNION ALL
+	        SELECT r.tenant_id, COUNT(*) FROM runs r
+	        WHERE  r.tenant_id IN (SELECT tenant_id FROM cfg WHERE lim IS NOT NULL)
+	        AND    r.state = 'pending' AND r.claimed_at IS NOT NULL
+	        GROUP  BY r.tenant_id
+	    ) x GROUP BY tenant_id
 	),
-	base AS (
-	    SELECT e.tenant_id, COALESCE(c.weight, 1) AS weight, s.vtime AS stored, s.updated_at AS last_claim,
-	           c.lim - COALESCE(f.n, 0) AS room
-	    FROM   (SELECT DISTINCT tenant_id FROM elig) e
+	tenants AS (
+	    SELECT e.tenant_id, c.lim - COALESCE(f.n, 0) AS room, s.updated_at AS last_claim,
+	           (` + "%[2]d" + ` / GREATEST(COALESCE(c.weight, 1), 1))::bigint AS stride,
+	           GREATEST(COALESCE(s.vtime, k.v), k.v) AS vtime
+	    FROM   (SELECT DISTINCT tenant_id FROM due) e
+	    CROSS  JOIN clock k
 	    LEFT   JOIN cfg c ON c.tenant_id = e.tenant_id
 	    LEFT   JOIN flight f ON f.tenant_id = e.tenant_id
 	    LEFT   JOIN tenant_claim_state s ON s.tenant_id = e.tenant_id
 	    WHERE  c.lim IS NULL OR c.lim - COALESCE(f.n, 0) > 0
 	),
-	floor AS (
-	    SELECT COALESCE(MIN(stored), 0) AS v FROM base
-	),
-	tenants AS (
-	    SELECT b.tenant_id, b.room, b.last_claim, (` + "%[2]d" + ` / GREATEST(b.weight, 1))::bigint AS stride,
-	           GREATEST(COALESCE(b.stored, f.v), f.v) AS vtime
-	    FROM   base b CROSS JOIN floor f
-	),
 	picked AS (
 	    SELECT e.id
-	    FROM   elig e JOIN tenants t ON t.tenant_id = e.tenant_id
+	    FROM   due e JOIN tenants t ON t.tenant_id = e.tenant_id
 	    WHERE  t.room IS NULL OR e.rn <= t.room
 	    ORDER  BY t.vtime + (e.rn - 1) * t.stride, t.last_claim NULLS FIRST, e.created_at, e.id
 	    LIMIT  $1
@@ -113,11 +128,23 @@ var claimQuery = `
 	    WHERE  id IN (SELECT id FROM locked)
 	    RETURNING id, tenant_id, initial_message
 	),
+	per_tenant AS (
+	    SELECT tenant_id, COUNT(*) AS n FROM claimed GROUP BY tenant_id
+	),
 	charged AS (
 	    INSERT INTO tenant_claim_state (tenant_id, vtime, updated_at)
-	    SELECT t.tenant_id, t.vtime + t.stride * n.n, $2
-	    FROM   tenants t JOIN (SELECT tenant_id, COUNT(*) AS n FROM claimed GROUP BY tenant_id) n ON n.tenant_id = t.tenant_id
+	    SELECT t.tenant_id, t.vtime + t.stride * p.n, $2
+	    FROM   tenants t JOIN per_tenant p ON p.tenant_id = t.tenant_id
 	    ON CONFLICT (tenant_id) DO UPDATE SET vtime = EXCLUDED.vtime, updated_at = EXCLUDED.updated_at
+	    RETURNING tenant_id
+	),
+	advanced AS (
+	    INSERT INTO tenant_claim_state (tenant_id, vtime, updated_at)
+	    SELECT '', MIN(t.vtime), $2
+	    FROM   tenants t JOIN per_tenant p ON p.tenant_id = t.tenant_id
+	    HAVING COUNT(*) > 0
+	    ON CONFLICT (tenant_id) DO UPDATE SET vtime = GREATEST(tenant_claim_state.vtime, EXCLUDED.vtime),
+	                                          updated_at = EXCLUDED.updated_at
 	    RETURNING tenant_id
 	)
 	SELECT ` + runColumns + `, c.initial_message
@@ -133,9 +160,9 @@ var claimQuery = `
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error) {
 	ids := make([]string, len(tenants))
 	weights := make([]int32, len(tenants))
-	limits := make([]*int32, len(tenants))
+	ceilings := make([]*int32, len(tenants))
 	for i, t := range tenants {
-		ids[i], weights[i], limits[i] = t.TenantID, t.Weight, t.ConcurrentRuns
+		ids[i], weights[i], ceilings[i] = t.TenantID, t.Weight, t.ConcurrentRuns
 	}
 	var out []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
@@ -145,7 +172,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('run-claim'))`); err != nil {
 			return fmt.Errorf("take claim lock: %w", err)
 		}
-		rows, err := tx.Query(ctx, claimSQL, limit, claimToken(now), ids, weights, limits)
+		rows, err := tx.Query(ctx, claimSQL, limit, claimToken(now), ids, weights, ceilings)
 		if err != nil {
 			return fmt.Errorf("claim pending runs: %w", err)
 		}
@@ -174,7 +201,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit)
 
 // ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore, and gives the tenant back
-// the stride the claim charged, never below the lowest vtime. Returns ErrConflict when the run is gone, has
+// the stride the claim charged, never below the global clock V. Returns ErrConflict when the run is gone, has
 // moved on, or another worker holds it.
 func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
@@ -196,8 +223,11 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 		if r.weights != nil {
 			weight = r.weights.TenantWeight(tenantID)
 		}
+		// One UPDATE locks the tenant's row, so a concurrent claim charge and this refund apply one after the
+		// other. The clamp is the clock row: V only moves forward, so a refund never takes a tenant below the
+		// point a returning tenant would start from.
 		if _, err := tx.Exec(ctx, `
-			UPDATE tenant_claim_state SET vtime = GREATEST(vtime - $2, (SELECT MIN(vtime) FROM tenant_claim_state))
+			UPDATE tenant_claim_state SET vtime = GREATEST(vtime - $2, COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0))
 			WHERE  tenant_id = $1`, tenantID, claimStride(weight)); err != nil {
 			return fmt.Errorf("refund claim stride: %w", err)
 		}
@@ -225,6 +255,6 @@ func (r *PostgresRepository) CountTenantLiveRuns(ctx context.Context, tenantID s
 }
 
 // RecordRunsCrossed records the threshold events that one more run passes, in the transaction of ctx.
-func (r *PostgresRepository) RecordRunsCrossed(ctx context.Context, tenantID string, before, max int64) error {
-	return limits.PublishCrossed(ctx, r.pool, tenantID, limits.ConcurrentRuns, before, &max)
+func (r *PostgresRepository) RecordRunsCrossed(ctx context.Context, tenantID string, before, ceiling int64) error {
+	return limits.PublishCrossed(ctx, r.pool, tenantID, limits.ConcurrentRuns, before, &ceiling)
 }

@@ -1535,9 +1535,9 @@ func (m *mockRepository) CountTenantLiveRuns(context.Context, string) (int64, er
 	return m.tenantLive, nil
 }
 
-func (m *mockRepository) RecordRunsCrossed(_ context.Context, _ string, before, max int64) error {
+func (m *mockRepository) RecordRunsCrossed(_ context.Context, _ string, before, ceiling int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.runCrossed = append(m.runCrossed, [2]int64{before, max})
+	m.runCrossed = append(m.runCrossed, [2]int64{before, ceiling})
 	return nil
 }
