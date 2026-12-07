@@ -259,8 +259,8 @@ type RunSender struct {
 const MaxRunSenderFieldRunes = 255
 
 // RunSource is a link to what started or joined a run. Kind is one of trigger,
-// pull_request, repository or branch. Provider is empty or one of github, slack
-// or alertmanager.
+// pull_request, repository or branch. Provider is empty or one of github, slack,
+// alertmanager, plane, gitlab or atlassian.
 type RunSource struct {
 	Kind     string `json:"kind"`
 	URL      string `json:"url"`

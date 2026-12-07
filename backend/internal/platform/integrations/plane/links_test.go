@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"testing"
 
-	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	planeclient "github.com/runkora/kora/backend/internal/platform/clients/plane"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
@@ -37,38 +36,40 @@ func TestForSource(t *testing.T) {
 }
 
 // Links come from a real v2 shape: project_id, id and sequence_id, and no project identifier.
-func TestSourceLinks(t *testing.T) {
+func TestObjects(t *testing.T) {
 	a := &planeAdapter{workspaceURL: "https://plane.example.org/kora"}
 	workItem := `{"event":"workitem.updated","data":{"id":"0546c128-e749-4a62-87d6-ea01d1d1c7d2","project_id":"77682e5c-f82b-4331-9c7e-bd806e14f27f","sequence_id":250,"name":"SDK"}}`
-	link := agentsclient.RunSource{
+	obj := integrations.Object{Provider: "plane", Instance: "plane.example.org", Kind: integrations.ObjectIssue, Path: "kora/0546c128-e749-4a62-87d6-ea01d1d1c7d2", Linkable: true}
+	link := integrations.LinkedSource{
 		Kind:     "trigger",
 		URL:      "https://plane.example.org/kora/projects/77682e5c-f82b-4331-9c7e-bd806e14f27f/issues/0546c128-e749-4a62-87d6-ea01d1d1c7d2/",
 		Label:    "Plane work item 250",
 		Provider: "plane",
+		Object:   &obj,
 	}
 	tests := []struct {
 		name      string
 		adapter   *planeAdapter
 		eventType string
 		body      string
-		want      []agentsclient.RunSource
+		want      []integrations.LinkedSource
 	}{
-		{"an updated work item", a, "workitem.updated", workItem, []agentsclient.RunSource{link}},
-		{"a comment links its work item", a, "workitem.comment.created", workItem, []agentsclient.RunSource{link}},
+		{"an updated work item", a, "workitem.updated", workItem, []integrations.LinkedSource{link}},
+		{"a comment links its work item", a, "workitem.comment.created", workItem, []integrations.LinkedSource{link}},
 		{"a deleted work item has no data", a, "workitem.deleted", `{"data":{}}`, nil},
 		{"a cycle event", a, "cycle.updated", workItem, nil},
 		{"the registered adapter has no workspace", &planeAdapter{}, "workitem.updated", workItem, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.adapter.SourceLinks(tt.eventType, decodeBody(tt.body)); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("SourceLinks = %+v, want %+v", got, tt.want)
+			if got := tt.adapter.Objects(tt.eventType, decodeBody(tt.body)); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Objects = %+v, want %+v", got, tt.want)
 			}
 		})
 	}
-	noSeq := a.SourceLinks("workitem.created", decodeBody(`{"data":{"id":"i","project_id":"p"}}`))
+	noSeq := a.Objects("workitem.created", decodeBody(`{"data":{"id":"i","project_id":"p"}}`))
 	if len(noSeq) != 1 || noSeq[0].Label != "Plane work item" {
-		t.Errorf("SourceLinks with no sequence id = %+v", noSeq)
+		t.Errorf("Objects with no sequence id = %+v", noSeq)
 	}
 
 	// With the project's identifier the label is the work item's key.
@@ -76,9 +77,9 @@ func TestSourceLinks(t *testing.T) {
 	if got := a.LinkKeyObject("workitem.updated", doc); got != "77682e5c-f82b-4331-9c7e-bd806e14f27f" {
 		t.Errorf("LinkKeyObject = %q, want the project id", got)
 	}
-	keyed := a.KeyedSourceLinks("workitem.updated", doc, "CON")
-	if len(keyed) != 1 || keyed[0].Label != "CON-250" || keyed[0].URL != link.URL {
-		t.Errorf("KeyedSourceLinks = %+v, want CON-250 at the same URL", keyed)
+	keyed := a.KeyedObjects("workitem.updated", doc, "CON")
+	if len(keyed) != 1 || keyed[0].Label != "CON-250" || keyed[0].URL != link.URL || keyed[0].Object.Ref != "CON-250" || keyed[0].Object.Key() != obj.Key() {
+		t.Errorf("KeyedObjects = %+v, want CON-250 at the same URL and key", keyed)
 	}
 	for _, tt := range []struct{ eventType, body string }{
 		{"cycle.updated", workItem},
@@ -102,3 +103,13 @@ func TestAccountReader_ObjectKey(t *testing.T) {
 }
 
 var _ integrations.ObjectKeyReader = (*AccountReader)(nil)
+
+func TestWorkItem_Refused(t *testing.T) {
+	for _, tt := range []struct{ workspaceURL, id string }{
+		{"http://[::1", "i"}, {"https://plane.example.org", "i"}, {"https://plane.example.org/kora", ""},
+	} {
+		if obj, ok := WorkItem(tt.workspaceURL, tt.id, ""); ok {
+			t.Errorf("WorkItem(%q, %q) = %+v, want refused", tt.workspaceURL, tt.id, obj)
+		}
+	}
+}

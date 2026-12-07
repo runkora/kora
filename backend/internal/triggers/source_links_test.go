@@ -9,18 +9,24 @@ import (
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 )
 
-func TestAlertmanagerSourceLinks(t *testing.T) {
+func TestAlertmanagerObjects(t *testing.T) {
 	a := &alertmanagerAdapter{}
-	got := a.SourceLinks("firing", decodeBody([]byte(`{"externalURL":"https://am.example","alerts":[{"generatorURL":"https://prom.example/graph"}]}`)))
+	got := sourceLinks(a, "firing", decodeBody([]byte(`{"externalURL":"https://am.example","alerts":[{"generatorURL":"https://prom.example/graph"}]}`)))
 	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://prom.example/graph", Label: "Alert", Provider: "alertmanager"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("links = %+v, want %+v", got, want)
 	}
-	got = a.SourceLinks("firing", decodeBody([]byte(`{"externalURL":"https://am.example","alerts":[{}]}`)))
-	if len(got) != 1 || got[0].URL != "https://am.example" || got[0].Provider != "alertmanager" {
-		t.Errorf("fallback links = %+v, want externalURL", got)
+	objs := a.Objects("firing", decodeBody([]byte(`{"groupKey":"{}:{alertname=\"x\"}","externalURL":"https://AM.example","alerts":[{}]}`)))
+	if len(objs) != 1 || objs[0].URL != "https://AM.example" || objs[0].Provider != "alertmanager" {
+		t.Fatalf("fallback links = %+v, want externalURL", objs)
 	}
-	if got := a.SourceLinks("firing", decodeBody([]byte(`{}`))); len(got) != 0 {
+	if o := objs[0].Object; o == nil || o.Instance != "am.example" || len(o.Path) != 64 || !o.Linkable {
+		t.Errorf("alert group object = %+v", o)
+	}
+	if objs := a.Objects("firing", decodeBody([]byte(`{"externalURL":"https://am.example","alerts":[{}]}`))); objs[0].Object != nil {
+		t.Errorf("object without a group key = %+v, want none", objs[0].Object)
+	}
+	if got := a.Objects("firing", decodeBody([]byte(`{}`))); len(got) != 0 {
 		t.Errorf("links = %+v, want none", got)
 	}
 }

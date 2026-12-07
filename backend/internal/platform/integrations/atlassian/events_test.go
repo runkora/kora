@@ -195,17 +195,20 @@ func TestSiteURL(t *testing.T) {
 	}
 }
 
-func TestSourceLinks(t *testing.T) {
+func TestObjects(t *testing.T) {
 	a := sourceAdapter(t)
 	var doc any
 	_ = json.Unmarshal([]byte(commentCreated), &doc)
-	links := a.SourceLinks("comment_created", doc)
+	links := a.Objects("comment_created", doc)
 	if len(links) != 1 || links[0].URL != "https://example-org.atlassian.net/browse/KORA-12" || links[0].Label != "KORA-12" || links[0].Provider != Provider {
-		t.Errorf("SourceLinks = %+v", links)
+		t.Fatalf("Objects = %+v", links)
+	}
+	if obj := links[0].Object; obj == nil || obj.Key() != "atlassian:example-org.atlassian.net/KORA-12" || obj.Ref != "KORA-12" || !obj.Linkable {
+		t.Errorf("object = %+v", obj)
 	}
 	_ = json.Unmarshal([]byte(`{"issue":{"key":"KORA-12/../x"}}`), &doc)
-	if links := a.SourceLinks("jira:issue_updated", doc); links != nil {
-		t.Errorf("SourceLinks for a bad key = %+v", links)
+	if links := a.Objects("jira:issue_updated", doc); links != nil {
+		t.Errorf("Objects for a bad key = %+v", links)
 	}
 }
 
