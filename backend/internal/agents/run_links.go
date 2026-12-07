@@ -71,3 +71,18 @@ func sourceSpanAttributes(sources []RunSource) []attribute.KeyValue {
 	}
 	return integrations.SpanAttributes(objs)
 }
+
+// linkOrigin is the origin every source of a link operation shares. A link with
+// mixed origins, or with no sources, has none.
+func linkOrigin(own []RunSource) (RunSourceOrigin, bool) {
+	if len(own) == 0 {
+		return "", false
+	}
+	origin := originOrDirect(own[0].Origin)
+	for _, s := range own[1:] {
+		if originOrDirect(s.Origin) != origin {
+			return "", false
+		}
+	}
+	return origin, true
+}

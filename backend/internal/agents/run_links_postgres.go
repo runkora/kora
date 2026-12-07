@@ -72,8 +72,8 @@ func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runI
 	if link.chainID != "" {
 		span.SetAttributes(observability.LinkChainIDKey.String(link.chainID))
 	}
-	if len(own) > 0 {
-		span.SetAttributes(observability.SourceOriginKey.String(string(originOrDirect(own[0].Origin))))
+	if origin, ok := linkOrigin(own); ok {
+		span.SetAttributes(observability.SourceOriginKey.String(string(origin)))
 	}
 	span.SetAttributes(sourceSpanAttributes(own)...)
 	return link, nil
