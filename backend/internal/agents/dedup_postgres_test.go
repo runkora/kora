@@ -24,10 +24,10 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 
 	first := dedupRun(tenant, at.ID, "trig-1", "deliv-1")
-	if ins, err := r.CreateRun(ctx, first); err != nil || !ins {
+	if ins, _, err := r.CreateRun(ctx, first); err != nil || !ins {
 		t.Fatalf("first CreateRun = %v, %v; want inserted", ins, err)
 	}
-	if ins, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "deliv-1")); err != nil || ins {
+	if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "deliv-1")); err != nil || ins {
 		t.Fatalf("duplicate CreateRun = %v, %v; want not inserted", ins, err)
 	}
 	got, err := r.GetRunByDelivery(ctx, tenant, "trig-1", "deliv-1")
@@ -39,17 +39,17 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 	if err := r.ReleaseRunDelivery(ctx, first.ID); err != nil {
 		t.Fatalf("ReleaseRunDelivery: %v", err)
 	}
-	if ins, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "deliv-1")); err != nil || !ins {
+	if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "deliv-1")); err != nil || !ins {
 		t.Errorf("after release = %v, %v; want inserted", ins, err)
 	}
 
 	// Different trigger, same delivery: both insert.
-	if ins, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-2", "deliv-1")); err != nil || !ins {
+	if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-2", "deliv-1")); err != nil || !ins {
 		t.Errorf("other trigger = %v, %v; want inserted", ins, err)
 	}
 	// No delivery id: both insert.
 	for i := range 2 {
-		if ins, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "")); err != nil || !ins {
+		if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "")); err != nil || !ins {
 			t.Errorf("no delivery #%d = %v, %v; want inserted", i, ins, err)
 		}
 	}
@@ -60,7 +60,7 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 		_, _ = r.pool.Exec(ctx, `DELETE FROM runs WHERE tenant_id=$1`, other)
 		_, _ = r.pool.Exec(ctx, `DELETE FROM agent_types WHERE tenant_id=$1`, other)
 	})
-	if ins, err := r.CreateRun(ctx, dedupRun(other, atB.ID, "trig-1", "deliv-1")); err != nil || !ins {
+	if ins, _, err := r.CreateRun(ctx, dedupRun(other, atB.ID, "trig-1", "deliv-1")); err != nil || !ins {
 		t.Errorf("other tenant = %v, %v; want inserted", ins, err)
 	}
 }

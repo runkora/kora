@@ -16,7 +16,7 @@ func senderRun(t *testing.T, r *PostgresRepository, tenant, agentTypeID string, 
 		ID: uuid.NewString(), TenantID: tenant, AgentTypeID: agentTypeID, CreatedBy: "trigger-source:src-1",
 		StartedBy: &StartedByTrigger{TriggerID: "trig-1", TriggerKind: "webhook", DeliveryID: uuid.NewString(), Sender: sender},
 	}
-	if _, err := r.CreateRun(context.Background(), run); err != nil {
+	if _, _, err := r.CreateRun(context.Background(), run); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	return run.ID
@@ -102,7 +102,7 @@ func TestPostgres_JoinedMessageSender(t *testing.T) {
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	runID := senderRun(t, r, tenant, at.ID, &RunSender{ExternalID: "1", UserID: "usr-0", Match: "link", Provider: "github"})
 	joined := &StartedByTrigger{TriggerID: "trig-1", Sender: &RunSender{ExternalID: "U2", Name: "dana", UserID: "usr-2", Match: "email", Provider: "slack"}}
-	if err := r.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: "more", From: joined}); err != nil {
+	if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: "more", From: joined}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.GetRun(ctx, runID)

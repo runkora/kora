@@ -13,7 +13,7 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	ctx := context.Background()
 	runID := uuid.NewString()
-	if _, err := r.CreateRun(ctx, Run{ID: runID, TenantID: tenant, AgentTypeID: at.ID}); err != nil {
+	if _, _, err := r.CreateRun(ctx, Run{ID: runID, TenantID: tenant, AgentTypeID: at.ID}); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	run, err := r.GetRun(ctx, runID)

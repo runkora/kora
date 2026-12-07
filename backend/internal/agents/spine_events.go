@@ -52,7 +52,46 @@ func newRunEntity(r Run) events.RunPayload {
 	if r.EnvironmentID != nil {
 		e.EnvironmentID = *r.EnvironmentID
 	}
+	e.Sources, e.LinkChainID = sourcePayloads(r.Sources), r.LinkChainID
 	return e
+}
+
+// sourcePayloads are sources as an event carries them. An empty origin is direct.
+func sourcePayloads(sources []RunSource) []events.RunSourcePayload {
+	if len(sources) == 0 {
+		return nil
+	}
+	out := make([]events.RunSourcePayload, len(sources))
+	for i, s := range sources {
+		p := events.RunSourcePayload{
+			Kind: string(s.Kind), Provider: string(s.Provider), URL: s.URL, Label: s.Label,
+			Origin: string(originOrDirect(s.Origin)), FromRun: s.FromRun,
+		}
+		if o := s.Object; o != nil {
+			p.ObjectKey, p.ObjectKind, p.Ref = o.Key, string(o.Kind), o.Ref
+		}
+		out[i] = p
+	}
+	return out
+}
+
+func originOrDirect(o RunSourceOrigin) RunSourceOrigin {
+	if o == "" {
+		return RunSourceDirect
+	}
+	return o
+}
+
+// linkedEvent records a link of run r.
+func linkedEvent(r Run, link runLink) events.Event {
+	entity := newRunEntity(r)
+	entity.Link = &events.RunLinkPayload{ChainID: link.chainID, MergedChainIDs: link.merged}
+	for _, s := range link.objects {
+		entity.Link.Objects = append(entity.Link.Objects, events.RunLinkedObject{
+			Key: s.Object.Key, Kind: string(s.Object.Kind), Origin: string(originOrDirect(s.Origin)),
+		})
+	}
+	return runEvent(events.RunLinked, r, entity)
 }
 
 func newAgentEntity(at AgentType) events.AgentPayload {
@@ -235,8 +274,9 @@ func activityEvent(r Run, e RunEvent) (events.Event, bool) {
 
 // messageEvent records a message sent to run r. from is the sending trigger, or
 // nil. The envelope's koraprincipaltype says who sent it.
-func messageEvent(r Run, from *StartedByTrigger) events.Event {
+func messageEvent(r Run, from *StartedByTrigger, sources []RunSource) events.Event {
 	entity := newRunEntity(r)
+	entity.MessageSources = sourcePayloads(sources)
 	if from != nil {
 		entity.SenderTriggerID = from.TriggerID
 		if s := from.Sender; s != nil {

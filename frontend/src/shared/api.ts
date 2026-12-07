@@ -441,13 +441,29 @@ export interface AgentBudget {
   per_run_limit_usd?: number;
 }
 
-/** Where a run came from: a link to what a trigger delivery named. Mirrors Go: agents.RunSource */
+/** A source's kind, and the kind of the outside object it is about. */
+export type RunSourceKind =
+  'trigger' | 'pull_request' | 'repository' | 'branch' | 'issue' | 'thread' | 'link';
+
+/** Where a run came from: a link to what a trigger delivery named, or to what another run in its link chain holds. Mirrors Go: agents.RunSource */
 export interface RunSource {
-  kind: 'trigger' | 'pull_request' | 'repository' | 'branch';
+  kind: RunSourceKind;
   url: string;
   label: string;
   /** The system the link points into; picks the chip's icon. */
   provider?: 'github' | 'slack' | 'alertmanager' | 'plane' | 'gitlab' | 'atlassian';
+  /** The outside object the link is about, by its tenant-wide key. */
+  object?: {
+    key: string;
+    kind: RunSourceKind;
+    ref?: string;
+    linkable: boolean;
+    external_id?: string;
+  };
+  /** How kora obtained the source. Absent reads as direct. */
+  origin?: 'direct' | 'observed' | 'inferred' | 'inherited';
+  /** The run an inherited source was copied from. */
+  from_run?: string;
 }
 
 /** The person or agent who sent a message to a run. Absent on trigger messages and older runs. */

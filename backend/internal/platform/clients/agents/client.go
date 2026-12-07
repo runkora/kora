@@ -259,13 +259,27 @@ type RunSender struct {
 const MaxRunSenderFieldRunes = 255
 
 // RunSource is a link to what started or joined a run. Kind is one of trigger,
-// pull_request, repository or branch. Provider is empty or one of github, slack,
-// alertmanager, plane, gitlab or atlassian.
+// pull_request, repository, branch, issue, thread or link. Provider is empty or
+// one of github, slack, alertmanager, plane, gitlab or atlassian. kora-agents
+// sets Origin and FromRun on the sources it returns, and refuses a request that
+// sets either (docs/adr/2026-12-07-run-linking.md).
 type RunSource struct {
-	Kind     string `json:"kind"`
-	URL      string `json:"url"`
-	Label    string `json:"label"`
-	Provider string `json:"provider,omitempty"`
+	Kind     string     `json:"kind"`
+	URL      string     `json:"url"`
+	Label    string     `json:"label"`
+	Provider string     `json:"provider,omitempty"`
+	Object   *RunObject `json:"object,omitempty"`
+	Origin   string     `json:"origin,omitempty"`
+	FromRun  string     `json:"from_run,omitempty"`
+}
+
+// RunObject is the outside object a run source is about, by its tenant-wide key.
+type RunObject struct {
+	Key        string `json:"key"`
+	Kind       string `json:"kind"`
+	Ref        string `json:"ref,omitempty"`
+	Linkable   bool   `json:"linkable"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // Limits on the run sources of one start or join request. kora-agents refuses a

@@ -341,7 +341,9 @@ func (r *PostgresRepository) SoftDeleteAgentType(ctx context.Context, id string)
 // CreateRun inserts a pending run. A run with a trigger and a delivery id is skipped when
 // runs_trigger_delivery_key already holds that (tenant, trigger, delivery); the caller
 // then reads the first run with GetRunByDelivery. Other runs take a plain insert.
-func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, error) {
+// A run with sources is linked in a savepoint (docs/adr/2026-12-07-run-linking.md).
+// A failed link is returned as linkErr, and the run is still created.
+func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted bool, linkErr, txErr error) {
 	if run.ID == "" {
 		run.ID = uuid.NewString()
 	}
@@ -354,7 +356,7 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 	triggerIDs := append([]string{}, run.TriggerIDs...)
 	sourcesJSON, encErr := json.Marshal(mergeRunSources(nil, run.Sources))
 	if encErr != nil {
-		return false, fmt.Errorf("encode run sources: %w", encErr)
+		return false, nil, fmt.Errorf("encode run sources: %w", encErr)
 	}
 	if run.StartedBy != nil {
 		triggerID = storage.NullIfZero(run.StartedBy.TriggerID)
@@ -371,8 +373,7 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 	if triggerID != nil && deliveryID != nil {
 		conflict = ` ON CONFLICT ON CONSTRAINT runs_trigger_delivery_key DO NOTHING`
 	}
-	inserted := false
-	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		tag, err := r.pool.Exec(ctx, `
 			INSERT INTO runs
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
@@ -392,16 +393,31 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (bool, erro
 			return nil
 		}
 		inserted = true
+		var link runLink
+		if len(run.Sources) > 0 {
+			link, linkErr = r.linkInSavepoint(ctx, run.TenantID, run.ID, run.Sources)
+		}
 		created, err := r.GetRun(ctx, run.ID)
 		if err != nil {
 			return err
 		}
-		return events.Publish(ctx, r.pool, runEvent(events.RunCreated, *created, newRunEntity(*created)))
+		if err := events.Publish(ctx, r.pool, runEvent(events.RunCreated, *created, newRunEntity(*created))); err != nil {
+			return err
+		}
+		return r.publishLinked(ctx, *created, link)
 	})
-	if err != nil {
-		return false, err
+	if txErr != nil {
+		return false, nil, txErr
 	}
-	return inserted, nil
+	return inserted, linkErr, nil
+}
+
+// publishLinked records agents.run.linked for a link that changed the run's chain or objects.
+func (r *PostgresRepository) publishLinked(ctx context.Context, run Run, link runLink) error {
+	if !link.publishes() {
+		return nil
+	}
+	return events.Publish(ctx, r.pool, linkedEvent(run, link))
 }
 
 // GetRunByDelivery returns the run a trigger delivery started, or ErrNotFound.
@@ -420,7 +436,7 @@ const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.pod_name, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
 	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.trigger_idle_timeout_secs,
-	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id)`
+	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text`
 
 // GetRun returns the run, a terminated one included.
 func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error) {
@@ -1253,12 +1269,21 @@ func (r *PostgresRepository) ListRunEvents(ctx context.Context, runID string, af
 
 // AppendRunMessage records a message and its agents.run.message_received event. A
 // message with a chain adds its triggers to the run and keeps the cause with the
-// highest chain depth.
-func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage) error {
+// highest chain depth. A message with sources adds them to the run and links it in a
+// savepoint (docs/adr/2026-12-07-run-linking.md). A failed link is returned as
+// linkErr, and the message is still recorded.
+func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage) (linkErr, txErr error) {
 	if m.ID == "" {
 		m.ID = uuid.NewString()
 	}
-	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		// The tenant lock comes before the run's row lock, the order every linker takes them in.
+		linking := len(m.Sources) > 0
+		if linking {
+			if linkErr = storage.WithSavepoint(ctx, func(ctx context.Context) error { return r.lockTenantLinks(ctx, m.TenantID) }); linkErr != nil {
+				linking = false
+			}
+		}
 		var senderID, senderType, senderName *string
 		if m.Sender != nil {
 			senderID, senderType, senderName = &m.Sender.ID, &m.Sender.Type, &m.Sender.Name
@@ -1290,12 +1315,23 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 				return fmt.Errorf("record message trigger: %w", err)
 			}
 		}
+		var link runLink
+		if linking {
+			link, linkErr = r.linkInSavepoint(ctx, m.TenantID, m.RunID, m.Sources)
+		}
 		run, err := r.GetRun(ctx, m.RunID)
 		if err != nil {
 			return err
 		}
-		return events.Publish(ctx, r.pool, messageEvent(*run, m.From))
+		if err := events.Publish(ctx, r.pool, messageEvent(*run, m.From, m.Sources)); err != nil {
+			return err
+		}
+		return r.publishLinked(ctx, *run, link)
 	})
+	if txErr != nil {
+		return nil, txErr
+	}
+	return linkErr, nil
 }
 
 // RecordSandboxDeleted records agents.sandbox.deleted.v1 for run's sandbox once.
@@ -1365,7 +1401,7 @@ func scanAgentType(s scanner) (*AgentType, error) {
 func scanRun(s scanner, extra ...any) (*Run, error) {
 	var r Run
 	var state, identityMode string
-	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy *string
+	var triggerID, triggerName, triggerKind, deliveryID, traceParent, causedBy, linkChainID *string
 	var senderUserID, senderExternalID, senderName, senderMatch, senderProvider, senderUserName *string
 	var triggerIdleTimeout *int
 	var sourcesJSON []byte
@@ -1375,7 +1411,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
-		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1393,6 +1429,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 	r.IdentityMode = IdentityMode(identityMode).OrDefault()
 	r.TraceParent = storage.Deref(traceParent)
 	r.CausedBy = storage.Deref(causedBy)
+	r.LinkChainID = storage.Deref(linkChainID)
 	r.TraceID = observability.SampledTraceID(r.TraceParent)
 	// The trigger id is what makes the attribution real; a name or delivery
 	// without one would be a run claiming automation without naming what
@@ -1415,41 +1452,6 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		}
 	}
 	return &r, nil
-}
-
-// AppendRunSources adds sources to the run in one statement, skipping any whose
-// URL the run already has and stopping at maxRunSourcesPerRun in total.
-func (r *PostgresRepository) AppendRunSources(ctx context.Context, runID string, sources []RunSource) error {
-	add := mergeRunSources(nil, sources)
-	if len(add) == 0 {
-		return nil
-	}
-	addJSON, err := json.Marshal(add)
-	if err != nil {
-		return fmt.Errorf("encode run sources: %w", err)
-	}
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE runs SET
-			sources = sources || COALESCE((
-				SELECT jsonb_agg(f.e ORDER BY f.i)
-				FROM (
-					SELECT n.e, n.i
-					FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS n(e, i)
-					WHERE NOT EXISTS (
-						SELECT 1 FROM jsonb_array_elements(runs.sources) o WHERE o->>'url' = n.e->>'url')
-					ORDER BY n.i
-					LIMIT GREATEST($4::int - jsonb_array_length(runs.sources), 0)
-				) f
-			), '[]'::jsonb),
-			updated_at = $2
-		WHERE id = $3`, addJSON, time.Now().UTC(), runID, maxRunSourcesPerRun)
-	if err != nil {
-		return fmt.Errorf("append run sources: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // SetRunEnvironment records the environment of the run's current sandbox. Nil is the built-in default.

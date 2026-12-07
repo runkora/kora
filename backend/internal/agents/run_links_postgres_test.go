@@ -1,0 +1,271 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/runkora/kora/backend/internal/platform/events"
+)
+
+// linkSource is a source about the object key.
+func linkSource(kind RunSourceKind, key string, linkable bool) RunSource {
+	return RunSource{
+		Kind: RunSourceTrigger, URL: "https://example.com/" + key, Label: key, Provider: RunSourceProviderGitHub,
+		Object: &RunObject{Key: key, Kind: kind, Linkable: linkable},
+	}
+}
+
+// startLinked creates a run with sources and fails the test on any error, the link's included.
+func startLinked(t *testing.T, r *PostgresRepository, tenant, agentID string, sources ...RunSource) Run {
+	t.Helper()
+	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: agentID, CreatedBy: "trigger:t", Sources: sources}
+	if _, linkErr, err := r.CreateRun(context.Background(), run); err != nil || linkErr != nil {
+		t.Fatalf("CreateRun: %v, link %v", err, linkErr)
+	}
+	got, err := r.GetRun(context.Background(), run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *got
+}
+
+func reread(t *testing.T, r *PostgresRepository, id string) Run {
+	t.Helper()
+	got, err := r.GetRun(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *got
+}
+
+func sourceByKey(run Run, key string) (RunSource, bool) {
+	for _, s := range run.Sources {
+		if s.Object != nil && s.Object.Key == key {
+			return s, true
+		}
+	}
+	return RunSource{}, false
+}
+
+// Two runs that name one object share a chain and each other's sources, a finished run included.
+func TestPostgres_RunLinkingSharedObject(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-12", true)
+	pr := linkSource(RunSourcePullRequest, "github:github.com/o/r#7", true)
+
+	a := startLinked(t, r, tenant, at.ID, jira)
+	if a.LinkChainID != "" {
+		t.Fatalf("a lone run has chain %s, want none", a.LinkChainID)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = 'completed' WHERE id = $1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	b := startLinked(t, r, tenant, at.ID, pr, jira)
+	a = reread(t, r, a.ID)
+	if b.LinkChainID == "" || a.LinkChainID != b.LinkChainID {
+		t.Fatalf("chains = %q and %q, want one", a.LinkChainID, b.LinkChainID)
+	}
+	if s, ok := sourceByKey(a, pr.Object.Key); !ok || s.Origin != RunSourceInherited || s.FromRun != b.ID || s.Kind != RunSourcePullRequest {
+		t.Errorf("finished run's inherited pull request = %+v, %v", s, ok)
+	}
+	if len(b.Sources) != 2 {
+		t.Errorf("b sources = %+v, want its own two: the shared issue is not inherited twice", b.Sources)
+	}
+
+	envs := runEvents(recorded(t, r, tenant))
+	linked := slices.DeleteFunc(slices.Clone(envs), func(e events.Envelope) bool { return e.Type != events.RunLinked })
+	if len(linked) != 1 || linked[0].Run != b.ID {
+		t.Fatalf("linked events = %v, want one for b", eventTypes(envs))
+	}
+	var created events.Envelope
+	for _, e := range envs {
+		if e.Type == events.RunCreated && e.Run == b.ID {
+			created = e
+		}
+	}
+	var entity events.RunPayload
+	raw, _ := json.Marshal(created.Data.Entity)
+	if err := json.Unmarshal(raw, &entity); err != nil {
+		t.Fatal(err)
+	}
+	if entity.LinkChainID != b.LinkChainID || len(entity.Sources) != 2 || entity.Sources[0].ObjectKey != pr.Object.Key || entity.Sources[0].Origin != "direct" {
+		t.Errorf("created entity = %+v", entity)
+	}
+}
+
+// A repository is recorded and never links.
+func TestPostgres_RunLinkingNotLinkable(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	repo := linkSource(RunSourceRepository, "github:github.com/o/r", false)
+	a := startLinked(t, r, tenant, at.ID, repo)
+	b := startLinked(t, r, tenant, at.ID, repo)
+	if a.LinkChainID != "" || b.LinkChainID != "" {
+		t.Errorf("chains = %q, %q, want none", a.LinkChainID, b.LinkChainID)
+	}
+	var n int
+	if err := r.pool.QueryRow(context.Background(), `SELECT count(*) FROM run_objects WHERE tenant_id = $1 AND object_key = $2 AND NOT linkable`, tenant, repo.Object.Key).Scan(&n); err != nil || n != 2 {
+		t.Errorf("run_objects = %d, %v, want 2 rows", n, err)
+	}
+}
+
+// A run that holds objects of two chains merges them into the older one.
+func TestPostgres_RunLinkingMerge(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	x := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-1", true)
+	y := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-2", true)
+	a := startLinked(t, r, tenant, at.ID, x)
+	b := startLinked(t, r, tenant, at.ID, x, linkSource(RunSourceBranch, "github:github.com/o/r@b", true))
+	c := startLinked(t, r, tenant, at.ID, y)
+	d := startLinked(t, r, tenant, at.ID, y)
+	older, younger := reread(t, r, a.ID).LinkChainID, reread(t, r, c.ID).LinkChainID
+	if older == "" || younger == "" || older == younger {
+		t.Fatalf("chains before the merge = %q, %q", older, younger)
+	}
+	e := startLinked(t, r, tenant, at.ID, x, y)
+	for _, id := range []string{a.ID, b.ID, c.ID, d.ID, e.ID} {
+		if got := reread(t, r, id).LinkChainID; got != older {
+			t.Errorf("run %s chain = %s, want %s", id, got, older)
+		}
+	}
+	var mergedInto string
+	if err := r.pool.QueryRow(ctx, `SELECT merged_into::text FROM run_link_chains WHERE id = $1`, younger).Scan(&mergedInto); err != nil || mergedInto != older {
+		t.Errorf("merged_into = %q, %v, want %s", mergedInto, err, older)
+	}
+	if s, ok := sourceByKey(reread(t, r, d.ID), "github:github.com/o/r@b"); !ok || s.FromRun != b.ID {
+		t.Errorf("d's branch from b = %+v, %v", s, ok)
+	}
+}
+
+// A run's own source replaces the inherited copy of the same object in place.
+func TestPostgres_RunLinkingOriginPrecedence(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-12", true)
+	pr := linkSource(RunSourcePullRequest, "github:github.com/o/r#7", true)
+	startLinked(t, r, tenant, at.ID, jira, pr)
+	b := startLinked(t, r, tenant, at.ID, jira)
+	if s, _ := sourceByKey(b, pr.Object.Key); s.Origin != RunSourceInherited {
+		t.Fatalf("b's pull request = %+v, want inherited", s)
+	}
+	own := pr
+	own.Label = "PR #7 own"
+	if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: b.ID, TenantID: tenant, Content: "join", Sources: []RunSource{own}}); err != nil || linkErr != nil {
+		t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
+	}
+	got := reread(t, r, b.ID)
+	if s, _ := sourceByKey(got, pr.Object.Key); s.Origin != "" || s.FromRun != "" || s.Label != "PR #7 own" || got.Sources[1].Label != "PR #7 own" {
+		t.Errorf("b's sources = %+v, want its own pull request in the inherited one's place", got.Sources)
+	}
+}
+
+// Inherited sources fill a run to 40 of 50. Objects past the cap still link.
+func TestPostgres_RunLinkingCap(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	shared := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-1", true)
+	plain := func(prefix string, n int) []RunSource {
+		out := make([]RunSource, n)
+		for i := range out {
+			out[i] = RunSource{Kind: RunSourceLink, URL: fmt.Sprintf("https://example.com/%s/%d", prefix, i), Label: "x"}
+		}
+		return out
+	}
+	a := startLinked(t, r, tenant, at.ID, append([]RunSource{shared}, plain("a", 34)...)...)
+	b := startLinked(t, r, tenant, at.ID, append([]RunSource{shared}, plain("b", 19)...)...)
+	if n := len(reread(t, r, a.ID).Sources); n != maxInheritedFill {
+		t.Errorf("a sources = %d, want %d", n, maxInheritedFill)
+	}
+	if n := len(reread(t, r, b.ID).Sources); n != maxInheritedFill {
+		t.Errorf("b sources = %d, want %d", n, maxInheritedFill)
+	}
+	for i := range 2 {
+		join := plain(fmt.Sprintf("late%d", i), 9)
+		join = append(join, linkSource(RunSourceBranch, fmt.Sprintf("github:github.com/o/r@late%d", i), true))
+		if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: a.ID, TenantID: tenant, Content: "join", Sources: join}); err != nil || linkErr != nil {
+			t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
+		}
+	}
+	if n := len(reread(t, r, a.ID).Sources); n != maxRunSourcesPerRun {
+		t.Errorf("a sources after joins = %d, want %d", n, maxRunSourcesPerRun)
+	}
+	// late1's branch fell past a's cap. Its object still links a third run into the chain.
+	c := startLinked(t, r, tenant, at.ID, linkSource(RunSourceBranch, "github:github.com/o/r@late1", true))
+	if c.LinkChainID != reread(t, r, a.ID).LinkChainID {
+		t.Errorf("c chain = %q, want a's", c.LinkChainID)
+	}
+}
+
+// The same object in another tenant links nothing.
+func TestPostgres_RunLinkingTenantIsolation(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	other, otherTenant := testRunRepo(t)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-12", true)
+	a := startLinked(t, r, tenant, seedRunAgentType(t, r, tenant, IdentityModeAutonomous).ID, jira)
+	b := startLinked(t, other, otherTenant, seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous).ID, jira)
+	if a.LinkChainID != "" || b.LinkChainID != "" || len(b.Sources) != 1 {
+		t.Errorf("runs across tenants linked: %q %q %+v", a.LinkChainID, b.LinkChainID, b.Sources)
+	}
+}
+
+// Concurrent starts that name one object end in one chain.
+func TestPostgres_RunLinkingConcurrent(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	key := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-9", true)
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := range 8 {
+		wg.Go(func() {
+			own := []RunSource{key, {Kind: RunSourceLink, URL: fmt.Sprintf("https://example.com/%d", i), Label: "x"}}
+			run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "trigger:t", Sources: own}
+			_, linkErr, err := r.CreateRun(ctx, run)
+			if err == nil {
+				err = linkErr
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := r.pool.Query(ctx, `SELECT COALESCE(link_chain_id::text, ''), jsonb_array_length(sources) FROM runs WHERE tenant_id = $1`, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		chain string
+		n     int
+	}
+	got, err := pgx.CollectRows(rows, func(cr pgx.CollectableRow) (row, error) {
+		var out row
+		return out, cr.Scan(&out.chain, &out.n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range got {
+		if g.chain == "" || g.chain != got[0].chain || g.n != 9 {
+			t.Errorf("runs = %+v, want one chain and 9 sources each", got)
+			break
+		}
+	}
+}
