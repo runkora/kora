@@ -32,7 +32,7 @@ func (f fakeTenantRuns) TenantWeight(id string) int32 {
 	if w, ok := f.weights[id]; ok {
 		return w
 	}
-	return DefaultClaimWeight
+	return declarative.DefaultTenantWeight
 }
 
 func (f fakeTenantRuns) TenantLimits(id string) (declarative.Limits, bool) {

@@ -47,7 +47,7 @@ func (s *RunService) claimConfigs() []TenantClaimConfig {
 	for _, id := range s.tenantRuns.TenantIDs() {
 		weight := s.tenantRuns.TenantWeight(id)
 		l, _ := s.tenantRuns.TenantLimits(id)
-		if weight == DefaultClaimWeight && l.ConcurrentRuns == nil {
+		if weight == declarative.DefaultTenantWeight && l.ConcurrentRuns == nil {
 			continue
 		}
 		out = append(out, TenantClaimConfig{TenantID: id, Weight: weight, ConcurrentRuns: l.ConcurrentRuns})
