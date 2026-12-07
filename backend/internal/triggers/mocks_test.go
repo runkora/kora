@@ -907,6 +907,7 @@ type startCall struct {
 	causedBy   string
 	chainDepth int
 	linkRunID  string
+	linkAgent  string
 	sources    []agentsclient.RunSource
 	event      *agentsclient.RunEventSummary
 	sender     *agentsclient.RunSender
@@ -966,7 +967,7 @@ type agentsStub struct {
 
 type messageCall struct {
 	bearer, runID, content, triggerID, deliveryID string
-	causedBy, linkRunID                           string
+	causedBy, linkRunID, linkAgent                string
 	chainDepth                                    int
 	sources                                       []agentsclient.RunSource
 	event                                         *agentsclient.RunEventSummary
@@ -1080,6 +1081,7 @@ func newAgentsStub() *agentsStub {
 			DeliveryID string                        `json:"delivery_id"`
 			CausedBy   string                        `json:"caused_by"`
 			LinkRunID  string                        `json:"link_run_id"`
+			LinkAgent  string                        `json:"link_run_agent"`
 			ChainDepth int                           `json:"chain_depth"`
 			Sources    []agentsclient.RunSource      `json:"sources"`
 			Event      *agentsclient.RunEventSummary `json:"event"`
@@ -1090,7 +1092,7 @@ func newAgentsStub() *agentsStub {
 		as.messages = append(as.messages, messageCall{
 			bearer: r.Header.Get("Authorization"), runID: r.PathValue("id"),
 			content: req.Content, triggerID: req.TriggerID, deliveryID: req.DeliveryID,
-			causedBy: req.CausedBy, linkRunID: req.LinkRunID, chainDepth: req.ChainDepth, sources: req.Sources, event: req.Event, sender: req.Sender,
+			causedBy: req.CausedBy, linkRunID: req.LinkRunID, linkAgent: req.LinkAgent, chainDepth: req.ChainDepth, sources: req.Sources, event: req.Event, sender: req.Sender,
 		})
 		status := as.messageStatus[r.PathValue("id")]
 		starting := as.startingRuns[r.PathValue("id")]
@@ -1118,6 +1120,7 @@ func newAgentsStub() *agentsStub {
 			DeliveryID     string                        `json:"delivery_id"`
 			CausedBy       string                        `json:"caused_by"`
 			LinkRunID      string                        `json:"link_run_id"`
+			LinkAgent      string                        `json:"link_run_agent"`
 			ChainDepth     int                           `json:"chain_depth"`
 			Sources        []agentsclient.RunSource      `json:"sources"`
 			Event          *agentsclient.RunEventSummary `json:"event"`
@@ -1127,6 +1130,7 @@ func newAgentsStub() *agentsStub {
 		as.mu.Lock()
 		as.calls = append(as.calls, startCall{
 			linkRunID:      req.LinkRunID,
+			linkAgent:      req.LinkAgent,
 			sender:         req.Sender,
 			bearer:         r.Header.Get("Authorization"),
 			agentTypeID:    req.AgentTypeID,

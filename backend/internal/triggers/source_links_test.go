@@ -86,7 +86,7 @@ func TestJoinRun_SendsSources(t *testing.T) {
 	}
 	deps.agents.mu.Lock()
 	defer deps.agents.mu.Unlock()
-	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) || deps.agents.messages[0].linkRunID != "r-0" {
+	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) || deps.agents.messages[0].linkRunID != "r-0" || deps.agents.messages[0].linkAgent != "a" {
 		t.Errorf("messages = %+v, want one carrying %+v", deps.agents.messages, links)
 	}
 }

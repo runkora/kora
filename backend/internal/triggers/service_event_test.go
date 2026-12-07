@@ -663,3 +663,22 @@ func TestHandleEvent_ActingRunChainFailure(t *testing.T) {
 		})
 	}
 }
+
+// An agent's event about no run links the run the agent acted from, and names the agent for kora-agents to check.
+func TestHandleEvent_SendsTheActingAgent(t *testing.T) {
+	svc, deps := newTestService(t)
+	mustEventTrigger(t, deps, eventReq("on-failure"))
+	var doc map[string]any
+	_ = json.Unmarshal(envelope(t, testTenant, "agents.run.failed.v1", 1, nil, map[string]any{"state": "failed"}), &doc)
+	delete(doc, "korarun")
+	doc["koraactingrun"], doc["koraprincipaltype"], doc["koraprincipalname"] = "r-acting", events.PrincipalAgent, "triage"
+	env, _ := json.Marshal(doc)
+	if err := svc.HandleEvent(context.Background(), env); err != nil {
+		t.Fatalf("HandleEvent: %v", err)
+	}
+	drainPending(t, svc, deps.repo)
+	call, ok := deps.agents.lastCall()
+	if !ok || call.linkRunID != "r-acting" || call.linkAgent != "triage" {
+		t.Errorf("start = %+v, %v, want the acting run and its agent", call, ok)
+	}
+}
