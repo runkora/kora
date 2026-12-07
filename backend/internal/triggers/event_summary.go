@@ -345,6 +345,11 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 		if p := linkProviders[resolvePath(doc, "data.entity.provider")]; p != "" {
 			e.Verb = strings.Replace(verb, "an account", "a "+p+" account", 1)
 		}
+	case "limit":
+		// The subject reads limits/<name>, so the limit's own name is the clearer object.
+		if l := resolvePath(doc, "data.entity.limit"); l != "" {
+			e.Object.Label = words(l)
+		}
 	default:
 		if n := resolvePath(doc, "data.entity.name"); n != "" {
 			e.Object.Label = n

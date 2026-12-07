@@ -130,6 +130,20 @@ describe('event display', () => {
     expect(eventSummary(e('out'))).toBe('Switched to another tenant');
   });
 
+  it('names the tenant limit an event is about', () => {
+    const e = (type: string, entity: Record<string, unknown>) =>
+      event({ type, data: { entity, occurred_at: '' } });
+    expect(
+      eventSummary(e('tenant.limit.threshold_crossed.v1', { limit: 'concurrent_runs', level: 80 })),
+    ).toBe('Tenant limit on concurrent runs passed 80%');
+    expect(eventSummary(e('tenant.limit.exceeded.v1', { limit: 'agents' }))).toBe(
+      'Tenant limit on agents refused an action',
+    );
+    expect(eventSummary(e('tenant.limit.exceeded.v1', {}))).toBe(
+      'Tenant limit on a resource refused an action',
+    );
+  });
+
   it('lists account link events under Identity and names them', () => {
     expect(filterParams({ ...NO_FILTERS, tab: 'identity' }).getAll('category')).toContain(
       'identity.integration_link',
