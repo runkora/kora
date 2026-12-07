@@ -283,6 +283,8 @@ var platformEventVerbs = map[string]string{
 	"tenant_budget.deleted":    "removed the tenant budget",
 	"budget.exceeded":          "exceeded budget",
 	"budget.threshold_crossed": "crossed a threshold of budget",
+	"limit.exceeded":           "hit a tenant limit on",
+	"limit.threshold_crossed":  "crossed a threshold of tenant limit",
 	"resource.failed":          "failed to apply resource",
 	"delegation.issued":        "delegated to",
 	"integration_link.created": "linked an account in",

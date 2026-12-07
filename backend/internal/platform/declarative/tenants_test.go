@@ -17,6 +17,13 @@ tenants:
     apiAuthoring: Disabled
     budget: {limitUSD: 1000, resetCadence: monthly}
     events: {retentionDays: 90}
+    limits: {agents: 20, concurrentRuns: 0, sandboxSize: {memory: 4Gi}}
+    placement:
+      nodeSelector: {pool: a}
+      tolerations: [{key: dedicated, operator: Exists}]
+      poolSize: 2
+      warming: {enabled: false}
+    scheduling: {weight: 5}
   - id: beta
     state: active
     apiAuthoring: Enabled
@@ -65,6 +72,74 @@ func TestRegistry(t *testing.T) {
 	}
 	if err := r.Err(); err != nil {
 		t.Errorf("Err() = %v", err)
+	}
+}
+
+func TestRegistryLimitsPlacementAndWeight(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+
+	l, ok := r.TenantLimits("acme")
+	if !ok || l.Agents == nil || *l.Agents != 20 || l.ConcurrentRuns == nil || *l.ConcurrentRuns != 0 ||
+		l.Triggers != nil || l.SandboxSize == nil || l.SandboxSize.Memory != "4Gi" {
+		t.Errorf("TenantLimits(acme) = %+v, %v", l, ok)
+	}
+	p, ok := r.TenantPlacement("acme")
+	if !ok || p.NodeSelector["pool"] != "a" || len(p.Tolerations) != 1 || p.Tolerations[0].Key != "dedicated" ||
+		p.PoolSize == nil || *p.PoolSize != 2 || p.Warming == nil || *p.Warming.Enabled {
+		t.Errorf("TenantPlacement(acme) = %+v, %v", p, ok)
+	}
+	if got := r.TenantWeight("acme"); got != 5 {
+		t.Errorf("TenantWeight(acme) = %d, want 5", got)
+	}
+	for _, id := range []string{"beta", "unknown"} {
+		if _, ok := r.TenantLimits(id); ok {
+			t.Errorf("TenantLimits(%q) reported a limit", id)
+		}
+		if _, ok := r.TenantPlacement(id); ok {
+			t.Errorf("TenantPlacement(%q) reported a placement", id)
+		}
+		if got := r.TenantWeight(id); got != 1 {
+			t.Errorf("TenantWeight(%q) = %d, want the default 1", id, got)
+		}
+	}
+}
+
+func TestRegistryLimitsFailOpen(t *testing.T) {
+	for name, path := range map[string]string{"unset": "", "missing": filepath.Join(t.TempDir(), "missing.yaml")} {
+		r := NewRegistry(path)
+		if _, ok := r.TenantLimits("acme"); ok || r.TenantWeight("acme") != 1 {
+			t.Errorf("%s: a registry with no file must apply no limit", name)
+		}
+	}
+	bad := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, bad, "tenants: [", time.Unix(1, 0))
+	r := NewRegistry(bad)
+	if _, ok := r.TenantLimits("acme"); ok {
+		t.Error("an unreadable registry must apply no limit")
+	}
+	if _, ok := r.TenantPlacement("acme"); ok || r.TenantWeight("acme") != 1 {
+		t.Error("an unreadable registry must apply no placement and the default weight")
+	}
+}
+
+func TestRegistryLimitsReloadAndKeepLastGood(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+	if l, _ := r.TenantLimits("acme"); l.Agents == nil || *l.Agents != 20 {
+		t.Fatal("acme starts at 20 agents")
+	}
+
+	writeRegistry(t, path, "tenants:\n  - {id: acme, state: active, limits: {agents: 3}, scheduling: {weight: 9}}\n", time.Unix(2, 0))
+	if l, _ := r.TenantLimits("acme"); *l.Agents != 3 || r.TenantWeight("acme") != 9 {
+		t.Error("a changed file is re-read")
+	}
+
+	writeRegistry(t, path, "tenants: [", time.Unix(3, 0))
+	if l, ok := r.TenantLimits("acme"); !ok || *l.Agents != 3 || r.TenantWeight("acme") != 9 {
+		t.Error("a parse failure keeps the last good limits")
 	}
 }
 

@@ -69,6 +69,7 @@ describe('EventsPage', () => {
       'Environments',
       'Triggers',
       'Budgets',
+      'Limits',
       'Identity',
       'Policy',
       'Declared',

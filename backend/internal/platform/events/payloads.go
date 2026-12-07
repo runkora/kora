@@ -54,6 +54,8 @@ var enums = map[string][]string{
 	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
+	"limit_name":            {"agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes", "sandbox_size", "requests_per_minute"},
+	"limit_level":           {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},
 	"switch_direction":      {"in", "out"},
@@ -262,6 +264,14 @@ type BudgetPayload struct {
 	LimitUSD    float64   `json:"limit_usd" doc:"The budget limit in US dollars."`
 	SpendUSD    float64   `json:"spend_usd" doc:"The spend in the period in US dollars."`
 	Level       int       `json:"level,omitempty" doc:"The percentage of the limit that spend crossed." enum:"budget_level"`
+}
+
+// LimitPayload is a tenant limit's use at a threshold or a refusal.
+type LimitPayload struct {
+	Limit string `json:"limit" doc:"The limit that was reached." enum:"limit_name"`
+	Level int    `json:"level,omitempty" doc:"The percentage of the limit that use crossed." enum:"limit_level"`
+	Used  int64  `json:"used" doc:"The use of the limit."`
+	Max   int64  `json:"max" doc:"The limit."`
 }
 
 // SessionPayload is a session that started.

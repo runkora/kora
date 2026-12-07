@@ -59,6 +59,9 @@ const (
 	BudgetThresholdCrossed Type = "inference.budget.threshold_crossed.v1"
 	BudgetExceeded         Type = "inference.budget.exceeded.v1"
 
+	LimitThresholdCrossed Type = "tenant.limit.threshold_crossed.v1"
+	LimitExceeded         Type = "tenant.limit.exceeded.v1"
+
 	SessionCreated   Type = "identity.session.created.v1"
 	PATCreated       Type = "identity.pat.created.v1"
 	PATRevoked       Type = "identity.pat.revoked.v1"
@@ -137,6 +140,9 @@ var catalog = map[Type]entry{
 
 	BudgetThresholdCrossed: {kind[BudgetPayload](), "Spend against a budget passed 50%, 80% or 100% of its limit."},
 	BudgetExceeded:         {kind[BudgetPayload](), "An exhausted budget refused a request."},
+
+	LimitThresholdCrossed: {kind[LimitPayload](), "Use of a tenant limit passed 50%, 80% or 100% of the limit."},
+	LimitExceeded:         {kind[LimitPayload](), "A tenant limit refused an action."},
 
 	SessionCreated:   {kind[SessionPayload](), "A person signed in."},
 	PATCreated:       {kind[PATPayload](), "A personal access token was issued."},

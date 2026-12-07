@@ -35,6 +35,11 @@ type registryEntry struct {
 	// listed for login, but never owns its namespace.
 	NamespaceRefused bool                `json:"namespaceRefused,omitempty"`
 	Events           *declarative.Events `json:"events,omitempty"`
+	// Limits, Placement and Scheduling carry the tenant's ceilings, pod
+	// placement and claim weight to the services that enforce them.
+	Limits     *declarative.Limits     `json:"limits,omitempty"`
+	Placement  *declarative.Placement  `json:"placement,omitempty"`
+	Scheduling *declarative.Scheduling `json:"scheduling,omitempty"`
 }
 
 type registryOIDC struct {
@@ -144,6 +149,9 @@ func (r *TenantRegistry) buildRegistryYAML(tenants []KoraTenant) (string, error)
 
 			NamespaceRefused: namespaceConflict(t, tenants) != "",
 			Events:           t.Spec.Events,
+			Limits:           t.Spec.Limits,
+			Placement:        t.Spec.Placement,
+			Scheduling:       t.Spec.Scheduling,
 		})
 	}
 

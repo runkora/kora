@@ -221,6 +221,15 @@ Category `policy.tenant_budget`.
 | `policy.tenant_budget.updated.v1` | The tenant budget was changed. |
 | `policy.tenant_budget.deleted.v1` | The tenant budget was removed. |
 
+### Tenant limits
+
+Category `tenant.limit`.
+
+| Type | Recorded when |
+| --- | --- |
+| `tenant.limit.threshold_crossed.v1` | Use of a tenant limit passed 50%, 80% or 100% of the limit. |
+| `tenant.limit.exceeded.v1` | A tenant limit refused an action. |
+
 ### Declared resources
 
 Category `declarative.resource`.
