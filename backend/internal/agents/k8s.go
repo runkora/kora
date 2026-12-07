@@ -419,9 +419,13 @@ type SandboxLimit struct {
 	// Max is the most live sandbox pods the tenant may have.
 	Max int64
 	// Guard runs fn holding the tenant's sandbox lock, which it releases when fn returns.
-	// ProvisionSandbox calls it around the pod list and the pod create only, never the
-	// wait for the pod to become Ready.
+	// ProvisionSandbox calls it around the pod list and the pod create or delete only, never the
+	// wait for a dead pod to go away or for the new pod to become Ready.
 	Guard func(ctx context.Context, fn func(ctx context.Context) error) error
+	// ReplaceExisting asks the provision to remove the run's live sandbox pod, which is in another
+	// environment, once the limit admits the successor. A refusal leaves that pod in place, so
+	// the run keeps the sandbox it has.
+	ReplaceExisting bool
 }
 
 // SandboxSpec is what the run's environment decides about its sandbox pod.
@@ -543,28 +547,105 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 // createSandboxPod creates the sandbox pod, or reuses the live one an earlier attempt created, and
 // reports whether this call started it. Under a limit it takes the tenant's sandbox lock around the
 // count and the create, and before is the count of the tenant's other live sandbox pods then.
+// The lock covers only the pod list and the API writes. Waiting for a dead pod of the same name to
+// disappear takes up to a minute, so it happens between two holds of the lock.
 func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string, limit *SandboxLimit) (created bool, before int64, err error) {
 	if limit == nil {
 		created, err = p.createOrReuseSandboxPod(ctx, span, runID, pod, namespace)
 		return created, 0, err
 	}
+	var dead *corev1.Pod
+	replace := limit.ReplaceExisting
 	err = limit.Guard(ctx, func(ctx context.Context) error {
-		live, exempt, cErr := p.liveSandboxPods(ctx, namespace, pod.Name)
-		if cErr != nil {
-			observability.RecordFailure(span, cErr, errSpanListSandboxPods)
-			return cErr
-		}
-		if !exempt && live >= limit.Max {
-			exceeded := &limits.ExceededError{Limit: limits.ConcurrentSandboxes, Max: limit.Max, Current: live}
-			observability.RecordFailure(span, exceeded, limits.ErrLimitExceeded)
-			return exceeded
-		}
-		before = live
-		var createErr error
-		created, createErr = p.createOrReuseSandboxPod(ctx, span, runID, pod, namespace)
-		return createErr
+		var gErr error
+		created, before, dead, gErr = p.admitAndCreateSandboxPod(ctx, span, runID, pod, namespace, limit, replace)
+		return gErr
 	})
-	return created, before, err
+	if err != nil || dead == nil {
+		return created, before, err
+	}
+	// The dead pod was deleted under the lock. Its name is free once it is gone, and the second hold
+	// counts again, because other runs may have started sandboxes meanwhile.
+	if err = p.waitForPodGone(ctx, pod.Name, namespace); err != nil {
+		observability.RecordFailure(span, err, errSpanReplaceDeadSandboxPod)
+		return false, 0, err
+	}
+	replaced := dead
+	err = limit.Guard(ctx, func(ctx context.Context) error {
+		var gErr error
+		created, before, dead, gErr = p.admitAndCreateSandboxPod(ctx, span, runID, pod, namespace, limit, false)
+		return gErr
+	})
+	if err != nil {
+		return false, 0, err
+	}
+	if dead != nil {
+		return false, 0, fmt.Errorf("%w: sandbox pod %s was replaced again while this call waited", errSandboxUnusable, pod.Name)
+	}
+	return created, before, p.sandboxOOMError(replaced, pod)
+}
+
+// admitAndCreateSandboxPod runs under the tenant's sandbox lock. It counts the tenant's other live
+// sandbox pods, refuses at the limit, and then creates the pod. replace removes the run's own live
+// pod first, once the count has admitted its successor. A pod of the same name that is live is
+// reused. One that is dead is deleted without waiting and returned in dead, for the caller to wait
+// for outside the lock.
+func (p *K8sProvisioner) admitAndCreateSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string, limit *SandboxLimit, replace bool) (created bool, before int64, dead *corev1.Pod, err error) {
+	live, exempt, err := p.liveSandboxPods(ctx, namespace, pod.Name)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanListSandboxPods)
+		return false, 0, nil, err
+	}
+	// A live pod of the run's own exempts a retry, which reuses it. A replace removes that pod, so its
+	// successor needs a slot of its own.
+	if (!exempt || replace) && live >= limit.Max {
+		exceeded := &limits.ExceededError{Limit: limits.ConcurrentSandboxes, Max: limit.Max, Current: live}
+		observability.RecordFailure(span, exceeded, limits.ErrLimitExceeded)
+		return false, 0, nil, exceeded
+	}
+	if replace {
+		del := metav1.DeletePropagationForeground
+		if err = ignoreNotFound(p.client.CoreV1().Pods(namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{PropagationPolicy: &del})); err != nil {
+			observability.RecordFailure(span, err, errSpanDeleteSandboxPod)
+			return false, 0, nil, fmt.Errorf("delete replaced sandbox pod: %w", err)
+		}
+	}
+	_, err = p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{})
+	switch {
+	case err == nil:
+		p.logger.Info(ctx, "Sandbox pod created, waiting for ready",
+			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "pod", Value: pod.Name},
+			logging.Field{Key: "namespace", Value: namespace},
+		)
+		return true, live, nil, nil
+	case apierrors.IsAlreadyExists(err):
+		existing, state, rErr := p.retireDeadSandboxPod(ctx, pod, namespace)
+		if rErr != nil {
+			observability.RecordFailure(span, rErr, errSpanReplaceDeadSandboxPod)
+			return false, 0, nil, rErr
+		}
+		switch state {
+		case sandboxPodLive:
+			p.logger.Info(ctx, "Sandbox pod already exists",
+				logging.Field{Key: "run_id", Value: runID},
+				logging.Field{Key: "pod", Value: pod.Name},
+				logging.Field{Key: "replaced_dead_pod", Value: false},
+			)
+			return false, live, nil, nil
+		case sandboxPodDead:
+			return false, live, existing, nil
+		}
+		// The pod vanished between the create and the get, so the name is free now.
+		if _, err = p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+			observability.RecordFailure(span, err, errSpanCreateSandboxPod)
+			return false, 0, nil, fmt.Errorf("create sandbox pod: %w", err)
+		}
+		return true, live, nil, nil
+	default:
+		observability.RecordFailure(span, err, errSpanCreateSandboxPod)
+		return false, 0, nil, fmt.Errorf("create sandbox pod: %w", err)
+	}
 }
 
 // liveSandboxPods counts the sandbox pods of the namespace that hold capacity: those not
@@ -821,6 +902,39 @@ func imagePullSecretRefs(names []string) []corev1.LocalObjectReference {
 	return refs
 }
 
+// sandboxPodState is what a sandbox pod of the run's name turns out to be.
+type sandboxPodState int
+
+const (
+	// sandboxPodGone means the pod is not there.
+	sandboxPodGone sandboxPodState = iota
+	// sandboxPodLive means the pod serves the run and is reused.
+	sandboxPodLive
+	// sandboxPodDead means the pod was not live and its delete has been requested.
+	sandboxPodDead
+)
+
+// retireDeadSandboxPod reads the existing sandbox pod of the same name. A live pod is left untouched so
+// warm-start and idempotent re-provision calls keep reusing it. A pod that is not live (see podLive) is
+// deleted without waiting, and returned for the caller to wait for.
+func (p *K8sProvisioner) retireDeadSandboxPod(ctx context.Context, pod *corev1.Pod, namespace string) (*corev1.Pod, sandboxPodState, error) {
+	existing, err := p.client.CoreV1().Pods(namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, sandboxPodGone, nil
+	}
+	if err != nil {
+		return nil, sandboxPodGone, fmt.Errorf("get existing sandbox pod: %w", err)
+	}
+	if podLive(existing) {
+		return existing, sandboxPodLive, nil
+	}
+	del := metav1.DeletePropagationForeground
+	if err := ignoreNotFound(p.client.CoreV1().Pods(namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{PropagationPolicy: &del})); err != nil {
+		return nil, sandboxPodGone, fmt.Errorf("delete dead sandbox pod: %w", err)
+	}
+	return existing, sandboxPodDead, nil
+}
+
 // replaceIfDeadSandboxPod inspects an existing sandbox pod of the same name and,
 // if it is not live (see podLive), deletes it, waits for it to disappear, and
 // creates a fresh one. It returns true when it replaced the pod. A live pod is
@@ -829,25 +943,19 @@ func imagePullSecretRefs(names []string) []corev1.LocalObjectReference {
 // A pod whose sandbox-exec ran out of memory is replaced, and the replacement is
 // reported as ErrSandboxOutOfMemory unless it has more memory.
 func (p *K8sProvisioner) replaceIfDeadSandboxPod(ctx context.Context, pod *corev1.Pod, namespace string) (bool, error) {
-	existing, err := p.client.CoreV1().Pods(namespace).Get(ctx, pod.Name, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
+	existing, state, err := p.retireDeadSandboxPod(ctx, pod, namespace)
+	if err != nil {
+		return false, err
+	}
+	switch state {
+	case sandboxPodLive:
+		return false, nil
+	case sandboxPodGone:
 		// Vanished between Create and Get; just create it fresh.
 		if _, cErr := p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{}); cErr != nil && !apierrors.IsAlreadyExists(cErr) {
 			return true, fmt.Errorf("create sandbox pod: %w", cErr)
 		}
 		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("get existing sandbox pod: %w", err)
-	}
-
-	if podLive(existing) {
-		return false, nil
-	}
-
-	del := metav1.DeletePropagationForeground
-	if err := ignoreNotFound(p.client.CoreV1().Pods(namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{PropagationPolicy: &del})); err != nil {
-		return false, fmt.Errorf("delete dead sandbox pod: %w", err)
 	}
 	if err := p.waitForPodGone(ctx, pod.Name, namespace); err != nil {
 		return false, err
@@ -855,13 +963,18 @@ func (p *K8sProvisioner) replaceIfDeadSandboxPod(ctx context.Context, pod *corev
 	if _, err := p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return false, fmt.Errorf("recreate sandbox pod: %w", err)
 	}
-	// The same size would run out again, so the agent is told to pick a larger one.
+	return true, p.sandboxOOMError(existing, pod)
+}
+
+// sandboxOOMError reports a replaced sandbox whose sandbox-exec ran out of memory, unless its
+// replacement has more. The same size would run out again, so the agent is told to pick a larger one.
+func (p *K8sProvisioner) sandboxOOMError(existing, pod *corev1.Pod) error {
 	limit, next := sandboxMemoryLimit(existing), sandboxMemoryLimit(pod)
 	if t := sandboxExecTerminated(existing); t != nil && t.Reason == "OOMKilled" && next.Cmp(limit) <= 0 {
-		return true, fmt.Errorf("%w at its %s limit and was restarted. %s "+
+		return fmt.Errorf("%w at its %s limit and was restarted. %s "+
 			"Call replace_environment with a larger environment, or use less memory", ErrSandboxOutOfMemory, limit.String(), sandboxLossNote(existing))
 	}
-	return true, nil
+	return nil
 }
 
 // sandboxLossNote says which files a replaced sandbox took with it.

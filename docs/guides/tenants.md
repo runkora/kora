@@ -131,8 +131,8 @@ To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit
 kora counts the tenant's sandbox pods when a run asks for a sandbox. Finished and terminating pods do not count, and neither do the warming and headroom pods.
 
 - A run that already has its sandbox is never refused for it. A retry of a provision succeeds at the limit.
-- Replacing a sandbox with one in another environment passes at the limit. The old pod goes first.
-- A per-tenant lock covers the count and the pod create. kora releases the lock before it waits for the pod to become Ready.
+- Replacing a sandbox with one in another environment needs room for the new pod. kora removes the old pod only after the limit admits the new one. A refusal leaves the run the sandbox it has.
+- A per-tenant lock covers the count and the pod writes. kora releases the lock before it waits for a dead pod to go away and before it waits for the new pod to become Ready.
 - The refusal is `403` with `LIMIT_EXCEEDED`, and no retryable status. The agent reads the message as the tool error. The session-manager neither retries the provision nor marks the sandbox lost.
 
 `sandboxSize` takes a `cpu`, `memory` and `disk` quantity, and a dimension you leave out stays at the install-wide maximum. An environment above a cap is refused when you create or update it, through the API and in git alike. The refusal names the dimension:
