@@ -8,16 +8,16 @@
 #   can need sudo; if it fails the script continues and says what to run.
 #
 # Linux without mkcert:
-#   Falls back to a self-signed certificate via openssl, which acts as its own
-#   CA. Dex and the rest of the stack will work, but browsers will show a
-#   certificate warning until the certificate is accepted once.
+#   Falls back to a throwaway openssl CA, name-constrained to local.runkora.io,
+#   that signs the server certificate. Dex and the rest of the stack will work,
+#   but browsers will show a certificate warning until it is accepted once.
 #
 # Windows / unsupported:
 #   No-op with a warning. Run setup-tls manually in WSL.
 #
 # Output:
 #   secrets/tls.crt       — certificate
-#   secrets/tls.key       — private key (mode 600; 644 on Linux, see below)
+#   secrets/tls.key       — private key (mode 600)
 #   secrets/mkcert-ca.pem — root CA the identity pods trust to verify Dex
 #
 # Idempotent — safe to run multiple times.
@@ -65,12 +65,6 @@ fi
 
 mkdir -p "${SECRETS_DIR}"
 
-# Dex runs as a non-root user in its container. On Linux the bind-mounted key
-# keeps its host owner, so mode 600 is unreadable there. A throwaway local key
-# is made world-readable instead; Docker Desktop on macOS needs no change.
-KEY_MODE=600
-[[ "${OS}" == "Linux" ]] && KEY_MODE=644
-
 # ── mkcert path: macOS, or Linux with mkcert installed (browser-trusted) ──
 if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
   info "Checking mkcert..."
@@ -97,7 +91,7 @@ if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
 
   info "Generating TLS certificate for local.runkora.io + *.local.runkora.io..."
   mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "local.runkora.io" "*.local.runkora.io"
-  chmod "${KEY_MODE}" "${KEY_FILE}"
+  chmod 600 "${KEY_FILE}"
   ok "Certificate written:"
   echo "    cert: ${CERT_FILE}"
   echo "    key:  ${KEY_FILE}"
@@ -122,33 +116,50 @@ if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
   exit 0
 fi
 
-# ── Linux / other: openssl self-signed fallback ──────────────────────────
+# ── Linux / other: openssl local CA fallback ──────────────────────────
 if ! command -v openssl &>/dev/null; then
   die "Neither mkcert nor openssl found. Install openssl or mkcert to generate TLS certificates."
 fi
 
-warn "mkcert not available on ${OS} — generating self-signed certificate via openssl."
+warn "mkcert not available on ${OS} — generating a certificate with a local openssl CA."
 warn "Dex and the local stack will work, but browsers will show a certificate warning."
 warn "For browser-trusted certs, install mkcert: https://github.com/FiloSottile/mkcert#installation"
 
-info "Generating self-signed TLS certificate for local.runkora.io + *.local.runkora.io..."
+# A small throwaway CA signs the server certificate, so the identity image
+# trusts a CA that can only issue for local.runkora.io rather than a leaf that
+# is itself a CA. The CA key is deleted after signing; running with FORCE=1
+# makes a new pair.
+CA_FILE="${SECRETS_DIR}/mkcert-ca.pem"
+work="$(mktemp -d)"
+trap 'rm -rf -- "${work:?}"' EXIT
+
+info "Generating a local CA and a TLS certificate for local.runkora.io + *.local.runkora.io..."
 openssl req -x509 -newkey rsa:2048 -nodes \
-  -keyout "${KEY_FILE}" \
-  -out "${CERT_FILE}" \
-  -days 365 \
-  -subj "/CN=local.runkora.io" \
-  -addext "subjectAltName=DNS:local.runkora.io,DNS:*.local.runkora.io" \
+  -keyout "${work}/ca.key" -out "${CA_FILE}" -days 365 \
+  -subj "/CN=kora local CA" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -addext "nameConstraints=critical,permitted;DNS:local.runkora.io,permitted;DNS:.local.runkora.io" \
   2>/dev/null
-chmod "${KEY_MODE}" "${KEY_FILE}"
-# The self-signed certificate is its own CA; the identity pods trust it as is.
-cp "${CERT_FILE}" "${SECRETS_DIR}/mkcert-ca.pem"
-ok "Self-signed certificate written:"
+openssl req -newkey rsa:2048 -nodes -keyout "${KEY_FILE}" -out "${work}/leaf.csr" \
+  -subj "/CN=local.runkora.io" 2>/dev/null
+chmod 600 "${KEY_FILE}"
+cat > "${work}/leaf.ext" <<'EXT'
+subjectAltName=DNS:local.runkora.io,DNS:*.local.runkora.io
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+EXT
+openssl x509 -req -in "${work}/leaf.csr" -CA "${CA_FILE}" -CAkey "${work}/ca.key" \
+  -CAcreateserial -CAserial "${work}/ca.srl" -out "${CERT_FILE}" -days 365 \
+  -extfile "${work}/leaf.ext" 2>/dev/null
+ok "Certificate written (signed by the local CA in secrets/mkcert-ca.pem):"
 echo "    cert: ${CERT_FILE}"
 echo "    key:  ${KEY_FILE}"
 
 echo ""
 echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
-echo -e "${GREEN}  Self-signed TLS certificate generated            ${RESET}"
+echo -e "${GREEN}  Local TLS certificate generated                  ${RESET}"
 echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
 echo ""
 echo "  The local stack will work, but browsers will show a warning until you"

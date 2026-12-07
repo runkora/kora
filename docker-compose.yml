@@ -95,6 +95,9 @@ services:
       glauth:
         condition: service_healthy
     command: ["dex", "serve", "/etc/dex/config.yaml"]
+    # On Linux a bind-mounted file keeps its host owner, so `make dev-up` sets
+    # KORA_DEX_USER to the host user and the private key can stay mode 600.
+    user: "${KORA_DEX_USER:-dex}"
     ports:
       - "5556:5556"
     volumes:

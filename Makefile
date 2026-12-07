@@ -416,7 +416,8 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 	fi
 	@$(MAKE) --no-print-directory setup-tls
 	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
-	@docker compose up -d --wait postgres redis glauth dex port-proxy
+	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
+		docker compose up -d --wait postgres redis glauth dex port-proxy
 	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
 	@echo "  Dex OIDC issuer:  https://dex.local.runkora.io:5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
