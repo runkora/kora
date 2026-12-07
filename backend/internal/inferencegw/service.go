@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -61,6 +62,9 @@ type Service struct {
 	// enforces none.
 	tenantLimits tenantLimitSource
 	limiter      requestLimiter
+	// refusalLogged holds the window each tenant's last logged refusal fell in, so a flood of refused
+	// requests logs once per tenant per window instead of once per request.
+	refusalLogged sync.Map
 }
 
 // NewService constructs a Service with all required dependencies.

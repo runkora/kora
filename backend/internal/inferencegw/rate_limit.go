@@ -182,7 +182,8 @@ func (s *Service) checkRateLimit(ctx context.Context, p principal) error {
 		return nil
 	}
 	limit := *limits.RequestsPerMinute
-	allowed, retryAfter, err := s.limiter.Allow(ctx, p.TenantID, limit, time.Now())
+	now := time.Now()
+	allowed, retryAfter, err := s.limiter.Allow(ctx, p.TenantID, limit, now)
 	if err != nil {
 		// The limiter already logged and counted the failure and allowed the request.
 		return nil
@@ -191,9 +192,20 @@ func (s *Service) checkRateLimit(ctx context.Context, p principal) error {
 		return nil
 	}
 	s.metrics.recordRateLimited(ctx)
+	s.logRateLimited(ctx, p.TenantID, limit, now)
+	return &rateLimitedError{limit: limit, retryAfter: retryAfter}
+}
+
+// logRateLimited logs a refusal at most once per tenant per window. The refusal counter carries the
+// volume, and a client that retries in a loop would otherwise turn every refused request into a log line
+// on the component that is shedding load.
+func (s *Service) logRateLimited(ctx context.Context, tenantID string, limit int32, now time.Time) {
+	window := now.Truncate(rateLimitWindow).Unix()
+	if prev, loaded := s.refusalLogged.Swap(tenantID, window); loaded && prev == window {
+		return
+	}
 	s.logger.Warn(ctx, "request refused by the tenant request rate limit",
-		logging.Field{Key: "tenant_id", Value: p.TenantID},
+		logging.Field{Key: "tenant_id", Value: tenantID},
 		logging.Field{Key: "limit", Value: limit},
 	)
-	return &rateLimitedError{limit: limit, retryAfter: retryAfter}
 }
