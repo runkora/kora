@@ -2,21 +2,23 @@
 # =============================================================================
 # setup-tls.sh — Generate a TLS certificate for *.local.runkora.io
 #
-# macOS (primary):
-#   Uses mkcert to generate a browser-trusted wildcard certificate.
-#   Installs the mkcert local CA into the system trust store (Keychain).
+# macOS, and Linux with mkcert on PATH:
+#   Uses mkcert to generate a browser-trusted wildcard certificate and installs
+#   the mkcert local CA into the system trust store. On Linux the install step
+#   can need sudo; if it fails the script continues and says what to run.
 #
-# Linux / other:
-#   Falls back to a self-signed certificate via openssl. Dex and the rest of
-#   the stack will work, but browsers will show a certificate warning.
+# Linux without mkcert:
+#   Falls back to a self-signed certificate via openssl, which acts as its own
+#   CA. Dex and the rest of the stack will work, but browsers will show a
+#   certificate warning until the certificate is accepted once.
 #
 # Windows / unsupported:
 #   No-op with a warning. Run setup-tls manually in WSL.
 #
 # Output:
 #   secrets/tls.crt       — certificate
-#   secrets/tls.key       — private key (mode 600)
-#   secrets/mkcert-ca.pem — root CA (macOS + mkcert only)
+#   secrets/tls.key       — private key (mode 600; 644 on Linux, see below)
+#   secrets/mkcert-ca.pem — root CA the identity pods trust to verify Dex
 #
 # Idempotent — safe to run multiple times.
 # =============================================================================
@@ -52,8 +54,9 @@ case "${OS}" in
 esac
 
 # ── Existing certs — skip unless FORCE=1 ──────────────────────────────────
-# A certificate issued for another domain is replaced rather than reused.
-if [[ -f "${CERT_FILE}" && -f "${KEY_FILE}" && "${FORCE:-}" != "1" ]] \
+# A certificate issued for another domain, or one with no CA file beside it,
+# is replaced rather than reused.
+if [[ -f "${CERT_FILE}" && -f "${KEY_FILE}" && -f "${SECRETS_DIR}/mkcert-ca.pem" && "${FORCE:-}" != "1" ]] \
   && openssl x509 -in "${CERT_FILE}" -noout -text 2>/dev/null | grep -q "DNS:\*\.local\.runkora\.io"; then
   ok "TLS certificate for *.local.runkora.io already exists (secrets/tls.crt). Skipping."
   ok "To regenerate, run: FORCE=1 make setup-tls"
@@ -62,8 +65,14 @@ fi
 
 mkdir -p "${SECRETS_DIR}"
 
-# ── macOS path: mkcert (browser-trusted) ─────────────────────────────────
-if [[ "${OS}" == "Darwin" ]]; then
+# Dex runs as a non-root user in its container. On Linux the bind-mounted key
+# keeps its host owner, so mode 600 is unreadable there. A throwaway local key
+# is made world-readable instead; Docker Desktop on macOS needs no change.
+KEY_MODE=600
+[[ "${OS}" == "Linux" ]] && KEY_MODE=644
+
+# ── mkcert path: macOS, or Linux with mkcert installed (browser-trusted) ──
+if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
   info "Checking mkcert..."
   if ! command -v mkcert &>/dev/null; then
     info "Installing mkcert via Homebrew..."
@@ -74,15 +83,21 @@ if [[ "${OS}" == "Darwin" ]]; then
   fi
 
   # mkcert -install is idempotent — if the CA is already trusted it's a no-op.
-  # On first run it writes a root CA to ~/Library/Application Support/mkcert and
-  # adds it to the macOS Keychain (sudo required).
+  # On first run it writes a root CA to the mkcert CAROOT and adds it to the
+  # system trust store (sudo required). On Linux that is not fatal: the
+  # certificate still works, and browsers trust it once the command is run.
   info "Installing local CA (may prompt for sudo on first run)..."
-  mkcert -install
-  ok "Local CA trusted by system and browsers"
+  if mkcert -install; then
+    ok "Local CA trusted by system and browsers"
+  elif [[ "${OS}" == "Linux" ]]; then
+    warn "mkcert could not install its CA. Browsers will warn until you run: mkcert -install"
+  else
+    die "mkcert -install failed"
+  fi
 
   info "Generating TLS certificate for local.runkora.io + *.local.runkora.io..."
   mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "local.runkora.io" "*.local.runkora.io"
-  chmod 600 "${KEY_FILE}"
+  chmod "${KEY_MODE}" "${KEY_FILE}"
   ok "Certificate written:"
   echo "    cert: ${CERT_FILE}"
   echo "    key:  ${KEY_FILE}"
@@ -99,7 +114,7 @@ if [[ "${OS}" == "Darwin" ]]; then
   echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
   echo ""
   echo "  Browsers on this machine will trust https://local.runkora.io:8443"
-  echo "  without certificate warnings."
+  echo "  without certificate warnings once the local CA is installed."
   echo ""
   echo "  To load into the k3d cluster:"
   echo "    make cluster-tls-secret"
@@ -124,7 +139,9 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -subj "/CN=local.runkora.io" \
   -addext "subjectAltName=DNS:local.runkora.io,DNS:*.local.runkora.io" \
   2>/dev/null
-chmod 600 "${KEY_FILE}"
+chmod "${KEY_MODE}" "${KEY_FILE}"
+# The self-signed certificate is its own CA; the identity pods trust it as is.
+cp "${CERT_FILE}" "${SECRETS_DIR}/mkcert-ca.pem"
 ok "Self-signed certificate written:"
 echo "    cert: ${CERT_FILE}"
 echo "    key:  ${KEY_FILE}"
@@ -134,6 +151,8 @@ echo -e "${GREEN}═════════════════════
 echo -e "${GREEN}  Self-signed TLS certificate generated            ${RESET}"
 echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
 echo ""
-echo "  The local stack will work, but browsers will show a warning."
-echo "  For browser-trusted certs on macOS, run: make setup-tls"
+echo "  The local stack will work, but browsers will show a warning until you"
+echo "  open https://dex.local.runkora.io:5556/dex/.well-known/openid-configuration"
+echo "  and accept the certificate once. To avoid the warning, install mkcert and"
+echo "  run: FORCE=1 make setup-tls"
 echo ""

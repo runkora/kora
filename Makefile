@@ -140,10 +140,6 @@ env: ## Generate .env with machine-local secrets (existing .env keeps its values
 setup: env install-tools install-tools-cluster tidy frontend-install hooks setup-dns setup-tls ## Once per machine: generate .env, install tools, git hooks, local DNS and TLS
 	@echo "$(COLOR_GREEN)✓ Setup complete$(COLOR_RESET)"
 	@echo "$(COLOR_BLUE)Next: 'make up'$(COLOR_RESET)"
-	@if [ ! -f secrets/tls.crt ]; then \
-		echo "$(COLOR_YELLOW)Note: TLS certs were not generated (non-macOS without mkcert).$(COLOR_RESET)"; \
-		echo "$(COLOR_YELLOW)      'make dev-up' will generate a self-signed fallback automatically.$(COLOR_RESET)"; \
-	fi
 
 .PHONY: setup-dns
 setup-dns: ## Verify *.local.runkora.io resolves (public wildcard record; no local DNS config needed)
