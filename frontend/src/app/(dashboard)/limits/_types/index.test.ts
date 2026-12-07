@@ -41,8 +41,8 @@ describe('usagePercent', () => {
   it('holds the share to 100 when use passes the limit', () => {
     expect(usagePercent(12, 10)).toBe(100);
   });
-  it('reads a limit of 0 as full once anything is used', () => {
-    expect(usagePercent(0, 0)).toBe(0);
+  it('reads a limit of 0 as full, matching the At limit badge', () => {
+    expect(usagePercent(0, 0)).toBe(100);
     expect(usagePercent(1, 0)).toBe(100);
   });
 });
