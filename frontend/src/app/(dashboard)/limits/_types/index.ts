@@ -40,12 +40,12 @@ const LEVELS: readonly LimitLevel[] = [0, 50, 80, 100];
 
 /** A level the page does not know reads as the highest known level at or below it. */
 function toLevel(level: number): LimitLevel {
-  return [...LEVELS].reverse().find((l) => level >= l) ?? 0;
+  return LEVELS.findLast((l) => level >= l) ?? 0;
 }
 
-/** Use as a share of the limit, held to 0 through 100. A limit of 0 is full once anything is used. */
+/** Use as a share of the limit, held to 0 through 100. A limit of 0 refuses every create, so it reads full. */
 export function usagePercent(used: number, limit: number): number {
-  if (limit <= 0) return used > 0 ? 100 : 0;
+  if (limit <= 0) return 100;
   return Math.min(Math.max((used / limit) * 100, 0), 100);
 }
 
