@@ -150,28 +150,35 @@ function Links({ run }: { run: RunView }) {
     <Stack gap="cozy">
       <Label>Links</Label>
       {run.sources.map((src) => (
-        <Stack key={sourceKey(src)} direction="horizontal" align="start" gap="snug">
-          <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
-          <Stack gap="none" minWidth="none">
-            <Text size="supporting" truncate>
-              {/* A source URL is recorded data; only an http(s) one becomes a link. */}
-              {isSafeUrl(src.url) ? (
-                <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
-                  {branchName(src.label)}
-                </Anchor>
-              ) : (
-                branchName(src.label)
-              )}
-            </Text>
-            {/* An inherited source names its run in full. */}
-            {sourceOrigin(src) && (
-              <Text size="caption" color="subtle" truncate>
-                {src.from_run ? `From run ${src.from_run}` : sourceOrigin(src)}
-              </Text>
-            )}
-          </Stack>
-        </Stack>
+        <LinkRow key={sourceKey(src)} src={src} />
       ))}
+    </Stack>
+  );
+}
+
+/** One link with its origin, and the full id of the run an inherited one came from. */
+function LinkRow({ src }: { src: RunView['sources'][number] }) {
+  const origin = sourceOrigin(src, true);
+  return (
+    <Stack direction="horizontal" align="start" gap="snug">
+      <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
+      <Stack gap="none" minWidth="none">
+        <Text size="supporting" truncate>
+          {/* A source URL is recorded data; only an http(s) one becomes a link. */}
+          {isSafeUrl(src.url) ? (
+            <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
+              {branchName(src.label)}
+            </Anchor>
+          ) : (
+            branchName(src.label)
+          )}
+        </Text>
+        {origin && (
+          <Text size="caption" color="subtle" truncate>
+            {origin}
+          </Text>
+        )}
+      </Stack>
     </Stack>
   );
 }

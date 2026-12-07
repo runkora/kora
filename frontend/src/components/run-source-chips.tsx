@@ -47,43 +47,44 @@ export function sourceIcon(source: RunSource): IconName {
 }
 
 /**
- * How kora obtained a source, for its tooltip and the run rail. Undefined for a source the run's
- * own delivery named. An inherited source names the run it was copied from by a short id.
+ * How kora obtained a source, for its tooltip, the "+N" list and the run rail. Undefined for a
+ * source the run's own delivery named. An inherited source names the run it was copied from, by a
+ * short id unless fullId is set. Its text starts with "Linked", the word an inherited chip shows.
  */
-export function sourceOrigin(source: RunSource): string | undefined {
+export function sourceOrigin(source: RunSource, fullId = false): string | undefined {
   switch (source.origin) {
     case 'observed':
       return "Recorded from this run's activity";
     case 'inferred':
       return 'Inferred from a key in a branch or title';
     case 'inherited':
-      return source.from_run ? `From run ${source.from_run.slice(0, 8)}` : 'From a linked run';
+      if (!source.from_run) return 'Linked from another run';
+      return `Linked from run ${fullId ? source.from_run : source.from_run.slice(0, 8)}`;
     default:
       return undefined;
   }
 }
 
-/** A source's label with its origin, for a tooltip or an accessible name. */
-const describe = (s: RunSource) => {
-  const origin = sourceOrigin(s);
-  return origin ? `${s.label} (${origin})` : s.label;
-};
+/** A source's label and then its origin, for a tooltip or an accessible name that holds the chip's visible text. */
+const labelWithOrigin = (s: RunSource, origin: string | undefined) =>
+  origin ? `${s.label} ${origin}` : s.label;
 
-/** A source's key, as kora-agents deduplicates them: the object key when there is one, else the URL. */
-export const sourceKey = (s: RunSource) => `${s.kind}:${s.object?.key ?? s.url}`;
+/** A source's key: its object key when it has one, else its URL. kora-agents keeps one source per key. */
+export const sourceKey = (s: RunSource) => (s.object ? `object:${s.object.key}` : `url:${s.url}`);
 
 // A chip sits inside a clickable row; its clicks must not also open the run.
 const stop = (e: React.SyntheticEvent) => e.stopPropagation();
 
 function SourceChip({ source }: { source: RunSource }) {
+  const name = labelWithOrigin(source, sourceOrigin(source));
   return (
     <Badge asChild interactive variant="secondary" size="sm" shape="pill">
       <a
         href={source.url}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`${describe(source)} (opens in a new tab)`}
-        title={describe(source)}
+        aria-label={`${name} (opens in a new tab)`}
+        title={name}
         style={{ maxWidth: '10rem', textDecoration: 'none' }}
       >
         <Icon name={sourceIcon(source)} size="xs" color="muted" shrink />
@@ -113,40 +114,47 @@ function MoreChip({ sources }: { sources: RunSource[] }) {
       <PopoverContent align="end">
         <Stack gap="none" maxWidth="compact">
           {sources.map((source) => (
-            <a
-              key={sourceKey(source)}
-              href={source.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={`${describe(source)} (opens in a new tab)`}
-              className="min-w-0 rounded-sm no-underline hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <Stack
-                direction="horizontal"
-                align="center"
-                gap="snug"
-                minWidth="none"
-                paddingBlock="tight"
-                paddingInline="snug"
-              >
-                <Icon name={sourceIcon(source)} size="xs" color="muted" shrink />
-                <Stack gap="none" minWidth="none">
-                  <Text as="span" size="supporting" truncate title={source.label}>
-                    {source.label}
-                  </Text>
-                  {sourceOrigin(source) && (
-                    <Text as="span" size="caption" color="subtle" truncate>
-                      {sourceOrigin(source)}
-                    </Text>
-                  )}
-                </Stack>
-                <Icon name="external-link" size="xs" color="subtle" shrink />
-              </Stack>
-            </a>
+            <MoreLink key={sourceKey(source)} source={source} />
           ))}
         </Stack>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** One link in the "+N" list, with its origin under its label. */
+function MoreLink({ source }: { source: RunSource }) {
+  const origin = sourceOrigin(source);
+  return (
+    <a
+      href={source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${labelWithOrigin(source, origin)} (opens in a new tab)`}
+      className="min-w-0 rounded-sm no-underline hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-accent"
+    >
+      <Stack
+        direction="horizontal"
+        align="center"
+        gap="snug"
+        minWidth="none"
+        paddingBlock="tight"
+        paddingInline="snug"
+      >
+        <Icon name={sourceIcon(source)} size="xs" color="muted" shrink />
+        <Stack gap="none" minWidth="none">
+          <Text as="span" size="supporting" truncate title={source.label}>
+            {source.label}
+          </Text>
+          {origin && (
+            <Text as="span" size="caption" color="subtle" truncate>
+              {origin}
+            </Text>
+          )}
+        </Stack>
+        <Icon name="external-link" size="xs" color="subtle" shrink />
+      </Stack>
+    </a>
   );
 }
 

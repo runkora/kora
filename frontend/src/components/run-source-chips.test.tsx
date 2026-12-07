@@ -110,10 +110,12 @@ describe('RunSourceChips', () => {
     };
     const observed: RunSource = { ...branch, origin: 'observed' };
     render(<RunSourceChips sources={[pr, inherited, observed]} />);
-    expect(screen.getByRole('link', { name: /PR #12 \(opens/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'PR #12 (opens in a new tab)' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '2 more links' }));
     expect(
-      await screen.findByRole('link', { name: 'GEO-12 (From run 7c3e9a51) (opens in a new tab)' }),
+      await screen.findByRole('link', {
+        name: 'GEO-12 Linked from run 7c3e9a51 (opens in a new tab)',
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText("Recorded from this run's activity")).toBeInTheDocument();
   });
@@ -122,7 +124,10 @@ describe('RunSourceChips', () => {
     expect(sourceOrigin(pr)).toBeUndefined();
     expect(sourceOrigin({ ...pr, origin: 'direct' })).toBeUndefined();
     expect(sourceOrigin({ ...pr, origin: 'inferred' })).toMatch(/Inferred/);
-    expect(sourceOrigin({ ...pr, origin: 'inherited' })).toBe('From a linked run');
+    expect(sourceOrigin({ ...pr, origin: 'inherited' })).toBe('Linked from another run');
+    expect(sourceOrigin({ ...pr, origin: 'inherited', from_run: 'abcdef0123456789' }, true)).toBe(
+      'Linked from run abcdef0123456789',
+    );
   });
 
   it("falls back to the run's own link before an inherited one, and marks an inherited chip", () => {
@@ -137,5 +142,7 @@ describe('RunSourceChips', () => {
     unmount();
     render(<RunSourceChips sources={[inherited]} />);
     expect(screen.getByText('linked')).toBeInTheDocument();
+    // The accessible name holds the visible text (label in name).
+    expect(screen.getByRole('link', { name: /^o\/r Linked/ })).toBeInTheDocument();
   });
 });
