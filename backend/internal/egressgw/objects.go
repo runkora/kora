@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -320,14 +321,13 @@ func webHost(host string) string {
 // pullRequest.url. The agent writes the document. An alias or another field
 // could make a query's response read like a created pull request.
 func createsPullRequest(request []byte) bool {
-	var req struct {
-		Query string `json:"query"`
-	}
-	if json.Unmarshal(request, &req) != nil || req.Query == "" {
+	query, operation, ok := graphqlEnvelope(request)
+	if !ok {
 		return false
 	}
-	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: req.Query}, graphqlTokenLimit)
-	if err != nil || len(doc.Operations) != 1 || len(doc.Fragments) != 0 || doc.Operations[0].Operation != ast.Mutation {
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, graphqlTokenLimit)
+	if err != nil || len(doc.Operations) != 1 || len(doc.Fragments) != 0 || doc.Operations[0].Operation != ast.Mutation ||
+		(operation != "" && operation != doc.Operations[0].Name) {
 		return false
 	}
 	pr, ok := soleField(doc.Operations[0].SelectionSet, "createPullRequest")
@@ -340,6 +340,48 @@ func createsPullRequest(request []byte) bool {
 	}
 	_, ok = selectedField(pull.SelectionSet, "url")
 	return ok
+}
+
+// graphqlEnvelope reads a GraphQL request body strictly: one object whose keys
+// are exactly query, variables and operationName, each at most once. encoding/json
+// matches keys without case and keeps the last duplicate. Another reader of the
+// same body could then run a different query than the one checked.
+func graphqlEnvelope(body []byte) (query, operation string, ok bool) {
+	fields, ok := graphqlFields(body)
+	if !ok || json.Unmarshal(fields["query"], &query) != nil || query == "" {
+		return "", "", false
+	}
+	if raw, set := fields["operationName"]; set && string(raw) != "null" && json.Unmarshal(raw, &operation) != nil {
+		return "", "", false
+	}
+	return query, operation, true
+}
+
+// graphqlFields reads the one object a body holds, refusing a duplicate or unknown key and trailing data.
+func graphqlFields(body []byte) (map[string]json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	fields := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		_, seen := fields[key]
+		if err != nil || !isKey || seen || (key != "query" && key != "variables" && key != "operationName") {
+			return nil, false
+		}
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil {
+			return nil, false
+		}
+		fields[key] = raw
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	_, err := dec.Token()
+	return fields, errors.Is(err, io.EOF)
 }
 
 // graphqlTokenLimit bounds the parser's work on a document the agent wrote.

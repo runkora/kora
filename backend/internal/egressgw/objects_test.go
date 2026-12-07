@@ -103,6 +103,22 @@ func TestObservedPullRequests(t *testing.T) {
 			t.Errorf("%s = %+v, want nothing", name, got)
 		}
 	}
+	// A body another JSON reader could read as a different query is refused.
+	for name, body := range map[string]string{
+		"case-variant key": `{"query":"{ createPullRequest: repository(owner: \"a\", name: \"b\") { pullRequest: pullRequest(number: 5) { url } } }","Query":"mutation { createPullRequest(input: {}) { pullRequest { url } } }"}`,
+		"duplicate query":  `{"query":"{ viewer { login } }","query":"mutation { createPullRequest(input: {}) { pullRequest { url } } }"}`,
+		"extra key":        `{"query":"mutation { createPullRequest(input: {}) { pullRequest { url } } }","extensions":{}}`,
+		"other operation":  `{"query":"mutation A { createPullRequest(input: {}) { pullRequest { url } } }","operationName":"B"}`,
+		"trailing value":   `{"query":"mutation { createPullRequest(input: {}) { pullRequest { url } } }"} {}`,
+	} {
+		if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", []byte(body), []byte(graphql)); got != nil {
+			t.Errorf("%s = %+v, want nothing", name, got)
+		}
+	}
+	named := `{"query":"mutation A { createPullRequest(input: {}) { pullRequest { url } } }","operationName":"A","variables":null}`
+	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", []byte(named), []byte(graphql)); len(got) != 1 {
+		t.Errorf("a named mutation = %+v, want the pull request", got)
+	}
 	withErrors := `{"errors":[{"message":"x"}],"data":{"createPullRequest":{"pullRequest":{"url":"https://github.com/acme/api/pull/13"}}}}`
 	if got := observedObjects(observeGitHubGraphQL, "github", "api.github.com", "/graphql", http.StatusOK, "", ghCreate, []byte(withErrors)); got != nil {
 		t.Errorf("a response with errors = %+v", got)
