@@ -220,21 +220,28 @@ func TestPress(t *testing.T) {
 	}
 }
 
-// Stop refuses a run that has ended and terminates nothing. An idle run is live.
+// Stop refuses a run that has ended in the view or in kora-agents and terminates
+// nothing. An idle run is live.
 func TestPress_StopRefusesAnEndedRun(t *testing.T) {
-	for _, state := range []string{"completed", "failed", "budget_exhausted", "terminated", "idle"} {
+	for _, tc := range []struct{ view, live string }{
+		{"completed", ""}, {"failed", ""}, {"budget_exhausted", ""}, {"terminated", ""},
+		{"active", "completed"}, {"idle", "terminated"}, {"idle", "idle"},
+	} {
 		svc, deps, src, d := pressSetup(t, linkedDana, &mockEvaluator{allow: true})
 		deps.repo.fmu.Lock()
-		deps.repo.origins[0].Feedback.Runs["run-1"] = runEntry{Agent: "code-reviewer", State: state, Started: true}
+		deps.repo.origins[0].Feedback.Runs["run-1"] = runEntry{Agent: "code-reviewer", State: tc.view, Started: true}
 		deps.repo.fmu.Unlock()
+		deps.agents.mu.Lock()
+		deps.agents.runStates = map[string]string{"run-1": tc.live}
+		deps.agents.mu.Unlock()
 		ingestEvent(t, svc, deps, src, "check_run", "press-1", checkRunBody(42, "requested_action", "stop", d.ID+"/run-1"))
 
 		want, terminated := pressRefusedNotLive, 0
-		if state == "idle" {
+		if tc.live == "idle" {
 			want, terminated = pressStopped, 1
 		}
 		if len(deps.repo.actions) != 1 || deps.repo.actions[0].Outcome != want || len(deps.agents.terminated) != terminated {
-			t.Errorf("%s: actions = %+v, terminated = %q, want %s", state, deps.repo.actions, deps.agents.terminated, want)
+			t.Errorf("view %s, live %s: actions = %+v, terminated = %q, want %s", tc.view, tc.live, deps.repo.actions, deps.agents.terminated, want)
 		}
 	}
 }

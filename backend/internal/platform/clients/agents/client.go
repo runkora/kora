@@ -391,6 +391,20 @@ func (c *Client) StartRun(ctx context.Context, bearer string, req StartRunReques
 // run is not in the caller's tenant. A delegated caller's delegation token is
 // forwarded so kora-agents applies the delegated rules.
 func (c *Client) CanReadRun(ctx context.Context, bearer, delegation, runID string) error {
+	return c.getRun(ctx, bearer, delegation, runID, nil)
+}
+
+// RunState reads a run's state under bearer, with CanReadRun's errors.
+func (c *Client) RunState(ctx context.Context, bearer, runID string) (string, error) {
+	var run struct {
+		State string `json:"state"`
+	}
+	err := c.getRun(ctx, bearer, "", runID, &run)
+	return run.State, err
+}
+
+// getRun reads a run from kora-agents and decodes it into out when out is set.
+func (c *Client) getRun(ctx context.Context, bearer, delegation, runID string, out any) error {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+bearer)
 	header.Set("Accept", "application/json")
@@ -409,7 +423,10 @@ func (c *Client) CanReadRun(ctx context.Context, bearer, delegation, runID strin
 
 	switch resp.StatusCode {
 	case http.StatusOK:
-		return nil
+		if out == nil {
+			return nil
+		}
+		return c.DecodeJSON(span, resp, out)
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return c.HandleErrorResponse(span, resp, ErrForbidden)
 	case http.StatusNotFound:

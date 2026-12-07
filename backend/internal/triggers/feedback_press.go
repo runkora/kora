@@ -9,6 +9,7 @@ import (
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -187,15 +188,24 @@ func (s *Service) resolvePresser(ctx context.Context, src WebhookSource, deliver
 	return who, nil
 }
 
-// stopRun terminates a run that has not ended, with the starting trigger's
-// token. Terminating an ended run would only delete it.
+// stopRun terminates a run that the view and kora-agents both show live, with the
+// starting trigger's token. Terminating an ended run would only delete it.
 func (s *Service) stopRun(ctx context.Context, t Trigger, runID, state string) (string, error) {
-	if phase, _ := runPhase(state, ""); phase == integrations.PhaseEnded {
+	ended := func(state string) bool { phase, _ := runPhase(state, ""); return phase == integrations.PhaseEnded }
+	if ended(state) {
 		return pressRefusedNotLive, nil
 	}
 	tok, err := s.triggerToken(ctx, t)
 	if err != nil {
 		return "", err
+	}
+	// The view can lag the run, so kora-agents has the last word before a terminate.
+	live, err := s.agents.RunState(ctx, tok, runID)
+	switch {
+	case errors.Is(err, agentsclient.ErrRunNotFound) || (err == nil && ended(live)):
+		return pressRefusedNotLive, nil
+	case err != nil:
+		return "", fmt.Errorf("read run state: %w", err)
 	}
 	if err := s.agents.TerminateRun(ctx, tok, runID); err != nil {
 		return "", fmt.Errorf("terminate run: %w", err)

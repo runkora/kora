@@ -964,6 +964,8 @@ type agentsStub struct {
 	startingRuns map[string]bool
 	// terminated records each DELETE /api/v1/runs/{id} as "<run id> <Authorization>".
 	terminated []string
+	// runStates answer GET /api/v1/runs/{id} per run id ("" → active).
+	runStates map[string]string
 }
 
 type messageCall struct {
@@ -1107,6 +1109,12 @@ func newAgentsStub() *agentsStub {
 		default:
 			w.WriteHeader(http.StatusAccepted)
 		}
+	})
+	mux.HandleFunc("GET /api/v1/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		as.mu.Lock()
+		state := cmp.Or(as.runStates[r.PathValue("id")], "active")
+		as.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": r.PathValue("id"), "state": state})
 	})
 	mux.HandleFunc("DELETE /api/v1/runs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		as.mu.Lock()
