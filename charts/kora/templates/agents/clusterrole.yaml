@@ -66,6 +66,11 @@ rules:
   - apiGroups: ["runkora.io"]
     resources: ["koratenants"]
     verbs: ["get"]
+  # kora-agents writes the tenant's use of each limit into status.usage
+  # (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+  - apiGroups: ["runkora.io"]
+    resources: ["koratenants/status"]
+    verbs: ["patch"]
   # A SandboxImage's validation and pinned digest decide the image a sandbox runs.
   - apiGroups: ["runkora.io"]
     resources: ["sandboximages"]

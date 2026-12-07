@@ -17,6 +17,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -146,7 +147,10 @@ func realMain() error {
 	declaredController := declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindPolicyRoles: api.NewRoleApplier(svc),
 	}).WithEvents(pool)
-	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController, readiness{logger: logger, published: compiler.GatewayReady})
+	// kora-agents reads the role count into the tenant's usage status
+	// (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+	usageController := limits.NewUsageController(limits.Roles, svc.CountRoles, mw.AuthMiddleware(verifier, logger), logger)
+	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController, usageController, readiness{logger: logger, published: compiler.GatewayReady})
 
 	// The in-app authorization API (check, query, scopes, explain, simulate)
 	// listens on its own port, so a network policy can admit tenant and sandbox

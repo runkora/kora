@@ -84,3 +84,29 @@ func TestCreateGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestCountRoles(t *testing.T) {
+	var gotPath, gotTenant string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotTenant = r.URL.Path, r.URL.Query().Get("tenant_id")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"used":4}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
+
+	n, err := c.CountRoles(context.Background(), "acme")
+	if err != nil || n != 4 {
+		t.Fatalf("CountRoles = %d, %v, want 4", n, err)
+	}
+	if gotPath != "/api/v1/internal/usage/roles" || gotTenant != "acme" {
+		t.Errorf("request = %s tenant %q", gotPath, gotTenant)
+	}
+}
+
+func TestCountRolesRefused(t *testing.T) {
+	c := newTestClient(t, http.StatusForbidden, `{"code":"forbidden"}`)
+	if _, err := c.CountRoles(context.Background(), "acme"); err == nil {
+		t.Error("a 403 returned no error")
+	}
+}

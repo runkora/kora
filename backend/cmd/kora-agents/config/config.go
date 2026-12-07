@@ -71,6 +71,10 @@ type Config struct {
 		// SkillsServiceURL is the base URL of skills-service, which lists a
 		// tenant's skill bundles. When empty, bundle assignments are not checked.
 		SkillsServiceURL string `yaml:"skillsServiceURL"`
+
+		// TriggersURL is the base URL of kora-triggers, which counts the tenant's
+		// triggers for the usage status.
+		TriggersURL string `yaml:"triggersURL"`
 	} `yaml:"platform"`
 
 	Policy PolicyConfig `yaml:"policy"`

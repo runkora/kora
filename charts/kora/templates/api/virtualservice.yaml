@@ -54,10 +54,12 @@ spec:
             host: kora-identity.{{ include "kora.systemNamespace" . }}.svc.cluster.local
             port:
               number: 80
-    # ── Declared-item endpoints: never reachable from the edge ────────────────
+    # ── Declared-item and usage-count endpoints: never reachable from the edge ─
     # Only the operator applies declared resources, from inside the mesh. Each
     # service serves them under its base path, and the catch-all inference
     # route below would otherwise carry /v1/internal/declared/ to the gateway.
+    # kora-triggers and policy-service serve a count endpoint under
+    # /internal/usage/ that only kora-agents reads.
     - match:
         - uri:
             prefix: /internal/declared/
@@ -65,6 +67,12 @@ spec:
             prefix: /v1/internal/declared/
         - uri:
             prefix: /api/v1/internal/declared/
+        - uri:
+            prefix: /internal/usage/
+        - uri:
+            prefix: /v1/internal/usage/
+        - uri:
+            prefix: /api/v1/internal/usage/
       {{- include "kora.edgeHeaders" . | nindent 6 }}
       directResponse:
         status: 404
@@ -156,6 +164,8 @@ spec:
             prefix: /api/v1/environment-sizes
         - uri:
             prefix: /api/v1/integrations
+        - uri:
+            prefix: /api/v1/tenant/usage
       timeout: 3600s # Run event streams stay open for the life of a run.
       {{- include "kora.edgeHeaders" . | nindent 6 }}
       route:
