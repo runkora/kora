@@ -289,18 +289,14 @@ type RunObject struct {
 }
 
 // RunReference is a short reference to another integration's object that a
-// delivery's text cites, such as KORA-12 in a branch name. Field is branch or title.
+// delivery's text cites, such as KORA-12 in a branch name. Ref is at most MaxRunObjectRefRunes.
 type RunReference struct {
 	Provider string `json:"provider"`
 	Ref      string `json:"ref"`
-	Field    string `json:"field"`
 }
 
-// Limits on the references of one start or join request.
-const (
-	MaxRunReferencesPerRequest = 10
-	MaxRunReferenceRunes       = 100
-)
+// MaxRunReferencesPerRequest bounds the references of one start or join request.
+const MaxRunReferencesPerRequest = 10
 
 // Limits on the run sources of one start or join request. kora-agents refuses a
 // request over them, and kora-triggers drops links that break them, so the two cannot drift apart.

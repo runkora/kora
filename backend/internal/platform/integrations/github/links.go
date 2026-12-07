@@ -126,26 +126,26 @@ func escapeRefPath(ref string) string {
 
 // ReferenceText offers a delivery's branch names and pull request title for
 // matching references to other integrations' objects, such as a Jira key.
-func (a *githubAdapter) ReferenceText(_ string, doc any) []integrations.TextField {
-	var out []integrations.TextField
-	add := func(field, value string) {
+func (a *githubAdapter) ReferenceText(_ string, doc any) []string {
+	var out []string
+	add := func(value string) {
 		if value != "" {
-			out = append(out, integrations.TextField{Field: field, Value: value})
+			out = append(out, value)
 		}
 	}
-	add(integrations.TextBranch, integrations.ResolvePath(doc, "pull_request.head.ref"))
-	add(integrations.TextTitle, integrations.ResolvePath(doc, "pull_request.title"))
+	add(integrations.ResolvePath(doc, "pull_request.head.ref"))
+	add(integrations.ResolvePath(doc, "pull_request.title"))
 	if integrations.ResolvePath(doc, "issue.pull_request.html_url") != "" {
-		add(integrations.TextTitle, integrations.ResolvePath(doc, "issue.title"))
+		add(integrations.ResolvePath(doc, "issue.title"))
 	}
 	ref := integrations.ResolvePath(doc, "ref")
 	if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
-		add(integrations.TextBranch, branch)
+		add(branch)
 	} else if integrations.ResolvePath(doc, "ref_type") == "branch" {
-		add(integrations.TextBranch, ref)
+		add(ref)
 	}
-	add(integrations.TextBranch, integrations.ResolvePath(doc, "workflow_run.head_branch"))
-	add(integrations.TextBranch, integrations.ResolvePath(doc, "check_suite.head_branch"))
-	add(integrations.TextBranch, integrations.ResolvePath(doc, "check_run.check_suite.head_branch"))
+	add(integrations.ResolvePath(doc, "workflow_run.head_branch"))
+	add(integrations.ResolvePath(doc, "check_suite.head_branch"))
+	add(integrations.ResolvePath(doc, "check_run.check_suite.head_branch"))
 	return out
 }

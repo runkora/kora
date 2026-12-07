@@ -81,10 +81,10 @@ func TestParseProjectURL(t *testing.T) {
 func TestReferenceText(t *testing.T) {
 	a := &gitlabAdapter{}
 	mr := decode(t, `{"object_attributes":{"source_branch":"KORA-1-x","title":"Fix KORA-1"}}`)
-	if got := a.ReferenceText("merge_request", mr); len(got) != 2 || got[0].Value != "KORA-1-x" || got[1].Field != integrations.TextTitle {
+	if got := a.ReferenceText("merge_request", mr); len(got) != 2 || got[0] != "KORA-1-x" || got[1] != "Fix KORA-1" {
 		t.Errorf("merge request text = %+v", got)
 	}
-	if got := a.ReferenceText("push", decode(t, `{"ref":"refs/heads/KORA-2"}`)); len(got) != 1 || got[0].Value != "KORA-2" {
+	if got := a.ReferenceText("push", decode(t, `{"ref":"refs/heads/KORA-2"}`)); len(got) != 1 || got[0] != "KORA-2" {
 		t.Errorf("push text = %+v", got)
 	}
 	if got := a.ReferenceText("issue", mr); got != nil {

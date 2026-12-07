@@ -414,7 +414,7 @@ func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deli
 			addSenderFields(f, src.Provider, *who)
 		}
 	}
-	if links := encodeSourceLinks(s.deliveryLinks(ctx, src, adapter, eventType, doc)); links != "" {
+	if links := encodeJSON(s.deliveryLinks(ctx, src, adapter, eventType, doc)); links != "" {
 		for _, f := range fields {
 			f[metaSourceLinks] = links
 		}

@@ -43,7 +43,7 @@ func TestSourcesFromFields_IgnoresMalformed(t *testing.T) {
 		t.Errorf("got %+v, want none", got)
 	}
 	links := []agentsclient.RunSource{{Kind: "trigger", URL: "https://x.example", Label: "L"}}
-	if got := sourcesFromFields(map[string]string{metaSourceLinks: encodeSourceLinks(links)}); !reflect.DeepEqual(got, links) {
+	if got := sourcesFromFields(map[string]string{metaSourceLinks: encodeJSON(links)}); !reflect.DeepEqual(got, links) {
 		t.Errorf("round trip = %+v, want %+v", got, links)
 	}
 }
@@ -82,7 +82,7 @@ func TestIngest_SlackStartCarriesSourceLink(t *testing.T) {
 func TestJoinRun_SendsSources(t *testing.T) {
 	svc, deps := newTestService(t)
 	links := []agentsclient.RunSource{{Kind: "trigger", URL: "https://x.example/t", Label: "L"}}
-	refs := []agentsclient.RunReference{{Provider: "atlassian", Ref: "KORA-12", Field: "branch"}}
+	refs := []agentsclient.RunReference{{Provider: "atlassian", Ref: "KORA-12"}}
 	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{linkRun: "r-0", linkAgent: "a"}, runLinks{sources: links, references: refs}, nil, nil); err != nil {
 		t.Fatalf("joinRun: %v", err)
 	}
@@ -103,10 +103,10 @@ func TestDeliveryReferences(t *testing.T) {
 	doc := decodeBody([]byte(`{"pull_request":{"head":{"ref":"feat/KORA-12-retry"},"title":"KORA-12: retry, see KORA-12 and OPS-3"}}`))
 	got := deliveryReferences(def.Events.Adapter(), "pull_request", doc)
 	want := []agentsclient.RunReference{
-		{Provider: "atlassian", Ref: "KORA-12", Field: "branch"},
-		{Provider: "plane", Ref: "KORA-12", Field: "branch"},
-		{Provider: "atlassian", Ref: "OPS-3", Field: "title"},
-		{Provider: "plane", Ref: "OPS-3", Field: "title"},
+		{Provider: "atlassian", Ref: "KORA-12"},
+		{Provider: "plane", Ref: "KORA-12"},
+		{Provider: "atlassian", Ref: "OPS-3"},
+		{Provider: "plane", Ref: "OPS-3"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("references = %+v, want %+v", got, want)

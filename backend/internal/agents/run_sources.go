@@ -60,11 +60,10 @@ func (o RunObject) Provider() string {
 }
 
 // RunReference is a short reference to an outside object that a delivery's
-// text cites, such as KORA-12 in a branch name. Field is branch or title.
+// text cites, such as KORA-12 in a branch name.
 type RunReference struct {
 	Provider RunSourceProvider `json:"provider"`
 	Ref      string            `json:"ref"`
-	Field    string            `json:"field"`
 }
 
 // maxInferredObjects bounds the held objects one request's references link.
@@ -87,10 +86,8 @@ func authorizeRunReferences(ctx context.Context, refs []RunReference) error {
 		switch {
 		case r.Provider == "" || !validSourceProvider(r.Provider):
 			return fmt.Errorf("%w: reference %d has unknown provider %q", ErrRunSourcesInvalid, i, r.Provider)
-		case strings.TrimSpace(r.Ref) == "" || utf8.RuneCountInString(r.Ref) > agentsclient.MaxRunReferenceRunes:
-			return fmt.Errorf("%w: reference %d ref must be 1 to %d characters", ErrRunSourcesInvalid, i, agentsclient.MaxRunReferenceRunes)
-		case r.Field != "branch" && r.Field != "title":
-			return fmt.Errorf("%w: reference %d field must be branch or title", ErrRunSourcesInvalid, i)
+		case strings.TrimSpace(r.Ref) == "" || utf8.RuneCountInString(r.Ref) > agentsclient.MaxRunObjectRefRunes:
+			return fmt.Errorf("%w: reference %d ref must be 1 to %d characters", ErrRunSourcesInvalid, i, agentsclient.MaxRunObjectRefRunes)
 		}
 	}
 	return nil

@@ -60,17 +60,10 @@ type ObjectLinker interface {
 	Objects(eventType string, doc any) []LinkedSource
 }
 
-// TextField is one text field of a delivery that may cite another object.
-type TextField struct {
-	// Field is branch or title.
-	Field string
-	Value string
-}
-
 // ReferenceText is implemented by event adapters whose deliveries carry
 // branch names or titles that can cite another provider's objects.
 type ReferenceText interface {
-	ReferenceText(eventType string, doc any) []TextField
+	ReferenceText(eventType string, doc any) []string
 }
 
 // Referencer is implemented by an integration whose objects people cite in
@@ -79,12 +72,6 @@ type Referencer interface {
 	// References returns the distinct refs text cites, in order.
 	References(text string) []string
 }
-
-// Text fields a delivery offers for reference matching.
-const (
-	TextBranch = "branch"
-	TextTitle  = "title"
-)
 
 // ReferencePattern matches key, a pattern such as [A-Z][A-Z0-9_]+-[1-9][0-9]*,
 // where no letter or digit adjoins it. An underscore, a slash or a dash may.

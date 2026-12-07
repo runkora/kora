@@ -234,7 +234,7 @@ func TestSendMessage_LinkRun(t *testing.T) {
 }
 
 func TestAuthorizeRunReferences(t *testing.T) {
-	ok := RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "branch"}
+	ok := RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"}
 	tooMany := make([]RunReference, agentsclient.MaxRunReferencesPerRequest+1)
 	for i := range tooMany {
 		tooMany[i] = ok
@@ -249,10 +249,9 @@ func TestAuthorizeRunReferences(t *testing.T) {
 		"service":          {serviceCtx(), []RunReference{ok}, nil},
 		"person refused":   {human, []RunReference{ok}, ErrRunSourcesRefused},
 		"too many":         {serviceCtx(), tooMany, ErrRunSourcesInvalid},
-		"no provider":      {serviceCtx(), []RunReference{{Ref: "KORA-1", Field: "title"}}, ErrRunSourcesInvalid},
-		"unknown provider": {serviceCtx(), []RunReference{{Provider: "jira", Ref: "KORA-1", Field: "title"}}, ErrRunSourcesInvalid},
-		"empty ref":        {serviceCtx(), []RunReference{{Provider: RunSourceProviderPlane, Ref: " ", Field: "title"}}, ErrRunSourcesInvalid},
-		"unknown field":    {serviceCtx(), []RunReference{{Provider: RunSourceProviderPlane, Ref: "A-1", Field: "body"}}, ErrRunSourcesInvalid},
+		"no provider":      {serviceCtx(), []RunReference{{Ref: "KORA-1"}}, ErrRunSourcesInvalid},
+		"unknown provider": {serviceCtx(), []RunReference{{Provider: "jira", Ref: "KORA-1"}}, ErrRunSourcesInvalid},
+		"empty ref":        {serviceCtx(), []RunReference{{Provider: RunSourceProviderPlane, Ref: " "}}, ErrRunSourcesInvalid},
 	} {
 		if err := authorizeRunReferences(tt.ctx, tt.refs); !errors.Is(err, tt.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, tt.want)

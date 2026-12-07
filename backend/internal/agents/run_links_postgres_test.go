@@ -359,8 +359,8 @@ func TestPostgres_RunLinkingReferences(t *testing.T) {
 		return reread(t, repo, run.ID)
 	}
 	b := start(r, tenant, at.ID,
-		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "branch"},
-		RunReference{Provider: RunSourceProviderPlane, Ref: "KORA-12", Field: "branch"})
+		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"},
+		RunReference{Provider: RunSourceProviderPlane, Ref: "KORA-12"})
 	if b.LinkChainID == "" || b.LinkChainID != reread(t, r, a.ID).LinkChainID {
 		t.Fatalf("chains = %q, %q, want one", b.LinkChainID, reread(t, r, a.ID).LinkChainID)
 	}
@@ -373,16 +373,16 @@ func TestPostgres_RunLinkingReferences(t *testing.T) {
 	}
 
 	// An object no run holds is never inferred, and starts no chain.
-	if c := start(r, tenant, at.ID, RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-99", Field: "title"}); c.LinkChainID != "" || len(c.Sources) != 1 {
+	if c := start(r, tenant, at.ID, RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-99"}); c.LinkChainID != "" || len(c.Sources) != 1 {
 		t.Errorf("unheld reference linked: %+v", c)
 	}
 	// A join cites keys in order. An object the run holds takes none of the three slots.
-	refs := []RunReference{{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "title"}}
+	refs := []RunReference{{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"}}
 	for _, key := range []string{"KORA-20", "KORA-21", "KORA-22"} {
 		held := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/"+key, true)
 		held.Object.Ref = key
 		startLinked(t, r, tenant, at.ID, held)
-		refs = append(refs, RunReference{Provider: RunSourceProviderAtlassian, Ref: key, Field: "title"})
+		refs = append(refs, RunReference{Provider: RunSourceProviderAtlassian, Ref: key})
 	}
 	if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: a.ID, TenantID: tenant, Content: "join", References: refs}); err != nil || linkErr != nil {
 		t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
@@ -396,7 +396,7 @@ func TestPostgres_RunLinkingReferences(t *testing.T) {
 
 	// Another tenant's object is not held by this one.
 	if d := start(other, otherTenant, seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous).ID,
-		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12", Field: "branch"}); d.LinkChainID != "" || len(d.Sources) != 1 {
+		RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"}); d.LinkChainID != "" || len(d.Sources) != 1 {
 		t.Errorf("reference linked across tenants: %+v", d)
 	}
 }
