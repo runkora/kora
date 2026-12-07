@@ -300,7 +300,7 @@ func TestFeedbackHandleRunEvent(t *testing.T) {
 func TestFeedback_Ingest(t *testing.T) {
 	svc, deps, src := senderSetup(t, testIntegration, &fakeSenderLinks{})
 	fx := newFeedbackFixture(&deps.repo.fakeFeedbackStore)
-	svc.SetFeedback(fx.host)
+	svc.SetFeedback(fx.host, nil)
 
 	d := ingestFrom(t, svc, deps, src, senderBody(583231, "Dana-Lee"))
 	store := &deps.repo.fakeFeedbackStore
@@ -317,7 +317,7 @@ func TestFeedback_Ingest(t *testing.T) {
 // and stores no origin. One by another author fires as any delivery does.
 func TestFeedback_IngestAuthored(t *testing.T) {
 	svc, deps, src := senderSetup(t, testIntegration, &fakeSenderLinks{})
-	svc.SetFeedback(newFeedbackFixture(&deps.repo.fakeFeedbackStore).host)
+	svc.SetFeedback(newFeedbackFixture(&deps.repo.fakeFeedbackStore).host, nil)
 	for i, author := range []string{"42", "7"} {
 		body := []byte(`{"action":"opened","pull_request":{"number":43},"author":"` + author + `"}`)
 		headers := sign(src.Secret, body)

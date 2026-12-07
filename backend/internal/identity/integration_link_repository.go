@@ -43,6 +43,10 @@ type IntegrationLink struct {
 	UserID              string
 	Method              string
 	CreatedAt           time.Time
+	// Roles are the user's roles from their last sign-in, and Member reports a
+	// profile and a live session in the tenant. Only ByExternalID reads them.
+	Roles  []string
+	Member bool
 }
 
 // IntegrationRef names one declared integration and the resource it is now.
@@ -294,8 +298,8 @@ func (r *PostgresIntegrationLinkRepository) ListForUser(ctx context.Context, ten
 	return links, nil
 }
 
-// ByExternalID returns the row of an outside account and its user's display
-// name, or ErrLinkNotFound.
+// ByExternalID returns an outside account's row with its user's roles, membership
+// and display name. A member has a profile and a live refresh session in the tenant.
 func (r *PostgresIntegrationLinkRepository) ByExternalID(ctx context.Context, tenantID string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error) {
 	var (
 		l    IntegrationLink
@@ -303,12 +307,16 @@ func (r *PostgresIntegrationLinkRepository) ByExternalID(ctx context.Context, te
 	)
 	err := r.pool.QueryRow(ctx, `
 		SELECT l.tenant_id, l.integration, l.integration_uid, l.provider, l.external_user_id, l.external_display_name,
-		       l.user_id, l.method, l.created_at, COALESCE(u.display_name, '')
+		       l.user_id, l.method, l.created_at, COALESCE(u.display_name, ''), COALESCE(u.roles, '{}'),
+		       u.id IS NOT NULL AND EXISTS (
+		           SELECT 1 FROM identity_sessions s JOIN identity_refresh_tokens rt ON rt.session_id = s.id
+		           WHERE  s.tenant_id = l.tenant_id AND s.principal_id = l.user_id AND s.revoked_at IS NULL
+		             AND  rt.revoked_at IS NULL AND rt.expires_at > now())
 		FROM   integration_account_links l
 		LEFT JOIN user_profiles u ON u.tenant_id = l.tenant_id AND u.id = l.user_id
 		WHERE  l.tenant_id = $1 AND l.integration = $2 AND l.integration_uid = $3 AND l.external_user_id = $4`,
 		tenantID, in.Name, in.UID, externalUserID).Scan(&l.TenantID, &l.Integration, &l.IntegrationUID, &l.Provider,
-		&l.ExternalUserID, &l.ExternalDisplayName, &l.UserID, &l.Method, &l.CreatedAt, &name)
+		&l.ExternalUserID, &l.ExternalDisplayName, &l.UserID, &l.Method, &l.CreatedAt, &name, &l.Roles, &l.Member)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return IntegrationLink{}, "", ErrLinkNotFound
 	}

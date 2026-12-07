@@ -93,6 +93,28 @@ func (definition) Authored(eventType string, doc any, author string) bool {
 		integrations.ResolvePath(doc, eventType+".app.id") == author
 }
 
+// Interaction reads Stop (requested_action stop) or Re-run (rerequested) on a
+// check run whose external id is "<delivery id>/<run id>".
+func (definition) Interaction(eventType string, doc any) (integrations.Interaction, bool) {
+	if eventType != "check_run" {
+		return integrations.Interaction{}, false
+	}
+	var kind integrations.InteractionKind
+	switch integrations.ResolvePath(doc, "action") {
+	case "requested_action":
+		if integrations.ResolvePath(doc, "requested_action.identifier") == stopAction.Identifier {
+			kind = integrations.InteractionStop
+		}
+	case "rerequested":
+		kind = integrations.InteractionRerun
+	}
+	delivery, run, ok := strings.Cut(integrations.ResolvePath(doc, "check_run.external_id"), "/")
+	if kind == "" || !ok || delivery == "" || run == "" {
+		return integrations.Interaction{}, false
+	}
+	return integrations.Interaction{DeliveryID: delivery, RunID: run, Kind: kind}, true
+}
+
 // Permissions ask only for what the origin's writes need: an App without
 // checks: write still writes reactions.
 func (definition) Permissions(origin integrations.Origin) map[string]string {

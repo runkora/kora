@@ -54,6 +54,7 @@ const (
 	SourceUpdated     Type = "triggers.source.updated.v1"
 	SourceDeleted     Type = "triggers.source.deleted.v1"
 	FeedbackWrite     Type = "triggers.feedback.write.v1"
+	FeedbackAction    Type = "triggers.feedback.action.v1"
 
 	BudgetThresholdCrossed Type = "inference.budget.threshold_crossed.v1"
 	BudgetExceeded         Type = "inference.budget.exceeded.v1"
@@ -132,6 +133,7 @@ var catalog = map[Type]entry{
 	SourceUpdated:     {kind[SourcePayload](), "A webhook source was changed."},
 	SourceDeleted:     {kind[SourcePayload](), "A webhook source was deleted."},
 	FeedbackWrite:     {kind[FeedbackWritePayload](), "The state of a delivery's runs failed to write to the item the delivery came from."},
+	FeedbackAction:    {kind[FeedbackActionPayload](), "A person pressed Stop or Re-run on a run's check."},
 
 	BudgetThresholdCrossed: {kind[BudgetPayload](), "Spend against a budget passed 50%, 80% or 100% of its limit."},
 	BudgetExceeded:         {kind[BudgetPayload](), "An exhausted budget refused a request."},
