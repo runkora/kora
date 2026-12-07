@@ -62,7 +62,9 @@ CREATE INDEX idx_runs_tenant_live ON runs (tenant_id)
 
 The migration comes from `make migrate-create service=kora-agents name=tenant_claim_state` and follows the expand-only rule of [Database Migrations](2026-09-10-database-migrations.md). The partial index serves the per-tenant live count. The existing run indexes lead with `agent_type_id`.
 
-On every claim a tenant's effective virtual time is `GREATEST(vtime, min(vtime))` over tenants that have eligible runs, and a tenant with no row takes the minimum. A tenant that returns from idle starts at the current minimum and cannot bank credit. Rows not updated for seven days are deleted by the existing run retention sweep. `weight` has a CRD maximum of 1000 and the stride is `1,000,000,000 / weight`, so integer truncation stays under 0.0001 percent.
+On every claim a tenant's effective virtual time is `GREATEST(vtime, min(vtime))` over tenants that have eligible runs. A tenant with no row takes the minimum. A tenant that returns from idle starts at the current minimum and cannot bank credit.
+
+The existing run retention sweep deletes rows not updated for seven days. The CRD limits `weight` to 1000 and the stride is `1,000,000,000 / weight`. Integer truncation stays under 0.0001 percent.
 
 ### Decision 3: Claim Transaction
 
@@ -105,7 +107,7 @@ Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Pl
 3. Add the tenant lock and limit check at placement and the threshold event.
 4. Add `TestPostgres_*` cases in `run_queue_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
 
-The phase is one PR and passes `make check` alone. The PR description records a local `make test-postgres` run. CI does not run those tests.
+The phase is one PR that passes `make check` alone and records a local `make test-postgres` run in its description. CI skips the Postgres tests.
 
 ---
 
