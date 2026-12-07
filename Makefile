@@ -229,6 +229,7 @@ worktree-list: ## List all active worktrees
 .PHONY: install-tools
 install-tools: ## Install development tools (golangci-lint, gitleaks, buf, protoc-gen-go)
 	@echo "$(COLOR_YELLOW)Installing development tools...$(COLOR_RESET)"
+	@mkdir -p "$$(go env GOPATH)/bin"
 	@echo "  Installing protoc-gen-go $(PROTOC_GEN_GO_VERSION)..."
 	@$(GOCMD) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	@echo "  Installing protoc-gen-go-grpc $(PROTOC_GEN_GO_GRPC_VERSION)..."
@@ -262,6 +263,8 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 		echo "  gitleaks $(GITLEAKS_VERSION) already installed"; \
 	fi
 	@echo "$(COLOR_GREEN)✓ Tools installed$(COLOR_RESET)"
+	@case ":$$PATH:" in *":$$(go env GOPATH)/bin:"*) ;; \
+		*) echo "$(COLOR_YELLOW)! $$(go env GOPATH)/bin is not on PATH. Add it: export PATH=\"$$(go env GOPATH)/bin:\$$PATH\"$(COLOR_RESET)" ;; esac
 
 .PHONY: proto-gen
 proto-gen: ## Generate Go code from proto files (requires buf — run make install-tools first)
