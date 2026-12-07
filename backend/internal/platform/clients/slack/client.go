@@ -1,7 +1,6 @@
 // Package slack provides a typed HTTP client for the Slack Web API: the OAuth
 // v2 code exchange and user reads account linking needs, and the messaging,
-// reaction and listing calls of kora's Slack MCP server. Integration feedback
-// uses the reaction and ephemeral message calls.
+// reaction and listing calls of kora's Slack MCP server and integration feedback.
 package slack
 
 import (
@@ -81,12 +80,6 @@ type Client struct {
 // none, so one is built per call.
 func NewClient(logger logging.Logger, namespace string, pins map[string]string) *Client {
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins)}
-}
-
-// NewDeclaredClient constructs a Slack client over httpClient, the
-// address-checked client the caller built for an integration's API.
-func NewDeclaredClient(httpClient *http.Client, logger logging.Logger) *Client {
-	return &Client{Base: httpclient.NewForDeclaredClient(tracerName, logger, httpClient)}
 }
 
 // NewWebClient constructs a Slack client for slack.com through the default

@@ -1,7 +1,5 @@
 // Package slack is the Slack integration: mention and direct message events,
-// their adapter, account linking, tools through kora's Slack MCP server, a
-// connection for the bot token when the integration declares one, and the
-// feedback on a message that starts runs.
+// account linking, tools, the bot token connection, and feedback on messages.
 package slack
 
 import (

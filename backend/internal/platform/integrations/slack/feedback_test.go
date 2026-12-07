@@ -11,7 +11,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -102,16 +105,21 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 		_, _ = w.Write([]byte(answer))
 	}))
 	t.Cleanup(srv.Close)
-	return integrations.Writer{Token: "xoxb-bot", APIURL: srv.URL + "/api", Client: srv.Client(), Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
+	// The address-checked client refuses loopback; the test reaches its server directly.
+	previous := newClient
+	t.Cleanup(func() { newClient = previous })
+	newClient = func(logger logging.Logger, _ string, _ map[string]string) *slackclient.Client {
+		return slackclient.NewClientWith(httpclient.New("slack-test", logger, time.Second))
+	}
+	return integrations.Writer{Token: "xoxb-bot", APIURL: srv.URL + "/api", Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
 }
 
 func messageOrigin() integrations.Origin {
 	return integrations.Origin{ID: "d1", Fields: map[string]string{"channel": "C1", "ts": "1.2", "thread_ts": "1.1", "sender": "U1"}}
 }
 
-// The reaction follows the runs from working to waiting, back to working on
-// resume, and to the end. The sender gets the link of each run the delivery
-// started once it is past queued, and none for a run it joined.
+// The reaction follows the runs, an unchanged render calls nothing, and the
+// sender gets one link per started run past queued, none for a joined run.
 func TestRender(t *testing.T) {
 	s := &standIn{}
 	w := s.serve(t)
@@ -172,7 +180,7 @@ func TestRenderIdempotent(t *testing.T) {
 }
 
 // A swap that removed the old reaction and failed to add the new one keeps no
-// reaction, so the next render adds without removing.
+// reaction for the next render to remove.
 func TestRenderSwapFailsPartWay(t *testing.T) {
 	s := &standIn{answers: map[string]string{"reactions.add": `{"ok":false,"error":"internal_error"}`}}
 	origin := messageOrigin()
@@ -229,7 +237,7 @@ func TestRenderErrorClasses(t *testing.T) {
 // The bot token is minted whole, and kora's own messages already match no trigger.
 func TestFeedbackMintAndAuthor(t *testing.T) {
 	d := definition{}
-	if d.Permissions() != nil || d.Author(integrations.Spec{}) != "" || d.Authored("mention", nil, "") {
-		t.Errorf("Permissions %v Author %q Authored %v, want nil, empty and false", d.Permissions(), d.Author(integrations.Spec{}), d.Authored("mention", nil, ""))
+	if d.Permissions(integrations.Origin{}) != nil || d.Author(integrations.Spec{}) != "" || d.Authored("mention", nil, "") {
+		t.Errorf("Permissions %v Author %q Authored %v, want nil, empty and false", d.Permissions(integrations.Origin{}), d.Author(integrations.Spec{}), d.Authored("mention", nil, ""))
 	}
 }

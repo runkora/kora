@@ -49,7 +49,7 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 }
 
 // Permissions is nil: a bot token cannot be narrowed.
-func (definition) Permissions() map[string]string { return nil }
+func (definition) Permissions(integrations.Origin) map[string]string { return nil }
 
 // Author is "": a bot's messages already match no trigger.
 func (definition) Author(integrations.Spec) string { return "" }
@@ -57,14 +57,17 @@ func (definition) Author(integrations.Spec) string { return "" }
 // Authored is false: see Author.
 func (definition) Authored(string, any, string) bool { return false }
 
-// Render sets one reaction for all the runs, then posts the sender the link
-// of each run the delivery started once it is past queued.
+// newClient is the address-checked Slack client. Tests replace it to reach a local server.
+var newClient = slackclient.NewClient
+
+// Render sets one reaction for all the runs when it changed, then posts the
+// sender a link once per started run past queued, kept in State against repeats.
 func (definition) Render(ctx context.Context, w integrations.Writer, origin integrations.Origin, runs []integrations.RunView) (integrations.State, error) {
 	state := maps.Clone(origin.State)
 	if state == nil {
 		state = integrations.State{}
 	}
-	client := slackclient.NewDeclaredClient(w.Client, w.Logger)
+	client := newClient(w.Logger, w.Namespace, w.Pins)
 	channel, ts := origin.Fields[fieldChannel], origin.Fields[fieldTS]
 
 	if name := reactions[integrations.Reaction(runs)]; state[stateReaction] != name {
@@ -99,9 +102,8 @@ func refused(err error, code string) bool {
 	return errors.As(err, &re) && re.Code == code
 }
 
-// feedbackError puts a client error in the class the host retries on: an
-// outage, a rate limit or a call that got no answer is tried again, and any other failure is
-// a refusal.
+// feedbackError classes an outage, a rate limit or a call with no answer as
+// retryable and any other failure as a refusal.
 func feedbackError(err error) error {
 	var re *slackclient.RefusedError
 	outage := errors.As(err, &re) && slices.Contains(unavailableCodes, re.Code)
