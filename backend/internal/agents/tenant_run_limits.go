@@ -3,9 +3,9 @@ package agents
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 )
 
 // errTenantAtRunLimit keeps a run queued because its tenant already has as many runs holding pods as its
@@ -23,10 +23,10 @@ type tenantRunSource interface {
 // tenantRunStore holds the tenant's concurrent run lock and count at placement.
 // The calls join the transaction of the agent lock the scheduler holds.
 type tenantRunStore interface {
-	// LockTenantRuns takes the tenant's concurrent run lock until the transaction in ctx ends.
-	LockTenantRuns(ctx context.Context, tenantID string) error
-	// CountTenantLiveRuns counts the tenant's runs that hold a pod, idle runs included.
-	CountTenantLiveRuns(ctx context.Context, tenantID string) (int64, error)
+	// AdmitTenantRun takes the tenant's concurrent run lock until the transaction in ctx ends, counts the
+	// tenant's runs that hold a pod, idle runs included, and returns that count. It returns a
+	// *limits.ExceededError when the count has reached max.
+	AdmitTenantRun(ctx context.Context, tenantID string, max *int64) (before int64, err error)
 	// RecordRunsCrossed records the threshold events that one more run passes.
 	RecordRunsCrossed(ctx context.Context, tenantID string, before, ceiling int64) error
 }
@@ -57,15 +57,10 @@ func (s *RunService) claimConfigs() []TenantClaimConfig {
 
 // runLimit is the tenant's concurrent run limit, or nil when it sets none or no registry is installed.
 func (s *RunService) runLimit(tenantID string) *int64 {
-	if s.tenantRuns == nil || s.tenantRunStore == nil {
+	if s.tenantRunStore == nil {
 		return nil
 	}
-	l, _ := s.tenantRuns.TenantLimits(tenantID)
-	if l.ConcurrentRuns == nil {
-		return nil
-	}
-	ceiling := int64(*l.ConcurrentRuns)
-	return &ceiling
+	return declarative.LimitOf(s.tenantRuns, tenantID, func(l declarative.Limits) *int32 { return l.ConcurrentRuns })
 }
 
 // admitTenantRun runs under the agent lock. It takes the tenant's run lock after it, counts the tenant's
@@ -76,15 +71,12 @@ func (s *RunService) admitTenantRun(ctx context.Context, tenantID string) (befor
 	if limit == nil {
 		return 0, nil, nil
 	}
-	if err = s.tenantRunStore.LockTenantRuns(ctx, tenantID); err != nil {
-		return 0, nil, err
-	}
-	before, err = s.tenantRunStore.CountTenantLiveRuns(ctx, tenantID)
-	if err != nil {
-		return 0, nil, fmt.Errorf("count tenant runs: %w", err)
-	}
-	if before >= *limit {
+	before, err = s.tenantRunStore.AdmitTenantRun(ctx, tenantID, limit)
+	if errors.Is(err, limits.ErrLimitExceeded) {
 		return 0, nil, errTenantAtRunLimit
+	}
+	if err != nil {
+		return 0, nil, err
 	}
 	return before, limit, nil
 }

@@ -1527,17 +1527,12 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 	return r
 }
 
-func (m *mockRepository) LockTenantRuns(_ context.Context, tenantID string) error {
+// AdmitTenantRun records the lock the real one takes and refuses at the live count the test set.
+func (m *mockRepository) AdmitTenantRun(_ context.Context, tenantID string, max *int64) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tenantLocks = append(m.tenantLocks, tenantID)
-	return nil
-}
-
-func (m *mockRepository) CountTenantLiveRuns(context.Context, string) (int64, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.tenantLive, nil
+	return m.tenantLive, limits.Check(limits.ConcurrentRuns, *max, m.tenantLive)
 }
 
 func (m *mockRepository) RecordRunsCrossed(_ context.Context, _ string, before, ceiling int64) error {

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +42,14 @@ func claimStride(weight int32) int64 {
 // stride its claim charged.
 type TenantWeightSource interface {
 	TenantWeight(tenantID string) int32
+}
+
+// SetUnplacedChargeCap sets the most strides above V that the kept charge of an unplaced claim can leave a
+// tenant. A value below 1 keeps DefaultUnplacedChargeCap.
+func (r *PostgresRepository) SetUnplacedChargeCap(strides int) {
+	if strides >= 1 {
+		r.unplacedChargeCap = int64(strides)
+	}
 }
 
 // SetTenantWeights installs the source of the weights a released claim refunds. Without it a refund
@@ -213,10 +222,27 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 // claimSQL is claimQuery with the live states and the stride unit filled in.
 var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit)
 
-// unplacedChargeCap is the most claims ahead of the clock V that unrefunded releases can put a tenant.
-// It is about one full batch of the default worker count, so a tenant that cannot be placed waits behind
-// the tenants that can, and a recovered tenant is never owed more than that many claims to them.
-const unplacedChargeCap = 16
+// DefaultUnplacedChargeCap is the default of agents.scheduling.unplacedChargeCap, the most strides above the
+// virtual clock V that the kept charges of unplaced claims can put a tenant.
+//
+// Virtual time is the counter each tenant carries that rises when it claims a run, and the claim serves the
+// lowest value first. A stride is how far it rises for one claimed run, 1/weight of strideUnit, so the cap is
+// counted in claims of the tenant's own weight.
+//
+// The cap protects a healthy tenant from an unplaceable one. An unplaceable tenant keeps the charge of every
+// claim it retries, and next to a healthy tenant that has few runs due, nothing pulls V up to it. Its charge
+// would grow with every poll and its runs would rank behind the healthy tenant for as long as the debt lasts,
+// including after the cause is fixed. The cap bounds that debt, and a tenant of equal weight that cannot be
+// placed does not take claims from a healthy one beyond an equal share.
+//
+// The value is the larger of two terms. One is the worker slots of all kora-agents replicas, the most claims
+// one tick can charge a tenant, so the cap never binds while every tenant has a deep backlog. The other is
+// the p90 time to a Ready pod divided by the poll interval, the number of retries one run makes during a
+// normal scale-up, so a run that waits that long keeps its place. With 16 worker slots on one replica, a
+// 33 second p90 and a 1 second poll interval, the terms are 16 and 33. The process does not see the replica
+// count, so an install with more than two replicas sets the value itself.
+// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4.)
+const DefaultUnplacedChargeCap = 33
 
 // ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore, and gives the tenant back
 // the stride the claim charged, never below the global clock V. Returns ErrConflict when the run is gone, has
@@ -228,7 +254,7 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 // ReleaseUnplacedRunClaim is ReleaseRunClaim for a run that no pod, agent total or tenant limit could take.
 // The claim keeps its charge. A refund would leave a tenant that cannot be placed at the clock V with its
 // whole backlog due on every poll, and it would take the claims the tenants that can be placed are owed. The
-// charge is capped at unplacedChargeCap strides above V, so the wait ends once the other tenants have
+// charge is capped at the unplaced charge cap strides above V, so the wait ends once the other tenants have
 // claimed that many runs.
 func (r *PostgresRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
 	return r.releaseRunClaim(ctx, id, claimedAt, notBefore, true)
@@ -261,7 +287,7 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 		if keepCharge {
 			if _, err := tx.Exec(ctx, `
 				UPDATE tenant_claim_state SET vtime = LEAST(vtime, COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0) + $2::bigint * $3)
-				WHERE  tenant_id = $1`, tenantID, stride, int64(unplacedChargeCap)); err != nil {
+				WHERE  tenant_id = $1`, tenantID, stride, cmp.Or(r.unplacedChargeCap, DefaultUnplacedChargeCap)); err != nil {
 				return fmt.Errorf("cap unplaced claim charge: %w", err)
 			}
 			return nil
@@ -275,10 +301,13 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 	})
 }
 
-// LockTenantRuns takes the tenant's concurrent run lock until the transaction in ctx ends. Placement
-// takes it after the agent lock, so the order is always agent then tenant.
-func (r *PostgresRepository) LockTenantRuns(ctx context.Context, tenantID string) error {
-	return limits.Lock(ctx, r.pool, tenantID, limits.ConcurrentRuns)
+// AdmitTenantRun takes the tenant's concurrent run lock until the transaction in ctx ends, then counts the
+// tenant's runs that hold a pod and refuses at max. Placement takes it after the agent lock, so the order is
+// always agent then tenant.
+func (r *PostgresRepository) AdmitTenantRun(ctx context.Context, tenantID string, max *int64) (int64, error) {
+	return limits.Admit(ctx, r.pool, tenantID, limits.ConcurrentRuns, max, func(ctx context.Context) (int64, error) {
+		return r.CountTenantLiveRuns(ctx, tenantID)
+	})
 }
 
 // CountTenantLiveRuns counts the tenant's runs that hold a pod. An idle run counts: it still holds its pod.

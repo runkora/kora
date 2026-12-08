@@ -131,6 +131,12 @@ type Config struct {
 			ScalerConcurrency int `yaml:"scalerConcurrency"`
 			// PollIntervalSecs is how often the scheduler claims pending runs, and how long a released run waits.
 			PollIntervalSecs int `yaml:"pollIntervalSecs"`
+			// UnplacedChargeCap is the most strides above the virtual clock that a tenant can be left with by the
+			// claims it could not place. A stride is the virtual time one claimed run costs the tenant, and virtual
+			// time is the counter that orders tenants in the claim. The default is the larger of the worker slots
+			// of all replicas and the p90 pod ready time in poll intervals, 33 with the chart defaults
+			// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4).
+			UnplacedChargeCap int `yaml:"unplacedChargeCap"`
 			// StartBudgetSecs is how long a run may stay pending with no agent pod Ready or coming up before it fails.
 			StartBudgetSecs int `yaml:"startBudgetSecs"`
 			// ProvisionBudgetSecs is how long a run may wait for its agent to finish provisioning before it fails.
@@ -216,6 +222,9 @@ var errScalerConcurrency = errors.New("agents.scheduling.scalerConcurrency must 
 
 // errWarmAfter means a negative idle threshold.
 var errWarmAfter = errors.New("agents.scheduling.warmAfterSecs must be at least 0")
+
+// errUnplacedChargeCap means a cap below one stride.
+var errUnplacedChargeCap = errors.New("agents.scheduling.unplacedChargeCap must be at least 1")
 
 // errColdAfter means a negative cold threshold.
 var errColdAfter = errors.New("agents.scheduling.coldAfterSecs must be at least 0")
@@ -308,6 +317,9 @@ func Validate(cfg *Config) error {
 	}
 	if cfg.Agents.Scheduling.WarmAfterSecs < 0 {
 		return errWarmAfter
+	}
+	if cfg.Agents.Scheduling.UnplacedChargeCap < 1 {
+		return errUnplacedChargeCap
 	}
 	if cfg.Agents.Scheduling.ColdAfterSecs < 0 {
 		return errColdAfter
