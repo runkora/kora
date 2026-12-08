@@ -63,16 +63,23 @@ func (e *ExceededError) display() string {
 	return string(out)
 }
 
-// Write answers a request with a refusal for err: 403 and the code
-// LIMIT_EXCEEDED, with the limit, its value and the current use in the details.
-// A count or size refusal is not transient, so a client that retries 429 does
-// not retry it.
+// Write answers a request with a refusal for err and the code LIMIT_EXCEEDED,
+// with the limit, its value and the current use in the details. A count or
+// size refusal is 403: it is not transient, so a client that retries 429 does
+// not retry it. A request rate refusal is 429, because the window passes and a
+// retry can succeed.
 func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, err *ExceededError) {
-	apiErr := api.ForbiddenError(api.ErrCodeLimitExceeded, err.Error(), map[string]any{
+	details := map[string]any{
 		"limit":   err.Limit,
 		"max":     err.Max,
 		"current": err.Current,
-	})
+	}
+	var apiErr *api.APIError
+	if err.Limit == RequestsPerMinute {
+		apiErr = api.TooManyRequestsError(api.ErrCodeLimitExceeded, err.Error(), details)
+	} else {
+		apiErr = api.ForbiddenError(api.ErrCodeLimitExceeded, err.Error(), details)
+	}
 	api.ErrorResponse(ctx, w, logger, apiErr, err)
 }
 
