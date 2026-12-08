@@ -26,6 +26,7 @@ import (
 // counter that re-enabling clears, and the declared triggers' reads and write.
 type triggerStore interface {
 	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error
 	CountTriggers(ctx context.Context, tenantID string) (int64, error)
 	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
 	GetTrigger(ctx context.Context, tenantID, id string) (*Trigger, error)
@@ -142,7 +143,7 @@ func (s *TriggerService) CreateTrigger(ctx context.Context, tenantID string, cla
 			return nil, err
 		}
 	}
-	return s.provisionTrigger(ctx, t, principal, scopes)
+	return s.provisionTrigger(ctx, t, principal, scopes, nil)
 }
 
 // validateTriggerCreate runs the create validation of the request's kind.
@@ -374,11 +375,18 @@ func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 // provisionTrigger gives a built trigger its id and grants and stores it. A
 // scheduled or manual trigger gets its own SERVICE principal with the
 // provisioning grant; a webhook trigger's grant goes to principal, its
-// source's. Grants are removed if the create fails.
-func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string) (_ *Trigger, err error) {
+// source's. Grants are removed if the create fails. A non-nil replaced is a stored trigger the new one
+// takes the place of: the repository deletes it and inserts the new row in one transaction under the
+// triggers lock, so the replacement adds no trigger, takes no admission and records no threshold, and a
+// failure leaves the stored trigger and its grants untouched. Its waiting fires and grants are retired once
+// the swap has committed.
+func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string, replaced *Trigger) (_ *Trigger, err error) {
 	t.ID = uuid.NewString()
-	if err = s.precheckTriggersLimit(ctx, t.TenantID); err != nil {
-		return nil, err
+	limit := s.triggersLimit(t.TenantID)
+	if replaced == nil {
+		if err = s.precheckTriggersLimit(ctx, t.TenantID, limit); err != nil {
+			return nil, err
+		}
 	}
 	var grants []string
 	defer func() {
@@ -402,12 +410,20 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 	}
 	grants = append(grants, grantID)
 	t.GrantID = &grantID
-	if err = s.repo.CreateTrigger(ctx, t, s.triggersLimit(t.TenantID)); err != nil {
+	if replaced != nil {
+		err = s.repo.ReplaceTrigger(ctx, t.TenantID, replaced.ID, t, limit)
+	} else {
+		err = s.repo.CreateTrigger(ctx, t, limit)
+	}
+	if err != nil {
 		var exceeded *limits.ExceededError
 		if errors.As(err, &exceeded) {
 			s.recordRefusal(ctx, t.TenantID, exceeded)
 		}
 		return nil, err
+	}
+	if replaced != nil {
+		s.retireTrigger(ctx, replaced)
 	}
 	s.logger.Info(ctx, "trigger created",
 		logging.Field{Key: "trigger_id", Value: t.ID},
@@ -424,8 +440,7 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 // a tenant at its limit does not make the policy service create and delete grants on every attempt. The
 // count is not locked and only advisory: the insert under the tenant lock is the authoritative check, and a
 // count that cannot be read lets the create go on to it.
-func (s *TriggerService) precheckTriggersLimit(ctx context.Context, tenantID string) error {
-	limit := s.triggersLimit(tenantID)
+func (s *TriggerService) precheckTriggersLimit(ctx context.Context, tenantID string, limit *int64) error {
 	if limit == nil {
 		return nil
 	}
@@ -999,7 +1014,13 @@ func (s *TriggerService) DeleteTrigger(ctx context.Context, tenantID, id string)
 
 // deleteTrigger drops the trigger's waiting fires, revokes its grants and deletes the row.
 func (s *TriggerService) deleteTrigger(ctx context.Context, t *Trigger) error {
-	tenantID, id := t.TenantID, t.ID
+	s.retireTrigger(ctx, t)
+	return s.repo.DeleteTrigger(ctx, t.TenantID, t.ID)
+}
+
+// retireTrigger drops the trigger's waiting fires and revokes its grants. The row is the caller's.
+func (s *TriggerService) retireTrigger(ctx context.Context, t *Trigger) {
+	id := t.ID
 	// Anything still waiting has nowhere to go. Record it as cancelled (not a failure) rather
 	// than letting it vanish: deleting a trigger with a backlog should be
 	// visible in the delivery history, not silent.
@@ -1014,7 +1035,6 @@ func (s *TriggerService) deleteTrigger(ctx context.Context, t *Trigger) error {
 	}
 	deleteGrantsBestEffort(ctx, s.policy, s.logger, "failed to delete trigger grant",
 		grantIDs, logging.Field{Key: "trigger_id", Value: id})
-	return s.repo.DeleteTrigger(ctx, tenantID, id)
 }
 
 // afterEnabledChange runs the side effects of a toggle, AFTER the new state is
