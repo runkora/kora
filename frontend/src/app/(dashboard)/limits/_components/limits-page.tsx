@@ -21,14 +21,18 @@ import { fmtDateTime } from '@runkora/utils/format';
 import { toLimitRows } from '../_types';
 import type { LimitLevel, LimitRow } from '../_types';
 
-/** The status token and the words for each level. 50 and 80 warn, 100 is the limit itself. */
+/**
+ * The status token and the words for each level. A level is the highest threshold that use has
+ * reached, not the use itself, so 9 of 10 reads "At least 80% used" and the bar shows 90%.
+ * 50 and 80 warn, 100 is the limit itself.
+ */
 const LEVEL_STYLE: Record<
   LimitLevel,
   { variant: 'healthy' | 'pending' | 'degraded' | 'error'; text: string }
 > = {
   0: { variant: 'healthy', text: 'Below 50%' },
-  50: { variant: 'pending', text: '50% used' },
-  80: { variant: 'degraded', text: '80% used' },
+  50: { variant: 'pending', text: 'At least 50% used' },
+  80: { variant: 'degraded', text: 'At least 80% used' },
   100: { variant: 'error', text: 'At limit' },
 };
 
@@ -78,8 +82,8 @@ export function LimitsPage({ usage, error }: LimitsPageProps) {
         <Heading variant="section">Limits</Heading>
         <Text size="supporting" color="muted">
           What the tenant uses of each limit it has. An install operator sets limits on the
-          KoraTenant. The counts can lag by up to 15 seconds, and a refused create is the exact
-          check.
+          KoraTenant. The counts are a snapshot, refreshed every 30 seconds while the page is open,
+          and they can lag by up to 15 seconds. A refused create is the exact check.
         </Text>
       </Stack>
 
@@ -93,8 +97,8 @@ export function LimitsPage({ usage, error }: LimitsPageProps) {
       {error === null && rows.length === 0 && (
         <EmptyState
           icon="gauge"
-          title="No limits"
-          description="No limits are set for this tenant."
+          title="No usage to show"
+          description="Usage is not reported for this tenant yet. Limits on request rate and sandbox size are not counted here, and a count appears after the first report."
         />
       )}
 

@@ -27,7 +27,7 @@ const KNOWN_LIMITS: ReadonlyArray<{ name: string; label: string; description: st
   {
     name: 'concurrent_runs',
     label: 'Concurrent runs',
-    description: 'Runs that are starting or running at one time.',
+    description: 'Runs that hold a pod: starting, running, idle or completing.',
   },
   {
     name: 'concurrent_sandboxes',

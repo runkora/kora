@@ -4,6 +4,7 @@
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { loadTenantUsage } from './_services/limits-server';
 import { LimitsPage } from './_components/limits-page';
+import { UsageRefresher } from './_components/usage-refresher';
 
 export default async function LimitsRoute() {
   const session = await getSession();
@@ -12,9 +13,12 @@ export default async function LimitsRoute() {
     : ({ ok: false, status: 401, message: 'Session expired. Sign in again.' } as const);
 
   return (
-    <LimitsPage
-      usage={result.ok ? result.data.usage : null}
-      error={result.ok ? null : result.message}
-    />
+    <>
+      <UsageRefresher />
+      <LimitsPage
+        usage={result.ok ? result.data.usage : null}
+        error={result.ok ? null : result.message}
+      />
+    </>
   );
 }

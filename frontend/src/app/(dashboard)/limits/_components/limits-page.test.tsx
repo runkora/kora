@@ -19,14 +19,14 @@ describe('LimitsPage', () => {
     ]);
     const agents = within(items[0]!);
     expect(agents.getByText('8 / 10')).toBeInTheDocument();
-    expect(agents.getByText('80% used')).toBeInTheDocument();
+    expect(agents.getByText('At least 80% used')).toBeInTheDocument();
     expect(agents.getByRole('progressbar', { name: 'Agents use' })).toHaveAttribute(
       'aria-valuenow',
       '80',
     );
     expect(within(items[3]!).getByText('At limit')).toBeInTheDocument();
     expect(within(items[1]!).getByText('Below 50%')).toBeInTheDocument();
-    expect(within(items[2]!).getByText('50% used')).toBeInTheDocument();
+    expect(within(items[2]!).getByText('At least 50% used')).toBeInTheDocument();
   });
 
   it('shows the time of the last count', () => {
@@ -34,9 +34,11 @@ describe('LimitsPage', () => {
     expect(screen.getAllByText(/^Updated /)).toHaveLength(5);
   });
 
-  it('says so when no limit is set', () => {
+  it('does not claim that no limit is set when no usage is reported', () => {
     renderWithProviders(<LimitsPage usage={{}} error={null} />);
-    expect(screen.getByText('No limits are set for this tenant.')).toBeInTheDocument();
+    expect(screen.getByText('No usage to show')).toBeInTheDocument();
+    expect(screen.getByText(/Usage is not reported for this tenant yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/No limits are set/)).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
@@ -45,7 +47,7 @@ describe('LimitsPage', () => {
       <LimitsPage usage={null} error="Could not load the tenant limits. Try again." />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the tenant limits');
-    expect(screen.queryByText('No limits are set for this tenant.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No usage to show')).not.toBeInTheDocument();
   });
 
   it('offers no way to change a limit', () => {
