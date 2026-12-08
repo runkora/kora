@@ -84,6 +84,7 @@ One PR that passes `make check`.
 *   Fixed windows allow the boundary burst.
 *   During a Redis outage the limit is not enforced.
 *   A gateway 429 and a provider 429 look the same to the typed client.
+*   The gateway keeps no request total. The limit has no usage and no threshold events. The usage API and the console show the configured value.
 
 ### Neutral
 
