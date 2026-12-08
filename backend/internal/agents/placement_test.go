@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -183,7 +184,16 @@ func (f fakeAgentLister) ListActiveAgentTypes(context.Context) ([]AgentType, err
 
 type fakeApplier struct {
 	applied []string
+	pools   []string
 	fail    bool
+}
+
+func (f *fakeApplier) ApplyTenantPool(_ context.Context, tenantID, namespace string) error {
+	f.pools = append(f.pools, namespace+"/"+tenantID)
+	if f.fail {
+		return errors.New("apply failed")
+	}
+	return nil
 }
 
 func (f *fakeApplier) ProvisionAgentType(_ context.Context, at AgentType, namespace string) error {
@@ -199,8 +209,9 @@ func newTestWatcher(reg fakePlacements, applier *fakeApplier) *PlacementWatcher 
 	return NewPlacementWatcher(reg, ats, applier, func(id string) string { return "ns-" + id }, logging.NewLoggerWithOutput(io.Discard))
 }
 
-// The watcher records the first placement it sees, re-renders only the agents of
-// a tenant whose placement then changes, and does nothing for an unchanged entry.
+// The watcher applies every tenant on its first pass, because startup's ApplyAll does not retry. It
+// then re-renders only the agents of a tenant whose placement changes, and does nothing for an
+// unchanged entry.
 func TestPlacementWatcher_ReappliesChangedTenant(t *testing.T) {
 	reg := fakePlacements{"acme": teamAPlacement(1), "globex": {}}
 	applier := &fakeApplier{}
@@ -208,9 +219,11 @@ func TestPlacementWatcher_ReappliesChangedTenant(t *testing.T) {
 
 	w.Sync(t.Context())
 	w.Sync(t.Context())
-	if len(applier.applied) != 0 {
-		t.Fatalf("applied %v on the first sight and an unchanged registry, want none", applier.applied)
+	slices.Sort(applier.applied)
+	if want := []string{"ns-acme/a", "ns-acme/b", "ns-globex/c"}; !reflect.DeepEqual(applier.applied, want) {
+		t.Fatalf("applied %v on the first pass and an unchanged registry, want %v", applier.applied, want)
 	}
+	applier.applied = nil
 
 	reg["acme"] = teamAPlacement(2)
 	w.Sync(t.Context())
@@ -236,6 +249,7 @@ func TestPlacementWatcher_RetriesAFailedApply(t *testing.T) {
 	applier := &fakeApplier{}
 	w := newTestWatcher(reg, applier)
 	w.Sync(t.Context())
+	applier.applied = nil
 
 	reg["acme"] = teamAPlacement(2)
 	applier.fail = true
@@ -263,6 +277,9 @@ func TestPlacementWatcher_AppliesTenantFirstSeenAfterStartup(t *testing.T) {
 	applier := &fakeApplier{}
 	w := newTestWatcher(reg, applier)
 	w.Sync(t.Context())
+	if len(applier.applied) != 0 {
+		t.Fatalf("applied %v for an empty registry", applier.applied)
+	}
 
 	reg["acme"] = teamAPlacement(1)
 	w.Sync(t.Context())
@@ -281,5 +298,59 @@ func TestPlacementWatcher_AppliesTenantFirstSeenAfterStartup(t *testing.T) {
 	w.Sync(t.Context())
 	if len(applier.applied) != 4 {
 		t.Errorf("applied %v after the tenant was reactivated, want a second render of both agents", applier.applied)
+	}
+}
+
+// A first pass whose startup apply failed still reaches the tenant: nothing is recorded as applied that
+// the watcher did not apply, and a failure is retried.
+func TestPlacementWatcher_FirstPassFailureIsRetried(t *testing.T) {
+	reg := fakePlacements{"acme": teamAPlacement(1)}
+	applier := &fakeApplier{fail: true}
+	w := newTestWatcher(reg, applier)
+	w.Sync(t.Context())
+	applier.fail = false
+	applier.applied = nil
+	w.Sync(t.Context())
+	if want := []string{"ns-acme/a", "ns-acme/b"}; !reflect.DeepEqual(applier.applied, want) {
+		t.Fatalf("applied %v after a failed first pass, want %v", applier.applied, want)
+	}
+}
+
+// A tenant with no active agent keeps its pool, so the watcher reconciles the pool directly.
+func TestPlacementWatcher_ReconcilesPoolOfTenantWithoutAgents(t *testing.T) {
+	reg := fakePlacements{"idle": teamAPlacement(1)}
+	applier := &fakeApplier{}
+	w := newTestWatcher(reg, applier)
+	w.Sync(t.Context())
+	if want := []string{"ns-idle/idle"}; !reflect.DeepEqual(applier.pools, want) {
+		t.Fatalf("pools %v, want %v", applier.pools, want)
+	}
+	reg["idle"] = teamAPlacement(2)
+	w.Sync(t.Context())
+	if len(applier.pools) != 2 {
+		t.Errorf("pools %v after a placement change, want a second reconcile", applier.pools)
+	}
+}
+
+// ApplyTenantPool sizes the pool of a tenant with no agents to the tenant's pool size, so a pool
+// size of zero removes the spare pods.
+func TestApplyTenantPool_SizesPoolWithoutAgents(t *testing.T) {
+	f := newPoolFixture()
+	f.dep.Labels[tenantLabel] = "acme"
+	p, client, _ := bindProvisioner(t, []runtime.Object{f.dep, f.rs}...)
+	p.cfg.PoolSize = 3
+	p.SetTenantPlacements(fakePlacements{"acme": {PoolSize: new(int32)}})
+	if err := p.ApplyTenantPool(t.Context(), "acme", scaleTestNS); err != nil {
+		t.Fatal(err)
+	}
+	dep, err := client.AppsV1().Deployments(scaleTestNS).Get(t.Context(), poolName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *dep.Spec.Replicas; got != 0 {
+		t.Errorf("replicas = %d, want 0", got)
+	}
+	if err := p.ApplyTenantPool(t.Context(), "nobody", "no-pool-namespace"); err != nil {
+		t.Errorf("a tenant with no pool: %v", err)
 	}
 }

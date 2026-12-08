@@ -872,3 +872,31 @@ func TestScalerCountsResizingPodFull(t *testing.T) {
 		t.Errorf("memory reads = %d, want none of the resizing pod", len(f.readLocked))
 	}
 }
+
+// A scale-up and a roll step each bind a pool pod, so each counts toward the pool size like a cold wake.
+// A tenant whose pool size is zero then keeps the replacements it needs.
+func TestScalerCountsBindDemandTowardThePool(t *testing.T) {
+	f := &scalerFake{t: t, counts: AgentRunCounts{Pending: 20}, pods: scaleTestPods(readyPods(2)), memory: fullPod}
+	s := newTestScaler(f)
+	s.waits = map[string]int32{scaleTestNS: 0}
+	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.waits[scaleTestNS]; got != 1 {
+		t.Errorf("scale-up counted %d waits, want 1", got)
+	}
+
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	f = &scalerFake{t: t, pods: scaleTestPods(old), counts: AgentRunCounts{}, memory: fullPod}
+	s = newTestScaler(f)
+	s.waits = map[string]int32{scaleTestNS: 0}
+	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.waits[scaleTestNS]; got != 1 {
+		t.Errorf("roll step counted %d waits, want 1", got)
+	}
+}

@@ -349,3 +349,33 @@ patch: |
 		t.Fatalf("unconstrained sandbox should not be rejected: %v", err)
 	}
 }
+
+// RenderResourcesFor lays the tenant's registry placement over the install-wide values, and its sandbox
+// and pool agree on the workspace check even when the tenant selector joins only one side of an install
+// selector.
+func TestRenderResourcesFor_AppliesTenantPlacement(t *testing.T) {
+	size := int32(0)
+	src := fakePlacements{"example": {NodeSelector: map[string]string{"zone": "a"}, PoolSize: &size}}
+	cfg := K8sProvisionerConfig{PoolSize: 3, SessionManagerImage: "sm:render", SandboxImage: "sb:render", DefaultEnvironmentSize: testSizes.Default, SandboxGRPCPort: 50051, SystemNamespace: "kora-system"}
+	cfg.Workloads.SessionManager.NodeSelector = map[string]string{"pool": "runtime"}
+	at := AgentType{ID: "a", Slug: "coder", TenantID: "example"}
+	objs, err := RenderResourcesFor(cfg, src, at, "tenant-example", true)
+	if err != nil {
+		t.Fatalf("overlapping selectors were rejected: %v", err)
+	}
+	var pool *appsv1.Deployment
+	for _, o := range objs {
+		if d, ok := o.(*appsv1.Deployment); ok {
+			pool = d
+		}
+	}
+	if pool == nil {
+		t.Fatal("no pool rendered")
+	}
+	if got := pool.Spec.Template.Spec.NodeSelector["zone"]; got != "a" {
+		t.Errorf("pool zone selector = %q, want a", got)
+	}
+	if *pool.Spec.Replicas != 0 {
+		t.Errorf("pool replicas = %d, want the tenant pool size 0", *pool.Spec.Replicas)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents"
 	"github.com/runkora/kora/backend/internal/agents/manifestpatch"
 	"github.com/runkora/kora/backend/internal/platform/brand"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 )
@@ -107,7 +108,8 @@ func loadProvisioning(cfg *agentsConfig.Config, dir string, b brand.Brand) ([]ma
 }
 
 // renderManifests prints the YAML kora-agents would provision for one agent
-// type with every manifest patch applied. It backs the -render CLI mode.
+// type with every manifest patch and the tenant's placement from the kora-tenants registry applied. It
+// backs the -render CLI mode.
 func renderManifests(patchDir string, at agents.AgentType, namespace string, includeSandbox bool) error {
 	if at.Slug == "" {
 		return fmt.Errorf("-agent-slug is required")
@@ -121,7 +123,7 @@ func renderManifests(patchDir string, at agents.AgentType, namespace string, inc
 	if err != nil {
 		return err
 	}
-	objs, err := agents.RenderResources(provisionerConfig(cfg, patches, workloads, b), at, namespace, includeSandbox)
+	objs, err := agents.RenderResourcesFor(provisionerConfig(cfg, patches, workloads, b), declarative.NewRegistry(cfg.Kubernetes.TenantsPath), at, namespace, includeSandbox)
 	if err != nil {
 		return err
 	}

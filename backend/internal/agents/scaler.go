@@ -299,6 +299,7 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 		counts: counts, rolling: pods.rolling(config), readings: readings, starting: starting, occupied: occupied,
 		memoryMax: memoryMax(pods.Live, readings, pods.MemoryLimitBytes), allowance: allowance, watermark: s.cfg.PlacementWatermark,
 	}
+	s.noteBindDemand(namespace, in)
 	if !in.rolling && desiredPods(in) == len(in.pods) {
 		s.stalled.Delete(at.ID)
 		return s.settleResidency(ctx, at, namespace, pods.Live, counts, occupied)
@@ -318,6 +319,14 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 		}
 	}
 	return s.moveToDemand(ctx, at, namespace, in)
+}
+
+// noteBindDemand counts an agent whose roll step or scale-up binds a pool pod toward its tenant pool's size,
+// like a cold wake. A pool size of zero then keeps the replacements the agent needs and only drops the spare pods.
+func (s *Scaler) noteBindDemand(namespace string, in scaleInput) {
+	if in.rolling || (len(in.pods) > 0 && desiredPods(in) > len(in.pods)) {
+		s.noteColdWait(namespace)
+	}
 }
 
 // moveToDemand binds the pods desiredPods adds or removes the one it drops. A cold agent's pending run is left

@@ -378,6 +378,21 @@ func TestSplitAcrossNodes_MixedForms(t *testing.T) {
 			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"workload-tier": "kora"}},
 			want:    false,
 		},
+		"a tenant selector joined to one side overlaps": {
+			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime", "zone": "a"}},
+			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
+			want:    false,
+		},
+		"disjoint keys can share a node": {
+			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime"}},
+			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
+			want:    false,
+		},
+		"one key with two values is split": {
+			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "a", "zone": "a"}},
+			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"pool": "b"}},
+			want:    true,
+		},
 		"one side unconstrained is inconclusive": {
 			agent:   corev1.PodSpec{NodeSelector: map[string]string{"workload-tier": "kora"}},
 			sandbox: corev1.PodSpec{},

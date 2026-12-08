@@ -14,9 +14,11 @@ import (
 // modification time or size changes, so a pass over an unchanged file is cheap.
 const placementPollInterval = 30 * time.Second
 
-// placementApplier re-renders one agent's resources, the pool among them.
+// placementApplier re-renders one agent's resources, the pool among them, and
+// reconciles the pool of a tenant that has no active agent.
 type placementApplier interface {
 	ProvisionAgentType(ctx context.Context, at AgentType, namespace string) error
+	ApplyTenantPool(ctx context.Context, tenantID, namespace string) error
 }
 
 // placementRegistry is the part of the kora-tenants registry the watcher reads.
@@ -42,13 +44,12 @@ type PlacementWatcher struct {
 	interval    time.Duration
 	// seen holds the encoded placement last applied for each tenant.
 	seen map[string]string
-	// started is set once the first pass has recorded the registry. ApplyAll covers what the registry held
-	// at startup, so only a tenant first seen after that pass needs an apply of its own.
-	started bool
 }
 
-// NewPlacementWatcher returns a watcher over registry. ApplyAll covers the
-// placement present at startup, so the first pass only records it.
+// NewPlacementWatcher returns a watcher over registry. Its first pass applies
+// every tenant of the registry. ApplyAll only logs a failure and does not retry,
+// so a placement that changed while the service was down would otherwise
+// stay unapplied.
 func NewPlacementWatcher(registry placementRegistry, lister activeAgentTypeLister, applier placementApplier, namespaceFn func(string) string, logger logging.Logger) *PlacementWatcher {
 	return &PlacementWatcher{
 		registry: registry, lister: lister, applier: applier, namespaceFn: namespaceFn,
@@ -71,11 +72,12 @@ func (w *PlacementWatcher) Start(ctx context.Context) {
 }
 
 // Sync compares each tenant's placement with the one last seen and re-renders
-// the agents of every tenant that changed. The first pass only records the
-// registry. After it, a tenant seen for the first time is re-rendered too: the
-// registry may have been empty at startup, and a tenant that was suspended and
-// is active again may have changed its placement while it was gone. A tenant
-// whose re-render fails keeps its old record, so the next pass tries again.
+// the agents of every tenant that changed. A tenant seen for the first time is
+// re-rendered too: that covers the registry at startup, and a tenant that was
+// suspended and is active again may have changed its placement while it was
+// gone. A tenant whose re-render fails keeps an unapplied record, so the next
+// pass tries again. A tenant with no active agent still has a pool, so its pool
+// is reconciled directly.
 func (w *PlacementWatcher) Sync(ctx context.Context) {
 	ids := w.registry.TenantIDs()
 	current := make(map[string]string, len(ids))
@@ -90,11 +92,10 @@ func (w *PlacementWatcher) Sync(ctx context.Context) {
 		}
 		current[id] = string(encoded)
 		prev, known := w.seen[id]
-		if (known && prev != current[id]) || (!known && w.started) {
+		if !known || prev != current[id] {
 			changed = append(changed, id)
 		}
 	}
-	w.started = true
 	// A tenant gone from the registry is forgotten, so one that returns is recorded afresh.
 	w.seen = current
 	if len(changed) == 0 {
@@ -117,16 +118,26 @@ func (w *PlacementWatcher) Sync(ctx context.Context) {
 // The pool is per tenant, so after the first agent the others find it unchanged.
 func (w *PlacementWatcher) reapply(ctx context.Context, tenantID string, ats []AgentType) bool {
 	ok := true
+	agents := 0
 	for _, at := range ats {
 		if at.TenantID != tenantID {
 			continue
 		}
+		agents++
 		if err := w.applier.ProvisionAgentType(ctx, at, w.namespaceFn(tenantID)); err != nil {
 			ok = false
 			w.logger.Warn(ctx, "re-render agent for tenant placement failed",
 				logging.Field{Key: "tenant_id", Value: tenantID},
 				logging.Field{Key: "slug", Value: at.Slug},
 				logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
+	if agents == 0 {
+		// The pool outlives the tenant's last agent and the scaler skips a tenant with none.
+		if err := w.applier.ApplyTenantPool(ctx, tenantID, w.namespaceFn(tenantID)); err != nil {
+			ok = false
+			w.logger.Warn(ctx, "reconcile tenant pool for placement failed",
+				logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
 		}
 	}
 	return ok
