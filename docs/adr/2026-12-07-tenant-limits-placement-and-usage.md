@@ -22,7 +22,7 @@ The three open questions in the PRD are answered here as Decisions 6 (sandbox si
 *   An install operator sets every value through the `KoraTenant`.
 *   A refused action returns `LIMIT_EXCEEDED` and states the limit.
 *   A tenant that sets nothing behaves as it does today.
-*   `KoraTenantStatus` reports usage against each limit. Events fire at 50, 80 and 100 percent.
+*   `KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits. Events fire at 50, 80 and 100 percent of those limits. The request rate and the sandbox size cap show as configured values with no usage and no events.
 
 ### Non-Goals
 
