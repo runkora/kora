@@ -95,6 +95,8 @@ type K8sProvisionerConfig struct {
 	// so a provisioned agent exports to the same collector as the platform.
 	// Empty disables its export.
 	OTLPEndpoint string
+	// OTLPProtocol is passed alongside it as OTEL_EXPORTER_OTLP_PROTOCOL.
+	OTLPProtocol string
 	// MetricsExporter is passed to the session-manager as OTEL_METRICS_EXPORTER,
 	// so it runs the metric exporters the chart selects.
 	MetricsExporter string
@@ -1831,7 +1833,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 							Env: append([]corev1.EnvVar{
 								{Name: "ANTHROPIC_BASE_URL", Value: inferenceURL},
 								{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
-								{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: observability.TenantOTLPProtocol},
+								{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: p.cfg.OTLPProtocol},
 								{Name: "OTEL_METRICS_EXPORTER", Value: p.cfg.MetricsExporter},
 								{Name: "KORA_SAMPLING_RATE", Value: p.cfg.SamplingRate},
 								{Name: brand.EnvProductName, Value: p.cfg.ProductName},

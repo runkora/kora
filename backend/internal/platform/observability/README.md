@@ -17,12 +17,14 @@ import "github.com/runkora/kora/backend/internal/platform/observability"
 
 func main() {
     ctx := context.Background()
-    
+    logger := logging.NewLogger()
+
     // Service name and version are the binary's; the rest comes from config.
     shutdown, _, err := observability.Setup(ctx, observability.Config{
         ServiceName:    "my-service",
         ServiceVersion: version,
         Environment:    config.Environment(),
+        Logger:         logger,
     })
     if err != nil {
         log.Fatalf("Failed to setup observability: %v", err)
@@ -83,8 +85,9 @@ go run ./cmd/identity/main.go
 ## Example: Production with OTLP Collector
 
 ```bash
-# Export to a local OTEL collector: set otlpEndpoint: http://localhost:4317
-# in /etc/kora/config/internal/platform/observability.yaml
+# Export to a local OTEL collector
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export APP_ENV=production
 go run ./cmd/identity/main.go
 

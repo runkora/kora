@@ -17,6 +17,7 @@ func testMutator() *PodMutator {
 		SystemNamespace:         "kora-system",
 		ImagePullSecrets:        []string{"regcred"},
 		OTLPEndpoint:            "http://otel-collector.observability.svc:4317",
+		OTLPProtocol:            "grpc",
 		SamplingRate:            "1.0",
 		IdentityProxyImage:      "ghcr.io/runkora/kora-identity-proxy@sha256:abc",
 		IdentityProxyPullPolicy: corev1.PullIfNotPresent,

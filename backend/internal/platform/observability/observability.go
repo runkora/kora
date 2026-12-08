@@ -2,6 +2,7 @@ package observability
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -49,6 +50,9 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		shutdownTimeout = cfg.ShutdownTimeout
 	}
 
+	if cfg.Logger == nil {
+		return nil, nil, errNoLogger
+	}
 	res, err = newResource(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
@@ -128,11 +132,20 @@ func newResource(ctx context.Context, cfg Config) (*resource.Resource, error) {
 		),
 		resource.WithFromEnv(),
 	)
+	// A malformed OTEL_RESOURCE_ATTRIBUTES entry is reported and skipped.
+	// The SDK keeps the valid entries, including the identity keys.
+	if errors.Is(err, resource.ErrPartialResource) && res != nil {
+		cfg.Logger.Warn(ctx, "Ignoring malformed resource attributes", logging.Field{Key: "error", Value: err.Error()})
+		return res, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create resource: %w", err)
 	}
 	return res, nil
 }
+
+// errNoLogger is returned by Setup without a Config.Logger. Setup logs ignored settings through it.
+var errNoLogger = errors.New("observability: Config.Logger is required")
 
 // createStdoutExporter creates a stdout trace exporter for development.
 func createStdoutExporter() (sdktrace.SpanExporter, error) {

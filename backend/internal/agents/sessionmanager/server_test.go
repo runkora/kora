@@ -149,7 +149,7 @@ func TestHandleCreateSession_RejectsPathTraversalRunID(t *testing.T) {
 }
 
 func TestClaudeTelemetryEnv_NoEndpointAddsNothing(t *testing.T) {
-	if env := claudeTelemetryEnv(context.Background(), "", "run-1", "tenant-1", "agent-1", "triage"); env != nil {
+	if env := claudeTelemetryEnv(context.Background(), "", "grpc", "run-1", "tenant-1", "agent-1", "triage"); env != nil {
 		t.Fatalf("want no env without an endpoint, got %v", env)
 	}
 }
@@ -163,7 +163,7 @@ func TestClaudeTelemetryEnv_ParentsToRequestSpan(t *testing.T) {
 		TraceFlags: trace.FlagsSampled,
 	}))
 
-	env := claudeTelemetryEnv(ctx, "http://collector:4317", "run-1", "tenant-1", "agent-1", "triage")
+	env := claudeTelemetryEnv(ctx, "http://collector:4317", "grpc", "run-1", "tenant-1", "agent-1", "triage")
 
 	for _, want := range []string{
 		"TRACEPARENT=00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
@@ -179,7 +179,7 @@ func TestClaudeTelemetryEnv_ParentsToRequestSpan(t *testing.T) {
 }
 
 func TestClaudeTelemetryEnv_NoSpanOmitsTraceparent(t *testing.T) {
-	env := claudeTelemetryEnv(context.Background(), "http://collector:4317", "run-1", "tenant-1", "agent-1", "triage")
+	env := claudeTelemetryEnv(context.Background(), "http://collector:4317", "grpc", "run-1", "tenant-1", "agent-1", "triage")
 	for _, e := range env {
 		if strings.HasPrefix(e, "TRACEPARENT=") {
 			t.Fatalf("want no TRACEPARENT without a span, got %q", e)
@@ -260,7 +260,7 @@ func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
 		return got
 	}
 
-	env := withRunEnv(pod, claudeTelemetryEnv(context.Background(), "http://collector:4317", "run-1", "tenant-1", "agent-1", "triage"))
+	env := withRunEnv(pod, claudeTelemetryEnv(context.Background(), "http://collector:4317", "grpc", "run-1", "tenant-1", "agent-1", "triage"))
 	want := map[string]string{
 		"OTEL_TRACES_EXPORTER":        "otlp",
 		"OTEL_METRICS_EXPORTER":       "otlp",
@@ -276,7 +276,7 @@ func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
 		t.Error("the subprocess lost the inherited PATH")
 	}
 
-	if got := otelEnv(withRunEnv(pod, claudeTelemetryEnv(context.Background(), "", "run-1", "tenant-1", "agent-1", "triage"))); len(got) != 0 {
+	if got := otelEnv(withRunEnv(pod, claudeTelemetryEnv(context.Background(), "", "grpc", "run-1", "tenant-1", "agent-1", "triage"))); len(got) != 0 {
 		t.Errorf("without an endpoint the subprocess inherits %v, want no OTEL_ env", got)
 	}
 }

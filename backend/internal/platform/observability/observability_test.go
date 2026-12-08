@@ -65,6 +65,7 @@ func TestSetupDevelopmentMode(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "development",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
 	shutdown, _, err := Setup(ctx, cfg)
@@ -98,6 +99,7 @@ func TestSetupProductionWithOTLP(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "production",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
 	shutdown, _, err := Setup(ctx, cfg)
@@ -120,6 +122,7 @@ func TestSetupProductionNoOTLP(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "production",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
 	shutdown, _, err := Setup(ctx, cfg)
@@ -290,6 +293,7 @@ func TestSpanExportWithDevelopment(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "development",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
 	shutdown, _, err := Setup(ctx, cfg)
@@ -418,5 +422,30 @@ func TestNewResourceDefaultInstanceID(t *testing.T) {
 	}
 	if len(ids) != 2 {
 		t.Errorf("two resources share service.instance.id %v", ids)
+	}
+}
+
+// Setup without a logger is an error, not a later panic.
+func TestSetupRequiresLogger(t *testing.T) {
+	cfg := testConfig()
+	cfg.Logger = nil
+	if _, _, err := Setup(context.Background(), cfg); err == nil {
+		t.Error("Setup without a logger succeeded")
+	}
+}
+
+// A malformed OTEL_RESOURCE_ATTRIBUTES entry is skipped. The valid entries,
+// including service.instance.id, remain.
+func TestNewResourceMalformedAttributes(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1,team=a,")
+	res, err := newResource(context.Background(), testConfig())
+	if err != nil {
+		t.Fatalf("newResource() error = %v", err)
+	}
+	if id, _ := res.Set().Value(semconv.ServiceInstanceIDKey); id.AsString() != "pod-uid-1" {
+		t.Errorf("service.instance.id = %q, want pod-uid-1", id.AsString())
+	}
+	if name, _ := res.Set().Value(semconv.ServiceNameKey); name.AsString() != "test-service" {
+		t.Errorf("service.name = %q, want test-service", name.AsString())
 	}
 }

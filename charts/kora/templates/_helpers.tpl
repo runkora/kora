@@ -343,6 +343,9 @@ Takes (dict "root" $ "name" "<values key>") and optionally "metrics" false.
 {{- define "kora.telemetryEnv" -}}
 {{- $extra := dict }}
 {{- range (index .root.Values .name).extraEnv }}
+{{- if and (eq .name "OTEL_RESOURCE_ATTRIBUTES") .valueFrom }}
+{{- fail (printf "%s.extraEnv OTEL_RESOURCE_ATTRIBUTES must be a value; the chart appends it to the identity keys" $.name) }}
+{{- end }}
 {{- $_ := set $extra .name (.value | default "") }}
 {{- end }}
 {{- range list "OTEL_METRICS_EXPORTER" "POD_UID" "POD_NAME" "POD_NAMESPACE" }}

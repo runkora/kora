@@ -143,7 +143,7 @@ docker run -d --name jaeger \
   jaegertracing/all-in-one:latest
 ```
 
-Set `otlpEndpoint: http://localhost:4317` in `internal/platform/observability/config/local.yaml`.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` in the service's environment.
 
 Access UI at http://localhost:16686
 
@@ -201,8 +201,9 @@ curl http://localhost:8080/api/v1/example/health
 # Start Jaeger
 docker run -d -p4317:4317 -p16686:16686 jaegertracing/all-in-one:latest
 
-# Configure kora: set otlpEndpoint: http://localhost:4317 in
-# internal/platform/observability/config/local.yaml
+# Configure kora
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export APP_ENV=local
 
 # Start kora

@@ -37,8 +37,10 @@ func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 	}
 }
 
-// An unknown exporter is ignored. The service starts with the default otlp exporter.
+// An unknown exporter is ignored and setup succeeds without a Prometheus server.
 func TestSetupIgnoresUnknownExporter(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
 	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
 	b, err := Setup(context.Background(), Config{}, resource.Empty(), "test", logging.NewDevelopmentLogger())
 	if err != nil {

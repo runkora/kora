@@ -35,6 +35,7 @@ func podSecurityProvisioner() *K8sProvisioner {
 			TrustDomain:         "example.com",
 			SystemNamespace:     "kora-prod",
 			OTLPEndpoint:        "http://otel-collector.observability.svc:4317",
+			OTLPProtocol:        "grpc",
 			MetricsExporter:     "prometheus,otlp",
 			SamplingRate:        "1.0",
 			ProductName:         "Acme",

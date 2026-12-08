@@ -32,9 +32,18 @@ func TenantOTLPEndpoint() string {
 	return os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
 }
 
-// TenantOTLPProtocol is the OTLP protocol of [TenantOTLPEndpoint]. The chart's
-// global endpoint is a gRPC URL.
-const TenantOTLPProtocol = "grpc"
+// TenantOTLPProtocol is the OTLP protocol of [TenantOTLPEndpoint]: grpc for the
+// rendered endpoint, which is the chart's gRPC URL, and otherwise the process's
+// own OTEL_EXPORTER_OTLP_PROTOCOL, or the specification default http/protobuf.
+func TenantOTLPProtocol() string {
+	if DefaultConfig.TenantOTLPEndpoint != "" {
+		return "grpc"
+	}
+	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); v != "" {
+		return v
+	}
+	return "http/protobuf"
+}
 
 // CollectorAuthority returns the tenant collector's host:port, the :authority
 // its gRPC exporters send. Empty when no endpoint with an http or https scheme is set.
@@ -88,7 +97,10 @@ func parseMetricExporters(v string) (exporters MetricExporters, ignored []string
 	names := strings.Split(v, ",")
 	none := false
 	for _, name := range names {
-		switch strings.ToLower(strings.TrimSpace(name)) {
+		name = strings.TrimSpace(name)
+		switch strings.ToLower(name) {
+		case "":
+			// An empty entry, as from a trailing comma, names nothing.
 		case "otlp":
 			exporters.OTLP = true
 		case "prometheus":

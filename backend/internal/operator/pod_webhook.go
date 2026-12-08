@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
 	"github.com/runkora/kora/backend/internal/platform/probes"
 	corev1 "k8s.io/api/core/v1"
@@ -78,6 +77,8 @@ type InjectionConfig struct {
 	// OTLPEndpoint is passed to the injected identity-proxy so it exports to
 	// the same collector as the rest of the platform. Empty disables its export.
 	OTLPEndpoint string
+	// OTLPProtocol is passed alongside it as OTEL_EXPORTER_OTLP_PROTOCOL.
+	OTLPProtocol string
 
 	// SamplingRate is passed alongside it so the sidecar samples at the same
 	// rate as the platform. Empty keeps the image's own default.
@@ -318,7 +319,7 @@ func (m *PodMutator) identityProxyContainer(otlpEndpoint string) corev1.Containe
 			{Name: "KORA_IDENTITY_SERVICE_URL", Value: fmt.Sprintf("http://kora-identity.%s.svc.cluster.local", m.Config.SystemNamespace)},
 			{Name: "SPIFFE_ENDPOINT_SOCKET", Value: spiffeSocketPath},
 			{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Value: otlpEndpoint},
-			{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: observability.TenantOTLPProtocol},
+			{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: m.Config.OTLPProtocol},
 			{Name: "KORA_SAMPLING_RATE", Value: m.Config.SamplingRate},
 		}, podenv.Env()...),
 		Ports:           []corev1.ContainerPort{{Name: "health", ContainerPort: 9090, Protocol: corev1.ProtocolTCP}},

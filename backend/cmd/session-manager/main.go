@@ -129,6 +129,7 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		InferenceGatewayURL: cfg.InferenceGateway.URL,
 		ToolGatewayURL:      cfg.ToolGateway.URL,
 		OTLPEndpoint:        observability.TenantOTLPEndpoint(),
+		OTLPProtocol:        observability.TenantOTLPProtocol(),
 		Landlock:            landlock,
 		IsolationErr:        isolationErr,
 		Brand:               b,

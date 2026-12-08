@@ -62,7 +62,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 - No external dependencies required
 - Best for local development and debugging
 
-**Configuration:** `APP_ENV=local` with no `otlpEndpoint`.
+**Configuration:** `APP_ENV=local` with no OTLP endpoint.
 
 **Output Example:**
 ```json
@@ -84,7 +84,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 **Characteristics:**
 - Exports to an OTLP collector (Jaeger, Tempo, etc.)
-- Triggered whenever `otlpEndpoint` is set, in any `APP_ENV`
+- Triggered whenever `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, in any `APP_ENV`
 - Configurable sampling rate
 - TLS when the endpoint is `https://`, plaintext when it is `http://`
 - Batched export for efficiency
@@ -101,7 +101,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 **Triggered when:**
 - `APP_ENV` is not `local` AND
-- `otlpEndpoint` is empty
+- No OTLP endpoint is set
 
 ## Configuration Best Practices
 

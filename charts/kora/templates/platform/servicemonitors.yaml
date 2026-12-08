@@ -1,9 +1,9 @@
 # Opt-in Prometheus Operator ServiceMonitor per instrumented service. Renders
-# nothing unless global.metrics.exporter names prometheus, global.metrics.serviceMonitor.enabled
-# is set, AND the monitoring.coreos.com/v1 CRD is present on the target cluster,
-# so leaving the flag on without the CRD installed cannot break `helm
-# template`/`install`. Without the prometheus exporter no ServiceMonitor points
-# at a port nothing listens on.
+# only when global.metrics.serviceMonitor.enabled is set and the
+# monitoring.coreos.com/v1 CRD is present on the target cluster, so leaving the
+# flag on without the CRD installed cannot break `helm template`/`install`.
+# The flag fails rendering unless global.metrics.exporter names prometheus.
+# A ServiceMonitor must not point at a port nothing listens on.
 # See docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
 #
 # This only configures what Prometheus Operator scrapes. It does not by itself
@@ -14,6 +14,9 @@
 # metadata.labels carries (kora.<svc>.labels), not the pod-level
 # selectorLabels a Service's own spec.selector uses — ServiceMonitor discovers
 # targets by matching Service objects, not Pods.
+{{- if and .Values.global.metrics.serviceMonitor.enabled (not (include "kora.metricsPrometheus" .)) }}
+{{- fail "global.metrics.serviceMonitor.enabled needs global.metrics.exporter to name prometheus" }}
+{{- end }}
 {{- if and (include "kora.metricsPrometheus" .) .Values.global.metrics.serviceMonitor.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
 {{- range $svc := list "identity" "agents" "inference-gateway" "policy-service" "policy-gateway" "triggers" "egress-gateway" "tool-gateway" "mcp" "skills-service" "events" }}
 ---

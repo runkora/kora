@@ -70,6 +70,7 @@ global:
     # Opt-in Prometheus Operator ServiceMonitor per instrumented service.
     # Renders nothing unless the monitoring.coreos.com/v1 CRD is present on
     # the target cluster, so enabling this without the CRD installed is safe.
+    # Enabling it fails rendering unless exporter names prometheus.
     serviceMonitor:
       enabled: false
       interval: 30s

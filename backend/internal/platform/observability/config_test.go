@@ -75,8 +75,8 @@ func TestParseMetricExporters(t *testing.T) {
 		{value: "none,otlp", want: MetricExporters{OTLP: true}, wantIgnored: []string{"none"}},
 		{value: "none,statsd", want: MetricExporters{}, wantIgnored: []string{"statsd"}},
 		{value: "statsd", want: MetricExporters{OTLP: true}, wantIgnored: []string{"statsd"}},
-		{value: "prometheus, statsd", want: MetricExporters{Prometheus: true}, wantIgnored: []string{" statsd"}},
-		{value: "otlp,", want: MetricExporters{OTLP: true}, wantIgnored: []string{""}},
+		{value: "prometheus, statsd", want: MetricExporters{Prometheus: true}, wantIgnored: []string{"statsd"}},
+		{value: "otlp,", want: MetricExporters{OTLP: true}},
 	}
 	for _, tt := range tests {
 		got, ignored := parseMetricExporters(tt.value)
@@ -99,5 +99,26 @@ func TestMetricExportersFromEnv(t *testing.T) {
 	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
 	if got, ignored := MetricExportersFromEnv(); got != (MetricExporters{OTLP: true}) || len(ignored) != 1 {
 		t.Errorf("statsd = %+v, ignored %q; want otlp and statsd ignored", got, ignored)
+	}
+}
+
+// The tenant protocol is grpc for the rendered tenant endpoint, and otherwise
+// follows the process's own protocol with the specification default.
+func TestTenantOTLPProtocol(t *testing.T) {
+	saved := *DefaultConfig
+	t.Cleanup(func() { *DefaultConfig = saved })
+
+	DefaultConfig.TenantOTLPEndpoint = "http://global:4317"
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	if got := TenantOTLPProtocol(); got != "grpc" {
+		t.Errorf("rendered endpoint: protocol = %q, want grpc", got)
+	}
+	DefaultConfig.TenantOTLPEndpoint = ""
+	if got := TenantOTLPProtocol(); got != "http/protobuf" {
+		t.Errorf("own protocol = %q, want http/protobuf", got)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+	if got := TenantOTLPProtocol(); got != "http/protobuf" {
+		t.Errorf("unset protocol = %q, want the default http/protobuf", got)
 	}
 }

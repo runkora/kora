@@ -52,7 +52,7 @@ func TestBuildProviderModel_DisplayNameNormalisation(t *testing.T) {
 	}
 }
 
-// TestFallbackDisplayName_UnknownNamespace verifies that an unrecognized
+// TestFallbackDisplayName_UnknownNamespace verifies that an unrecognised
 // provider namespace is stripped at the last "." rather than leaking into
 // the title-cased display name.
 func TestFallbackDisplayName_UnknownNamespace(t *testing.T) {
