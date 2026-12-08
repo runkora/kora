@@ -74,7 +74,7 @@ The claim runs in one transaction:
 
 1. Set `lock_timeout` to two seconds and take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas. A lock timeout skips the tick and the next tick retries.
 2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then least recent claim, then `created_at`, and limit to `$1`.
-3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and add `stride * claimed_count` to each tenant's `vtime` with an upsert.
+3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and advance each tenant's `vtime` with an upsert to `GREATEST(previous_vtime, V) + stride * claimed_count`, using V for a missing row. The rebase to V keeps a returning tenant from banking credit while a stale stored value catches up.
 
 Weights and limits reach the query as `unnest` arrays built from the registry. A tenant missing from the arrays has weight 1 and no limit.
 
