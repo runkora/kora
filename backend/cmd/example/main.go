@@ -51,7 +51,7 @@ func main() {
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
 func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+	shutdown, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ec.Current.Observability.ServiceName,
 		ServiceVersion:  ec.Current.App.Version,
 		Environment:     config.Environment(),

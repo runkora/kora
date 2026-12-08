@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	ic "github.com/runkora/kora/backend/cmd/identity/config"
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -50,7 +52,7 @@ func realMain() error {
 	defer stop()
 
 	// Initialize observability with deferred cleanup.
-	shutdownObservability, err := initObservability(ctx)
+	shutdownObservability, res, err := initObservability(ctx)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
@@ -60,13 +62,8 @@ func realMain() error {
 	logger := initLogger()
 	logger.Info(ctx, "Identity service starting", logging.Field{Key: "version", Value: ic.Current.App.Version})
 
-	// Initialize the metrics pipeline (OTLP, if configured, and/or a
-	// Prometheus /metrics endpoint, if enabled) with deferred cleanup.
-	metrics, err := platformmetrics.Setup(ctx, ic.Current.Metrics, observability.Config{
-		ServiceName:    ic.Current.Observability.ServiceName,
-		ServiceVersion: ic.Current.App.Version,
-		Environment:    config.Environment(),
-	}, ic.Current.Observability.ServiceName, logger)
+	// Initialize the metrics pipeline with the exporters OTEL_METRICS_EXPORTER names.
+	metrics, err := platformmetrics.Setup(ctx, ic.Current.Metrics, res, ic.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
@@ -99,15 +96,15 @@ func realMain() error {
 }
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ic.Current.Observability.ServiceName,
 		ServiceVersion:  ic.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ic.Current.ShutdownTimeout(),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return func() {
@@ -116,7 +113,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			fmt.Fprintf(os.Stderr, "Error shutting down observability: %v\n", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 // initLogger creates the appropriate logger based on environment.

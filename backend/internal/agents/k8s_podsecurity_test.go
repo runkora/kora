@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,6 +209,10 @@ func TestSessionManagerStatefulSet_UsesConfiguredSystemNamespace(t *testing.T) {
 	// traces are dropped at a different rate than the platform's.
 	if got, want := env["KORA_SAMPLING_RATE"], "1.0"; got != want {
 		t.Errorf("KORA_SAMPLING_RATE = %q, want %q", got, want)
+	}
+	// Each session-manager pod exports metrics and traces as its own instance.
+	if got := env["OTEL_RESOURCE_ATTRIBUTES"]; !strings.Contains(got, "service.instance.id=$(POD_UID)") {
+		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want service.instance.id from the pod UID", got)
 	}
 	// The env var is the only way the product name reaches a session pod.
 	if got, want := env[brand.EnvProductName], "Acme"; got != want {

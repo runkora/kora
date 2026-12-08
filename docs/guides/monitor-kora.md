@@ -22,6 +22,8 @@ global:
 
 Runs on Claude Code export the harness's own traces, metrics and logs to the same endpoint, tagged with the run and tenant they belong to.
 
+Every service tags its traces and metrics with `service.instance.id` set to its pod UID, plus `k8s.pod.name` and `k8s.namespace.name`. A collector keeps one series per replica.
+
 A run is one trace, from the request or trigger fire that started it through every turn and gateway call. The run resource returns its `trace_id`. It is null when the run was not sampled. See [one trace per agent run](../adr/2026-10-31-one-trace-per-run.md).
 
 kora propagates W3C `traceparent` headers. Export your mesh's spans to the same collector to see the proxy hop and the application span in one trace.
@@ -32,12 +34,12 @@ The collector is the only external host an agent pod can reach. On a shared SaaS
 
 ## Scrape metrics
 
-Each kora service serves Prometheus metrics on port 9464 at `/metrics`. If you run the Prometheus Operator, turn on a `ServiceMonitor` for each service:
+Services push metrics over OTLP by default. Set `global.metrics.exporter` to `prometheus` or `prometheus,otlp` to have each kora service serve Prometheus metrics on port 9464 at `/metrics`. If you run the Prometheus Operator, turn on a `ServiceMonitor` for each service:
 
 ```yaml
 global:
   metrics:
-    enabled: true
+    exporter: prometheus
     scraperNamespace: monitoring
     serviceMonitor:
       enabled: true

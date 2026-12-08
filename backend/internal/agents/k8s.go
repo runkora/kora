@@ -46,6 +46,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 	"github.com/runkora/kora/backend/internal/platform/probes"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
@@ -1823,7 +1824,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 							// ConfigMap. It reaches Postgres through kora-agents, so the
 							// tenant pod holds no database credential for an agent to read
 							// out of its own environment.
-							Env: []corev1.EnvVar{
+							Env: append([]corev1.EnvVar{
 								{Name: "ANTHROPIC_BASE_URL", Value: inferenceURL},
 								{Name: "KORA_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
 								{Name: "KORA_SAMPLING_RATE", Value: p.cfg.SamplingRate},
@@ -1841,7 +1842,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 								// The session-manager ends its drain before the kubelet stops the pod.
 								{Name: "KORA_TERMINATION_GRACE_PERIOD_SECS", Value: strconv.FormatInt(p.cfg.DrainGracePeriodSecs, 10)},
 								{Name: "KORA_PRESSURE_LIMIT", Value: strconv.FormatFloat(p.cfg.PressureLimit, 'f', -1, 64)},
-							},
+							}, podenv.Env()...),
 							// The pod turns Ready within a second of the session-manager serving
 							// (docs/adr/2026-11-22-agent-cold-tier.md).
 							ReadinessProbe: &corev1.Probe{

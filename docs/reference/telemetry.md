@@ -43,6 +43,10 @@ policyService:
 
 The session-manager and the identity-proxy sidecar have no rendered file. kora-agents and the operator pass them the endpoint and the sampling rate as `KORA_OTLP_ENDPOINT` and `KORA_SAMPLING_RATE`.
 
+Metric exporters come from `OTEL_METRICS_EXPORTER`: `otlp`, `prometheus`, `none`, or a comma-separated list. The default is `otlp`. The chart sets it from `global.metrics.exporter`.
+
+Every service sets `service.instance.id` on its trace and metric resource. The chart, kora-agents and the operator set `OTEL_RESOURCE_ATTRIBUTES` to the pod UID, `k8s.pod.name` and `k8s.namespace.name` from the downward API. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` apply as the OpenTelemetry SDK specification defines.
+
 ## Configuration Modes
 
 The trace exporter is chosen at startup in priority order: an OTLP endpoint always wins; otherwise `APP_ENV=local` gets the stdout exporter; everything else with no endpoint is no-op.

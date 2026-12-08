@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	sc "github.com/runkora/kora/backend/cmd/skills-service/config"
 	"github.com/runkora/kora/backend/internal/platform/api"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
@@ -29,7 +31,7 @@ func main() {
 	ctx := context.Background()
 	logger := initLogger()
 
-	shutdownObservability, err := initObservability(ctx, logger)
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		logger.Error(ctx, "failed to setup observability", logging.Field{Key: "error", Value: err.Error()})
 		os.Exit(1)
@@ -42,11 +44,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	metrics, err := platformmetrics.Setup(ctx, sc.Current.Metrics, observability.Config{
-		ServiceName:    sc.Current.Observability.ServiceName,
-		ServiceVersion: sc.Current.App.Version,
-		Environment:    config.Environment(),
-	}, sc.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, sc.Current.Metrics, res, sc.Current.Observability.ServiceName, logger)
 	if err != nil {
 		logger.Error(ctx, "failed to setup metrics", logging.Field{Key: "error", Value: err.Error()})
 		shutdownObservability()
@@ -91,15 +89,15 @@ func main() {
 	os.Exit(exitCode)
 }
 
-func initObservability(ctx context.Context, logger logging.Logger) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     sc.Current.Observability.ServiceName,
 		ServiceVersion:  sc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: sc.Current.ShutdownTimeout(),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return func() {
@@ -112,7 +110,7 @@ func initObservability(ctx context.Context, logger logging.Logger) (func(), erro
 				logging.Field{Key: "error", Value: err.Error()},
 			)
 		}
-	}, nil
+	}, res, nil
 }
 
 func initLogger() logging.Logger {

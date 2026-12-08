@@ -19,7 +19,7 @@ func main() {
     ctx := context.Background()
     
     // Service name and version are the binary's; the rest comes from config.
-    shutdown, err := observability.Setup(ctx, observability.Config{
+    shutdown, _, err := observability.Setup(ctx, observability.Config{
         ServiceName:    "my-service",
         ServiceVersion: version,
         Environment:    config.Environment(),
@@ -48,7 +48,9 @@ The package loads the `internal/platform/observability` config module: `config/b
 
 `KORA_OTLP_ENDPOINT` and `KORA_SAMPLING_RATE` override the first two for the session-manager and identity-proxy containers that kora-agents and the operator build.
 
-Service name and version are not environment variables: each binary passes them in its `Config`.
+`OTEL_METRICS_EXPORTER` selects the metric exporters: `otlp`, `prometheus`, `none`, or a comma-separated list. The default is `otlp`.
+
+Each binary passes its service name and version in its `Config`. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override them as the OpenTelemetry SDK specification defines. `service.instance.id` is a random UUID unless `OTEL_RESOURCE_ATTRIBUTES` sets it. `Setup` returns the resource and `SetupMetrics` takes it, so traces and metrics share it.
 
 ## Behavior by Environment
 

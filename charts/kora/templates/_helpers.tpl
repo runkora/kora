@@ -314,6 +314,52 @@ Takes (dict "root" $ "name" "identity" "keys" (list "DB_PASSWORD" ...)).
 {{- end }}
 
 {{/*
+"true" when global.metrics.exporter names prometheus. The metrics port, the
+ServiceMonitors and the scrape NetworkPolicy render only then.
+*/}}
+{{- define "kora.metricsPrometheus" -}}
+{{- $names := list }}
+{{- range splitList "," .Values.global.metrics.exporter }}
+{{- $names = append $names (trim .) }}
+{{- end }}
+{{- if has "prometheus" $names }}true{{ end }}
+{{- end }}
+
+{{/*
+Telemetry env for a workload that exports metrics or traces: the metric
+exporters, and the pod UID, name and namespace as OpenTelemetry resource
+attributes. The pod UID is service.instance.id. Replicas exporting to one
+collector stay separate series. A key the workload's extraEnv sets is left to it.
+Takes (dict "root" $ "name" "<values key>").
+*/}}
+{{- define "kora.telemetryEnv" -}}
+{{- $set := list }}
+{{- range (index .root.Values .name).extraEnv }}
+{{- $set = append $set .name }}
+{{- end }}
+{{- if not (has "OTEL_METRICS_EXPORTER" $set) }}
+- name: OTEL_METRICS_EXPORTER
+  value: {{ .root.Values.global.metrics.exporter | quote }}
+{{- end }}
+{{- if not (has "OTEL_RESOURCE_ATTRIBUTES" $set) }}
+- name: POD_UID
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.uid
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: POD_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: "service.instance.id=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)"
+{{- end }}
+{{- end }}
+
+{{/*
 Rendered service config files (docs/adr/2026-10-06-rendered-service-config-files.md).
 A workload's modules map a config module (cmd/identity, internal/platform/storage)
 to the YAML the loader merges last; <values key>.configOverrides merges over them.

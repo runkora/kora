@@ -84,3 +84,45 @@ func TestApplyGoSetEnv(t *testing.T) {
 		t.Error("a malformed KORA_SAMPLING_RATE must fail")
 	}
 }
+
+func TestParseMetricExporters(t *testing.T) {
+	tests := []struct {
+		value   string
+		want    MetricExporters
+		wantErr bool
+	}{
+		{value: "", want: MetricExporters{OTLP: true}},
+		{value: "  ", want: MetricExporters{OTLP: true}},
+		{value: "otlp", want: MetricExporters{OTLP: true}},
+		{value: "prometheus", want: MetricExporters{Prometheus: true}},
+		{value: "none", want: MetricExporters{}},
+		{value: "prometheus,otlp", want: MetricExporters{OTLP: true, Prometheus: true}},
+		{value: " otlp , prometheus ", want: MetricExporters{OTLP: true, Prometheus: true}},
+		{value: "none,otlp", wantErr: true},
+		{value: "console", wantErr: true},
+		{value: "otlp,", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := parseMetricExporters(tt.value)
+		if (err != nil) != tt.wantErr || got != tt.want {
+			t.Errorf("parseMetricExporters(%q) = %+v, %v; want %+v, error %v", tt.value, got, err, tt.want, tt.wantErr)
+		}
+	}
+}
+
+// MetricExportersFromEnv selects otlp when OTEL_METRICS_EXPORTER is unset and
+// returns an error for an unknown exporter.
+func TestMetricExportersFromEnv(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "")
+	if got, err := MetricExportersFromEnv(); err != nil || got != (MetricExporters{OTLP: true}) {
+		t.Errorf("unset = %+v, %v; want otlp", got, err)
+	}
+	t.Setenv("OTEL_METRICS_EXPORTER", "prometheus")
+	if got, err := MetricExportersFromEnv(); err != nil || got != (MetricExporters{Prometheus: true}) {
+		t.Errorf("prometheus = %+v, %v", got, err)
+	}
+	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
+	if _, err := MetricExportersFromEnv(); err == nil {
+		t.Error("an unknown OTEL_METRICS_EXPORTER must return an error")
+	}
+}

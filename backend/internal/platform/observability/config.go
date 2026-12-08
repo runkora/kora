@@ -84,6 +84,44 @@ type ObservabilityConfig struct {
 	LogFormat string `yaml:"logFormat"`
 }
 
+// MetricExporters is the set of metric exporters a service runs.
+type MetricExporters struct {
+	OTLP       bool
+	Prometheus bool
+}
+
+// MetricExportersFromEnv reads OTEL_METRICS_EXPORTER, which the chart sets per workload.
+// Metrics setup reads it. A bad value is an error that fails startup.
+func MetricExportersFromEnv() (MetricExporters, error) {
+	return parseMetricExporters(os.Getenv("OTEL_METRICS_EXPORTER"))
+}
+
+// parseMetricExporters reads an OTEL_METRICS_EXPORTER value: otlp, prometheus,
+// none, or a comma-separated list. Empty means otlp, the OpenTelemetry SDK default.
+// An unknown name is an error. A typo must not drop a service's metrics.
+func parseMetricExporters(v string) (MetricExporters, error) {
+	if strings.TrimSpace(v) == "" {
+		return MetricExporters{OTLP: true}, nil
+	}
+	var m MetricExporters
+	names := strings.Split(v, ",")
+	for _, name := range names {
+		switch strings.TrimSpace(name) {
+		case "otlp":
+			m.OTLP = true
+		case "prometheus":
+			m.Prometheus = true
+		case "none":
+			if len(names) > 1 {
+				return MetricExporters{}, fmt.Errorf("OTEL_METRICS_EXPORTER %q combines none with other exporters", v)
+			}
+		default:
+			return MetricExporters{}, fmt.Errorf("OTEL_METRICS_EXPORTER %q names an unknown exporter %q", v, name)
+		}
+	}
+	return m, nil
+}
+
 // DefaultConfig holds the shared observability configuration loaded at startup.
 // Service binaries and the logging package read from this instead of
 // re-declaring platform tunables in every service config.

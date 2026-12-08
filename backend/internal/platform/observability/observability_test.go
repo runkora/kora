@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
@@ -38,7 +39,7 @@ func TestSetup(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -59,7 +60,7 @@ func TestSetupDevelopmentMode(t *testing.T) {
 		Environment:    "development",
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -92,7 +93,7 @@ func TestSetupProductionWithOTLP(t *testing.T) {
 		Environment:    "production",
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Skipf("OTLP endpoint not available: %v", err)
 	}
@@ -114,7 +115,7 @@ func TestSetupProductionNoOTLP(t *testing.T) {
 		Environment:    "production",
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() unexpected error for production without OTLP: %v", err)
 	}
@@ -136,7 +137,7 @@ func TestSetupDefaultSamplingRate(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -179,7 +180,7 @@ func TestSetupCustomSamplingRate(t *testing.T) {
 			defer restore()
 
 			ctx := context.Background()
-			shutdown, err := Setup(ctx, testConfig())
+			shutdown, _, err := Setup(ctx, testConfig())
 			if err != nil {
 				t.Fatalf("Setup() error = %v", err)
 			}
@@ -194,7 +195,7 @@ func TestSetupShutdown(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -215,7 +216,7 @@ func TestSetupShutdownTimeout(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -234,7 +235,7 @@ func TestTracerProviderGlobalSet(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -257,7 +258,7 @@ func TestPropagatorGlobalSet(t *testing.T) {
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -284,7 +285,7 @@ func TestSpanExportWithDevelopment(t *testing.T) {
 		Environment:    "development",
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -361,5 +362,54 @@ func TestCreateNoOpProvider(t *testing.T) {
 
 	if err := shutdown(ctx); err != nil {
 		t.Errorf("shutdown() error = %v", err)
+	}
+}
+
+// The resource takes service.instance.id and other attributes from
+// OTEL_RESOURCE_ATTRIBUTES, and OTEL_SERVICE_NAME replaces the configured name.
+func TestNewResourceFromEnv(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1,k8s.pod.name=gateway-0,k8s.namespace.name=kora-system")
+	t.Setenv("OTEL_SERVICE_NAME", "renamed")
+
+	res, err := newResource(context.Background(), testConfig())
+	if err != nil {
+		t.Fatalf("newResource() error = %v", err)
+	}
+	attrs := res.Set()
+	for key, want := range map[attribute.Key]string{
+		semconv.ServiceInstanceIDKey: "pod-uid-1",
+		semconv.K8SPodNameKey:        "gateway-0",
+		semconv.K8SNamespaceNameKey:  "kora-system",
+		semconv.ServiceNameKey:       "renamed",
+		semconv.ServiceVersionKey:    "1.0.0",
+	} {
+		if got, _ := attrs.Value(key); got.AsString() != want {
+			t.Errorf("%s = %q, want %q", key, got.AsString(), want)
+		}
+	}
+}
+
+// Without the environment each process gets its own random service.instance.id.
+func TestNewResourceDefaultInstanceID(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "")
+	t.Setenv("OTEL_SERVICE_NAME", "")
+
+	ids := map[string]bool{}
+	for range 2 {
+		res, err := newResource(context.Background(), testConfig())
+		if err != nil {
+			t.Fatalf("newResource() error = %v", err)
+		}
+		id, ok := res.Set().Value(semconv.ServiceInstanceIDKey)
+		if !ok || id.AsString() == "" {
+			t.Fatal("resource has no service.instance.id")
+		}
+		ids[id.AsString()] = true
+		if name, _ := res.Set().Value(semconv.ServiceNameKey); name.AsString() != "test-service" {
+			t.Errorf("service.name = %q, want test-service", name.AsString())
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("two resources share service.instance.id %v", ids)
 	}
 }

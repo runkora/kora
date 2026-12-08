@@ -27,14 +27,15 @@ type Config struct {
 }
 
 // Setup initializes OpenTelemetry tracing based on configuration.
-// Returns a shutdown function that must be called before application exit.
+// Returns a shutdown function that must be called before application exit,
+// and the process resource for [SetupMetrics], so traces and metrics carry one identity.
 //
 // Platform-wide tunables (OTLP endpoint, sampling rate, insecure flag) are
 // read from [DefaultConfig] automatically — callers only supply
 // service-identity fields and the shutdown timeout.
 //
 // TODO: Add OTLP retry logic with exponential backoff for network failures
-func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) error, err error) {
+func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) error, res *resource.Resource, err error) {
 	// Resolve sampling rate: platform default is authoritative.
 	samplingRate := 0.1 // fallback if platform config has no value
 	if DefaultConfig.SamplingRate != nil {
@@ -47,16 +48,9 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		shutdownTimeout = cfg.ShutdownTimeout
 	}
 
-	// Create resource with service information.
-	res, err := resource.New(ctx,
-		resource.WithAttributes(
-			semconv.ServiceName(cfg.ServiceName),
-			semconv.ServiceVersion(cfg.ServiceVersion),
-			semconv.DeploymentEnvironmentNameKey.String(cfg.Environment),
-		),
-	)
+	res, err = newResource(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create resource: %w", err)
+		return nil, nil, err
 	}
 
 	// Create appropriate trace exporter based on environment and platform config.
@@ -78,11 +72,11 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		exporter, err = createStdoutExporter()
 	default:
 		// No OTLP endpoint configured and not running locally: use no-op provider.
-		return createNoOpProvider(res), nil
+		return createNoOpProvider(res), res, nil
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Create tracer provider with the exporter
@@ -116,7 +110,26 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 			defer cancel()
 		}
 		return tp.Shutdown(ctx)
-	}, nil
+	}, res, nil
+}
+
+// newResource describes this process to every signal it exports.
+// service.instance.id defaults to a random UUID. Replicas sharing one collector need distinct values.
+// OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME override the defaults and the Config values.
+func newResource(ctx context.Context, cfg Config) (*resource.Resource, error) {
+	res, err := resource.New(ctx,
+		resource.WithService(),
+		resource.WithAttributes(
+			semconv.ServiceName(cfg.ServiceName),
+			semconv.ServiceVersion(cfg.ServiceVersion),
+			semconv.DeploymentEnvironmentNameKey.String(cfg.Environment),
+		),
+		resource.WithFromEnv(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create resource: %w", err)
+	}
+	return res, nil
 }
 
 // createStdoutExporter creates a stdout trace exporter for development.

@@ -3,6 +3,7 @@ package operator
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/probes"
@@ -37,6 +38,26 @@ func sandboxLikePod() *corev1.Pod {
 		},
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "sandbox-exec", Image: "x"}}},
 	}
+}
+
+// The identity-proxy exports traces as its own pod's instance.
+func TestMutate_IdentityProxyResourceAttributes(t *testing.T) {
+	pod := sandboxLikePod()
+	pod.Labels = map[string]string{}
+	if err := testMutator().mutate(pod, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range pod.Spec.InitContainers {
+		if c.Name != containerIdentityProxy {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == "OTEL_RESOURCE_ATTRIBUTES" && strings.Contains(e.Value, "service.instance.id=$(POD_UID)") {
+				return
+			}
+		}
+	}
+	t.Error("identity-proxy has no OTEL_RESOURCE_ATTRIBUTES with the pod UID")
 }
 
 // A sandbox's egress is brokered and never reaches the collector, so its

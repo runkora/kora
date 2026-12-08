@@ -194,7 +194,7 @@ func preflightConfig() preflight.Config {
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
 func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+	shutdown, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     oc.Current.Observability.ServiceName,
 		ServiceVersion:  oc.Current.App.Version,
 		Environment:     config.Environment(),

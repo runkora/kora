@@ -82,6 +82,25 @@
               "maximum": 1
             }
           }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "exporter": {
+              "type": "string",
+              "pattern": "^ *(none|(otlp|prometheus)( *, *(otlp|prometheus))*) *$"
+            },
+            "port": {
+              "type": "integer"
+            },
+            "scraperNamespace": {
+              "type": "string"
+            },
+            "serviceMonitor": {
+              "type": "object"
+            }
+          }
         }
       }
     },

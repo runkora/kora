@@ -11,16 +11,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-func TestNew_Disabled(t *testing.T) {
-	exp, err := New(Config{Enabled: false})
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-	if exp != nil {
-		t.Fatalf("New() with Enabled=false = %v, want nil", exp)
-	}
-}
-
 func TestNilExporter_IsSafe(t *testing.T) {
 	var exp *Exporter
 
@@ -32,16 +22,13 @@ func TestNilExporter_IsSafe(t *testing.T) {
 	}
 }
 
-func TestNew_EnabledServesMetrics(t *testing.T) {
-	exp, err := New(Config{
-		Enabled: true,
-		Port:    0,
-	})
+func TestNew_ServesMetrics(t *testing.T) {
+	exp, err := New(Config{Port: 0})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
 	if exp == nil {
-		t.Fatal("New() with Enabled=true returned nil Exporter")
+		t.Fatal("New() returned nil Exporter")
 	}
 
 	reader := exp.Reader()
@@ -62,7 +49,7 @@ func TestNew_EnabledServesMetrics(t *testing.T) {
 
 	srv := exp.Server(logging.NewDevelopmentLogger())
 	if srv == nil {
-		t.Fatal("Server() returned nil for an enabled Exporter")
+		t.Fatal("Server() returned nil")
 	}
 	if srv.Handler == nil {
 		t.Fatal("Server().Handler is nil")
@@ -81,14 +68,14 @@ func TestNew_EnabledServesMetrics(t *testing.T) {
 	}
 }
 
-func TestNew_EnabledAlwaysServesAtMetricsPath(t *testing.T) {
-	exp, err := New(Config{Enabled: true, Port: 0})
+func TestNew_ServesAtMetricsPath(t *testing.T) {
+	exp, err := New(Config{Port: 0})
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
 	srv := exp.Server(logging.NewDevelopmentLogger())
 	if srv == nil {
-		t.Fatal("Server() returned nil for an enabled Exporter")
+		t.Fatal("Server() returned nil")
 	}
 
 	req := httptest.NewRequest("GET", "/metrics", nil)

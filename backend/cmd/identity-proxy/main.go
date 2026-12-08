@@ -54,7 +54,7 @@ func mainRun() int {
 
 	// Observability (tracing + metrics). Failure is non-fatal for a sidecar —
 	// we log the error and continue without telemetry rather than refusing to start.
-	shutdownObs, err := observability.Setup(ctx, observability.Config{
+	shutdownObs, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     cfg.Observability.ServiceName,
 		ServiceVersion:  cfg.App.Version,
 		Environment:     config.Environment(),

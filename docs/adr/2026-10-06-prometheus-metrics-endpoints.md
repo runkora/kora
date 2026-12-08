@@ -154,6 +154,12 @@ A precise "active users" metric is a known, separate gap: no `last_seen`/`last_a
 
 ---
 
+## Amendments
+
+**Amendment 1 (2026-12-08): exporter selection and resource identity.** A service exports metrics through the exporters named in `OTEL_METRICS_EXPORTER`: `otlp`, `prometheus`, `none`, or a comma-separated list. The default is `otlp`. An unknown name, or `none` in a list, fails startup. The Prometheus listener starts only when `prometheus` is named. The chart renders `OTEL_METRICS_EXPORTER` from `global.metrics.exporter`. It replaces `global.metrics.enabled`. The metrics port, the ServiceMonitors and the scrape NetworkPolicy render only when it names `prometheus`. Every service sets `service.instance.id` on its metrics and trace resource. The chart sets it to the pod UID through `OTEL_RESOURCE_ATTRIBUTES`, with `k8s.pod.name` and `k8s.namespace.name`. kora-agents and the operator set the same on the session-manager and identity-proxy containers they build. A process without the variable gets a random UUID. Services read `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` as the OpenTelemetry SDK specification defines. A collector that receives OTLP from several replicas keeps one series per replica.
+
+---
+
 ## Related Decisions
 
 - [OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md)
@@ -162,4 +168,4 @@ A precise "active users" metric is a known, separate gap: no `last_seen`/`last_a
 - [Envoy ext_proc Sidecar for Transparent Platform Token Injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md): identity-proxy's deferred `/metrics` gap
 - [Service Mesh and Network Enforcement Infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md): the mTLS posture Decision's "Scrape path" accounts for
 
-**Last Updated:** 2026-10-14
+**Last Updated:** 2026-12-08

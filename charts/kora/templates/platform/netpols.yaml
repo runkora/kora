@@ -257,7 +257,7 @@ spec:
 {{- end }}
 {{- with .Values.global.metrics }}
 {{- if .scraperNamespace }}
-{{- if $.Values.global.metrics.enabled }}
+{{- if include "kora.metricsPrometheus" $ }}
 # Prometheus /metrics scrape traffic for every internal/platform/metrics
 # service, from the namespace named by global.metrics.scraperNamespace (empty
 # by default: nothing opens until an operator names where their scraper
@@ -287,7 +287,7 @@ spec:
 ---
 {{- end }}
 # The operator's own controller-runtime metrics (port 8080, fixed,
-# independent of global.metrics.enabled; see operator/deployment.yaml) are
+# independent of global.metrics.exporter; see operator/deployment.yaml) are
 # scraped the same way, but scoped to the operator's own pods: 8080 is also
 # identity's and kora-agents' real API port, so a rule on podSelector: {}
 # would open their application traffic to the scraper namespace too.

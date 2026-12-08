@@ -41,14 +41,18 @@ global:
     # trace ID goes, e.g. a Grafana Explore URL. Empty shows no link.
     traceUrlTemplate: ""
 
-  # Prometheus /metrics scrape endpoint, shared by every instrumented
-  # component (see docs/adr/2026-10-06-prometheus-metrics-endpoints.md). No
-  # component overrides enabled or port today; every one of the 10
-  # internal/platform/metrics services inherits these two values as-is. Port
-  # 9464 is the OTel Prometheus-exporter convention, kept distinct from 9090,
-  # which allow-mesh-sidecar already uses for policy-gateway's ext_authz port.
+  # Metric export for every instrumented component (see
+  # docs/adr/2026-10-06-prometheus-metrics-endpoints.md).
   metrics:
-    enabled: true
+    # -- The metric exporters, rendered to each workload's OTEL_METRICS_EXPORTER:
+    # otlp, prometheus, none, or a comma-separated list such as prometheus,otlp.
+    # otlp pushes to global.observability.otlpEndpoint. prometheus serves
+    # /metrics on port. The metrics port, the ServiceMonitors and the scrape
+    # NetworkPolicy render only when the list names prometheus.
+    exporter: otlp
+    # The Prometheus /metrics port. 9464 is the OTel Prometheus-exporter
+    # convention, kept distinct from 9090, which allow-mesh-sidecar already
+    # uses for policy-gateway's ext_authz port.
     port: 9464
     # The namespace running a scraper that reaches into kora-system (e.g.
     # Prometheus / Prometheus Operator / Grafana Alloy). Empty opens no
