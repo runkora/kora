@@ -105,8 +105,8 @@ else
   # next to the kora-network containers (Postgres, Redis, Dex) it adds itself.
   # The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
   DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
-  DOCKER_BRIDGE_IP="$(docker network inspect kora-network --format '{{(index .IPAM.Config 0).Gateway}}')"
-  DEX_IP="$(docker inspect kora-dex --format '{{with index .NetworkSettings.Networks "kora-network"}}{{.IPAddress}}{{end}}')"
+  DOCKER_BRIDGE_IP="$(docker network inspect kora-network --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
+  DEX_IP="$(docker inspect kora-dex --format '{{with index .NetworkSettings.Networks "kora-network"}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
   if [[ -z "${DOCKER_BRIDGE_IP}" || -z "${DEX_IP}" ]]; then
     echo "  ERROR: could not read the kora-network gateway or the kora-dex IP. Run: make dev-up"
     exit 1

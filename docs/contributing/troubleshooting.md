@@ -58,7 +58,7 @@ First, re-run the idempotent setup and check the identity logs:
 ```bash
 make up
 kubectl logs deployment/kora-identity -n kora-system -c kora-identity \
-  | grep -E 'OIDC provider initialized|hot-reload disabled|no tenants in registry'
+  | grep -E 'OIDC provider (initialized|reloaded)|hot-reload disabled|no tenants in registry'
 ```
 
 If the logs contain `too many open files`, the Docker VM has exhausted its inotify instances. kora uses file watchers to reload operator-managed configuration, including the tenant registry. `make up` raises the VM limit to 1024, but the setting is lost when the Docker VM restarts.
