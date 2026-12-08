@@ -39,7 +39,7 @@ import { SystemMark } from './trigger-event';
 import { useRunsQuery } from '../_hooks/use-runs-query';
 import { RunMark } from './run-mark';
 
-function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
+export function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
   return (
     <Stack direction="horizontal" justify="between" align="center">
       <Text size="caption" color="subtle">
@@ -66,7 +66,7 @@ function Mark({ p }: { p: Participant }) {
 const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '');
 
 /** People as an overlapping row of marks that opens to how each took part. */
-function PeopleStack({ run }: { run: RunView }) {
+export function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
   const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
@@ -150,7 +150,7 @@ function PeopleStack({ run }: { run: RunView }) {
 
 // ── Links ────────────────────────────────────────────────────────────────────
 
-function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
+export function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   if (!run.sources.length) return null;
   return (
     <Stack gap="cozy">
@@ -309,7 +309,7 @@ function Access({ actions }: { actions: string[] }) {
 }
 
 /** An icon centred on the first line of the text beside it, whatever that text's size. */
-function LeadIcon({ name }: { name: IconName }) {
+export function LeadIcon({ name }: { name: IconName }) {
   return (
     <Stack align="center" justify="center" shrink style={{ height: 20, width: 14 }}>
       <Icon name={name} size="2xs" color="subtle" label="" />
@@ -317,7 +317,7 @@ function LeadIcon({ name }: { name: IconName }) {
   );
 }
 
-function RunsOn({ run }: { run: RunView }) {
+export function RunsOn({ run }: { run: RunView }) {
   const r = run.record;
   const [provider, model] = run.model.includes('/') ? run.model.split('/') : ['', run.model];
   const image = r?.sandbox?.image.split('/').pop() ?? '';
@@ -369,7 +369,7 @@ function RunsOn({ run }: { run: RunView }) {
   );
 }
 
-function Spend({ run }: { run: RunView }) {
+export function Spend({ run }: { run: RunView }) {
   const r = run.record;
   if (!r) return null;
   return (
@@ -389,7 +389,7 @@ function Spend({ run }: { run: RunView }) {
 }
 
 /** The run's grades, read once it has ended. */
-function Grades({ run }: { run: RunView }) {
+export function Grades({ run }: { run: RunView }) {
   const ctx = useRunContext();
   const grades = useRunGrades(
     run.id,

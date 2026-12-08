@@ -92,7 +92,7 @@ interface OpenFileProps {
 }
 
 /** SKILL.md, or the file picked in the tree. Markdown gets Rendered and Raw; any other file is plain text. */
-function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
+export function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
   const [view, setView] = useState<MarkdownView>('rendered');
   const isSkillMd = path === SKILL_MD;
   const isMarkdown = path.toLowerCase().endsWith('.md');
