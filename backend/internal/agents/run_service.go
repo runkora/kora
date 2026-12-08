@@ -1391,7 +1391,7 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 		}
 	}
 	sandbox, err := s.k8s.ProvisionSandbox(ctx, *run, at.Slug, namespace, spec)
-	s.recordSandboxLimit(ctx, run.TenantID, spec.Limit, sandbox, err)
+	s.recordSandboxRefusal(ctx, run, spec.Limit, switching, err)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errProvisionPod, fmt.Errorf("provision sandbox pod: %w", err))
 	}
@@ -1414,6 +1414,16 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 		logging.Field{Key: "endpoint", Value: sandbox.Endpoint},
 	)
 	return sandbox, nil
+}
+
+// restoreRunEnvironment writes the environment the run record held before a replacement recorded its target.
+func (s *RunService) restoreRunEnvironment(ctx context.Context, run *Run) {
+	if err := s.envs.SetRunEnvironment(ctx, run.ID, run.EnvironmentID); err != nil {
+		s.logger.Warn(ctx, "restoring the run's environment failed",
+			logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // chooseSandbox resolves the environment and spec of the run's next sandbox.

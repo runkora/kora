@@ -28,7 +28,7 @@ func TestPostgres_SandboxLimitLock(t *testing.T) {
 	)
 	for range attempts {
 		wg.Go(func() {
-			err := r.WithSandboxLock(ctx, tenant, func(context.Context) error {
+			err := r.WithSandboxLock(ctx, tenant, func(ctx context.Context) error {
 				mu.Lock()
 				current := pods
 				mu.Unlock()

@@ -53,27 +53,40 @@ func (s *RunService) sandboxLimit(tenantID string) *SandboxLimit {
 		Guard: func(ctx context.Context, fn func(ctx context.Context) error) error {
 			return s.sandboxLimiter.WithSandboxLock(ctx, tenantID, fn)
 		},
+		Crossed: func(ctx context.Context, before int64) {
+			if err := s.sandboxLimiter.RecordSandboxCrossed(ctx, tenantID, before, int64(*l.ConcurrentSandboxes)); err != nil {
+				s.logLimitEventFailed(ctx, err)
+			}
+		},
 	}
 }
 
-// recordSandboxLimit records the limit events of a provision. A refusal records its exceeded
-// event. A pod this call created records the thresholds it passed. Neither fails the call.
-func (s *RunService) recordSandboxLimit(ctx context.Context, tenantID string, limit *SandboxLimit, sandbox Sandbox, err error) {
+// recordSandboxRefusal records the exceeded event of a provision the limit refused. A refused replacement
+// leaves the run its old sandbox, so the environment recorded for the attempt goes back to the one the run
+// had. A start that fails after admission keeps the target. The thresholds of a pod the call created are
+// recorded by SandboxLimit.Crossed, right after the create. None of it fails the call.
+func (s *RunService) recordSandboxRefusal(ctx context.Context, run *Run, limit *SandboxLimit, switching bool, err error) {
 	if limit == nil {
 		return
 	}
-	var recorded error
-	if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-		recorded = s.sandboxLimiter.RecordLimitExceeded(ctx, tenantID, exceeded)
-	} else if err == nil && sandbox.Created {
-		recorded = s.sandboxLimiter.RecordSandboxCrossed(ctx, tenantID, sandbox.SandboxesBefore, limit.Max)
+	exceeded, ok := errors.AsType[*limits.ExceededError](err)
+	if !ok {
+		return
 	}
-	if recorded != nil {
-		s.logger.Warn(ctx, "limit.event_failed",
-			logging.Field{Key: "limit", Value: limits.ConcurrentSandboxes},
-			logging.Field{Key: "error", Value: recorded.Error()},
-		)
+	if recorded := s.sandboxLimiter.RecordLimitExceeded(ctx, run.TenantID, exceeded); recorded != nil {
+		s.logLimitEventFailed(ctx, recorded)
 	}
+	if switching {
+		s.restoreRunEnvironment(ctx, run)
+	}
+}
+
+// logLimitEventFailed logs a limit event that could not be recorded.
+func (s *RunService) logLimitEventFailed(ctx context.Context, err error) {
+	s.logger.Warn(ctx, "limit.event_failed",
+		logging.Field{Key: "limit", Value: limits.ConcurrentSandboxes},
+		logging.Field{Key: "error", Value: err.Error()},
+	)
 }
 
 // sandboxSizeRefusal checks the size of the run's next sandbox against the tenant's cap. An
