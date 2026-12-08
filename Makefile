@@ -739,7 +739,8 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@echo "$(COLOR_YELLOW)Resolving Docker container IPs...$(COLOR_RESET)"
 	@bash scripts/cluster/resolve-docker-ips.sh
 	@echo "$(COLOR_YELLOW)Applying the reference Helmfile (SPIRE, Istio, kora)...$(COLOR_RESET)"
-	@cd deploy/reference && helmfile -e local apply
+	@# A first install has nothing to diff against, and diffing it took about 90 s.
+	@cd deploy/reference && helmfile -e local apply --skip-diff-on-install
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
 	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
