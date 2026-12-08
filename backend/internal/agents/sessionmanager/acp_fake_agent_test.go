@@ -40,7 +40,7 @@ type fakeACPAgent struct {
 	caps      map[string]any // initialize agentCapabilities
 	initMeta  map[string]any // initialize top-level _meta
 	onRequest map[string]func(a *fakeACPAgent, id, params json.RawMessage)
-	preamble  string // written to stdout as the process starts
+	preamble  string // written to stdout as the process starts, before any response
 	stderr    string
 	// stderrAtExit writes stderr to a real pipe as the process exits, and Wait closes the read end as os/exec does.
 	// Lines the runner has not read by then are lost.
@@ -90,7 +90,13 @@ func (a *fakeACPAgent) spawner() acpSpawner {
 			}
 		}
 		if a.preamble != "" {
-			go a.writeLine([]byte(a.preamble))
+			// Take the write lock before returning so no response can precede the preamble;
+			// the goroutine writes it, then releases the lock.
+			a.wmu.Lock()
+			go func() {
+				defer a.wmu.Unlock()
+				_, _ = a.fromAgent.Write(append([]byte(a.preamble), '\n'))
+			}()
 		}
 		return &fakeACPProc{a: a}, nil
 	}
