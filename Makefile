@@ -44,6 +44,10 @@ REDIS_HOST ?= localhost
 REDIS_PORT ?= 6379
 REDIS_PASSWORD ?= kora
 
+# The local development domain: the dashboard at <domain>, the API at api.<domain>, Dex at dex.<domain>:5556.
+# Distinct domains let one browser reach several dev clusters. override applies the default to an empty command-line value too.
+override KORA_LOCAL_DOMAIN := $(or $(KORA_LOCAL_DOMAIN),local.runkora.io)
+
 # Database connection string
 DB_URL=postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
 
@@ -422,7 +426,7 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
 	@docker compose up -d --wait postgres redis glauth dex port-proxy
 	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
-	@echo "  Dex OIDC issuer:  https://dex.local.runkora.io:5556/dex"
+	@echo "  Dex OIDC issuer:  https://dex.$(KORA_LOCAL_DOMAIN):5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
 	@echo "  Client ID:        kora-local  (no secret — public client)"
 	@echo ""
@@ -462,8 +466,8 @@ install-tools-cluster: ## Install cluster tooling (k3d, kubectl, helm, helmfile,
 up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, LGTM, SPIRE + Istio + kora (schema applied by the chart's migrate hook), tenants. Idempotent.
 	@echo ""
 	@echo "$(COLOR_GREEN)✓ kora is up$(COLOR_RESET)"
-	@echo "  Dashboard:   https://local.runkora.io"
-	@echo "  Backend API: https://api.local.runkora.io"
+	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
+	@echo "  Backend API: https://api.$(KORA_LOCAL_DOMAIN)"
 	@echo ""
 	@echo "$(COLOR_BLUE)Next: 'make auth' for a token, 'make redeploy SERVICE=<name>' to iterate$(COLOR_RESET)"
 
@@ -738,8 +742,8 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@cd deploy/reference && helmfile -e local apply
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
 	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
-	@echo "  Dashboard:   https://local.runkora.io"
-	@echo "  Backend API: https://api.local.runkora.io"
+	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
+	@echo "  Backend API: https://api.$(KORA_LOCAL_DOMAIN)"
 	@echo "  (HTTP on :8880 redirects to HTTPS)"
 	@echo "$(COLOR_YELLOW)Next: 'make cluster-deploy' to register tenants and deploy workloads$(COLOR_RESET)"
 
@@ -757,7 +761,10 @@ grafana: ## Open the local Grafana on http://localhost:3000 (port-forward; Ctrl-
 cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads (builds tenant images only if absent)
 	@echo "$(COLOR_YELLOW)Deploying tenant workloads...$(COLOR_RESET)"
 	@echo "$(COLOR_YELLOW)Registering tenants (applying KoraTenant CRs)...$(COLOR_RESET)"
-	@kubectl apply -f deploy/local/tenants/
+	@# The tenant manifests name the default Dex host. A custom KORA_LOCAL_DOMAIN swaps it in.
+	@for f in deploy/local/tenants/*.yaml; do \
+		sed 's|//dex\.local\.runkora\.io:|//dex.$(KORA_LOCAL_DOMAIN):|' "$$f" | kubectl apply -f - || exit 1; \
+	done
 	@echo "  Waiting for tenant namespaces (operator provisioning)..."
 	@until kubectl get namespace kora-tenant-example &>/dev/null; do sleep 3; done
 	@echo "  Waiting for the operator to write the tenant registry ConfigMap..."
@@ -1351,7 +1358,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for *.local.runkora.io (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (installs mkcert + CA if needed)
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 

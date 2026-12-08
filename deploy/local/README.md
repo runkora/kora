@@ -21,10 +21,10 @@ The operator derives `kora-tenants` in `kora-system` from `KoraTenant` resources
 
 ## Adding or Updating a Tenant
 
-Add or edit an `KoraTenant` resource in `tenants/`, then apply it:
+Add or edit an `KoraTenant` resource in `tenants/`, then apply it. `make cluster-deploy` applies every file in `tenants/` with the Dex host for `KORA_LOCAL_DOMAIN`:
 
 ```bash
-kubectl apply -f deploy/local/tenants/example.yaml
+make cluster-deploy
 ```
 
 ## Connections and Integrations

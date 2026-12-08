@@ -129,7 +129,7 @@ fi
 # ── Patch CoreDNS ──────────────────────────────────────────────────────────
 # Two problems to solve:
 #
-# 1. *.local.runkora.io hostnames: on the host Mac, dnsmasq resolves
+# 1. *.$KORA_LOCAL_DOMAIN hostnames: the public wildcard record resolves
 #    these to 127.0.0.1, but inside k3d pods 127.0.0.1 is the pod itself.
 #    We add a custom server block via the coredns-custom ConfigMap so k3d's
 #    own Corefile is never modified.
@@ -138,7 +138,10 @@ fi
 #    rule points CoreDNS to 127.0.0.11 (Docker's embedded DNS), but from inside
 #    CoreDNS's own container that address is unreachable. We inject these into
 #    CoreDNS's NodeHosts file, which the hosts plugin resolves in-process.
-step "Patching CoreDNS for local.runkora.io hostnames and Docker service IPs"
+#
+# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
+DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
+step "Patching CoreDNS for ${DOMAIN} hostnames and Docker service IPs"
 
 DOCKER_BRIDGE_IP="$(docker network inspect kora-network \
   --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo "")"
@@ -175,12 +178,12 @@ fi
 
 ok "Docker bridge gateway: ${DOCKER_BRIDGE_IP}, Dex: ${DEX_IP}, Postgres: ${POSTGRES_IP}, Redis: ${REDIS_IP}"
 
-# Custom server block for *.local.runkora.io zone resolution.
-KORA_SERVER_BLOCK="local.runkora.io:53 {
+# Custom server block for the local domain's zone.
+KORA_SERVER_BLOCK="${DOMAIN}:53 {
     hosts {
-      ${DEX_IP} dex.local.runkora.io
-      ${DOCKER_BRIDGE_IP} local.runkora.io
-      ${DOCKER_BRIDGE_IP} api.local.runkora.io
+      ${DEX_IP} dex.${DOMAIN}
+      ${DOCKER_BRIDGE_IP} ${DOMAIN}
+      ${DOCKER_BRIDGE_IP} api.${DOMAIN}
       fallthrough
     }
     forward . /etc/resolv.conf
@@ -189,7 +192,7 @@ KORA_SERVER_BLOCK="local.runkora.io:53 {
 
 kubectl create configmap coredns-custom \
   --namespace kube-system \
-  --from-literal=local.runkora.io.server="${KORA_SERVER_BLOCK}" \
+  --from-literal="${DOMAIN}.server=${KORA_SERVER_BLOCK}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # Inject kora-postgres and kora-redis into NodeHosts so the hosts plugin
@@ -209,7 +212,7 @@ kubectl get configmap coredns -n kube-system -o json \
 # Restart CoreDNS to pick up all changes immediately.
 kubectl rollout restart deployment/coredns -n kube-system
 kubectl rollout status deployment/coredns -n kube-system --timeout=60s
-ok "CoreDNS patched: dex → ${DEX_IP}, local.runkora.io → ${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
+ok "CoreDNS patched: dex → ${DEX_IP}, ${DOMAIN} → ${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
 
 # ── Summary ───────────────────────────────────────────────────────────────
 echo ""
