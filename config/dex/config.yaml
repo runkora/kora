@@ -38,7 +38,7 @@ web:
   # allowedOrigins lets the browser fetch Dex's OIDC discovery document and
   # token endpoints from a different origin (the Next.js dev server).
   # Required because oidc-client-ts runs in the browser at http://localhost:3000
-  # and makes cross-origin requests to https://dex.local.runkora.io:5556.
+  # and makes cross-origin requests to https://dex.<KORA_LOCAL_DOMAIN>:5556.
   allowedOrigins:
     - http://localhost:3000
     - https://{{ .Env.KORA_LOCAL_DOMAIN }}

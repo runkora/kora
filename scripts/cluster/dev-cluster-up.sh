@@ -129,7 +129,7 @@ fi
 # ── Patch CoreDNS ──────────────────────────────────────────────────────────
 # Two problems to solve:
 #
-# 1. *.local.runkora.io hostnames: on the host Mac, dnsmasq resolves
+# 1. *.$KORA_LOCAL_DOMAIN hostnames: on the host Mac, dnsmasq resolves
 #    these to 127.0.0.1, but inside k3d pods 127.0.0.1 is the pod itself.
 #    We add a custom server block via the coredns-custom ConfigMap so k3d's
 #    own Corefile is never modified.
@@ -138,7 +138,7 @@ fi
 #    rule points CoreDNS to 127.0.0.11 (Docker's embedded DNS), but from inside
 #    CoreDNS's own container that address is unreachable. We inject these into
 #    CoreDNS's NodeHosts file, which the hosts plugin resolves in-process.
-step "Patching CoreDNS for local.runkora.io hostnames and Docker service IPs"
+step "Patching CoreDNS for ${KORA_LOCAL_DOMAIN:-local.runkora.io} hostnames and Docker service IPs"
 
 DOCKER_BRIDGE_IP="$(docker network inspect kora-network \
   --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo "")"

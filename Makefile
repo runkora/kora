@@ -1358,7 +1358,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for *.local.runkora.io (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (installs mkcert + CA if needed)
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-tls.sh — Generate a TLS certificate for *.local.runkora.io
+# setup-tls.sh — Generate a TLS certificate for $KORA_LOCAL_DOMAIN and *.$KORA_LOCAL_DOMAIN
 #
 # macOS (primary):
 #   Uses mkcert to generate a browser-trusted wildcard certificate.
