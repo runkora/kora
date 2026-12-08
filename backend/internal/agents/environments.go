@@ -155,6 +155,26 @@ func (s EnvironmentSize) positive() error {
 	return nil
 }
 
+// clampedTo returns the size with each dimension lowered to limit's where limit's is a
+// smaller quantity. An empty or unparseable limit dimension leaves the dimension as it is.
+func (s EnvironmentSize) clampedTo(limit EnvironmentSize) EnvironmentSize {
+	lower := func(value, bound string) string {
+		v, err := resource.ParseQuantity(value)
+		if err != nil {
+			return value
+		}
+		if b, err := resource.ParseQuantity(bound); err == nil && b.Cmp(v) < 0 {
+			return bound
+		}
+		return value
+	}
+	return EnvironmentSize{
+		CPU:    lower(s.CPU, limit.CPU),
+		Memory: lower(s.Memory, limit.Memory),
+		Disk:   lower(s.Disk, limit.Disk),
+	}
+}
+
 // withDefaults fills each empty dimension from def.
 func (s EnvironmentSize) withDefaults(def EnvironmentSize) EnvironmentSize {
 	if s.CPU == "" {
@@ -312,9 +332,18 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	return s.repo.ListEnvironments(ctx, tenantFromContext(ctx))
 }
 
-// Sizes are the install's default and maximum environment sizes.
-func (s *EnvironmentService) Sizes() EnvironmentSizes {
-	return s.cfg.EnvironmentSizes
+// SizesFor is the default and maximum environment size the tenant can use. Each maximum
+// dimension is the smaller of the install-wide maximum and the tenant's sandbox size cap,
+// and the default is clamped to that maximum. A tenant with no cap gets the install's sizes.
+func (s *EnvironmentService) SizesFor(tenantID string) EnvironmentSizes {
+	sizes := s.cfg.EnvironmentSizes
+	capped := sandboxSizeCap(s.tenantLimits, tenantID)
+	if capped == nil {
+		return sizes
+	}
+	sizes.Max = sizes.Max.clampedTo(EnvironmentSize{CPU: capped.CPU, Memory: capped.Memory, Disk: capped.Disk})
+	sizes.Default = sizes.Default.clampedTo(sizes.Max)
+	return sizes
 }
 
 // UpdateEnvironment replaces an environment's fields and recompiles the grants

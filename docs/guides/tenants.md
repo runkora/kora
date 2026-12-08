@@ -147,6 +147,8 @@ kora counts the tenant's sandbox pods when a run asks for a sandbox. Finished an
 
 A declared environment over a cap reports the `Invalid` outcome with that message. An environment saved before you lowered the cap stays as it is, and a run that asks for a sandbox in it is refused at provision with the same error until you edit the environment or raise the cap. That includes the built-in default environment when its size is above the cap.
 
+`GET /api/v1/environment-sizes` returns the default and maximum size for the calling tenant. Each maximum dimension is the smaller of the tenant's cap and the install-wide maximum, and the default size is lowered to that maximum. The console size picker reads it.
+
 ### Placement and scheduling
 
 `placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`. `poolSize` is at most `1000`, each toleration needs a `key`, and a node selector holds at most 32 entries. The operator ignores the whole placement when a node selector has an invalid label key or value, or a toleration has an invalid label key, an unknown operator or effect, an `Equal` value that is not a valid label value, an `Exists` operator with a value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition, and the tenant keeps the install-wide placement for every field, including `poolSize` and `warming`.
