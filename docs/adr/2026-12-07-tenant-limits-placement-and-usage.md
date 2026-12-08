@@ -124,7 +124,7 @@ The response is 403 with `{"code":"LIMIT_EXCEEDED","message":"the tenant limit o
 
 ### Decision 5: Concurrent Sandboxes
 
-A sandbox is a pod with no database row (`backend/internal/agents/k8s.go:437`). `RunService.ProvisionSandbox` (`run_service.go:1249`) takes the tenant sandbox lock and lists pods by the sandbox label in the tenant namespace. It refuses when the count is at the limit and otherwise creates the pod. The lock is a transaction-scoped advisory lock. It covers the list and the create call and is released before `waitForPodReady`. Pods in `Succeeded` or `Failed` phase and pods with a deletion timestamp do not count, and a `replace` excludes the pod it replaces. Headroom and wake-reserve pods carry no sandbox label. A run whose pod already exists is exempt, and a retry hits the same pod name. The lock serializes all kora-agents replicas and the count does not overshoot.
+A sandbox is a pod with no database row (`backend/internal/agents/k8s.go:437`). `RunService.ProvisionSandbox` (`run_service.go:1249`) takes the tenant sandbox lock and lists pods by the sandbox label in the tenant namespace. It refuses when the count is at the limit and otherwise creates the pod. The lock is a transaction-scoped advisory lock. It covers the list and the create call and is released before `waitForPodReady`. Pods in `Succeeded` or `Failed` phase and pods with a deletion timestamp do not count, and a `replace` excludes the pod it replaces. Headroom and wake-reserve pods carry no sandbox label. A run that reuses a pod already counted is exempt, and a retry hits the same pod name. Recreating a pod that does not count, such as a `Failed` pod that `replaceIfDeadSandboxPod` (`backend/internal/agents/k8s.go:734-759`) replaces, takes a free slot like any other create. The lock serializes all kora-agents replicas and the count does not overshoot.
 
 **Option A (chosen):** Count pods through the Kubernetes API. The pod is the thing that holds capacity.
 
@@ -181,7 +181,7 @@ A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It
 
 The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go:234`). The `level` values are `50`, `80` and `100`.
 
-The threshold event publishes inside the create transaction under the tenant lock. The crossing test is `before < level <= after`, and the lock makes it exact. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again.
+The threshold event publishes inside the create transaction under the tenant lock. The crossing test is `before < level <= after`, and the lock makes creates exact against each other. Deletes of agents, triggers and roles take the same tenant lock before they remove the row. A delete cannot commit between the count and the insert of a create. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide a crossing. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again.
 
 A refusal aborts the create transaction. The `exceeded` event therefore publishes in a separate short transaction with `PublishOnce` and a key of tenant, limit and UTC minute. A tenant that retries a refused create records at most one event a minute.
 
