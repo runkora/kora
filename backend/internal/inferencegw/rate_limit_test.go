@@ -490,3 +490,27 @@ func TestRateLimit_RefusalLogsOncePerTenantPerWindow(t *testing.T) {
 		t.Errorf("%d log lines after the next window, want 3", got)
 	}
 }
+
+// The response layer adds no log line for a refusal: the service logs it once per window, and a retry flood
+// must not write a warning per request on the gateway that is shedding load.
+func TestRateLimit_ResponseLayerLogsNothing(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	lim := &stubLimiter{allow: false, retry: 25 * time.Second}
+	svc, _, _ := rateLimitedService(t, fakeLimitSource{"tenant-1": rpm(30)}, lim)
+	c := &Controller{svc: svc, logger: logging.NewLoggerWithOutput(&buf)}
+
+	chat := `{"model":"anthropic/claude-sonnet-4-6","messages":[{"role":"user","content":"hi"}]}`
+	messages := `{"model":"anthropic/claude-sonnet-4-6","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`
+	for range 20 {
+		if rec := postAs(c.handleChatCompletions, chat); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("chat status = %d", rec.Code)
+		}
+		if rec := postAs(c.handleMessages, messages); rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("messages status = %d", rec.Code)
+		}
+	}
+	if buf.Len() != 0 {
+		t.Errorf("the controller logged %d bytes for refused requests: %s", buf.Len(), buf.String())
+	}
+}

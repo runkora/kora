@@ -54,6 +54,20 @@ func ErrorResponse(ctx context.Context, w http.ResponseWriter, logger logging.Lo
 	JSON(ctx, w, logger, apiErr.StatusCode, apiErr)
 }
 
+// QuietError is implemented by an error whose refusals are counted and logged by the code that raises
+// them, so the response layer does not log each one. A client that retries a rate limit refusal in a loop
+// would otherwise write a warning per request on the component that is shedding load.
+type QuietError interface {
+	error
+	Quiet() bool
+}
+
+// IsQuiet reports whether err, or an error it wraps, is a QuietError that asks for no response log line.
+func IsQuiet(err error) bool {
+	q, ok := errors.AsType[QuietError](err)
+	return ok && q.Quiet()
+}
+
 // RecordError adds the error attributes to the current trace span and logs the
 // error, as ErrorResponse does, without writing a response. Handlers that
 // render errors in their own wire format call it before writing.
@@ -71,6 +85,11 @@ func RecordError(ctx context.Context, logger logging.Logger, apiErr *APIError, u
 
 	if underlyingErr != nil {
 		span.RecordError(underlyingErr)
+	}
+
+	// A refusal that a caller can repeat in a loop logs for itself, once per window.
+	if IsQuiet(underlyingErr) {
+		return
 	}
 
 	// Log based on severity
