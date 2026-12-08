@@ -1,6 +1,6 @@
 # Tenant Limits, Placement and Usage
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-07  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Tenant Limits and Fair Scheduling](../prd/tenant-limits-and-fair-scheduling.md).  

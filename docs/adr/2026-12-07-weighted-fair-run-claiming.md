@@ -1,6 +1,6 @@
 # Weighted Fair Run Claiming
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-07  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Tenant Limits and Fair Scheduling](../prd/tenant-limits-and-fair-scheduling.md). Pending runs are claimed across tenants in proportion to each tenant's weight, and a tenant at its concurrent run limit is skipped.  
@@ -33,7 +33,7 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 ## Decision
 
-**Chosen Option:** Option B, persisted virtual time.
+**Chosen Option:** Option B, persisted virtual time. Virtual time is a counter kept for each tenant that rises when the tenant claims a run, and the claim serves the lowest value first. A stride is the amount it rises for one claimed run. A tenant with a higher weight has a smaller stride and rises more slowly.
 
 ### Decision 1: Algorithm
 
@@ -94,7 +94,7 @@ type TenantClaimConfig struct {
 
 ### Decision 4: Release and the Hard Check
 
-A claim charges the tenant at claim time. `ReleaseRunClaim` keeps its signature (`postgres.go:772`) and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at V. A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`). The kept charge is capped at 16 strides above V. A tenant that cannot be placed ranks behind the tenants that can, and a recovered tenant waits for at most that many other claims. `ReclaimStaleRunClaims` (`postgres.go:791`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error. A pending run that no worker has claimed waits in the queue for as long as capacity takes, and the stale-run reaper leaves it alone. The reaper fails a pending run only when its claim has gone stale. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `postgres.go:1097`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
+A claim charges the tenant at claim time. `ReleaseRunClaim` keeps its signature (`postgres.go:772`) and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at V. A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`). The kept charge is capped at `unplacedChargeCap` strides above V, set as `agents.scheduling.unplacedChargeCap`. A tenant that cannot be placed ranks behind the tenants that can, and a recovered tenant waits for at most that many other claims. The cap has two criteria. First, an unplaceable tenant of equal weight does not reduce a healthy tenant below its fair share of claims. This protects a healthy tenant that has few runs due while an unplaceable tenant retries every poll interval. Second, a normal placement delay, such as a scale-up of up to the p90 pod ready time, does not cost the tenant its turn. One run that waits that long keeps its rank. The value follows from both: the larger of the worker slots (`workerConcurrency` times the replicas of kora-agents) and the p90 pod ready time divided by the poll interval, rounded up. With 16 worker slots on one replica, a 33 second p90 and a 1 second poll interval, that is 33, and 33 is the default. The process does not see the replica count. An install that runs more than two replicas raises the value to the worker slots in total. The worker slots term keeps the cap from binding when every contender has a deep backlog, and the pod ready term lets a run that waits through a scale-up recover. Measured results: to be recorded. `ReclaimStaleRunClaims` (`postgres.go:791`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error. A pending run that no worker has claimed waits in the queue for as long as capacity takes, and the stale-run reaper leaves it alone. The reaper fails a pending run only when its claim has gone stale. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `postgres.go:1097`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
 
 ### Decision 5: Threshold Events
 
