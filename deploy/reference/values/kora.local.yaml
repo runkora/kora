@@ -47,6 +47,11 @@ opaGateway:
   bundlePolling:
     minDelaySeconds: 5
     maxDelaySeconds: 10
+  # Nothing disrupts the local cluster, so a second replica only holds resources.
+  replicas: 1
+
+koraEvents:
+  replicas: 1
 
 agents:
   # Local VM kernels may lack Landlock. Agents run with what the kernel supports.
