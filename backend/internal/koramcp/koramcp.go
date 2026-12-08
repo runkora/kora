@@ -128,7 +128,6 @@ var accessNouns = map[string]string{
 	"pats.":                    "API keys",
 	"events.":                  "platform events",
 	"integrations.":            "integrations",
-	"tenant.":                  "the tenant usage",
 	"analytics.":               "usage analytics",
 }
 

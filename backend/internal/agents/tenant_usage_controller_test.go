@@ -71,41 +71,16 @@ func (a activeTenants) TenantLimits(id string) (declarative.Limits, bool) {
 	return l, ok
 }
 
-// passThrough stands in for the delegation middleware of a caller that sends no delegation.
-var passThrough = mw.NewMiddleware(func(next http.Handler) http.Handler { return next })
-
-// delegationFromHeader stands in for delegation verification: X-Delegation puts a delegation in the context.
-var delegationFromHeader = mw.NewMiddleware(func(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Delegation") != "" {
-			r = r.WithContext(policy.WithDelegation(r.Context(), &policy.DelegationClaims{}))
-		}
-		next.ServeHTTP(w, r)
-	})
-})
-
-// delegatedAgentEvaluator allows platform:limits:read to a delegated agent only when its request carries a
-// delegation, as the policy service refuses a delegated agent's grant without one.
-type delegatedAgentEvaluator struct{ allowAllEvaluator }
-
-func (delegatedAgentEvaluator) Check(ctx context.Context, in policy.CheckInput) (policy.Result, error) {
-	return policy.Result{Allow: policy.DelegationFromContext(ctx) != nil}, nil
-}
-
 func usageServer(t *testing.T, reader tenantUsageReader) *httptest.Server {
 	t.Helper()
-	return usageServerWith(t, reader, passThrough, limitsReadEvaluator{holders: map[string]bool{"admin": true}})
+	return usageServerFor(t, reader, activeTenants{ids: []string{"acme", "other"}})
 }
 
-func usageServerWith(t *testing.T, reader tenantUsageReader, delegation mw.Middleware, eval policy.Evaluator) *httptest.Server {
-	t.Helper()
-	return usageServerFor(t, reader, activeTenants{ids: []string{"acme", "other"}}, delegation, eval)
-}
-
-func usageServerFor(t *testing.T, reader tenantUsageReader, tenants activeTenants, delegation mw.Middleware, eval policy.Evaluator) *httptest.Server {
+func usageServerFor(t *testing.T, reader tenantUsageReader, tenants activeTenants) *httptest.Server {
 	t.Helper()
 	logger := logging.NewLoggerWithOutput(io.Discard)
-	c := NewTenantUsageController(reader, tenants, claimsFromHeaders, delegation, eval, usageRoutes, "", logger)
+	eval := limitsReadEvaluator{holders: map[string]bool{"admin": true}}
+	c := NewTenantUsageController(reader, tenants, claimsFromHeaders, eval, usageRoutes, "", logger)
 	srv := httptest.NewServer(api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "", nil, c).Handler)
 	t.Cleanup(srv.Close)
 	return srv
@@ -216,7 +191,7 @@ func TestTenantUsageReportsConfiguredLimits(t *testing.T) {
 			"bare":  {Agents: new(int32(3))},
 		},
 	}
-	srv := usageServerFor(t, &usageByTenant{}, tenants, passThrough, limitsReadEvaluator{holders: map[string]bool{"admin": true}})
+	srv := usageServerFor(t, &usageByTenant{}, tenants)
 	for tenant, want := range map[string]string{
 		"acme": `{"usage":{},"configured":{"requestsPerMinute":600,"sandboxSize":{"cpu":"2","memory":"4Gi"}}}`,
 		"bare": `{"usage":{},"configured":{}}`,
@@ -244,38 +219,5 @@ func TestTenantUsageNeedsATenantAndAReadableStatus(t *testing.T) {
 	failing := usageServer(t, &usageByTenant{err: errors.New("api down")})
 	if code, _ := getTenantUsage(t, failing, "acme", "admin"); code != http.StatusInternalServerError {
 		t.Errorf("an unreadable status: status = %d, want 500", code)
-	}
-}
-
-// A delegated agent reads usage when its delegation reaches scope enforcement, and is refused without it.
-func TestTenantUsageDelegatedAgent(t *testing.T) {
-	reader := &usageByTenant{usage: map[string]map[string]limits.Usage{"acme": {limits.Agents: {Used: 1}}}}
-	srv := usageServerWith(t, reader, delegationFromHeader, delegatedAgentEvaluator{})
-	for name, tc := range map[string]struct {
-		delegation string
-		want       int
-	}{
-		"with a delegation":    {"yes", http.StatusOK},
-		"without a delegation": {"", http.StatusForbidden},
-	} {
-		t.Run(name, func(t *testing.T) {
-			req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/tenant/usage", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("X-Tenant", "acme")
-			req.Header.Set("X-Subject", "agent")
-			if tc.delegation != "" {
-				req.Header.Set("X-Delegation", tc.delegation)
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != tc.want {
-				t.Errorf("status = %d, want %d", resp.StatusCode, tc.want)
-			}
-		})
 	}
 }

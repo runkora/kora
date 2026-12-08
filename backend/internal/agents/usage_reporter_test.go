@@ -34,10 +34,10 @@ func (r usageRegistry) TenantLimits(id string) (declarative.Limits, bool) {
 
 // fakeCounts answers every count from a table keyed by limit name, and fails the names in fail.
 type fakeCounts struct {
-	mu        sync.Mutex
-	n         map[string]int64
-	fail      map[string]bool
-	namespace string
+	mu     sync.Mutex
+	n      map[string]int64
+	fail   map[string]bool
+	tenant string
 }
 
 func (f *fakeCounts) answer(name string) (int64, error) {
@@ -49,27 +49,18 @@ func (f *fakeCounts) answer(name string) (int64, error) {
 	return f.n[name], nil
 }
 
-func (f *fakeCounts) CountTenantAgents(context.Context, string) (int64, error) {
-	return f.answer(limits.Agents)
-}
-
-func (f *fakeCounts) CountTenantLiveRuns(context.Context, string) (int64, error) {
-	return f.answer(limits.ConcurrentRuns)
-}
-
-func (f *fakeCounts) CountLiveSandboxes(_ context.Context, namespace string) (int64, error) {
-	f.mu.Lock()
-	f.namespace = namespace
-	f.mu.Unlock()
-	return f.answer(limits.ConcurrentSandboxes)
-}
-
-func (f *fakeCounts) CountTriggers(context.Context, string) (int64, error) {
-	return f.answer(limits.Triggers)
-}
-
-func (f *fakeCounts) CountRoles(context.Context, string) (int64, error) {
-	return f.answer(limits.Roles)
+// counters answers each limit from the fake and notes the tenant it was asked about.
+func (f *fakeCounts) counters() map[string]limits.Counter {
+	out := map[string]limits.Counter{}
+	for _, name := range []string{limits.Agents, limits.ConcurrentRuns, limits.ConcurrentSandboxes, limits.Triggers, limits.Roles} {
+		out[name] = func(_ context.Context, tenantID string) (int64, error) {
+			f.mu.Lock()
+			f.tenant = tenantID
+			f.mu.Unlock()
+			return f.answer(name)
+		}
+	}
+	return out
 }
 
 // fakeStatus holds the usage of each KoraTenant and records the patches.
@@ -128,10 +119,7 @@ type reporterFixture struct {
 func newReporter(t *testing.T, registry usageRegistry) *reporterFixture {
 	t.Helper()
 	f := &reporterFixture{counts: &fakeCounts{n: map[string]int64{}, fail: map[string]bool{}}, status: &fakeStatus{}, now: usageStart}
-	f.reporter = NewUsageReporter(registry, UsageSources{
-		Rows: f.counts, Sandboxes: f.counts, Triggers: f.counts, Roles: f.counts,
-		Namespace: func(id string) string { return "ns-" + id },
-	}, f.status, logging.NewLoggerWithOutput(io.Discard))
+	f.reporter = NewUsageReporter(registry, f.counts.counters(), f.status, logging.NewLoggerWithOutput(io.Discard))
 	f.reporter.now = func() time.Time { return f.now }
 	return f
 }
@@ -171,8 +159,8 @@ func TestUsageReporterWritesEachSetLimit(t *testing.T) {
 	if len(got.set) != len(want) {
 		t.Errorf("patched %d entries, want %d", len(got.set), len(want))
 	}
-	if f.counts.namespace != "ns-acme" {
-		t.Errorf("sandbox count read namespace %q, want the tenant's", f.counts.namespace)
+	if f.counts.tenant != "acme" {
+		t.Errorf("counts asked about tenant %q, want acme", f.counts.tenant)
 	}
 }
 
@@ -349,10 +337,8 @@ func TestUsageReporterFailedCountKeepsTheEntry(t *testing.T) {
 	}
 }
 
-// slowTriggers never answers until its context ends.
-type slowTriggers struct{}
-
-func (slowTriggers) CountTriggers(ctx context.Context, _ string) (int64, error) {
+// slowCount never answers until its context ends.
+func slowCount(ctx context.Context, _ string) (int64, error) {
 	<-ctx.Done()
 	return 0, ctx.Err()
 }
@@ -367,7 +353,7 @@ func TestUsageReporterSlowSourceDoesNotDelayOtherTenants(t *testing.T) {
 	registry["healthy"] = declarative.Limits{Agents: new(int32(5))}
 	f := newReporter(t, registry)
 	f.counts.n[limits.Agents] = 1
-	f.reporter.src.Triggers = slowTriggers{}
+	f.reporter.counters[limits.Triggers] = slowCount
 	f.reporter.countTimeout = 200 * time.Millisecond
 
 	start := time.Now()

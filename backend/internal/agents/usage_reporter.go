@@ -32,42 +32,10 @@ type usageTenants interface {
 	TenantLimits(tenantID string) (declarative.Limits, bool)
 }
 
-// usageRows counts what kora-agents keeps in its own tables.
-type usageRows interface {
-	CountTenantAgents(ctx context.Context, tenantID string) (int64, error)
-	CountTenantLiveRuns(ctx context.Context, tenantID string) (int64, error)
-}
-
-// sandboxCounter counts the live sandbox pods of a namespace.
-type sandboxCounter interface {
-	CountLiveSandboxes(ctx context.Context, namespace string) (int64, error)
-}
-
-// triggerCounter reads the tenant's trigger count from kora-triggers.
-type triggerCounter interface {
-	CountTriggers(ctx context.Context, tenantID string) (int64, error)
-}
-
-// roleCounter reads the tenant's role count from policy-service.
-type roleCounter interface {
-	CountRoles(ctx context.Context, tenantID string) (int64, error)
-}
-
 // usageStatus reads and patches the usage in the status of a tenant's KoraTenant.
 type usageStatus interface {
 	TenantUsage(ctx context.Context, tenantID string) (map[string]limits.Usage, error)
 	PatchTenantUsage(ctx context.Context, tenantID string, set map[string]limits.Usage, remove []string) error
-}
-
-// UsageSources are the counts the reporter reads. The agents, runs and sandboxes
-// come from kora-agents itself, the triggers and roles from the services that own them.
-type UsageSources struct {
-	Rows      usageRows
-	Sandboxes sandboxCounter
-	Triggers  triggerCounter
-	Roles     roleCounter
-	// Namespace maps a tenant id to the namespace of its pods.
-	Namespace func(tenantID string) string
 }
 
 // UsageReporter is the single writer of status.usage on KoraTenant
@@ -82,10 +50,12 @@ type UsageSources struct {
 // cap is not a count.
 type UsageReporter struct {
 	tenants usageTenants
-	src     UsageSources
-	status  usageStatus
-	logger  logging.Logger
-	now     func() time.Time
+	// counters count each limit by name: the agents, runs and sandboxes from kora-agents itself, the
+	// triggers and roles from the services that own them.
+	counters map[string]limits.Counter
+	status   usageStatus
+	logger   logging.Logger
+	now      func() time.Time
 	// countTimeout bounds one count.
 	countTimeout time.Duration
 	// empty holds when each tenant's status was last read with no usage while the tenant set no limit.
@@ -97,8 +67,8 @@ type UsageReporter struct {
 }
 
 // NewUsageReporter builds a reporter. Start runs it.
-func NewUsageReporter(tenants usageTenants, src UsageSources, status usageStatus, logger logging.Logger) *UsageReporter {
-	return &UsageReporter{tenants: tenants, src: src, status: status, logger: logger, now: time.Now, countTimeout: usageCountTimeout, empty: map[string]time.Time{}}
+func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, logger logging.Logger) *UsageReporter {
+	return &UsageReporter{tenants: tenants, counters: counters, status: status, logger: logger, now: time.Now, countTimeout: usageCountTimeout, empty: map[string]time.Time{}}
 }
 
 // Start reports every usageReportInterval until ctx ends. It runs a pass at once.
@@ -233,23 +203,9 @@ func usageNeedsWrite(current, next map[string]limits.Usage, now time.Time) bool 
 
 // count reads the use of one limit.
 func (u *UsageReporter) count(ctx context.Context, tenantID, name string) (int64, error) {
-	var (
-		n   int64
-		err error
-	)
-	switch name {
-	case limits.Agents:
-		n, err = u.src.Rows.CountTenantAgents(ctx, tenantID)
-	case limits.ConcurrentRuns:
-		n, err = u.src.Rows.CountTenantLiveRuns(ctx, tenantID)
-	case limits.ConcurrentSandboxes:
-		n, err = u.src.Sandboxes.CountLiveSandboxes(ctx, u.src.Namespace(tenantID))
-	case limits.Triggers:
-		n, err = u.src.Triggers.CountTriggers(ctx, tenantID)
-	case limits.Roles:
-		n, err = u.src.Roles.CountRoles(ctx, tenantID)
-	default:
+	count, ok := u.counters[name]
+	if !ok {
 		return 0, fmt.Errorf("no count for limit %q", name)
 	}
-	return n, err
+	return count(ctx, tenantID)
 }

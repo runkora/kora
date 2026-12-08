@@ -287,7 +287,7 @@ func initController(
 		declared,
 		// kora-agents reads the trigger count into the tenant's usage status
 		// (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
-		limits.NewUsageController(limits.Triggers, triggers.NewTriggerCounter(pool).Count, auth, logger),
+		limits.NewUsageController(limits.Triggers, repo.CountTriggers, auth, logger),
 	}, scopeClient, nil
 }
 

@@ -326,38 +326,6 @@ func (c *Client) DeleteGrant(ctx context.Context, grantID string) error {
 	}
 }
 
-// CountRoles returns the number of roles the tenant has, without the reserved
-// roles: the count the roles limit admits a write against.
-func (c *Client) CountRoles(ctx context.Context, tenantID string) (int64, error) {
-	tok, err := c.bearerToken(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("get bearer token for role count request: %w", err)
-	}
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+tok)
-
-	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: c.serviceURL, Path: "/api/v1/internal/usage/roles",
-		Query: url.Values{"tenant_id": {tenantID}}, Header: header,
-	})
-	defer span.End()
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return 0, c.HandleErrorResponse(span, resp, fmt.Errorf("count roles failed: status %d", resp.StatusCode))
-	}
-	var out struct {
-		Used int64 `json:"used"`
-	}
-	if err := c.DecodeJSON(span, resp, &out); err != nil {
-		return 0, fmt.Errorf("decode role count: %w", err)
-	}
-	return out.Used, nil
-}
-
 // vocabularyScope returns the scope a policy service 400 names when it refuses
 // a scope outside the vocabulary. The service sets details.scope only then.
 func vocabularyScope(body string) (string, bool) {

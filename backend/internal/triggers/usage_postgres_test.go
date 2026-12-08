@@ -7,14 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestPostgres_TriggerCounterCountsEveryTriggerOfTheTenant(t *testing.T) {
+func TestPostgres_CountTriggersCountsEveryTriggerOfTheTenant(t *testing.T) {
 	r, tenant := testRepo(t)
 	other := tenant + "-other"
 	ctx := context.Background()
-	counter := NewTriggerCounter(r.pool)
 
-	if n, err := counter.Count(ctx, tenant); err != nil || n != 0 {
-		t.Fatalf("Count of a tenant with none = %d, %v, want 0", n, err)
+	if n, err := r.CountTriggers(ctx, tenant); err != nil || n != 0 {
+		t.Fatalf("CountTriggers of a tenant with none = %d, %v, want 0", n, err)
 	}
 	for i, enabled := range []bool{true, false} {
 		tr := &Trigger{
@@ -27,10 +26,10 @@ func TestPostgres_TriggerCounterCountsEveryTriggerOfTheTenant(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM triggers WHERE tenant_id = $1`, other) })
-	if n, err := counter.Count(ctx, tenant); err != nil || n != 2 {
-		t.Errorf("Count = %d, %v, want 2: a disabled trigger counts", n, err)
+	if n, err := r.CountTriggers(ctx, tenant); err != nil || n != 2 {
+		t.Errorf("CountTriggers = %d, %v, want 2: a disabled trigger counts", n, err)
 	}
-	if n, err := counter.Count(ctx, other); err != nil || n != 0 {
-		t.Errorf("Count of another tenant = %d, %v, want 0", n, err)
+	if n, err := r.CountTriggers(ctx, other); err != nil || n != 0 {
+		t.Errorf("CountTriggers of another tenant = %d, %v, want 0", n, err)
 	}
 }
