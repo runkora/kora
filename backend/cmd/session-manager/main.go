@@ -10,6 +10,8 @@ import (
 
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	smConfig "github.com/runkora/kora/backend/cmd/session-manager/config"
 	"github.com/runkora/kora/backend/internal/agents/sandbox/landlockmode"
 	"github.com/runkora/kora/backend/internal/agents/sessionmanager"
@@ -34,13 +36,13 @@ func main() {
 		log.Fatalf("Failed to load brand: %v", err)
 	}
 
-	shutdownObs, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObs, res, err := initObservability(ctx, logger)
 	if err != nil {
 		log.Fatalf("Failed to setup observability: %v", err)
 	}
 	defer shutdownObs()
 
-	logger := initLogger()
 	logger.Info(ctx, "Session-manager starting",
 		logging.Field{Key: "version", Value: smConfig.Current.App.Version},
 	)
@@ -53,11 +55,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	metrics, err := platformmetrics.Setup(ctx, smConfig.Current.Metrics, observability.Config{
-		ServiceName:    smConfig.Current.Observability.ServiceName,
-		ServiceVersion: smConfig.Current.App.Version,
-		Environment:    config.Environment(),
-	}, smConfig.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, smConfig.Current.Metrics, res, smConfig.Current.Observability.ServiceName, logger)
 	if err != nil {
 		fatal("Failed to setup metrics", err)
 	}
@@ -71,15 +69,16 @@ func main() {
 	run(ctx, logger, server, registry, metrics)
 }
 
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     smConfig.Current.Observability.ServiceName,
 		ServiceVersion:  smConfig.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: smConfig.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), smConfig.Current.ShutdownTimeout())
@@ -87,7 +86,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			log.Printf("Error shutting down observability: %v", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 func initLogger() logging.Logger {
@@ -129,7 +128,8 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		WorkspacesBasePath:  cfg.Workspaces.BasePath,
 		InferenceGatewayURL: cfg.InferenceGateway.URL,
 		ToolGatewayURL:      cfg.ToolGateway.URL,
-		OTLPEndpoint:        observability.DefaultConfig.OTLPEndpoint,
+		OTLPEndpoint:        observability.TenantOTLPEndpoint(),
+		OTLPProtocol:        observability.TenantOTLPProtocol(),
 		Landlock:            landlock,
 		IsolationErr:        isolationErr,
 		Brand:               b,

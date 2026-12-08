@@ -43,13 +43,8 @@ func (l promErrorLogger) Println(v ...any) {
 	)
 }
 
-// New builds the Prometheus bridge when cfg.Enabled; returns (nil, nil)
-// otherwise, so every call site can do `if exp != nil` once and skip the rest.
+// New builds the Prometheus bridge.
 func New(cfg Config) (*Exporter, error) {
-	if !cfg.Enabled {
-		return nil, nil
-	}
-
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector())
 	reg.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
@@ -81,7 +76,7 @@ func (e *Exporter) Reader() sdkmetric.Reader {
 // chain — modeled directly on api.Server's /health bypass (api/api.go:63-92):
 // scrape traffic fires every few seconds and must not flood traces/logs, and
 // here it also must not share the authenticated app's mux or port at all.
-// Nil-safe: returns nil when metrics are disabled, so callers can start it
+// Nil-safe: returns nil without the Prometheus exporter, so callers can start it
 // with a single `if metricsSrv != nil` guard.
 func (e *Exporter) Server(logger logging.Logger) *http.Server {
 	if e == nil {

@@ -46,11 +46,16 @@ func realMain() error {
 	if err := ec.Current.Validate(); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
 	}
-	shutdownObservability, err := observability.Setup(ctx, observability.Config{
+	logger := logging.NewLogger()
+	if observability.DefaultConfig.LogFormat == "console" {
+		logger = logging.NewDevelopmentLogger()
+	}
+	shutdownObservability, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ec.Current.Observability.ServiceName,
 		ServiceVersion:  ec.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ec.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
@@ -61,17 +66,9 @@ func realMain() error {
 		_ = shutdownObservability(shutdownCtx)
 	}()
 
-	logger := logging.NewLogger()
-	if observability.DefaultConfig.LogFormat == "console" {
-		logger = logging.NewDevelopmentLogger()
-	}
 	logger.Info(ctx, "kora-events starting", logging.Field{Key: "version", Value: ec.Current.App.Version})
 
-	metrics, err := platformmetrics.Setup(ctx, ec.Current.Metrics, observability.Config{
-		ServiceName:    ec.Current.Observability.ServiceName,
-		ServiceVersion: ec.Current.App.Version,
-		Environment:    config.Environment(),
-	}, ec.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, ec.Current.Metrics, res, ec.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}

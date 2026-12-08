@@ -44,13 +44,13 @@ kora is a multi-service backend: it compiles to a set of binaries under `backend
 
 ## Configuration
 
-Service identity (name, version) comes from each binary's YAML config via `observability.serviceName` and `app.version`. `APP_ENV` selects the environment: `local` or `production` (the default). The shared tunables `otlpEndpoint`, `samplingRate` and `logFormat` load from the `internal/platform/observability` config module, which the chart renders from `global.observability` and `global.logFormat`. See [configuration.md](../reference/telemetry.md).
+Service identity (name, version) comes from each binary's YAML config via `observability.serviceName` and `app.version`. `APP_ENV` selects the environment: `local` or `production` (the default). The shared tunables `samplingRate` and `logFormat` load from the `internal/platform/observability` config module, which the chart renders from `global.observability` and `global.logFormat`. The OTLP collector comes from the standard `OTEL_EXPORTER_OTLP_*` variables. See [configuration.md](../reference/telemetry.md).
 
 ### Exporter selection
 
 The trace exporter is chosen at startup, in priority order:
 
-1. **OTLP endpoint set** (`otlpEndpoint` non-empty): export to the OTLP collector (Jaeger, Tempo, …) in *any* environment. The endpoint's scheme sets the transport: `http://` is plaintext, `https://` is TLS. An endpoint without a scheme is rejected at startup.
+1. **OTLP endpoint set** (`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`): export to the OTLP collector (Jaeger, Tempo, …) in *any* environment. `OTEL_EXPORTER_OTLP_PROTOCOL` selects `grpc` or `http/protobuf`. The OTLP exporter reads the endpoint, scheme and TLS settings as the OpenTelemetry specification defines.
 2. **`APP_ENV=local`, no endpoint**: stdout exporter, for laptop development.
 3. **Anything else with no endpoint** is a no-op: spans are created but not exported; logs still carry `trace_id`/`span_id` for correlation. This covers the development cluster until a collector is deployed, and any production misconfiguration.
 
@@ -143,7 +143,7 @@ docker run -d --name jaeger \
   jaegertracing/all-in-one:latest
 ```
 
-Set `otlpEndpoint: http://localhost:4317` in `internal/platform/observability/config/local.yaml`.
+Set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` and `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` in the service's environment.
 
 Access UI at http://localhost:16686
 
@@ -153,7 +153,7 @@ Recommended stack:
 - **Grafana Tempo**: Trace storage backend
 - **Grafana**: Visualization and correlation
 - **Loki**: Log aggregation (correlates with traces)
-- **Prometheus**: Metrics (future)
+- **Prometheus**: Metrics
 
 All three systems integrate seamlessly with trace_id correlation.
 
@@ -201,8 +201,9 @@ curl http://localhost:8080/api/v1/example/health
 # Start Jaeger
 docker run -d -p4317:4317 -p16686:16686 jaegertracing/all-in-one:latest
 
-# Configure kora: set otlpEndpoint: http://localhost:4317 in
-# internal/platform/observability/config/local.yaml
+# Configure kora
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export APP_ENV=local
 
 # Start kora

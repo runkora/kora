@@ -22,7 +22,6 @@ cmd/identity:
   publicHosts: {{ splitList "," (include "kora.publicHosts" .) | compact | toJson }}
   policyServiceURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-policy-service") | toJson }}
   metrics:
-    enabled: {{ .Values.global.metrics.enabled }}
     port: {{ .Values.global.metrics.port | default 9464 }}
 internal/identity:
   token:

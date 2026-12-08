@@ -3,6 +3,7 @@ package operator
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/probes"
@@ -16,6 +17,7 @@ func testMutator() *PodMutator {
 		SystemNamespace:         "kora-system",
 		ImagePullSecrets:        []string{"regcred"},
 		OTLPEndpoint:            "http://otel-collector.observability.svc:4317",
+		OTLPProtocol:            "grpc",
 		SamplingRate:            "1.0",
 		IdentityProxyImage:      "ghcr.io/runkora/kora-identity-proxy@sha256:abc",
 		IdentityProxyPullPolicy: corev1.PullIfNotPresent,
@@ -39,6 +41,26 @@ func sandboxLikePod() *corev1.Pod {
 	}
 }
 
+// The identity-proxy exports traces as its own pod's instance.
+func TestMutate_IdentityProxyResourceAttributes(t *testing.T) {
+	pod := sandboxLikePod()
+	pod.Labels = map[string]string{}
+	if err := testMutator().mutate(pod, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range pod.Spec.InitContainers {
+		if c.Name != containerIdentityProxy {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == "OTEL_RESOURCE_ATTRIBUTES" && strings.Contains(e.Value, "service.instance.id=$(POD_UID)") {
+				return
+			}
+		}
+	}
+	t.Error("identity-proxy has no OTEL_RESOURCE_ATTRIBUTES with the pod UID")
+}
+
 // A sandbox's egress is brokered and never reaches the collector, so its
 // identity-proxy is given no endpoint rather than a target it cannot route to.
 // An agent pod, whose egress is not restricted that way, keeps it.
@@ -49,7 +71,7 @@ func TestMutate_OTLPEndpointSkippedForSandboxes(t *testing.T) {
 				continue
 			}
 			for _, e := range c.Env {
-				if e.Name == "KORA_OTLP_ENDPOINT" {
+				if e.Name == "OTEL_EXPORTER_OTLP_ENDPOINT" {
 					return e.Value
 				}
 			}

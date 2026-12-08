@@ -36,7 +36,7 @@ func TestChartMetricsNetworkPolicies_ScopesOperatorSeparately(t *testing.T) {
 		"  networkPolicy:\n" +
 		"    enabled: true\n" +
 		"  metrics:\n" +
-		"    enabled: true\n" +
+		"    exporter: prometheus,otlp\n" +
 		"    port: 9464\n" +
 		"    scraperNamespace: monitoring\n"
 	if err := os.WriteFile(overrides, []byte(overridesYAML), 0o644); err != nil {

@@ -2,6 +2,7 @@ package observability
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -19,49 +20,39 @@ func SamplingRateString() string {
 	return strconv.FormatFloat(*DefaultConfig.SamplingRate, 'f', -1, 64)
 }
 
-// otlpTarget splits a configured endpoint into the gRPC address and whether the
-// connection is plaintext, from the scheme alone as the OpenTelemetry SDKs do.
-// An endpoint without a scheme is rejected: guessing either fails the handshake
-// against a plaintext collector or ships telemetry in the clear to a TLS one.
-func otlpTarget(endpoint string) (addr string, insecure bool, err error) {
-	switch {
-	case strings.HasPrefix(endpoint, "http://"):
-		addr, insecure = strings.TrimPrefix(endpoint, "http://"), true
-	case strings.HasPrefix(endpoint, "https://"):
-		addr, insecure = strings.TrimPrefix(endpoint, "https://"), false
-	default:
-		return "", false, fmt.Errorf("otlpEndpoint %q needs an http:// or https:// scheme", endpoint)
-	}
-
-	// A bare scheme leaves nothing to dial. Rejecting it here stops the empty
-	// address reaching the gRPC client, which would fall back to its own
-	// default target instead of failing.
-	if addr = strings.TrimSuffix(addr, "/"); addr == "" {
-		return "", false, fmt.Errorf("otlpEndpoint %q has no host", endpoint)
-	}
-	return addr, insecure, nil
-}
-
 // TenantOTLPEndpoint is the collector tenant pods export to. The chart renders
 // it from the global endpoint only, so a per-service override cannot split the
 // tenant export, the identity-proxy and the policy bundle across collectors.
+// A process without that config, such as the identity-proxy, uses its own
+// OTEL_EXPORTER_OTLP_ENDPOINT.
 func TenantOTLPEndpoint() string {
 	if DefaultConfig.TenantOTLPEndpoint != "" {
 		return DefaultConfig.TenantOTLPEndpoint
 	}
-	return DefaultConfig.OTLPEndpoint
+	return os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+}
+
+// TenantOTLPProtocol is the OTLP protocol of [TenantOTLPEndpoint]: grpc for the
+// rendered endpoint, which is the chart's gRPC URL, and otherwise the process's
+// own supported OTEL_EXPORTER_OTLP_PROTOCOL, or the specification default http/protobuf.
+func TenantOTLPProtocol() string {
+	if DefaultConfig.TenantOTLPEndpoint != "" {
+		return protocolGRPC
+	}
+	protocol, _ := otlpProtocol("OTEL_EXPORTER_OTLP_PROTOCOL")
+	return protocol
 }
 
 // CollectorAuthority returns the tenant collector's host:port, the :authority
-// its gRPC exporters send. Empty when no valid endpoint is set. Tenant sidecars
-// use it to recognize telemetry export calls; see
+// its gRPC exporters send. Empty when no endpoint with an http or https scheme is set.
+// Tenant sidecars use it to recognize telemetry export calls; see
 // docs/adr/2026-09-18-telemetry-collector-platform-destination.md.
 func CollectorAuthority() string {
-	addr, _, err := otlpTarget(TenantOTLPEndpoint())
-	if err != nil {
+	u, err := url.Parse(TenantOTLPEndpoint())
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	return addr
+	return u.Host
 }
 
 // ObservabilityConfig holds the shared observability tunables that are identical
@@ -69,12 +60,7 @@ func CollectorAuthority() string {
 // internal/platform/observability/config/base.yaml, its environment overlay and
 // the file the chart renders.
 type ObservabilityConfig struct {
-	// OTLPEndpoint is the OpenTelemetry collector's gRPC URL, e.g.
-	// http://otel-collector.observability.svc:4317. The scheme decides whether
-	// the connection is plaintext or TLS. Leave empty to disable OTLP export.
-	OTLPEndpoint string `yaml:"otlpEndpoint"`
-
-	// TenantOTLPEndpoint overrides OTLPEndpoint for tenant pods; see TenantOTLPEndpoint().
+	// TenantOTLPEndpoint is the collector tenant pods export to; see TenantOTLPEndpoint().
 	TenantOTLPEndpoint string `yaml:"tenantOtlpEndpoint"`
 
 	// SamplingRate is the fraction of root spans to sample (0.0–1.0).
@@ -82,6 +68,60 @@ type ObservabilityConfig struct {
 
 	// LogFormat controls log output style: "console" or "json".
 	LogFormat string `yaml:"logFormat"`
+}
+
+// MetricExporters is the set of metric exporters a service runs.
+type MetricExporters struct {
+	OTLP       bool
+	Prometheus bool
+	Console    bool
+}
+
+// MetricExportersFromEnv reads OTEL_METRICS_EXPORTER, which the chart sets per
+// workload. ignored lists the names the service does not run. The caller logs them.
+func MetricExportersFromEnv() (exporters MetricExporters, ignored []string) {
+	return parseMetricExporters(os.Getenv("OTEL_METRICS_EXPORTER"))
+}
+
+// parseMetricExporters reads an OTEL_METRICS_EXPORTER value as the
+// OpenTelemetry SDK specification defines: a case-insensitive, comma-separated
+// list of otlp, prometheus, console and none. Empty means otlp.
+// An unrecognized name is ignored. A value with no recognized name is ignored as a whole and means otlp.
+// none alone selects no exporter. Combined with other names it is ignored.
+func parseMetricExporters(v string) (exporters MetricExporters, ignored []string) {
+	if strings.TrimSpace(v) == "" {
+		return MetricExporters{OTLP: true}, nil
+	}
+	names := strings.Split(v, ",")
+	none := false
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		switch strings.ToLower(name) {
+		case "":
+			// An empty entry, as from a trailing comma, names nothing.
+		case "otlp":
+			exporters.OTLP = true
+		case "prometheus":
+			exporters.Prometheus = true
+		case "console":
+			exporters.Console = true
+		case "none":
+			none = true
+		default:
+			ignored = append(ignored, name)
+		}
+	}
+	switch {
+	case exporters != MetricExporters{}:
+		if none {
+			ignored = append(ignored, "none")
+		}
+	case none:
+		// none alone, or with only unrecognized names, selects no exporter.
+	default:
+		exporters.OTLP = true
+	}
+	return exporters, ignored
 }
 
 // DefaultConfig holds the shared observability configuration loaded at startup.
@@ -100,13 +140,10 @@ func mustLoadConfig() *ObservabilityConfig {
 	return cfg
 }
 
-// applyGoSetEnv reads the collector settings kora-agents and the operator set
-// on the session-manager and identity-proxy containers they build, which have
+// applyGoSetEnv reads the sampling rate kora-agents and the operator set on
+// the session-manager and identity-proxy containers they build, which have
 // no rendered config file (docs/adr/2026-10-06-rendered-service-config-files.md).
 func applyGoSetEnv(cfg *ObservabilityConfig, getenv func(string) string) error {
-	if v := getenv("KORA_OTLP_ENDPOINT"); v != "" {
-		cfg.OTLPEndpoint = v
-	}
 	if v := getenv("KORA_SAMPLING_RATE"); v != "" {
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil {

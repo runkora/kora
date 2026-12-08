@@ -18,11 +18,10 @@ observability:
 
 ## Config Keys
 
-*   **`otlpEndpoint`:** The OTLP collector's gRPC URL. `http://` is plaintext and `https://` is TLS. An endpoint without a scheme fails startup, and an empty endpoint disables OTLP export.
 *   **`samplingRate`:** The fraction of root spans sampled, from 0.0 to 1.0. It is 0.1 in `production.yaml` and 0 in `local.yaml`. A rate of 0 samples no traces.
 *   **`logFormat`:** `console` or `json`. It is `json` in `production.yaml` and `console` in `local.yaml`.
 
-The `kora` chart renders these keys from `global.observability.otlpEndpoint`, `global.observability.samplingRate` and `global.logFormat`:
+The `kora` chart renders these keys from `global.observability.samplingRate` and `global.logFormat`:
 
 ```yaml
 global:
@@ -41,7 +40,15 @@ policyService:
       samplingRate: 1.0
 ```
 
-The session-manager and the identity-proxy sidecar have no rendered file. kora-agents and the operator pass them the endpoint and the sampling rate as `KORA_OTLP_ENDPOINT` and `KORA_SAMPLING_RATE`.
+OTLP export follows the OpenTelemetry SDK environment variables. `OTEL_EXPORTER_OTLP_ENDPOINT` sets the collector, and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` override it per signal. `OTEL_EXPORTER_OTLP_PROTOCOL` and its per-signal forms select `grpc` or `http/protobuf`. The default is `http/protobuf`. An unsupported protocol is logged and ignored. The OTLP exporters read the endpoint, headers and TLS settings themselves. A signal exports over OTLP only when an endpoint is set.
+
+The chart sets `OTEL_EXPORTER_OTLP_ENDPOINT` from `global.observability.otlpEndpoint`, a gRPC URL, with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. A component's `extraEnv` may set either instead. An empty `otlpEndpoint` exports no traces or metrics.
+
+The session-manager and the identity-proxy sidecar have no rendered file. kora-agents and the operator pass them `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` and `KORA_SAMPLING_RATE`. The protocol is `grpc` for the chart's endpoint. kora-agents also passes its `OTEL_METRICS_EXPORTER` to the session-manager.
+
+Metric exporters come from `OTEL_METRICS_EXPORTER`: `otlp`, `prometheus`, `console`, `none`, or a comma-separated list. Names are case-insensitive. The default is `otlp`. An unknown name is logged and ignored. The chart sets it from `global.metrics.exporter`, and a component's `extraEnv` may not set it.
+
+Every service sets `service.instance.id` on its trace and metric resource. The chart, kora-agents and the operator set `OTEL_RESOURCE_ATTRIBUTES` to the pod UID, `k8s.pod.name` and `k8s.namespace.name` from the downward API. A component's `extraEnv` `OTEL_RESOURCE_ATTRIBUTES` is appended and may not set those three keys. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` apply as the OpenTelemetry SDK specification defines.
 
 ## Configuration Modes
 
@@ -55,7 +62,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 - No external dependencies required
 - Best for local development and debugging
 
-**Configuration:** `APP_ENV=local` with no `otlpEndpoint`.
+**Configuration:** `APP_ENV=local` with no OTLP endpoint.
 
 **Output Example:**
 ```json
@@ -77,7 +84,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 **Characteristics:**
 - Exports to an OTLP collector (Jaeger, Tempo, etc.)
-- Triggered whenever `otlpEndpoint` is set, in any `APP_ENV`
+- Triggered whenever `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set, in any `APP_ENV`
 - Configurable sampling rate
 - TLS when the endpoint is `https://`, plaintext when it is `http://`
 - Batched export for efficiency
@@ -94,7 +101,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 **Triggered when:**
 - `APP_ENV` is not `local` AND
-- `otlpEndpoint` is empty
+- No OTLP endpoint is set
 
 ## Configuration Best Practices
 
@@ -105,7 +112,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 ## Validation
 
-Check a workload's rendered values with `kubectl -n kora-system get configmap kora-identity-config -o yaml`, and its startup logs for "Observability initialized".
+Check a workload's `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_METRICS_EXPORTER` and `OTEL_RESOURCE_ATTRIBUTES` with `kubectl -n kora-system get deploy kora-identity -o yaml`. A warning in its startup logs names any telemetry setting it ignored.
 
 ## Troubleshooting
 
@@ -122,7 +129,7 @@ Check a workload's rendered values with `kubectl -n kora-system get configmap ko
 **Solutions:**
 1. Verify TLS certificates are valid
 2. For a collector serving plaintext, use an `http://` endpoint
-3. Check that the endpoint uses the OTLP gRPC port, usually 4317. runkora exports only over OTLP gRPC, and an OTLP HTTP endpoint on 4318 never connects.
+3. Check that the endpoint's port matches `OTEL_EXPORTER_OTLP_PROTOCOL`: usually 4317 for `grpc` and 4318 for `http/protobuf`. The chart's `otlpEndpoint` is a gRPC URL.
 
 ### High overhead
 

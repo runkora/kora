@@ -43,13 +43,12 @@ const (
 func main() {
 	ctx := context.Background()
 
-	shutdownObservability, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, err := initObservability(ctx, logger)
 	if err != nil {
 		log.Fatalf("failed to setup observability: %v", err)
 	}
 	defer shutdownObservability()
-
-	logger := initLogger()
 
 	platformMCP := make([]operator.PlatformMCPServer, 0, len(oc.Current.Install.PlatformMCPServers))
 	for _, p := range oc.Current.Install.PlatformMCPServers {
@@ -193,12 +192,13 @@ func preflightConfig() preflight.Config {
 }
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), error) {
+	shutdown, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     oc.Current.Observability.ServiceName,
 		ServiceVersion:  oc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: oc.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, err
@@ -283,6 +283,7 @@ func initWebhooks(mgr ctrl.Manager) {
 				SystemNamespace:         install.SystemNamespace,
 				ImagePullSecrets:        install.ImagePullSecrets,
 				OTLPEndpoint:            observability.TenantOTLPEndpoint(),
+				OTLPProtocol:            observability.TenantOTLPProtocol(),
 				SamplingRate:            observability.SamplingRateString(),
 				IdentityProxyImage:      install.Injection.IdentityProxyImage,
 				IdentityProxyPullPolicy: corev1.PullPolicy(install.Injection.IdentityProxyPullPolicy),

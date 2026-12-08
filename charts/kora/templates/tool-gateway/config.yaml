@@ -8,7 +8,6 @@ cmd/tool-gateway:
   mode: {{ $.mode | toJson }}
   publicHosts: {{ splitList "," (include "kora.publicHosts" .) | compact | toJson }}
   metrics:
-    enabled: {{ .Values.global.metrics.enabled }}
     port: {{ .Values.global.metrics.port | default 9464 }}
   identity:
     internalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}
