@@ -774,7 +774,7 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	return fn(ctx)
 }
 
-func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration) (reaped []Run, err error) {
+func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration, _ []TenantClaimConfig) (reaped []Run, err error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}

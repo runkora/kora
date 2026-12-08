@@ -1241,20 +1241,41 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 // reaped runs in their new terminal state, each with its event recorded.
 //
 //   - active / starting → failed (session-manager died mid-turn)
-//   - pending → failed (a claim no scheduler worker came back to). A pending run that
-//     nobody has claimed is left alone: it waits in the queue, possibly behind a tenant's
-//     concurrent run limit or an agent's total, for as long as capacity takes.
+//   - pending → failed (never queued, or no scheduler took it). The one exception is an
+//     unclaimed pending run of a tenant in tenants that has a concurrent run limit and is
+//     at it: the limit holds that run in the queue until a slot frees, so it is not stuck.
+//     A run queued behind an agent's own max_concurrent_runs, and every run of a tenant
+//     with no limit, is reaped after the stale window as it always was.
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
-func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
+func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration, tenants []TenantClaimConfig) ([]Run, error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}
 	now := time.Now().UTC()
+	var limited []string
+	var ceilings []int32
+	for _, t := range tenants {
+		if t.ConcurrentRuns != nil {
+			limited = append(limited, t.TenantID)
+			ceilings = append(ceilings, *t.ConcurrentRuns)
+		}
+	}
 	var reaped []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
+		// held lists the tenants at their concurrent run limit, counted as the claim counts: runs that hold
+		// a pod plus claimed runs that are still pending.
 		reaped, err = r.endRuns(ctx, `
+			WITH cfg AS (
+			    SELECT * FROM unnest($4::text[], $5::int[]) AS c(tenant_id, lim)
+			),
+			held AS (
+			    SELECT c.tenant_id FROM cfg c
+			    WHERE  c.lim <= (SELECT COUNT(*) FROM runs o
+			                     WHERE  o.tenant_id = c.tenant_id
+			                     AND    (o.state IN (`+liveRunSQLList()+`) OR (o.state = 'pending' AND o.claimed_at IS NOT NULL)))
+			)
 			UPDATE runs
 			SET state = CASE
 				WHEN state IN ('active','starting','pending') THEN 'failed'
@@ -1263,14 +1284,14 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			completed_at = $1,
 			updated_at   = $1
 			WHERE state IN ('active','starting','pending','idle')
-			  AND NOT (state = 'pending' AND claimed_at IS NULL)
+			  AND NOT (state = 'pending' AND claimed_at IS NULL AND tenant_id IN (SELECT tenant_id FROM held))
 			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e
 			      WHERE e.run_id = runs.id
 			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration), now.Add(-activeSilence))
+			now, now.Add(-staleDuration), now.Add(-activeSilence), limited, ceilings)
 		return err
 	})
 	if err != nil {

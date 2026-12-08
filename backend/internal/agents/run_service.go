@@ -1544,7 +1544,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			return
 		case <-ticker.C:
 			s.EndStatefulSetRuns(ctx)
-			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence)
+			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence, s.claimConfigs())
 			if err != nil {
 				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
 				continue
