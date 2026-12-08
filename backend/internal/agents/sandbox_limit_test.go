@@ -236,6 +236,57 @@ func TestSandboxLimit_ReplaceExistingKeepsTheOldPodOnRefusal(t *testing.T) {
 	}
 }
 
+// A replace of a live pod holds the lock until the old pod is gone and the successor exists, so
+// another run cannot take the freed slot while the old pod terminates.
+func TestSandboxLimit_ReplaceHoldsTheSlotWhileTheOldPodTerminates(t *testing.T) {
+	p, client := provisionerWith(limitPod("sandbox-run-1", corev1.PodRunning), limitPod("sandbox-a", corev1.PodRunning))
+	probe := &guardProbe{}
+	limit := probe.limit(2)
+	limit.ReplaceExisting = true
+
+	gvr := corev1.SchemeGroupVersion.WithResource("pods")
+	client.PrependReactor("delete", "pods", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		// The foreground delete is slow: the pod stays visible, terminating, until the second poll.
+		return true, nil, nil
+	})
+	var insideAtGet []bool
+	client.PrependReactor("get", "pods", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		if a.(clienttesting.GetAction).GetName() != "sandbox-run-1" {
+			return false, nil, nil
+		}
+		insideAtGet = append(insideAtGet, probe.inside)
+		if len(insideAtGet) == 1 {
+			return true, terminatingPod("sandbox-run-1"), nil
+		}
+		_ = client.Tracker().Delete(gvr, limitNamespace, "sandbox-run-1")
+		return false, nil, nil
+	})
+	var insideAtCreate bool
+	client.PrependReactor("create", "pods", func(clienttesting.Action) (bool, runtime.Object, error) {
+		insideAtCreate = probe.inside
+		return false, nil, nil
+	})
+
+	created, _, err := createUnderLimit(t, p, limit)
+	if err != nil || !created {
+		t.Fatalf("created %v err %v, want the replacement created", created, err)
+	}
+	if probe.holds != 1 {
+		t.Errorf("lock holds = %d, want 1: the slot is held from the delete to the create", probe.holds)
+	}
+	if len(insideAtGet) < 2 {
+		t.Fatalf("gets of the old pod = %v, want a wait for it to go", insideAtGet)
+	}
+	for _, in := range insideAtGet {
+		if !in {
+			t.Errorf("the wait for the old pod to go ran outside the tenant lock: %v", insideAtGet)
+		}
+	}
+	if !insideAtCreate {
+		t.Error("the successor was created outside the tenant lock")
+	}
+}
+
 func TestSandboxLimit_UnsetTakesNoLock(t *testing.T) {
 	p, client := provisionerWith(limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning))
 	created, before, err := createUnderLimit(t, p, nil)
