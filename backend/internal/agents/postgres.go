@@ -1241,7 +1241,9 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 // reaped runs in their new terminal state, each with its event recorded.
 //
 //   - active / starting → failed (session-manager died mid-turn)
-//   - pending → failed (never queued, or no scheduler took it)
+//   - pending → failed (a claim no scheduler worker came back to). A pending run that
+//     nobody has claimed is left alone: it waits in the queue, possibly behind a tenant's
+//     concurrent run limit or an agent's total, for as long as capacity takes.
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
 func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
@@ -1261,6 +1263,7 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			completed_at = $1,
 			updated_at   = $1
 			WHERE state IN ('active','starting','pending','idle')
+			  AND NOT (state = 'pending' AND claimed_at IS NULL)
 			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e

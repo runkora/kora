@@ -543,6 +543,11 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
+// ReleaseUnplacedRunClaim is ReleaseRunClaim in the mock, which keeps no claim charge.
+func (m *mockRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
+	return m.ReleaseRunClaim(ctx, id, claimedAt, notBefore)
+}
+
 // ClaimPendingRuns returns the queued runs that are still pending. It keeps no
 // claim, so a run returned once comes back until it leaves pending.
 func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time, tenants []TenantClaimConfig) ([]Run, error) {

@@ -51,6 +51,7 @@ type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
 	ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error)
 	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
@@ -341,6 +342,10 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 		return
 	case !errors.Is(err, errNoReadyPod):
 		// Full pods, the agent's total and the tenant's run limit keep the run queued with no time limit.
+		if isCapacityWait(err) {
+			s.releaseUnplaced(ctx, span, run.ID, claimedAt, err)
+			return
+		}
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
@@ -369,7 +374,13 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 			err = fmt.Errorf("ensure agent infrastructure: %w", provErr)
 		}
 	}
-	s.releaseStart(ctx, span, run.ID, claimedAt, err)
+	s.releaseUnplaced(ctx, span, run.ID, claimedAt, err)
+}
+
+// isCapacityWait reports whether err means the run waits for room: full pods, the agent's total or the
+// tenant's run limit. Such a release keeps its claim charge.
+func isCapacityWait(err error) bool {
+	return errors.Is(err, errNoFreePod) || errors.Is(err, errAgentAtTotal) || errors.Is(err, errTenantAtRunLimit)
 }
 
 // assignOrWake assigns the run to a pod of its agent, or binds a pool pod when the agent has none. A wake that
@@ -750,6 +761,21 @@ func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID st
 	observability.RecordFailure(span, cause, errStartReleased)
 	ctx = context.WithoutCancel(ctx)
 	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
+		s.logger.Warn(ctx, "release run claim failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	s.logger.Debug(ctx, "run start will retry",
+		logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: cause.Error()})
+}
+
+// releaseUnplaced returns a claimed run to the queue after no pod, agent total or tenant limit could take it.
+// The tenant keeps the claim charge, so a tenant that cannot be placed does not re-claim its backlog on every
+// poll ahead of the tenants that can.
+func (s *RunService) releaseUnplaced(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
+	observability.RecordFailure(span, cause, errStartReleased)
+	ctx = context.WithoutCancel(ctx)
+	if err := s.queue.ReleaseUnplacedRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 		return
