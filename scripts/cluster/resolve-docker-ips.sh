@@ -97,8 +97,12 @@ step "Writing deploy/reference/environments/local.generated.yaml"
 
 GENERATED="${REPO_ROOT}/deploy/reference/environments/local.generated.yaml"
 [[ -f "${GENERATED}" ]] || echo "{}" > "${GENERATED}"
+# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
+DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
 yq -i "
-  .identity.hostAliases = [{\"ip\": \"${DEX_IP}\", \"hostnames\": [\"dex.local.runkora.io\"]}] |
+  .frontendHost = \"${DOMAIN}\" |
+  .frontend.config.nextPublicAppUrl = \"https://${DOMAIN}:8443\" |
+  .identity.hostAliases = [{\"ip\": \"${DEX_IP}\", \"hostnames\": [\"dex.${DOMAIN}\"]}] |
   .networkPolicy.externalServices = [{\"cidr\": \"${SUBNET}\", \"ports\": [5432, 6379, 5556]}]
 " "${GENERATED}"
 

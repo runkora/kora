@@ -95,6 +95,9 @@ services:
       glauth:
         condition: service_healthy
     command: ["dex", "serve", "/etc/dex/config.yaml"]
+    # The Dex image renders config.yaml with gomplate, which reads the domain from here.
+    environment:
+      KORA_LOCAL_DOMAIN: ${KORA_LOCAL_DOMAIN:-local.runkora.io}
     ports:
       - "5556:5556"
     volumes:

@@ -49,6 +49,8 @@ Endpoints once it finishes:
 - Backend API: `https://api.local.runkora.io`
 - Grafana: `make grafana`, then `http://localhost:3000`
 
+`KORA_LOCAL_DOMAIN` in `.env` sets the domain these endpoints use and defaults to `local.runkora.io`. The dashboard is at `https://<domain>`, the API at `https://api.<domain>` and Dex at `https://dex.<domain>:5556`.
+
 An HAProxy container maps host 443 and 80 to the k3d load balancer. If something else on your machine holds port 443 it will not start. The cluster is then reachable on `:8443` directly.
 
 Tearing down:

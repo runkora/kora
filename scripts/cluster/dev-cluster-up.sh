@@ -175,12 +175,14 @@ fi
 
 ok "Docker bridge gateway: ${DOCKER_BRIDGE_IP}, Dex: ${DEX_IP}, Postgres: ${POSTGRES_IP}, Redis: ${REDIS_IP}"
 
-# Custom server block for *.local.runkora.io zone resolution.
-KORA_SERVER_BLOCK="local.runkora.io:53 {
+# Custom server block for the local domain's zone. The Makefile sets
+# KORA_LOCAL_DOMAIN. The fallback serves a direct run.
+DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
+KORA_SERVER_BLOCK="${DOMAIN}:53 {
     hosts {
-      ${DEX_IP} dex.local.runkora.io
-      ${DOCKER_BRIDGE_IP} local.runkora.io
-      ${DOCKER_BRIDGE_IP} api.local.runkora.io
+      ${DEX_IP} dex.${DOMAIN}
+      ${DOCKER_BRIDGE_IP} ${DOMAIN}
+      ${DOCKER_BRIDGE_IP} api.${DOMAIN}
       fallthrough
     }
     forward . /etc/resolv.conf
@@ -189,7 +191,7 @@ KORA_SERVER_BLOCK="local.runkora.io:53 {
 
 kubectl create configmap coredns-custom \
   --namespace kube-system \
-  --from-literal=local.runkora.io.server="${KORA_SERVER_BLOCK}" \
+  --from-literal="${DOMAIN}.server=${KORA_SERVER_BLOCK}" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # Inject kora-postgres and kora-redis into NodeHosts so the hosts plugin
@@ -209,7 +211,7 @@ kubectl get configmap coredns -n kube-system -o json \
 # Restart CoreDNS to pick up all changes immediately.
 kubectl rollout restart deployment/coredns -n kube-system
 kubectl rollout status deployment/coredns -n kube-system --timeout=60s
-ok "CoreDNS patched: dex → ${DEX_IP}, local.runkora.io → ${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
+ok "CoreDNS patched: dex → ${DEX_IP}, ${DOMAIN} →${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
 
 # ── Summary ───────────────────────────────────────────────────────────────
 echo ""
