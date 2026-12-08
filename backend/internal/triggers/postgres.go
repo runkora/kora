@@ -368,9 +368,7 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limi
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		before, err := limits.Admit(ctx, r.pool, t.TenantID, limits.Triggers, limit, func(ctx context.Context) (int64, error) {
-			var n int64
-			err := tx.QueryRow(ctx, `SELECT count(*) FROM triggers WHERE tenant_id = $1`, t.TenantID).Scan(&n)
-			return n, err
+			return r.CountTriggers(ctx, t.TenantID)
 		})
 		if err != nil {
 			return err

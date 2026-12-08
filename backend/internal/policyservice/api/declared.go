@@ -75,10 +75,8 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: stored.ID, Ready: true}, nil
 	}
 	err = a.svc.roleRepo.UpsertDeclared(ctx, &entry, a.svc.rolesLimit(entry.TenantID))
-	var exceeded *limits.ExceededError
-	if errors.As(err, &exceeded) {
+	if limits.RecordRefusal(ctx, a.svc.logger, a.svc.roleRepo, entry.TenantID, err) {
 		// A limit refusal is invalid until the limit or the resources change; the message names the limit.
-		a.svc.recordRefusal(ctx, entry.TenantID, exceeded)
 		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: err.Error()}, nil
 	}
 	if errors.Is(err, roles.ErrRoleTaken) {

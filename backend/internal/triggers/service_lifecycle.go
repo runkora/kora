@@ -79,14 +79,7 @@ func (s *TriggerService) SetTenantLimits(src limitSource) { s.tenantLimits = src
 
 // triggersLimit is the tenant's triggers limit, or nil when it sets none.
 func (s *TriggerService) triggersLimit(tenantID string) *int64 {
-	if s.tenantLimits == nil {
-		return nil
-	}
-	l, _ := s.tenantLimits.TenantLimits(tenantID)
-	if l.Triggers == nil {
-		return nil
-	}
-	return new(int64(*l.Triggers))
+	return declarative.LimitOf(s.tenantLimits, tenantID, func(l declarative.Limits) *int32 { return l.Triggers })
 }
 
 // scopeChecker evaluates one scope against a caller's claims.
@@ -416,10 +409,7 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		err = s.repo.CreateTrigger(ctx, t, limit)
 	}
 	if err != nil {
-		var exceeded *limits.ExceededError
-		if errors.As(err, &exceeded) {
-			s.recordRefusal(ctx, t.TenantID, exceeded)
-		}
+		limits.RecordRefusal(ctx, s.logger, s.repo, t.TenantID, err)
 		return nil, err
 	}
 	if replaced != nil {
@@ -450,24 +440,9 @@ func (s *TriggerService) precheckTriggersLimit(ctx context.Context, tenantID str
 			logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
 		return nil
 	}
-	if err = limits.Check(limits.Triggers, *limit, n); err != nil {
-		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
-			s.recordRefusal(ctx, tenantID, exceeded)
-		}
-		return err
-	}
-	return nil
-}
-
-// recordRefusal records the event of a refused create. The refusal stands when the event cannot
-// be written.
-func (s *TriggerService) recordRefusal(ctx context.Context, tenantID string, e *limits.ExceededError) {
-	if err := s.repo.RecordLimitExceeded(ctx, tenantID, e); err != nil {
-		s.logger.Warn(ctx, "limit.exceeded_event_failed",
-			logging.Field{Key: "limit", Value: e.Limit},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-	}
+	err = limits.Check(limits.Triggers, *limit, n)
+	limits.RecordRefusal(ctx, s.logger, s.repo, tenantID, err)
+	return err
 }
 
 // createSourceRules checks a new trigger against its source's provider: the
