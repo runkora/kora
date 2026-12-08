@@ -211,7 +211,7 @@ kubectl get configmap coredns -n kube-system -o json \
 # Restart CoreDNS to pick up all changes immediately.
 kubectl rollout restart deployment/coredns -n kube-system
 kubectl rollout status deployment/coredns -n kube-system --timeout=60s
-ok "CoreDNS patched: dex → ${DEX_IP}, ${DOMAIN} →${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
+ok "CoreDNS patched: dex → ${DEX_IP}, ${DOMAIN} → ${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
 
 # ── Summary ───────────────────────────────────────────────────────────────
 echo ""

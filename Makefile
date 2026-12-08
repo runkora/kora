@@ -46,7 +46,7 @@ REDIS_PASSWORD ?= kora
 
 # The local development domain: the dashboard at <domain>, the API at api.<domain>, Dex at dex.<domain>:5556.
 # Distinct domains let one browser reach several dev clusters.
-KORA_LOCAL_DOMAIN ?= local.runkora.io
+KORA_LOCAL_DOMAIN := $(or $(KORA_LOCAL_DOMAIN),local.runkora.io)
 
 # Database connection string
 DB_URL=postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
