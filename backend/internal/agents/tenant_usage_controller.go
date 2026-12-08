@@ -29,35 +29,41 @@ type usageTenantIDs interface {
 // from the verified token, so a tenant cannot read another's usage. The route
 // requires platform:limits:read, which platform-admin holds.
 type TenantUsageController struct {
-	reader   tenantUsageReader
-	tenants  usageTenantIDs
-	auth     mw.Middleware
-	eval     policy.Evaluator
-	routes   []routescopes.RouteScope
-	basePath string
-	logger   logging.Logger
+	reader  tenantUsageReader
+	tenants usageTenantIDs
+	auth    mw.Middleware
+	// delegation parses the delegation header of an agent that acts for a person, so scope enforcement
+	// sees the delegation as it does on the main agents routes.
+	delegation mw.Middleware
+	eval       policy.Evaluator
+	routes     []routescopes.RouteScope
+	basePath   string
+	logger     logging.Logger
 }
 
-// NewTenantUsageController constructs the usage read controller. auth verifies the platform token.
+// NewTenantUsageController constructs the usage read controller. auth verifies the platform token and
+// delegation verifies the delegation of a delegated agent, which the tenant.usage tool of the kora MCP sends.
 func NewTenantUsageController(
 	reader tenantUsageReader,
 	tenants usageTenantIDs,
 	auth mw.Middleware,
+	delegation mw.Middleware,
 	eval policy.Evaluator,
 	routes []routescopes.RouteScope,
 	basePath string,
 	logger logging.Logger,
 ) *TenantUsageController {
-	return &TenantUsageController{reader: reader, tenants: tenants, auth: auth, eval: eval, routes: routes, basePath: basePath, logger: logger}
+	return &TenantUsageController{reader: reader, tenants: tenants, auth: auth, delegation: delegation, eval: eval, routes: routes, basePath: basePath, logger: logger}
 }
 
 // GroupedBy leaves the path explicit in Boot.
 func (c *TenantUsageController) GroupedBy() string { return "" }
 
-// Middleware verifies the platform JWT, then enforces the route's scope.
+// Middleware verifies the platform JWT and any delegation, then enforces the route's scope.
 func (c *TenantUsageController) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
 		c.auth,
+		c.delegation,
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)
 }

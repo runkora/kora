@@ -341,7 +341,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		Roles:     pc,
 		Namespace: cfg.TenantNamespace,
 	}, k8s, logger).Start(ctx)
-	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), eval, agentRoutes(), cfg.Server.BasePath, logger)
+	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), mw.DelegationMiddlewareWithBlocklist(logger, verifier, blocklist), eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.

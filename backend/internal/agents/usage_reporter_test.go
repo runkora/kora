@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,12 +34,15 @@ func (r usageRegistry) TenantLimits(id string) (declarative.Limits, bool) {
 
 // fakeCounts answers every count from a table keyed by limit name, and fails the names in fail.
 type fakeCounts struct {
+	mu        sync.Mutex
 	n         map[string]int64
 	fail      map[string]bool
 	namespace string
 }
 
 func (f *fakeCounts) answer(name string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.fail[name] {
 		return 0, errors.New("unavailable")
 	}
@@ -54,7 +58,9 @@ func (f *fakeCounts) CountTenantLiveRuns(context.Context, string) (int64, error)
 }
 
 func (f *fakeCounts) CountLiveSandboxes(_ context.Context, namespace string) (int64, error) {
+	f.mu.Lock()
 	f.namespace = namespace
+	f.mu.Unlock()
 	return f.answer(limits.ConcurrentSandboxes)
 }
 
@@ -68,6 +74,7 @@ func (f *fakeCounts) CountRoles(context.Context, string) (int64, error) {
 
 // fakeStatus holds the usage of each KoraTenant and records the patches.
 type fakeStatus struct {
+	mu      sync.Mutex
 	usage   map[string]map[string]limits.Usage
 	readErr error
 	reads   int
@@ -82,11 +89,15 @@ type usagePatch struct {
 }
 
 func (f *fakeStatus) TenantUsage(_ context.Context, id string) (map[string]limits.Usage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.reads++
 	return f.usage[id], f.readErr
 }
 
 func (f *fakeStatus) PatchTenantUsage(_ context.Context, id string, set map[string]limits.Usage, remove []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.patch != nil {
 		return f.patch
 	}
@@ -335,5 +346,39 @@ func TestUsageReporterFailedCountKeepsTheEntry(t *testing.T) {
 	}
 	if f.status.usage["acme"][limits.Agents].Used != 6 {
 		t.Error("the agents count was not written")
+	}
+}
+
+// slowTriggers never answers until its context ends.
+type slowTriggers struct{}
+
+func (slowTriggers) CountTriggers(ctx context.Context, _ string) (int64, error) {
+	<-ctx.Done()
+	return 0, ctx.Err()
+}
+
+// A source that does not answer delays only the tenants that wait on it: the others are written in the same
+// pass, and the slow tenants fail at the count deadline instead of one after another.
+func TestUsageReporterSlowSourceDoesNotDelayOtherTenants(t *testing.T) {
+	registry := usageRegistry{}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		registry[id] = declarative.Limits{Triggers: new(int32(5))}
+	}
+	registry["healthy"] = declarative.Limits{Agents: new(int32(5))}
+	f := newReporter(t, registry)
+	f.counts.n[limits.Agents] = 1
+	f.reporter.src.Triggers = slowTriggers{}
+	f.reporter.countTimeout = 200 * time.Millisecond
+
+	start := time.Now()
+	f.pass()
+	elapsed := time.Since(start)
+
+	// Serial reporting would take six deadlines.
+	if elapsed > 600*time.Millisecond {
+		t.Errorf("pass took %s, want the slow tenants to wait their deadlines at once", elapsed)
+	}
+	if _, ok := f.status.usage["healthy"][limits.Agents]; !ok {
+		t.Errorf("usage = %+v, want the healthy tenant written", f.status.usage)
 	}
 }
