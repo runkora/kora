@@ -24,9 +24,10 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
-	triggersclient "github.com/runkora/kora/backend/internal/platform/clients/triggers"
+	usageclient "github.com/runkora/kora/backend/internal/platform/clients/usage"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -334,14 +335,17 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 
 	// kora-agents is the single writer of status.usage on each tenant's KoraTenant, and serves
 	// it back to the tenant's admins (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
-	go agents.NewUsageReporter(tenants, agents.UsageSources{
-		Rows:      repo,
-		Sandboxes: k8s,
-		Triggers:  triggersclient.NewClient(cfg.Platform.TriggersURL, selfToken, logger),
-		Roles:     pc,
-		Namespace: cfg.TenantNamespace,
-	}, k8s, logger).Start(ctx)
-	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), mw.DelegationMiddlewareWithBlocklist(logger, verifier, blocklist), eval, agentRoutes(), cfg.Server.BasePath, logger)
+	usageCounters := map[string]limits.Counter{
+		limits.Agents:         repo.CountTenantAgents,
+		limits.ConcurrentRuns: repo.CountTenantLiveRuns,
+		limits.ConcurrentSandboxes: func(ctx context.Context, tenantID string) (int64, error) {
+			return k8s.CountLiveSandboxes(ctx, cfg.TenantNamespace(tenantID))
+		},
+		limits.Triggers: usageclient.NewClient(cfg.Platform.TriggersURL, limits.Triggers, selfToken, logger).Count,
+		limits.Roles:    usageclient.NewClient(cfg.Platform.PolicyServiceURL, limits.Roles, selfToken, logger).Count,
+	}
+	go agents.NewUsageReporter(tenants, usageCounters, k8s, logger).Start(ctx)
+	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.

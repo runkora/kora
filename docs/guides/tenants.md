@@ -145,8 +145,6 @@ kubectl get koratenant example -o jsonpath='{.status.usage}' | jq
 
 A tenant admin reads the same map with `GET /api/v1/tenant/usage`. The route needs `platform:limits:read`, and `platform-admin` holds it. The response also carries a `configured` object with the `requestsPerMinute` and `sandboxSize` values from the tenant's registry entry. A value the tenant does not set is left out.
 
-The `tenant.usage` tool in the kora MCP server returns the same answer.
-
 ```json
 {
   "usage": {
