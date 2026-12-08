@@ -39,3 +39,9 @@ options:
       - arg: --disable=traefik
         nodeFilters:
           - server:*
+      # Services boot before the first tenant exists and read the tenant registry
+      # ConfigMap from a volume. The default 1m sync left them refusing the tenant.
+      - arg: --kubelet-arg=sync-frequency=10s
+        nodeFilters:
+          - server:*
+          - agent:*
