@@ -2,7 +2,6 @@ package agents
 
 import (
 	"context"
-	"errors"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
@@ -16,16 +15,10 @@ type limitSource interface {
 	TenantLimits(tenantID string) (declarative.Limits, bool)
 }
 
-// limitRefusals records the event of a refused action. It runs after the refused
-// transaction, which rolled back with the refusal.
-type limitRefusals interface {
-	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
-}
-
 // sandboxLimiter holds the tenant's concurrent sandbox limit. The lock is a database
 // transaction, and the threshold events publish in transactions of their own.
 type sandboxLimiter interface {
-	limitRefusals
+	limits.Recorder
 	// WithSandboxLock runs fn holding the tenant's concurrent sandbox lock until fn returns.
 	WithSandboxLock(ctx context.Context, tenantID string, fn func(ctx context.Context) error) error
 	// RecordSandboxCrossed records the threshold events that one more sandbox passes.
@@ -41,20 +34,17 @@ func (s *RunService) SetTenantLimits(src limitSource, sandboxes sandboxLimiter) 
 // sandboxLimit is the limit ProvisionSandbox holds around the pod create, or nil when the
 // tenant sets no concurrent sandbox limit.
 func (s *RunService) sandboxLimit(tenantID string) *SandboxLimit {
-	if s.tenantLimits == nil || s.sandboxLimiter == nil {
-		return nil
-	}
-	l, _ := s.tenantLimits.TenantLimits(tenantID)
-	if l.ConcurrentSandboxes == nil {
+	max := declarative.LimitOf(s.tenantLimits, tenantID, func(l declarative.Limits) *int32 { return l.ConcurrentSandboxes })
+	if max == nil || s.sandboxLimiter == nil {
 		return nil
 	}
 	return &SandboxLimit{
-		Max: int64(*l.ConcurrentSandboxes),
+		Max: *max,
 		Guard: func(ctx context.Context, fn func(ctx context.Context) error) error {
 			return s.sandboxLimiter.WithSandboxLock(ctx, tenantID, fn)
 		},
 		Crossed: func(ctx context.Context, before int64) {
-			if err := s.sandboxLimiter.RecordSandboxCrossed(ctx, tenantID, before, int64(*l.ConcurrentSandboxes)); err != nil {
+			if err := s.sandboxLimiter.RecordSandboxCrossed(ctx, tenantID, before, *max); err != nil {
 				s.logLimitEventFailed(ctx, err)
 			}
 		},
@@ -69,12 +59,8 @@ func (s *RunService) recordSandboxRefusal(ctx context.Context, run *Run, limit *
 	if limit == nil {
 		return
 	}
-	exceeded, ok := errors.AsType[*limits.ExceededError](err)
-	if !ok {
+	if !limits.RecordRefusal(ctx, s.logger, s.sandboxLimiter, run.TenantID, err) {
 		return
-	}
-	if recorded := s.sandboxLimiter.RecordLimitExceeded(ctx, run.TenantID, exceeded); recorded != nil {
-		s.logLimitEventFailed(ctx, recorded)
 	}
 	if switching {
 		s.restoreRunEnvironment(ctx, run)
