@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-An install operator can set per-tenant limits, placement and a scheduling weight on a `KoraTenant`. kora enforces the limits where agents, triggers, roles, runs and sandboxes are created or run, and reports usage against each limit in the tenant status. Run claiming shares capacity across tenants by weight, and the inference gateway applies a per-tenant request rate limit.
+An install operator can set per-tenant limits, placement and a scheduling weight on a `KoraTenant`. kora enforces the limits where agents, triggers, roles, runs and sandboxes are created or run, and reports usage of the count, run and sandbox limits in the tenant status. Run claiming shares capacity across tenants by weight, and the inference gateway applies a per-tenant request rate limit.
 
 ---
 
@@ -22,7 +22,7 @@ Several tenants can share one install, but the install treats them as one pool.
 
 *   One tenant can use shared capacity until other tenants wait or fail.
 *   An install operator cannot put a tenant's agent and sandbox workloads on dedicated nodes.
-*   A tenant admin cannot see how close the tenant is to any ceiling.
+*   A tenant admin cannot see how close the tenant is to a ceiling on agents, triggers, roles, runs or sandboxes.
 
 ---
 
@@ -34,14 +34,14 @@ Several tenants can share one install, but the install treats them as one pool.
 2. **Per-tenant placement:** an install operator sets node placement, pool size and warming for a tenant.
 3. **Weighted fair claiming:** pending runs are claimed across tenants in proportion to each tenant's weight.
 4. **Request rate limit:** the inference gateway limits a tenant's requests per minute.
-5. **Visible usage:** the tenant status reports usage against every limit, and events fire as usage crosses thresholds.
+5. **Visible usage:** the tenant status reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits, and events fire as that usage crosses thresholds. Neither the request rate nor the sandbox size cap has usage or threshold events.
 
 ### Success Metrics
 
 *   A tenant with no limit set behaves as it does today.
 *   With equal weights, a tenant with many pending runs does not delay another tenant beyond an equal share of claim slots.
 *   A refused action returns `LIMIT_EXCEEDED` and states which limit applies.
-*   Threshold events fire at 50, 80 and 100 percent of a limit.
+*   Threshold events fire at 50, 80 and 100 percent of the agent, trigger, role, concurrent run and concurrent sandbox limits.
 
 ### Non-Goals
 
@@ -61,7 +61,7 @@ Several tenants can share one install, but the install treats them as one pool.
 *   **US-002:** As an install operator, I want to place a tenant's agent and sandbox workloads on chosen nodes and size its pool and warming, so that the tenant has its own capacity.
 *   **US-003:** As an install operator, I want to give a tenant a scheduling weight, so that the tenant receives a proportional share of run claims.
 *   **US-004:** As an install operator, I want to set a tenant's request rate limit on the inference gateway.
-*   **US-005:** As a tenant admin, I want to see usage against each limit, so that I know when the tenant nears a ceiling.
+*   **US-005:** As a tenant admin, I want to see usage against the agent, trigger, role, concurrent run and concurrent sandbox limits, and the configured request rate and sandbox size cap, so that I know when the tenant nears a ceiling and what the others are.
 *   **US-006:** As a tenant admin, I want a clear refusal that states the limit, so that I know what to change or whom to ask.
 
 ---
@@ -94,7 +94,7 @@ Run claiming uses weighted fair queuing across tenants with pending runs. Each t
 
 ### Usage and events
 
-`KoraTenantStatus` reports usage against each limit and the console shows it read-only. Threshold events follow the budget event pattern.
+`KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits, and the console shows it read-only. Threshold events follow the budget event pattern for those limits. Their configured values appear in the usage API and the console.
 
 ---
 
@@ -107,7 +107,7 @@ Run claiming uses weighted fair queuing across tenants with pending runs. Each t
 *   Limit enforcement in kora-agents, kora-triggers and the policy service.
 *   Weight-proportional run claiming.
 *   Inference gateway rate limiting.
-*   Tenant status usage, threshold events, a read-only console view and docs.
+*   Tenant status usage for the count, run and sandbox limits, threshold events for them, a read-only console view that also shows the configured request rate and sandbox size cap, and docs.
 *   Replacing "platform administrators" with "install operators" in `docs/guides/tenants.md`.
 
 ### Out of Scope

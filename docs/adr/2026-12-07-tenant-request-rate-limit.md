@@ -1,6 +1,6 @@
 # Tenant Request Rate Limit
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-07  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Tenant Limits and Fair Scheduling](../prd/tenant-limits-and-fair-scheduling.md). The inference gateway limits the requests per minute of one tenant and returns 429.  
