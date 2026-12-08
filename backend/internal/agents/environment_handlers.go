@@ -116,7 +116,9 @@ func (c *Controller) writeEnvironmentError(ctx context.Context, w http.ResponseW
 	}
 }
 
-// handleEnvironmentSizes returns the install's default and maximum environment sizes.
+// handleEnvironmentSizes returns the default and maximum environment sizes of the caller's
+// tenant: the install's sizes, lowered to the tenant's sandbox size cap where it sets one.
 func (c *Controller) handleEnvironmentSizes(w http.ResponseWriter, r *http.Request) {
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.Sizes())
+	ctx := r.Context()
+	api.JSON(ctx, w, c.logger, http.StatusOK, c.environments.SizesFor(tenantFromContext(ctx)))
 }

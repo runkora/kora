@@ -111,7 +111,7 @@ A sandbox is a pod with no database row (`backend/internal/agents/k8s.go`). `Run
 
 ### Decision 6: Sandbox Size Cap
 
-The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.within` validates (`backend/internal/agents/environments.go`). Ephemeral storage is derived from disk plus a fixed allowance (the ephemeral storage limit in `k8s.go`) and has no field of its own. `EnvironmentService.validate` (`environments.go`) passes the smaller of the tenant cap and `EnvironmentSizes.Max`. `ProvisionSandbox` checks again. An environment saved before the cap was lowered still refuses.
+The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.within` validates (`backend/internal/agents/environments.go`). Ephemeral storage is derived from disk plus a fixed allowance (the ephemeral storage limit in `k8s.go`) and has no field of its own. `EnvironmentService.validate` (`environments.go`) passes the smaller of the tenant cap and `EnvironmentSizes.Max`. `ProvisionSandbox` checks again. An environment saved before the cap was lowered still refuses. `GET /api/v1/environment-sizes` returns the caller tenant's sizes: per dimension the smaller of the tenant cap and `EnvironmentSizes.Max`, with the default size lowered to that maximum. A tenant with no cap gets the install-wide sizes.
 
 ### Decision 7: No Namespace ResourceQuota
 

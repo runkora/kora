@@ -432,6 +432,37 @@ func TestHandleEnvironmentSizes(t *testing.T) {
 	}
 }
 
+// The sizes endpoint returns the caller tenant's sizes: the smaller of the tenant's cap and
+// the install maximum per dimension, with the default clamped to it. A cap above the
+// install maximum changes nothing, and another tenant keeps the install's sizes.
+func TestHandleEnvironmentSizes_AppliesTenantSizeCap(t *testing.T) {
+	for name, tc := range map[string]struct {
+		capped *declarative.SandboxSizeCap
+		tenant string
+		want   string
+	}{
+		"cap below the default": {&declarative.SandboxSizeCap{CPU: "1", Memory: "2Gi"},
+			"t-1", `{"default":{"cpu":"1","memory":"2Gi","disk":"10Gi"},"max":{"cpu":"1","memory":"2Gi","disk":"50Gi"}}`},
+		"cap between default and maximum": {&declarative.SandboxSizeCap{Disk: "20Gi"},
+			"t-1", `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"8","memory":"16Gi","disk":"20Gi"}}`},
+		"cap above the maximum": {&declarative.SandboxSizeCap{CPU: "64", Memory: "1Ti", Disk: "1Ti"},
+			"t-1", `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"8","memory":"16Gi","disk":"50Gi"}}`},
+		"other tenant": {&declarative.SandboxSizeCap{CPU: "1"},
+			"t-2", `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"8","memory":"16Gi","disk":"50Gi"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := newEnvironmentService(&fakeEnvStore{envs: map[string]Environment{}}, &mockK8s{})
+			svc.SetTenantLimits(fakeLimits{"t-1": {SandboxSize: tc.capped}})
+			c := NewController(nil, nil, svc, nil, nil, nil, nil, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
+			w := httptest.NewRecorder()
+			c.handleEnvironmentSizes(w, withTenantRequest(httptest.NewRequest(http.MethodGet, "/api/v1/environment-sizes", http.NoBody), tc.tenant))
+			if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != tc.want {
+				t.Errorf("status %d body %s, want %s", w.Code, w.Body.String(), tc.want)
+			}
+		})
+	}
+}
+
 // The SQLSTATE helpers match the wrapped Postgres code and nothing else.
 func TestSQLStateHelpers(t *testing.T) {
 	fk := fmt.Errorf("delete: %w", &pgconn.PgError{Code: "23503"})
