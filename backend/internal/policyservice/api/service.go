@@ -594,25 +594,11 @@ func (s *Service) SetTenantLimits(src limitSource) { s.tenantLimits = src }
 
 // rolesLimit is the tenant's roles limit, or nil when it sets none.
 func (s *Service) rolesLimit(tenantID string) *roles.Limit {
-	if s.tenantLimits == nil {
+	max := declarative.LimitOf(s.tenantLimits, tenantID, func(l declarative.Limits) *int32 { return l.Roles })
+	if max == nil {
 		return nil
 	}
-	l, _ := s.tenantLimits.TenantLimits(tenantID)
-	if l.Roles == nil {
-		return nil
-	}
-	return &roles.Limit{Max: int64(*l.Roles), Exclude: bundle.ReservedRoleNames}
-}
-
-// recordRefusal records the event of a refused role write. The refusal stands when the event
-// cannot be written.
-func (s *Service) recordRefusal(ctx context.Context, tenantID string, e *limits.ExceededError) {
-	if err := s.roleRepo.RecordLimitExceeded(ctx, tenantID, e); err != nil {
-		s.logger.Warn(ctx, "limit.exceeded_event_failed",
-			logging.Field{Key: "limit", Value: e.Limit},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-	}
+	return &roles.Limit{Max: *max, Exclude: bundle.ReservedRoleNames}
 }
 
 // UpsertRole creates or replaces the scope mapping for a role within a tenant.
@@ -628,9 +614,7 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 	}
 	entry := &roles.RoleEntry{TenantID: tenantID, Role: role, Scopes: scopes, Budget: budget}
 	if err := s.roleRepo.Upsert(ctx, entry, s.rolesLimit(tenantID)); err != nil {
-		var exceeded *limits.ExceededError
-		if errors.As(err, &exceeded) {
-			s.recordRefusal(ctx, tenantID, exceeded)
+		if limits.RecordRefusal(ctx, s.logger, s.roleRepo, tenantID, err) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("upsert role: %w", err)

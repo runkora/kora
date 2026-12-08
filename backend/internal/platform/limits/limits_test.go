@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,5 +130,44 @@ func TestCheck(t *testing.T) {
 	}
 	if !errors.Is(Check(Roles, 0, 0), ErrLimitExceeded) {
 		t.Error("a limit of 0 refuses the first create")
+	}
+}
+
+type recordingRecorder struct {
+	seen []*ExceededError
+	err  error
+}
+
+func (r *recordingRecorder) RecordLimitExceeded(_ context.Context, _ string, e *ExceededError) error {
+	r.seen = append(r.seen, e)
+	return r.err
+}
+
+// A refusal is recorded once, a failed write does not change the answer, and anything else is left alone.
+func TestRecordRefusal(t *testing.T) {
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	refusal := &ExceededError{Limit: Agents, Max: 2, Current: 2}
+
+	rec := &recordingRecorder{}
+	if !RecordRefusal(t.Context(), logger, rec, "acme", fmt.Errorf("create: %w", refusal)) {
+		t.Error("a wrapped refusal is reported as a refusal")
+	}
+	if len(rec.seen) != 1 || rec.seen[0] != refusal {
+		t.Errorf("recorded = %v, want the refusal", rec.seen)
+	}
+
+	failing := &recordingRecorder{err: errors.New("outbox down")}
+	if !RecordRefusal(t.Context(), logger, failing, "acme", refusal) {
+		t.Error("a refusal stands when its event cannot be written")
+	}
+
+	if RecordRefusal(t.Context(), logger, rec, "acme", errors.New("other")) || len(rec.seen) != 1 {
+		t.Error("an error that is not a refusal is not recorded")
+	}
+	if RecordRefusal(t.Context(), logger, rec, "acme", nil) {
+		t.Error("a nil error is not a refusal")
+	}
+	if !RecordRefusal(t.Context(), logger, nil, "acme", refusal) {
+		t.Error("a nil recorder still reports the refusal")
 	}
 }

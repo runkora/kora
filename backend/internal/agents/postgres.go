@@ -75,6 +75,16 @@ func NewPostgresRepository(pool *storage.Pool) *PostgresRepository {
 
 // ── Agent Types ───────────────────────────────────────────────────────────────
 
+// CountTenantAgents counts the tenant's live agents, the rows the agents limit admits a create
+// against. A deleted agent does not count.
+func (r *PostgresRepository) CountTenantAgents(ctx context.Context, tenantID string) (int64, error) {
+	var n int64
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM agent_types WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count tenant agents: %w", err)
+	}
+	return n, nil
+}
+
 // CreateAgentType inserts an agent type. A non-nil limit is the most live agents the tenant may have:
 // the create takes the tenant's lock, counts the live agents and returns a *limits.ExceededError when
 // the count has reached it. Drafts are payload rows and do not count. The threshold events of the new
@@ -94,9 +104,7 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, 
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		before, err := limits.Admit(ctx, r.pool, at.TenantID, limits.Agents, limit, func(ctx context.Context) (int64, error) {
-			var n int64
-			err := tx.QueryRow(ctx, `SELECT count(*) FROM agent_types WHERE tenant_id = $1 AND deleted_at IS NULL`, at.TenantID).Scan(&n)
-			return n, err
+			return r.CountTenantAgents(ctx, at.TenantID)
 		})
 		if err != nil {
 			return err

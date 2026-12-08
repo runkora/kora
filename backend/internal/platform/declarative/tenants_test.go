@@ -350,6 +350,28 @@ func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
 				t.Errorf("%s %q admitted", field, v)
 			}
 		}
+// LimitOf reads one count limit, and a zero limit stays a limit.
+func TestLimitOf(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+	agents := func(l Limits) *int32 { return l.Agents }
+	runs := func(l Limits) *int32 { return l.ConcurrentRuns }
+
+	if got := LimitOf(r, "acme", agents); got == nil || *got != 20 {
+		t.Errorf("LimitOf(acme, agents) = %v, want 20", got)
+	}
+	if got := LimitOf(r, "acme", runs); got == nil || *got != 0 {
+		t.Errorf("LimitOf(acme, concurrent runs) = %v, want 0", got)
+	}
+	if got := LimitOf(r, "acme", func(l Limits) *int32 { return l.Triggers }); got != nil {
+		t.Errorf("LimitOf(acme, triggers) = %d, want none", *got)
+	}
+	if got := LimitOf(r, "unknown", agents); got != nil {
+		t.Errorf("LimitOf(unknown) = %d, want none", *got)
+	}
+	if got := LimitOf(nil, "acme", agents); got != nil {
+		t.Errorf("LimitOf(nil source) = %d, want none", *got)
 	}
 	// A negative cap parses as a quantity but would refuse every sandbox, so
 	// the CRD refuses it as well.
