@@ -71,25 +71,29 @@ ok "kora-network:  ${SUBNET}"
 
 # ── Patch CoreDNS NodeHosts ─────────────────────────────────────────────────
 # CoreDNS cannot reach Docker's embedded DNS, so the kora-network containers go into NodeHosts.
-# k3s drops k3d's kora-registry entry on restart, and the operator reads sandbox images from it.
+# k3s drops k3d's entries on restart, and the operator reads sandbox images from kora-registry.
+# The local domain names point at Dex and the Docker gateway, because the public records say 127.0.0.1.
+# The hosts plugin re-reads NodeHosts every 15 s, so CoreDNS needs no restart.
 step "Patching CoreDNS NodeHosts with Docker container IPs"
+DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
+GATEWAY_IP="$(docker network inspect kora-network --format '{{(index .IPAM.Config 0).Gateway}}')"
 
 kubectl get configmap coredns -n kube-system -o json \
   | jq --arg pg "${POSTGRES_IP} kora-postgres" \
        --arg rd "${REDIS_IP} kora-redis" \
        --arg rg "${REGISTRY_IP} kora-registry" \
+       --arg dx "${DEX_IP} dex.${DOMAIN}" \
+       --arg gw "${GATEWAY_IP} ${DOMAIN} api.${DOMAIN}" \
+       --arg domain "${DOMAIN}" \
        '.data.NodeHosts = (
          (.data.NodeHosts // "") |
          split("\n") |
-         map(select(length > 0 and (split(" ")[1] | . != "kora-postgres" and . != "kora-redis" and . != "kora-registry"))) |
-         . + [$pg, $rd, $rg] |
+         map(select(length > 0 and (split(" ")[1] | IN("kora-postgres", "kora-redis", "kora-registry", "dex." + $domain, $domain) | not))) |
+         . + [$pg, $rd, $rg, $dx, $gw] |
          join("\n") + "\n"
        )' \
   | kubectl apply -f -
-
-kubectl rollout restart deployment/coredns -n kube-system
-kubectl rollout status deployment/coredns -n kube-system --timeout=60s
-ok "CoreDNS NodeHosts patched: kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}, kora-registry → ${REGISTRY_IP}"
+ok "CoreDNS NodeHosts patched: kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}, kora-registry → ${REGISTRY_IP}, dex.${DOMAIN} → ${DEX_IP}, ${DOMAIN} → ${GATEWAY_IP}"
 
 # ── Write the generated environment file ────────────────────────────────────
 # Preserves the image digest pins redeploy.sh writes.
