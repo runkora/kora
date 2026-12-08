@@ -44,7 +44,7 @@ OTLP export follows the OpenTelemetry SDK environment variables. `OTEL_EXPORTER_
 
 The chart sets `OTEL_EXPORTER_OTLP_ENDPOINT` from `global.observability.otlpEndpoint`, a gRPC URL, with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. A component's `extraEnv` may set either instead. An empty `otlpEndpoint` exports no traces or metrics.
 
-The session-manager and the identity-proxy sidecar have no rendered file. kora-agents and the operator pass them `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` and `KORA_SAMPLING_RATE`. kora-agents also passes its `OTEL_METRICS_EXPORTER` to the session-manager.
+The session-manager and the identity-proxy sidecar have no rendered file. kora-agents and the operator pass them `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` and `KORA_SAMPLING_RATE`. The protocol is `grpc` for the chart's endpoint. kora-agents also passes its `OTEL_METRICS_EXPORTER` to the session-manager.
 
 Metric exporters come from `OTEL_METRICS_EXPORTER`: `otlp`, `prometheus`, `console`, `none`, or a comma-separated list. Names are case-insensitive. The default is `otlp`. An unknown name is logged and ignored. The chart sets it from `global.metrics.exporter`, and a component's `extraEnv` may not set it.
 

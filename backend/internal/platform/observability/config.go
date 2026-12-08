@@ -39,7 +39,7 @@ func TenantOTLPProtocol() string {
 	if DefaultConfig.TenantOTLPEndpoint != "" {
 		return "grpc"
 	}
-	if v := os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"); v != "" {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"))); v != "" {
 		return v
 	}
 	return "http/protobuf"

@@ -114,8 +114,9 @@ func TestTenantOTLPProtocol(t *testing.T) {
 		t.Errorf("rendered endpoint: protocol = %q, want grpc", got)
 	}
 	DefaultConfig.TenantOTLPEndpoint = ""
-	if got := TenantOTLPProtocol(); got != "http/protobuf" {
-		t.Errorf("own protocol = %q, want http/protobuf", got)
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", " GRPC ")
+	if got := TenantOTLPProtocol(); got != "grpc" {
+		t.Errorf("own protocol = %q, want grpc", got)
 	}
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
 	if got := TenantOTLPProtocol(); got != "http/protobuf" {
