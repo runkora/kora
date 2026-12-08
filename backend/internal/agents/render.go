@@ -2,7 +2,6 @@ package agents
 
 import (
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -27,7 +26,14 @@ import (
 // no cluster or database. Owner references are omitted: the runtime resolves
 // them from live KoraTenant and pod lookups.
 func RenderResources(cfg K8sProvisionerConfig, at AgentType, namespace string, renderSandbox bool) ([]runtime.Object, error) {
-	p := &K8sProvisioner{cfg: cfg}
+	return RenderResourcesFor(cfg, nil, at, namespace, renderSandbox)
+}
+
+// RenderResourcesFor is RenderResources with the placement each tenant declares in the kora-tenants
+// registry laid over the install-wide values, as provisioning does. A nil source renders the
+// install-wide placement and pool size.
+func RenderResourcesFor(cfg K8sProvisionerConfig, placements tenantPlacements, at AgentType, namespace string, renderSandbox bool) ([]runtime.Object, error) {
+	p := &K8sProvisioner{cfg: cfg, placements: placements}
 	labels := agentTypeLabels(at)
 	var out []runtime.Object
 
@@ -160,7 +166,8 @@ func checkSplitPoolWorkspace(pool appsv1.Deployment, pod corev1.Pod) error {
 // unconstrained the scheduler may still place both pods on one node. Pinning
 // is read across both forms together, because a nodeSelector on one side and
 // required node affinity on the other separates the pods just as surely as two
-// different selectors. Identical pinning on both sides is the same pool.
+// different selectors. Identical pinning on both sides is the same pool, and so are selectors that
+// agree on every key they share, because one node can carry the labels of both.
 //
 // Preferred affinity is advisory and pod anti-affinity separates pods without
 // naming a pool, so neither is inspected.
@@ -171,13 +178,17 @@ func splitAcrossNodes(agent, sandbox corev1.PodSpec) (bool, string) {
 	if !agentPinned || !sandboxPinned {
 		return false, ""
 	}
-	if maps.Equal(agent.NodeSelector, sandbox.NodeSelector) && reflect.DeepEqual(agentNodes, sandboxNodes) {
-		return false, ""
+	// Selectors that share no key, or agree on every shared key, can match the same node, as when a tenant
+	// selector joins an install selector on only one side. Only a key with two values rules that out.
+	for key, value := range agent.NodeSelector {
+		if other, ok := sandbox.NodeSelector[key]; ok && other != value {
+			return true, fmt.Sprintf("sandbox nodeSelector %v, session-manager nodeSelector %v", sandbox.NodeSelector, agent.NodeSelector)
+		}
 	}
-	if !maps.Equal(agent.NodeSelector, sandbox.NodeSelector) {
-		return true, fmt.Sprintf("sandbox nodeSelector %v, session-manager nodeSelector %v", sandbox.NodeSelector, agent.NodeSelector)
+	if !reflect.DeepEqual(agentNodes, sandboxNodes) {
+		return true, "their required node affinities select different nodes"
 	}
-	return true, "their required node affinities select different nodes"
+	return false, ""
 }
 
 func requiredNodeAffinity(spec corev1.PodSpec) *corev1.NodeSelector {

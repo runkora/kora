@@ -121,7 +121,7 @@ The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.wit
 
 ### Decision 8: Placement Mechanism
 
-kora-agents applies the tenant placement and the operator renders no pool Deployments. `buildTenantPool` runs when an agent is provisioned and at startup (`ApplyAll`). kora-agents re-runs the render for the agents of a tenant when the registry entry for that tenant changes, and `SizePool` reads the pool size on every pass. A placement change alters the pool template hash and rolls the tenant's pool pods.
+kora-agents applies the tenant placement and the operator renders no pool Deployments. `buildTenantPool` runs when an agent is provisioned and at startup (`ApplyAll`). The placement watcher applies every tenant of the registry on its first pass, and a tenant with no active agent has its pool reconciled directly. kora-agents re-runs the render for the agents of a tenant when the registry entry for that tenant changes, and `SizePool` reads the pool size on every pass. A placement change alters the pool template hash and rolls the tenant's pool pods.
 
 **Option A (chosen):** The registry carries `placement` and kora-agents applies it in `buildTenantPool`, `SizePool` and the sandbox pod build, between the `agents.workloads.*` values and the manifest patches. `cfg.PoolSize` (read in `pool.go` and `pods.go`) becomes a per-tenant lookup that falls back to the install value. The `nodeSelector` and tolerations keep the reserved-label validation of `workloads.go`. The workspace invariant of [First-Class Workload Placement](2026-09-16-first-class-workload-placement.md) holds: a tenant placement that splits session-manager and sandbox nodes requires a ReadWriteMany workspace.
 
