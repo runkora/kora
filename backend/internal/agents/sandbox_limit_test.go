@@ -537,3 +537,33 @@ func TestEnvironmentApplier_SizeCapIsInvalid(t *testing.T) {
 		t.Error("a refused environment was written")
 	}
 }
+
+// A pod that never turns Ready was still created, so its crossing is recorded.
+func TestRunServiceSandboxLimit_CreatedPodRecordsThresholdWhenStartFails(t *testing.T) {
+	svc, _, k8s, store := limitedRunService(t, declarative.Limits{ConcurrentSandboxes: new(int32(3))})
+	k8s.provisionSandboxErr, k8s.provisionCreatedThenFailed = errors.New("wait for sandbox pod ready: timeout"), true
+
+	if _, err := svc.run.ProvisionSandbox(t.Context(), "run-1", "", false); err == nil {
+		t.Fatal("provision succeeded, want the start failure")
+	}
+	if len(store.crossed) != 1 {
+		t.Errorf("crossed = %v, want the crossing of the created pod", store.crossed)
+	}
+}
+
+// An environment replacement the limit refuses leaves the run's recorded environment as it was, so an
+// unnamed provision after the old pod dies does not start the rejected one.
+func TestRunServiceSandboxLimit_RefusedReplacementKeepsRecordedEnvironment(t *testing.T) {
+	svc, repo, k8s, _ := limitedRunService(t, declarative.Limits{ConcurrentSandboxes: new(int32(3))})
+	goID := "env-go"
+	repo.runs["run-1"].EnvironmentID = &goID
+	k8s.podEnv, k8s.podLive = "env-go", true
+	k8s.provisionSandboxErr = &limits.ExceededError{Limit: limits.ConcurrentSandboxes, Max: 3, Current: 3}
+
+	if _, err := svc.run.ProvisionSandbox(t.Context(), "run-1", "node", true); err == nil {
+		t.Fatal("replacement succeeded, want the refusal")
+	}
+	if got := repo.runs["run-1"].EnvironmentID; got == nil || *got != "env-go" {
+		t.Errorf("run environment = %v, want env-go kept", got)
+	}
+}

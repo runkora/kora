@@ -408,9 +408,6 @@ type Sandbox struct {
 	// Folder is the sandbox pod's UID when the node agent mounts its working folder. The
 	// session-manager waits for a mount from that pod. Empty when SandboxMount is off.
 	Folder string `json:"folder,omitempty"`
-	// SandboxesBefore is the count of the tenant's other live sandbox pods when this call
-	// created the pod under a SandboxLimit. The threshold events start from it.
-	SandboxesBefore int64 `json:"-"`
 }
 
 // SandboxLimit asks ProvisionSandbox to hold the tenant's concurrent sandbox limit around
@@ -428,6 +425,11 @@ type SandboxLimit struct {
 	// environment, once the limit admits the successor. A refusal leaves that pod in place, so
 	// the run keeps the sandbox it has.
 	ReplaceExisting bool
+	// Crossed records the threshold events that one more sandbox passes, given the count of the tenant's
+	// other live sandbox pods when the pod was created. ProvisionSandbox calls it right after the create
+	// and outside the lock, before the wait for the pod to become Ready, so a pod that never turns Ready
+	// has still recorded its crossing. It may be nil.
+	Crossed func(ctx context.Context, before int64)
 }
 
 // SandboxSpec is what the run's environment decides about its sandbox pod.
@@ -512,6 +514,9 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 	if err != nil {
 		return Sandbox{}, err
 	}
+	if created && spec.Limit != nil && spec.Limit.Crossed != nil {
+		spec.Limit.Crossed(ctx, before)
+	}
 
 	ready, err := p.waitForPodReady(ctx, podName, namespace)
 	if err != nil {
@@ -538,7 +543,7 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 		observability.RecordFailure(span, ErrEnvironmentSwitch, ErrEnvironmentSwitch)
 		return Sandbox{}, fmt.Errorf("%w; call replace_environment to switch to %q", ErrEnvironmentSwitch, spec.Environment)
 	}
-	sandbox := Sandbox{Endpoint: endpoint, ExecToken: liveToken, Created: created, SandboxesBefore: before}
+	sandbox := Sandbox{Endpoint: endpoint, ExecToken: liveToken, Created: created}
 	// A pod created before the feature was on has no folder, and nothing will mount it.
 	if p.cfg.SandboxMount && hasFolderMount(ready) {
 		sandbox.Folder = string(ready.UID)
