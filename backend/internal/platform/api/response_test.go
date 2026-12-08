@@ -402,3 +402,17 @@ func TestErrorResponse_RetryAfter(t *testing.T) {
 		})
 	}
 }
+
+type quietErr struct{}
+
+func (quietErr) Error() string { return "quiet" }
+func (quietErr) Quiet() bool   { return true }
+
+func TestIsQuiet(t *testing.T) {
+	if !IsQuiet(fmt.Errorf("wrapped: %w", quietErr{})) {
+		t.Error("a wrapped QuietError is not quiet")
+	}
+	if IsQuiet(errors.New("plain")) || IsQuiet(nil) {
+		t.Error("a plain or nil error is quiet")
+	}
+}

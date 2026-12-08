@@ -284,9 +284,11 @@ func (c *Controller) writeAnthropicError(ctx context.Context, w http.ResponseWri
 	if underlying != nil {
 		fields = append(fields, logging.Field{Key: "error", Value: underlying.Error()})
 	}
-	if apiErr.StatusCode >= 500 {
+	switch {
+	case api.IsQuiet(underlying):
+	case apiErr.StatusCode >= 500:
 		c.logger.Error(ctx, "anthropic dialect error", fields...)
-	} else {
+	default:
 		c.logger.Warn(ctx, "anthropic dialect error", fields...)
 	}
 

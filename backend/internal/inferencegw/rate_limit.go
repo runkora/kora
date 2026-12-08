@@ -53,6 +53,9 @@ func (e *rateLimitedError) Error() string {
 
 func (e *rateLimitedError) Unwrap() error { return ErrRateLimited }
 
+// Quiet keeps the response layer from logging the refusal: logRateLimited logs it once per tenant per window.
+func (e *rateLimitedError) Quiet() bool { return true }
+
 // requestLimiter counts requests per tenant per minute.
 type requestLimiter interface {
 	// Allow records one request and reports whether the tenant is within limit.
