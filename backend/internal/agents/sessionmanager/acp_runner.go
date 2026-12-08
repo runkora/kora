@@ -142,6 +142,10 @@ type acpRunner struct {
 	canClose  bool
 	steering  bool
 	inFlight  bool
+	// ending marks the window after a turn cleared inFlight and before its
+	// message_stop is emitted. A message sent then queues, so the next turn
+	// cannot start before the stop.
+	ending bool
 	// ownTurn is a turn the agent took on its own with no prompt open, such as
 	// after a background task finished; ownStopped marks it cancelled.
 	ownTurn    bool
@@ -464,7 +468,7 @@ func (r *acpRunner) onExit() {
 // stream, or resumes the session after a user stop.
 func (r *acpRunner) exit() {
 	r.mu.Lock()
-	r.inFlight, r.queue, r.gone = false, nil, true
+	r.inFlight, r.ending, r.queue, r.gone = false, false, nil, true
 	r.mu.Unlock()
 	r.cancelPending()
 	r.out.close()
@@ -608,6 +612,10 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 	case r.closing || conn == nil || r.exited():
 		r.mu.Unlock()
 		return errACPNotRunning
+	case r.ending:
+		r.queue = append(r.queue, text)
+		r.mu.Unlock()
+		return nil
 	case !r.inFlight:
 		r.inFlight = true
 		r.mu.Unlock()
@@ -640,7 +648,7 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 func (r *acpRunner) queueOrStart(text string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.inFlight {
+	if r.inFlight || r.ending {
 		r.queue = append(r.queue, text)
 		return
 	}
@@ -695,18 +703,27 @@ func (r *acpRunner) runTurns(text string) {
 		// after the stop never finds a turn in flight. A queued next turn
 		// keeps inFlight set.
 		r.mu.Lock()
-		last := len(r.queue) == 0 || r.closing
-		if last {
-			r.inFlight, r.queue = false, nil
+		if len(r.queue) == 0 || r.closing {
+			r.inFlight, r.ending, r.queue = false, true, nil
 			r.ownTurn, r.ownStopped = false, false
-		} else {
+			r.mu.Unlock()
+			r.tr.endTurn(res.StopReason, rpcErr)
+			// A message sent while the stop was emitted queued behind it.
+			r.mu.Lock()
+			r.ending = false
+			if len(r.queue) == 0 || r.closing || r.gone {
+				r.queue = nil
+				r.mu.Unlock()
+				return
+			}
+			r.inFlight = true
 			text, r.queue = r.queue[0], r.queue[1:]
+			r.mu.Unlock()
+			continue
 		}
+		text, r.queue = r.queue[0], r.queue[1:]
 		r.mu.Unlock()
 		r.tr.endTurn(res.StopReason, rpcErr)
-		if last {
-			return
-		}
 	}
 }
 
