@@ -419,8 +419,10 @@ type SandboxLimit struct {
 	// Max is the most live sandbox pods the tenant may have.
 	Max int64
 	// Guard runs fn holding the tenant's sandbox lock, which it releases when fn returns.
-	// ProvisionSandbox calls it around the pod list and the pod create or delete only, never the
-	// wait for a dead pod to go away or for the new pod to become Ready.
+	// ProvisionSandbox calls it around the pod list and the pod create or delete. It never holds
+	// it for the wait for the new pod to become Ready, or for the wait for a dead pod of the same
+	// name to go away. The one longer hold is a replace of a live pod, which keeps the lock until
+	// the old pod is gone and the successor is created, so no other run can take the slot.
 	Guard func(ctx context.Context, fn func(ctx context.Context) error) error
 	// ReplaceExisting asks the provision to remove the run's live sandbox pod, which is in another
 	// environment, once the limit admits the successor. A refusal leaves that pod in place, so
@@ -547,8 +549,11 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 // createSandboxPod creates the sandbox pod, or reuses the live one an earlier attempt created, and
 // reports whether this call started it. Under a limit it takes the tenant's sandbox lock around the
 // count and the create, and before is the count of the tenant's other live sandbox pods then.
-// The lock covers only the pod list and the API writes. Waiting for a dead pod of the same name to
-// disappear takes up to a minute, so it happens between two holds of the lock.
+// The lock covers the pod list and the API writes. Waiting for a dead pod of the same name to
+// disappear takes up to a minute, so it happens between two holds of the lock. A replace of the
+// run's live pod is the exception: it holds the lock until the old pod is gone and the successor
+// exists, because releasing it would let another run take the freed slot and the refusal of the
+// successor would leave the run with no sandbox.
 func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string, limit *SandboxLimit) (created bool, before int64, err error) {
 	if limit == nil {
 		created, err = p.createOrReuseSandboxPod(ctx, span, runID, pod, namespace)
@@ -587,9 +592,10 @@ func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, 
 
 // admitAndCreateSandboxPod runs under the tenant's sandbox lock. It counts the tenant's other live
 // sandbox pods, refuses at the limit, and then creates the pod. replace removes the run's own live
-// pod first, once the count has admitted its successor. A pod of the same name that is live is
-// reused. One that is dead is deleted without waiting and returned in dead, for the caller to wait
-// for outside the lock.
+// pod first, once the count has admitted its successor, and waits under the lock, bounded by
+// waitForPodGone's timeout, for the old pod to go away so the slot stays reserved for the
+// successor. A pod of the same name that is live is reused. One that is dead and not being replaced
+// is deleted without waiting and returned in dead, for the caller to wait for outside the lock.
 func (p *K8sProvisioner) admitAndCreateSandboxPod(ctx context.Context, span trace.Span, runID string, pod *corev1.Pod, namespace string, limit *SandboxLimit, replace bool) (created bool, before int64, dead *corev1.Pod, err error) {
 	live, exempt, err := p.liveSandboxPods(ctx, namespace, pod.Name)
 	if err != nil {
@@ -604,10 +610,8 @@ func (p *K8sProvisioner) admitAndCreateSandboxPod(ctx context.Context, span trac
 		return false, 0, nil, exceeded
 	}
 	if replace {
-		del := metav1.DeletePropagationForeground
-		if err = ignoreNotFound(p.client.CoreV1().Pods(namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{PropagationPolicy: &del})); err != nil {
-			observability.RecordFailure(span, err, errSpanDeleteSandboxPod)
-			return false, 0, nil, fmt.Errorf("delete replaced sandbox pod: %w", err)
+		if err = p.removeReplacedSandboxPod(ctx, span, pod, namespace, exempt); err != nil {
+			return false, 0, nil, err
 		}
 	}
 	_, err = p.client.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{})
@@ -646,6 +650,28 @@ func (p *K8sProvisioner) admitAndCreateSandboxPod(ctx context.Context, span trac
 		observability.RecordFailure(span, err, errSpanCreateSandboxPod)
 		return false, 0, nil, fmt.Errorf("create sandbox pod: %w", err)
 	}
+}
+
+// removeReplacedSandboxPod deletes the run's sandbox pod for a replace, under the tenant's sandbox
+// lock. A foreground delete leaves the name taken until the pod is gone. When the pod was live, the
+// wait for it happens here, bounded by waitForPodGone's timeout, because the lock must not be
+// released before the successor exists: another run could take the freed slot, and the refusal of
+// the successor would leave the run with no sandbox. A dead pod is not waited for here. The caller
+// waits for it outside the lock.
+func (p *K8sProvisioner) removeReplacedSandboxPod(ctx context.Context, span trace.Span, pod *corev1.Pod, namespace string, wasLive bool) error {
+	del := metav1.DeletePropagationForeground
+	if err := ignoreNotFound(p.client.CoreV1().Pods(namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{PropagationPolicy: &del})); err != nil {
+		observability.RecordFailure(span, err, errSpanDeleteSandboxPod)
+		return fmt.Errorf("delete replaced sandbox pod: %w", err)
+	}
+	if !wasLive {
+		return nil
+	}
+	if err := p.waitForPodGone(ctx, pod.Name, namespace); err != nil {
+		observability.RecordFailure(span, err, errSpanReplaceDeadSandboxPod)
+		return fmt.Errorf("wait for replaced sandbox pod to go away: %w", err)
+	}
+	return nil
 }
 
 // liveSandboxPods counts the sandbox pods of the namespace that hold capacity: those not
