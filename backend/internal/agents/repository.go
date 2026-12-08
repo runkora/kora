@@ -96,7 +96,8 @@ type RunRepository interface {
 	RecordSandboxDeleted(ctx context.Context, run Run) error
 	// ReapStaleRuns ends runs stuck in transient states for longer than
 	// staleDuration and returns them in their new state:
-	//   - failed:    runs transitioned pending|starting|active → failed
+	//   - failed:    runs transitioned pending|starting|active → failed; a pending run
+	//                that no worker has claimed waits for capacity and is not reaped
 	//   - completed: runs transitioned idle → completed (idle timeout missed
 	//                due to a session-manager restart)
 	//

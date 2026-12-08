@@ -228,13 +228,13 @@ func TestPostgres_AssignPodFencedByClaim(t *testing.T) {
 	}
 }
 
-// The reaper fails a run that stayed pending past the stale window.
+// The reaper fails a run whose claim stayed pending past the stale window.
 func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	ctx := context.Background()
 	id := queueRun(t, r, tenant, at.ID, time.Now().Add(-time.Hour), nil)
-	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '1 hour', updated_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	reaped, err := r.ReapStaleRuns(ctx, time.Minute, 0)
@@ -244,6 +244,28 @@ func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	run, _ := r.GetRun(ctx, id)
 	if !slices.ContainsFunc(reaped, func(x Run) bool { return x.ID == id && x.State == RunStateFailed }) || run.State != RunStateFailed {
 		t.Errorf("reaped %v, state %s, want %s failed", reaped, run.State, id)
+	}
+}
+
+// A run that waits in the queue past the stale window, behind a tenant limit or an agent's total, is not
+// reaped: nobody has claimed it, so it is not stuck.
+func TestPostgres_ReapLeavesUnclaimedPendingRun(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	id := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '2 hours' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReapStaleRuns(ctx, time.Minute, 0); err != nil {
+		t.Fatalf("ReapStaleRuns: %v", err)
+	}
+	run, err := r.GetRun(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.State != RunStatePending {
+		t.Errorf("state = %s, want pending", run.State)
 	}
 }
 
@@ -267,6 +289,9 @@ func TestPostgres_ReapSilentActiveRun(t *testing.T) {
 	freshActive := mk("active", 5*time.Minute)
 	pendingYoung := mk("pending", 20*time.Minute)
 	pendingOld := mk("pending", 40*time.Minute)
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '40 minutes' WHERE id = $1`, pendingOld); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute); err != nil {
 		t.Fatalf("ReapStaleRuns: %v", err)

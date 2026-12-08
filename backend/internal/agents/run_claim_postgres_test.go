@@ -436,3 +436,61 @@ func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
 		t.Fatalf("vtime = %d, want %d: the refund and the charge each apply once", got, 5*stride)
 	}
 }
+
+// A tenant whose runs can never be placed releases every claim. With a full refund it would stay at the
+// clock and take every slot of every batch. Keeping the charge, capped, hands the slots to the tenant that
+// can start its runs.
+func TestPostgres_UnplacedTenantDoesNotMonopolizeClaims(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	ctx := context.Background()
+	stuck, healthy := tenants[0], tenants[1]
+	seedQueue(t, r, stuck, 60, time.Now().UTC().Add(-2*time.Hour), time.Millisecond)
+	seedQueue(t, r, healthy, 60, time.Now().UTC().Add(-time.Hour), time.Millisecond)
+
+	const batch = 4
+	got := map[string]int{}
+	for range 10 {
+		claimedAt := time.Now()
+		runs, err := r.ClaimPendingRuns(ctx, batch, claimedAt, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range runs {
+			got[run.TenantID]++
+			if run.TenantID != stuck.id {
+				continue
+			}
+			if err := r.ReleaseUnplacedRunClaim(ctx, run.ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+				t.Fatalf("ReleaseUnplacedRunClaim: %v", err)
+			}
+		}
+	}
+	if got[healthy.id] < 20 {
+		t.Fatalf("the healthy tenant claimed %d of 40 slots (%v), want at least 20", got[healthy.id], got)
+	}
+	// The kept charge is capped, so a recovered tenant owes the others a bounded number of claims.
+	clock := claimVTime(t, r, "")
+	if v := claimVTime(t, r, stuck.id); v > clock+unplacedChargeCap*strideUnit {
+		t.Fatalf("vtime %d is more than %d strides over the clock %d", v, unplacedChargeCap, clock)
+	}
+}
+
+// A tenant whose concurrent run limit is 0 never claims, and its backlog does not take batch slots from
+// the other tenants.
+func TestPostgres_ClaimSkipsTenantWithLimitZero(t *testing.T) {
+	r, tenants := claimFixture(t, 2)
+	interleave(t, r, tenants, 10)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 1, ConcurrentRuns: new(int32(0))}}
+	runs, err := r.ClaimPendingRuns(context.Background(), 8, time.Now(), cfgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 8 {
+		t.Fatalf("claimed %d runs, want a full batch of 8", len(runs))
+	}
+	for _, run := range runs {
+		if run.TenantID != tenants[1].id {
+			t.Fatalf("claimed a run of %q, the tenant at limit 0", run.TenantID)
+		}
+	}
+}
