@@ -32,13 +32,13 @@ import (
 func main() {
 	ctx := context.Background()
 
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		log.Fatalf("Failed to setup observability: %v", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Inference gateway starting", logging.Field{Key: "version", Value: igc.Current.App.Version})
 
 	// fatal flushes observability (the deferred shutdown above won't run
@@ -75,13 +75,13 @@ func main() {
 	run(ctx, logger, server, metrics, register)
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     igc.Current.Observability.ServiceName,
 		ServiceVersion:  igc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: igc.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

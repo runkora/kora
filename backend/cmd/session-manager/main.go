@@ -36,13 +36,13 @@ func main() {
 		log.Fatalf("Failed to load brand: %v", err)
 	}
 
-	shutdownObs, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObs, res, err := initObservability(ctx, logger)
 	if err != nil {
 		log.Fatalf("Failed to setup observability: %v", err)
 	}
 	defer shutdownObs()
 
-	logger := initLogger()
 	logger.Info(ctx, "Session-manager starting",
 		logging.Field{Key: "version", Value: smConfig.Current.App.Version},
 	)
@@ -69,13 +69,13 @@ func main() {
 	run(ctx, logger, server, registry, metrics)
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     smConfig.Current.Observability.ServiceName,
 		ServiceVersion:  smConfig.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: smConfig.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

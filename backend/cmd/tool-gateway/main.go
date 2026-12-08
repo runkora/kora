@@ -56,13 +56,12 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
-
-	logger := initLogger()
 
 	metrics, err := platformmetrics.Setup(ctx, tgc.Current.Metrics, res, tgc.Current.Observability.ServiceName, logger)
 	if err != nil {
@@ -293,13 +292,13 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, error
 	return db, nil
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     tgc.Current.Observability.ServiceName,
 		ServiceVersion:  tgc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: tgc.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

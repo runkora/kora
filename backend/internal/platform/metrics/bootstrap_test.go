@@ -10,6 +10,7 @@ import (
 )
 
 // The Prometheus server exists only when OTEL_METRICS_EXPORTER names prometheus.
+// An unknown name is ignored and setup succeeds.
 func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
@@ -21,6 +22,7 @@ func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 		{exporters: ""},
 		{exporters: "otlp"},
 		{exporters: "none"},
+		{exporters: "statsd"},
 		{exporters: "prometheus", wantServer: true},
 		{exporters: "prometheus,otlp", wantServer: true},
 		{exporters: "PROMETHEUS", wantServer: true},
@@ -35,19 +37,4 @@ func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 		}
 		b.Shutdown(context.Background(), logging.NewDevelopmentLogger())
 	}
-}
-
-// An unknown exporter is ignored and setup succeeds without a Prometheus server.
-func TestSetupIgnoresUnknownExporter(t *testing.T) {
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
-	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
-	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
-	b, err := Setup(context.Background(), Config{}, resource.Empty(), "test", logging.NewDevelopmentLogger())
-	if err != nil {
-		t.Fatalf("Setup with OTEL_METRICS_EXPORTER=statsd: %v", err)
-	}
-	if b.srv != nil {
-		t.Error("an unknown exporter started the Prometheus server")
-	}
-	b.Shutdown(context.Background(), logging.NewDevelopmentLogger())
 }

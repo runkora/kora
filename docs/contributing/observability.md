@@ -153,7 +153,7 @@ Recommended stack:
 - **Grafana Tempo**: Trace storage backend
 - **Grafana**: Visualization and correlation
 - **Loki**: Log aggregation (correlates with traces)
-- **Prometheus**: Metrics (future)
+- **Prometheus**: Metrics
 
 All three systems integrate seamlessly with trace_id correlation.
 

@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-09-18-agent-runtime-trace-propagation.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-10-31 by [One Trace per Agent Run](2026-10-31-one-trace-per-run.md))
+**Status:** Accepted (Amended 2026-10-31 by [One Trace per Agent Run](2026-10-31-one-trace-per-run.md) and 2026-12-08)
 **Date:** 2026-09-18
 **Deciders:** Justin Wilkin
 **Technical Story:** Show a run as one trace, from the run start in `kora-agents` through the Claude Code subprocess to the inference and tool gateway calls it makes. Builds on [2026-03-21: OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md).
@@ -112,6 +112,12 @@ On a cluster with a collector:
 - A single run shows one trace containing `agents.StartRun`, the session-manager create-session span, `claude_code.interaction` spans, and inference gateway and tool gateway server spans under the matching `claude_code.llm_request` and `claude_code.tool` spans.
 - Claude Code exports over gRPC to the `KORA_OTLP_ENDPOINT` URL as given.
 - With a sampling rate of `0`, the run exports no turn spans.
+
+---
+
+## Amendment 1 (2026-12-08): Standard OTLP variables
+
+The session-manager takes the collector from `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_PROTOCOL`. kora-agents sets them. They replace `KORA_OTLP_ENDPOINT`. Claude Code gets the same endpoint and protocol. The protocol is `grpc` for the chart's endpoint. A harness subprocess does not inherit the session-manager's own `OTEL_*` variables. See [Prometheus Metrics Endpoints, Amendment 1](2026-10-06-prometheus-metrics-endpoints.md).
 
 ---
 

@@ -7,6 +7,7 @@ import (
 
 // CollectorAuthority is the host:port of an http or https endpoint, and empty otherwise.
 func TestCollectorAuthority(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	saved := *DefaultConfig
 	t.Cleanup(func() { *DefaultConfig = saved })
 
@@ -121,5 +122,9 @@ func TestTenantOTLPProtocol(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
 	if got := TenantOTLPProtocol(); got != "http/protobuf" {
 		t.Errorf("unset protocol = %q, want the default http/protobuf", got)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json")
+	if got := TenantOTLPProtocol(); got != "http/protobuf" {
+		t.Errorf("unsupported protocol = %q, want the default http/protobuf", got)
 	}
 }

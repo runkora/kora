@@ -45,3 +45,15 @@ func TestOTLPUsesGRPC(t *testing.T) {
 		}
 	}
 }
+
+// Both protocols build an exporter from the environment.
+func TestCreateOTLPExporterProtocols(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4318")
+	for _, grpc := range []bool{true, false} {
+		exp, err := createOTLPExporter(context.Background(), grpc)
+		if err != nil || exp == nil {
+			t.Fatalf("createOTLPExporter(grpc=%v) = %v, %v", grpc, exp, err)
+		}
+		_ = exp.Shutdown(context.Background())
+	}
+}

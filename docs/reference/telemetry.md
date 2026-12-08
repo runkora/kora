@@ -112,7 +112,7 @@ The trace exporter is chosen at startup in priority order: an OTLP endpoint alwa
 
 ## Validation
 
-Check a workload's rendered values with `kubectl -n kora-system get configmap kora-identity-config -o yaml`, and its startup logs for "Observability initialized".
+Check a workload's `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_METRICS_EXPORTER` and `OTEL_RESOURCE_ATTRIBUTES` with `kubectl -n kora-system get deploy kora-identity -o yaml`. A warning in its startup logs names any telemetry setting it ignored.
 
 ## Troubleshooting
 
@@ -129,7 +129,7 @@ Check a workload's rendered values with `kubectl -n kora-system get configmap ko
 **Solutions:**
 1. Verify TLS certificates are valid
 2. For a collector serving plaintext, use an `http://` endpoint
-3. Check that the endpoint uses the OTLP gRPC port, usually 4317. runkora exports only over OTLP gRPC, and an OTLP HTTP endpoint on 4318 never connects.
+3. Check that the endpoint's port matches `OTEL_EXPORTER_OTLP_PROTOCOL`: usually 4317 for `grpc` and 4318 for `http/protobuf`. The chart's `otlpEndpoint` is a gRPC URL.
 
 ### High overhead
 

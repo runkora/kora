@@ -22,26 +22,38 @@ func otlpConfigured(signal string) bool {
 	return os.Getenv("OTEL_EXPORTER_OTLP_"+signal+"_ENDPOINT") != "" || os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != ""
 }
 
-// otlpUsesGRPC resolves the OTLP protocol for signal from
-// OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL, then OTEL_EXPORTER_OTLP_PROTOCOL.
-// grpc and http/protobuf are supported, case-insensitive. The default is http/protobuf.
-// An unsupported value is logged and ignored.
-func otlpUsesGRPC(ctx context.Context, signal string, logger logging.Logger) bool {
-	for _, key := range []string{"OTEL_EXPORTER_OTLP_" + signal + "_PROTOCOL", "OTEL_EXPORTER_OTLP_PROTOCOL"} {
-		v := os.Getenv(key)
-		switch strings.ToLower(strings.TrimSpace(v)) {
+// The OTLP protocols Kora supports.
+const (
+	protocolGRPC         = "grpc"
+	protocolHTTPProtobuf = "http/protobuf"
+)
+
+// otlpProtocol resolves the OTLP protocol from the first of keys that holds a
+// supported value: grpc or http/protobuf, case-insensitive. The default is
+// http/protobuf. ignored lists the keys whose value was not supported.
+func otlpProtocol(keys ...string) (protocol string, ignored []string) {
+	for _, key := range keys {
+		switch v := strings.ToLower(strings.TrimSpace(os.Getenv(key))); v {
 		case "":
-			continue
-		case "grpc":
-			return true
-		case "http/protobuf":
-			return false
+		case protocolGRPC, protocolHTTPProtobuf:
+			return v, ignored
 		default:
-			logger.Warn(ctx, "Ignoring an unsupported OTLP protocol",
-				logging.Field{Key: "variable", Value: key},
-				logging.Field{Key: "value", Value: v},
-			)
+			ignored = append(ignored, key)
 		}
 	}
-	return false
+	return protocolHTTPProtobuf, ignored
+}
+
+// otlpUsesGRPC resolves the OTLP protocol for signal from
+// OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL, then OTEL_EXPORTER_OTLP_PROTOCOL.
+// An unsupported value is logged and ignored.
+func otlpUsesGRPC(ctx context.Context, signal string, logger logging.Logger) bool {
+	protocol, ignored := otlpProtocol("OTEL_EXPORTER_OTLP_"+signal+"_PROTOCOL", "OTEL_EXPORTER_OTLP_PROTOCOL")
+	for _, key := range ignored {
+		logger.Warn(ctx, "Ignoring an unsupported OTLP protocol",
+			logging.Field{Key: "variable", Value: key},
+			logging.Field{Key: "value", Value: os.Getenv(key)},
+		)
+	}
+	return protocol == protocolGRPC
 }

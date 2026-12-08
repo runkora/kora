@@ -27,9 +27,6 @@ func TestNew_ServesMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
-	if exp == nil {
-		t.Fatal("New() returned nil Exporter")
-	}
 
 	reader := exp.Reader()
 	if reader == nil {

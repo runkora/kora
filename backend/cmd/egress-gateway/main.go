@@ -83,13 +83,13 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Egress gateway starting", logging.Field{Key: "version", Value: egc.Current.App.Version})
 
 	metrics, err := platformmetrics.Setup(ctx, egc.Current.Metrics, res, egc.Current.Observability.ServiceName, logger)
@@ -305,13 +305,13 @@ func upstreamTransport() (*http.Transport, error) {
 	return t, nil
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     egc.Current.Observability.ServiceName,
 		ServiceVersion:  egc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: egc.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

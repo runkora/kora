@@ -65,8 +65,8 @@ func TestSetupMetrics_ExtraReader(t *testing.T) {
 }
 
 // TestSetupMetrics_NilReaderSkipped verifies a nil reader in the variadic
-// slice (what (*metrics.Exporter)(nil).Reader() returns when Prometheus
-// the Prometheus exporter is not selected) doesn't panic or error.
+// slice (what (*metrics.Exporter)(nil).Reader() returns when the Prometheus
+// exporter is not selected) doesn't panic or error.
 func TestSetupMetrics_NilReaderSkipped(t *testing.T) {
 	restore := setPlatformObs(t, "", nil)
 	defer restore()

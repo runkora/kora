@@ -72,13 +72,13 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObs, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObs, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObs()
 
-	logger := initLogger()
 	// The scaler's informers report a refused list or watch through klog. Route it through the injected logger.
 	klog.SetLogger(logr.New(logging.NewLogrSink(logger)))
 	logger.Info(ctx, "kora-agents starting",
@@ -155,13 +155,13 @@ func initPolicyEvaluator(ctx context.Context, logger logging.Logger) policy.Eval
 	return eval
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     agentsConfig.Current.Observability.ServiceName,
 		ServiceVersion:  agentsConfig.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: agentsConfig.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

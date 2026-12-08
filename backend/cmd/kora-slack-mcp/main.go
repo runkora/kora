@@ -37,13 +37,13 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Slack MCP starting", logging.Field{Key: "version", Value: smc.Current.App.Version})
 
 	metrics, err := platformmetrics.Setup(ctx, smc.Current.Metrics, res, smc.Current.Observability.ServiceName, logger)
@@ -94,13 +94,13 @@ func realMain() error {
 	return nil
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     smc.Current.Observability.ServiceName,
 		ServiceVersion:  smc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: smc.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

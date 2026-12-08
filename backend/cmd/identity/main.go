@@ -52,14 +52,13 @@ func realMain() error {
 	defer stop()
 
 	// Initialize observability with deferred cleanup.
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	// Create logger.
-	logger := initLogger()
 	logger.Info(ctx, "Identity service starting", logging.Field{Key: "version", Value: ic.Current.App.Version})
 
 	// Initialize the metrics pipeline with the exporters OTEL_METRICS_EXPORTER names.
@@ -96,13 +95,13 @@ func realMain() error {
 }
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ic.Current.Observability.ServiceName,
 		ServiceVersion:  ic.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ic.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

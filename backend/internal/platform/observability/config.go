@@ -34,15 +34,13 @@ func TenantOTLPEndpoint() string {
 
 // TenantOTLPProtocol is the OTLP protocol of [TenantOTLPEndpoint]: grpc for the
 // rendered endpoint, which is the chart's gRPC URL, and otherwise the process's
-// own OTEL_EXPORTER_OTLP_PROTOCOL, or the specification default http/protobuf.
+// own supported OTEL_EXPORTER_OTLP_PROTOCOL, or the specification default http/protobuf.
 func TenantOTLPProtocol() string {
 	if DefaultConfig.TenantOTLPEndpoint != "" {
-		return "grpc"
+		return protocolGRPC
 	}
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL"))); v != "" {
-		return v
-	}
-	return "http/protobuf"
+	protocol, _ := otlpProtocol("OTEL_EXPORTER_OTLP_PROTOCOL")
+	return protocol
 }
 
 // CollectorAuthority returns the tenant collector's host:port, the :authority

@@ -45,13 +45,13 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, res, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Policy service starting", logging.Field{Key: "version", Value: psc.Current.App.Version})
 
 	metrics, err := platformmetrics.Setup(ctx, psc.Current.Metrics, res, psc.Current.Observability.ServiceName, logger)
@@ -228,13 +228,13 @@ func policyServiceRoutes() []routescopes.RouteScope {
 	}
 }
 
-func initObservability(ctx context.Context) (func(), *resource.Resource, error) {
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
 	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     psc.Current.Observability.ServiceName,
 		ServiceVersion:  psc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: psc.Current.ShutdownTimeout(),
-		Logger:          initLogger(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

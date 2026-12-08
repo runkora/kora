@@ -157,10 +157,9 @@ func TestChartTelemetryEnvExtraEnvRejected(t *testing.T) {
 	}
 }
 
-// metricsSurfaces counts the Prometheus scrape surfaces the chart renders.
+// metricsSurfaces counts the Prometheus scrape surfaces the chart renders for values.
 func metricsSurfaces(t *testing.T, values string) (podPorts, servicePorts, monitors int, scrapePolicy bool, exporter map[string]bool) {
 	t.Helper()
-	values += "    scraperNamespace: monitoring\n    serviceMonitor:\n      enabled: true\n"
 	out := renderChart(t, values, "--api-versions", "monitoring.coreos.com/v1")
 	deploys, services := renderedWorkloads(t, out)
 	exporter = map[string]bool{}
@@ -194,25 +193,9 @@ func metricsSurfaces(t *testing.T, values string) (podPorts, servicePorts, monit
 // The default otlp exporter renders no metrics port, ServiceMonitor or scrape
 // NetworkPolicy. Naming prometheus, in any case, renders all three.
 func TestChartPrometheusSurfacesFollowExporter(t *testing.T) {
-	out := renderChart(t, "global:\n  metrics:\n    scraperNamespace: monitoring\n", "--api-versions", "monitoring.coreos.com/v1")
-	deploys, services := renderedWorkloads(t, out)
-	pods, svcs := 0, 0
-	for _, d := range deploys {
-		for _, p := range d.Spec.Template.Spec.Containers[0].Ports {
-			if p.Name == "http-metrics" && d.Name != "kora-operator" {
-				pods++
-			}
-		}
-	}
-	for _, svc := range services {
-		for _, p := range svc.Spec.Ports {
-			if p.Name == "http-metrics" {
-				svcs++
-			}
-		}
-	}
-	if pods != 0 || svcs != 0 || strings.Contains(out, "kind: ServiceMonitor") || strings.Contains(out, "name: allow-prometheus-scrape-ingress\n") {
-		t.Errorf("default: pod ports %d, service ports %d, or a ServiceMonitor or scrape policy rendered; want none", pods, svcs)
+	pods, svcs, mons, policy, exporter := metricsSurfaces(t, "global:\n  metrics:\n    scraperNamespace: monitoring\n")
+	if pods != 0 || svcs != 0 || mons != 0 || policy || !exporter["otlp"] || len(exporter) != 1 {
+		t.Errorf("default: pod ports %d, service ports %d, ServiceMonitors %d, scrape policy %v, exporters %v; want none and otlp", pods, svcs, mons, policy, exporter)
 	}
 
 	// ServiceMonitors without the prometheus exporter would scrape nothing. The chart refuses.
@@ -220,7 +203,7 @@ func TestChartPrometheusSurfacesFollowExporter(t *testing.T) {
 		t.Error("serviceMonitor.enabled without prometheus rendered, want a failure")
 	}
 
-	pods, svcs, mons, policy, exporter := metricsSurfaces(t, "global:\n  metrics:\n    exporter: Prometheus,otlp\n")
+	pods, svcs, mons, policy, exporter = metricsSurfaces(t, "global:\n  metrics:\n    exporter: Prometheus,otlp\n    scraperNamespace: monitoring\n    serviceMonitor:\n      enabled: true\n")
 	if pods < 10 || svcs < 10 || mons < 10 || !policy || !exporter["Prometheus,otlp"] || len(exporter) != 1 {
 		t.Errorf("Prometheus,otlp: pod ports %d, service ports %d, ServiceMonitors %d, scrape policy %v, exporters %v", pods, svcs, mons, policy, exporter)
 	}

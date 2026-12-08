@@ -438,6 +438,7 @@ func TestSetupRequiresLogger(t *testing.T) {
 // including service.instance.id, remain.
 func TestNewResourceMalformedAttributes(t *testing.T) {
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1,team=a,")
+	t.Setenv("OTEL_SERVICE_NAME", "")
 	res, err := newResource(context.Background(), testConfig())
 	if err != nil {
 		t.Fatalf("newResource() error = %v", err)

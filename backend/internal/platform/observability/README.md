@@ -54,7 +54,7 @@ OTLP export follows the OpenTelemetry SDK environment variables. `OTEL_EXPORTER_
 
 `OTEL_METRICS_EXPORTER` selects the metric exporters: `otlp`, `prometheus`, `console`, `none`, or a comma-separated list. Names are case-insensitive. The default is `otlp`. An unknown name is logged and ignored. A value with no known name means `otlp`. `none` alone selects no exporter, and in a list it is ignored.
 
-Each binary passes its service name and version in its `Config`. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override them as the OpenTelemetry SDK specification defines. `service.instance.id` is a random UUID unless `OTEL_RESOURCE_ATTRIBUTES` sets it. `Setup` returns the resource and `SetupMetrics` takes it, so traces and metrics share it.
+Each binary passes its service name and version in its `Config`. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override them as the OpenTelemetry SDK specification defines. `service.instance.id` is a random UUID unless `OTEL_RESOURCE_ATTRIBUTES` sets it. `Setup` returns the resource and `SetupMetrics` takes it. Traces and metrics share one resource.
 
 ## Behavior by Environment
 
@@ -65,7 +65,7 @@ Each binary passes its service name and version in its `Config`. `OTEL_SERVICE_N
 - Best for local development and debugging
 
 ### Production Mode (`APP_ENV=production`)
-- **With OTLP endpoint**: Exports traces to collector via gRPC
+- **With OTLP endpoint**: Exports traces to the collector over OTLP, with `grpc` or `http/protobuf`
 - **Without OTLP endpoint**: No-op mode (logs work, traces not exported)
 - Allows deployment without observability backend
 - Add OTLP endpoint when ready for centralized tracing
@@ -119,10 +119,9 @@ The observability package works seamlessly with `internal/platform/logging`:
 ```go
 func main() {
     ctx := context.Background()
-    shutdown, _ := observability.SetupFromEnv(ctx)
-    defer shutdown(ctx)
-    
     logger := logging.NewLogger()
+    shutdown, _, _ := observability.Setup(ctx, observability.Config{ServiceName: "my-service", Logger: logger})
+    defer shutdown(ctx)
     
     // Create span
     tracer := otel.Tracer("github.com/runkora/kora/backend/internal/myfeature")

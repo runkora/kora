@@ -50,7 +50,7 @@ global:
     # otlp, prometheus, console, none, or a comma-separated list such as
     # prometheus,otlp. Names are case-insensitive. A service logs and ignores a
     # name it does not support. otlp pushes to global.observability.otlpEndpoint.
-    # prometheus serves /metrics on port. The metrics port, the ServiceMonitors
+    # prometheus serves /metrics on global.metrics.port. The metrics port, the ServiceMonitors
     # and the scrape NetworkPolicy render only when the list names prometheus.
     # A workload's extraEnv may not set OTEL_METRICS_EXPORTER.
     exporter: otlp
