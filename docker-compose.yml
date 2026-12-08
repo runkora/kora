@@ -81,7 +81,7 @@ services:
   # Authorization Grant (RFC 8628) protocol executes without any cloud accounts.
   # Backed by glauth (LDAP) for user authentication and group membership.
   #
-  # Issuer:   https://dex.local.runkora.io:5556/dex
+  # Issuer:   https://dex.<KORA_LOCAL_DOMAIN>:5556/dex
   # Test user: dev@local.runkora.io / password
   # Client ID: kora-local  (public client — no secret)
   #
