@@ -46,3 +46,20 @@ func TestWriteBundle_IfNoneMatch(t *testing.T) {
 		})
 	}
 }
+
+// A caller refused for the tenant gets 403 even when it names the current revision.
+func TestServeHTTPRefusesBeforeNotModified(t *testing.T) {
+	s := newAuthServer(t, authRegistry)
+	req := httptest.NewRequest(http.MethodGet, "/bundles/a", nil)
+	req.SetPathValue("tenant_id", "a")
+	req.RemoteAddr = "10.0.0.5:1"
+	req.Header.Set("x-forwarded-client-cert", uri("/tenant/kora-tenant-b/agent/x"))
+	req.Header.Set("If-None-Match", `"`+s.compiler.Get("a").Revision+`"`)
+	w := httptest.NewRecorder()
+
+	s.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusForbidden)
+	}
+}
