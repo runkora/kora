@@ -236,11 +236,19 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 				return err
 			}
 		}
-		if _, err := r.deleteWhere(ctx, `tenant_id = $1 AND source = 'crd' AND resource_name = $2 AND role <> $3`,
-			entry.TenantID, entry.ResourceName, entry.Role); err != nil {
+		dropped, err := r.deleteWhere(ctx, `tenant_id = $1 AND source = 'crd' AND resource_name = $2 AND role <> $3`,
+			entry.TenantID, entry.ResourceName, entry.Role)
+		if err != nil {
 			return fmt.Errorf("drop renamed declared role: %w", err)
 		}
-		before, used, err := r.admit(ctx, entry, limit)
+		// A rename replaces a role it just dropped, so it adds none: it takes no admission, which a limit
+		// lowered below the current count would refuse, and it publishes no threshold. The conflict clause
+		// below still keeps another holder's role.
+		admitted := limit
+		if dropped > 0 {
+			admitted = nil
+		}
+		before, used, err := r.admit(ctx, entry, admitted)
 		if err != nil {
 			return err
 		}
@@ -268,7 +276,7 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 			return fmt.Errorf("upsert declared role: %w", err)
 		}
 		entry.ID, entry.CreatedAt, entry.Source = after.ID, after.CreatedAt, after.Source
-		return r.publishAdmitted(ctx, entry.TenantID, before, after, used, limit)
+		return r.publishAdmitted(ctx, entry.TenantID, before, after, used, admitted)
 	})
 }
 

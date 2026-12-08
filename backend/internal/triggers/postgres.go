@@ -407,6 +407,23 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limi
 	})
 }
 
+// ReplaceTrigger deletes a trigger and inserts its replacement in one transaction. Under a limit the
+// tenant's triggers lock is taken before the delete and held to the commit, so the place the delete
+// frees cannot go to a concurrent create. The insert takes no admission: it adds no trigger.
+func (r *postgresRepository) ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if limit != nil {
+			if err := limits.Lock(ctx, r.pool, tenantID, limits.Triggers); err != nil {
+				return err
+			}
+		}
+		if err := r.DeleteTrigger(ctx, tenantID, oldID); err != nil {
+			return err
+		}
+		return r.CreateTrigger(ctx, t, nil)
+	})
+}
+
 // RecordLimitExceeded records that the triggers limit refused a create. It runs outside the
 // refused transaction, which rolled back.
 func (r *postgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {

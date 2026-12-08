@@ -103,6 +103,10 @@ type TriggerStore interface {
 	// CreateTrigger inserts a trigger. A non-nil limit is the most triggers the tenant may have:
 	// reaching it returns a *limits.ExceededError.
 	CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error
+	// ReplaceTrigger deletes the trigger oldID and inserts t in one transaction. With a limit it holds the
+	// tenant's triggers lock for both, so no concurrent create takes the place the delete frees. The
+	// replacement adds no trigger, so it is never refused by the limit, even one lowered below the count.
+	ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error
 	// CountTriggers counts the tenant's triggers. It is the unlocked read behind the advisory pre-check of
 	// the triggers limit.
 	CountTriggers(ctx context.Context, tenantID string) (int64, error)

@@ -121,6 +121,14 @@ func TestPostgres_RoleLimitDeclared(t *testing.T) {
 		t.Errorf("%d rows after a rename, want 2", n)
 	}
 
+	// A limit lowered below the count does not block a rename, which adds no role.
+	if err := repo.UpsertDeclared(ctx, declared("sre", "oncall"), &Limit{Max: 1}); err != nil {
+		t.Errorf("rename with the limit below the count: %v", err)
+	}
+	if n, _ := repo.CountByTenant(ctx, tenant, nil); n != 2 {
+		t.Errorf("%d rows after a rename under a lowered limit, want 2", n)
+	}
+
 	// A new declared role over the limit is refused and writes nothing.
 	err := repo.UpsertDeclared(ctx, declared("audit", "auditors"), limit)
 	var exceeded *limits.ExceededError

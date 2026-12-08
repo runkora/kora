@@ -2,6 +2,7 @@ package agents
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -163,6 +164,7 @@ func TestCreateAgentTypeHandlerWritesALimitRefusal(t *testing.T) {
 
 // limitEvents returns the limit events a tenant recorded, as type and payload.
 func limitEvents(t *testing.T, r *PostgresRepository, tenant string) (types []events.Type, payloads []events.LimitPayload) {
+	var found []limitEvent
 	t.Helper()
 	for _, env := range recorded(t, r, tenant) {
 		if env.Type != events.LimitThresholdCrossed && env.Type != events.LimitExceeded {
@@ -176,9 +178,29 @@ func limitEvents(t *testing.T, r *PostgresRepository, tenant string) (types []ev
 		if err := json.Unmarshal(raw, &p); err != nil {
 			t.Fatal(err)
 		}
-		types, payloads = append(types, env.Type), append(payloads, p)
+		found = append(found, limitEvent{env.Type, p})
+	}
+	// Event ids are UUIDv7 for a threshold and a hash for a refusal, so the store order says nothing about
+	// which came first. Thresholds come first by level, then refusals, which is the order the tests assert.
+	slices.SortStableFunc(found, func(a, b limitEvent) int {
+		if ra, rb := a.typ == events.LimitExceeded, b.typ == events.LimitExceeded; ra != rb {
+			if ra {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a.payload.Used, b.payload.Used)
+	})
+	for _, e := range found {
+		types, payloads = append(types, e.typ), append(payloads, e.payload)
 	}
 	return types, payloads
+}
+
+// limitEvent is one recorded limit event.
+type limitEvent struct {
+	typ     events.Type
+	payload events.LimitPayload
 }
 
 func TestPostgres_AgentLimit(t *testing.T) {

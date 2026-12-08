@@ -1,9 +1,11 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -153,6 +155,7 @@ func TestTriggersLimitHandlerWritesARefusal(t *testing.T) {
 // limitEvents returns the limit events a tenant recorded, as type and payload.
 func limitEvents(t *testing.T, r *postgresRepository, tenant string) (types []events.Type, payloads []events.LimitPayload) {
 	t.Helper()
+	var found []limitEvent
 	rows, err := r.pool.Query(context.Background(), `
 		SELECT envelope FROM (
 		    SELECT envelope FROM event_outbox WHERE tenant_id = $1
@@ -182,9 +185,29 @@ func limitEvents(t *testing.T, r *postgresRepository, tenant string) (types []ev
 		if err := json.Unmarshal(entity, &p); err != nil {
 			t.Fatal(err)
 		}
-		types, payloads = append(types, env.Type), append(payloads, p)
+		found = append(found, limitEvent{env.Type, p})
+	}
+	// Event ids are UUIDv7 for a threshold and a hash for a refusal, so the store order says nothing about
+	// which came first. Thresholds come first by level, then refusals, which is the order the tests assert.
+	slices.SortStableFunc(found, func(a, b limitEvent) int {
+		if ra, rb := a.typ == events.LimitExceeded, b.typ == events.LimitExceeded; ra != rb {
+			if ra {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(a.payload.Used, b.payload.Used)
+	})
+	for _, e := range found {
+		types, payloads = append(types, e.typ), append(payloads, e.payload)
 	}
 	return types, payloads
+}
+
+// limitEvent is one recorded limit event.
+type limitEvent struct {
+	typ     events.Type
+	payload events.LimitPayload
 }
 
 func limitTrigger(tenant, name string) *Trigger {
@@ -282,5 +305,109 @@ func TestPostgres_TriggerLimitConcurrentCreates(t *testing.T) {
 	}
 	if _, payloads := limitEvents(t, r, tenant); len(payloads) != 3 {
 		t.Errorf("%d threshold events, want 3", len(payloads))
+	}
+}
+
+// A declared trigger that a new resource UID replaces is deleted and created again. The replacement adds no
+// trigger, so a limit lowered below the count does not refuse it and strand the tenant without the trigger.
+func TestTriggersLimitAdmitsADeclaredReplacement(t *testing.T) {
+	_, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	created := mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
+	recreated := mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	if recreated.ID == created.ID {
+		t.Error("a new UID kept the trigger id")
+	}
+	if _, err := deps.repo.GetTrigger(ctx, testTenant, recreated.ID); err != nil {
+		t.Errorf("replacement trigger not stored: %v", err)
+	}
+}
+
+// A replacement at the limit succeeds and no concurrent create takes the place its delete frees: the
+// delete and the insert commit together under the triggers lock, so the count never shows the gap.
+func TestPostgres_TriggerReplaceHoldsItsPlaceAtTheLimit(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	max := new(int64(2))
+	for _, n := range []string{"a", "b"} {
+		if err := r.CreateTrigger(ctx, limitTrigger(tenant, n), max); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const rounds, creators = 10, 6
+	current := limitTrigger(tenant, "a")
+	for round := range rounds {
+		next := limitTrigger(tenant, fmt.Sprintf("r%d", round))
+		next.ID = fmt.Sprintf("replacement-%d-%s", round, tenant)
+		var (
+			wg      sync.WaitGroup
+			created atomic.Int32
+		)
+		for i := range creators {
+			wg.Go(func() {
+				extra := limitTrigger(tenant, fmt.Sprintf("x%d-%d", round, i))
+				if err := r.CreateTrigger(ctx, extra, max); err == nil {
+					created.Add(1)
+				} else if !errors.Is(err, limits.ErrLimitExceeded) {
+					t.Errorf("create: %v", err)
+				}
+			})
+		}
+		if err := r.ReplaceTrigger(ctx, tenant, current.ID, next, max); err != nil {
+			t.Fatalf("replace at the limit, round %d: %v", round, err)
+		}
+		wg.Wait()
+		if created.Load() != 0 {
+			t.Fatalf("round %d: %d creates took a place at the limit", round, created.Load())
+		}
+		if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 2 {
+			t.Fatalf("round %d: %d triggers, want 2", round, len(list))
+		}
+		current = next
+	}
+
+	// A limit lowered below the count still lets the replacement through, and a failed replacement keeps the old row.
+	if err := r.ReplaceTrigger(ctx, tenant, current.ID, limitTrigger(tenant, "late"), new(int64(1))); err != nil {
+		t.Errorf("replace under a lowered limit: %v", err)
+	}
+	err := r.ReplaceTrigger(ctx, tenant, "missing", limitTrigger(tenant, "other"), max)
+	if !errors.Is(err, ErrTriggerNotFound) {
+		t.Errorf("replace of a missing trigger = %v", err)
+	}
+	if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 2 {
+		t.Errorf("%d triggers after a failed replacement, want 2", len(list))
+	}
+}
+
+// A declared replacement at the limit succeeds, and one whose insert fails keeps the stored trigger.
+func TestTriggersLimitReplacementIsAtomicAtTheLimit(t *testing.T) {
+	_, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(1))}})
+
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	if len(deps.repo.replaceLimits) != 1 || deps.repo.replaceLimits[0] == nil {
+		t.Errorf("replace limits = %v, want the limit passed so the repository locks", deps.repo.replaceLimits)
+	}
+
+	stored, err := deps.repo.GetDeclaredTrigger(ctx, testTenant, "review-on-pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.repo.createTriggerErr = errors.New("insert failed")
+	if res, applyErr := deps.triggers.Apply(ctx, triggerItem(t, "uid-t3", webhookSpec("code-reviewer"), refs)); applyErr == nil && res.Outcome == declarative.OutcomeProjected {
+		t.Fatalf("apply = %+v, want the insert failure", res)
+	}
+	deps.repo.createTriggerErr = nil
+	if kept, err := deps.repo.GetTrigger(ctx, testTenant, stored.ID); err != nil || kept.ResourceUID != "uid-t2" {
+		t.Errorf("stored trigger after a failed replacement = %+v, %v, want it kept", kept, err)
 	}
 }

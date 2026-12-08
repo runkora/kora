@@ -198,13 +198,13 @@ func (s *TriggerService) applyDeclared(ctx context.Context, item declarative.Ite
 	case err != nil:
 		return nil, err
 	case stored.ResourceUID != item.UID || stored.Kind != t.Kind || stored.TargetKind != t.TargetKind:
-		if err = s.deleteTrigger(ctx, stored); err != nil {
-			return nil, err
-		}
+		// The new trigger replaces the stored one in a single transaction, so a refusal or a failed insert
+		// keeps the stored trigger.
+		return s.provisionTrigger(ctx, t, principal, scopes, stored)
 	default:
 		return s.updateDeclared(ctx, stored, t, principal, scopes)
 	}
-	return s.provisionTrigger(ctx, t, principal, scopes)
+	return s.provisionTrigger(ctx, t, principal, scopes, nil)
 }
 
 // refsBinder binds the agents named in a Trigger's refs. An Agent's name is its slug.
