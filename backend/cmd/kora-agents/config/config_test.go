@@ -82,6 +82,7 @@ func validConfig() *Config {
 	cfg := &Config{}
 	cfg.Agents.Scheduling.MinReplicas, cfg.Agents.Scheduling.MaxReplicas = 2, 10
 	cfg.Agents.Scheduling.ScalerConcurrency = 4
+	cfg.Agents.Scheduling.UnplacedChargeCap = 33
 	cfg.Agents.Scheduling.StartingRunAllowance = StartingRunAllowance{
 		ClaudeCode: resource.MustParse("220Mi"), Codex: resource.MustParse("60Mi"), OpenCode: resource.MustParse("440Mi"),
 	}
@@ -174,6 +175,24 @@ func TestValidate_PoolSize(t *testing.T) {
 		cfg.Agents.Pool.Size = size
 		if err := Validate(cfg); (err == nil) != valid {
 			t.Errorf("pool size %d: Validate error = %v, want valid %v", size, err, valid)
+		}
+	}
+}
+
+// The unplaced charge cap defaults to 33 strides, and a value below one fails validation.
+func TestUnplacedChargeCap(t *testing.T) {
+	cfg, err := config.LoadService[Config]("cmd/kora-agents", "production")
+	if err != nil {
+		t.Fatalf("load base config: %v", err)
+	}
+	if got := cfg.Agents.Scheduling.UnplacedChargeCap; got != 33 {
+		t.Errorf("unplacedChargeCap = %d, want 33", got)
+	}
+	for cap, valid := range map[int]bool{33: true, 1: true, 0: false, -4: false} {
+		cfg := validConfig()
+		cfg.Agents.Scheduling.UnplacedChargeCap = cap
+		if err := Validate(cfg); (err == nil) != valid {
+			t.Errorf("Validate(unplacedChargeCap=%d) error = %v, want valid %v", cap, err, valid)
 		}
 	}
 }

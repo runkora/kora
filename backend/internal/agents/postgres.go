@@ -68,6 +68,8 @@ type PostgresRepository struct {
 	pool *storage.Pool
 	// weights supplies the weight a released claim refunds at; nil refunds at the default weight.
 	weights TenantWeightSource
+	// unplacedChargeCap is the cap of a kept claim charge in strides; zero takes DefaultUnplacedChargeCap.
+	unplacedChargeCap int64
 }
 
 // NewPostgresRepository creates a repository backed by the given pool.

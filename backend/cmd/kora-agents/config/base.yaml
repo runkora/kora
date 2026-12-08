@@ -87,6 +87,7 @@ agents:
     workerConcurrency: 16
     scalerConcurrency: 4
     pollIntervalSecs: 1
+    unplacedChargeCap: 33
     startBudgetSecs: 180
     provisionBudgetSecs: 600
     minReplicas: 1

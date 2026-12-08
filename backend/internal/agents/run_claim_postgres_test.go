@@ -2,10 +2,16 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // The weighted fair claim against real SQL; gated on KORA_TEST_DB_URL (see testRunRepo).
@@ -385,6 +391,32 @@ func TestPostgres_CountTenantLiveRuns(t *testing.T) {
 	}
 }
 
+// Admission counts the runs that hold a pod and refuses once the count has reached the limit.
+func TestPostgres_AdmitTenantRun(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	ctx := context.Background()
+	ids := seedQueue(t, r, tenants[0], 3, time.Now().UTC().Add(-time.Hour), time.Second)
+	for _, id := range ids[:2] {
+		if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = 'active' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		before, err := r.AdmitTenantRun(ctx, tenants[0].id, new(int64(3)))
+		if err != nil || before != 2 {
+			t.Errorf("admit under the limit = %d, %v, want 2 and no error", before, err)
+		}
+		_, err = r.AdmitTenantRun(ctx, tenants[0].id, new(int64(2)))
+		if !errors.Is(err, limits.ErrLimitExceeded) {
+			t.Errorf("admit at the limit: err = %v, want a limit refusal", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A refund that commits between the claim's read and its upsert is kept: the charge adds the stride to the row it
 // finds under the row lock, so the two compose in either order.
 func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
@@ -439,39 +471,51 @@ func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
 
 // A tenant whose runs can never be placed releases every claim. With a full refund it would stay at the
 // clock and take every slot of every batch. Keeping the charge, capped, hands the slots to the tenant that
-// can start its runs.
+// can start its runs. The cap is the configured one, and the default when none is set.
 func TestPostgres_UnplacedTenantDoesNotMonopolizeClaims(t *testing.T) {
-	r, tenants := claimFixture(t, 2)
-	ctx := context.Background()
-	stuck, healthy := tenants[0], tenants[1]
-	seedQueue(t, r, stuck, 60, time.Now().UTC().Add(-2*time.Hour), time.Millisecond)
-	seedQueue(t, r, healthy, 60, time.Now().UTC().Add(-time.Hour), time.Millisecond)
+	for _, tc := range []struct {
+		name       string
+		configured int
+		wantCap    int64
+	}{
+		{"default cap", 0, DefaultUnplacedChargeCap},
+		{"configured cap", 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, tenants := claimFixture(t, 2)
+			r.SetUnplacedChargeCap(tc.configured)
+			ctx := context.Background()
+			stuck, healthy := tenants[0], tenants[1]
+			seedQueue(t, r, stuck, 60, time.Now().UTC().Add(-2*time.Hour), time.Millisecond)
+			seedQueue(t, r, healthy, 60, time.Now().UTC().Add(-time.Hour), time.Millisecond)
 
-	const batch = 4
-	got := map[string]int{}
-	for range 10 {
-		claimedAt := time.Now()
-		runs, err := r.ClaimPendingRuns(ctx, batch, claimedAt, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, run := range runs {
-			got[run.TenantID]++
-			if run.TenantID != stuck.id {
-				continue
+			const batch = 4
+			got := map[string]int{}
+			for range 10 {
+				claimedAt := time.Now()
+				runs, err := r.ClaimPendingRuns(ctx, batch, claimedAt, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, run := range runs {
+					got[run.TenantID]++
+					if run.TenantID != stuck.id {
+						continue
+					}
+					if err := r.ReleaseUnplacedRunClaim(ctx, run.ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+						t.Fatalf("ReleaseUnplacedRunClaim: %v", err)
+					}
+				}
 			}
-			if err := r.ReleaseUnplacedRunClaim(ctx, run.ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
-				t.Fatalf("ReleaseUnplacedRunClaim: %v", err)
+			if got[healthy.id] < 20 {
+				t.Fatalf("the healthy tenant claimed %d of 40 slots (%v), want at least 20", got[healthy.id], got)
 			}
-		}
-	}
-	if got[healthy.id] < 20 {
-		t.Fatalf("the healthy tenant claimed %d of 40 slots (%v), want at least 20", got[healthy.id], got)
-	}
-	// The kept charge is capped, so a recovered tenant owes the others a bounded number of claims.
-	clock := claimVTime(t, r, "")
-	if v := claimVTime(t, r, stuck.id); v > clock+unplacedChargeCap*strideUnit {
-		t.Fatalf("vtime %d is more than %d strides over the clock %d", v, unplacedChargeCap, clock)
+			// The kept charge is capped, so a recovered tenant owes the others a bounded number of claims.
+			clock := claimVTime(t, r, "")
+			if v := claimVTime(t, r, stuck.id); v > clock+tc.wantCap*strideUnit {
+				t.Fatalf("vtime %d is more than %d strides over the clock %d", v, tc.wantCap, clock)
+			}
+		})
 	}
 }
 

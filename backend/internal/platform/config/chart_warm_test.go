@@ -148,3 +148,20 @@ func TestChartAgentsClusterRoleResizesPods(t *testing.T) {
 		t.Errorf("pods/resize verbs = %v, want [patch]", got)
 	}
 }
+
+// The unplaced charge cap reaches kora-agents with the default of the repository, a set value replaces it,
+// and a value below one fails the render
+// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4).
+func TestChartUnplacedChargeCap(t *testing.T) {
+	cfg := loadRendered[agentsConfig.Config](t, renderChart(t, "{}\n"), "cmd/kora-agents")
+	if got := cfg.Agents.Scheduling.UnplacedChargeCap; got != agents.DefaultUnplacedChargeCap {
+		t.Errorf("unplacedChargeCap = %d, want the default %d", got, agents.DefaultUnplacedChargeCap)
+	}
+	cfg = loadRendered[agentsConfig.Config](t, renderChart(t, "agents:\n  scheduling: {unplacedChargeCap: 64}\n"), "cmd/kora-agents")
+	if got := cfg.Agents.Scheduling.UnplacedChargeCap; got != 64 {
+		t.Errorf("unplacedChargeCap = %d, want 64", got)
+	}
+	if out, err := helmTemplate(t, "agents:\n  scheduling: {unplacedChargeCap: 0}\n"); err == nil || !strings.Contains(out, "unplacedChargeCap must be at least 1") {
+		t.Errorf("unplacedChargeCap 0: render err = %v, want the check to fail it", err)
+	}
+}
