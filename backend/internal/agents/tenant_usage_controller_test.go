@@ -13,6 +13,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -57,10 +58,18 @@ var claimsFromHeaders = mw.NewMiddleware(func(next http.Handler) http.Handler {
 
 var usageRoutes = []routescopes.RouteScope{{PathPrefix: "/api/v1/tenant/usage", Method: "GET", RequiredScope: "platform:limits:read"}}
 
-// activeTenants is the registry's list of active tenants.
-type activeTenants []string
+// activeTenants is the registry's list of active tenants, with the limits some of them set.
+type activeTenants struct {
+	ids    []string
+	limits map[string]declarative.Limits
+}
 
-func (a activeTenants) TenantIDs() []string { return a }
+func (a activeTenants) TenantIDs() []string { return a.ids }
+
+func (a activeTenants) TenantLimits(id string) (declarative.Limits, bool) {
+	l, ok := a.limits[id]
+	return l, ok
+}
 
 // passThrough stands in for the delegation middleware of a caller that sends no delegation.
 var passThrough = mw.NewMiddleware(func(next http.Handler) http.Handler { return next })
@@ -90,8 +99,13 @@ func usageServer(t *testing.T, reader tenantUsageReader) *httptest.Server {
 
 func usageServerWith(t *testing.T, reader tenantUsageReader, delegation mw.Middleware, eval policy.Evaluator) *httptest.Server {
 	t.Helper()
+	return usageServerFor(t, reader, activeTenants{ids: []string{"acme", "other"}}, delegation, eval)
+}
+
+func usageServerFor(t *testing.T, reader tenantUsageReader, tenants activeTenants, delegation mw.Middleware, eval policy.Evaluator) *httptest.Server {
+	t.Helper()
 	logger := logging.NewLoggerWithOutput(io.Discard)
-	c := NewTenantUsageController(reader, activeTenants{"acme", "other"}, claimsFromHeaders, delegation, eval, usageRoutes, "", logger)
+	c := NewTenantUsageController(reader, tenants, claimsFromHeaders, delegation, eval, usageRoutes, "", logger)
 	srv := httptest.NewServer(api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "", nil, c).Handler)
 	t.Cleanup(srv.Close)
 	return srv
@@ -181,8 +195,44 @@ func TestTenantUsageEmptyWhenNothingIsWritten(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"usage":{}}` {
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != `{"usage":{},"configured":{}}` {
 		t.Errorf("got %d %s, want 200 with an empty usage map", resp.StatusCode, raw)
+	}
+}
+
+// The configured object carries the request rate and the sandbox size cap from the tenant's registry
+// entry, next to the usage map. A limit the tenant does not set is left out, and another tenant's
+// values never appear.
+func TestTenantUsageReportsConfiguredLimits(t *testing.T) {
+	tenants := activeTenants{
+		ids: []string{"acme", "other", "bare"},
+		limits: map[string]declarative.Limits{
+			"acme": {
+				Agents:            new(int32(10)),
+				RequestsPerMinute: new(int32(600)),
+				SandboxSize:       &declarative.SandboxSizeCap{CPU: "2", Memory: "4Gi"},
+			},
+			"other": {RequestsPerMinute: new(int32(5))},
+			"bare":  {Agents: new(int32(3))},
+		},
+	}
+	srv := usageServerFor(t, &usageByTenant{}, tenants, passThrough, limitsReadEvaluator{holders: map[string]bool{"admin": true}})
+	for tenant, want := range map[string]string{
+		"acme": `{"usage":{},"configured":{"requestsPerMinute":600,"sandboxSize":{"cpu":"2","memory":"4Gi"}}}`,
+		"bare": `{"usage":{},"configured":{}}`,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/tenant/usage", nil)
+		req.Header.Set("X-Tenant", tenant)
+		req.Header.Set("X-Subject", "admin")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != want {
+			t.Errorf("%s: got %d %s, want 200 %s", tenant, resp.StatusCode, raw, want)
+		}
 	}
 }
 
