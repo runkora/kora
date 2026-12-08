@@ -774,8 +774,14 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@# builds its OIDC providers at startup. It watches the ConfigMap, but the fsnotify
 	@# watcher dies with "too many open files" when the host's inotify limits are low,
 	@# leaving federated auth disabled and `make auth` failing with oidc_not_configured.
+	@# The kubelet syncs the ConfigMap volume within about 10 s (k3d-config.yaml), so
+	@# give the watcher 30 s before falling back to a restart. A hot reload logs "reloaded".
+	@for i in $$(seq 1 30); do \
+		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)" && break; \
+		sleep 1; \
+	done
 	@# Restart it unless it has already initialised a provider.
-	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -q "OIDC provider initialized"; then \
+	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)"; then \
 		echo "  kora-identity has the tenant OIDC config"; \
 	else \
 		echo "$(COLOR_YELLOW)  kora-identity booted before the tenant existed; restarting it$(COLOR_RESET)"; \
