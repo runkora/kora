@@ -17,6 +17,7 @@ export default async function LimitsRoute() {
       <UsageRefresher />
       <LimitsPage
         usage={result.ok ? result.data.usage : null}
+        configured={result.ok ? result.data.configured : {}}
         error={result.ok ? null : result.message}
       />
     </>

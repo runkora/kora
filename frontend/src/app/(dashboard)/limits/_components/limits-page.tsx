@@ -1,7 +1,8 @@
 /**
- * @tier 3 — limits-scoped. The Limits page: each count limit the tenant sets with its use, a
- * bar, a level badge and the time of the last count. Read only; an install operator sets the
- * limits on the KoraTenant.
+ * @tier 3 — limits-scoped. The Limits page: each counted limit the tenant sets with its use, a
+ * bar, a level badge and the time of the last count, then the request rate and the sandbox size
+ * cap as configured values with no bar or badge. Read only; an install operator sets the limits
+ * on the KoraTenant.
  */
 
 import {
@@ -16,10 +17,10 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
-import type { TenantLimitUsageRaw } from '@runkora/shared/api';
+import type { TenantConfiguredLimitsRaw, TenantLimitUsageRaw } from '@runkora/shared/api';
 import { fmtDateTime } from '@runkora/utils/format';
-import { toLimitRows } from '../_types';
-import type { LimitLevel, LimitRow } from '../_types';
+import { toConfiguredRows, toLimitRows } from '../_types';
+import type { ConfiguredRow, LimitLevel, LimitRow } from '../_types';
 
 /**
  * The status token and the words for each level. A level is the highest threshold that use has
@@ -39,8 +40,31 @@ const LEVEL_STYLE: Record<
 export interface LimitsPageProps {
   /** The usage map from the API, or null when it did not load. */
   usage: Record<string, TenantLimitUsageRaw> | null;
+  /** The request rate and the sandbox size cap the tenant sets. Empty when it sets neither. */
+  configured: TenantConfiguredLimitsRaw;
   /** A sentence for a load that failed. */
   error: string | null;
+}
+
+function ConfiguredLimit({ row }: { row: ConfiguredRow }) {
+  return (
+    <Stack
+      direction="horizontal"
+      align="center"
+      justify="between"
+      gap="cozy"
+      role="listitem"
+      aria-label={row.label}
+    >
+      <Stack gap="none">
+        <Text weight="emphasis">{row.label}</Text>
+        <Text size="caption" color="muted">
+          {row.description}
+        </Text>
+      </Stack>
+      <Text mono>{row.value}</Text>
+    </Stack>
+  );
 }
 
 function LimitCard({ row }: { row: LimitRow }) {
@@ -73,8 +97,9 @@ function LimitCard({ row }: { row: LimitRow }) {
   );
 }
 
-export function LimitsPage({ usage, error }: LimitsPageProps) {
+export function LimitsPage({ usage, configured, error }: LimitsPageProps) {
   const rows = usage === null ? [] : toLimitRows(usage);
+  const configuredRows = toConfiguredRows(configured);
 
   return (
     <Stack gap="comfortable">
@@ -94,11 +119,11 @@ export function LimitsPage({ usage, error }: LimitsPageProps) {
         </Alert>
       )}
 
-      {error === null && rows.length === 0 && (
+      {error === null && rows.length === 0 && configuredRows.length === 0 && (
         <EmptyState
           icon="gauge"
           title="No usage to show"
-          description="Usage is not reported for this tenant yet. Limits on request rate and sandbox size are not counted here, and a count appears after the first report."
+          description="Usage is not reported for this tenant yet. A count appears after the first report, and the request rate and sandbox size cap show here when the tenant sets them."
         />
       )}
 
@@ -112,6 +137,26 @@ export function LimitsPage({ usage, error }: LimitsPageProps) {
             </Stack>
           </CardContent>
         </Card>
+      )}
+
+      {configuredRows.length > 0 && (
+        <Stack gap="cozy">
+          <Stack gap="tight" maxWidth="prose">
+            <Heading variant="section">Configured values</Heading>
+            <Text size="supporting" color="muted">
+              These have no running total, so each shows its value and no use.
+            </Text>
+          </Stack>
+          <Card column>
+            <CardContent padded>
+              <Stack gap="relaxed" role="list" aria-label="Configured limits">
+                {configuredRows.map((row) => (
+                  <ConfiguredLimit key={row.name} row={row} />
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        </Stack>
       )}
     </Stack>
   );
