@@ -176,11 +176,11 @@ func (p *codexProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 // ToolView rebuilds the App Server item behind a codex-acp tool call and records
 // it through the App Server item mapping.
 func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	if delta, _ := u.Meta["terminal_output_delta"].(map[string]any); delta != nil {
+	if delta, _ := acpMeta(u)["terminal_output_delta"].(map[string]any); delta != nil {
 		data, _ := delta["data"].(string)
 		c.output.WriteString(data)
 	}
-	if changes := codexDiffChanges(u.Content); changes != nil && c.input == nil {
+	if changes := codexDiffChanges(acpContent(u)); changes != nil && c.input == nil {
 		c.input = map[string]any{"changes": changes}
 	}
 	it, ok := codexACPItem(c, u)
@@ -198,7 +198,7 @@ func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVie
 func codexACPItem(c *acpToolCall, u acp.ToolCallUpdate) (codexItem, bool) {
 	var it codexItem
 	decodeAs(c.input, &it)
-	decodeAs(u.RawOutput, &it)
+	decodeAs(acpRaw(u.RawOutput), &it)
 	switch {
 	case it.Server != "" && it.Tool != "":
 		it.Type = "mcpToolCall"
@@ -206,8 +206,8 @@ func codexACPItem(c *acpToolCall, u acp.ToolCallUpdate) (codexItem, bool) {
 		it.Type, it.Tool = "collabAgentToolCall", c.title
 	case c.kind == acp.ToolKindExecute || c.kind == acp.ToolKindRead || c.kind == acp.ToolKindSearch:
 		it.Type = "commandExecution"
-		exit, _ := u.Meta["terminal_exit"].(map[string]any)
-		raw, _ := u.RawOutput.(map[string]any)
+		exit, _ := acpMeta(u)["terminal_exit"].(map[string]any)
+		raw, _ := acpRaw(u.RawOutput).(map[string]any)
 		for _, m := range []map[string]any{exit, raw} {
 			if code, ok := m["exit_code"].(float64); ok {
 				n := int(code)
@@ -232,7 +232,7 @@ func codexDiffChanges(content []acp.ToolCallContent) []map[string]any {
 	for _, c := range content {
 		if d := c.Diff; d != nil && !seen[d.Path] {
 			seen[d.Path] = true
-			kind, _ := d.Meta["kind"].(string)
+			kind, _ := acpMetaValues(d.Meta)["kind"].(string)
 			changes = append(changes, map[string]any{"path": d.Path, "kind": map[string]string{"type": kind}})
 		}
 	}

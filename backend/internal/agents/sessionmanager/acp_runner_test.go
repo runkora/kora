@@ -289,7 +289,7 @@ func TestACPRunner_InterruptAnswersPendingQuestionCancelled(t *testing.T) {
 		a.waitMethod("session/cancel")
 		a.respond(id, map[string]any{"stopReason": "cancelled"})
 	}
-	prof := &fakeACPProfile{question: func(u acp.ToolCallUpdate) bool { return u.Title != nil && *u.Title == "AskUserQuestion" }}
+	prof := &fakeACPProfile{question: func(u acp.ToolCallUpdate) bool { title, _ := u.Title.Value(); return title == "AskUserQuestion" }}
 	r := startACP(t, a, prof, nil)
 	prompt(t, r, "ask")
 	ch := <-respCh

@@ -52,7 +52,7 @@ type acpToolView struct {
 // records its latest input and reads the result from rawOutput or the content
 // blocks. Profiles whose adapter needs nothing else use it.
 func acpDefaultToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	out, failed := acpToolOutput(u.Content, u.RawOutput)
+	out, failed := acpToolOutput(acpContent(u), acpRaw(u.RawOutput))
 	return acpToolView{Name: c.toolName(), Input: c.input, Output: out, IsError: failed}
 }
 
