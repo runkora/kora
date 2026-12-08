@@ -90,6 +90,7 @@ patch: |
         nodeSelector: {arch: amd64}
 `,
 	})
+	p.cfg.Workspace.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
 	p.SetTenantPlacements(fakePlacements{"acme": teamAPlacement(4)})
 
 	pool, err := p.buildTenantPool("acme", "kora-tenant-acme")
@@ -122,6 +123,34 @@ patch: |
 	}
 	if *other.Spec.Replicas != 2 || other.Spec.Template.Spec.NodeSelector["pool"] != "shared" {
 		t.Errorf("another tenant's pool picked up the placement: %v replicas, %v", *other.Spec.Replicas, other.Spec.Template.Spec.NodeSelector)
+	}
+}
+
+// Over a ReadWriteOnce workspace the sandbox is pinned to its session-manager
+// pod's node, so the tenant node selector is skipped and the install's selector
+// stays. The tenant tolerations still apply, so the sandbox tolerates the taints
+// of that node.
+func TestTenantPlacement_ReadWriteOnceSandboxSkipsNodeSelector(t *testing.T) {
+	p := podSecurityProvisioner()
+	p.cfg.Workspace.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+	p.cfg.Workloads.Sandbox.NodeSelector = map[string]string{"pool": "sandbox"}
+	p.cfg.Workloads.Sandbox.Tolerations = []corev1.Toleration{{Key: "install", Operator: corev1.TolerationOpExists}}
+	p.SetTenantPlacements(fakePlacements{"acme": teamAPlacement(4)})
+
+	pod := buildTestSandboxPod(p, Run{ID: "run-1", TenantID: "acme", PodName: "pool-a"}, "coder", "kora-tenant-acme", testSandboxSpec(), "tok")
+	if got := pod.Spec.NodeSelector; !reflect.DeepEqual(got, map[string]string{"pool": "sandbox"}) {
+		t.Errorf("sandbox nodeSelector = %v, want the install's alone", got)
+	}
+	if got := pod.Spec.Tolerations; len(got) != 2 || got[0].Key != "install" || got[1].Key != "dedicated" {
+		t.Errorf("sandbox tolerations = %v, want the install toleration then the tenant's", got)
+	}
+
+	pool, err := p.buildTenantPool("acme", "kora-tenant-acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pool.Spec.Template.Spec.NodeSelector; !reflect.DeepEqual(got, map[string]string{"pool": "team-a"}) {
+		t.Errorf("pool nodeSelector = %v, want the tenant's", got)
 	}
 }
 

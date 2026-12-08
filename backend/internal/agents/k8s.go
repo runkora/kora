@@ -703,7 +703,15 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 	sandbox := p.cfg.Workloads.ForSandbox()
 	sandbox.applyToPodMeta(&pod.ObjectMeta)
 	sandbox.applyToPodSpec(&pod.Spec)
-	p.tenantPlacement(run.TenantID).applyToPodSpec(&pod.Spec)
+	// Over ReadWriteOnce storage the sandbox is pinned to its session-manager
+	// pod's node when the pod is created, so the tenant node selector is
+	// skipped and only the tolerations apply. The tenant's selector reaches a
+	// sandbox only where the workspace can cross nodes.
+	if p.cfg.Workspace.crossesNodes() {
+		p.tenantPlacement(run.TenantID).applyToPodSpec(&pod.Spec)
+	} else {
+		p.tenantPlacement(run.TenantID).applyTolerations(&pod.Spec)
+	}
 
 	return pod, nil
 }
