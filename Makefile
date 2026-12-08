@@ -812,10 +812,8 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
-	@echo "$(COLOR_YELLOW)Waiting for example workload to be ready...$(COLOR_RESET)"
-	@until kubectl get deployment kora-example -n kora-tenant-example &>/dev/null; do sleep 3; done
-	@kubectl rollout status deployment/kora-example -n kora-tenant-example --timeout=180s
-	@echo "$(COLOR_GREEN)✓ Tenant workloads deployed$(COLOR_RESET)"
+	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
+	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
 
 .PHONY: cluster-update
 cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image and restart deployments
