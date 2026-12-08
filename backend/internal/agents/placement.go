@@ -39,13 +39,24 @@ func (p *K8sProvisioner) tenantPlacement(tenantID string) placementOverlay {
 // applyToPodSpec lays the tenant's node selector and tolerations over the pod
 // spec. It runs after the agents.workloads values and before the manifest
 // patches, so the tenant wins on a selector key both set and a patch still
-// wins over the tenant. The session-manager pod template and the sandbox pod
-// both take it, so a tenant placement never separates a sandbox from its
-// session-manager and the workspace invariant of
-// docs/adr/2026-09-16-first-class-workload-placement.md holds. A spec for a
+// wins over the tenant. The session-manager pod template takes it, and so does
+// the sandbox pod over a ReadWriteMany workspace, so a tenant placement never
+// separates a sandbox from its session-manager on storage that cannot cross
+// nodes (docs/adr/2026-09-16-first-class-workload-placement.md). A spec for a
 // tenant with no placement is left as it was.
 func (o placementOverlay) applyToPodSpec(spec *corev1.PodSpec) {
 	spec.NodeSelector = o.NodeSelectorOver(spec.NodeSelector)
+	o.applyTolerations(spec)
+}
+
+// applyTolerations lays only the tenant's tolerations over the pod spec. A
+// sandbox on a ReadWriteOnce workspace takes this form: it is pinned to the node
+// of its session-manager pod, so a node selector from the tenant would add
+// nothing while the pod's node matches it and would leave the sandbox
+// unschedulable once a placement change moves the selector away from that node.
+// The tolerations stay so the sandbox tolerates the taints of the node it is
+// pinned to.
+func (o placementOverlay) applyTolerations(spec *corev1.PodSpec) {
 	if len(o.Tolerations) > 0 {
 		spec.Tolerations = o.TolerationsOver(slices.Clone(spec.Tolerations))
 	}
