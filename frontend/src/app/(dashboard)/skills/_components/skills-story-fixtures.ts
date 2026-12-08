@@ -182,9 +182,11 @@ const MATTPOCOCK_SKILLS = [
 ];
 
 /** The three sample Marketplaces, with their skills in title order as skills-service returns them. */
-const SKILL_FIXTURES = [...ANTHROPIC_SKILLS, ...SUPERPOWERS_SKILLS, ...MATTPOCOCK_SKILLS].sort(
-  (a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }),
-);
+export const SKILL_FIXTURES = [
+  ...ANTHROPIC_SKILLS,
+  ...SUPERPOWERS_SKILLS,
+  ...MATTPOCOCK_SKILLS,
+].sort((a, b) => a.title.localeCompare(b.title, 'en', { sensitivity: 'base' }));
 export const MARKETPLACE_FIXTURES = [
   marketplace('anthropic-skills', 'anthropics/skills', ANTHROPIC_SKILLS),
   marketplace('partner-skills', 'obra/superpowers', SUPERPOWERS_SKILLS),
