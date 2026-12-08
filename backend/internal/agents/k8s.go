@@ -565,13 +565,13 @@ func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, 
 		return created, 0, err
 	}
 	var dead *corev1.Pod
-	replace := limit.ReplaceExisting
-	err = limit.Guard(ctx, func(ctx context.Context) error {
-		var gErr error
-		created, before, dead, gErr = p.admitAndCreateSandboxPod(ctx, span, runID, pod, namespace, limit, replace)
-		return gErr
-	})
-	if err != nil || dead == nil {
+	admit := func(replace bool) error {
+		return limit.Guard(ctx, func(ctx context.Context) (gErr error) {
+			created, before, dead, gErr = p.admitAndCreateSandboxPod(ctx, span, runID, pod, namespace, limit, replace)
+			return gErr
+		})
+	}
+	if err = admit(limit.ReplaceExisting); err != nil || dead == nil {
 		return created, before, err
 	}
 	// The dead pod was deleted under the lock. Its name is free once it is gone, and the second hold
@@ -581,12 +581,7 @@ func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, 
 		return false, 0, err
 	}
 	replaced := dead
-	err = limit.Guard(ctx, func(ctx context.Context) error {
-		var gErr error
-		created, before, dead, gErr = p.admitAndCreateSandboxPod(ctx, span, runID, pod, namespace, limit, false)
-		return gErr
-	})
-	if err != nil {
+	if err = admit(false); err != nil {
 		return false, 0, err
 	}
 	if dead != nil {
