@@ -15,7 +15,7 @@ global:
     traceUrlTemplate: https://grafana.example.com/explore?...{trace_id}...
 ```
 
-- **`otlpEndpoint`:** an OTLP gRPC endpoint. kora does not support OTLP over HTTP. The scheme is required, with `http://` for plaintext and `https://` for TLS. The endpoint receives traces and metrics from every service and agent pod.
+- **`otlpEndpoint`:** an OTLP gRPC endpoint, with `http://` for plaintext and `https://` for TLS. The chart passes it to every service and agent pod as `OTEL_EXPORTER_OTLP_ENDPOINT` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. A component's `extraEnv` can set the standard `OTEL_EXPORTER_OTLP_*` variables instead, including `http/protobuf`.
 - **`samplingRate`:** the share of traces kept, from 0 to 1. Empty keeps the production default of 0.1.
 - **`collectorNamespace`:** the namespace of an in-cluster collector. kora opens egress to that namespace on the endpoint's port, and without it the default-deny policy drops the export.
 - **`traceUrlTemplate`:** a trace viewer URL (e.g., a Grafana Explore URL) with `{trace_id}` where the trace ID goes. The run page links to the run's trace through it. Empty shows no link.

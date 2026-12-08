@@ -7,14 +7,12 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
-	"github.com/runkora/kora/backend/internal/platform/observability"
 )
 
 // The Prometheus server exists only when OTEL_METRICS_EXPORTER names prometheus.
 func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
-	saved := *observability.DefaultConfig
-	t.Cleanup(func() { *observability.DefaultConfig = saved })
-	observability.DefaultConfig.OTLPEndpoint = ""
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
 
 	for _, tt := range []struct {
 		exporters  string
@@ -25,6 +23,7 @@ func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 		{exporters: "none"},
 		{exporters: "prometheus", wantServer: true},
 		{exporters: "prometheus,otlp", wantServer: true},
+		{exporters: "PROMETHEUS", wantServer: true},
 	} {
 		t.Setenv("OTEL_METRICS_EXPORTER", tt.exporters)
 		b, err := Setup(context.Background(), Config{Port: 9464}, resource.Empty(), "test", logging.NewDevelopmentLogger())
@@ -38,10 +37,15 @@ func TestSetupPrometheusServerFollowsExporters(t *testing.T) {
 	}
 }
 
-// An unknown exporter fails setup with an error.
-func TestSetupRejectsUnknownExporter(t *testing.T) {
-	t.Setenv("OTEL_METRICS_EXPORTER", "console")
-	if _, err := Setup(context.Background(), Config{}, resource.Empty(), "test", logging.NewDevelopmentLogger()); err == nil {
-		t.Error("Setup with OTEL_METRICS_EXPORTER=console succeeded, want an error")
+// An unknown exporter is ignored. The service starts with the default otlp exporter.
+func TestSetupIgnoresUnknownExporter(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
+	b, err := Setup(context.Background(), Config{}, resource.Empty(), "test", logging.NewDevelopmentLogger())
+	if err != nil {
+		t.Fatalf("Setup with OTEL_METRICS_EXPORTER=statsd: %v", err)
 	}
+	if b.srv != nil {
+		t.Error("an unknown exporter started the Prometheus server")
+	}
+	b.Shutdown(context.Background(), logging.NewDevelopmentLogger())
 }

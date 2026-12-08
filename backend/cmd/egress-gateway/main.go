@@ -311,6 +311,7 @@ func initObservability(ctx context.Context) (func(), *resource.Resource, error) 
 		ServiceVersion:  egc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: egc.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, nil, err

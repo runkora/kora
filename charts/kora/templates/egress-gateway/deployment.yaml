@@ -56,7 +56,7 @@ spec:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "egressGateway") | nindent 12 }}
-            {{- include "kora.platformEnv" (dict "root" $ "name" "egressGateway" "keys" (list "REDIS_PASSWORD")) | nindent 12 }}
+            {{- include "kora.platformEnv" (dict "root" $ "name" "egressGateway" "telemetry" true "keys" (list "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: connect
               containerPort: {{ .Values.egressGateway.connectPort }}

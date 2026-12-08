@@ -40,49 +40,120 @@ func renderedWorkloads(t *testing.T, rendered string) ([]appsv1.Deployment, []co
 	return deploys, services
 }
 
-// Every kora workload gets the metric exporters and its pod UID, name and
-// namespace as resource attributes, in an order Kubernetes can expand.
-func TestChartTelemetryEnvOnEveryWorkload(t *testing.T) {
-	deploys, _ := renderedWorkloads(t, renderChart(t, "{}\n"))
-	checked := 0
+// workloadEnv returns each telemetry Deployment's first-container env by name,
+// and fails on a name that appears twice.
+func workloadEnv(t *testing.T, deploys []appsv1.Deployment) map[string]map[string]corev1.EnvVar {
+	t.Helper()
+	out := map[string]map[string]corev1.EnvVar{}
 	for _, d := range deploys {
 		if noTelemetryDeployments[d.Name] {
 			continue
 		}
-		checked++
-		c := d.Spec.Template.Spec.Containers[0]
-		fields := map[string]string{}
-		values := map[string]string{}
-		for _, e := range c.Env {
-			if e.ValueFrom != nil && e.ValueFrom.FieldRef != nil {
-				fields[e.Name] = e.ValueFrom.FieldRef.FieldPath
+		env := map[string]corev1.EnvVar{}
+		for _, e := range d.Spec.Template.Spec.Containers[0].Env {
+			if _, dup := env[e.Name]; dup {
+				t.Errorf("%s: env %s appears twice", d.Name, e.Name)
 			}
-			if e.Name == "OTEL_RESOURCE_ATTRIBUTES" && (fields["POD_UID"] == "" || fields["POD_NAME"] == "" || fields["POD_NAMESPACE"] == "") {
+			env[e.Name] = e
+		}
+		out[d.Name] = env
+	}
+	return out
+}
+
+// Every kora workload gets the OTLP endpoint and protocol, the metric exporters
+// (except the operator, which builds no metrics pipeline), and its pod UID, name
+// and namespace as resource attributes, in an order Kubernetes can expand.
+func TestChartTelemetryEnvOnEveryWorkload(t *testing.T) {
+	deploys, _ := renderedWorkloads(t, renderChart(t, "global:\n  observability:\n    otlpEndpoint: http://collector.observability:4317\n"))
+	envs := workloadEnv(t, deploys)
+	if len(envs) < 10 {
+		t.Errorf("checked %d workloads, want every kora service", len(envs))
+	}
+	for _, d := range deploys {
+		if noTelemetryDeployments[d.Name] {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, e := range d.Spec.Template.Spec.Containers[0].Env {
+			if e.Name == "OTEL_RESOURCE_ATTRIBUTES" && !(seen["POD_UID"] && seen["POD_NAME"] && seen["POD_NAMESPACE"]) {
 				t.Errorf("%s: OTEL_RESOURCE_ATTRIBUTES precedes the downward API entries it references", d.Name)
 			}
-			values[e.Name] = e.Value
+			seen[e.Name] = true
 		}
-		if fields["POD_UID"] != "metadata.uid" || fields["POD_NAME"] != "metadata.name" || fields["POD_NAMESPACE"] != "metadata.namespace" {
-			t.Errorf("%s: downward API env = %v", d.Name, fields)
+		env := envs[d.Name]
+		for name, path := range map[string]string{"POD_UID": "metadata.uid", "POD_NAME": "metadata.name", "POD_NAMESPACE": "metadata.namespace"} {
+			if e := env[name]; e.ValueFrom == nil || e.ValueFrom.FieldRef == nil || e.ValueFrom.FieldRef.FieldPath != path {
+				t.Errorf("%s: %s is not the downward API %s", d.Name, name, path)
+			}
 		}
-		if got, want := values["OTEL_RESOURCE_ATTRIBUTES"], "service.instance.id=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)"; got != want {
+		if got, want := env["OTEL_RESOURCE_ATTRIBUTES"].Value, "service.instance.id=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)"; got != want {
 			t.Errorf("%s: OTEL_RESOURCE_ATTRIBUTES = %q, want %q", d.Name, got, want)
 		}
-		if got := values["OTEL_METRICS_EXPORTER"]; got != "otlp" {
-			t.Errorf("%s: OTEL_METRICS_EXPORTER = %q, want otlp", d.Name, got)
+		if got := env["OTEL_EXPORTER_OTLP_ENDPOINT"].Value; got != "http://collector.observability:4317" {
+			t.Errorf("%s: OTEL_EXPORTER_OTLP_ENDPOINT = %q", d.Name, got)
 		}
-	}
-	if checked < 10 {
-		t.Errorf("checked %d workloads, want every kora service", checked)
+		if got := env["OTEL_EXPORTER_OTLP_PROTOCOL"].Value; got != "grpc" {
+			t.Errorf("%s: OTEL_EXPORTER_OTLP_PROTOCOL = %q, want grpc", d.Name, got)
+		}
+		exporter, ok := env["OTEL_METRICS_EXPORTER"]
+		switch {
+		case d.Name == "kora-operator" && ok:
+			t.Errorf("kora-operator: OTEL_METRICS_EXPORTER is set; it builds no metrics pipeline")
+		case d.Name != "kora-operator" && exporter.Value != "otlp":
+			t.Errorf("%s: OTEL_METRICS_EXPORTER = %q, want otlp", d.Name, exporter.Value)
+		}
 	}
 }
 
-// An extraEnv entry replaces the chart's telemetry entry instead of duplicating it.
-func TestChartTelemetryEnvExtraEnvWins(t *testing.T) {
-	out := renderChart(t, "inferenceGateway:\n  extraEnv:\n    - {name: OTEL_METRICS_EXPORTER, value: none}\n",
-		"--show-only", "templates/inference-gateway/deployment.yaml")
-	if n := strings.Count(out, "name: OTEL_METRICS_EXPORTER"); n != 1 {
-		t.Errorf("OTEL_METRICS_EXPORTER appears %d times, want 1:\n%s", n, out)
+// Without an endpoint no workload gets the OTLP variables.
+func TestChartTelemetryEnvNoEndpoint(t *testing.T) {
+	deploys, _ := renderedWorkloads(t, renderChart(t, "{}\n"))
+	for name, env := range workloadEnv(t, deploys) {
+		if _, ok := env["OTEL_EXPORTER_OTLP_ENDPOINT"]; ok {
+			t.Errorf("%s: OTEL_EXPORTER_OTLP_ENDPOINT set without global.observability.otlpEndpoint", name)
+		}
+	}
+}
+
+// A workload's extraEnv OTEL_RESOURCE_ATTRIBUTES is appended to the identity
+// keys, and its OTLP endpoint replaces the global one without a duplicate.
+func TestChartTelemetryEnvExtraEnv(t *testing.T) {
+	out := renderChart(t, `global:
+  observability:
+    otlpEndpoint: http://collector.observability:4317
+inferenceGateway:
+  extraEnv:
+    - {name: OTEL_RESOURCE_ATTRIBUTES, value: "team=inference"}
+    - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://other.observability:4318"}
+    - {name: OTEL_EXPORTER_OTLP_PROTOCOL, value: "http/protobuf"}
+`, "--show-only", "templates/inference-gateway/deployment.yaml")
+	deploys, _ := renderedWorkloads(t, out)
+	env := workloadEnv(t, deploys)["kora-inference-gateway"]
+	want := map[string]string{
+		"OTEL_RESOURCE_ATTRIBUTES":    "service.instance.id=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),team=inference",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://other.observability:4318",
+		"OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+	}
+	for name, v := range want {
+		if got := env[name].Value; got != v {
+			t.Errorf("%s = %q, want %q", name, got, v)
+		}
+	}
+}
+
+// extraEnv may not set the metric exporters, the downward API variables or an
+// identity key. Each fails rendering.
+func TestChartTelemetryEnvExtraEnvRejected(t *testing.T) {
+	for _, extra := range []string{
+		"{name: OTEL_METRICS_EXPORTER, value: prometheus}",
+		"{name: POD_UID, value: x}",
+		`{name: OTEL_RESOURCE_ATTRIBUTES, value: "team=a,service.instance.id=fixed"}`,
+		`{name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.name=x"}`,
+	} {
+		if out, err := helmTemplate(t, "inferenceGateway:\n  extraEnv:\n    - "+extra+"\n"); err == nil {
+			t.Errorf("extraEnv %s rendered, want a failure:\n%.300s", extra, out)
+		}
 	}
 }
 
@@ -128,24 +199,47 @@ func TestChartPrometheusSurfacesFollowExporter(t *testing.T) {
 		t.Errorf("default: pod ports %d, service ports %d, ServiceMonitors %d, scrape policy %v, exporters %v; want none and otlp", pods, svcs, mons, policy, exporter)
 	}
 
-	pods, svcs, mons, policy, exporter = metricsSurfaces(t, "global:\n  metrics:\n    exporter: prometheus,otlp\n")
-	if pods < 10 || svcs < 10 || mons < 10 || !policy || !exporter["prometheus,otlp"] || len(exporter) != 1 {
-		t.Errorf("prometheus,otlp: pod ports %d, service ports %d, ServiceMonitors %d, scrape policy %v, exporters %v", pods, svcs, mons, policy, exporter)
+	pods, svcs, mons, policy, exporter = metricsSurfaces(t, "global:\n  metrics:\n    exporter: Prometheus,otlp\n")
+	if pods < 10 || svcs < 10 || mons < 10 || !policy || !exporter["Prometheus,otlp"] || len(exporter) != 1 {
+		t.Errorf("Prometheus,otlp: pod ports %d, service ports %d, ServiceMonitors %d, scrape policy %v, exporters %v", pods, svcs, mons, policy, exporter)
 	}
 }
 
-// The schema rejects an unknown exporter, none in a list, and the removed enabled key.
+// The schema rejects the removed enabled key. Exporter names are checked by the
+// services, which log and ignore an unknown one.
 func TestChartMetricsExporterSchema(t *testing.T) {
-	for _, values := range []string{
-		"global:\n  metrics:\n    exporter: console\n",
-		"global:\n  metrics:\n    exporter: none,otlp\n",
-		"global:\n  metrics:\n    enabled: true\n",
-	} {
-		if _, err := helmTemplate(t, values); err == nil {
-			t.Errorf("values %q rendered, want a schema error", values)
+	if _, err := helmTemplate(t, "global:\n  metrics:\n    enabled: true\n"); err == nil {
+		t.Error("global.metrics.enabled rendered, want a schema error")
+	}
+	for _, exporter := range []string{"none", "console", "OTLP,Prometheus"} {
+		if _, err := helmTemplate(t, "global:\n  metrics:\n    exporter: "+exporter+"\n"); err != nil {
+			t.Errorf("exporter %s: %v", exporter, err)
 		}
 	}
-	if _, err := helmTemplate(t, "global:\n  metrics:\n    exporter: none\n"); err != nil {
-		t.Errorf("exporter none: %v", err)
+}
+
+// The collector egress rule opens the port of an extraEnv OTLP endpoint,
+// including a per-signal URL with a path.
+func TestChartCollectorEgressFollowsExtraEnvEndpoint(t *testing.T) {
+	out := renderChart(t, `global:
+  observability:
+    otlpEndpoint: http://collector.observability:4317
+    collectorNamespace: observability
+inferenceGateway:
+  extraEnv:
+    - {name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, value: "http://other.observability:4318/v1/traces"}
+`, "--show-only", "templates/platform/netpols.yaml")
+	i := strings.Index(out, "name: allow-otlp-collector-egress")
+	if i < 0 {
+		t.Fatalf("no collector egress policy:\n%s", out)
+	}
+	rule := out[i:]
+	if j := strings.Index(rule, "\n---"); j > 0 {
+		rule = rule[:j]
+	}
+	for _, port := range []string{"port: 4317", "port: 4318"} {
+		if !strings.Contains(rule, port) {
+			t.Errorf("collector egress lacks %s:\n%s", port, rule)
+		}
 	}
 }

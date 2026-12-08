@@ -50,7 +50,7 @@ spec:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "skillsService") | nindent 12 }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
-            {{- include "kora.platformEnv" (dict "root" $ "name" "skillsService" "keys" (list "REDIS_PASSWORD")) | nindent 12 }}
+            {{- include "kora.platformEnv" (dict "root" $ "name" "skillsService" "telemetry" true "keys" (list "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: skills-http
               containerPort: 8098

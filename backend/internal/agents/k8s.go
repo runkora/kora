@@ -91,9 +91,13 @@ type K8sProvisionerConfig struct {
 	// makes in the sandbox (GIT_AUTHOR_*/GIT_COMMITTER_*). Empty = leave unset.
 	GitAuthorName  string
 	GitAuthorEmail string
-	// OTLPEndpoint is passed to the session-manager so a provisioned agent
-	// exports to the same collector as the platform. Empty disables its export.
+	// OTLPEndpoint is passed to the session-manager as OTEL_EXPORTER_OTLP_ENDPOINT
+	// so a provisioned agent exports to the same collector as the platform.
+	// Empty disables its export.
 	OTLPEndpoint string
+	// MetricsExporter is passed to the session-manager as OTEL_METRICS_EXPORTER,
+	// so it runs the metric exporters the chart selects.
+	MetricsExporter string
 	// ProductName is passed to the session-manager as KORA_PRODUCT_NAME.
 	ProductName string
 	// SamplingRate is passed alongside it so a provisioned agent samples at the
@@ -1826,7 +1830,9 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 							// out of its own environment.
 							Env: append([]corev1.EnvVar{
 								{Name: "ANTHROPIC_BASE_URL", Value: inferenceURL},
-								{Name: "KORA_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
+								{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
+								{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: observability.TenantOTLPProtocol},
+								{Name: "OTEL_METRICS_EXPORTER", Value: p.cfg.MetricsExporter},
 								{Name: "KORA_SAMPLING_RATE", Value: p.cfg.SamplingRate},
 								{Name: brand.EnvProductName, Value: p.cfg.ProductName},
 								// kora-agents URL for live event push (docs/adr/2026-05-11-agent-event-streaming-protocol.md).

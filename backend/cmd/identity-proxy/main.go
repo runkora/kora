@@ -59,6 +59,7 @@ func mainRun() int {
 		ServiceVersion:  cfg.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: cfg.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		log.Printf("observability setup failed (continuing without telemetry): %v", err)

@@ -100,6 +100,7 @@ func initObservability(ctx context.Context) (func(), *resource.Resource, error) 
 		ServiceVersion:  smc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: smc.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, nil, err

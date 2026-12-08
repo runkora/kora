@@ -55,10 +55,10 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
           env:
-            {{- include "kora.telemetryEnv" (dict "root" $ "name" "operator") | nindent 12 }}
+            {{- include "kora.telemetryEnv" (dict "root" $ "name" "operator" "metrics" false) | nindent 12 }}
             - name: HOME
               value: /tmp
-            {{- include "kora.extraEnv" (dict "root" $ "name" "operator") | nindent 12 }}
+            {{- include "kora.extraEnv" (dict "root" $ "name" "operator" "telemetry" true) | nindent 12 }}
           ports:
             - name: health
               containerPort: 8081

@@ -122,6 +122,7 @@ func initObservability(ctx context.Context) (func(), *resource.Resource, error) 
 		ServiceVersion:  omc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: omc.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, nil, err

@@ -81,7 +81,7 @@ spec:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "agents") | nindent 12 }}
-            {{- include "kora.platformEnv" (dict "root" $ "name" "agents" "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
+            {{- include "kora.platformEnv" (dict "root" $ "name" "agents" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: http
               containerPort: 8080

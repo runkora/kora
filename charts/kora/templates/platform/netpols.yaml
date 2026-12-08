@@ -207,21 +207,26 @@ spec:
 {{- /*
 Ports for the collector egress rule below, taken from every endpoint a pod in
 this namespace can actually dial: the global one, and any component overriding
-it in its own config block. Deriving them means the rule cannot open a port
-nothing dials, or miss one that something does.
+it with an OTEL_EXPORTER_OTLP_*ENDPOINT in its extraEnv. Deriving them means
+the rule cannot open a port nothing dials, or miss one that something does.
 */}}
 {{- $endpoints := list (.Values.global.observability.otlpEndpoint | default "") }}
 {{- range $name, $component := .Values }}
   {{- if kindIs "map" $component }}
-    {{- with (dig "config" "otlpEndpoint" "" $component) }}
-      {{- $endpoints = append $endpoints . }}
+    {{- range (get $component "extraEnv" | default list) }}
+      {{- if and (kindIs "map" .) (regexMatch "^OTEL_EXPORTER_OTLP_(TRACES_|METRICS_)?ENDPOINT$" (toString .name)) .value }}
+        {{- $endpoints = append $endpoints .value }}
+      {{- end }}
     {{- end }}
   {{- end }}
 {{- end }}
 {{- $otlpPorts := list }}
 {{- range $endpoint := $endpoints }}
-  {{- /* The colon is required: a host ending in digits is not a port. */}}
-  {{- $explicit := regexFind ":[0-9]+$" (trimSuffix "/" $endpoint) }}
+  {{- /* The port is in the host part. A per-signal URL also carries a path.
+  The colon is required: a host ending in digits is not a port. */}}
+  {{- $host := $endpoint }}
+  {{- if contains "://" $endpoint }}{{ $host = (urlParse $endpoint).host }}{{ end }}
+  {{- $explicit := regexFind ":[0-9]+$" (trimSuffix "/" $host) }}
   {{- $otlpPorts = append $otlpPorts (trimPrefix ":" $explicit | default "4317") }}
 {{- end }}
 {{- $otlpPorts = $otlpPorts | uniq }}

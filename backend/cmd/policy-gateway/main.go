@@ -122,6 +122,7 @@ func initObservability(ctx context.Context) (func(), *resource.Resource, error) 
 		ServiceVersion:  pgc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: pgc.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, nil, err

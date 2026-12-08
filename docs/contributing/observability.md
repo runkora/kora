@@ -44,13 +44,13 @@ kora is a multi-service backend: it compiles to a set of binaries under `backend
 
 ## Configuration
 
-Service identity (name, version) comes from each binary's YAML config via `observability.serviceName` and `app.version`. `APP_ENV` selects the environment: `local` or `production` (the default). The shared tunables `otlpEndpoint`, `samplingRate` and `logFormat` load from the `internal/platform/observability` config module, which the chart renders from `global.observability` and `global.logFormat`. See [configuration.md](../reference/telemetry.md).
+Service identity (name, version) comes from each binary's YAML config via `observability.serviceName` and `app.version`. `APP_ENV` selects the environment: `local` or `production` (the default). The shared tunables `samplingRate` and `logFormat` load from the `internal/platform/observability` config module, which the chart renders from `global.observability` and `global.logFormat`. The OTLP collector comes from the standard `OTEL_EXPORTER_OTLP_*` variables. See [configuration.md](../reference/telemetry.md).
 
 ### Exporter selection
 
 The trace exporter is chosen at startup, in priority order:
 
-1. **OTLP endpoint set** (`otlpEndpoint` non-empty): export to the OTLP collector (Jaeger, Tempo, …) in *any* environment. The endpoint's scheme sets the transport: `http://` is plaintext, `https://` is TLS. An endpoint without a scheme is rejected at startup.
+1. **OTLP endpoint set** (`OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`): export to the OTLP collector (Jaeger, Tempo, …) in *any* environment. `OTEL_EXPORTER_OTLP_PROTOCOL` selects `grpc` or `http/protobuf`. The OTLP exporter reads the endpoint, scheme and TLS settings as the OpenTelemetry specification defines.
 2. **`APP_ENV=local`, no endpoint**: stdout exporter, for laptop development.
 3. **Anything else with no endpoint** is a no-op: spans are created but not exported; logs still carry `trace_id`/`span_id` for correlation. This covers the development cluster until a collector is deployed, and any production misconfiguration.
 

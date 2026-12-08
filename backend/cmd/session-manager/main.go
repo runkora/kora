@@ -75,6 +75,7 @@ func initObservability(ctx context.Context) (func(), *resource.Resource, error) 
 		ServiceVersion:  smConfig.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: smConfig.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, nil, err
@@ -127,7 +128,7 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		WorkspacesBasePath:  cfg.Workspaces.BasePath,
 		InferenceGatewayURL: cfg.InferenceGateway.URL,
 		ToolGatewayURL:      cfg.ToolGateway.URL,
-		OTLPEndpoint:        observability.DefaultConfig.OTLPEndpoint,
+		OTLPEndpoint:        observability.TenantOTLPEndpoint(),
 		Landlock:            landlock,
 		IsolationErr:        isolationErr,
 		Brand:               b,

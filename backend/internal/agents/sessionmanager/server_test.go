@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -235,5 +236,47 @@ func TestHandleSendToolResult_UnknownIDIsAccepted(t *testing.T) {
 	ctrl.handleSendToolResult(rec, req)
 	if rec.Code != http.StatusAccepted {
 		t.Errorf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A Claude subprocess gets only the OTEL_* env the run sets. The session-manager's
+// own pod identity, endpoint and metric exporters do not reach it.
+func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
+	pod := []string{
+		"PATH=/usr/bin",
+		"POD_UID=pod-uid-1",
+		"OTEL_RESOURCE_ATTRIBUTES=service.instance.id=pod-uid-1,k8s.pod.name=sm-0,k8s.namespace.name=kora-tenant-acme",
+		"OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317",
+		"OTEL_EXPORTER_OTLP_PROTOCOL=grpc",
+		"OTEL_METRICS_EXPORTER=prometheus,otlp",
+	}
+	otelEnv := func(env []string) map[string]string {
+		got := map[string]string{}
+		for _, e := range env {
+			if k, v, _ := strings.Cut(e, "="); strings.HasPrefix(k, "OTEL_") {
+				got[k] = v
+			}
+		}
+		return got
+	}
+
+	env := withRunEnv(pod, claudeTelemetryEnv(context.Background(), "http://collector:4317", "run-1", "tenant-1", "agent-1", "triage"))
+	want := map[string]string{
+		"OTEL_TRACES_EXPORTER":        "otlp",
+		"OTEL_METRICS_EXPORTER":       "otlp",
+		"OTEL_LOGS_EXPORTER":          "otlp",
+		"OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4317",
+		"OTEL_RESOURCE_ATTRIBUTES":    "kora.run.id=run-1,kora.tenant.id=tenant-1,kora.agent.id=agent-1,kora.agent.slug=triage",
+	}
+	if got := otelEnv(env); !maps.Equal(got, want) {
+		t.Errorf("Claude OTEL env = %v, want %v", got, want)
+	}
+	if !slices.Contains(env, "PATH=/usr/bin") {
+		t.Error("the subprocess lost the inherited PATH")
+	}
+
+	if got := otelEnv(withRunEnv(pod, claudeTelemetryEnv(context.Background(), "", "run-1", "tenant-1", "agent-1", "triage"))); len(got) != 0 {
+		t.Errorf("without an endpoint the subprocess inherits %v, want no OTEL_ env", got)
 	}
 }

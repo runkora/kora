@@ -95,6 +95,7 @@ func initObservability(ctx context.Context, logger logging.Logger) (func(), *res
 		ServiceVersion:  sc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: sc.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, nil, err

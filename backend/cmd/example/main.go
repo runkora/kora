@@ -56,6 +56,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		ServiceVersion:  ec.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ec.Current.ShutdownTimeout(),
+		Logger:          initLogger(),
 	})
 	if err != nil {
 		return nil, err

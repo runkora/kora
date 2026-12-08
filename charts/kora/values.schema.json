@@ -88,8 +88,7 @@
           "additionalProperties": false,
           "properties": {
             "exporter": {
-              "type": "string",
-              "pattern": "^ *(none|(otlp|prometheus)( *, *(otlp|prometheus))*) *$"
+              "type": "string"
             },
             "port": {
               "type": "integer"

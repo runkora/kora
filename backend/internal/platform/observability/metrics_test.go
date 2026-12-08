@@ -8,16 +8,18 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // TestSetupMetrics_NoReaders verifies that with no extra readers and no OTLP endpoint
 // configured, the returned meter is a legitimate no-op (records nothing, but
 // no call site needs a nil check).
 func TestSetupMetrics_NoReaders(t *testing.T) {
-	restore := setPlatformObs("", nil)
+	restore := setPlatformObs(t, "", nil)
 	defer restore()
 
-	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true})
+	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true}, logging.NewDevelopmentLogger())
 	if err != nil {
 		t.Fatalf("SetupMetrics() error = %v", err)
 	}
@@ -36,12 +38,12 @@ func TestSetupMetrics_NoReaders(t *testing.T) {
 // independent of whether an OTLP endpoint is configured — this is what lets a
 // service without any OTel collector still get working Prometheus scraping.
 func TestSetupMetrics_ExtraReader(t *testing.T) {
-	restore := setPlatformObs("", nil)
+	restore := setPlatformObs(t, "", nil)
 	defer restore()
 
 	reader := sdkmetric.NewManualReader()
 
-	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true}, reader)
+	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true}, logging.NewDevelopmentLogger(), reader)
 	if err != nil {
 		t.Fatalf("SetupMetrics() error = %v", err)
 	}
@@ -66,10 +68,10 @@ func TestSetupMetrics_ExtraReader(t *testing.T) {
 // slice (what (*metrics.Exporter)(nil).Reader() returns when Prometheus
 // the Prometheus exporter is not selected) doesn't panic or error.
 func TestSetupMetrics_NilReaderSkipped(t *testing.T) {
-	restore := setPlatformObs("", nil)
+	restore := setPlatformObs(t, "", nil)
 	defer restore()
 
-	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true}, nil)
+	meter, shutdown, err := SetupMetrics(context.Background(), resource.Empty(), "test-service", MetricExporters{OTLP: true}, logging.NewDevelopmentLogger(), nil)
 	if err != nil {
 		t.Fatalf("SetupMetrics() error = %v", err)
 	}
@@ -83,7 +85,7 @@ func TestSetupMetrics_NilReaderSkipped(t *testing.T) {
 // Metrics and traces export on one resource, so the metrics carry the
 // service.instance.id that Setup built from OTEL_RESOURCE_ATTRIBUTES.
 func TestSetupMetrics_SharesTraceResource(t *testing.T) {
-	restore := setPlatformObs("", nil)
+	restore := setPlatformObs(t, "", nil)
 	defer restore()
 	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1")
 
@@ -95,7 +97,7 @@ func TestSetupMetrics_SharesTraceResource(t *testing.T) {
 	defer shutdownTraces(ctx)
 
 	reader := sdkmetric.NewManualReader()
-	meter, shutdown, err := SetupMetrics(ctx, res, "test-service", MetricExporters{OTLP: true}, reader)
+	meter, shutdown, err := SetupMetrics(ctx, res, "test-service", MetricExporters{OTLP: true}, logging.NewDevelopmentLogger(), reader)
 	if err != nil {
 		t.Fatalf("SetupMetrics() error = %v", err)
 	}
@@ -116,29 +118,41 @@ func TestSetupMetrics_SharesTraceResource(t *testing.T) {
 	}
 }
 
-// With an endpoint set, the OTLP reader exists only when the exporters name otlp.
-func TestOTLPMetricReaderFollowsExporters(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil)
+// With an endpoint set, the OTLP reader exists only when the exporters name
+// otlp. console adds a stdout reader.
+func TestPushMetricReadersFollowExporters(t *testing.T) {
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	for _, tt := range []struct {
 		exporters MetricExporters
-		want      bool
+		want      int
 	}{
 		{exporters: MetricExporters{Prometheus: true}},
 		{exporters: MetricExporters{}},
-		{exporters: MetricExporters{OTLP: true}, want: true},
-		{exporters: MetricExporters{OTLP: true, Prometheus: true}, want: true},
+		{exporters: MetricExporters{OTLP: true}, want: 1},
+		{exporters: MetricExporters{Console: true}, want: 1},
+		{exporters: MetricExporters{OTLP: true, Prometheus: true, Console: true}, want: 2},
 	} {
-		r, err := otlpMetricReader(context.Background(), tt.exporters)
+		readers, err := pushMetricReaders(context.Background(), tt.exporters, logging.NewDevelopmentLogger())
 		if err != nil {
-			t.Fatalf("otlpMetricReader(%+v) error = %v", tt.exporters, err)
+			t.Fatalf("pushMetricReaders(%+v) error = %v", tt.exporters, err)
 		}
-		if got := r != nil; got != tt.want {
-			t.Errorf("otlpMetricReader(%+v) reader = %v, want %v", tt.exporters, got, tt.want)
+		if len(readers) != tt.want {
+			t.Errorf("pushMetricReaders(%+v) = %d readers, want %d", tt.exporters, len(readers), tt.want)
 		}
-		if r != nil {
+		for _, r := range readers {
 			_ = r.Shutdown(context.Background())
 		}
+	}
+}
+
+// Without an endpoint the otlp exporter adds no reader.
+func TestPushMetricReadersNeedEndpoint(t *testing.T) {
+	restore := setPlatformObs(t, "", nil)
+	defer restore()
+	readers, err := pushMetricReaders(context.Background(), MetricExporters{OTLP: true}, logging.NewDevelopmentLogger())
+	if err != nil || len(readers) != 0 {
+		t.Errorf("pushMetricReaders without an endpoint = %d readers, %v; want none", len(readers), err)
 	}
 }

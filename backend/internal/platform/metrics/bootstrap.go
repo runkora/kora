@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -30,18 +31,22 @@ type Bootstrap struct {
 // returned, with the exporters OTEL_METRICS_EXPORTER names, and the per-route
 // HTTP metrics middleware for serviceName.
 func Setup(ctx context.Context, cfg Config, res *resource.Resource, serviceName string, logger logging.Logger) (*Bootstrap, error) {
-	exporters, err := observability.MetricExportersFromEnv()
-	if err != nil {
-		return nil, err
+	exporters, ignored := observability.MetricExportersFromEnv()
+	if len(ignored) > 0 {
+		logger.Warn(ctx, "Ignoring unsupported metric exporters in OTEL_METRICS_EXPORTER",
+			logging.Field{Key: "value", Value: os.Getenv("OTEL_METRICS_EXPORTER")},
+			logging.Field{Key: "ignored", Value: ignored},
+		)
 	}
 	var exp *Exporter
 	if exporters.Prometheus {
+		var err error
 		if exp, err = New(cfg); err != nil {
 			return nil, fmt.Errorf("create prometheus exporter: %w", err)
 		}
 	}
 
-	meter, shutdownOtel, err := observability.SetupMetrics(ctx, res, serviceName, exporters, exp.Reader())
+	meter, shutdownOtel, err := observability.SetupMetrics(ctx, res, serviceName, exporters, logger, exp.Reader())
 	if err != nil {
 		return nil, err
 	}

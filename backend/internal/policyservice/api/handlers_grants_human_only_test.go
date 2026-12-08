@@ -214,7 +214,7 @@ func TestGrantWrites_NonHumanPrincipalsAreSystemOnly(t *testing.T) {
 	}
 }
 
-// An unrecognised principal type from a non-SYSTEM caller is refused with 403,
+// An unrecognized principal type from a non-SYSTEM caller is refused with 403,
 // not 400: the check fails closed and does not depend on the type being valid.
 func TestGrantCreate_UnknownPrincipalTypeFailsClosed(t *testing.T) {
 	for _, op := range allGrantOps {
