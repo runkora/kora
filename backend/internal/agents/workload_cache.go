@@ -24,6 +24,10 @@ const agentTypeLabel = "runkora.io/agent-type"
 // errWorkloadCacheSync means the agent workload cache stopped before its first full list.
 var errWorkloadCacheSync = errors.New("agent workload cache did not sync")
 
+// errPoolCacheNotSynced means the pool Deployment cache has not finished its first list, so a Deployment it
+// does not hold may still exist.
+var errPoolCacheNotSynced = errors.New("pool deployment cache has not synced")
+
 // newWorkloadCache watches the pods that carry selector in every namespace for the scaler and placement
 // (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 2). kora-agents runs one cache of bound
 // pods by agentTypeLabel and one of the pool Deployments and pool pods by poolLabel

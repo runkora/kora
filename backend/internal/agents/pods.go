@@ -425,8 +425,13 @@ func bindCandidate(pod *corev1.Pod, template string) bool {
 
 // ApplyTenantPool reconciles the tenant's pool Deployment with the tenant's placement: the rendered
 // template and the replicas. It serves a tenant with no active agent, whose pool survives the last
-// agent and which the scaler therefore never sizes. A tenant with no pool is left without one.
+// agent and which the scaler therefore never sizes. A tenant with no pool is left without one. Until the pool
+// Deployment cache has synced, an absent Deployment may only be a cache that has not listed it yet, so the
+// call fails and the placement watcher retries rather than recording the tenant as applied.
 func (p *K8sProvisioner) ApplyTenantPool(ctx context.Context, tenantID, namespace string) error {
+	if !p.pool.Apps().V1().Deployments().Informer().HasSynced() {
+		return fmt.Errorf("%w: pool deployments of %s", errPoolCacheNotSynced, namespace)
+	}
 	_, err := p.pool.Apps().V1().Deployments().Lister().Deployments(namespace).Get(poolName)
 	if apierrors.IsNotFound(err) {
 		return nil

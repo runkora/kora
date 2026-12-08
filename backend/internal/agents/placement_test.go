@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -381,5 +382,34 @@ func TestApplyTenantPool_SizesPoolWithoutAgents(t *testing.T) {
 	}
 	if err := p.ApplyTenantPool(t.Context(), "nobody", "no-pool-namespace"); err != nil {
 		t.Errorf("a tenant with no pool: %v", err)
+	}
+}
+
+// Before the pool cache has synced a missing Deployment proves nothing, so ApplyTenantPool returns an error
+// for the watcher to retry.
+func TestApplyTenantPool_FailsBeforeCacheSync(t *testing.T) {
+	p := cacheProvisioner(fake.NewClientset())
+	if err := p.ApplyTenantPool(t.Context(), "idle", scaleTestNS); !errors.Is(err, errPoolCacheNotSynced) {
+		t.Fatalf("err = %v, want errPoolCacheNotSynced", err)
+	}
+}
+
+// A failed pool reconcile of a tenant with no agents leaves the tenant unapplied, so the next pass retries it
+// although its placement is unchanged.
+func TestPlacementWatcher_RetriesPoolOfTenantWithoutAgents(t *testing.T) {
+	reg := fakePlacements{"idle": teamAPlacement(1)}
+	applier := &fakeApplier{fail: true}
+	w := newTestWatcher(reg, applier)
+	w.Sync(t.Context())
+	applier.fail = false
+	applier.pools = nil
+	w.Sync(t.Context())
+	if want := []string{"ns-idle/idle"}; !reflect.DeepEqual(applier.pools, want) {
+		t.Fatalf("pools %v after a failed first pass, want %v", applier.pools, want)
+	}
+	applier.pools = nil
+	w.Sync(t.Context())
+	if len(applier.pools) != 0 {
+		t.Errorf("pools %v after a successful pass, want none", applier.pools)
 	}
 }
