@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toLimitRows, usagePercent } from './index';
+import { toConfiguredRows, toLimitRows, usagePercent } from './index';
 
 const entry = (used: number, limit: number, level: number) => ({
   used,
@@ -44,5 +44,23 @@ describe('usagePercent', () => {
   it('reads a limit of 0 as full, matching the At limit badge', () => {
     expect(usagePercent(0, 0)).toBe(100);
     expect(usagePercent(1, 0)).toBe(100);
+  });
+});
+
+describe('toConfiguredRows', () => {
+  it('returns no rows when neither value is set', () => {
+    expect(toConfiguredRows({})).toEqual([]);
+    expect(toConfiguredRows({ sandboxSize: {} })).toEqual([]);
+  });
+
+  it('lists the request rate, then the size cap with only the dimensions it sets', () => {
+    const rows = toConfiguredRows({
+      requestsPerMinute: 600,
+      sandboxSize: { memory: '4Gi', disk: '20Gi' },
+    });
+    expect(rows.map((r) => [r.name, r.value])).toEqual([
+      ['requests_per_minute', '600 requests per minute'],
+      ['sandbox_size', 'Memory 4Gi, Disk 20Gi'],
+    ]);
   });
 });

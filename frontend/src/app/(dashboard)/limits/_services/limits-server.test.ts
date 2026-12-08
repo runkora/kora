@@ -20,17 +20,21 @@ describe('loadTenantUsage', () => {
         auth = request.headers.get('Authorization');
         return HttpResponse.json({
           usage: { agents: { used: 1, limit: 2, level: 50, updatedAt: '2026-12-07T10:15:00Z' } },
+          configured: { requestsPerMinute: 600 },
         });
       }),
     );
     const result = await loadTenantUsage('tok');
     expect(auth).toBe('Bearer tok');
-    expect(result).toMatchObject({ ok: true, data: { usage: { agents: { used: 1 } } } });
+    expect(result).toMatchObject({
+      ok: true,
+      data: { usage: { agents: { used: 1 } }, configured: { requestsPerMinute: 600 } },
+    });
   });
 
-  it('reads a missing map as no limits', async () => {
+  it('reads a missing map as no limits and no configured values', async () => {
     server.use(http.get(URL, () => HttpResponse.json({})));
-    expect(await loadTenantUsage('tok')).toEqual({ ok: true, data: { usage: {} } });
+    expect(await loadTenantUsage('tok')).toEqual({ ok: true, data: { usage: {}, configured: {} } });
   });
 
   it('reads a 403 as no access', async () => {

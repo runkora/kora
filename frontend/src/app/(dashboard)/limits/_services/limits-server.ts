@@ -12,7 +12,7 @@ export async function loadTenantUsage(accessToken: string): Promise<Loaded<Tenan
   try {
     const body =
       await agentsClient(accessToken).get<Partial<TenantUsageResponse>>('/api/v1/tenant/usage');
-    return { ok: true, data: { usage: body?.usage ?? {} } };
+    return { ok: true, data: { usage: body?.usage ?? {}, configured: body?.configured ?? {} } };
   } catch (err) {
     console.error('[loadTenantUsage] failed:', err);
     return loadFailure(err, 'the tenant limits');

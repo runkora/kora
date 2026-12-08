@@ -1,4 +1,4 @@
-import type { TenantLimitUsageRaw } from '@runkora/shared/api';
+import type { TenantConfiguredLimitsRaw, TenantLimitUsageRaw } from '@runkora/shared/api';
 
 /** The levels kora-agents reports: the highest threshold that use has reached of the limit. */
 export type LimitLevel = 0 | 50 | 80 | 100;
@@ -75,4 +75,49 @@ export function toLimitRows(usage: Record<string, TenantLimitUsageRaw>): LimitRo
           },
         ],
   );
+}
+
+/** A limit that has a configured value and no usage, as the page shows it. */
+export interface ConfiguredRow {
+  name: string;
+  label: string;
+  description: string;
+  /** The configured value in words, such as `600 requests per minute`. */
+  value: string;
+}
+
+/**
+ * Turns the configured limits into rows: the request rate, then the sandbox size cap. kora keeps no
+ * total of either, so a row has a value and no use. A limit the tenant does not set has no row.
+ */
+export function toConfiguredRows(configured: TenantConfiguredLimitsRaw): ConfiguredRow[] {
+  const rows: ConfiguredRow[] = [];
+  if (configured.requestsPerMinute !== undefined) {
+    rows.push({
+      name: 'requests_per_minute',
+      label: 'Request rate',
+      description: 'Inference requests the tenant may send in one minute.',
+      value: `${configured.requestsPerMinute} requests per minute`,
+    });
+  }
+  const size = configured.sandboxSize;
+  const dimensions = size
+    ? (
+        [
+          ['CPU', size.cpu],
+          ['Memory', size.memory],
+          ['Disk', size.disk],
+        ] as const
+      ).flatMap(([label, value]) => (value ? [`${label} ${value}`] : []))
+    : [];
+  if (dimensions.length > 0) {
+    rows.push({
+      name: 'sandbox_size',
+      label: 'Sandbox size',
+      description:
+        'The most one sandbox may use. A dimension not listed has no cap below the install maximum.',
+      value: dimensions.join(', '),
+    });
+  }
+  return rows;
 }

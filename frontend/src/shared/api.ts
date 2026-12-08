@@ -1861,7 +1861,27 @@ export interface TenantLimitUsageRaw {
   updatedAt: string;
 }
 
-/** GET /api/v1/tenant/usage. The map is empty when the tenant sets no limit. */
+/** The size cap of one sandbox. A dimension the tenant does not cap is absent. */
+export interface TenantSandboxSizeCapRaw {
+  cpu?: string;
+  memory?: string;
+  disk?: string;
+}
+
+/**
+ * The limits that have a configured value and no usage: the request rate and the sandbox size
+ * cap. A limit the tenant does not set is absent.
+ */
+export interface TenantConfiguredLimitsRaw {
+  requestsPerMinute?: number;
+  sandboxSize?: TenantSandboxSizeCapRaw;
+}
+
+/**
+ * GET /api/v1/tenant/usage. The usage map is empty when the tenant sets no limit that kora
+ * counts, and `configured` is empty when it sets neither the request rate nor the size cap.
+ */
 export interface TenantUsageResponse {
   usage: Record<string, TenantLimitUsageRaw>;
+  configured: TenantConfiguredLimitsRaw;
 }
