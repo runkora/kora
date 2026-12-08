@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -29,6 +30,18 @@ func TestExceededError(t *testing.T) {
 	}
 	if errors.Is(errors.New("other"), ErrLimitExceeded) {
 		t.Error("an unrelated error does not match")
+	}
+}
+
+func TestWrite_RequestRateIs429(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), &ExceededError{Limit: RequestsPerMinute, Max: 600, Current: 600})
+
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "LIMIT_EXCEEDED") {
+		t.Errorf("body = %s", rec.Body.String())
 	}
 }
 
