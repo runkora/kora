@@ -1,74 +1,77 @@
 'use client';
 
-/** @tier 3 — skills-scoped. Proposed: search the catalog and add skills to a bundle. */
+/** @tier 3 — skills-scoped. Proposed: the skill catalog as a searchable, paged table with an Add button per row.
+ * The skills already in the bundle leave the table; the wizard lists them above it. */
 
 import { useState } from 'react';
-import { Button, Card, CardContent, Icon, Input, Separator, Stack, Text } from '@runkora/hades';
+import { Button, Callout, DataTable, Icon, Stack, Text } from '@runkora/hades';
+import type { DataTableColumn } from '@runkora/hades';
 import type { SkillSummary } from '@runkora/shared/api';
-import { keyOf } from './skill-bundles-proposed-fixtures';
+import { MarketplaceBadge } from './bundle-skill-row-proposed';
+import { keyOf, marketplaceName } from './skill-bundles-proposed-fixtures';
 
-const SHOWN = 5;
-
-function Row({ skill, onAdd }: { skill: SkillSummary; onAdd: () => void }) {
-  return (
-    <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
-      <Icon
-        name="scroll-text"
-        size="sm"
-        color="muted"
-        container
-        containerVariant="surface-subtle"
-        label=""
-      />
-      <Stack grow gap="tight" minWidth="none">
-        <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none">
-          <Text as="span" size="supporting" weight="heavy" truncate>
-            {skill.title}
+function columns(onAdd: (skill: SkillSummary) => void): DataTableColumn<SkillSummary>[] {
+  return [
+    {
+      id: 'skill',
+      header: 'Skill',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '12rem',
+      locked: true,
+      cell: (s) => (
+        <Stack gap="none" minWidth="none">
+          <Text as="span" size="supporting" truncate>
+            {s.title}
           </Text>
-          <Text as="span" size="micro" mono color="subtle" truncate>
-            {skill.marketplace}
+          <Text as="span" size="caption" color="muted" truncate>
+            {s.description}
           </Text>
         </Stack>
-        <Text as="span" size="micro" color="muted" truncate>
-          {skill.description}
-        </Text>
-      </Stack>
-      <Button variant="outline" size="xs" onClick={onAdd} aria-label={`Add ${skill.title}`}>
-        <Icon name="plus" size="xs" />
-        Add
-      </Button>
-    </Stack>
-  );
+      ),
+    },
+    {
+      id: 'marketplace',
+      header: 'Marketplace',
+      // The widest sample Marketplace pill, mattpocock/skills, is 115px.
+      gridWidth: '7.5rem',
+      locked: true,
+      cell: (s) => (
+        <Stack direction="horizontal">
+          <MarketplaceBadge marketplace={s.marketplace} />
+        </Stack>
+      ),
+    },
+    {
+      id: 'add',
+      header: '',
+      // As wide as the button, so it ends on the row's padding like the remove buttons above the table.
+      gridWidth: '4.5rem',
+      align: 'right',
+      locked: true,
+      cell: (s) => (
+        <Button variant="outline" size="xs" onClick={() => onAdd(s)} aria-label={`Add ${s.title}`}>
+          <Icon name="plus" size="xs" />
+          Add
+        </Button>
+      ),
+    },
+  ];
 }
 
-interface SkillPickerProps {
+const searchSkills = (s: SkillSummary, query: string) =>
+  [s.title, s.name, s.description, marketplaceName(s.marketplace)].some((v) =>
+    v.toLowerCase().includes(query.toLowerCase()),
+  );
+
+interface Props {
   catalog: SkillSummary[];
-  /** Skills already in the bundle, left out of the results. */
+  /** Keys of the skills in the bundle, left out of the table. */
   taken: string[];
   onAdd: (skill: SkillSummary) => void;
   initialQuery?: string;
+  pageSize?: number;
   /** Set when the catalog could not be loaded; the picker then offers a retry. */
   onRetry?: () => void;
-}
-
-function LoadFailed({ onRetry }: { onRetry: () => void }) {
-  return (
-    <Stack padding="comfortable" align="center" gap="cozy" textAlign="center">
-      <Icon name="triangle-alert" size="md" color="status-error" label="" />
-      <Stack gap="tight" align="center">
-        <Text size="supporting" weight="heavy">
-          The skill catalog could not be loaded.
-        </Text>
-        <Text size="caption" color="subtle">
-          Skills already in the bundle stay. Try again to search for more.
-        </Text>
-      </Stack>
-      <Button variant="outline" size="xs" onClick={onRetry}>
-        <Icon name="refresh-cw" size="xs" />
-        Try again
-      </Button>
-    </Stack>
-  );
 }
 
 export function SkillPicker({
@@ -76,65 +79,41 @@ export function SkillPicker({
   taken,
   onAdd,
   initialQuery = '',
+  pageSize = 8,
   onRetry,
-}: SkillPickerProps) {
+}: Props) {
   const [query, setQuery] = useState(initialQuery);
-  const q = query.trim().toLowerCase();
-  const marketplaces = new Set(catalog.map((s) => s.marketplace)).size;
-  const results = catalog
-    .filter((s) => !taken.includes(keyOf(s)))
-    .filter(
-      (s) =>
-        !q ||
-        s.title.toLowerCase().includes(q) ||
-        s.name.includes(q) ||
-        s.description.toLowerCase().includes(q),
+  if (onRetry) {
+    return (
+      <Callout variant="error">
+        <Stack direction="horizontal" align="center" justify="between" gap="cozy">
+          <Text size="caption">The skill catalog could not be loaded.</Text>
+          <Button variant="outline" size="xs" onClick={onRetry}>
+            <Icon name="refresh-cw" size="xs" />
+            Try again
+          </Button>
+        </Stack>
+      </Callout>
     );
-
+  }
   return (
-    <Stack gap="cozy">
-      <Input
-        compact
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={
-          onRetry
-            ? 'Search skills'
-            : `Search ${catalog.length} skills across ${marketplaces} Marketplaces`
-        }
-        aria-label="Search skills"
-        disabled={!!onRetry}
-      />
-      <Card>
-        <CardContent flush>
-          {onRetry ? (
-            <LoadFailed onRetry={onRetry} />
-          ) : results.length === 0 ? (
-            <Stack padding="comfortable" align="center">
-              <Text size="caption" color="subtle">
-                {q ? `No skills match "${query}".` : 'Every skill is in the bundle.'}
-              </Text>
-            </Stack>
-          ) : (
-            results.slice(0, SHOWN).map((s, i) => (
-              <Stack key={keyOf(s)} gap="none">
-                {i > 0 && <Separator />}
-                <Row skill={s} onAdd={() => onAdd(s)} />
-              </Stack>
-            ))
-          )}
-          {!onRetry && results.length > SHOWN && (
-            <>
-              <Separator />
-              <Stack padding="snug" align="center">
-                <Text size="micro" color="subtle">
-                  {results.length - SHOWN} more. Narrow the search to see them.
-                </Text>
-              </Stack>
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </Stack>
+    <DataTable
+      data={catalog.filter((s) => !taken.includes(keyOf(s)))}
+      columns={columns(onAdd)}
+      getRowKey={keyOf}
+      emptyMessage={
+        catalog.length
+          ? 'Every skill is in the bundle.'
+          : 'No skills are available. Add a Marketplace first.'
+      }
+      filteredEmptyMessage="No skills match."
+      searchFn={searchSkills}
+      searchQuery={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Search skills"
+      noun="skills"
+      columnToggle={false}
+      pagination={{ pageSizeOptions: [pageSize], defaultPageSize: pageSize }}
+    />
   );
 }

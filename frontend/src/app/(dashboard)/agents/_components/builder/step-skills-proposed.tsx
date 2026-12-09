@@ -3,7 +3,8 @@
 /** @tier 3 — agents-scoped. Proposed: the builder's Skills step after Behaviour, in the builder's chrome. */
 
 import { useState } from 'react';
-import { SectionHeading, Stack, Wizard } from '@runkora/hades';
+import { BuilderFrame } from '@runkora/components/builder-frame-proposed';
+import { SectionHeading, Stack } from '@runkora/hades';
 import type { SkillBundle } from '../../../skills/_components/skill-bundles-proposed-fixtures';
 import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
 import { AgentSkillsSection } from '../../[slug]/_components/agent-skills-section-proposed';
@@ -35,12 +36,12 @@ export function StepSkills({
       <SectionHeading
         icon="library"
         title="Skills"
-        description="Choose the skill bundles the agent launches with. You can change them later."
+        description="Bundles this agent's runs start with."
       />
       <AgentSkillsSection
         bundles={bundles}
         assigned={assigned}
-        disabled={false}
+        readOnly={false}
         onChange={onChange}
       />
     </Stack>
@@ -55,33 +56,23 @@ interface Props {
 /** The builder open on the Skills step. Choosing no bundle is valid, so Next is always on. */
 export function AgentBuilderSkillsProposed({ bundles, assigned: initial = [] }: Props) {
   const [assigned, setAssigned] = useState(initial);
+  const none = () => undefined;
   return (
-    <Wizard
-      open
-      onClose={() => undefined}
+    <BuilderFrame
       icon="zap"
       title="New agent"
-      rail={
-        <Wizard.Rail
-          label="Create agent"
-          steps={STEPS}
-          current={CURRENT}
-          maxVisited={CURRENT}
-          onGoTo={() => undefined}
-        />
-      }
-      footer={
-        <Wizard.Footer
-          step={CURRENT}
-          totalSteps={STEPS.length}
-          onBack={() => undefined}
-          onNext={() => undefined}
-        />
-      }
+      railLabel="Create agent"
+      steps={STEPS}
+      current={CURRENT}
+      maxVisited={CURRENT}
+      onGoTo={none}
+      onClose={none}
+      onBack={none}
+      onNext={none}
+      submitLabel="Create agent"
+      onSubmit={none}
     >
-      <Wizard.Step>
-        <StepSkills bundles={bundles} assigned={assigned} onChange={setAssigned} />
-      </Wizard.Step>
-    </Wizard>
+      <StepSkills bundles={bundles} assigned={assigned} onChange={setAssigned} />
+    </BuilderFrame>
   );
 }

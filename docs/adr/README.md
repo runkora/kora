@@ -157,7 +157,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Graders](2026-11-19-graders.md) — `Proposed` · 2026-11-19
 - [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) — `Accepted` · 2026-11-23
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-11-26)` · 2026-11-25
-- [Skill Bundles](2026-11-26-skill-bundles.md) — `Proposed` · 2026-11-26
+- [Skill Bundles](2026-11-26-skill-bundles.md) — `Accepted` · 2026-11-26
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
@@ -375,7 +375,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-23 | [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) | Accepted | — |
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
-| 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Proposed | — |
+| 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |

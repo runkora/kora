@@ -309,7 +309,7 @@ function Access({ actions }: { actions: string[] }) {
 }
 
 /** An icon centred on the first line of the text beside it, whatever that text's size. */
-export function LeadIcon({ name }: { name: IconName }) {
+function LeadIcon({ name }: { name: IconName }) {
   return (
     <Stack align="center" justify="center" shrink style={{ height: 20, width: 14 }}>
       <Icon name={name} size="2xs" color="subtle" label="" />

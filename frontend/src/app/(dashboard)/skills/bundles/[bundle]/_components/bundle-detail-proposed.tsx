@@ -1,8 +1,11 @@
 'use client';
 
-/** @tier 3 — skills/bundles/[bundle]-scoped. Proposed: one bundle, its skills, and the agents it is assigned to. */
+/** @tier 3 — skills/bundles/[bundle]-scoped. Proposed: one bundle as a two-column detail, its skills on the left
+ * and its agents on the right. Edit opens the bundle wizard. */
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Anchor,
   Button,
@@ -10,204 +13,243 @@ import {
   Card,
   CardContent,
   CardHeader,
+  ConfirmDialog,
+  DataTable,
   Heading,
   Icon,
-  Separator,
   Stack,
   Text,
 } from '@runkora/hades';
+import type { DataTableColumn } from '@runkora/hades';
+import { StatusBadge, type KoraStatus } from '@runkora/components';
+import { relativeTime } from '@runkora/lib/relative-time';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import type { SkillSummary } from '@runkora/shared/api';
-import { plural } from '@runkora/utils';
-import { BundleSkillRow } from '../../../_components/bundle-skill-row-proposed';
-import { bundleSkills, keyOf } from '../../../_components/skill-bundles-proposed-fixtures';
+import { SkillNameCell } from '../../../_components/bundle-skill-row-proposed';
+import { NewBundleWizard, editDraft } from '../../../_components/new-bundle-wizard-proposed';
+import { keyOf, listNames } from '../../../_components/skill-bundles-proposed-fixtures';
 import type {
   BundleAgent,
+  BundleSkill,
   SkillBundle,
 } from '../../../_components/skill-bundles-proposed-fixtures';
-import { SkillPicker } from '../../../_components/skill-picker-proposed';
 
-function Header({ bundle }: { bundle: SkillBundle }) {
-  return (
-    <Stack direction="horizontal" align="start" justify="between" gap="comfortable">
-      <Stack direction="horizontal" align="start" gap="comfortable" grow minWidth="none">
-        <Stack shrink>
-          <Icon name="library" size="lg" color="accent" container containerVariant="accent" />
-        </Stack>
-        <Stack gap="snug" grow minWidth="none">
-          <Heading variant="title">{bundle.name}</Heading>
-          <Text as="span" mono size="supporting" color="subtle">
-            {bundle.slug}
-          </Text>
-          <Stack maxWidth="document">
-            <Text size="supporting" color="muted">
-              {bundle.description}
-            </Text>
-          </Stack>
-        </Stack>
-      </Stack>
-      {!bundle.declared && (
-        <Button variant="outline" size="sm">
-          <Icon name="trash" size="xs" />
-          Delete
+export interface BundleDetailProps {
+  bundle: SkillBundle;
+  catalog: SkillSummary[];
+  /** Opens the Delete confirm, or the confirm for removing the first skill. */
+  initialDialog?: 'delete' | 'remove';
+  /** Opens the bundle wizard in edit mode at this step. */
+  initialEditStep?: number;
+}
+
+const stopGetting = (agents: BundleAgent[]) =>
+  `${listNames(agents.map((a) => a.name))} ${agents.length === 1 ? 'stops' : 'stop'} getting`;
+
+function skillColumns(onRemove?: (s: BundleSkill) => void): DataTableColumn<BundleSkill>[] {
+  const cols: DataTableColumn<BundleSkill>[] = [
+    {
+      id: 'skill',
+      header: 'Skill',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '14rem',
+      locked: true,
+      cell: (s) => (
+        <SkillNameCell
+          title={s.skill.title}
+          description={s.skill.description}
+          marketplace={s.marketplace}
+        />
+      ),
+    },
+  ];
+  if (onRemove) {
+    cols.push({
+      id: 'remove',
+      header: '',
+      gridWidth: '3rem',
+      align: 'right',
+      locked: true,
+      pinEnd: true,
+      // The button keeps its width; only the icon shows, on row hover or focus, as on the runs list.
+      cell: (s) => (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${s.skill.title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove(s);
+          }}
+        >
+          <Icon name="close" size="xs" color="muted" groupReveal />
         </Button>
-      )}
+      ),
+    });
+  }
+  return cols;
+}
+
+/** The agent's state as the Agents page shows it on each agent card. */
+const AGENT_STATUS: Record<BundleAgent['state'], KoraStatus> = {
+  active: 'healthy',
+  provisioning: 'degraded',
+  deleting: 'error',
+};
+const AGENT_STATUS_LABEL: Partial<Record<BundleAgent['state'], string>> = {
+  provisioning: 'Provisioning',
+  deleting: 'Deleting',
+};
+
+/** One agent on the bundle: its name links to the agent, over when it last ran, with its state. */
+function AgentRow({ agent }: { agent: BundleAgent }) {
+  return (
+    // Inline padding matches the card header's, so the names line up under its title.
+    <Stack
+      direction="horizontal"
+      align="center"
+      justify="between"
+      gap="cozy"
+      paddingInline="relaxed"
+      paddingBlock="cozy"
+    >
+      <Stack gap="none" minWidth="none">
+        <Text as="span" size="supporting" truncate>
+          <Anchor asChild>
+            <Link href={APP_ROUTES.agents.detail(agent.slug)}>{agent.name}</Link>
+          </Anchor>
+        </Text>
+        <Text as="span" size="caption" color="muted">
+          {agent.lastRunAt ? `Last run ${relativeTime(agent.lastRunAt)}` : 'No runs yet'}
+        </Text>
+      </Stack>
+      <Stack shrink={false} noWrap>
+        <StatusBadge status={AGENT_STATUS[agent.state]} label={AGENT_STATUS_LABEL[agent.state]} />
+      </Stack>
     </Stack>
   );
 }
 
-/** The agents the bundle is assigned to. Assignment happens on the agent. */
-function AgentsCard({ agents }: { agents: BundleAgent[] }) {
-  return (
-    <Card>
-      <CardHeader
-        compact
-        title="Agents"
-        description={plural(agents.length, 'agent', 'agents')}
-        divider
-      />
-      <CardContent padded>
-        {agents.length === 0 ? (
-          <Text size="caption" color="subtle">
-            No agent has this bundle. Assign it from an agent&apos;s Configure.
-          </Text>
-        ) : (
-          <Stack gap="cozy">
-            {agents.map((a) => (
-              <Stack key={a.slug} direction="horizontal" align="center" gap="snug">
-                <Icon name="bot" size="xs" color="subtle" label="" />
-                <Text as="span" size="supporting" truncate>
-                  <Anchor href={`/agents/${a.slug}`}>{a.name}</Anchor>
-                </Text>
-              </Stack>
-            ))}
-          </Stack>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function SourceCard({ bundle }: { bundle: SkillBundle }) {
-  const marketplaces = new Set(bundle.skills.map((s) => s.marketplace));
-  const rows = [
-    { label: 'Managed', value: bundle.declared ? 'In git' : 'In the dashboard' },
-    ...(bundle.repository ? [{ label: 'Repository', value: bundle.repository }] : []),
-    { label: 'Marketplaces', value: String(marketplaces.size) },
-    { label: 'Updated', value: '3d ago' },
-  ];
-  return (
-    <Card>
-      <CardHeader compact title="Source" divider />
-      <CardContent padded>
-        <Stack gap="cozy">
-          {rows.map((r) => (
-            <Stack key={r.label} direction="horizontal" justify="between" gap="comfortable">
-              <Text as="span" size="caption" color="subtle">
-                {r.label}
-              </Text>
-              <Text as="span" size="caption" mono weight="emphasis" color="muted" align="end">
-                {r.value}
-              </Text>
-            </Stack>
-          ))}
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
-interface Props {
-  bundle: SkillBundle;
-  catalog: SkillSummary[];
-  initialQuery?: string;
-}
-
-export function BundleDetailProposed({ bundle, catalog, initialQuery }: Props) {
-  const [skills, setSkills] = useState(bundle.skills);
+export function BundleDetailProposed({
+  bundle,
+  catalog,
+  initialDialog,
+  initialEditStep,
+}: BundleDetailProps) {
+  const router = useRouter();
   const editable = !bundle.declared;
-  const dirty = skills !== bundle.skills;
+  const [skills, setSkills] = useState(bundle.skills);
+  const [editStep, setEditStep] = useState(initialEditStep);
+  const [deleting, setDeleting] = useState(initialDialog === 'delete');
+  const [removing, setRemoving] = useState<BundleSkill | null>(
+    initialDialog === 'remove' ? (bundle.skills[0] ?? null) : null,
+  );
+  const drop = (s: BundleSkill) => setSkills(skills.filter((x) => keyOf(x) !== keyOf(s)));
+  // With no agent on the bundle a removal changes no run, so it needs no confirm.
+  const askRemove = (s: BundleSkill) => (bundle.agents.length ? setRemoving(s) : drop(s));
+
   return (
     <Stack gap="relaxed">
-      <Header bundle={bundle} />
-      {bundle.declared && (
+      <Stack direction="horizontal" align="start" justify="between" gap="comfortable">
+        <Stack gap="snug" minWidth="none" maxWidth="document">
+          <Heading variant="title">{bundle.name}</Heading>
+          <Text size="supporting" color="muted">
+            {bundle.description}
+          </Text>
+        </Stack>
+        {editable && (
+          <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+            <Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
+              Delete
+            </Button>
+            <Button size="sm" onClick={() => setEditStep(0)}>
+              <Icon name="edit" size="xs" />
+              Edit
+            </Button>
+          </Stack>
+        )}
+      </Stack>
+      {bundle.repository && (
         <Callout aria-label="Managed in git">
-          <Stack direction="horizontal" align="center" gap="cozy">
-            <Icon
-              name="git-branch"
-              size="md"
-              container
-              containerVariant="surface-subtle"
-              label=""
-            />
+          <Stack direction="horizontal" align="center" gap="snug">
+            <Icon name="git-branch" size="xs" color="muted" label="" />
             <Text size="supporting" color="muted">
-              Declared as a SkillBundle in{' '}
+              Managed in{' '}
               <Anchor href={`https://github.com/${bundle.repository}`}>{bundle.repository}</Anchor>.
-              Change its skills there.
             </Text>
           </Stack>
         </Callout>
       )}
       <Stack direction="horizontal" align="start" gap="relaxed">
-        <Stack grow minWidth="none" gap="relaxed">
-          <Card>
-            <CardHeader
-              compact
-              leadingIcon="scroll-text"
-              title="Skills"
-              description={`${plural(skills.length, 'skill', 'skills')}. Runs get each at its Marketplace's current commit.`}
-              divider
-              action={
-                dirty ? (
-                  <Stack direction="horizontal" gap="snug">
-                    <Button variant="secondary" size="xs" onClick={() => setSkills(bundle.skills)}>
-                      Discard
-                    </Button>
-                    <Button size="xs">Save</Button>
-                  </Stack>
-                ) : undefined
-              }
-            />
-            <CardContent flush>
-              {skills.map((s, i) => (
-                <Stack key={keyOf(s)} gap="none">
-                  {i > 0 && <Separator />}
-                  <BundleSkillRow
-                    item={s}
-                    onRemove={
-                      editable
-                        ? () => setSkills(skills.filter((x) => keyOf(x) !== keyOf(s)))
-                        : undefined
-                    }
-                  />
-                </Stack>
-              ))}
-            </CardContent>
-          </Card>
-          {editable && (
-            <Stack gap="cozy">
-              <Text as="span" size="caption" weight="heavy" color="muted">
-                Add skills
-              </Text>
-              <SkillPicker
-                catalog={catalog}
-                taken={skills.map(keyOf)}
-                initialQuery={initialQuery}
-                onAdd={(s) => setSkills([...skills, ...bundleSkills([s.name])])}
-              />
-            </Stack>
-          )}
-          {dirty && bundle.agents.length > 0 && (
-            <Text size="caption" color="subtle">
-              Saving changes the skills of {plural(bundle.agents.length, 'agent', 'agents')}. Runs
-              already started keep theirs.
-            </Text>
-          )}
+        <Stack grow minWidth="none">
+          <DataTable
+            data={skills}
+            columns={skillColumns(editable ? askRemove : undefined)}
+            getRowKey={keyOf}
+            onRowClick={(s) => router.push(`/skills/${s.marketplace}/${s.path}`)}
+            rowLabel={(s) => `Open ${s.skill.title}`}
+            toolbarTitle={
+              <Stack direction="horizontal" align="baseline" gap="snug">
+                <Text size="supporting" weight="emphasis">
+                  Skills
+                </Text>
+                <Text size="caption" color="subtle" tabular>
+                  {skills.length}
+                </Text>
+              </Stack>
+            }
+            hideHeader
+            columnToggle={false}
+            noun="skills"
+            emptyMessage="No skills."
+          />
         </Stack>
-        <Stack gap="comfortable" minWidth="detail-panel" maxWidth="detail-panel">
-          <AgentsCard agents={bundle.agents} />
-          <SourceCard bundle={bundle} />
+        <Stack minWidth="detail-panel" maxWidth="detail-panel">
+          <Card column divide>
+            <CardHeader compact title="Agents" />
+            {bundle.agents.length === 0 ? (
+              <CardContent padded>
+                <Text size="supporting" color="muted">
+                  Not assigned to any agent.
+                </Text>
+              </CardContent>
+            ) : (
+              bundle.agents.map((a) => <AgentRow key={a.slug} agent={a} />)
+            )}
+          </Card>
         </Stack>
       </Stack>
+      <ConfirmDialog
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          if (removing) drop(removing);
+          setRemoving(null);
+        }}
+        title={`Remove ${removing?.skill.title ?? ''}?`}
+        description={`${stopGetting(bundle.agents)} it in new runs.`}
+        confirmLabel="Remove"
+      />
+      <ConfirmDialog
+        open={deleting}
+        onClose={() => setDeleting(false)}
+        onConfirm={() => setDeleting(false)}
+        title={`Delete ${bundle.name}?`}
+        description={
+          bundle.agents.length
+            ? `${stopGetting(bundle.agents)} its skills in new runs.`
+            : 'It is not assigned to any agent.'
+        }
+        confirmLabel="Delete"
+      />
+      {editStep !== undefined && (
+        <NewBundleWizard
+          catalog={catalog}
+          draft={editDraft({ ...bundle, skills }, editStep)}
+          editing={bundle}
+          onClose={() => setEditStep(undefined)}
+        />
+      )}
     </Stack>
   );
 }

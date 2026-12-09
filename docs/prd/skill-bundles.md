@@ -1,8 +1,8 @@
 # Skill Bundles - Product Requirements Document
 
-**Status:** Draft  
+**Status:** Approved  
 **Created:** 2026-11-22  
-**Last Updated:** 2026-11-22  
+**Last Updated:** 2026-12-09  
 **Owner:** Justin Wilkin  
 **Stakeholders:** Tenant Members, Agent Owners, Tenant Administrators, Platform Operations, Security Reviewers
 
@@ -114,8 +114,8 @@ The Skills page gets Catalog and Bundles tabs. The Catalog tab is today's Skills
 
 1.  **Create a bundle:**
     1.  The user opens Skills, then the Bundles tab, and selects New bundle.
-    2.  The user enters a name and searches the catalog for skills to add.
-    3.  The user creates the bundle and lands on its page.
+    2.  The user enters the bundle's details, then searches the catalog for skills to add.
+    3.  The user reviews the bundle, creates it and lands on its page.
 2.  **Assign bundles to an agent:**
     1.  The user opens the agent's Skills step or Skills section.
     2.  The user selects one or more bundles and saves.
@@ -127,7 +127,7 @@ The Skills page gets Catalog and Bundles tabs. The Catalog tab is today's Skills
 
 *   **Bundles tab:** One row per bundle with its name, description, skill names, skill and agent counts, and a badge for a bundle declared in git.
 *   **Bundle page:** The bundle's skills, a catalog search to add skills, the agents it is assigned to, and its source.
-*   **New bundle modal:** Name, slug, description and a catalog search.
+*   **New bundle wizard:** Details (name, slug and description), then Skills (a catalog search), then Review and create.
 *   **Skill page Bundles card:** The bundles that hold the skill, the number of agents they reach, and Add to bundle.
 *   **Agent Skills step and section:** Bundles as selectable cards that expand to show their skills.
 *   **Run page Skills section:** The run's bundles and skills with commits.

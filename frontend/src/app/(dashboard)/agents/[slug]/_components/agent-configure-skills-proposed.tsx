@@ -34,6 +34,7 @@ const SECTIONS = [...CONFIG_SECTIONS.slice(0, 2), SKILLS, ...CONFIG_SECTIONS.sli
 
 interface Props {
   agentName: string;
+  agentSlug: string;
   bundles: SkillBundle[];
   assigned: string[];
   readOnly?: boolean;
@@ -41,6 +42,7 @@ interface Props {
 
 export function AgentConfigureSkillsProposed({
   agentName,
+  agentSlug,
   bundles,
   assigned: initial,
   readOnly = false,
@@ -51,7 +53,7 @@ export function AgentConfigureSkillsProposed({
     <Modal open onClose={() => undefined} size="builder">
       <ModalHeader
         title="Configuration"
-        description={agentName}
+        description={`${agentName} · ${agentSlug}`}
         titleAccessory={
           readOnly ? (
             <Badge variant="reserved" size="sm" shape="pill">
@@ -80,27 +82,19 @@ export function AgentConfigureSkillsProposed({
           <Stack gap="snug">
             <Heading variant="subsection">Skills</Heading>
             <Text size="supporting" color="muted">
-              The skill bundles this agent launches with. A skill in more than one bundle reaches
-              the run once.
+              The skill bundles this agent&apos;s runs start with.
             </Text>
           </Stack>
           <AgentSkillsSection
             bundles={bundles}
             assigned={assigned}
-            disabled={readOnly}
+            readOnly={readOnly}
             onChange={setAssigned}
           />
         </Wizard.Step>
       </Stack>
       <Separator />
-      <ModalFooter justify="between">
-        <Stack direction="horizontal" align="center" gap="snug">
-          {dirty && (
-            <Text as="span" size="caption" color="subtle">
-              New runs get the change. Runs already started keep the skills they began with.
-            </Text>
-          )}
-        </Stack>
+      <ModalFooter justify="end">
         <Stack direction="horizontal" align="center" gap="snug">
           {!readOnly && (
             <>
