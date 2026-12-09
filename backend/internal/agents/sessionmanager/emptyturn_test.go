@@ -453,3 +453,31 @@ func TestEmptyTurnGuard_BlankText(t *testing.T) {
 		}
 	}
 }
+
+// The turn-end log lines carry the guard verdict and the work check.
+func TestDrain_TurnEndIsLogged(t *testing.T) {
+	var buf syncBuffer
+	n := &emptyTurnNotifier{completed: make(chan bool, 1)}
+	reg := NewRegistry(logging.NewLoggerWithOutput(&buf), t.TempDir(), n, time.Minute, testBrand)
+	r := newScriptRunner()
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r, Triggered: true}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close(context.Background(), "run-1") })
+
+	push(r, blankTextTurn(t))
+	waitFor(t, "the re-prompt", func() bool { return len(r.sentTexts()) == 1 })
+	push(r, textTurn(t))
+	waitFor(t, "the run to idle", func() bool { _, idles := n.snapshot(); return idles == 1 })
+
+	out := buf.String()
+	for _, want := range []string{
+		`"message":"Turn ended"`, `"verdict":"reprompt"`, `"verdict":"ok"`,
+		`"output":false`, `"output":true`, `"ended":`, `"reprompted":true`, `"triggered":true`,
+		`"message":"Turn end work check"`, `"in_flight":0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log lacks %s:\n%s", want, out)
+		}
+	}
+}
