@@ -139,6 +139,13 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	}
 	cmd.Env = append(commandEnv(os.Environ()), filterEnv(req.Env)...)
 
+	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
+	out := &lockedSender{send: stream.Send}
+	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	if err := s.skills.sendHeld(out.sendText); err != nil {
+		return err
+	}
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("stdout pipe: %w", err)
@@ -146,13 +153,6 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return fmt.Errorf("stderr pipe: %w", err)
-	}
-
-	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
-	out := &lockedSender{send: stream.Send}
-	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
-	if err := s.skills.sendHeld(out.sendText); err != nil {
-		return err
 	}
 
 	if err := cmd.Start(); err != nil {
