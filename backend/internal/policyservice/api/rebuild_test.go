@@ -166,8 +166,7 @@ func TestRun_StaleReadNeverOverwritesNewerBundle(t *testing.T) {
 	grantedRev := revision(s, "t1")
 
 	g.reads, g.gate = make(chan struct{}), make(chan struct{})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.bundleSrv.Run(ctx, time.Hour)
 
 	s.bundleSrv.Kick()
@@ -192,8 +191,7 @@ func TestRecordWrite_KicksTheRebuild(t *testing.T) {
 	rebuild(t, s)
 	g.reads, g.gate = make(chan struct{}), make(chan struct{})
 	close(g.gate)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.bundleSrv.Run(ctx, time.Hour)
 
 	s.recordWrite("t1")
