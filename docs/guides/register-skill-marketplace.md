@@ -86,6 +86,12 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 A bundle holds up to 50 skills. kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. The bundled skills of the commit served before are dropped 15 minutes after the new commit is read.
 
+### Skills in runs
+
+Assign bundles to an agent (see [Create an agent](create-an-agent.md)). Every run of the agent starts with the skills of its bundles at the commit each marketplace serves when the run starts. A skill held by two bundles is delivered once. Claude Code, Codex and OpenCode list the skills from the first turn. The sandbox sees them read-only at the same path, so a skill's scripts run there like any command.
+
+A skill whose marketplace cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or `"error": "marketplace_unavailable"` for one not delivered.
+
 ## Limits
 
 Platform teams can cap how much of each repository kora reads with `skillsService.limits` in the chart. Skills and files over a limit are skipped and logged. Setting a limit to `0` removes it.
