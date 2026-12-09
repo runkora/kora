@@ -260,7 +260,9 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 		in := s.lastInputs[tid]
 		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = in.grants, in.roles, in.principalRoles
 	}
-	if _, err := s.compiler.CompileGateway(known, allGrants, allRoles, vocab, allPrincipalRoles, denied); err != nil {
+	// A denied tenant outside the known set still needs a gateway entry to carry its denied flag.
+	gatewayTenants := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), slices.Collect(maps.Keys(denied))...))))
+	if _, err := s.compiler.CompileGateway(gatewayTenants, allGrants, allRoles, vocab, allPrincipalRoles, denied); err != nil {
 		errs = append(errs, fmt.Errorf("compile gateway bundle: %w", err))
 	}
 	return errs
