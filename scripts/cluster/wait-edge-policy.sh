@@ -11,7 +11,7 @@
 # Usage: wait-edge-policy.sh <tenant id> [timeout seconds]
 set -euo pipefail
 
-TENANT="$1"
+TENANT="${1:?usage: wait-edge-policy.sh <tenant id> [timeout seconds]}"
 TIMEOUT="${2:-120}"
 NS=kora-system
 WHY=""
