@@ -2,8 +2,8 @@
 
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import { dashboardPage } from '@runkora/storybook/dashboard-frame';
 import type { MockRequest } from '@runkora/storybook/mock-api';
+import { BUNDLE_FIXTURES, bundlesPage } from './bundle-story-fixtures';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { toBrowse } from '../_types';
@@ -31,7 +31,7 @@ const meta: Meta<typeof SkillsShell> = {
         <Story />
       </PreferencesProvider>
     ),
-    dashboardPage({
+    bundlesPage({
       'GET /api/skills': ({ url }: MockRequest) => {
         const query = Object.fromEntries(url.searchParams);
         // The BFF reads the stored favourites; the story stores these.
@@ -40,12 +40,67 @@ const meta: Meta<typeof SkillsShell> = {
       'PUT /api/preferences': {},
     }),
   ],
-  args: { initialOverview: storyOverview(), initialError: null },
+  args: {
+    initialOverview: storyOverview(),
+    initialError: null,
+    initialBundles: BUNDLE_FIXTURES,
+    initialBundlesError: null,
+    initialTab: 'catalog',
+  },
 };
 export default meta;
 type Story = StoryObj<typeof SkillsShell>;
 
 export const AllMarketplaces: Story = {};
+
+export const Bundles: Story = { args: { initialTab: 'bundles' } };
+
+export const BundlesEmpty: Story = { args: { initialTab: 'bundles', initialBundles: [] } };
+
+/** Without skills:bundles:write: no New bundle. */
+export const BundlesReadOnly: Story = {
+  args: { initialTab: 'bundles' },
+  parameters: { readOnly: true },
+};
+
+export const BundlesUnavailable: Story = {
+  args: {
+    initialTab: 'bundles',
+    initialBundles: [],
+    initialBundlesError: { status: 500, message: 'Could not load the bundles. Try again.' },
+  },
+};
+
+const openWizard: Story['play'] = async ({ canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  await userEvent.click(await body.findByRole('button', { name: 'New bundle' }));
+  await userEvent.type(await body.findByPlaceholderText('Report writing'), 'Report writing');
+};
+
+/** The slug follows the name until it is edited. */
+export const NewBundleDetails: Story = { args: { initialTab: 'bundles' }, play: openWizard };
+
+/** The chosen skills sit above the catalog, which leaves them out. */
+export const NewBundleSkills: Story = {
+  args: { initialTab: 'bundles' },
+  play: async (ctx) => {
+    await openWizard!(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole('button', { name: /Continue/ }));
+    await userEvent.type(await body.findByPlaceholderText('Search skills'), 'document');
+    await userEvent.click(await body.findByRole('button', { name: 'Add PDF Processing Guide' }));
+    await userEvent.click(await body.findByRole('button', { name: /^Add DOCX/ }));
+  },
+};
+
+export const NewBundleReview: Story = {
+  args: { initialTab: 'bundles' },
+  play: async (ctx) => {
+    await NewBundleSkills.play!(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(body.getByRole('button', { name: /Continue/ }));
+  },
+};
 
 export const OneMarketplace: Story = {
   args: { initialOverview: storyOverview({ marketplace: 'anthropic-skills' }) },

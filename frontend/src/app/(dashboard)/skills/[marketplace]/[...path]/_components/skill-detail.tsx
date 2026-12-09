@@ -1,31 +1,45 @@
 'use client';
 
-/** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page: header, the open file, and the Files and Source rail. */
+/** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page, composed as the agent detail page is: the
+ * header, then Overview and Files tabs with a main column beside a card column. */
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
+  Alert,
   Button,
   Card,
   CardContent,
   CardHeader,
   CodeBlock,
   CopyButton,
-  Grid,
   Icon,
   SegmentedControl,
   Show,
   Skeleton,
   Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Text,
 } from '@runkora/hades';
 import { CODE_LINE_HEIGHT, InstructionsMarkdown } from '@runkora/components';
-import type { Marketplace, Skill } from '@runkora/shared/api';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import type { BundleSkill, Marketplace, Skill } from '@runkora/shared/api';
+import { useHasScope } from '../../../../_components/permissions-provider';
+import { BundleWizard } from '../../../_components/bundle-wizard';
 import { LoadErrorAlert } from '../../../_components/load-error-alert';
 import { formatBytes } from '../../../_components/skill-format';
 import { SKILL_MD, useSkillFiles } from '../../../_hooks/use-skill-files';
-import type { SkillsLoadError } from '../../../_types';
+import { BUNDLES_WRITE_SCOPE, type BundleRow, type SkillsLoadError } from '../../../_types';
+import { useSkillBundles } from '../_hooks/use-skill-bundles';
+import { AddToBundle } from './add-to-bundle';
+import { SkillBundlesCard } from './skill-bundles-card';
+import { SkillDetailsCard } from './skill-details-card';
 import { SkillFilesCard } from './skill-files-card';
-import { SkillHeader, SourceCard } from './skill-header';
+import { SkillHeader } from './skill-header';
+import { SkillMdCard, bodyWithoutTitle } from './skill-md-card';
 
 type MarkdownView = 'rendered' | 'raw';
 
@@ -33,50 +47,121 @@ interface SkillDetailProps {
   skill: Skill;
   /** Undefined when the Marketplace list could not be read; the Synced row then goes. */
   marketplace?: Marketplace;
+  /** Every Marketplace, for the New bundle wizard's catalog. */
+  marketplaces: Marketplace[];
+  bundles: BundleRow[];
+  /** Why the bundles could not be loaded. */
+  bundlesError?: string;
 }
 
-/** The SKILL.md body without the frontmatter and first heading the header already shows. */
-export function bodyWithoutTitle(content: string): string {
-  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
-  const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
-  return body.replace(/^# .+\r?\n/, '').trimStart();
+/** The skill as a bundle holds it. */
+function asBundleSkill(skill: Skill): BundleSkill {
+  const { marketplace, path, repository, ref, commit } = skill;
+  return { marketplace, path, repository, ref, commit, skill };
 }
 
-export function SkillDetail({ skill, marketplace }: SkillDetailProps) {
+export function SkillDetail({
+  skill,
+  marketplace,
+  marketplaces,
+  bundles,
+  bundlesError,
+}: SkillDetailProps) {
+  const router = useRouter();
   const { files, selected, content, failure, open } = useSkillFiles(skill);
+  const bundled = useMemo(() => asBundleSkill(skill), [skill]);
+  const { holding, candidates, add, pending, error } = useSkillBundles(bundled, bundles);
+  const canWrite = useHasScope(BUNDLES_WRITE_SCOPE) && !bundlesError;
+  const [creating, setCreating] = useState(false);
+  const picker = (variant: 'default' | 'ghost', label?: string) =>
+    canWrite ? (
+      <AddToBundle
+        candidates={candidates}
+        onAdd={(b) => void add(b)}
+        onNew={() => setCreating(true)}
+        disabled={pending}
+        variant={variant}
+        label={label}
+      />
+    ) : undefined;
   const filesCard = <SkillFilesCard files={files} selectedPath={selected.path} onSelect={open} />;
-  const sourceCard = <SourceCard skill={skill} marketplace={marketplace} />;
 
   return (
-    <Stack gap="relaxed">
-      <SkillHeader skill={skill} />
+    <Stack gap="comfortable">
+      <SkillHeader skill={skill} addToBundle={picker('default')} />
+      {error && (
+        <Alert variant="error">
+          <Text size="caption" color="status-error">
+            {error}
+          </Text>
+        </Alert>
+      )}
 
-      {/* Below xl the rail sits above the open file, which needs the full width. */}
-      <Show below="xl">
-        <Grid cols={{ base: 1, md: 2 }} gap="comfortable">
-          {filesCard}
-          {sourceCard}
-        </Grid>
-      </Show>
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview" icon="activity">
+            Overview
+          </TabsTrigger>
+          <TabsTrigger value="files" icon="folder">
+            Files
+          </TabsTrigger>
+        </TabsList>
 
-      <Stack direction="horizontal" align="start" gap="relaxed">
-        <Stack grow minWidth="none">
-          <OpenFile
-            path={selected.path}
-            size={selected.size}
-            content={content}
-            failure={failure}
-            onRetry={() => open(selected.path)}
-            onBack={() => open(SKILL_MD)}
-          />
-        </Stack>
-        <Show above="xl">
-          <Stack gap="comfortable" minWidth="detail-panel" maxWidth="detail-panel">
-            {filesCard}
-            {sourceCard}
+        <TabsContent value="overview">
+          {/* The agent overview's columns: full width stacked, side by side from xl. */}
+          <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="comfortable">
+            <Stack gap="comfortable" grow minWidth="none">
+              <SkillMdCard content={skill.content} />
+            </Stack>
+            <Stack
+              gap="comfortable"
+              minWidth={{ base: 'none', xl: 'detail-panel' }}
+              maxWidth={{ base: 'full', xl: 'detail-panel' }}
+              shrink={false}
+            >
+              <SkillBundlesCard
+                bundles={holding}
+                addTo={picker('ghost', 'Add')}
+                error={bundlesError}
+              />
+              <SkillDetailsCard skill={skill} marketplace={marketplace} />
+            </Stack>
           </Stack>
-        </Show>
-      </Stack>
+        </TabsContent>
+
+        <TabsContent value="files">
+          {/* Below xl the tree sits above the open file. */}
+          <Stack gap="comfortable">
+            <Show below="xl">{filesCard}</Show>
+            <Stack direction="horizontal" align="start" gap="comfortable">
+              <Stack grow minWidth="none">
+                <OpenFile
+                  path={selected.path}
+                  size={selected.size}
+                  content={content}
+                  failure={failure}
+                  onRetry={() => open(selected.path)}
+                  onBack={() => open(SKILL_MD)}
+                />
+              </Stack>
+              <Show above="xl">
+                <Stack gap="comfortable" minWidth="detail-panel" maxWidth="detail-panel">
+                  {filesCard}
+                </Stack>
+              </Show>
+            </Stack>
+          </Stack>
+        </TabsContent>
+      </Tabs>
+
+      {creating && (
+        <BundleWizard
+          marketplaces={marketplaces}
+          initialSkills={[bundled]}
+          onClose={() => setCreating(false)}
+          onSaved={(b) => router.push(APP_ROUTES.skills.bundle(b.slug))}
+        />
+      )}
     </Stack>
   );
 }
@@ -92,7 +177,7 @@ interface OpenFileProps {
 }
 
 /** SKILL.md, or the file picked in the tree. Markdown gets Rendered and Raw; any other file is plain text. */
-export function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
+function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
   const [view, setView] = useState<MarkdownView>('rendered');
   const isSkillMd = path === SKILL_MD;
   const isMarkdown = path.toLowerCase().endsWith('.md');
@@ -127,7 +212,7 @@ export function OpenFile({ path, size, content, failure, onRetry, onBack }: Open
         compact
         leadingIcon={isMarkdown ? 'file' : 'file-code'}
         title={path}
-        description={lines === null ? formatBytes(size) : `${formatBytes(size)} · ${lines} lines`}
+        description={lines === null ? formatBytes(size) : `${formatBytes(size)}, ${lines} lines`}
         divider
         action={actions}
       />
