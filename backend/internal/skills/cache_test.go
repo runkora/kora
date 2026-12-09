@@ -379,7 +379,7 @@ func TestCache_KeepCommitResetsRetention(t *testing.T) {
 	}
 	fake.mu.Unlock()
 
-	if err := c.KeepCommit(ctx, m, head, []string{"skills/pdf", "skills/uncached"}); err != nil {
+	if err := c.KeepCommit(ctx, m, head, []indexedSkill{testIndex[0], {SkillSummary: SkillSummary{Path: "skills/uncached"}}}); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()

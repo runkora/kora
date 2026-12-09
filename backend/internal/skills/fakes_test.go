@@ -111,10 +111,14 @@ func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceH
 	return nil
 }
 
-func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
+func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heads[cacheKey(m, "head")] = head
+	paths := make([]string, len(index))
+	for i, skill := range index {
+		paths[i] = skill.Path
+	}
 	s.kept = append(s.kept, paths)
 	return nil
 }

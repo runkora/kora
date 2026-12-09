@@ -331,8 +331,10 @@ func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha, p string, 
 	return content, err
 }
 
-// FetchSkill reads every file of skill at sha. A supporting file that turns
-// out not to be text, or longer than its tree size, is left out.
+// FetchSkill reads every file of skill at sha. A supporting file that is
+// missing, not text, or longer than its tree size is left out. Any other
+// failure fails the read, so a skill missing files that may yet load is never
+// cached.
 func (c *Crawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
@@ -349,7 +351,7 @@ func (c *Crawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, sk
 	for _, f := range skill.Files {
 		g.Go(func() error {
 			text, err := c.fetch(gctx, token, m, sha, path.Join(skill.Path, f.Path), f.Size)
-			if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) {
+			if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) || errors.Is(err, ghclient.ErrNotFound) {
 				return nil
 			}
 			if err != nil {

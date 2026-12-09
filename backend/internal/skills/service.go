@@ -43,7 +43,7 @@ type skillStore interface {
 	GetIndex(ctx context.Context, m *Marketplace, sha string) ([]indexedSkill, bool, error)
 	GetSearch(ctx context.Context, m *Marketplace, sha string) (map[string][]string, bool, error)
 	SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error
-	KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error
+	KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill) error
 	GetSkill(ctx context.Context, m *Marketplace, sha, path string) (skillContent, bool, error)
 	SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error
 	Fits(ctx context.Context, m *Marketplace, sha string, size int64) (bool, error)
@@ -454,6 +454,15 @@ func (s *Service) withIndex(ctx context.Context, m *Marketplace, sv served, sear
 	if ok {
 		return sv, nil
 	}
+	// A cached failure answers until it expires, so an outage does not send
+	// every request to GitHub.
+	f, failed, err := s.cache.GetFailure(ctx, m)
+	if err != nil {
+		return served{}, err
+	}
+	if failed && f.Source == m.source() {
+		return served{}, f.err()
+	}
 	// A concurrent check that kept the head through an outage carries no index.
 	if sv, err = s.check(ctx, m, marketplaceHead{}, false); err == nil && sv.index == nil {
 		return served{}, ErrGitHubFailure
@@ -514,11 +523,7 @@ func (s *Service) keep(ctx context.Context, m *Marketplace, head marketplaceHead
 		logging.Field{Key: "commit", Value: head.SHA},
 		logging.Field{Key: "not_modified", Value: notModified},
 	)
-	paths := make([]string, len(index))
-	for i, skill := range index {
-		paths[i] = skill.Path
-	}
-	if err := s.cache.KeepCommit(ctx, m, head, paths); err != nil {
+	if err := s.cache.KeepCommit(ctx, m, head, index); err != nil {
 		s.logger.Warn(ctx, "failed to keep skill marketplace commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 	}
 	return served{head: head, index: index}, nil
