@@ -47,6 +47,24 @@ func TestWriteBundle_IfNoneMatch(t *testing.T) {
 	}
 }
 
+// The gateway handler answers 304 to the current revision and 200 to an older one.
+func TestServeGatewayHTTPNotModified(t *testing.T) {
+	s := newAuthServer(t, authRegistry)
+	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ifNoneMatch, want := range map[string]int{`"` + cached.Revision + `"`: http.StatusNotModified, `"gateway-0"`: http.StatusOK} {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/policy/bundles/gateway", nil)
+		r.Header.Set("If-None-Match", ifNoneMatch)
+		w := httptest.NewRecorder()
+		s.ServeGatewayHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("If-None-Match %s: status = %d, want %d", ifNoneMatch, w.Code, want)
+		}
+	}
+}
+
 // A caller refused for the tenant gets 403 even when it names the current revision.
 func TestServeHTTPRefusesBeforeNotModified(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
