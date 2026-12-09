@@ -24,6 +24,9 @@ const (
 	maxSkillsPerCommand = 50
 	// maxSkillFileBytes bounds the read of one SKILL.md. The frontmatter is at the top.
 	maxSkillFileBytes = 64 << 10
+	// maxOutputForAnnouncement is the output size past which the announcement waits for the next command.
+	// Claude Code moves larger output to a file and shows only its start.
+	maxOutputForAnnouncement = 16 << 10
 )
 
 // skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
@@ -31,6 +34,23 @@ type skillAnnouncer struct {
 	dir       string
 	mu        sync.Mutex
 	announced map[string]bool
+	// held is an announcement that waits for the start of the next command's output.
+	held string
+}
+
+// takeHeld returns the held announcement, if any, to put before a command's output.
+func (a *skillAnnouncer) takeHeld() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	held := a.held
+	a.held = ""
+	if held == "" {
+		return ""
+	}
+	return strings.TrimPrefix(held, "\n") + "\n"
 }
 
 // newSkillAnnouncer returns nil without a workspace, which announces nothing.
@@ -41,8 +61,9 @@ func newSkillAnnouncer(workspace string) *skillAnnouncer {
 	return &skillAnnouncer{dir: filepath.Join(workspace, sandboxfolder.Dir), announced: map[string]bool{}}
 }
 
-// announce returns the skills not announced yet, as text to append to a command's output.
-func (a *skillAnnouncer) announce() string {
+// announce returns the skills not announced yet, as text to append to a command's output of
+// the given size. After a larger output it holds them for the next command and returns "".
+func (a *skillAnnouncer) announce(output int) string {
 	if a == nil {
 		return ""
 	}
@@ -82,6 +103,10 @@ func (a *skillAnnouncer) announce() string {
 			fmt.Fprintf(&b, "\nSkills found in %s:\n", repo)
 		}
 		fmt.Fprintf(&b, "- %s: %s (file: %s)\n", name, description, path)
+	}
+	if output > maxOutputForAnnouncement {
+		a.held += b.String()
+		return ""
 	}
 	return b.String()
 }
