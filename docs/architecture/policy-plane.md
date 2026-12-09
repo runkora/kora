@@ -12,7 +12,7 @@ A grant attaches scopes to a principal, a role maps an OIDC role to scopes, and 
 
 ## Distribution
 
-Enforcement points pull bundles from policy-service on a poll. By default the edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). Nothing is pushed. A policy change takes effect within 5 seconds plus one poll interval.
+Enforcement points pull bundles from policy-service on a poll. By default the edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). Nothing is pushed. A policy change takes effect within 5 seconds plus one poll interval while rebuilds succeed.
 
 ## Enforcement
 
