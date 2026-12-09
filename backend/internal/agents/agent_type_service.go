@@ -660,7 +660,7 @@ func (s *AgentTypeService) ListAgentTypes(ctx context.Context) ([]AgentType, err
 }
 
 // ListAgentTypesByBundle returns the agent types the principal in ctx may read
-// that are assigned the skill bundle slug.
+// that are assigned the skill bundle slug. A deleted bundle has no agents.
 func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug string) ([]AgentType, error) {
 	tenantID := tenantFromContext(ctx)
 	ctx, span := agentsTracer.Start(ctx, "agents.ListAgentTypesByBundle")
@@ -675,7 +675,7 @@ func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug stri
 	}
 	s.setCallerAccess(ctx, types)
 	s.liveBundles(ctx, tenantID, types)
-	return types, nil
+	return slices.DeleteFunc(types, func(at AgentType) bool { return !slices.Contains(at.Bundles, slug) }), nil
 }
 
 // ListAgentTypesByIDs returns the listed agent types the principal in ctx may read, in listing order.

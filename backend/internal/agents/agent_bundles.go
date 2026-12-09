@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -64,13 +65,18 @@ func (s *AgentTypeService) applyBundleUpdate(ctx context.Context, at *AgentType,
 	return nil
 }
 
+// readLookupTimeout bounds the bundle lookup of a read, which falls back to the stored slugs.
+const readLookupTimeout = 2 * time.Second
+
 // liveBundles leaves out of each agent the slugs that name no bundle of the
-// tenant. A failed lookup leaves the stored slugs, so a read never fails on it.
+// tenant. A failed or slow lookup leaves the stored slugs, so a read never fails on it.
 func (s *AgentTypeService) liveBundles(ctx context.Context, tenantID string, ats []AgentType) {
 	if s.bundles == nil || !slices.ContainsFunc(ats, func(at AgentType) bool { return len(at.Bundles) > 0 }) {
 		return
 	}
-	known, err := s.bundles.BundleSlugs(ctx, tenantID)
+	lookupCtx, cancel := context.WithTimeout(ctx, readLookupTimeout)
+	defer cancel()
+	known, err := s.bundles.BundleSlugs(lookupCtx, tenantID)
 	if err != nil {
 		s.logger.Warn(ctx, "skill bundle lookup failed, agent bundles shown as stored", logging.Field{Key: "error", Value: err.Error()})
 		return
