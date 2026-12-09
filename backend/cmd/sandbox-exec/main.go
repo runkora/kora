@@ -154,6 +154,10 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 
 	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
 	out := &lockedSender{send: stream.Send}
+	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	if err := out.sendText(s.skills.takeHeld()); err != nil {
+		return err
+	}
 	done := make(chan error, 2)
 	go streamPipe(out, stdout, func(b []byte) *execpb.ExecuteResponse {
 		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: b}}
@@ -182,10 +186,8 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	// Repository skills the command brought in follow its output (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
 	// An interrupted command announces nothing, so its skills follow the next command.
 	if stream.Context().Err() == nil {
-		if a := s.skills.announce(); a != "" {
-			if err := out.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(a)}}); err != nil {
-				return err
-			}
+		if err := out.sendText(s.skills.announce(out.written)); err != nil {
+			return err
 		}
 	}
 
@@ -260,12 +262,23 @@ func filterEnv(env []string) []string {
 type lockedSender struct {
 	mu   sync.Mutex
 	send func(*execpb.ExecuteResponse) error
+	// written counts the stdout and stderr bytes sent. Read it once the pipes are done.
+	written int
 }
 
 func (l *lockedSender) Send(r *execpb.ExecuteResponse) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.written += len(r.GetStdout()) + len(r.GetStderr())
 	return l.send(r)
+}
+
+// sendText sends text as stdout, and nothing when it is empty.
+func (l *lockedSender) sendText(text string) error {
+	if text == "" {
+		return nil
+	}
+	return l.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(text)}})
 }
 
 func streamPipe(stream *lockedSender, r interface{ Read([]byte) (int, error) }, wrap func([]byte) *execpb.ExecuteResponse, done chan<- error) {

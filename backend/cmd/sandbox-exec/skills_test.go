@@ -115,6 +115,39 @@ func TestExecute_InterruptedCommandLeavesSkillsForTheNext(t *testing.T) {
 	}
 }
 
+func TestExecute_LargeOutputMovesAnnouncementToNextCommand(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	workspace := t.TempDir()
+	skill := filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", "deploy", "SKILL.md")
+	writeSkill(t, skill, "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	srv := &execServer{skills: newSkillAnnouncer(workspace)}
+	announcement := "Skills found in repo:\n- deploy: Deploy it. (file: " + skill + ")\n"
+
+	large := &recordingExecStream{}
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "head -c 20000 /dev/zero | tr '\\0' x; exit 2"}, large); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out, code := large.result(t); len(out) != 20000 || code != 2 {
+		t.Errorf("large command = %d bytes, exit %d, want its 20000 bytes only and exit 2", len(out), code)
+	}
+
+	next := &recordingExecStream{}
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "echo next"}, next); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out, _ := next.result(t); out != announcement+"\nnext\n" {
+		t.Errorf("next command = %q, want the announcement first", out)
+	}
+
+	after := &recordingExecStream{}
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "echo after"}, after); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if out, _ := after.result(t); out != "after\n" {
+		t.Errorf("third command = %q, want no announcement", out)
+	}
+}
+
 func TestAnnounce_RepositoriesAndFolders(t *testing.T) {
 	workspace := t.TempDir()
 	sandbox := filepath.Join(workspace, sandboxfolder.Dir)
@@ -149,17 +182,17 @@ func TestAnnounce_RepositoriesAndFolders(t *testing.T) {
 		"- usewhen: Use when: deploying (file: " + file("api", ".claude", "skills", "usewhen", "SKILL.md") + ")\n" +
 		"\nSkills found in web:\n" +
 		"- lint: Lint the app. (file: " + file("web", ".claude", "skills", "lint", "SKILL.md") + ")\n"
-	if got := a.announce(); got != want {
+	if got := a.announce(0); got != want {
 		t.Errorf("announce =\n%s\nwant\n%s", got, want)
 	}
 
 	// The same skill in a second folder of a repository is a new path.
 	writeSkill(t, filepath.Join(sandbox, "web", ".agents", "skills", "lint", "SKILL.md"), "---\nname: lint\ndescription: Lint the app.\n---\n")
 	want = "\nSkills found in web:\n- lint: Lint the app. (file: " + file("web", ".agents", "skills", "lint", "SKILL.md") + ")\n"
-	if got := a.announce(); got != want {
+	if got := a.announce(0); got != want {
 		t.Errorf("announce after a new folder = %q, want %q", got, want)
 	}
-	if got := a.announce(); got != "" {
+	if got := a.announce(0); got != "" {
 		t.Errorf("announce with nothing new = %q", got)
 	}
 }
@@ -171,16 +204,16 @@ func TestAnnounce_BoundedPerCommand(t *testing.T) {
 		writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: d\n---\n")
 	}
 	a := newSkillAnnouncer(workspace)
-	if got := strings.Count(a.announce(), "\n- "); got != maxSkillsPerCommand {
+	if got := strings.Count(a.announce(0), "\n- "); got != maxSkillsPerCommand {
 		t.Errorf("first announce lists %d skills, want %d", got, maxSkillsPerCommand)
 	}
-	if got := a.announce(); !strings.Contains(got, "- s050: d") || strings.Count(got, "\n- ") != 1 {
+	if got := a.announce(0); !strings.Contains(got, "- s050: d") || strings.Count(got, "\n- ") != 1 {
 		t.Errorf("second announce = %q, want the one skill left", got)
 	}
 }
 
 func TestAnnounce_NoWorkspace(t *testing.T) {
-	if got := newSkillAnnouncer("").announce(); got != "" {
+	if got := newSkillAnnouncer("").announce(0); got != "" {
 		t.Errorf("announce without a workspace = %q", got)
 	}
 }
