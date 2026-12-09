@@ -83,6 +83,7 @@ func realMain() error {
 	tenantBudgetRepo := tenantbudget.NewPostgresRepository(pool)
 	principalRolesRepo := principalroles.NewPostgresRepository(db.Pool())
 	routeStore := routes.NewStore()
+	routeRepo := routes.NewPostgresRepository(pool)
 
 	bundleCfg := bundle.Config{
 		JWKSURL:            psc.Current.Bundle.JWKSURL,
@@ -93,7 +94,7 @@ func realMain() error {
 	}
 	compiler := bundle.NewCompiler(bundleCfg, routeStore)
 	tenantRegistry := declarative.NewRegistry(psc.Current.Bundle.TenantsPath)
-	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, tenantRegistry, logger)
+	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, routeRepo, tenantRegistry, logger)
 
 	// The shared revoked-JTI blocklist refuses a revoked delegation before its
 	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
@@ -104,12 +105,14 @@ func realMain() error {
 	defer func() { _ = redis.Close() }()
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
-	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, routes.NewPostgresRepository(pool), logger)
+	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, routeRepo, logger)
 
 	// Build every bundle before serving so an enforcement point's first poll
-	// finds one, then rebuild on a timer to pick up other replicas' writes.
-	svc.Rebuild(ctx)
-	go svc.RunRebuild(ctx, api.RebuildInterval)
+	// finds one. The loop then rebuilds on a timer and on each write's kick.
+	if err := bundleSrv.Rebuild(ctx); err != nil {
+		logger.Error(ctx, "startup bundle rebuild failed", logging.Field{Key: "error", Value: err.Error()})
+	}
+	go bundleSrv.Run(ctx, bundle.RebuildInterval)
 
 	// Self-register the policy service's own routes and platform scope
 	// vocabulary, and keep re-registering.

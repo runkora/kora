@@ -461,7 +461,7 @@ func (c *Compiler) GetGateway() *CachedBundle {
 }
 
 // RouteTenantIDs returns the distinct tenant IDs that have tenant-scoped route
-// registrations in the route store. Used by RecompileGateway to include tenants
+// registrations in the route store. Used by KnownTenantIDs to include tenants
 // with routes but no grants in the gateway bundle.
 func (c *Compiler) RouteTenantIDs() []string {
 	return c.routes.RouteTenantIDs()

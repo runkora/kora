@@ -27,19 +27,17 @@ const serviceSubject = "spiffe://runkora.test/tenant/kora-tenant-example/service
 
 var registeredRoutes = []routes.RouteScope{{PathPrefix: "/v1/thing", Method: "GET", RequiredScope: "thing:read"}}
 
-// newRoutesController returns a controller whose store already holds the
+// newRoutesController returns a controller whose route table already holds the
 // registrations the test callers send. A permitted call then changes nothing
-// and schedules no recompile.
+// and asks for no rebuild.
 func newRoutesController() *Controller {
 	s := &Service{
-		vocabRepo:               knownVocab{},
-		routeStore:              routes.NewStore(),
-		tenants:                 fakeTenantLister{},
-		logger:                  logging.NewLoggerWithOutput(io.Discard),
-		recompileTimers:         make(map[string]*time.Timer),
-		lastWriteAt:             make(map[string]time.Time),
-		recompileAllHealthy:     true,
-		gatewayRecompileHealthy: true,
+		vocabRepo:   knownVocab{},
+		routeStore:  routes.NewStore(),
+		tenants:     fakeTenantLister{},
+		logger:      logging.NewLoggerWithOutput(io.Discard),
+		rebuild:     &countingKicker{},
+		lastWriteAt: make(map[string]time.Time),
 		routeRepo: newFakeRouteRepo(
 			&routes.Registration{Service: "inference-gateway", Routes: registeredRoutes},
 			&routes.Registration{Service: "kora-agents", Routes: registeredRoutes},

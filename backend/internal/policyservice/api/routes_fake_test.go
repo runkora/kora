@@ -7,10 +7,19 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/policyservice/routes"
 )
+
+// countingKicker stands in for the bundle rebuild loop and counts the kicks a write sends.
+type countingKicker struct{ n atomic.Int32 }
+
+func (k *countingKicker) Kick() { k.n.Add(1) }
+
+// kicks returns how many rebuilds the service has asked for.
+func kicks(s *Service) int { return int(s.rebuild.(*countingKicker).n.Load()) }
 
 // fakeRouteRepo is the route registration table in memory. Upsert reports a
 // change and DeleteStale measures age from the newest row, as the SQL does.

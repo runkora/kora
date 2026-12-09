@@ -25,15 +25,13 @@ func (f fakeTenantLister) KnownTenantIDs(context.Context) ([]string, error) {
 
 // TestRecordWriteAll_CoversTenantsWithoutGrants pins the tenant set a global
 // route registration marks dirty. A tenant whose principals hold roles alone
-// has no grant rows, and listing tenants from the grant table left its bundle
-// on whatever vocabulary existed when it was first compiled — none, on a fresh
-// install, so every role in it resolved to zero scopes until a restart.
+// has no grant rows and must still be marked.
 func TestRecordWriteAll_CoversTenantsWithoutGrants(t *testing.T) {
 	roleOnlyTenant := "roles-but-no-grants"
 	s := &Service{
-		tenants:         fakeTenantLister{tenants: []string{"has-grants", roleOnlyTenant}},
-		recompileTimers: make(map[string]*time.Timer),
-		lastWriteAt:     make(map[string]time.Time),
+		tenants:     fakeTenantLister{tenants: []string{"has-grants", roleOnlyTenant}},
+		rebuild:     &countingKicker{},
+		lastWriteAt: make(map[string]time.Time),
 	}
 
 	s.recordWriteAll(context.Background())
@@ -42,6 +40,9 @@ func TestRecordWriteAll_CoversTenantsWithoutGrants(t *testing.T) {
 		if _, ok := s.lastWriteAt[tenantID]; !ok {
 			t.Errorf("tenant %q was not marked dirty", tenantID)
 		}
+	}
+	if kicks(s) != 1 {
+		t.Errorf("rebuilds = %d, want 1", kicks(s))
 	}
 }
 
@@ -53,10 +54,9 @@ func (idempotentVocab) Upsert(context.Context, *vocabulary.ScopeEntry) (bool, er
 	return false, nil
 }
 
-// TestRegisterRoutes_NoOpDoesNotRecompile covers the periodic re-registration
-// every service performs. Recompiling each known tenant's bundle for a
-// registration that moved nothing is load with no effect on the result.
-func TestRegisterRoutes_NoOpDoesNotRecompile(t *testing.T) {
+// TestRegisterRoutes_NoOpDoesNotRebuild covers the periodic re-registration
+// every service performs. A registration that moved nothing asks for no rebuild.
+func TestRegisterRoutes_NoOpDoesNotRebuild(t *testing.T) {
 	declared := []routes.ScopeDeclaration{{
 		Scope:        "inference:invoke",
 		ResourceType: "inference",
@@ -69,99 +69,19 @@ func TestRegisterRoutes_NoOpDoesNotRecompile(t *testing.T) {
 		vocabRepo:  idempotentVocab{},
 		routeStore: routes.NewStore(),
 		// The catalog this service registered previously.
-		routeRepo:               newFakeRouteRepo(&routes.Registration{Service: "inference-gateway", Routes: declaredRoutes, Scopes: declared}),
-		tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
-		logger:                  logging.NewLoggerWithOutput(io.Discard),
-		recompileTimers:         make(map[string]*time.Timer),
-		lastWriteAt:             make(map[string]time.Time),
-		lastKnownTenants:        []string{"tenant-1"},
-		recompileAllHealthy:     true,
-		gatewayRecompileHealthy: true,
+		routeRepo:   newFakeRouteRepo(&routes.Registration{Service: "inference-gateway", Routes: declaredRoutes, Scopes: declared}),
+		rebuild:     &countingKicker{},
+		tenants:     fakeTenantLister{tenants: []string{"tenant-1"}},
+		logger:      logging.NewLoggerWithOutput(io.Discard),
+		lastWriteAt: make(map[string]time.Time),
 	}
 
 	if err := s.RegisterRoutesWithPrune(context.Background(), "inference-gateway", "", declaredRoutes, declared, false); err != nil {
 		t.Fatalf("RegisterRoutesWithPrune: %v", err)
 	}
 
-	if len(s.lastWriteAt) != 0 {
-		t.Errorf("an unchanged registration marked %d tenants dirty, want 0", len(s.lastWriteAt))
-	}
-}
-
-// TestGlobalStateChanged_TenantSetDrift covers a registry-only tenant: one
-// that exists (an KoraTenant CR) but holds no grant and no route, so it
-// never shows up in a vocabulary or route diff. Without tracking the known
-// tenant set separately, a periodic re-registration whose own catalog is
-// unchanged would report changed=false and the new tenant's bundle — and the
-// gateway bundle's document for it — would never compile until an unrelated
-// write happened or the process restarted.
-func TestGlobalStateChanged_TenantSetDrift(t *testing.T) {
-	s := &Service{
-		tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
-		lastKnownTenants:        []string{"tenant-1"},
-		recompileAllHealthy:     true,
-		gatewayRecompileHealthy: true,
-	}
-
-	changed, err := s.globalStateChanged(context.Background())
-	if err != nil {
-		t.Fatalf("globalStateChanged: %v", err)
-	}
-	if changed {
-		t.Error("unchanged tenant set reported changed = true")
-	}
-
-	s.tenants = fakeTenantLister{tenants: []string{"tenant-1", "registry-only-tenant"}}
-	changed, err = s.globalStateChanged(context.Background())
-	if err != nil {
-		t.Fatalf("globalStateChanged: %v", err)
-	}
-	if !changed {
-		t.Error("a new tenant in the registry reported changed = false")
-	}
-
-	// The new snapshot is now the baseline: calling again with the same set
-	// reports no further change.
-	changed, err = s.globalStateChanged(context.Background())
-	if err != nil {
-		t.Fatalf("globalStateChanged: %v", err)
-	}
-	if changed {
-		t.Error("the same tenant set reported changed = true on a second call")
-	}
-}
-
-// TestGlobalStateChanged_RetriesAfterFailedRecompile covers a transient
-// failure in the fire-and-forget recompile goroutines. Before a registration
-// could skip recompiling on an unchanged catalog, every registration always
-// attempted the recompile, so a failed attempt was retried by the next one
-// regardless of what it changed. That retry has to survive the skip.
-func TestGlobalStateChanged_RetriesAfterFailedRecompile(t *testing.T) {
-	s := &Service{
-		tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
-		lastKnownTenants:        []string{"tenant-1"},
-		recompileAllHealthy:     true,
-		gatewayRecompileHealthy: true,
-	}
-
-	if changed, err := s.globalStateChanged(context.Background()); err != nil || changed {
-		t.Fatalf("changed = %v, err = %v; want false, nil before any failure", changed, err)
-	}
-
-	s.markRecompileAllHealth(false)
-	if changed, err := s.globalStateChanged(context.Background()); err != nil || !changed {
-		t.Fatalf("changed = %v, err = %v; want true, nil after scheduleRecompileAll failed", changed, err)
-	}
-	s.markRecompileAllHealth(true)
-
-	s.markGatewayRecompileHealth(false)
-	if changed, err := s.globalStateChanged(context.Background()); err != nil || !changed {
-		t.Fatalf("changed = %v, err = %v; want true, nil after scheduleGatewayRecompile failed", changed, err)
-	}
-	s.markGatewayRecompileHealth(true)
-
-	if changed, err := s.globalStateChanged(context.Background()); err != nil || changed {
-		t.Fatalf("changed = %v, err = %v; want false, nil once both recompiles are healthy again", changed, err)
+	if len(s.lastWriteAt) != 0 || kicks(s) != 0 {
+		t.Errorf("an unchanged registration marked %d tenants dirty and asked for %d rebuilds, want 0", len(s.lastWriteAt), kicks(s))
 	}
 }
 
@@ -193,16 +113,13 @@ func TestRegisterRoutes_ScopeDeclarations(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &Service{
-				vocabRepo:               tt.vocab,
-				routeStore:              routes.NewStore(),
-				routeRepo:               newFakeRouteRepo(&routes.Registration{Service: "svc", TenantID: tt.tenantID, Routes: declaredRoutes, Scopes: declared}),
-				tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
-				logger:                  logging.NewLoggerWithOutput(io.Discard),
-				recompileTimers:         make(map[string]*time.Timer),
-				lastWriteAt:             make(map[string]time.Time),
-				lastKnownTenants:        []string{"tenant-1"},
-				recompileAllHealthy:     true,
-				gatewayRecompileHealthy: true,
+				vocabRepo:   tt.vocab,
+				routeStore:  routes.NewStore(),
+				routeRepo:   newFakeRouteRepo(&routes.Registration{Service: "svc", TenantID: tt.tenantID, Routes: declaredRoutes, Scopes: declared}),
+				rebuild:     &countingKicker{},
+				tenants:     fakeTenantLister{tenants: []string{"tenant-1"}},
+				logger:      logging.NewLoggerWithOutput(io.Discard),
+				lastWriteAt: make(map[string]time.Time),
 			}
 
 			err := s.RegisterRoutesWithPrune(context.Background(), "svc", tt.tenantID, declaredRoutes, declared, false)
