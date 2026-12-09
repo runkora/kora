@@ -147,7 +147,8 @@ func TestPostgres_DeleteStale(t *testing.T) {
 			t.Fatalf("Upsert: %v", err)
 		}
 	}
-	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '6 minutes' WHERE service = $1`, prefix+"stale"); err != nil {
+	// stale is 6 minutes behind fresh, the newest of these rows.
+	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '10 minutes' WHERE service = $1`, prefix+"stale"); err != nil {
 		t.Fatalf("age row: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '4 minutes' WHERE service = $1`, prefix+"fresh"); err != nil {
@@ -176,5 +177,34 @@ func TestPostgres_DeleteStale(t *testing.T) {
 	}
 	if age > time.Minute {
 		t.Errorf("last_seen_at is %v old after a registration", age)
+	}
+}
+
+// TestPostgres_DeleteStaleKeepsRowsThroughOutage covers a database outage that
+// stops every renewal. No row is behind the newest one, so none expires.
+func TestPostgres_DeleteStaleKeepsRowsThroughOutage(t *testing.T) {
+	repo, pool, prefix := testRepo(t)
+	ctx := context.Background()
+	var others int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM policy_route_registrations WHERE service NOT LIKE $1`, prefix+"%").Scan(&others); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if others > 0 {
+		t.Skip("another test's rows set the newest renewal")
+	}
+	for _, svc := range []string{"a", "b"} {
+		if _, err := repo.Upsert(ctx, &Registration{Service: prefix + svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET", RequiredScope: "x:read"}}}); err != nil {
+			t.Fatalf("Upsert: %v", err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '20 minutes' WHERE service LIKE $1`, prefix+"%"); err != nil {
+		t.Fatalf("age rows: %v", err)
+	}
+
+	if _, err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
+		t.Fatalf("DeleteStale: %v", err)
+	}
+	if got := listOwn(t, repo, prefix); len(got) != 2 {
+		t.Errorf("rows after an outage = %d, want 2", len(got))
 	}
 }

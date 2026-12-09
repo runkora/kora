@@ -143,7 +143,6 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
 	)
 	routeRepo.age("gone", "", routeRegistrationTTL+time.Minute)
-	routeRepo.age("live", "", routeRegistrationTTL-time.Minute)
 	s := newReplica(t, g, routeRepo)
 
 	s.Rebuild(context.Background())
@@ -154,6 +153,31 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 	global, _ := s.routeStore.RoutesForTenant("t1")
 	if len(global) != 1 || global[0].PathPrefix != "/live" {
 		t.Errorf("routes after prune = %+v, want only /live", global)
+	}
+}
+
+// TestRebuild_RevokesLastGrantOfUnregisteredTenant covers a tenant outside the
+// registry. Revoking its last grant drops it from the known tenants, and the
+// other pod's cached bundle must still lose the grant.
+func TestRebuild_RevokesLastGrantOfUnregisteredTenant(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t9", &grants.Grant{ID: "g9", TenantID: "t9", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u9", Scopes: []string{"thing:read"}})
+	routeRepo := newFakeRouteRepo()
+	a, b := newReplica(t, g, routeRepo), newReplica(t, g, routeRepo)
+	ctx := context.Background()
+	a.Rebuild(ctx)
+	b.Rebuild(ctx)
+	granted := b.bundleSrv.Compiler().Get("t9").Revision
+
+	g.set("t9")
+	if err := a.bundleSrv.Recompile(ctx, "t9", nil); err != nil {
+		t.Fatalf("recompile: %v", err)
+	}
+	b.Rebuild(ctx)
+
+	got, want := b.bundleSrv.Compiler().Get("t9"), a.bundleSrv.Compiler().Get("t9")
+	if got.Revision == granted || got.Revision != want.Revision || !bytes.Equal(got.Data, want.Data) {
+		t.Errorf("pod b revision = %s, want %s (granted %s)", got.Revision, want.Revision, granted)
 	}
 }
 
