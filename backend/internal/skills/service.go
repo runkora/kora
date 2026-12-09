@@ -454,7 +454,11 @@ func (s *Service) withIndex(ctx context.Context, m *Marketplace, sv served, sear
 	if ok {
 		return sv, nil
 	}
-	return s.check(ctx, m, marketplaceHead{}, false)
+	// A concurrent check that kept the head through an outage carries no index.
+	if sv, err = s.check(ctx, m, marketplaceHead{}, false); err == nil && sv.index == nil {
+		return served{}, ErrGitHubFailure
+	}
+	return sv, err
 }
 
 // revalidate keeps the cached commit when the ref still resolves to it. The

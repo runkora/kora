@@ -60,7 +60,7 @@ type Config struct {
 		SourcesPath string `yaml:"sourcesPath"`
 		// KeysDir is the mounted kora-skill-marketplace-secrets Secret.
 		KeysDir string `yaml:"keysDir"`
-		// CacheTTLSecs is how long skill lists and files stay cached.
+		// CacheTTLSecs is how often a Marketplace's commit is checked. Cached entries are kept for twice as long.
 		CacheTTLSecs int `yaml:"cacheTTLSecs"`
 		// FailureTTLSecs is how long a failed crawl stays cached.
 		FailureTTLSecs int `yaml:"failureTTLSecs"`
@@ -86,7 +86,7 @@ func (c *Config) ShutdownTimeout() time.Duration {
 	return time.Duration(c.Server.ShutdownTimeoutSecs) * time.Second
 }
 
-// CacheTTL returns how long skill lists and files stay cached.
+// CacheTTL returns how often a Marketplace's commit is checked.
 func (c *Config) CacheTTL() time.Duration {
 	return time.Duration(c.Marketplace.CacheTTLSecs) * time.Second
 }

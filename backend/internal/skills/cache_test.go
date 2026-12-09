@@ -394,6 +394,17 @@ func TestCache_KeepCommitResetsRetention(t *testing.T) {
 	if fake.hashes[cacheKey(m, "head")][budgetField(testSHA)] == "" {
 		t.Error("an unchanged commit lost its budget")
 	}
+	fake.ttls[cacheKey(m, "skill", testSHA, "skills/pdf")] = time.Minute
+	fake.mu.Unlock()
+
+	// A crawl of the same commit keeps its skills as long as their counter.
+	if err := c.SetCrawl(ctx, m, head, testIndex, map[string][]string{}); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	if got := fake.ttls[cacheKey(m, "skill", testSHA, "skills/pdf")]; got != commitRetention*time.Hour {
+		t.Errorf("skill TTL after a crawl of the same commit = %v, want the commit retention", got)
+	}
 	fake.mu.Unlock()
 
 	if err := c.SetCrawl(ctx, m, marketplaceHead{Source: m.source(), SHA: "new"}, nil, nil); err != nil {

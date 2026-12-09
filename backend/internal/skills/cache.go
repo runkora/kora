@@ -84,7 +84,8 @@ func (c *Cache) GetSearch(ctx context.Context, m *Marketplace, sha string) (map[
 }
 
 // SetCrawl caches a crawl of m. The head is written last, so a reader that
-// finds the head finds its index and search entries.
+// finds the head finds its index and search entries. A crawl of the same
+// commit keeps its skill keys as long as the head that counts their bytes.
 func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error {
 	if err := c.set(ctx, cacheKey(m, "index", head.SHA), index, c.retention()); err != nil {
 		return err
@@ -92,7 +93,11 @@ func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHe
 	if err := c.set(ctx, cacheKey(m, "search", head.SHA), search, c.retention()); err != nil {
 		return err
 	}
-	return c.setHead(ctx, m, head)
+	paths := make([]string, len(index))
+	for i, skill := range index {
+		paths[i] = skill.Path
+	}
+	return c.KeepCommit(ctx, m, head, paths)
 }
 
 // KeepCommit stores a head whose commit is unchanged and resets the retention
