@@ -121,6 +121,8 @@ type skillContent struct {
 	Skill   indexedSkill      `json:"skill"`
 	Content string            `json:"content"`
 	Files   map[string]string `json:"files,omitempty"`
+	// Bundled marks an entry charged to the bundle budget rather than the browse budget.
+	Bundled bool `json:"bundled,omitempty"`
 }
 
 // SkillFileInfo is one supporting file of a skill, its path relative to the

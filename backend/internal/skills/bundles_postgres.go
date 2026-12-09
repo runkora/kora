@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
@@ -74,13 +73,14 @@ func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, e
 	}
 	var out *Bundle
 	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		// A taken slug inserts nothing, which leaves an enclosing transaction usable.
 		created, err := scanBundle(r.pool.QueryRow(ctx, `
 			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source)
 			VALUES ($1, $2, $3, $4, $5, $6, 'api')
+			ON CONFLICT (tenant_id, slug) DO NOTHING
 			RETURNING `+bundleColumns,
 			uuid.NewString(), b.TenantID, b.Slug, b.Name, b.Description, skills))
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrBundleExists
 		}
 		if err != nil {

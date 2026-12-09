@@ -189,6 +189,7 @@ func (c *Cache) SetBundledSkill(ctx context.Context, m *Marketplace, sha, path s
 
 func (c *Cache) setSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent, bundled bool) error {
 	key := cacheKey(m, "skill", sha, path)
+	skill.Bundled = bundled
 	data, err := gzipJSON(skill)
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
@@ -205,14 +206,24 @@ func (c *Cache) setSkill(ctx context.Context, m *Marketplace, sha, path string, 
 		return err
 	}
 	// A failed write refunds its charge, and a write that replaces an entry
-	// refunds the entry's bytes, so a skill filled twice is counted once.
+	// refunds the entry's bytes to the counter that charged them, so a skill
+	// filled twice is counted once.
 	old, err := c.redis.Client().SetArgs(ctx, key, data, redis.SetArgs{TTL: ttl, Get: true}).Result()
-	refund := int64(len(old))
+	refundField, refund := field, int64(len(old))
 	if err != nil && !errors.Is(err, redis.Nil) {
 		refund = int64(len(data))
+	} else if refund > 0 {
+		var prior skillContent
+		if raw, gerr := gunzip([]byte(old)); gerr == nil && json.Unmarshal(raw, &prior) == nil && prior.Bundled != bundled {
+			var priorLimit int64
+			refundField, priorLimit = c.budget(sha, prior.Bundled)
+			if priorLimit == 0 {
+				refund = 0
+			}
+		}
 	}
 	if refund > 0 {
-		if rerr := c.redis.Client().HIncrBy(ctx, cacheKey(m, "head"), field, -refund).Err(); rerr != nil {
+		if rerr := c.redis.Client().HIncrBy(ctx, cacheKey(m, "head"), refundField, -refund).Err(); rerr != nil {
 			return fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, rerr)
 		}
 	}
