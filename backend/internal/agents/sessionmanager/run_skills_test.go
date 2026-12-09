@@ -1,6 +1,7 @@
 package sessionmanager
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,5 +83,26 @@ func TestProfilesAddTheSkillsRoot(t *testing.T) {
 	}
 	if got := (&codexProfile{}).SessionParams(workDir).AdditionalDirectories; !slices.Equal(got, want) {
 		t.Errorf("codex = %v", got)
+	}
+}
+
+// A skills root that is a symlink is refused, so the writes cannot land elsewhere.
+func TestWriteRunSkills_RefusesALinkedRoot(t *testing.T) {
+	base := t.TempDir()
+	workDir := filepath.Join(base, "run-1")
+	victim := filepath.Join(base, "victim")
+	for _, d := range []string{workDir, victim, runfs.ConfigDir(workDir)} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(victim, runfs.SkillsDir(workDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeRunSkills(workDir, []SessionSkill{{Name: "pdf", Files: map[string]string{"SKILL.md": "x"}}}); !errors.Is(err, errSkillsRootLink) {
+		t.Errorf("err = %v, want errSkillsRootLink", err)
+	}
+	if entries, _ := os.ReadDir(victim); len(entries) != 0 {
+		t.Errorf("wrote through the link: %v", entries)
 	}
 }

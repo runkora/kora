@@ -21,11 +21,20 @@ type skippedSkill struct {
 	name, reason string
 }
 
+// errSkillsRootLink refuses a skills root or config dir that is a symlink, which would point the writes elsewhere.
+var errSkillsRootLink = errors.New("skills root is a symlink")
+
 // writeRunSkills replaces the run's skills root with skills, each in its own
-// folder, owner-only: the agent and sandbox pods run as the same user. A skill whose name is not one path element, or with a file path
-// outside its folder, is not written; of two skills with one name the first is.
+// folder, owner-only: the agent and sandbox pods run as the same user. A skill
+// whose name is not one path element, or with a file path outside its folder,
+// is not written; of two skills with one name the first is.
 func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, error) {
 	dir := runfs.SkillsDir(workDir)
+	for _, p := range []string{runfs.ConfigDir(workDir), dir} {
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("%w: %s", errSkillsRootLink, p)
+		}
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create skills root: %w", err)
 	}

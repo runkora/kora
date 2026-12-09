@@ -311,6 +311,10 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	if sp.MCPServers == nil {
 		sp.MCPServers = []acp.McpServer{}
 	}
+	if len(sp.AdditionalDirectories) > 0 && agentCaps.SessionCapabilities.AdditionalDirectories == nil {
+		// The directories are still sent; an adapter that ignores them starts without the run's skills.
+		r.warn("adapter does not advertise additional directories", nil)
+	}
 	sid := acp.SessionId(r.cfg.ResumeSessionID)
 	switch {
 	case sid == "":
