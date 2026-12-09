@@ -431,6 +431,10 @@ ca_tag() {
   printf 'ca-%s' "$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"
 }
 
+registry_digest() {
+  docker buildx imagetools inspect "$1" 2>/dev/null | awk '/^Digest:/ {print $2}'
+}
+
 layer_mkcert_ca() {
   require_ca_file
   log "Layering mkcert CA into kora-identity for local Dex TLS trust..."
@@ -522,14 +526,15 @@ if [ "$PRINT_IMAGE" -eq 1 ]; then
 fi
 
 # Exit 0 when the registry holds the image this tree would build. The identity
-# image also has to carry the current CA file.
+# image also has to carry the current CA file: its CA tag must point at :latest,
+# since a tag left by an earlier build with the same CA does not prove :latest has it.
 if [ "$REGISTRY_CURRENT" -eq 1 ]; then
-  ref="localhost:5001/$IMAGE:latest"
+  docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" >/dev/null 2>&1 || exit 1
   if [ "$POST_BUILD" = layer_mkcert_ca ]; then
     require_ca_file
-    ref="localhost:5001/$IMAGE:$(ca_tag)"
+    latest="$(registry_digest "localhost:5001/$IMAGE:latest")"
+    [ -n "$latest" ] && [ "$latest" = "$(registry_digest "localhost:5001/$IMAGE:$(ca_tag)")" ] || exit 1
   fi
-  docker buildx imagetools inspect "$ref" >/dev/null 2>&1 || exit 1
   exit 0
 fi
 

@@ -85,7 +85,7 @@ services:
   # Test user: dev@local.runkora.io / password
   # Client ID: kora-local  (public client — no secret)
   #
-  # Enabled by: make dev-up  (or docker compose up -d dex)
+  # Enabled by: make dev-up
   # ---------------------------------------------------------------------------
   dex:
     image: ghcr.io/dexidp/dex:v2.45.1

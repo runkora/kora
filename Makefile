@@ -421,7 +421,10 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 		echo "$(COLOR_YELLOW)→ secrets/signing.key not found — generating RSA signing key...$(COLOR_RESET)"; \
 		$(MAKE) --no-print-directory gen-signing-key; \
 	fi
-	@$(MAKE) --no-print-directory setup-tls
+	@# A running Dex keeps the certificate it started with, so remove it when setup-tls replaced the files.
+	@crt_before="$$(cat secrets/tls.crt 2>/dev/null | cksum)"; \
+		$(MAKE) --no-print-directory setup-tls || exit $$?; \
+		if [ "$$crt_before" != "$$(cat secrets/tls.crt 2>/dev/null | cksum)" ]; then docker compose rm -sf dex >/dev/null 2>&1 || true; fi
 	@[ -f secrets/mkcert-ca.pem ] || \
 		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
 	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
@@ -659,7 +662,11 @@ redeploy-platform-bake: ## Build + push every platform service in one parallel d
 		docker push --quiet "localhost:5001/$$img:latest" > /dev/null && \
 		docker push --quiet "localhost:5001/$$img:$$GIT_SHA" > /dev/null && \
 		echo "  ✓ $$img" || exit $$?; \
-	done
+	done; \
+	if [ -f secrets/mkcert-ca.pem ]; then \
+		ca_tag="localhost:5001/kora-identity:ca-$$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"; \
+		docker tag localhost:5001/kora-identity:latest "$$ca_tag" && docker push --quiet "$$ca_tag" > /dev/null || exit $$?; \
+	fi
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Platform images built and pushed via bake$(COLOR_RESET)"
 
