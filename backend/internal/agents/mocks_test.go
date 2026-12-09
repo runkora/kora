@@ -1315,6 +1315,8 @@ func (allowAllEvaluator) GetTenantBudget(context.Context, string) (*policy.Tenan
 	return nil, nil
 }
 
+func (allowAllEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 func (allowAllEvaluator) GetBudgetCategories(context.Context, string, string, string) ([]policy.BudgetCategory, error) {
 	return nil, nil
 }

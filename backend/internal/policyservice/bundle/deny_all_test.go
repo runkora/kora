@@ -14,11 +14,12 @@ import (
 )
 
 const (
-	failedTenantID    = "failed-tenant"
-	denyAllAgentID    = "spiffe://runkora.test/tenant/test-tenant/agent/plain"
-	denyAllMarkedID   = "spiffe://runkora.test/tenant/test-tenant/agent/marked"
-	failedAgentID     = "spiffe://runkora.test/tenant/failed-tenant/agent/plain"
-	failedMarkedAgent = "spiffe://runkora.test/tenant/failed-tenant/agent/marked"
+	tenantDeniedReason = "deny:tenant_denied"
+	failedTenantID     = "failed-tenant"
+	denyAllAgentID     = "spiffe://runkora.test/tenant/test-tenant/agent/plain"
+	denyAllMarkedID    = "spiffe://runkora.test/tenant/test-tenant/agent/marked"
+	failedAgentID      = "spiffe://runkora.test/tenant/failed-tenant/agent/plain"
+	failedMarkedAgent  = "spiffe://runkora.test/tenant/failed-tenant/agent/marked"
 )
 
 // denyAllRoutes holds a scoped route and a route registered without a scope.
@@ -107,8 +108,8 @@ func TestDenyAll_TenantBundleDeniesEveryRoute(t *testing.T) {
 			if allow, reason := evalLayer1(t, normal, tc.method, tc.path, headers); allow != tc.healthyAllow || reason != tc.healthyReason {
 				t.Errorf("normal bundle: allow=%v reason=%q, want allow=%v reason=%q", allow, reason, tc.healthyAllow, tc.healthyReason)
 			}
-			if allow, reason := evalLayer1(t, denyAll, tc.method, tc.path, headers); allow {
-				t.Errorf("deny-all bundle allowed the request: %q", reason)
+			if allow, reason := evalLayer1(t, denyAll, tc.method, tc.path, headers); allow || reason != tenantDeniedReason {
+				t.Errorf("deny-all bundle: allow=%v reason=%q, want a deny with %q", allow, reason, tenantDeniedReason)
 			}
 		})
 	}
@@ -138,8 +139,8 @@ func TestDenyAll_GatewayDeniesOnlyTheFailedTenant(t *testing.T) {
 	}
 	for _, tc := range denyAllCases(failedAgentID, failedMarkedAgent) {
 		t.Run("failed/"+tc.name, func(t *testing.T) {
-			if allow, reason := evalGateway(t, pq, tc.method, tc.path, requestHeaders(t, failedTenantID, tc.principal, tc.delegated)); allow {
-				t.Errorf("the failed tenant's request was allowed: %q", reason)
+			if allow, reason := evalGateway(t, pq, tc.method, tc.path, requestHeaders(t, failedTenantID, tc.principal, tc.delegated)); allow || reason != tenantDeniedReason {
+				t.Errorf("allow=%v reason=%q, want a deny with %q", allow, reason, tenantDeniedReason)
 			}
 		})
 	}
@@ -156,7 +157,7 @@ func TestDenyAll_GatewayIgnoresRowsPassedForADeniedTenant(t *testing.T) {
 		denied:       map[string]bool{failedTenantID: true},
 	})
 
-	if allow, reason := evalGateway(t, pq, "POST", "/v1/chat/completions", requestHeaders(t, failedTenantID, failedAgentID, false)); allow {
-		t.Errorf("a grant passed for the denied tenant allowed its request: %q", reason)
+	if allow, reason := evalGateway(t, pq, "POST", "/v1/chat/completions", requestHeaders(t, failedTenantID, failedAgentID, false)); allow || reason != tenantDeniedReason {
+		t.Errorf("allow=%v reason=%q, want a deny with %q", allow, reason, tenantDeniedReason)
 	}
 }

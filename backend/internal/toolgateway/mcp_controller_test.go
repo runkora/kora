@@ -61,7 +61,8 @@ func (f *fakeEval) ListBudgets(context.Context, string) (map[policy.BudgetKey]po
 func (f *fakeEval) GetTenantBudget(context.Context, string) (*policy.TenantBudget, error) {
 	return nil, nil
 }
-func (f *fakeEval) Start(context.Context) {}
+func (f *fakeEval) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+func (f *fakeEval) Start(context.Context)                              {}
 
 // memCatalog is an in-memory CatalogRepository.
 type memCatalog struct{ tools []CatalogTool }

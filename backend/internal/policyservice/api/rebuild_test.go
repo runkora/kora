@@ -24,6 +24,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/token"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
@@ -689,11 +690,14 @@ func humanClaims(tenantID, subject string, roles string) *token.PlatformClaims {
 func assertDenied(t *testing.T, bundleData []byte, tenantID, principalID string) {
 	t.Helper()
 	eval := evaluator(t, bundleData)
-	if checkThingRead(t, eval, humanClaims(tenantID, principalID, "")).Allow {
-		t.Error("the deny-all bundle allowed the grant holder")
+	if res := checkThingRead(t, eval, humanClaims(tenantID, principalID, "")); res.Allow || res.Reason != middleware.ReasonTenantDenied {
+		t.Errorf("the deny-all bundle decided the grant holder allow=%v reason=%q", res.Allow, res.Reason)
 	}
-	if checkThingRead(t, eval, humanClaims(tenantID, "admin", bundle.PlatformAdminRole)).Allow {
-		t.Error("the deny-all bundle allowed a platform admin")
+	if res := checkThingRead(t, eval, humanClaims(tenantID, "admin", bundle.PlatformAdminRole)); res.Allow || res.Reason != middleware.ReasonTenantDenied {
+		t.Errorf("the deny-all bundle decided a platform admin allow=%v reason=%q", res.Allow, res.Reason)
+	}
+	if denied, err := eval.TenantDenied(context.Background(), tenantID); err != nil || !denied {
+		t.Errorf("TenantDenied = %v, %v, want true", denied, err)
 	}
 }
 
