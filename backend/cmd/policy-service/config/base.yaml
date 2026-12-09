@@ -14,6 +14,11 @@ bundle:
   audience: "kora-platform"
   # Where the chart mounts the kora-tenants ConfigMap.
   tenantsPath: /etc/kora/tenants.yaml
+  # Every pod rebuilds every bundle from Postgres on this interval.
+  rebuildIntervalSecs: 5
+  # A tenant whose rebuild keeps failing serves its last good bundle for this
+  # long, then a bundle that denies everything until a rebuild succeeds.
+  failClosedAfterSecs: 300
 
 observability:
   serviceName: "policy-service"

@@ -246,7 +246,7 @@ func compileAndPrepareGateway(t *testing.T, opts gatewayBundleOpts) rego.Prepare
 	}
 
 	compiler := bundle.NewCompiler(cfg, routeStore)
-	cached, err := compiler.CompileGateway(tenantIDs, allGrants, allRoles, opts.vocab, opts.principalRoles)
+	cached, err := compiler.CompileGateway(tenantIDs, allGrants, allRoles, opts.vocab, opts.principalRoles, nil)
 	if err != nil {
 		t.Fatalf("compile gateway bundle: %v", err)
 	}

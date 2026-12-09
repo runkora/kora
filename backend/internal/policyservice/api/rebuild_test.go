@@ -1,25 +1,35 @@
 package api
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
 	"github.com/runkora/kora/backend/internal/policyservice/principalroles"
 	"github.com/runkora/kora/backend/internal/policyservice/routes"
 	"github.com/runkora/kora/backend/internal/policyservice/tenantbudget"
+	"github.com/runkora/kora/backend/internal/policyservice/vocabulary"
 )
 
 // sharedGrants is the grants table both replicas read. When reads is set, a
@@ -38,31 +48,23 @@ func (g *sharedGrants) set(tenantID string, rows ...*grants.Grant) {
 	g.rows[tenantID] = rows
 }
 
-func (g *sharedGrants) ListByTenant(_ context.Context, tenantID string, _, _ int) ([]*grants.Grant, int, error) {
+func (g *sharedGrants) ListByTenant(ctx context.Context, tenantID string, _, _ int) ([]*grants.Grant, int, error) {
 	g.mu.Lock()
 	rows := slices.Clone(g.rows[tenantID])
 	g.mu.Unlock()
 	if g.reads != nil && tenantID == "t1" {
-		g.reads <- struct{}{}
-		<-g.gate
+		select {
+		case g.reads <- struct{}{}:
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		}
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		}
 	}
 	return rows, len(rows), nil
-}
-
-// failingTenantGrants is one replica's view of the shared grants table in which
-// reads of one tenant fail.
-type failingTenantGrants struct {
-	*sharedGrants
-	tenant string
-}
-
-var errGrantRead = errors.New("grant read failed")
-
-func (f failingTenantGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
-	if tenantID == f.tenant {
-		return nil, 0, errGrantRead
-	}
-	return f.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
 }
 
 func (g *sharedGrants) ListDistinctTenants(context.Context) ([]string, error) {
@@ -78,25 +80,78 @@ func (g *sharedGrants) ListDistinctTenants(context.Context) ([]string, error) {
 	return out, nil
 }
 
+// failingTenantGrants is one replica's view of the shared grants table in which
+// reads of one tenant fail while tenant is set.
+type failingTenantGrants struct {
+	*sharedGrants
+	mu     sync.Mutex
+	tenant string
+}
+
+var errGrantRead = errors.New("grant read failed")
+
+func (f *failingTenantGrants) fail(tenantID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tenant = tenantID
+}
+
+func (f *failingTenantGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
+	f.mu.Lock()
+	failing := tenantID == f.tenant
+	f.mu.Unlock()
+	if failing {
+		return nil, 0, errGrantRead
+	}
+	return f.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
+}
+
 type noTenantBudget struct{ tenantbudget.Repository }
 
 func (noTenantBudget) Get(context.Context, string) (*tenantbudget.TenantBudget, error) {
 	return nil, tenantbudget.ErrTenantBudgetNotFound
 }
 
+// testClock is the clock the fail-closed limit is measured on.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// failClosedAfter is the limit the test replicas use.
+const failClosedAfter = 5 * time.Minute
+
+var testVocab = listVocab{entries: []*vocabulary.ScopeEntry{{Scope: "thing:read", ResourceType: "thing", Action: "read"}}}
+
 // newReplica builds one policy-service pod over the shared tables: its own
-// compiler, route store, bundle cache and rebuild loop. pr may be nil.
-func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository) *Service {
+// compiler, route store, bundle cache and rebuild loop. pr and clock may be nil.
+func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository, clock *testClock) *Service {
 	t.Helper()
 	registry := filepath.Join(t.TempDir(), "tenants.yaml")
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	timing := bundle.Timing{Interval: time.Hour, FailClosedAfter: failClosedAfter}
+	if clock != nil {
+		timing.Now = clock.Now
+	}
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	store := routes.NewStore()
 	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
-	srv := bundle.NewServer(compiler, g, emptyVocab{}, storedRoles{}, noTenantBudget{}, pr, routeRepo, declarative.NewRegistry(registry), logger)
-	return NewService(g, emptyVocab{}, storedRoles{}, noTenantBudget{}, srv, store, routeRepo, logger)
+	srv := bundle.NewServer(compiler, g, testVocab, storedRoles{}, noTenantBudget{}, pr, routeRepo, declarative.NewRegistry(registry), timing, logger)
+	return NewService(g, testVocab, storedRoles{}, noTenantBudget{}, srv, store, routeRepo, logger)
 }
 
 func rebuild(t *testing.T, s *Service) {
@@ -110,6 +165,39 @@ func revision(s *Service, tenantID string) string {
 	return s.bundleSrv.Compiler().Get(tenantID).Revision
 }
 
+// waitRead waits for the grants fake to report a read of t1.
+func waitRead(t *testing.T, reads chan struct{}) {
+	t.Helper()
+	select {
+	case <-reads:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the rebuild loop did not read the grants")
+	}
+}
+
+// bundleFile returns one file from a bundle tarball.
+func bundleFile(t *testing.T, data []byte, name string) string {
+	t.Helper()
+	gz, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err != nil {
+			t.Fatalf("bundle has no %s: %v", name, err)
+		}
+		if hdr.Name == name {
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+	}
+}
+
 // sameBundles reports whether both replicas serve the same tenant and gateway bundles.
 func sameBundles(a, b *Service) bool {
 	ta, tb := a.bundleSrv.Compiler().Get("t1"), b.bundleSrv.Compiler().Get("t1")
@@ -118,13 +206,17 @@ func sameBundles(a, b *Service) bool {
 		ga.Revision == gb.Revision && bytes.Equal(ga.Data, gb.Data)
 }
 
+func humanGrant(tenantID, principalID string) *grants.Grant {
+	return &grants.Grant{ID: "g-" + principalID, TenantID: tenantID, PrincipalType: grants.PrincipalTypeHuman, PrincipalID: principalID, Scopes: []string{"thing:read"}}
+}
+
 // TestRebuild_ServesAnotherReplicasWrite covers two replicas behind one
 // Service. A grant and a route written through one pod reach the other pod's
 // bundles on its next rebuild, and both pods then serve the same bytes.
 func TestRebuild_ServesAnotherReplicasWrite(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	routeRepo := newFakeRouteRepo()
-	a, b := newReplica(t, g, routeRepo, nil), newReplica(t, g, routeRepo, nil)
+	a, b := newReplica(t, g, routeRepo, nil, nil), newReplica(t, g, routeRepo, nil, nil)
 	rebuild(t, a)
 	rebuild(t, b)
 	if !sameBundles(a, b) {
@@ -133,7 +225,7 @@ func TestRebuild_ServesAnotherReplicasWrite(t *testing.T) {
 	before := revision(b, "t1")
 
 	// Pod a takes the writes. Pod b learns of them only from the tables.
-	g.set("t1", &grants.Grant{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u1", Scopes: []string{"thing:read"}})
+	g.set("t1", humanGrant("t1", "u1"))
 	routeScopes := []routes.RouteScope{{PathPrefix: "/v1/thing", Method: "GET", RequiredScope: "thing:read"}}
 	if err := a.RegisterRoutesWithPrune(context.Background(), "thing-service", "", routeScopes, nil, false); err != nil {
 		t.Fatalf("register: %v", err)
@@ -156,27 +248,25 @@ func TestRebuild_ServesAnotherReplicasWrite(t *testing.T) {
 // grants before a revocation and finishes after it. The revocation's kick
 // queues a second rebuild, and the loop serves the revoked bundle last.
 func TestRun_StaleReadNeverOverwritesNewerBundle(t *testing.T) {
-	granted := &grants.Grant{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u1", Scopes: []string{"thing:read"}}
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	s := newReplica(t, g, newFakeRouteRepo(), nil)
+	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
 	rebuild(t, s)
 	revokedRev := revision(s, "t1")
-	g.set("t1", granted)
+	g.set("t1", humanGrant("t1", "u1"))
 	rebuild(t, s)
 	grantedRev := revision(s, "t1")
 
 	g.reads, g.gate = make(chan struct{}), make(chan struct{})
-	ctx := t.Context()
-	go s.bundleSrv.Run(ctx, time.Hour)
+	go s.bundleSrv.Run(t.Context())
 
 	s.bundleSrv.Kick()
-	<-g.reads // The first rebuild has read the grant and waits.
+	waitRead(t, g.reads) // The first rebuild has read the grant and waits.
 	g.set("t1")
 	s.recordWrite("t1")
 	close(g.gate)
-	<-g.reads // The kicked rebuild reads the revocation.
+	waitRead(t, g.reads) // The kicked rebuild reads the revocation.
 	s.bundleSrv.Kick()
-	<-g.reads // A third rebuild has started, so the second one stored its bundles.
+	waitRead(t, g.reads) // A third rebuild has started, so the second one stored its bundles.
 
 	if got := revision(s, "t1"); got != revokedRev {
 		t.Errorf("revision = %s, want the revoked %s (granted %s)", got, revokedRev, grantedRev)
@@ -187,16 +277,32 @@ func TestRun_StaleReadNeverOverwritesNewerBundle(t *testing.T) {
 // loop, so the pod serves the change without waiting for the timer.
 func TestRecordWrite_KicksTheRebuild(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	s := newReplica(t, g, newFakeRouteRepo(), nil)
+	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
 	rebuild(t, s)
 	g.reads, g.gate = make(chan struct{}), make(chan struct{})
 	close(g.gate)
-	ctx := t.Context()
-	go s.bundleSrv.Run(ctx, time.Hour)
+	go s.bundleSrv.Run(t.Context())
 
 	s.recordWrite("t1")
 
-	<-g.reads
+	waitRead(t, g.reads)
+}
+
+// TestServeHTTP_UncompiledTenantGets404 covers a tenant the loop has not
+// compiled. The request gets 404 and no bundle is compiled for it.
+func TestServeHTTP_UncompiledTenantGets404(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
+	req := httptest.NewRequest(http.MethodGet, "/bundles/t1", nil)
+	req.SetPathValue("tenant_id", "t1")
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+
+	s.bundleSrv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound || s.bundleSrv.Compiler().Get("t1") != nil {
+		t.Errorf("status = %d, bundle = %v, want 404 and no bundle", rec.Code, s.bundleSrv.Compiler().Get("t1"))
+	}
 }
 
 // TestRebuild_PrunesStaleRegistrations covers the TTL. The rebuild deletes the
@@ -208,7 +314,7 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
 	)
 	routeRepo.markStale("gone", "")
-	s := newReplica(t, g, routeRepo, nil)
+	s := newReplica(t, g, routeRepo, nil, nil)
 
 	rebuild(t, s)
 
@@ -226,9 +332,9 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 // other pod's cached bundle must still lose the grant.
 func TestRebuild_RevokesLastGrantOfUnregisteredTenant(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	g.set("t9", &grants.Grant{ID: "g9", TenantID: "t9", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u9", Scopes: []string{"thing:read"}})
+	g.set("t9", humanGrant("t9", "u9"))
 	routeRepo := newFakeRouteRepo()
-	a, b := newReplica(t, g, routeRepo, nil), newReplica(t, g, routeRepo, nil)
+	a, b := newReplica(t, g, routeRepo, nil, nil), newReplica(t, g, routeRepo, nil, nil)
 	rebuild(t, a)
 	rebuild(t, b)
 	granted := revision(b, "t9")
@@ -260,7 +366,7 @@ func (f *flakyPrincipalRoles) ListByTenant(context.Context, string) (map[string]
 func TestRebuild_KeepsBundlesWhenMembershipReadFails(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	pr := &flakyPrincipalRoles{}
-	s := newReplica(t, g, newFakeRouteRepo(), pr)
+	s := newReplica(t, g, newFakeRouteRepo(), pr, nil)
 	rebuild(t, s)
 	tenant, gateway := s.bundleSrv.Compiler().Get("t1"), s.bundleSrv.Compiler().GetGateway()
 
@@ -279,30 +385,165 @@ func TestRebuild_KeepsBundlesWhenMembershipReadFails(t *testing.T) {
 }
 
 // TestRebuild_IsolatesATenantsFailedRead covers one tenant whose rows cannot
-// be read. Another tenant's revocation still reaches its own bundle and the
-// gateway bundle in the same rebuild.
+// be read. A tenant that sorts after it still gets its revocation into its own
+// bundle and the gateway bundle in the same rebuild.
 func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	g.set("ta", &grants.Grant{ID: "ga", TenantID: "ta", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "ua", Scopes: []string{"thing:read"}})
-	g.set("t1", &grants.Grant{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u1", Scopes: []string{"thing:read"}})
+	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
 	failing := &failingTenantGrants{sharedGrants: g}
 	routeRepo := newFakeRouteRepo()
-	a, b := newReplica(t, failing, routeRepo, nil), newReplica(t, g, routeRepo, nil)
+	a, b := newReplica(t, failing, routeRepo, nil, nil), newReplica(t, g, routeRepo, nil, nil)
 	rebuild(t, a)
-	granted := a.bundleSrv.Compiler().Get("ta")
+	granted := a.bundleSrv.Compiler().Get("t0")
 
-	failing.tenant = "ta"
+	failing.fail("t0")
 	g.set("t1")
 	if err := a.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errGrantRead) {
 		t.Fatalf("rebuild err = %v, want the grant read error", err)
 	}
 	rebuild(t, b)
 
-	if got := a.bundleSrv.Compiler().Get("ta"); got != granted {
+	if got := a.bundleSrv.Compiler().Get("t0"); got != granted {
 		t.Errorf("the failed tenant's bundle was replaced: %s, want %s", got.Revision, granted.Revision)
 	}
 	if !sameBundles(a, b) {
 		t.Error("the revocation did not reach t1's bundle and the gateway bundle on the replica with the failed read")
+	}
+}
+
+// TestRebuild_HoldsGatewayUntilEveryTenantIsRead covers a fresh pod whose first
+// read of one tenant fails. It serves no gateway bundle rather than one that
+// leaves the tenant out.
+func TestRebuild_HoldsGatewayUntilEveryTenantIsRead(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	failing := &failingTenantGrants{sharedGrants: g}
+	failing.fail("t0")
+	s := newReplica(t, failing, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
+
+	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errGrantRead) {
+		t.Fatalf("rebuild err = %v, want the grant read error", err)
+	}
+
+	if s.bundleSrv.Compiler().GetGateway() != nil {
+		t.Error("a gateway bundle was stored without the unread tenant")
+	}
+	if s.bundleSrv.Compiler().Get("t1") == nil {
+		t.Error("the healthy tenant has no bundle")
+	}
+}
+
+// gatewayGrants returns a tenant's grants document from the gateway bundle.
+func gatewayGrants(t *testing.T, s *Service, tenantID string) string {
+	t.Helper()
+	return bundleFile(t, s.bundleSrv.Compiler().GetGateway().Data, "tenants/"+tenantID+"/grants/data.json")
+}
+
+// TestRebuild_FailsClosedPastTheLimit covers a tenant whose rebuild keeps
+// failing. Under the limit it keeps its last good bundle. Past it, its bundle
+// denies everything and its gateway grants go. Recovery restores the normal
+// bundle. Another tenant is unaffected throughout.
+func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
+	failing := &failingTenantGrants{sharedGrants: g}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplica(t, failing, newFakeRouteRepo(), nil, clock)
+	rebuild(t, s)
+	normal, other := s.bundleSrv.Compiler().Get("t0"), revision(s, "t1")
+
+	failing.fail("t0")
+	_ = s.bundleSrv.Rebuild(context.Background())
+	clock.advance(failClosedAfter)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	if got := s.bundleSrv.Compiler().Get("t0"); got.Revision != normal.Revision {
+		t.Errorf("under the limit the bundle changed: %s, want %s", got.Revision, normal.Revision)
+	}
+	if !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
+		t.Error("under the limit the gateway bundle lost the tenant's grants")
+	}
+
+	clock.advance(time.Second)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	denyAll := s.bundleSrv.Compiler().Get("t0")
+	if denyAll.Revision == normal.Revision || !strings.HasPrefix(denyAll.Revision, "t0-") {
+		t.Fatalf("past the limit revision = %s, want a new t0- revision", denyAll.Revision)
+	}
+	if grantsDoc := bundleFile(t, denyAll.Data, "grants/data.json"); strings.Contains(grantsDoc, "u0") {
+		t.Errorf("the deny-all bundle holds grants: %s", grantsDoc)
+	}
+	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
+		t.Error("past the limit the gateway bundle still holds the tenant's grants")
+	}
+	if got := revision(s, "t1"); got != other || !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
+		t.Errorf("the other tenant changed: revision %s, want %s", got, other)
+	}
+	assertDenied(t, denyAll.Data, "t0", "u0")
+
+	failing.fail("")
+	rebuild(t, s)
+	if got := revision(s, "t0"); got != normal.Revision || !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
+		t.Errorf("after recovery revision = %s, want the normal %s", got, normal.Revision)
+	}
+}
+
+// evaluator serves one bundle to the evaluator the services use.
+func evaluator(t *testing.T, bundleData []byte) policy.Evaluator {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(bundleData) }))
+	t.Cleanup(srv.Close)
+	return policy.NewEvaluator(srv.URL, time.Hour, logging.NewLoggerWithOutput(io.Discard))
+}
+
+func checkThingRead(t *testing.T, eval policy.Evaluator, claims *token.PlatformClaims) policy.Result {
+	t.Helper()
+	res, err := eval.Check(context.Background(), policy.CheckInput{Claims: claims, ResourceType: "thing", Action: "read"})
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	return res
+}
+
+func humanClaims(tenantID, subject string, roles string) *token.PlatformClaims {
+	c := &token.PlatformClaims{
+		RegisteredClaims: jwt.RegisteredClaims{Subject: subject},
+		Kora:             token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: tenantID},
+	}
+	if roles != "" {
+		c.Kora.Claims = map[string]string{"roles": roles}
+	}
+	return c
+}
+
+// assertDenied checks through the evaluator the services use that the bundle
+// denies a request the tenant's grant allowed, and one from a platform admin.
+func assertDenied(t *testing.T, bundleData []byte, tenantID, principalID string) {
+	t.Helper()
+	eval := evaluator(t, bundleData)
+	if checkThingRead(t, eval, humanClaims(tenantID, principalID, "")).Allow {
+		t.Error("the deny-all bundle allowed the grant holder")
+	}
+	if checkThingRead(t, eval, humanClaims(tenantID, "admin", bundle.PlatformAdminRole)).Allow {
+		t.Error("the deny-all bundle allowed a platform admin")
+	}
+}
+
+// TestRebuild_NormalBundleAllowsWhatDenyAllDenies guards assertDenied: the
+// tenant's normal bundle allows the same two requests.
+func TestRebuild_NormalBundleAllowsWhatDenyAllDenies(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
+	rebuild(t, s)
+	eval := evaluator(t, s.bundleSrv.Compiler().Get("t0").Data)
+
+	if res := checkThingRead(t, eval, humanClaims("t0", "u0", "")); !res.Allow {
+		t.Errorf("the normal bundle denied the grant holder: %s", res.Reason)
+	}
+	if res := checkThingRead(t, eval, humanClaims("t0", "admin", bundle.PlatformAdminRole)); !res.Allow {
+		t.Errorf("the normal bundle denied a platform admin: %s", res.Reason)
 	}
 }
 
@@ -311,7 +552,7 @@ func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
 // route the service no longer publishes leaves the store.
 func TestRegisterRoutes_ChangeReachesTheRouteStore(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	s := newReplica(t, g, newFakeRouteRepo(), nil)
+	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
 	ctx := context.Background()
 	first := []routes.RouteScope{{PathPrefix: "/old", Method: "GET", RequiredScope: "x:read"}, {PathPrefix: "/kept", Method: "GET", RequiredScope: "x:read"}}
 	second := []routes.RouteScope{{PathPrefix: "/kept", Method: "GET", RequiredScope: "x:read"}}

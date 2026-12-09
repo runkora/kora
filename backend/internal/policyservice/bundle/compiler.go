@@ -417,9 +417,20 @@ func NewCompiler(cfg Config, routeStore *routes.Store) *Compiler {
 // user carries roles). The result is cached and replaces any prior bundle for
 // that tenant. Returns the compiled bundle bytes.
 func (c *Compiler) Compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string) (*CachedBundle, error) {
+	return c.compile(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, ReservedRoles(vocabEntries))
+}
+
+// CompileDenyAll builds and caches a bundle for the tenant that allows nothing
+// a grant or role would allow. It keeps the policy files and routes, and holds
+// no grants, no role mappings (reserved roles included), no memberships and no budgets.
+func (c *Compiler) CompileDenyAll(tenantID string, vocabEntries []*vocabulary.ScopeEntry) (*CachedBundle, error) {
+	return c.compile(tenantID, nil, vocabEntries, nil, nil, nil, map[string][]string{})
+}
+
+func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, reserved map[string][]string) (*CachedBundle, error) {
 	globalRoutes, tenantRoutes := c.routes.RoutesForTenant(tenantID)
 	routesDoc := routesDocument{RouteScopes: globalRoutes, TenantRouteScopes: tenantRoutes}
-	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, routesDoc, c.cfg)
+	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, reserved, routesDoc, c.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("build bundle for tenant %s: %w", tenantID, err)
 	}
@@ -470,18 +481,20 @@ func (c *Compiler) RouteTenantIDs() []string {
 // per-tenant grants/roles/routes/principal-role membership so that
 // authz_gateway.rego can enforce access for any external caller without
 // knowing the tenant at compile time. The result is cached and replaces any
-// prior gateway bundle.
+// prior gateway bundle. A tenant in denied gets no grants, no role mappings
+// (reserved roles included) and no memberships.
 func (c *Compiler) CompileGateway(
 	tenantIDs []string,
 	allGrants map[string][]*grants.Grant,
 	allRoles map[string][]*roles.RoleEntry,
 	vocabEntries []*vocabulary.ScopeEntry,
 	allPrincipalRoles map[string]map[string][]string,
+	denied map[string]bool,
 ) (*CachedBundle, error) {
 	tenantRoutes := c.routes.AllTenantRoutes()
 	globalRoutes := c.routes.GlobalRoutes()
 
-	data, revision, err := buildGatewayBundle(tenantIDs, allGrants, allRoles, vocabEntries, allPrincipalRoles, globalRoutes, tenantRoutes, c.cfg)
+	data, revision, err := buildGatewayBundle(tenantIDs, allGrants, allRoles, vocabEntries, allPrincipalRoles, denied, globalRoutes, tenantRoutes, c.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("build gateway bundle: %w", err)
 	}
@@ -631,7 +644,7 @@ func marshalPrincipalRoles(principalRoles map[string][]string) ([]byte, error) {
 	return out, nil
 }
 
-func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
+func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, reserved map[string][]string, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
 	// Build grants data document, expanding each grant's scopes with their
 	// transitive requires (from the vocabulary) so both the edge OPA and upstream
 	// services authorize on the effective set.
@@ -663,7 +676,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		return nil, "", err
 	}
 
-	rolesDoc := newRolesDocument(mergeRoles(ReservedRoles(vocabEntries), roleEntries, requiresMap))
+	rolesDoc := newRolesDocument(mergeRoles(reserved, roleEntries, requiresMap))
 	rolesJSON, err := json.Marshal(rolesDoc)
 	if err != nil {
 		return nil, "", fmt.Errorf("marshal roles: %w", err)
@@ -791,6 +804,7 @@ func buildGatewayBundle(
 	allRoles map[string][]*roles.RoleEntry,
 	vocabEntries []*vocabulary.ScopeEntry,
 	allPrincipalRoles map[string]map[string][]string,
+	denied map[string]bool,
 	globalRoutes []routes.RouteScope,
 	tenantRoutes map[string][]routes.RouteScope,
 	cfg Config,
@@ -844,7 +858,11 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal grants for tenant %s: %w", tenantID, err)
 		}
 
-		gatewayRoles := newRolesDocument(mergeRoles(reservedRoles, allRoles[tenantID], requiresMap))
+		tenantReserved := reservedRoles
+		if denied[tenantID] {
+			tenantReserved = map[string][]string{}
+		}
+		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, allRoles[tenantID], requiresMap))
 		gatewayRoles.RoleScopes = nil
 		rolesJSON, err = json.Marshal(gatewayRoles)
 		if err != nil {

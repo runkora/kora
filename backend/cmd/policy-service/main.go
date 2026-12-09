@@ -94,7 +94,8 @@ func realMain() error {
 	}
 	compiler := bundle.NewCompiler(bundleCfg, routeStore)
 	tenantRegistry := declarative.NewRegistry(psc.Current.Bundle.TenantsPath)
-	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, routeRepo, tenantRegistry, logger)
+	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, routeRepo, tenantRegistry,
+		bundle.Timing{Interval: psc.Current.RebuildInterval(), FailClosedAfter: psc.Current.FailClosedAfter()}, logger)
 
 	// The shared revoked-JTI blocklist refuses a revoked delegation before its
 	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
@@ -112,7 +113,7 @@ func realMain() error {
 	if err := bundleSrv.Rebuild(ctx); err != nil {
 		logger.Error(ctx, "startup bundle rebuild failed", logging.Field{Key: "error", Value: err.Error()})
 	}
-	go bundleSrv.Run(ctx, bundle.RebuildInterval)
+	go bundleSrv.Run(ctx)
 
 	// Self-register the policy service's own routes and platform scope
 	// vocabulary, and keep re-registering.
