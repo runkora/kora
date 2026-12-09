@@ -163,16 +163,13 @@ func (c *Cache) GetSkill(ctx context.Context, m *Marketplace, sha, path string) 
 // browsed skill that would take the commit past fileBudget, counted in stored
 // bytes, is not cached, so one Marketplace cannot fill the shared Redis.
 func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+	if c.fileBudget == 0 {
+		return c.SetBundledSkill(ctx, m, sha, path, skill)
+	}
 	key := cacheKey(m, "skill", sha, path)
 	data, err := gzipJSON(skill)
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
-	}
-	if c.fileBudget == 0 {
-		if err = c.redis.Set(ctx, key, data, c.retention()); err != nil {
-			return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-		}
-		return nil
 	}
 	ttl, ok, err := c.chargeBudget(ctx, m, sha, int64(len(data)))
 	if err != nil || !ok {
@@ -191,6 +188,20 @@ func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, 
 		}
 	}
 	if err != nil && !errors.Is(err, redis.Nil) {
+		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return nil
+}
+
+// SetBundledSkill caches every file of a skill a bundle references,
+// gzip-compressed and outside fileBudget, for the commit's retention.
+func (c *Cache) SetBundledSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+	key := cacheKey(m, "skill", sha, path)
+	data, err := gzipJSON(skill)
+	if err != nil {
+		return fmt.Errorf("cache encode %q: %w", key, err)
+	}
+	if err = c.redis.Set(ctx, key, data, c.retention()); err != nil {
 		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	return nil

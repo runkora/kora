@@ -84,6 +84,13 @@ func NewDeclaredReconcilers(c client.Client, reader client.Reader, clients Decla
 			client:  clients.Agents,
 			prepare: prepareGrader,
 		},
+		{
+			kind:    declarative.KindSkillBundles,
+			newObj:  func() client.Object { return &dv1.SkillBundle{} },
+			newList: func() client.ObjectList { return &dv1.SkillBundleList{} },
+			client:  clients.SkillsService,
+			prepare: prepareSkillBundle,
+		},
 	}
 	out := make([]*DeclaredReconciler, len(kinds))
 	byKind := make(map[string]*DeclaredReconciler, len(kinds))
@@ -112,6 +119,11 @@ func NewDeclaredReconcilers(c client.Client, reader client.Reader, clients Decla
 		{obj: &dv1.Agent{}, mapper: graders.enqueueNamespace(&dv1.GraderList{})},
 		{obj: &dv1.VirtualModel{}, mapper: graders.enqueueModelUsers(&dv1.GraderList{}, graderModel)},
 	}
+	// A SkillBundle waiting for a SkillMarketplace applies as soon as it exists.
+	bundles := byKind[declarative.KindSkillBundles]
+	bundles.kind.watches = []declaredWatch{
+		{obj: &SkillMarketplace{}, mapper: bundles.enqueueNamespace(&dv1.SkillBundleList{})},
+	}
 	return out
 }
 
@@ -131,6 +143,8 @@ func declaredStatus(obj client.Object) *dv1.Status {
 	case *dv1.PolicyRole:
 		return &o.Status
 	case *dv1.Grader:
+		return &o.Status
+	case *dv1.SkillBundle:
 		return &o.Status
 	}
 	panic(fmt.Sprintf("declaredStatus: unexpected %T", obj))
@@ -436,6 +450,29 @@ func prepareGrader(ctx context.Context, r *DeclaredReconciler, obj client.Object
 		return p, err
 	}
 	p.missing, p.refs, p.spec = f.missing, f.ids, g.Spec
+	return p, nil
+}
+
+// prepareSkillBundle checks that each Marketplace a SkillBundle names is a
+// SkillMarketplace in its namespace.
+func prepareSkillBundle(ctx context.Context, r *DeclaredReconciler, obj client.Object) (prepared, error) {
+	b := obj.(*dv1.SkillBundle)
+	p, err := r.tenantOrRefusal(ctx, b)
+	if err != nil || p.refusal != nil {
+		return p, err
+	}
+	var f refs
+	var checked []string
+	for _, s := range b.Spec.Skills {
+		if slices.Contains(checked, s.Marketplace) {
+			continue
+		}
+		checked = append(checked, s.Marketplace)
+		if err := f.present(ctx, r, "SkillMarketplace", s.Marketplace, func() client.Object { return &SkillMarketplace{} }, b.Namespace); err != nil {
+			return p, err
+		}
+	}
+	p.missing, p.spec = f.missing, b.Spec
 	return p, nil
 }
 

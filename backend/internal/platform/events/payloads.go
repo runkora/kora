@@ -356,6 +356,23 @@ type TenantBudgetPayload struct {
 	Source       string  `json:"source" doc:"Whether the budget was set through the API or declared." enum:"resource_source"`
 }
 
+// SkillBundlePayload is a skill bundle after the change, or before it for a delete.
+type SkillBundlePayload struct {
+	ID          string             `json:"id" doc:"The bundle id."`
+	Slug        string             `json:"slug" doc:"The bundle slug."`
+	Name        string             `json:"name" doc:"The bundle name."`
+	Description string             `json:"description" doc:"What the bundle is for."`
+	Skills      []SkillBundleSkill `json:"skills" doc:"The skills in the bundle, in order."`
+	Source      string             `json:"source" doc:"Whether the bundle was made through the API or declared." enum:"resource_source"`
+	Repository  string             `json:"repository,omitempty" doc:"The repository that declares the bundle."`
+}
+
+// SkillBundleSkill is one skill of a bundle, by Marketplace and folder.
+type SkillBundleSkill struct {
+	Marketplace string `json:"marketplace" doc:"The Marketplace slug."`
+	Path        string `json:"path" doc:"The skill folder in the Marketplace repository."`
+}
+
 // DeclaredResourcePayload is a declared resource the platform could not apply.
 type DeclaredResourcePayload struct {
 	Kind       string `json:"kind" doc:"The declared resource kind."`

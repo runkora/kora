@@ -61,6 +61,31 @@ The `Phase` column reports `Pending`, `Aggregated`, or `Invalid`. When the key i
 
 Users need the `skills:read` scope to open the Skills page. Every built-in role from `kora-viewer` up holds it, so no role change is needed. Only a user who holds `kora-finops` alone needs a tenant role with the scope. See [managing roles](policy-and-roles.md#managing-roles).
 
+## Bundle skills
+
+A skill bundle groups skills from any of the tenant's marketplaces under one slug. Declare one as a `SkillBundle` resource (see [Declarative resources](declarative-resources.md#bundle-skills)), or manage it through the API:
+
+| Request | Scope | Does |
+| --- | --- | --- |
+| `GET /v1/bundles` | `skills:read` | Lists the tenant's bundles |
+| `GET /v1/bundles/{slug}` | `skills:read` | Reads one bundle |
+| `POST /v1/bundles` | `skills:bundles:write` | Creates a bundle from `slug`, `name`, `description` and `skills` |
+| `PATCH /v1/bundles/{slug}` | `skills:bundles:write` | Changes `name`, `description` or the whole `skills` list |
+| `DELETE /v1/bundles/{slug}` | `skills:bundles:write` | Deletes a bundle |
+
+```bash
+curl -X POST https://api.example.com/v1/bundles \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"slug": "code-review", "name": "Code review",
+       "skills": [{"marketplace": "team-skills", "path": "skills/pdf"}]}'
+```
+
+The slug is a lowercase DNS label. Each skill names a marketplace of the tenant and the skill's folder. A write that names another marketplace returns `400`. A skill the marketplace does not serve is kept and left out of every read of the bundle. Each skill in a read carries its title, description, repository, ref and the commit it is served at. When a marketplace cannot be read, its skills carry no catalog fields and the response lists the marketplace under `failures`.
+
+`kora-builder` and the roles above it hold `skills:bundles:write`. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
+
+kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit. These skills do not count against `fileCacheBytesPerMarketplace`.
+
 ## Limits
 
 Platform teams can cap how much of each repository kora reads with `skillsService.limits` in the chart. Skills and files over a limit are skipped and logged. Setting a limit to `0` removes it.

@@ -1,0 +1,307 @@
+package skills
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"time"
+	"unicode/utf8"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+)
+
+// Bundle limits. The SkillBundle CRD carries the same ones.
+const (
+	maxBundleName        = 100
+	maxBundleDescription = 500
+	maxBundleSkills      = 100
+)
+
+// slugPattern is a DNS label, so a slug can also be a SkillBundle's metadata.name.
+var slugPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// SkillRef names one skill by its Marketplace slug and folder path.
+type SkillRef struct {
+	Marketplace string `json:"marketplace"`
+	Path        string `json:"path"`
+}
+
+// Bundle is one row of skill_bundles.
+type Bundle struct {
+	ID                 string
+	TenantID           string
+	Slug               string
+	Name               string
+	Description        string
+	Skills             []SkillRef
+	Source             string
+	ResourceUID        string
+	ResourceGeneration int64
+	Repository         string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+// BundleSkill is one skill of a bundle as the API returns it. Skill, Ref and
+// Commit are empty while the skill's Marketplace cannot be read.
+type BundleSkill struct {
+	Marketplace string        `json:"marketplace"`
+	Path        string        `json:"path"`
+	Skill       *SkillSummary `json:"skill"`
+	Repository  string        `json:"repository"`
+	Ref         string        `json:"ref"`
+	Commit      string        `json:"commit"`
+}
+
+// BundleView is a bundle in the API. Failures lists the Marketplaces whose
+// skills could not be described.
+type BundleView struct {
+	ID          string               `json:"id"`
+	Slug        string               `json:"slug"`
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Skills      []BundleSkill        `json:"skills"`
+	Source      string               `json:"source"`
+	Repository  string               `json:"repository,omitempty"`
+	CreatedAt   time.Time            `json:"createdAt"`
+	UpdatedAt   time.Time            `json:"updatedAt"`
+	Failures    []MarketplaceFailure `json:"failures,omitempty"`
+}
+
+// ListBundlesResponse is the response of GET /v1/bundles.
+type ListBundlesResponse struct {
+	Bundles  []BundleView         `json:"bundles"`
+	Failures []MarketplaceFailure `json:"failures,omitempty"`
+}
+
+// CreateBundleRequest is the body of POST /v1/bundles.
+type CreateBundleRequest struct {
+	Slug        string     `json:"slug"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	Skills      []SkillRef `json:"skills"`
+}
+
+// UpdateBundleRequest is the body of PATCH /v1/bundles/{slug}. A nil field is
+// left unchanged, and Skills replaces the whole list.
+type UpdateBundleRequest struct {
+	Name        *string     `json:"name"`
+	Description *string     `json:"description"`
+	Skills      *[]SkillRef `json:"skills"`
+}
+
+// bundleStore is the repository surface the bundle service uses.
+type bundleStore interface {
+	ListBundles(ctx context.Context, tenantID string) ([]Bundle, error)
+	GetBundle(ctx context.Context, tenantID, slug string) (*Bundle, error)
+	CreateBundle(ctx context.Context, b Bundle) (*Bundle, error)
+	UpdateBundle(ctx context.Context, b Bundle) (*Bundle, error)
+	DeleteBundle(ctx context.Context, tenantID, slug string) error
+}
+
+// bundleCatalog describes and fills the skills bundles reference. *Service implements it.
+type bundleCatalog interface {
+	describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error)
+	fillBundled(ctx context.Context, tenantID string, refs []SkillRef)
+}
+
+// BundleService serves a tenant's skill bundles.
+type BundleService struct {
+	store    bundleStore
+	registry marketplaceFinder
+	catalog  bundleCatalog
+	logger   logging.Logger
+	// background runs the fill after a write. Tests run it in place.
+	background func(func())
+}
+
+// NewBundleService returns a BundleService that checks Marketplaces against
+// registry and reads skills through catalog.
+func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, logger logging.Logger) *BundleService {
+	return &BundleService{store: store, registry: registry, catalog: catalog, logger: logger, background: func(f func()) { go f() }}
+}
+
+// ListBundles returns the tenant's bundles in slug order with their skills.
+func (s *BundleService) ListBundles(ctx context.Context, tenantID string) (ListBundlesResponse, error) {
+	bundles, err := s.store.ListBundles(ctx, tenantID)
+	if err != nil {
+		return ListBundlesResponse{}, err
+	}
+	var refs []SkillRef
+	for _, b := range bundles {
+		refs = append(refs, b.Skills...)
+	}
+	described, failed, err := s.catalog.describe(ctx, tenantID, refs)
+	if err != nil {
+		return ListBundlesResponse{}, err
+	}
+	out := ListBundlesResponse{Bundles: make([]BundleView, len(bundles)), Failures: failures(failed)}
+	for i, b := range bundles {
+		out.Bundles[i] = view(b, described)
+	}
+	return out, nil
+}
+
+// GetBundle returns one bundle with its skills.
+func (s *BundleService) GetBundle(ctx context.Context, tenantID, slug string) (BundleView, error) {
+	b, err := s.store.GetBundle(ctx, tenantID, slug)
+	if err != nil {
+		return BundleView{}, err
+	}
+	return s.describeOne(ctx, *b)
+}
+
+// CreateBundle stores a new API bundle and fills its skills.
+func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req CreateBundleRequest) (BundleView, error) {
+	b := Bundle{TenantID: tenantID, Slug: req.Slug, Name: req.Name, Description: req.Description, Skills: nonNilRefs(req.Skills), Source: declarative.SourceAPI}
+	if err := s.validate(b); err != nil {
+		return BundleView{}, err
+	}
+	created, err := s.store.CreateBundle(ctx, b)
+	if err != nil {
+		return BundleView{}, err
+	}
+	s.fill(ctx, tenantID, created.Skills)
+	return s.describeOne(ctx, *created)
+}
+
+// UpdateBundle changes an API bundle and fills the skills it adds. A declared
+// bundle is refused with declarative.ErrManagedByResource.
+func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string, req UpdateBundleRequest) (BundleView, error) {
+	current, err := s.store.GetBundle(ctx, tenantID, slug)
+	if err != nil {
+		return BundleView{}, err
+	}
+	if current.Source == declarative.SourceCRD {
+		return BundleView{}, declarative.ErrManagedByResource
+	}
+	next := *current
+	if req.Name != nil {
+		next.Name = *req.Name
+	}
+	if req.Description != nil {
+		next.Description = *req.Description
+	}
+	if req.Skills != nil {
+		next.Skills = nonNilRefs(*req.Skills)
+	}
+	if err := s.validate(next); err != nil {
+		return BundleView{}, err
+	}
+	updated, err := s.store.UpdateBundle(ctx, next)
+	if err != nil {
+		return BundleView{}, err
+	}
+	s.fill(ctx, tenantID, addedRefs(current.Skills, updated.Skills))
+	return s.describeOne(ctx, *updated)
+}
+
+// DeleteBundle deletes an API bundle. A declared bundle is refused.
+func (s *BundleService) DeleteBundle(ctx context.Context, tenantID, slug string) error {
+	return s.store.DeleteBundle(ctx, tenantID, slug)
+}
+
+// validate checks the fields of b and that each Marketplace exists for its tenant.
+func (s *BundleService) validate(b Bundle) error {
+	if err := validateBundle(b); err != nil {
+		return err
+	}
+	return checkMarketplaces(s.registry, b.TenantID, b.Skills)
+}
+
+func (s *BundleService) describeOne(ctx context.Context, b Bundle) (BundleView, error) {
+	described, failed, err := s.catalog.describe(ctx, b.TenantID, b.Skills)
+	if err != nil {
+		return BundleView{}, err
+	}
+	v := view(b, described)
+	v.Failures = failures(failed)
+	return v, nil
+}
+
+// fill caches refs at their served commits after the write, free of the request.
+func (s *BundleService) fill(ctx context.Context, tenantID string, refs []SkillRef) {
+	if len(refs) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	s.background(func() { s.catalog.fillBundled(ctx, tenantID, refs) })
+}
+
+// view builds the API bundle. A skill described as absent is left out.
+func view(b Bundle, described map[SkillRef]BundleSkill) BundleView {
+	v := BundleView{
+		ID: b.ID, Slug: b.Slug, Name: b.Name, Description: b.Description, Skills: []BundleSkill{},
+		Source: b.Source, Repository: b.Repository, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
+	}
+	for _, ref := range b.Skills {
+		if skill, ok := described[ref]; ok {
+			v.Skills = append(v.Skills, skill)
+		}
+	}
+	return v
+}
+
+func failures(failed []failedMarketplace) []MarketplaceFailure {
+	var out []MarketplaceFailure
+	for _, f := range failed {
+		out = append(out, MarketplaceFailure{Marketplace: f.slug, Message: failureMessage(f.err)})
+	}
+	return out
+}
+
+// validateBundle checks the fields of a bundle without the Marketplaces.
+func validateBundle(b Bundle) error {
+	switch {
+	case !slugPattern.MatchString(b.Slug):
+		return fmt.Errorf("%w: slug must be a lowercase DNS label of at most 63 characters", ErrInvalidBundle)
+	case b.Name == "" || utf8.RuneCountInString(b.Name) > maxBundleName:
+		return fmt.Errorf("%w: name must be 1 to %d characters", ErrInvalidBundle, maxBundleName)
+	case utf8.RuneCountInString(b.Description) > maxBundleDescription:
+		return fmt.Errorf("%w: description must be at most %d characters", ErrInvalidBundle, maxBundleDescription)
+	case len(b.Skills) > maxBundleSkills:
+		return fmt.Errorf("%w: a bundle holds at most %d skills", ErrInvalidBundle, maxBundleSkills)
+	}
+	seen := make(map[SkillRef]bool, len(b.Skills))
+	for _, ref := range b.Skills {
+		if ref.Marketplace == "" || !isSkillPath(ref.Path) {
+			return fmt.Errorf("%w: each skill needs a marketplace and a folder path", ErrInvalidBundle)
+		}
+		if seen[ref] {
+			return fmt.Errorf("%w: skill %s:%s is listed twice", ErrInvalidBundle, ref.Marketplace, ref.Path)
+		}
+		seen[ref] = true
+	}
+	return nil
+}
+
+// checkMarketplaces returns ErrUnknownMarketplace for the first ref whose
+// Marketplace the tenant does not have.
+func checkMarketplaces(registry marketplaceFinder, tenantID string, refs []SkillRef) error {
+	for _, ref := range refs {
+		if _, ok := registry.Find(tenantID, ref.Marketplace); !ok {
+			return fmt.Errorf("%w: %q", ErrUnknownMarketplace, ref.Marketplace)
+		}
+	}
+	return nil
+}
+
+// addedRefs lists the refs of after that before does not hold.
+func addedRefs(before, after []SkillRef) []SkillRef {
+	var out []SkillRef
+	for _, ref := range after {
+		if !slices.Contains(before, ref) {
+			out = append(out, ref)
+		}
+	}
+	return out
+}
+
+func nonNilRefs(refs []SkillRef) []SkillRef {
+	if refs == nil {
+		return []SkillRef{}
+	}
+	return refs
+}

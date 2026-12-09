@@ -57,10 +57,10 @@ rules:
   # Declared resources the operator projects into their owning services
   # (docs/adr/2026-10-24-declarative-resources.md).
   - apiGroups: ["runkora.io"]
-    resources: ["virtualmodels", "environments", "agents", "triggersources", "triggers", "policyroles", "graders"]
+    resources: ["virtualmodels", "environments", "agents", "triggersources", "triggers", "policyroles", "graders", "skillbundles"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["runkora.io"]
-    resources: ["virtualmodels/status", "environments/status", "agents/status", "triggersources/status", "triggers/status", "policyroles/status", "graders/status"]
+    resources: ["virtualmodels/status", "environments/status", "agents/status", "triggersources/status", "triggers/status", "policyroles/status", "graders/status", "skillbundles/status"]
     verbs: ["get", "patch"]
   # An Integration is projected into a TriggerSource, a Connection and an
   # MCPServer it owns (docs/adr/2026-12-01-integrations-contract-and-projection.md).

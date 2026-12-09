@@ -29,17 +29,18 @@ func (c *PolicyConfig) BundlePollInterval() time.Duration {
 }
 
 // Config holds the skills-service configuration. It holds no secrets: the
-// Redis password comes from internal/platform/storage and the App keys from
-// the mounted KeysDir.
+// Postgres and Redis passwords come from internal/platform/storage and the App
+// keys from the mounted KeysDir.
 type Config struct {
 	App struct {
 		Version string `yaml:"version"`
 	} `yaml:"app"`
 
+	// Server serves the public API under /v1 and the internal and
+	// declared-item routes under /internal.
 	Server struct {
-		Port                int    `yaml:"port"`
-		BasePath            string `yaml:"basePath"`
-		ShutdownTimeoutSecs int    `yaml:"shutdownTimeoutSecs"`
+		Port                int `yaml:"port"`
+		ShutdownTimeoutSecs int `yaml:"shutdownTimeoutSecs"`
 	} `yaml:"server"`
 
 	Observability struct {

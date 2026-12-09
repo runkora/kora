@@ -79,6 +79,10 @@ const (
 	TenantBudgetUpdated Type = "policy.tenant_budget.updated.v1"
 	TenantBudgetDeleted Type = "policy.tenant_budget.deleted.v1"
 
+	SkillBundleCreated Type = "skills.bundle.created.v1"
+	SkillBundleUpdated Type = "skills.bundle.updated.v1"
+	SkillBundleDeleted Type = "skills.bundle.deleted.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -157,6 +161,10 @@ var catalog = map[Type]entry{
 	TenantBudgetCreated: {kind[TenantBudgetPayload](), "The tenant budget was set."},
 	TenantBudgetUpdated: {kind[TenantBudgetPayload](), "The tenant budget was changed."},
 	TenantBudgetDeleted: {kind[TenantBudgetPayload](), "The tenant budget was removed."},
+
+	SkillBundleCreated: {kind[SkillBundlePayload](), "A skill bundle was created."},
+	SkillBundleUpdated: {kind[SkillBundlePayload](), "A skill bundle was changed."},
+	SkillBundleDeleted: {kind[SkillBundlePayload](), "A skill bundle was deleted."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }

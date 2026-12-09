@@ -17,6 +17,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/config"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -51,7 +52,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	redis, err := initStorage(ctx, logger)
+	db, redis, err := initStorage(ctx, logger)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize storage", logging.Field{Key: "error", Value: err.Error()})
 		shutdownObservability()
@@ -63,6 +64,7 @@ func main() {
 	if err != nil {
 		logger.Error(ctx, "failed to initialize marketplace registry", logging.Field{Key: "error", Value: err.Error()})
 		_ = redis.Close()
+		db.Close()
 		shutdownObservability()
 		os.Exit(1)
 	}
@@ -73,7 +75,7 @@ func main() {
 
 	go registry.Watch(backgroundCtx)
 
-	server, register := initServer(backgroundCtx, logger, redis, registry, gh, metrics)
+	server, register := initServer(backgroundCtx, logger, storage.NewPool(db.Pool()), redis, registry, gh, metrics)
 
 	exitCode := run(ctx, logger, server, register, metrics)
 	stopBackground()
@@ -85,6 +87,7 @@ func main() {
 	if err := redis.Close(); err != nil {
 		logger.Error(ctx, "failed to close redis", logging.Field{Key: "error", Value: err.Error()})
 	}
+	db.Close()
 	shutdownObservability()
 	os.Exit(exitCode)
 }
@@ -121,22 +124,30 @@ func initLogger() logging.Logger {
 	return logging.NewLogger()
 }
 
-func initStorage(ctx context.Context, logger logging.Logger) (*storage.RedisClient, error) {
-	cfg, err := storage.LoadRedisConfig()
+// initStorage opens the Postgres pool that holds skill bundles and the Redis
+// client that caches Marketplaces.
+func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *storage.RedisClient, error) {
+	cfg, err := storage.LoadStorageConfig()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	redis, err := storage.NewRedis(ctx, cfg, logger)
+	db, err := storage.New(ctx, &cfg.Postgres, logger)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	logger.Info(ctx, "redis initialized successfully")
-	return redis, nil
+	redis, err := storage.NewRedis(ctx, &cfg.Redis, logger)
+	if err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+
+	logger.Info(ctx, "storage initialized successfully")
+	return db, redis, nil
 }
 
-func initControllers(ctx context.Context, logger logging.Logger, redis *storage.RedisClient, registry *skills.Registry, gh *ghclient.Client) []api.Controller {
+func initControllers(ctx context.Context, logger logging.Logger, pool *storage.Pool, redis *storage.RedisClient, registry *skills.Registry, gh *ghclient.Client) []api.Controller {
 	limits := sc.Current.Marketplace.Limits
 	crawler := skills.NewCrawler(gh, skills.Limits{
 		SkillsPerMarketplace:       limits.SkillsPerMarketplace,
@@ -154,13 +165,24 @@ func initControllers(ctx context.Context, logger logging.Logger, redis *storage.
 	pol.Start(ctx)
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
-	svc := skills.NewService(registry, cache, crawler, sc.Current.CacheTTL(), logger)
+	bundles := skills.NewBundlePostgres(pool)
+	svc := skills.NewService(registry, cache, crawler, sc.Current.CacheTTL(), logger).WithBundles(bundles)
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and
 	// revoked delegation tokens before natural expiry.
 	jtiBlocklist := storage.NewJTIBlocklist(redis)
 
-	return []api.Controller{skills.NewController(logger, svc, verifier, pol, jtiBlocklist, sc.Current.Server.BasePath)}
+	// The operator projects SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
+	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry, svc),
+	}).WithEvents(pool)
+
+	return []api.Controller{
+		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
+		skills.NewBundleController(logger, skills.NewBundleService(bundles, registry, svc, logger), verifier, pol, jtiBlocklist),
+		skills.NewInternalController(bundles, verifier, logger),
+		declared,
+	}
 }
 
 // initScopeRegistration returns a function that registers the skills
@@ -183,7 +205,7 @@ func initScopeRegistration(logger logging.Logger) func(context.Context) error {
 		if err := client.Register(
 			registerCtx,
 			"skills-service",
-			skills.Routes(sc.Current.Server.BasePath),
+			skills.Routes(),
 			skills.Scopes(),
 		); err != nil {
 			return fmt.Errorf("register routes: %w", err)
@@ -196,6 +218,7 @@ func initScopeRegistration(logger logging.Logger) func(context.Context) error {
 func initServer(
 	ctx context.Context,
 	logger logging.Logger,
+	pool *storage.Pool,
 	redis *storage.RedisClient,
 	registry *skills.Registry,
 	gh *ghclient.Client,
@@ -204,7 +227,7 @@ func initServer(
 	apiServer := api.NewAPI(ctx, logger)
 	// Per route, after RoutePattern has set the route on the request context.
 	apiServer.SetMetricsMiddleware(metrics.Middleware())
-	controllers := initControllers(ctx, logger, redis, registry, gh)
+	controllers := initControllers(ctx, logger, pool, redis, registry, gh)
 
 	var register func(context.Context) error
 
@@ -215,7 +238,7 @@ func initServer(
 	server := apiServer.Server(
 		ctx,
 		sc.Current.Server.Port,
-		sc.Current.Server.BasePath,
+		"/",
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(),
 			mw.LoggingMiddleware(logger),
