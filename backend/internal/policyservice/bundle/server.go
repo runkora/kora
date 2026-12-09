@@ -146,6 +146,8 @@ type Server struct {
 	// shared read fails still fails tenants closed from them.
 	lastKnown []string
 	lastVocab []*vocabulary.ScopeEntry
+	// readStart is the index in the sorted tenant list where the next rebuild starts reading.
+	readStart int
 }
 
 // NewServer creates a bundle Server wired to the provided repositories.
@@ -251,7 +253,7 @@ type tenantInputs struct {
 // no successful compile on this pod gets the same at once. Up to
 // tenantReadConcurrency tenants are read at once under the rebuild's deadline.
 // A hung read holds one worker and fails its own tenant. A tenant whose read
-// has not started by the deadline fails too.
+// has not started by the deadline fails too, and the next rebuild reads it first.
 //
 // A failed route table, tenant list or vocabulary read compiles no tenant
 // bundle. The limit is still checked on that tick, from the last good tenant
@@ -300,21 +302,42 @@ func (s *Server) Rebuild(ctx context.Context) error {
 type tenantRead struct {
 	in  tenantInputs
 	err error
+	// unstarted marks a read the deadline cut off before it began.
+	unstarted bool
 }
 
 // readTenants reads every tenant's rows with a bounded number of reads at once.
-// The result is in the order of tenantIDs.
+// The result is in the order of tenantIDs. The reads start at readStart and
+// wrap, and the next rebuild starts at the first read this one did not begin.
+// Under a slow database every tenant is then read within a few rebuilds.
 func (s *Server) readTenants(ctx context.Context, tenantIDs []string) []tenantRead {
-	reads := make([]tenantRead, len(tenantIDs))
+	n := len(tenantIDs)
+	reads := make([]tenantRead, n)
+	if n == 0 {
+		return reads
+	}
+	start := s.readStart % n
 	var g errgroup.Group
 	g.SetLimit(tenantReadConcurrency)
-	for i, tid := range tenantIDs {
+	for j := range n {
+		i := (start + j) % n
 		g.Go(func() error {
-			reads[i].in, reads[i].err = s.readTenant(ctx, tid)
+			// A read that starts after the deadline fails, whatever the repositories do with a done context.
+			if err := ctx.Err(); err != nil {
+				reads[i] = tenantRead{err: fmt.Errorf("read tenant %s: %w", tenantIDs[i], err), unstarted: true}
+				return nil
+			}
+			reads[i].in, reads[i].err = s.readTenant(ctx, tenantIDs[i])
 			return nil
 		})
 	}
 	_ = g.Wait() // Each read's error is in its result.
+	for j := range n {
+		if i := (start + j) % n; reads[i].unstarted {
+			s.readStart = i
+			break
+		}
+	}
 	return reads
 }
 
@@ -465,11 +488,7 @@ func (s *Server) compileTenant(tenantID string, read tenantRead, vocab []*vocabu
 // readTenant reads the rows a tenant's bundles are compiled from.
 func (s *Server) readTenant(ctx context.Context, tenantID string) (tenantInputs, error) {
 	var in tenantInputs
-	// A read that starts after the deadline fails, whatever the repositories do with a done context.
-	err := ctx.Err()
-	if err != nil {
-		return in, fmt.Errorf("read tenant %s: %w", tenantID, err)
-	}
+	var err error
 	if in.grants, _, err = s.grantRepo.ListByTenant(ctx, tenantID, 0, 0); err != nil {
 		return in, fmt.Errorf("list grants for tenant %s: %w", tenantID, err)
 	}
