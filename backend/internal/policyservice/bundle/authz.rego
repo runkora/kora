@@ -923,7 +923,7 @@ principal_all_scopes contains scope if {
 
 # ══ PRINCIPAL SCOPE DETAIL (EXPLAIN) ═════════════════════════════════════════
 #
-# Returns scopes grouped by their source — used by the policy gateway's
+# Returns scopes grouped by their source. Used by the authorization API's
 # GET /v1/policy/scopes/explain endpoint to show administrators where each
 # scope comes from. Each entry includes the grant ID or role name.
 

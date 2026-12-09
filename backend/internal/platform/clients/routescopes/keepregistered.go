@@ -21,7 +21,7 @@ const (
 
 // reregisterInterval is the steady-state cadence, the same for every binary.
 // It renews the registration well inside the policy service's registration expiry.
-// A tick that changes nothing costs one call and no bundle recompile.
+// A tick that changes nothing costs one call and no rebuild.
 const reregisterInterval = 30 * time.Second
 
 // KeepRegistered keeps a service's route table and scope vocabulary published
