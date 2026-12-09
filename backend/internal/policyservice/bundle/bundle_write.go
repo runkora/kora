@@ -28,7 +28,7 @@ func writeBundle(w http.ResponseWriter, r *http.Request, cached *CachedBundle) {
 // etagMatches reports whether an If-None-Match header names etag. The header
 // is a comma-separated list of entity tags, or "*" for any.
 func etagMatches(ifNoneMatch, etag string) bool {
-	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+	for candidate := range strings.SplitSeq(ifNoneMatch, ",") {
 		candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "W/")
 		if candidate == etag || candidate == "*" {
 			return true
