@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
+	"github.com/runkora/kora/backend/internal/policyservice/principalroles"
 	"github.com/runkora/kora/backend/internal/policyservice/roles"
 	"github.com/runkora/kora/backend/internal/policyservice/routes"
 	"github.com/runkora/kora/backend/internal/policyservice/tenantbudget"
@@ -68,6 +71,11 @@ func (noTenantBudget) Get(context.Context, string) (*tenantbudget.TenantBudget, 
 // compiler, route store and bundle cache.
 func newReplica(t *testing.T, g *sharedGrants, routeRepo routeRegistrations) *Service {
 	t.Helper()
+	return newReplicaWithRoles(t, g, routeRepo, nil)
+}
+
+func newReplicaWithRoles(t *testing.T, g *sharedGrants, routeRepo routeRegistrations, pr principalroles.Repository) *Service {
+	t.Helper()
 	registry := filepath.Join(t.TempDir(), "tenants.yaml")
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -75,7 +83,7 @@ func newReplica(t *testing.T, g *sharedGrants, routeRepo routeRegistrations) *Se
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	store := routes.NewStore()
 	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
-	srv := bundle.NewServer(compiler, g, emptyVocab{}, emptyRoles{}, noTenantBudget{}, nil, declarative.NewRegistry(registry), logger)
+	srv := bundle.NewServer(compiler, g, emptyVocab{}, emptyRoles{}, noTenantBudget{}, pr, declarative.NewRegistry(registry), logger)
 	return NewService(g, emptyVocab{}, emptyRoles{}, noTenantBudget{}, srv, store, routeRepo, logger)
 }
 
@@ -178,6 +186,62 @@ func TestRebuild_RevokesLastGrantOfUnregisteredTenant(t *testing.T) {
 	got, want := b.bundleSrv.Compiler().Get("t9"), a.bundleSrv.Compiler().Get("t9")
 	if got.Revision == granted || got.Revision != want.Revision || !bytes.Equal(got.Data, want.Data) {
 		t.Errorf("pod b revision = %s, want %s (granted %s)", got.Revision, want.Revision, granted)
+	}
+}
+
+// flakyPrincipalRoles fails its reads while failing is set.
+type flakyPrincipalRoles struct{ failing atomic.Bool }
+
+var errMembershipRead = errors.New("membership read failed")
+
+func (f *flakyPrincipalRoles) ListByTenant(context.Context, string) (map[string][]string, error) {
+	if f.failing.Load() {
+		return nil, errMembershipRead
+	}
+	return map[string][]string{"u1": {"admin"}}, nil
+}
+
+// TestRebuild_KeepsBundlesWhenMembershipReadFails covers a transient read
+// failure. The pod keeps its last bundles and never serves one without roles.
+func TestRebuild_KeepsBundlesWhenMembershipReadFails(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	pr := &flakyPrincipalRoles{}
+	s := newReplicaWithRoles(t, g, newFakeRouteRepo(), pr)
+	ctx := context.Background()
+	s.Rebuild(ctx)
+	tenant, gateway := s.bundleSrv.Compiler().Get("t1"), s.bundleSrv.Compiler().GetGateway()
+
+	pr.failing.Store(true)
+	s.Rebuild(ctx)
+
+	if got := s.bundleSrv.Compiler().Get("t1"); got != tenant {
+		t.Errorf("tenant bundle replaced after a failed read: %s, want %s", got.Revision, tenant.Revision)
+	}
+	if got := s.bundleSrv.Compiler().GetGateway(); got != gateway {
+		t.Errorf("gateway bundle replaced after a failed read: %s, want %s", got.Revision, gateway.Revision)
+	}
+	if s.recompileAllHealthy || s.gatewayRecompileHealthy {
+		t.Error("a failed rebuild left the recompile health flags set")
+	}
+}
+
+// failingRouteList is a route table that cannot be read.
+type failingRouteList struct{ *fakeRouteRepo }
+
+func (failingRouteList) List(context.Context) ([]*routes.Registration, error) {
+	return nil, errMembershipRead
+}
+
+// TestRebuild_RouteLoadFailureMarksUnhealthy covers an unreadable route table.
+// The next registration then recompiles even if it changes nothing.
+func TestRebuild_RouteLoadFailureMarksUnhealthy(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	s := newReplica(t, g, failingRouteList{newFakeRouteRepo()})
+
+	s.Rebuild(context.Background())
+
+	if s.recompileAllHealthy || s.gatewayRecompileHealthy {
+		t.Error("a failed route load left the recompile health flags set")
 	}
 }
 

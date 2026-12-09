@@ -1083,6 +1083,8 @@ func (s *Service) Rebuild(ctx context.Context) {
 	if err := s.refreshRoutes(ctx); err != nil {
 		s.logger.Error(ctx, "rebuild: load route registrations failed",
 			logging.Field{Key: "error", Value: err.Error()})
+		s.markRecompileAllHealth(false)
+		s.markGatewayRecompileHealth(false)
 		return
 	}
 	s.scheduleRecompileAll(ctx)

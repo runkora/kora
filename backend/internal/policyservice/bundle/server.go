@@ -92,23 +92,17 @@ func (s *Server) KnownTenantIDs(ctx context.Context) ([]string, error) {
 }
 
 // principalRolesForTenant loads the tenant's user→role membership snapshot for
-// the delegator-leg data document. Fails open to an empty map with a log line:
-// a membership read failure must not block bundle compilation — the delegator
-// role leg simply resolves no roles until the next successful recompile
-// (grants and direct-grant delegation remain fully enforced).
-func (s *Server) principalRolesForTenant(ctx context.Context, tenantID string) map[string][]string {
+// the delegator-leg data document. A read failure fails the compile. The cached
+// bundle then stays, and every replica keeps serving the same bytes.
+func (s *Server) principalRolesForTenant(ctx context.Context, tenantID string) (map[string][]string, error) {
 	if s.principalRolesRepo == nil {
-		return nil
+		return nil, nil
 	}
 	pr, err := s.principalRolesRepo.ListByTenant(ctx, tenantID)
 	if err != nil {
-		s.logger.Error(ctx, "bundle compile: failed to list principal roles",
-			logging.Field{Key: "tenant_id", Value: tenantID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		return nil
+		return nil, fmt.Errorf("list principal roles for tenant %s: %w", tenantID, err)
 	}
-	return pr
+	return pr, nil
 }
 
 // Compiler returns the underlying bundle compiler. Used by the stats endpoint
@@ -145,7 +139,10 @@ func (s *Server) RecompileGateway(ctx context.Context) error {
 		}
 		allRoles[tid] = tRoles
 
-		allPrincipalRoles[tid] = s.principalRolesForTenant(ctx, tid)
+		allPrincipalRoles[tid], tErr = s.principalRolesForTenant(ctx, tid)
+		if tErr != nil {
+			return tErr
+		}
 	}
 
 	_, err = s.compiler.CompileGateway(tenantIDs, allGrants, allRoles, vocab, allPrincipalRoles)
@@ -205,7 +202,10 @@ func (s *Server) Recompile(ctx context.Context, tenantID string, vocabEntries []
 		return fmt.Errorf("get tenant budget for tenant %s: %w", tenantID, err)
 	}
 
-	principalRoles := s.principalRolesForTenant(ctx, tenantID)
+	principalRoles, err := s.principalRolesForTenant(ctx, tenantID)
+	if err != nil {
+		return err
+	}
 
 	_, err = s.compiler.Compile(tenantID, tenantGrants, vocabEntries, roleEntries, tb, principalRoles)
 	return err
