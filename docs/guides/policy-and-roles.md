@@ -247,7 +247,7 @@ The edge OPA, the sidecar OPA, and the in-process `ScopeEnforcementMiddleware` r
 
 ### Route Storage
 
-Route registrations persist in the `policy_route_registrations` table. Every policy service replica loads the table before each bundle rebuild. A registration that its service has not renewed for 5 minutes is deleted.
+Route registrations persist in the `policy_route_registrations` table. Every policy service replica loads the table before each bundle rebuild. A registration that falls 5 minutes behind the newest renewal is deleted. Register through `routescopes.KeepRegistered` to renew it every 30 seconds.
 
 The bundle endpoint `GET /api/v1/policy/bundles/{tenant_id}` requires a mesh identity (SPIFFE ID from the mTLS client certificate). A tenant workload may read only its own tenant's bundle, resolved from its namespace through the tenant registry, and gets 403 for any other tenant. System components may read any tenant. Keep STRICT mTLS enabled for `kora-system` in every environment.
 
