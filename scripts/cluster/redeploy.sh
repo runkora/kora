@@ -47,6 +47,7 @@ Flags:
   --build-only      Build and push to localhost:5001; skip the kubectl rollout
   --no-build        Skip build+push; only do the kubectl rollout
   --print-image     Print the image name for <service> and exit
+  --registry-current  Exit 0 when the registry already holds the image to build (identity: with the current CA)
 EOF
 }
 
@@ -416,11 +417,26 @@ pin_workload() {
 
 # ── post-build hooks ──────────────────────────────────────────────────────────
 
-layer_mkcert_ca() {
+require_ca_file() {
   if [ ! -f secrets/mkcert-ca.pem ]; then
-    info "secrets/mkcert-ca.pem not found; skipping CA layer (Dex TLS trust may break)"
-    return 0
+    err "secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex."
+    echo "  Run: make setup-tls" >&2
+    exit 1
   fi
+}
+
+# A registry tag that names the CA file the identity image was built with, so a
+# changed or newly added CA reads as a missing image and gets rebuilt.
+ca_tag() {
+  printf 'ca-%s' "$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"
+}
+
+registry_digest() {
+  docker buildx imagetools inspect "$1" 2>/dev/null | awk '/^Digest:/ {print $2}'
+}
+
+layer_mkcert_ca() {
+  require_ca_file
   log "Layering mkcert CA into kora-identity for local Dex TLS trust..."
   # The base image runs as uid 65532; update-ca-certificates needs root to
   # write /etc/ssl/certs, so switch for that step and drop back.
@@ -436,6 +452,7 @@ TENANT=""
 BUILD_ONLY=0
 NO_BUILD=0
 PRINT_IMAGE=0
+REGISTRY_CURRENT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -444,6 +461,7 @@ while [ $# -gt 0 ]; do
     --build-only) BUILD_ONLY=1; shift ;;
     --no-build) NO_BUILD=1; shift ;;
     --print-image) PRINT_IMAGE=1; shift ;;
+    --registry-current) REGISTRY_CURRENT=1; shift ;;
     --) shift; break ;;
     -*) err "Unknown flag: $1"; usage; exit 2 ;;
     *)
@@ -505,6 +523,24 @@ fi
 if [ "$PRINT_IMAGE" -eq 1 ]; then
   printf '%s\n' "$IMAGE"
   exit 0
+fi
+
+# Exit 0 when the registry holds the image this tree would build. The identity
+# image also has to carry the current CA file: its CA tag must point at :latest,
+# since a tag left by an earlier build with the same CA does not prove :latest has it.
+if [ "$REGISTRY_CURRENT" -eq 1 ]; then
+  docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" >/dev/null 2>&1 || exit 1
+  if [ "$POST_BUILD" = layer_mkcert_ca ]; then
+    require_ca_file
+    latest="$(registry_digest "localhost:5001/$IMAGE:latest")"
+    [ -n "$latest" ] && [ "$latest" = "$(registry_digest "localhost:5001/$IMAGE:$(ca_tag)")" ] || exit 1
+  fi
+  exit 0
+fi
+
+# Fail before the build, not after it, when the identity image has no CA to layer.
+if [ "$POST_BUILD" = layer_mkcert_ca ] && [ "$NO_BUILD" -eq 0 ]; then
+  require_ca_file
 fi
 
 # ── preflight ─────────────────────────────────────────────────────────────────
@@ -570,6 +606,10 @@ if [ "$NO_BUILD" -eq 0 ]; then
   docker tag "$IMAGE:$GIT_SHA" "localhost:5001/$IMAGE:$GIT_SHA"
   docker push --quiet "localhost:5001/$IMAGE:latest"
   docker push --quiet "localhost:5001/$IMAGE:$GIT_SHA"
+  if [ "$POST_BUILD" = layer_mkcert_ca ]; then
+    docker tag "$IMAGE:latest" "localhost:5001/$IMAGE:$(ca_tag)"
+    docker push --quiet "localhost:5001/$IMAGE:$(ca_tag)"
+  fi
   ok "localhost:5001/$IMAGE:{latest,$GIT_SHA}"
 fi
 
@@ -578,10 +618,12 @@ fi
 # a fresh cluster would render digests from the previous registry. Even with
 # NO_BUILD=1 the registry is queried for a deterministic reference.
 # `docker buildx imagetools inspect --format` is unreliable across versions,
-# so grep the default output for the Digest line.
+# so grep the default output for the Digest line. awk reads to the end rather
+# than exiting at the first match: an early exit closes the pipe while buildx
+# is still writing, and under pipefail the script dies with buildx's status 255.
 if [ -n "$VALUES_KEY" ] || { [ "$RESTART" = "true" ] && [ "$WORKLOAD" != "on-demand" ]; }; then
   DIGEST="$(docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" 2>/dev/null \
-    | awk '/^Digest:/ {print $2; exit}')"
+    | awk '/^Digest:/ {print $2}')"
 fi
 
 # Record the pushed digest in local.generated.yaml for subsequent Helmfile renders.

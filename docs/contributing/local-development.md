@@ -10,9 +10,22 @@ Local development runs kora in a k3d cluster on your machine ([kubernetes-only-l
 - nvm
 - Homebrew, on macOS
 
-`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `mkcert`, `k3d`, `kubectl`, and `helm`.
+`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `k3d`, `kubectl`, and `helm`. On macOS it also installs `mkcert`.
 
-It also runs `mkcert -install`, which adds a local CA to your system trust store and prompts for your password once. The CA makes `https://local.runkora.io` trusted in your browser. On Linux without `mkcert`, certificates are skipped and `make up` generates a self-signed fallback.
+It also runs `mkcert -install`. That adds a local CA to your system trust store and prompts for your password once. Your browser then trusts `https://local.runkora.io`.
+
+### Linux
+
+On Linux, `make setup` runs `setup-tls` and writes `secrets/tls.crt`, `secrets/tls.key` and `secrets/mkcert-ca.pem`.
+
+- **With `mkcert` on `PATH`:** `setup-tls` uses it as on macOS. If `mkcert -install` cannot write to the trust store, the script continues and prints a warning. Run `mkcert -install` yourself, then `FORCE=1 make setup-tls` and `docker compose restart dex`.
+- **Without `mkcert`:** `setup-tls` creates a local CA with `openssl`, limited to the local domain (`KORA_LOCAL_DOMAIN`, default `local.runkora.io`) and its subdomains, and signs the server certificate with it. The CA key is deleted after signing. Browsers do not trust this CA.
+
+`mkcert-ca.pem` is the CA that the identity image trusts to verify Dex. `make up` stops when the file is missing, and rebuilds the identity image when the file changes.
+
+With SELinux enforcing, the bind mounts in `docker-compose.yml` use the `z` option to relabel the mounted files. `make dev-up` runs Dex as your user and the key stays mode 600.
+
+The sign-in page fetches Dex's discovery document from `https://dex.<domain>:5556`, where `<domain>` is `KORA_LOCAL_DOMAIN` (default `local.runkora.io`). Without a trusted CA it shows "Unable to reach the identity provider". Open `https://dex.<domain>:5556/dex/.well-known/openid-configuration` once and accept the certificate warning. Installing `mkcert` and trusting its CA removes the warning.
 
 ## Set up
 
@@ -27,7 +40,7 @@ make setup
 - `frontend-install`: Enforces Node 24 and pnpm 10, runs `pnpm install`.
 - `hooks`: Installs the git pre-commit hooks and configures commit signing with your SSH key.
 - `setup-dns`: Verifies `*.local.runkora.io` resolves. It is a public wildcard record. Nothing to configure.
-- `setup-tls`: Generates mkcert TLS certificates for the local domain.
+- `setup-tls`: Generates TLS certificates for the local domain with `mkcert`, or with an `openssl` CA on Linux without it.
 
 ## Start kora
 
@@ -84,7 +97,7 @@ Access tokens last four hours locally, set by `identity.config.accessTokenTtlMin
 
 `$KORA_TOKEN` is not exported into subprocess shells. Read it from the file.
 
-The local certificates come from a private CA. `curl` needs `-k`, and any other client needs the mkcert root or TLS verification off.
+The local certificates come from a private CA. `curl` needs `-k`, and any other client needs `secrets/mkcert-ca.pem` or TLS verification off.
 
 A `403` on a route you expected to reach means your principal lacks its scope. [Policy and roles](../guides/policy-and-roles.md) covers grants, roles, and the `platform-admin` bootstrap.
 

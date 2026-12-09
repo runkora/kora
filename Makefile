@@ -144,10 +144,6 @@ env: ## Generate .env with machine-local secrets (existing .env keeps its values
 setup: env install-tools install-tools-cluster tidy frontend-install hooks setup-dns setup-tls ## Once per machine: generate .env, install tools, git hooks, local DNS and TLS
 	@echo "$(COLOR_GREEN)✓ Setup complete$(COLOR_RESET)"
 	@echo "$(COLOR_BLUE)Next: 'make up'$(COLOR_RESET)"
-	@if [ ! -f secrets/tls.crt ]; then \
-		echo "$(COLOR_YELLOW)Note: TLS certs were not generated (non-macOS without mkcert).$(COLOR_RESET)"; \
-		echo "$(COLOR_YELLOW)      'make dev-up' will generate a self-signed fallback automatically.$(COLOR_RESET)"; \
-	fi
 
 .PHONY: setup-dns
 setup-dns: ## Verify *.local.runkora.io resolves (public wildcard record; no local DNS config needed)
@@ -237,6 +233,7 @@ worktree-list: ## List all active worktrees
 .PHONY: install-tools
 install-tools: ## Install development tools (golangci-lint, gitleaks, buf, protoc-gen-go)
 	@echo "$(COLOR_YELLOW)Installing development tools...$(COLOR_RESET)"
+	@mkdir -p "$$(go env GOPATH)/bin"
 	@echo "  Installing protoc-gen-go $(PROTOC_GEN_GO_VERSION)..."
 	@$(GOCMD) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	@echo "  Installing protoc-gen-go-grpc $(PROTOC_GEN_GO_GRPC_VERSION)..."
@@ -253,7 +250,7 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 	@LINT_INSTALLED=$$(golangci-lint --version 2>&1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1); \
 	if [ "$$LINT_INSTALLED" != "$(GOLANGCI_LINT_VERSION)" ]; then \
 		echo "  Installing golangci-lint $(GOLANGCI_LINT_VERSION) (installed: $${LINT_INSTALLED:-none})..."; \
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_LINT_VERSION); \
+		bash scripts/install-golangci-lint.sh $(GOLANGCI_LINT_VERSION) "$$(go env GOPATH)/bin"; \
 	else \
 		echo "  golangci-lint $(GOLANGCI_LINT_VERSION) already installed"; \
 	fi
@@ -270,6 +267,8 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 		echo "  gitleaks $(GITLEAKS_VERSION) already installed"; \
 	fi
 	@echo "$(COLOR_GREEN)✓ Tools installed$(COLOR_RESET)"
+	@case ":$$PATH:" in *":$$(go env GOPATH)/bin:"*) ;; \
+		*) echo "$(COLOR_YELLOW)! $$(go env GOPATH)/bin is not on PATH. Add it: export PATH=\"$$(go env GOPATH)/bin:\$$PATH\"$(COLOR_RESET)" ;; esac
 
 .PHONY: proto-gen
 proto-gen: ## Generate Go code from proto files (requires buf — run make install-tools first)
@@ -422,9 +421,15 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 		echo "$(COLOR_YELLOW)→ secrets/signing.key not found — generating RSA signing key...$(COLOR_RESET)"; \
 		$(MAKE) --no-print-directory gen-signing-key; \
 	fi
-	@$(MAKE) --no-print-directory setup-tls
+	@# A running Dex keeps the certificate it started with, so remove it when setup-tls replaced the files.
+	@crt_before="$$(cat secrets/tls.crt 2>/dev/null | cksum)"; \
+		$(MAKE) --no-print-directory setup-tls || exit $$?; \
+		if [ "$$crt_before" != "$$(cat secrets/tls.crt 2>/dev/null | cksum)" ]; then docker compose rm -sf dex >/dev/null 2>&1 || true; fi
+	@[ -f secrets/mkcert-ca.pem ] || \
+		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
 	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
-	@docker compose up -d --wait postgres redis glauth dex port-proxy
+	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
+		docker compose up -d --wait postgres redis glauth dex port-proxy
 	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
 	@echo "  Dex OIDC issuer:  https://dex.$(KORA_LOCAL_DOMAIN):5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
@@ -587,10 +592,9 @@ endif
 # puts the kubelet into DiskPressure and evicts the platform. Use `make redeploy`
 # to force a rebuild.
 .PHONY: redeploy-platform-missing
-redeploy-platform-missing: ## Build + push only the platform images absent from the local registry
+redeploy-platform-missing: ## Build + push only the platform images absent from the local registry (identity also when its CA file changed)
 	@for svc in $(REDEPLOY_PLATFORM_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
+		if bash scripts/cluster/redeploy.sh $$svc --registry-current; then \
 			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
 		else \
 			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
@@ -658,7 +662,11 @@ redeploy-platform-bake: ## Build + push every platform service in one parallel d
 		docker push --quiet "localhost:5001/$$img:latest" > /dev/null && \
 		docker push --quiet "localhost:5001/$$img:$$GIT_SHA" > /dev/null && \
 		echo "  ✓ $$img" || exit $$?; \
-	done
+	done; \
+	if [ -f secrets/mkcert-ca.pem ]; then \
+		ca_tag="localhost:5001/kora-identity:ca-$$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"; \
+		docker tag localhost:5001/kora-identity:latest "$$ca_tag" && docker push --quiet "$$ca_tag" > /dev/null || exit $$?; \
+	fi
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Platform images built and pushed via bake$(COLOR_RESET)"
 
@@ -1358,7 +1366,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (mkcert, or an openssl CA on Linux without it). Restart Dex after regenerating: docker compose restart dex
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 
