@@ -67,6 +67,8 @@ type Server struct {
 	logger             logging.Logger
 	// kick holds at most one pending rebuild request. Further kicks coalesce into it.
 	kick chan struct{}
+	// lastInputs holds each tenant's last successfully read rows. Only Rebuild touches it.
+	lastInputs map[string]tenantInputs
 }
 
 // NewServer creates a bundle Server wired to the provided repositories.
@@ -82,6 +84,7 @@ func NewServer(compiler *Compiler, grantRepo grants.Repository, vocabRepo vocabu
 		tenants:            tenants,
 		logger:             logger,
 		kick:               make(chan struct{}, 1),
+		lastInputs:         map[string]tenantInputs{},
 	}
 }
 
@@ -137,7 +140,7 @@ func (s *Server) Run(ctx context.Context, interval time.Duration) {
 		case <-s.kick:
 		}
 		if err := s.Rebuild(ctx); err != nil {
-			s.logger.Error(ctx, "bundle rebuild failed, serving the last good bundles",
+			s.logger.Error(ctx, "bundle rebuild failed in part, the failed bundles keep their last good version",
 				logging.Field{Key: "error", Value: err.Error()})
 		}
 	}
@@ -152,9 +155,12 @@ type tenantInputs struct {
 }
 
 // Rebuild deletes stale route registrations, reads every tenant's rows once,
-// and compiles every tenant bundle and the gateway bundle from that read. A
-// failed read stores nothing and keeps the last good bundles. Two Rebuilds must
-// not run at once: Run calls it, and main calls it once before Run starts.
+// and compiles every tenant bundle and the gateway bundle from that read.
+// Failures are isolated per tenant. A tenant whose read or compile fails keeps
+// its last good bundle, and the gateway bundle uses that tenant's last good
+// rows. Every other tenant still compiles. A failed route, tenant list or
+// vocabulary read stores nothing. Two Rebuilds must not run at once: Run calls
+// it, and main calls it once before Run starts.
 func (s *Server) Rebuild(ctx context.Context) error {
 	if err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL); err != nil {
 		s.logger.Error(ctx, "bundle rebuild: delete stale route registrations failed",
@@ -176,27 +182,36 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	}
 	// A tenant that lost its last grant leaves the known set, and its cached bundle must still drop the grant.
 	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), s.compiler.CachedTenantIDs()...))))
-	inputs := make(map[string]tenantInputs, len(tenantIDs))
+	var errs []error
 	for _, tid := range tenantIDs {
-		if inputs[tid], err = s.readTenant(ctx, tid); err != nil {
-			return err
+		in, readErr := s.readTenant(ctx, tid)
+		if readErr != nil {
+			errs = append(errs, readErr)
+			continue
+		}
+		s.lastInputs[tid] = in
+		if _, compileErr := s.compiler.Compile(tid, in.grants, vocab, in.roles, in.budget, in.principalRoles); compileErr != nil {
+			errs = append(errs, fmt.Errorf("compile bundle for tenant %s: %w", tid, compileErr))
 		}
 	}
 
-	for _, tid := range tenantIDs {
-		in := inputs[tid]
-		if _, err = s.compiler.Compile(tid, in.grants, vocab, in.roles, in.budget, in.principalRoles); err != nil {
-			return err
-		}
-	}
+	// A known tenant never read successfully has no rows to build from and is left out of the gateway bundle.
+	var gatewayTenants []string
 	allGrants := make(map[string][]*grants.Grant, len(known))
 	allRoles := make(map[string][]*roles.RoleEntry, len(known))
 	allPrincipalRoles := make(map[string]map[string][]string, len(known))
 	for _, tid := range known {
-		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = inputs[tid].grants, inputs[tid].roles, inputs[tid].principalRoles
+		in, ok := s.lastInputs[tid]
+		if !ok {
+			continue
+		}
+		gatewayTenants = append(gatewayTenants, tid)
+		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = in.grants, in.roles, in.principalRoles
 	}
-	_, err = s.compiler.CompileGateway(known, allGrants, allRoles, vocab, allPrincipalRoles)
-	return err
+	if _, err = s.compiler.CompileGateway(gatewayTenants, allGrants, allRoles, vocab, allPrincipalRoles); err != nil {
+		errs = append(errs, fmt.Errorf("compile gateway bundle: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 // readTenant reads the rows a tenant's bundles are compiled from.

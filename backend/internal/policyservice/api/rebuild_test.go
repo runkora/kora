@@ -49,6 +49,22 @@ func (g *sharedGrants) ListByTenant(_ context.Context, tenantID string, _, _ int
 	return rows, len(rows), nil
 }
 
+// failingTenantGrants is one replica's view of the shared grants table in which
+// reads of one tenant fail.
+type failingTenantGrants struct {
+	*sharedGrants
+	tenant string
+}
+
+var errGrantRead = errors.New("grant read failed")
+
+func (f failingTenantGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
+	if tenantID == f.tenant {
+		return nil, 0, errGrantRead
+	}
+	return f.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
+}
+
 func (g *sharedGrants) ListDistinctTenants(context.Context) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -70,7 +86,7 @@ func (noTenantBudget) Get(context.Context, string) (*tenantbudget.TenantBudget, 
 
 // newReplica builds one policy-service pod over the shared tables: its own
 // compiler, route store, bundle cache and rebuild loop. pr may be nil.
-func newReplica(t *testing.T, g *sharedGrants, routeRepo *fakeRouteRepo, pr principalroles.Repository) *Service {
+func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository) *Service {
 	t.Helper()
 	registry := filepath.Join(t.TempDir(), "tenants.yaml")
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
@@ -258,8 +274,37 @@ func TestRebuild_KeepsBundlesWhenMembershipReadFails(t *testing.T) {
 	if got := s.bundleSrv.Compiler().Get("t1"); got != tenant {
 		t.Errorf("tenant bundle replaced after a failed read: %s, want %s", got.Revision, tenant.Revision)
 	}
-	if got := s.bundleSrv.Compiler().GetGateway(); got != gateway {
-		t.Errorf("gateway bundle replaced after a failed read: %s, want %s", got.Revision, gateway.Revision)
+	// The gateway bundle is rebuilt from the tenant's last good rows, so its content is unchanged.
+	if got := s.bundleSrv.Compiler().GetGateway(); got.Revision != gateway.Revision || !bytes.Equal(got.Data, gateway.Data) {
+		t.Errorf("gateway bundle changed after a failed read: %s, want %s", got.Revision, gateway.Revision)
+	}
+}
+
+// TestRebuild_IsolatesATenantsFailedRead covers one tenant whose rows cannot
+// be read. Another tenant's revocation still reaches its own bundle and the
+// gateway bundle in the same rebuild.
+func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("ta", &grants.Grant{ID: "ga", TenantID: "ta", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "ua", Scopes: []string{"thing:read"}})
+	g.set("t1", &grants.Grant{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u1", Scopes: []string{"thing:read"}})
+	failing := &failingTenantGrants{sharedGrants: g}
+	routeRepo := newFakeRouteRepo()
+	a, b := newReplica(t, failing, routeRepo, nil), newReplica(t, g, routeRepo, nil)
+	rebuild(t, a)
+	granted := a.bundleSrv.Compiler().Get("ta")
+
+	failing.tenant = "ta"
+	g.set("t1")
+	if err := a.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errGrantRead) {
+		t.Fatalf("rebuild err = %v, want the grant read error", err)
+	}
+	rebuild(t, b)
+
+	if got := a.bundleSrv.Compiler().Get("ta"); got != granted {
+		t.Errorf("the failed tenant's bundle was replaced: %s, want %s", got.Revision, granted.Revision)
+	}
+	if !sameBundles(a, b) {
+		t.Error("the revocation did not reach t1's bundle and the gateway bundle on the replica with the failed read")
 	}
 }
 
