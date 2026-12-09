@@ -597,6 +597,8 @@ export interface Run {
   trace_id?: string | null;
   /** sha256 hex digest of the agent's effective config when the run started; null before its first start attempt. */
   agent_config?: string | null;
+  /** The bundles and skills the run started with. Absent before the run's session is created. */
+  skills?: RunSkills;
   /**
    * Present when a trigger started this run. trigger_name, trigger_kind and delivery_id are
    * omitted when unknown; absent entirely for human-started runs.
@@ -935,6 +937,8 @@ export interface CreateAgentTypeRequest {
   budget?: AgentBudget;
   /** Environments to attach. One is the default. Omit for none (the kora base image). */
   environments?: AgentEnvironment[];
+  /** Slugs of the skill bundles to assign. */
+  bundles?: string[];
 }
 
 /** Request body for POST /api/agents/types/:typeId/runs. */
@@ -1030,6 +1034,8 @@ export interface UpdateAgentTypeRequest {
   mcp_tools?: string[];
   /** Replaces the attached environments. Omit leaves them unchanged. [] detaches all. */
   environments?: AgentEnvironment[];
+  /** Replaces the assigned skill bundles. Omit leaves them unchanged. [] clears them. */
+  bundles?: string[];
 }
 
 // ── Triggers ───────────────────────────────────────────────────────────────
@@ -1704,6 +1710,20 @@ export interface Skill {
 export interface SkillFile {
   path: string;
   content: string;
+}
+
+/** What a run started with: its bundles, and each distinct skill with its commit or why it was not delivered. */
+export interface RunSkills {
+  bundles: { slug: string; name: string; skills: BundleSkillRef[] }[];
+  skills: {
+    marketplace: string;
+    path: string;
+    name?: string;
+    commit?: string;
+    bundles: string[];
+    /** Set for a skill not delivered, such as `marketplace_unavailable`. */
+    error?: string;
+  }[];
 }
 
 /** A skill in a bundle, by its Marketplace slug and folder path. */
