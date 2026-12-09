@@ -103,6 +103,15 @@ type indexedSkill struct {
 	Files []SkillFileInfo `json:"files,omitempty"`
 }
 
+// bytes is the size of every file of the skill, an estimate of its cached size.
+func (s indexedSkill) bytes() int64 {
+	n := s.Size
+	for _, f := range s.Files {
+		n += f.Size
+	}
+	return n
+}
+
 // skillContent is every file of one skill at one commit, as cached in Redis.
 // Files holds each supporting file by path; one that is not text or is over
 // its size is absent. Limits are the crawl limits of the index it was read

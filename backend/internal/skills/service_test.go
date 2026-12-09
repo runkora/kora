@@ -47,6 +47,10 @@ func (c *countingCrawler) FetchSkill(ctx context.Context, m *Marketplace, sha st
 	return c.inner.FetchSkill(ctx, m, sha, s)
 }
 
+func (c *countingCrawler) FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error) {
+	return c.inner.FetchFile(ctx, m, sha, path, size)
+}
+
 func newTestService(t *testing.T, g *fakeGitHub, ms ...*Marketplace) (*Service, *countingCrawler, *memStore) {
 	return newServiceFor(g, time.Hour, ms...)
 }
@@ -271,6 +275,43 @@ func TestGetSkill(t *testing.T) {
 	}
 	if skill, _ := svc.GetSkill(ctx, "example", "team-skills", "skills/docx"); skill.Files == nil {
 		t.Error("a skill with no files returns null files, want []")
+	}
+}
+
+// Once the commit's budget is spent, a skill view reads only SKILL.md and a
+// file view only that file, and nothing is cached.
+func TestGetSkill_OverBudgetReadsOnlyWhatItShows(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	g := sampleRepo()
+	svc, crawler, store := newTestService(t, g, m)
+	ctx := context.Background()
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	store.full = true
+
+	fetches := len(g.fetchedPaths())
+	skill, err := svc.GetSkill(ctx, "example", "team-skills", "skills/pdf")
+	if err != nil || skill.Content != skillMD("pdf", "Read and write PDF files.", "Use pypdf for forms.") || len(skill.Files) != 1 {
+		t.Errorf("GetSkill = %+v, %v", skill, err)
+	}
+	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/SKILL.md"}) {
+		t.Errorf("GetSkill fetched %v, want SKILL.md alone", got)
+	}
+
+	fetches = len(g.fetchedPaths())
+	file, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
+	if err != nil || file.Content != "forms" {
+		t.Errorf("GetSkillFile = %+v, %v", file, err)
+	}
+	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/forms.md"}) {
+		t.Errorf("GetSkillFile fetched %v, want the file alone", got)
+	}
+	if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "other.md"); !errors.Is(err, ErrFileNotFound) {
+		t.Errorf("unlisted file = %v, want ErrFileNotFound", err)
+	}
+	if crawler.skillFetches != 0 || len(store.skills) != 0 {
+		t.Errorf("whole-skill reads %d, cached %d, want none", crawler.skillFetches, len(store.skills))
 	}
 }
 

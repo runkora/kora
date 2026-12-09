@@ -195,6 +195,21 @@ func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, 
 	return nil
 }
 
+// Fits reports whether size more bytes fit the commit's budget. It is checked
+// before a fill so an uncacheable skill is not read whole; SetSkill enforces
+// the budget.
+func (c *Cache) Fits(ctx context.Context, m *Marketplace, sha string, size int64) (bool, error) {
+	if c.fileBudget == 0 {
+		return true, nil
+	}
+	key := cacheKey(m, "head")
+	used, err := c.redis.Client().HGet(ctx, key, budgetField(sha)).Int64()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return false, fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return used+size <= c.fileBudget, nil
+}
+
 // chargeBudget adds size to the commit's counter in m's head and reports
 // whether it fits, with the head's remaining lifetime for the skill entry, so
 // no skill outlives the counter that charged it.
