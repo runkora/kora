@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -24,7 +25,8 @@ import (
 //     result.
 //  6. If a route matches with an empty RequiredScope, pass through —
 //     authentication is sufficient; no scope check is needed. Use this for
-//     "any authenticated caller" routes (e.g. personal data endpoints).
+//     "any authenticated caller" routes (e.g. personal data endpoints). A
+//     caller whose tenant has failed closed is refused here too.
 //
 // basePath is the server's base path (e.g. "/v1"). The middleware prepends it
 // to r.URL.Path before route lookup so the route table can declare absolute
@@ -34,7 +36,7 @@ import (
 // This middleware MUST run after AuthMiddleware (which puts the verified
 // platform claims in context) and DelegationMiddlewareWithBlocklist (which puts parsed
 // delegation claims in context). See docs/adr/2026-06-04-platform-scope-enforcement-middleware.md for the design rationale.
-func ScopeEnforcementMiddleware(eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, logger logging.Logger) Middleware {
+func ScopeEnforcementMiddleware(eval scopeEvaluator, routes []routescopes.RouteScope, basePath string, logger logging.Logger) Middleware {
 	return NewMiddleware(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -55,14 +57,16 @@ func ScopeEnforcementMiddleware(eval policy.Evaluator, routes []routescopes.Rout
 				writeError(w, http.StatusForbidden, "forbidden", "no route match")
 				return
 			}
+			claims, _ := token.ClaimsFromContext(ctx)
 			if requiredScope == "" {
-				// Route matched but is open to any authenticated caller.
-				// AuthMiddleware has already run; no further check needed.
+				// Route matched and is open to any authenticated caller of a
+				// tenant that has not failed closed. AuthMiddleware has already run.
+				if refuseDeniedTenant(ctx, w, eval, claims, logger) {
+					return
+				}
 				next.ServeHTTP(w, r)
 				return
 			}
-
-			claims, _ := token.ClaimsFromContext(ctx)
 
 			// SYSTEM principals are platform services (kora-agents, identity,
 			// etc.) authenticated by SPIFFE/mTLS at the Istio layer. Their
@@ -109,6 +113,42 @@ func ScopeEnforcementMiddleware(eval policy.Evaluator, routes []routescopes.Rout
 			next.ServeHTTP(w, r)
 		})
 	})
+}
+
+// scopeEvaluator is the part of policy.Evaluator scope enforcement calls.
+type scopeEvaluator interface {
+	Check(ctx context.Context, input policy.CheckInput) (policy.Result, error)
+	TenantDenied(ctx context.Context, tenantID string) (bool, error)
+}
+
+// ReasonTenantDenied is the deny reason for a caller whose tenant has failed closed.
+const ReasonTenantDenied = "deny:tenant_denied"
+
+// refuseDeniedTenant writes a 403 and reports true when the caller's tenant has
+// failed closed or its bundle cannot be read. SYSTEM principals carry no tenant
+// and pass, as they do on scoped routes.
+func refuseDeniedTenant(ctx context.Context, w http.ResponseWriter, eval scopeEvaluator, claims *token.PlatformClaims, logger logging.Logger) bool {
+	if claims == nil || claims.Kora.PrincipalType == token.PrincipalTypeSystem || claims.Kora.TenantID == "" {
+		return false
+	}
+	denied, err := eval.TenantDenied(ctx, claims.Kora.TenantID)
+	if err != nil {
+		logger.Error(ctx, "scope enforcement: evaluator failed",
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "tenant_id", Value: claims.Kora.TenantID},
+		)
+		writeError(w, http.StatusForbidden, "forbidden", "policy unavailable")
+		return true
+	}
+	if denied {
+		logger.Warn(ctx, "scope enforcement: denied",
+			logging.Field{Key: "tenant_id", Value: claims.Kora.TenantID},
+			logging.Field{Key: "reason", Value: ReasonTenantDenied},
+		)
+		writeError(w, http.StatusForbidden, "forbidden", ReasonTenantDenied)
+		return true
+	}
+	return false
 }
 
 // splitScope reverses policy.DeriveRequiredScope: it splits a scope string

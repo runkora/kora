@@ -614,6 +614,18 @@ reason := "deny:no_route_match" if {
 	not _route
 }
 
+# A failed-closed tenant is named as the reason unless a bypass, the delegation
+# or the route match decided first. A denied tenant holds no grants and no
+# roles, so no other reason rule can fire alongside this one.
+reason := "deny:tenant_denied" if {
+	_tenant_denied
+	not _is_frontend_request
+	not _is_platform_internal_path
+	not _is_self_enforced_path
+	not _delegation_binding_failed
+	_route
+}
+
 # ══ ROUTE MATCHING ════════════════════════════════════════════════════════════
 #
 # Identical to authz.rego. An exact-method route beats a "*" route, then the

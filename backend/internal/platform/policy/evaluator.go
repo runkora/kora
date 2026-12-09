@@ -63,6 +63,10 @@ type Evaluator interface {
 	// or nil when none is configured. Fails open: returns nil on any error.
 	GetTenantBudget(ctx context.Context, tenantID string) (*TenantBudget, error)
 
+	// TenantDenied reports whether the tenant's bundle marks it failed closed.
+	// A tenant with no bundle is not denied. An unloadable bundle is an error.
+	TenantDenied(ctx context.Context, tenantID string) (bool, error)
+
 	// Start begins background bundle polling. Call once at service startup.
 	Start(ctx context.Context)
 }

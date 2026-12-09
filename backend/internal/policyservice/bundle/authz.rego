@@ -881,6 +881,27 @@ reason := "deny:no_route_match" if {
 	not _route
 }
 
+# A failed-closed tenant is named as the reason unless the token, the
+# delegation or the route match failed first. A denied tenant holds no grants
+# and no roles, so no other reason rule can fire alongside this one.
+reason := "deny:tenant_denied" if {
+	_tenant_denied
+	not _is_platform_internal_path
+	not _delegation_binding_failed
+	not _envoy_request_unmatched
+}
+
+_envoy_request_unmatched if {
+	_is_envoy
+	not _layer1_claims
+}
+
+_envoy_request_unmatched if {
+	_is_envoy
+	not _is_connect
+	not _route
+}
+
 # ══ PRINCIPAL SCOPE PROJECTION ═══════════════════════════════════════════════
 #
 # Collects the complete set of scopes a principal holds — used by the policy

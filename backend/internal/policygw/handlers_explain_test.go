@@ -52,6 +52,8 @@ func (e *scopedEvaluator) GetTenantBudget(_ context.Context, _ string) (*policy.
 	return nil, nil
 }
 
+func (e *scopedEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 func (e *scopedEvaluator) GetBudgetCategories(_ context.Context, _, _, _ string) ([]policy.BudgetCategory, error) {
 	return nil, nil
 }
