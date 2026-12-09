@@ -17,7 +17,7 @@ bundle:
   # Every pod rebuilds every bundle from Postgres on this interval.
   rebuildIntervalSecs: 5
   # A tenant whose rebuild keeps failing serves its last good bundle for this
-  # long, then bundles with no grants or roles until a rebuild succeeds.
+  # long, then bundles that deny its requests until a rebuild succeeds.
   failClosedAfterSecs: 300
 
 observability:
