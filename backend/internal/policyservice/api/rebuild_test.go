@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -734,6 +735,59 @@ func TestRebuild_HungTenantReadFailsOnlyThatTenant(t *testing.T) {
 		t.Errorf("the hung tenant is not denied in the gateway bundle: %s", gw)
 	}
 	assertDenied(t, s.bundleSrv.Compiler().Get("t0").Data, "t0", "u0")
+}
+
+// slowGrants is a grants table whose tenant reads each take readDelay and never hang.
+type slowGrants struct{ *sharedGrants }
+
+const readDelay = 20 * time.Millisecond
+
+func (s slowGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
+	time.Sleep(readDelay)
+	return s.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
+}
+
+// TestRebuild_SlowReadsReachEveryTenant covers a database slow enough that one
+// rebuild reads only part of the tenants before its deadline. The read order
+// rotates, so every tenant is read within a few rebuilds and none fails closed.
+func TestRebuild_SlowReadsReachEveryTenant(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	tenantIDs := make([]string, 40)
+	for i := range tenantIDs {
+		tenantIDs[i] = fmt.Sprintf("t%02d", i)
+		g.set(tenantIDs[i], humanGrant(tenantIDs[i], "u"+tenantIDs[i]))
+	}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplicaFrom(t, replica{grants: slowGrants{g}, routes: newFakeRouteRepo(), clock: clock, timeout: 5 * readDelay})
+	denied := func() []string {
+		var out []string
+		for _, tid := range tenantIDs {
+			if st, _ := s.bundleSrv.TenantStatus(tid); st.State == bundle.StateDenied {
+				out = append(out, tid)
+			}
+		}
+		return out
+	}
+
+	// A fresh pod denies the tenants it has not read yet, until a rebuild reaches them.
+	_ = s.bundleSrv.Rebuild(context.Background())
+	clock.advance(30 * time.Second)
+	for tick := 1; len(denied()) > 0; tick++ {
+		if tick == len(tenantIDs) {
+			t.Fatalf("tenants still unread after %d rebuilds: %v", tick, denied())
+		}
+		_ = s.bundleSrv.Rebuild(context.Background())
+		clock.advance(30 * time.Second)
+	}
+
+	// Slow rebuilds for longer than the fail-closed limit.
+	for range int(failClosedAfter/(30*time.Second)) + 2 {
+		_ = s.bundleSrv.Rebuild(context.Background())
+		if d := denied(); len(d) > 0 {
+			t.Fatalf("tenants failed closed while reads were only slow: %v", d)
+		}
+		clock.advance(30 * time.Second)
+	}
 }
 
 // TestRebuild_EmptyVocabularyKeepsTheLimit covers a shared read that once
