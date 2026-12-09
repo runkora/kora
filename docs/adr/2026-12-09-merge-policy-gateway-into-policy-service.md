@@ -19,13 +19,21 @@ Changing the policy-service bundle cache, the Istio resources, go-spiffe or any 
 
 ---
 
+## Options
+
+1. **Keep `policy-gateway` as its own binary.** No change, but the extra binary, Deployment and in-mesh hop stay.
+2. **Mount the routes on the existing `policy-service` listener (8083).** Simplest, but the tenant network policy admits 8083, so tenant and sandbox pods could reach the authorization API.
+3. **Serve the routes from `policy-service` on a second port.** One binary fewer, and the network policy can keep tenants off the new port. Chosen.
+
+---
+
 ## Decision
 
 The `policy-service` binary serves the policy-gateway routes. `cmd/policy-gateway` is deleted.
 
-**D4. A second port.** `policy-service` mounts `policygw.Controller` on a second listener (`server.gatewayPort`, 8084, base path `/v1`). The first listener (8083) is unchanged. The tenant network policy keeps allowing 8083 only, so tenant and sandbox pods cannot reach the new port. The operator's `tenant_netpol.go` is unchanged. The controller reuses the policy-service evaluator, token verifier and JTI blocklist.
+**D1. A second port.** `policy-service` mounts `policygw.Controller` on a second listener (`server.gatewayPort`, 8084, base path `/v1`). The first listener (8083) is unchanged. The tenant network policy keeps allowing 8083 only, so tenant and sandbox pods cannot reach the new port. The operator's `tenant_netpol.go` is unchanged. The controller reuses the policy-service evaluator, token verifier and JTI blocklist.
 
-**D5. Paths unchanged.** The routes keep their paths. The frontend changes its base URL only: `POLICY_GATEWAY_URL` now points at `kora-policy-service` on port 8084.
+**D2. Paths unchanged.** The routes keep their paths. The frontend changes its base URL only: `POLICY_GATEWAY_URL` now points at `kora-policy-service` on port 8084.
 
 **One replica.** `policy-service` stays at one replica. Its bundle cache is per pod and is refreshed only by writes to that pod (`backend/internal/policyservice/bundle/compiler.go`, `bundle/server.go`).
 
