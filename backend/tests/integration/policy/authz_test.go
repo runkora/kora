@@ -343,8 +343,8 @@ func waitForBundleRefresh(t *testing.T) {
 }
 
 // waitForGatewayBundleRefresh waits long enough for the opa-gateway bundle to
-// refresh. The gateway OPA polls with min=30s / max=60s, so 65s covers a full
-// cycle from the moment the grant is written.
+// refresh. The gateway OPA polls every 15s to 30s by default
+// (opaGateway.bundlePolling), so 65s covers a full cycle with headroom.
 func waitForGatewayBundleRefresh(t *testing.T) {
 	t.Helper()
 	t.Log("waiting 65s for OPA gateway bundle refresh...")

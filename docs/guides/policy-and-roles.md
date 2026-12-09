@@ -253,7 +253,7 @@ The bundle endpoint `GET /api/v1/policy/bundles/{tenant_id}` requires a mesh ide
 
 ## Propagation Timing
 
-Grant writes, role writes, and route registrations trigger a bundle recompile. Enforcement points poll for new bundles every 30 to 60 seconds. A grant or role change, including a revocation, takes effect within one polling cycle.
+Grant writes, role writes, and route registrations trigger a bundle recompile. The edge OPA gateway polls for a new bundle every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). A grant or role change, including a revocation, takes effect within one polling cycle.
 
 ## API Reference
 
