@@ -160,8 +160,7 @@ func realMain() error {
 	gatewayController := policygw.NewController(policygw.NewService(policyEval, logger), verifier, storage.NewJTIBlocklist(redis), logger)
 	gatewayServer := initServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, gatewayController)
 
-	run(ctx, logger, metrics, server, gatewayServer)
-	return nil
+	return run(ctx, logger, metrics, server, gatewayServer)
 }
 
 // selfRegisteredRoutes returns the route → scope bindings the policy service
@@ -276,7 +275,7 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		port,
 		basePath,
 		mw.MiddlewareChain(
-			mw.TracingMiddleware(notTimerPoll(psc.Current.Server.BasePath)),
+			mw.TracingMiddleware(notTimerPoll(basePath)),
 			mw.LoggingMiddleware(logger),
 			// Rewrites /run/{run_id}/… to /… with the run in context, so an agent's
 			// call through the kora MCP carries its run (event spine ADR, section 7).
@@ -300,18 +299,27 @@ func notTimerPoll(basePath string) mw.TraceFilter {
 	}
 }
 
-func run(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, servers ...*http.Server) {
+// run serves every server until ctx is done, then shuts them down. A server
+// that cannot bind or stops serving ends the process with an error, so a pod
+// never stays Ready with one of its listeners down.
+func run(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, servers ...*http.Server) error {
+	serveErr := make(chan error, len(servers))
 	for _, server := range servers {
 		go func() {
 			logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
 			if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				logger.Error(ctx, "Failed to start server", logging.Field{Key: "error", Value: err.Error()})
+				logger.Error(ctx, "Failed to start server", logging.Field{Key: "addr", Value: server.Addr}, logging.Field{Key: "error", Value: err.Error()})
+				serveErr <- fmt.Errorf("serve %s: %w", server.Addr, err)
 			}
 		}()
 	}
 	metrics.Start(ctx, logger)
 
-	<-ctx.Done()
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case runErr = <-serveErr:
+	}
 	logger.Info(ctx, "Shutting down policy service...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), psc.Current.ShutdownTimeout())
@@ -325,4 +333,5 @@ func run(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bo
 	metrics.StopServer(shutdownCtx, logger)
 
 	logger.Info(ctx, "Policy service shutdown complete")
+	return runErr
 }

@@ -1,6 +1,6 @@
 # Policy Gateway and Authorisation Model
 
-**Status:** Accepted (Amended 2026-11-08)  
+**Status:** Accepted (Amended 2026-11-08; amended 2026-12-09: the `policy-gateway` binary is merged into `policy-service`, see [the merge ADR](2026-12-09-merge-policy-gateway-into-policy-service.md))  
 **Date:** 2026-04-14
 **Deciders:** Engineering Team  
 **Technical Story:** Defining how authorisation policy is expressed, stored, distributed, and enforced across all principal-to-resource communication on the kora platform — and establishing the architectural model that governs what every principal is permitted to do.
@@ -385,7 +385,7 @@ The `Evaluator` implementation:
 `CheckInput` carries `*token.PlatformClaims` (already validated by the service's auth middleware), an optional `*DelegationClaims`, and the resource attributes. The library constructs the OPA input document internally. Callers have no knowledge of OPA, bundle format, or polling mechanics.
 
 **`cmd/policy-gateway` utility server (non-enforcement):**  
-The `policy-gateway` binary continues to exist but is no longer on any enforcement hot path. It hosts the HTTP `Check`/`Query` API as a utility interface for non-Go consumers (services in other languages, the frontend BFF, operator tooling). It also embeds `internal/platform/policy` for its own evaluation. It is not a dependency of any Go platform service for enforcement purposes.
+*Amended 2026-12-09: these routes are now served by `policy-service` on a second port and `cmd/policy-gateway` is deleted.* The `policy-gateway` binary continued to exist but was no longer on any enforcement hot path. It hosts the HTTP `Check`/`Query` API as a utility interface for non-Go consumers (services in other languages, the frontend BFF, operator tooling). It also embeds `internal/platform/policy` for its own evaluation. It is not a dependency of any Go platform service for enforcement purposes.
 
 ### Token Validation
 
@@ -664,7 +664,7 @@ An importable Go library, not a binary. Embedded directly in owned service proce
 A purpose-built OPA image injected as a sidecar into agent pods via an Istio injection template. Not a kora-owned binary. Polls the policy-service bundle endpoint directly. Serves the ext_authz gRPC protocol on `localhost:9191`.
 
 **Policy Gateway (`cmd/policy-gateway`) — utility HTTP API only**  
-A thin HTTP server wrapping `internal/platform/policy`. Provides `POST /v1/policy/check` and `POST /v1/policy/query` for non-Go consumers (frontend BFF, future non-Go services, operator tooling). Not a dependency of any Go platform service for enforcement. Not on any hot path.
+*Amended 2026-12-09: this server now runs inside `policy-service` on a second port; `cmd/policy-gateway` no longer exists.* A thin HTTP server wrapping `internal/platform/policy`. Provides `POST /v1/policy/check` and `POST /v1/policy/query` for non-Go consumers (frontend BFF, future non-Go services, operator tooling). Not a dependency of any Go platform service for enforcement. Not on any hot path.
 
 ### Package Structure
 
