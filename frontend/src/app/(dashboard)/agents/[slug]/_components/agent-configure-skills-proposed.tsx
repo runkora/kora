@@ -53,7 +53,7 @@ export function AgentConfigureSkillsProposed({
     <Modal open onClose={() => undefined} size="builder">
       <ModalHeader
         title="Configuration"
-        description={`${agentName} · ${agentSlug}`}
+        description={`${agentName} (${agentSlug})`}
         titleAccessory={
           readOnly ? (
             <Badge variant="reserved" size="sm" shape="pill">
