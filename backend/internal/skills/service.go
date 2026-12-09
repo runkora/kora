@@ -87,13 +87,13 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 		if err != nil {
 			return nil, err
 		}
-		f, failed, err := s.cache.GetFailure(ctx, m)
+		f, failed, err := s.failure(ctx, m)
 		if err != nil {
 			return nil, err
 		}
 		// A Marketplace that fails closed, for a missing key or a cached
 		// non-transient failure, reports no sync state.
-		closed := m.tokens == nil || (failed && f.Source == m.source() && !f.Transient)
+		closed := m.tokens == nil || (failed && !f.Transient)
 		if ok && head.Source == m.source() && !closed {
 			summary.Commit, summary.SyncedAt, summary.SkillCount = &head.SHA, &head.SyncedAt, &head.SkillCount
 		}
