@@ -77,7 +77,7 @@ func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []Skill
 			sv, err = s.withIndex(ctx, m, sv, false)
 		}
 		if err != nil {
-			s.logFillFailure(ctx, m, "", err)
+			s.logBundleFailure(ctx, "failed to read a marketplace for a bundle fill", m, "", err)
 			continue
 		}
 		paths := make([]string, 0, len(byMarketplace[m.Slug]))
@@ -97,12 +97,12 @@ const staleCommitTTL = 15 * time.Minute
 func (s *Service) fillCommit(ctx context.Context, m *Marketplace, sv served, previous string) {
 	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
 	if err != nil {
-		s.logFillFailure(ctx, m, "", err)
+		s.logBundleFailure(ctx, "failed to list bundled skills", m, "", err)
 		return
 	}
 	if previous != "" && len(paths) > 0 {
 		if err := s.cache.ExpireSkills(ctx, m, previous, paths, staleCommitTTL); err != nil {
-			s.logFillFailure(ctx, m, "", err)
+			s.logBundleFailure(ctx, "failed to expire the previous commit's bundled skills", m, "", err)
 		}
 	}
 	s.fillPaths(ctx, m, sv, paths)
@@ -122,12 +122,12 @@ func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, path
 		fits, err := s.cache.Fits(ctx, m, sv.head.SHA, skill.bytes(), true)
 		if err != nil || !fits {
 			if err != nil {
-				s.logFillFailure(ctx, m, skill.Path, err)
+				s.logBundleFailure(ctx, "failed to read the bundle budget", m, skill.Path, err)
 			}
 			continue
 		}
 		if _, err := s.fillShared(ctx, m, sv.head, skill, true); err != nil {
-			s.logFillFailure(ctx, m, skill.Path, err)
+			s.logBundleFailure(ctx, "failed to fill bundled skill", m, skill.Path, err)
 		}
 	}
 }
@@ -140,14 +140,14 @@ func (s *Service) isBundled(ctx context.Context, m *Marketplace, path string) bo
 	}
 	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
 	if err != nil {
-		s.logFillFailure(ctx, m, path, err)
+		s.logBundleFailure(ctx, "failed to list bundled skills", m, path, err)
 		return false
 	}
 	return slices.Contains(paths, path)
 }
 
-func (s *Service) logFillFailure(ctx context.Context, m *Marketplace, path string, err error) {
-	s.logger.Warn(ctx, "failed to fill bundled skill",
+func (s *Service) logBundleFailure(ctx context.Context, msg string, m *Marketplace, path string, err error) {
+	s.logger.Warn(ctx, msg,
 		logging.Field{Key: "tenant", Value: m.TenantID},
 		logging.Field{Key: "marketplace", Value: m.Slug},
 		logging.Field{Key: "path", Value: path},

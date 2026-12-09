@@ -68,13 +68,16 @@ func TestPostgres_BundleWritesRecordEvents(t *testing.T) {
 			t.Errorf("a taken slug = %v, want ErrBundleExists", err)
 		}
 
-		next := *created
-		next.Name = "Reviews"
-		if _, err := r.UpdateBundle(ctx, next); err != nil {
+		rename := func(b *Bundle) error { b.Name = "Reviews"; return nil }
+		if _, err := r.UpdateBundle(ctx, tenant, "review", rename); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.UpdateBundle(ctx, next); err != nil {
+		if _, err := r.UpdateBundle(ctx, tenant, "review", rename); err != nil {
 			t.Fatal(err)
+		}
+		refused := errors.New("refused")
+		if _, err := r.UpdateBundle(ctx, tenant, "review", func(*Bundle) error { return refused }); !errors.Is(err, refused) {
+			t.Errorf("an apply error = %v", err)
 		}
 		if err := r.DeleteBundle(ctx, tenant, "review"); err != nil {
 			t.Fatal(err)
@@ -118,9 +121,7 @@ func TestPostgres_DeclaredBundles(t *testing.T) {
 		if err != nil || put == nil || put.Source != declarative.SourceCRD || put.Repository != declared.Repository {
 			t.Fatalf("put = %+v, %v", put, err)
 		}
-		next := *put
-		next.Name = "API edit"
-		if _, err := r.UpdateBundle(ctx, next); !errors.Is(err, declarative.ErrManagedByResource) {
+		if _, err := r.UpdateBundle(ctx, tenant, "gitops", func(b *Bundle) error { b.Name = "API edit"; return nil }); !errors.Is(err, declarative.ErrManagedByResource) {
 			t.Errorf("API update of a declared bundle = %v", err)
 		}
 		if err := r.DeleteBundle(ctx, tenant, "gitops"); !errors.Is(err, declarative.ErrManagedByResource) {

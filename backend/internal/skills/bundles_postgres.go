@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -92,21 +93,27 @@ func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, e
 	return out, err
 }
 
-// UpdateBundle writes the name, description and skills of an API bundle. A
-// declared bundle returns declarative.ErrManagedByResource.
-func (r *BundlePostgres) UpdateBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, encErr := json.Marshal(b.Skills)
-	if encErr != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
-	}
+// UpdateBundle locks an API bundle, lets apply change its name, description and
+// skills, and writes them. An apply error aborts the write. A declared bundle
+// returns declarative.ErrManagedByResource.
+func (r *BundlePostgres) UpdateBundle(ctx context.Context, tenantID, slug string, apply func(*Bundle) error) (*Bundle, error) {
 	var out *Bundle
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.get(ctx, b.TenantID, b.Slug, "FOR UPDATE")
+		before, err := r.get(ctx, tenantID, slug, "FOR UPDATE")
 		if err != nil {
 			return err
 		}
 		if before.Source != declarative.SourceAPI {
 			return declarative.ErrManagedByResource
+		}
+		b := *before
+		b.Skills = slices.Clone(before.Skills)
+		if err = apply(&b); err != nil {
+			return err
+		}
+		skills, err := json.Marshal(b.Skills)
+		if err != nil {
+			return fmt.Errorf("encode bundle skills: %w", err)
 		}
 		updated, err := scanBundle(r.pool.QueryRow(ctx, `
 			UPDATE skill_bundles SET name = $2, description = $3, skills = $4, updated_at = now()
@@ -202,7 +209,11 @@ func (r *BundlePostgres) ListDeclaredBundles(ctx context.Context, tenantID strin
 	if err != nil {
 		return nil, fmt.Errorf("query declared skill bundles: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[declarative.Declared])
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[declarative.Declared])
+	if err != nil {
+		return nil, fmt.Errorf("read declared skill bundles: %w", err)
+	}
+	return out, nil
 }
 
 // BundledPaths returns the paths the tenant's bundles reference in marketplace.
@@ -213,7 +224,11 @@ func (r *BundlePostgres) BundledPaths(ctx context.Context, tenantID, marketplace
 	if err != nil {
 		return nil, fmt.Errorf("query bundled skill paths: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read bundled skill paths: %w", err)
+	}
+	return out, nil
 }
 
 // BundleSlugs returns the slugs of the tenant's bundles in order.
@@ -222,7 +237,11 @@ func (r *BundlePostgres) BundleSlugs(ctx context.Context, tenantID string) ([]st
 	if err != nil {
 		return nil, fmt.Errorf("query skill bundle slugs: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read skill bundle slugs: %w", err)
+	}
+	return out, nil
 }
 
 // publishUpdate records an updated event when a payload field changed.

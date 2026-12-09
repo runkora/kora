@@ -44,8 +44,8 @@ type Bundle struct {
 	UpdatedAt          time.Time
 }
 
-// BundleSkill is one skill of a bundle as the API returns it. Skill, Ref and
-// Commit are empty while the skill's Marketplace cannot be read.
+// BundleSkill is one skill of a bundle as the API returns it. Skill and Commit
+// are empty while the skill's Marketplace cannot be read.
 type BundleSkill struct {
 	Marketplace string        `json:"marketplace"`
 	Path        string        `json:"path"`
@@ -97,7 +97,7 @@ type bundleStore interface {
 	ListBundles(ctx context.Context, tenantID string) ([]Bundle, error)
 	GetBundle(ctx context.Context, tenantID, slug string) (*Bundle, error)
 	CreateBundle(ctx context.Context, b Bundle) (*Bundle, error)
-	UpdateBundle(ctx context.Context, b Bundle) (*Bundle, error)
+	UpdateBundle(ctx context.Context, tenantID, slug string, apply func(*Bundle) error) (*Bundle, error)
 	DeleteBundle(ctx context.Context, tenantID, slug string) error
 }
 
@@ -164,38 +164,51 @@ func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req C
 		return BundleView{}, err
 	}
 	s.fill(ctx, tenantID, created.Skills)
-	return s.describeOne(ctx, *created)
+	return s.writtenView(ctx, *created), nil
 }
 
-// UpdateBundle changes an API bundle and fills the skills it adds. A declared
-// bundle is refused with declarative.ErrManagedByResource.
+// UpdateBundle changes an API bundle and fills the skills it adds. The fields
+// merge under the row lock. Only the Marketplaces of added skills are checked.
+// A declared bundle is refused with declarative.ErrManagedByResource.
 func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string, req UpdateBundleRequest) (BundleView, error) {
-	current, err := s.store.GetBundle(ctx, tenantID, slug)
+	var before []SkillRef
+	updated, err := s.store.UpdateBundle(ctx, tenantID, slug, func(b *Bundle) error {
+		before = slices.Clone(b.Skills)
+		if req.Name != nil {
+			b.Name = *req.Name
+		}
+		if req.Description != nil {
+			b.Description = *req.Description
+		}
+		if req.Skills != nil {
+			b.Skills = nonNilRefs(*req.Skills)
+		}
+		if err := validateBundle(*b); err != nil {
+			return err
+		}
+		return checkMarketplaces(s.registry, tenantID, addedRefs(before, b.Skills))
+	})
 	if err != nil {
 		return BundleView{}, err
 	}
-	if current.Source == declarative.SourceCRD {
-		return BundleView{}, declarative.ErrManagedByResource
+	s.fill(ctx, tenantID, addedRefs(before, updated.Skills))
+	return s.writtenView(ctx, *updated), nil
+}
+
+// writtenView describes a bundle that is already stored. A describe failure
+// is logged and the skills are returned without catalog fields, so a
+// committed write never answers as failed.
+func (s *BundleService) writtenView(ctx context.Context, b Bundle) BundleView {
+	v, err := s.describeOne(ctx, b)
+	if err == nil {
+		return v
 	}
-	next := *current
-	if req.Name != nil {
-		next.Name = *req.Name
+	s.logger.Warn(ctx, "failed to describe a written skill bundle", logging.Field{Key: "slug", Value: b.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	v = view(b, nil)
+	for _, ref := range b.Skills {
+		v.Skills = append(v.Skills, BundleSkill{Marketplace: ref.Marketplace, Path: ref.Path})
 	}
-	if req.Description != nil {
-		next.Description = *req.Description
-	}
-	if req.Skills != nil {
-		next.Skills = nonNilRefs(*req.Skills)
-	}
-	if err = s.validate(next); err != nil {
-		return BundleView{}, err
-	}
-	updated, err := s.store.UpdateBundle(ctx, next)
-	if err != nil {
-		return BundleView{}, err
-	}
-	s.fill(ctx, tenantID, addedRefs(current.Skills, updated.Skills))
-	return s.describeOne(ctx, *updated)
+	return v
 }
 
 // DeleteBundle deletes an API bundle. A declared bundle is refused.
