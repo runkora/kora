@@ -377,10 +377,17 @@ func tenantSubject(tenantID string) logging.Field {
 // last good bundle inside the limit, deny-all past it or with no good compile.
 func (s *Server) servingOnFailure(tenantID string, now time.Time) logging.Field {
 	serving := "deny-all"
-	if last, ok := s.lastCompiled[tenantID]; ok && now.Sub(last) <= s.timing.FailClosedAfter {
+	if s.withinLimit(tenantID, now) {
 		serving = "last good bundle"
 	}
 	return logging.Field{Key: "serving", Value: serving}
+}
+
+// withinLimit reports whether a tenant's last successful compile on this pod
+// is recent enough for it to keep serving that bundle. A tenant with none is not.
+func (s *Server) withinLimit(tenantID string, now time.Time) bool {
+	last, ok := s.lastCompiled[tenantID]
+	return ok && now.Sub(last) <= s.timing.FailClosedAfter
 }
 
 // streakKey is a subject's key in streaks.
@@ -415,8 +422,7 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 	var errs []error
 	denied := map[string]bool{}
 	for _, tid := range tenantIDs {
-		last, ok := s.lastCompiled[tid]
-		if ok && now.Sub(last) <= s.timing.FailClosedAfter {
+		if s.withinLimit(tid, now) {
 			if s.closed[tid] {
 				delete(s.closed, tid)
 				s.logger.Info(ctx, "bundle rebuild: the tenant's bundles allow its requests again",
@@ -428,7 +434,7 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 		if !s.closed[tid] {
 			s.closed[tid] = true
 			lastCompiled := "never"
-			if ok {
+			if last, ok := s.lastCompiled[tid]; ok {
 				lastCompiled = last.UTC().Format(time.RFC3339)
 			}
 			s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now deny its requests",
