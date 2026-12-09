@@ -146,6 +146,11 @@ func TestGetTree(t *testing.T) {
 		if r.URL.Path != "/repos/org/repo/git/trees/abc" || r.URL.Query().Get("recursive") != "1" {
 			t.Errorf("request = %s", r.URL)
 		}
+		if r.Header.Get("If-None-Match") == `W/"tree"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `W/"tree"`)
 		switch r.Header.Get("Authorization") {
 		case "Bearer truncated":
 			_, _ = w.Write([]byte(`{"tree":[],"truncated":true}`))
@@ -156,14 +161,17 @@ func TestGetTree(t *testing.T) {
 	defer server.Close()
 	client := NewClient(server.URL, logging.NewLogger())
 
-	got, err := client.GetTree(context.Background(), "t", "org", "repo", "abc")
+	got, etag, err := client.GetTree(context.Background(), "t", "org", "repo", "abc", "")
 	if err != nil {
 		t.Fatalf("GetTree: %v", err)
 	}
-	if len(got) != 2 || got[0] != (TreeEntry{Path: "a/SKILL.md", Type: "blob", Size: 12}) {
-		t.Errorf("GetTree = %+v", got)
+	if len(got) != 2 || got[0] != (TreeEntry{Path: "a/SKILL.md", Type: "blob", Size: 12}) || etag != `W/"tree"` {
+		t.Errorf("GetTree = %+v, %q", got, etag)
 	}
-	if _, err := client.GetTree(context.Background(), "truncated", "org", "repo", "abc"); !errors.Is(err, ErrTreeTruncated) {
+	if _, _, err := client.GetTree(context.Background(), "t", "org", "repo", "abc", etag); !errors.Is(err, ErrNotModified) {
+		t.Errorf("GetTree with a current ETag = %v, want ErrNotModified", err)
+	}
+	if _, _, err := client.GetTree(context.Background(), "truncated", "org", "repo", "abc", ""); !errors.Is(err, ErrTreeTruncated) {
 		t.Errorf("truncated tree = %v, want ErrTreeTruncated", err)
 	}
 }
@@ -173,7 +181,7 @@ func TestGetTree_OverTheByteCap(t *testing.T) {
 		_, _ = w.Write([]byte(`{"tree":[{"path":"` + strings.Repeat("a", maxTreeBytes) + `","type":"blob"}]}`))
 	}))
 	defer server.Close()
-	if _, err := NewClient(server.URL, logging.NewLogger()).GetTree(context.Background(), "t", "org", "repo", "abc"); !errors.Is(err, ErrTreeTruncated) {
+	if _, _, err := NewClient(server.URL, logging.NewLogger()).GetTree(context.Background(), "t", "org", "repo", "abc", ""); !errors.Is(err, ErrTreeTruncated) {
 		t.Errorf("GetTree over the cap = %v, want ErrTreeTruncated", err)
 	}
 }
@@ -192,6 +200,7 @@ func TestResolveRef(t *testing.T) {
 		{name: "unknown ref", status: http.StatusUnprocessableEntity, wantErr: ErrNotFound},
 		{name: "not a SHA", status: http.StatusOK, body: "<html>", wantErr: ErrBadCommit},
 		{name: "outage", status: http.StatusBadGateway, wantErr: ErrUnavailable},
+		{name: "current ETag", status: http.StatusNotModified, wantErr: ErrNotModified},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,20 +208,24 @@ func TestResolveRef(t *testing.T) {
 				if r.URL.EscapedPath() != "/repos/org/repo/commits/release%2F1" || r.Header.Get("Accept") != "application/vnd.github.sha" {
 					t.Errorf("request = %s Accept %q", r.URL.EscapedPath(), r.Header.Get("Accept"))
 				}
+				if r.Header.Get("If-None-Match") != `"sent"` {
+					t.Errorf("If-None-Match = %q, want the ETag sent", r.Header.Get("If-None-Match"))
+				}
+				w.Header().Set("ETag", `"ref"`)
 				w.WriteHeader(tt.status)
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer server.Close()
 
-			got, err := NewClient(server.URL, logging.NewLogger()).ResolveRef(context.Background(), "t", "org", "repo", "release/1")
+			got, etag, err := NewClient(server.URL, logging.NewLogger()).ResolveRef(context.Background(), "t", "org", "repo", "release/1", `"sent"`)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Errorf("ResolveRef error = %v, want %v", err, tt.wantErr)
 				}
 				return
 			}
-			if err != nil || got != tt.want {
-				t.Errorf("ResolveRef = %q, %v; want %q", got, err, tt.want)
+			if err != nil || got != tt.want || etag != `"ref"` {
+				t.Errorf("ResolveRef = %q, %q, %v; want %q", got, etag, err, tt.want)
 			}
 		})
 	}
@@ -234,7 +247,7 @@ func TestGetTreeUnavailable(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := NewClient(server.URL, logging.NewLogger()).GetTree(context.Background(), "test-token", "org", "repo", "main")
+			_, _, err := NewClient(server.URL, logging.NewLogger()).GetTree(context.Background(), "test-token", "org", "repo", "main", "")
 			if !errors.Is(err, ErrUnexpectedStatus) {
 				t.Fatalf("GetTree error = %v, want wrapped ErrUnexpectedStatus", err)
 			}
@@ -277,7 +290,7 @@ func TestRateLimitIsDistinguished(t *testing.T) {
 func TestRefusedCredentialIsUnauthorized(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
-		_, err := NewClient(server.URL, logging.NewLogger()).ResolveRef(context.Background(), "t", "o", "r", "main")
+		_, _, err := NewClient(server.URL, logging.NewLogger()).ResolveRef(context.Background(), "t", "o", "r", "main", "")
 		server.Close()
 		if !errors.Is(err, ErrUnauthorized) || errors.Is(err, ErrUnavailable) {
 			t.Errorf("status %d = %v, want ErrUnauthorized only", status, err)

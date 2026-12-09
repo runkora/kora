@@ -39,20 +39,23 @@ type marketplaceFinder interface {
 
 // skillStore is the cache surface the service uses.
 type skillStore interface {
-	GetList(ctx context.Context, m *Marketplace) (skillList, bool, error)
-	SetList(ctx context.Context, m *Marketplace, list skillList) error
+	GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error)
+	GetIndex(ctx context.Context, m *Marketplace, sha string) ([]indexedSkill, bool, error)
+	GetSearch(ctx context.Context, m *Marketplace, sha string) (map[string][]string, bool, error)
+	SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error
+	KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error
+	GetSkill(ctx context.Context, m *Marketplace, sha, path string) (skillContent, bool, error)
+	SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
-	GetFile(ctx context.Context, m *Marketplace, sha, path string) (string, bool, error)
-	SetFile(ctx context.Context, m *Marketplace, sha, path, content string) error
 }
 
 // skillCrawler is the crawler surface the service uses.
 type skillCrawler interface {
-	Crawl(ctx context.Context, m *Marketplace) (skillList, error)
-	ResolveCommit(ctx context.Context, m *Marketplace) (string, error)
-	Reusable(list skillList) bool
-	FetchFile(ctx context.Context, m *Marketplace, sha string, skill skillRecord, file SkillFileInfo) (string, error)
+	ResolveCommit(ctx context.Context, m *Marketplace, etag string) (string, string, error)
+	Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error)
+	Reusable(head marketplaceHead) bool
+	FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error)
 }
 
 // Service serves a tenant's Marketplaces from the cache, crawling on a miss.
@@ -65,8 +68,8 @@ type Service struct {
 	flights  singleflight.Group
 }
 
-// NewService returns a Service that crawls a Marketplace again, or checks its
-// commit, once its list is older than freshFor.
+// NewService returns a Service that checks a Marketplace's commit once the
+// last check is older than freshFor.
 func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawler, freshFor time.Duration, logger logging.Logger) *Service {
 	return &Service{registry: registry, cache: cache, crawler: crawler, freshFor: freshFor, logger: logger}
 }
@@ -78,7 +81,7 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 	out := make([]MarketplaceSummary, 0, len(ms))
 	for _, m := range ms {
 		summary := MarketplaceSummary{Slug: m.Slug, Origin: m.Origin, Name: m.Repo, Repository: m.Repository(), Ref: m.Ref}
-		list, ok, err := s.cache.GetList(ctx, m)
+		head, ok, err := s.cache.GetHead(ctx, m)
 		if err != nil {
 			return nil, err
 		}
@@ -89,9 +92,8 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 		// A Marketplace that fails closed, for a missing key or a cached
 		// non-transient failure, reports no sync state.
 		closed := m.tokens == nil || (failed && f.Source == m.source() && !f.Transient)
-		if ok && list.Source == m.source() && !closed {
-			count, synced := len(list.Skills), list.SyncedAt
-			summary.Commit, summary.SyncedAt, summary.SkillCount = &list.SHA, &synced, &count
+		if ok && head.Source == m.source() && !closed {
+			summary.Commit, summary.SyncedAt, summary.SkillCount = &head.SHA, &head.SyncedAt, &head.SkillCount
 		}
 		out = append(out, summary)
 	}
@@ -108,7 +110,7 @@ type SkillQuery struct {
 	Limit       int
 }
 
-// failedMarketplace is a Marketplace whose list could not be read.
+// failedMarketplace is a Marketplace whose index could not be read.
 type failedMarketplace struct {
 	slug string
 	err  error
@@ -123,12 +125,12 @@ func (s *Service) ListSkills(ctx context.Context, tenantID string, q SkillQuery)
 	if err != nil {
 		return SkillPage{}, nil, err
 	}
-	lists, errs := s.readLists(ctx, ms)
+	query := strings.ToLower(strings.TrimSpace(q.Search))
+	searching := utf8.RuneCountInString(query) >= minSearchLength
+	indexes, errs := s.readIndexes(ctx, ms, searching)
 
 	var failed []failedMarketplace
 	var matches []SkillSummary
-	query := strings.ToLower(strings.TrimSpace(q.Search))
-	searching := utf8.RuneCountInString(query) >= minSearchLength
 	for i, m := range ms {
 		if err := errs[i]; err != nil {
 			if q.Marketplace != "" || !isMarketplaceFailure(err) {
@@ -137,9 +139,9 @@ func (s *Service) ListSkills(ctx context.Context, tenantID string, q SkillQuery)
 			failed = append(failed, failedMarketplace{slug: m.Slug, err: err})
 			continue
 		}
-		for _, r := range lists[i].Skills {
-			if (q.Keys == nil || keys[m.Slug][r.Path]) && (!searching || matchesSearch(r, query)) {
-				matches = append(matches, summarize(m.Slug, r))
+		for _, skill := range indexes[i].index {
+			if (q.Keys == nil || keys[m.Slug][skill.Path]) && (!searching || matchesSearch(indexes[i].search[skill.Path], query)) {
+				matches = append(matches, skill.SkillSummary)
 			}
 		}
 	}
@@ -183,16 +185,23 @@ func (s *Service) selectMarketplaces(tenantID string, q SkillQuery, keys map[str
 	return ms, nil
 }
 
-// readLists reads every Marketplace's list concurrently.
-func (s *Service) readLists(ctx context.Context, ms []*Marketplace) ([]skillList, []error) {
-	lists := make([]skillList, len(ms))
+// readIndexes reads every Marketplace's index, and its search fields when
+// searching, concurrently.
+func (s *Service) readIndexes(ctx context.Context, ms []*Marketplace, search bool) ([]served, []error) {
+	out := make([]served, len(ms))
 	errs := make([]error, len(ms))
 	var wg sync.WaitGroup
 	for i, m := range ms {
-		wg.Go(func() { lists[i], errs[i] = s.list(ctx, m) })
+		wg.Go(func() {
+			sv, err := s.head(ctx, m)
+			if err == nil {
+				sv, err = s.withIndex(ctx, m, sv, search)
+			}
+			out[i], errs[i] = sv, err
+		})
 	}
 	wg.Wait()
-	return lists, errs
+	return out, errs
 }
 
 // compareSkills orders by title ignoring case, then Marketplace, then path.
@@ -212,18 +221,19 @@ func isMarketplaceFailure(err error) bool {
 	return !errors.Is(err, storage.ErrRedisUnavailable) && !errors.Is(err, context.Canceled)
 }
 
-// matchesSearch matches the title, name, description or the SKILL.md body.
-func matchesSearch(r skillRecord, query string) bool {
+// matchesSearch reports whether a skill's lowercased search fields hold query.
+func matchesSearch(fields []string, query string) bool {
+	return slices.ContainsFunc(fields, func(field string) bool { return strings.Contains(field, query) })
+}
+
+// searchFields are the lowercased title, name, description and SKILL.md body
+// that a search matches.
+func searchFields(r skillRecord) []string {
 	body := r.Content
 	if r.BodyStart > 0 && r.BodyStart <= len(body) {
 		body = body[r.BodyStart:]
 	}
-	for _, field := range []string{r.Title, r.Name, r.Description, body} {
-		if strings.Contains(strings.ToLower(field), query) {
-			return true
-		}
-	}
-	return false
+	return []string{strings.ToLower(r.Title), strings.ToLower(r.Name), strings.ToLower(r.Description), strings.ToLower(body)}
 }
 
 func summarize(slug string, r skillRecord) SkillSummary {
@@ -247,12 +257,12 @@ func (s *Service) GetSkill(ctx context.Context, tenantID, slug, path string) (Sk
 	if err != nil {
 		return SkillDetail{}, err
 	}
-	files := skill.Files
+	files := skill.Skill.Files
 	if files == nil {
 		files = []SkillFileInfo{}
 	}
 	return SkillDetail{
-		SkillSummary: summarize(m.Slug, skill),
+		SkillSummary: skill.Skill.SkillSummary,
 		Origin:       m.Origin,
 		Repository:   m.Repository(),
 		Ref:          m.Ref,
@@ -262,159 +272,253 @@ func (s *Service) GetSkill(ctx context.Context, tenantID, slug, path string) (Sk
 	}, nil
 }
 
-// GetSkillFile returns one listed supporting file of the skill at path. The
-// content is fetched on first request and cached.
+// GetSkillFile returns one listed supporting file of the skill at path.
 func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file string) (SkillFileContent, error) {
-	m, sha, skill, err := s.skill(ctx, tenantID, slug, path)
+	_, _, skill, err := s.skill(ctx, tenantID, slug, path)
 	if err != nil {
 		return SkillFileContent{}, err
 	}
-	i := slices.IndexFunc(skill.Files, func(f SkillFileInfo) bool { return f.Path == file })
-	if i < 0 {
+	content, ok := skill.Files[file]
+	if !ok || !slices.ContainsFunc(skill.Skill.Files, func(f SkillFileInfo) bool { return f.Path == file }) {
 		return SkillFileContent{}, ErrFileNotFound
 	}
-	info := skill.Files[i]
-	full := skill.Path + "/" + info.Path
-	if content, ok, cacheErr := s.cache.GetFile(ctx, m, sha, full); cacheErr != nil || ok {
-		return SkillFileContent{Path: info.Path, Content: content}, cacheErr
-	}
-	res, err := s.detached(ctx, "file/"+m.TenantID+"/"+m.Slug+"/"+sha+"/"+full, func(ctx context.Context) (any, error) {
-		content, fetchErr := s.crawler.FetchFile(ctx, m, sha, skill, info)
-		if fetchErr != nil {
-			if f, ok := classify(m, fetchErr); ok {
-				return nil, fmt.Errorf("%w: %w", f.err(), fetchErr)
-			}
-			return nil, fetchErr
-		}
-		if setErr := s.cache.SetFile(ctx, m, sha, full, content); setErr != nil {
-			s.logger.Warn(ctx, "failed to cache skill file", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: setErr.Error()})
-		}
-		return content, nil
-	})
-	if err != nil {
-		return SkillFileContent{}, err
-	}
-	return SkillFileContent{Path: info.Path, Content: res.(string)}, nil
+	return SkillFileContent{Path: file, Content: content}, nil
 }
 
-// skill returns the tenant's Marketplace, the commit of its cached crawl and
-// the skill at path.
-func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Marketplace, string, skillRecord, error) {
+// skill returns the tenant's Marketplace, its served commit and every file of
+// the skill at path. A skill not cached at the commit is read from GitHub
+// once, shared by concurrent callers.
+func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Marketplace, string, skillContent, error) {
 	m, ok := s.registry.Find(tenantID, slug)
 	if !ok {
-		return nil, "", skillRecord{}, ErrMarketplaceNotFound
+		return nil, "", skillContent{}, ErrMarketplaceNotFound
 	}
-	list, err := s.list(ctx, m)
+	sv, err := s.head(ctx, m)
 	if err != nil {
-		return nil, "", skillRecord{}, err
+		return nil, "", skillContent{}, err
 	}
-	i := slices.IndexFunc(list.Skills, func(r skillRecord) bool { return r.Path == path })
+	cached, ok, err := s.cache.GetSkill(ctx, m, sv.head.SHA, path)
+	if err != nil || (ok && cached.Limits == sv.head.Limits) {
+		return m, sv.head.SHA, cached, err
+	}
+	if sv, err = s.withIndex(ctx, m, sv, false); err != nil {
+		return nil, "", skillContent{}, err
+	}
+	i := slices.IndexFunc(sv.index, func(skill indexedSkill) bool { return skill.Path == path })
 	if i < 0 {
-		return nil, "", skillRecord{}, ErrSkillNotFound
+		return nil, "", skillContent{}, ErrSkillNotFound
 	}
-	return m, list.SHA, list.Skills[i], nil
+	sha := sv.head.SHA
+	res, err := s.detached(ctx, "skill/"+m.TenantID+"/"+m.Slug+"/"+sha+"/"+path, func(ctx context.Context) (any, error) {
+		// A caller that missed the cache while another fill was finishing finds its result here.
+		if filled, ok, cacheErr := s.cache.GetSkill(ctx, m, sha, path); cacheErr == nil && ok && filled.Limits == sv.head.Limits {
+			return filled, nil
+		}
+		return s.fill(ctx, m, sv.head, sv.index[i])
+	})
+	if err != nil {
+		return nil, "", skillContent{}, err
+	}
+	return m, sha, res.(skillContent), nil
 }
 
-// list returns the cached crawl of m, a cached failure, or a new crawl. A
-// cached list older than freshFor is kept when the ref still resolves to its
-// commit. Concurrent callers for one Marketplace share one crawl.
-func (s *Service) list(ctx context.Context, m *Marketplace) (skillList, error) {
+// fill reads one skill from GitHub at the head's commit and caches it against
+// the commit's budget.
+func (s *Service) fill(ctx context.Context, m *Marketplace, head marketplaceHead, skill indexedSkill) (skillContent, error) {
+	content, err := s.crawler.FetchSkill(ctx, m, head.SHA, skill)
+	if err != nil {
+		if f, ok := classify(m, err); ok {
+			return skillContent{}, fmt.Errorf("%w: %w", f.err(), err)
+		}
+		return skillContent{}, err
+	}
+	content.Limits = head.Limits
+	if err := s.cache.SetSkill(ctx, m, head.SHA, skill.Path, content); err != nil {
+		s.logger.Warn(ctx, "failed to cache skill", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	}
+	return content, nil
+}
+
+// served is the commit a Marketplace serves. index and search hold the
+// entries the read that produced it already has; the rest are read from the
+// cache.
+type served struct {
+	head   marketplaceHead
+	index  []indexedSkill
+	search map[string][]string
+}
+
+// head returns the commit m serves: the cached one, the cached one checked
+// again once older than freshFor, or a new crawl.
+func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	// A Marketplace without a usable key fails closed, cached content included.
 	if m.tokens == nil {
-		return skillList{}, ErrCredentialUnavailable
+		return served{}, ErrCredentialUnavailable
 	}
-	list, cached, err := s.cache.GetList(ctx, m)
+	head, cached, err := s.cache.GetHead(ctx, m)
 	if err != nil {
-		return skillList{}, err
+		return served{}, err
 	}
-	cached = cached && list.Source == m.source()
-	if cached && time.Since(list.SyncedAt) < s.freshFor {
-		return list, nil
+	cached = cached && head.Source == m.source()
+	if cached && time.Since(head.SyncedAt) < s.freshFor {
+		return served{head: head}, nil
 	}
 	f, failed, err := s.cache.GetFailure(ctx, m)
 	if err != nil {
-		return skillList{}, err
+		return served{}, err
 	}
 	if failed && f.Source == m.source() {
-		// A stale list stays served through an outage, timeout or rate limit.
-		// Any other failure fails closed.
+		// A stale commit stays served through an outage, timeout or rate
+		// limit. Any other failure fails closed.
 		if cached && f.Transient {
-			return list, nil
+			return served{head: head}, nil
 		}
-		return skillList{}, f.err()
+		return served{}, f.err()
 	}
+	return s.check(ctx, m, head, cached)
+}
 
-	res, err := s.detached(ctx, "list/"+m.TenantID+"/"+m.Slug+"/"+m.source(), func(ctx context.Context) (any, error) {
+// check revalidates a cached head or crawls m. Concurrent callers for one
+// Marketplace share one check.
+func (s *Service) check(ctx context.Context, m *Marketplace, head marketplaceHead, cached bool) (served, error) {
+	res, err := s.detached(ctx, "crawl/"+m.TenantID+"/"+m.Slug+"/"+m.source(), func(ctx context.Context) (any, error) {
 		if cached {
-			return s.revalidate(ctx, m, list)
+			return s.revalidate(ctx, m, head)
 		}
 		return s.crawl(ctx, m)
 	})
 	if err != nil {
-		return skillList{}, err
+		return served{}, err
 	}
-	return res.(skillList), nil
+	return res.(served), nil
 }
 
-// revalidate keeps a stale list when the ref still resolves to its commit.
-// The check reads the commit with an installation token, a pinned commit
-// included, so a revoked App, key or repository stops the list being served.
-// A changed commit, a partial list or a list read with other limits crawls
-// again. Through an outage, timeout or rate limit during the check or the new
-// crawl, the stale list stays served.
-func (s *Service) revalidate(ctx context.Context, m *Marketplace, stale skillList) (skillList, error) {
-	sha, err := s.crawler.ResolveCommit(ctx, m)
-	if err != nil {
-		return s.keepOnOutage(ctx, m, stale, err)
-	}
-	if sha != stale.SHA || !s.crawler.Reusable(stale) {
-		list, err := s.crawler.Crawl(ctx, m)
-		if err != nil {
-			return s.keepOnOutage(ctx, m, stale, err)
+// withIndex adds the index, and the search fields when asked, to sv. Entries
+// evicted before their head are read again from GitHub.
+func (s *Service) withIndex(ctx context.Context, m *Marketplace, sv served, search bool) (served, error) {
+	ok := true
+	var err error
+	if sv.index == nil {
+		if sv.index, ok, err = s.cache.GetIndex(ctx, m, sv.head.SHA); err != nil {
+			return served{}, err
 		}
-		s.stored(ctx, m, list, "skill marketplace crawled")
-		return list, nil
 	}
-	stale.SyncedAt = time.Now().UTC().Truncate(time.Second)
-	s.stored(ctx, m, stale, "skill marketplace commit unchanged, cached list kept")
-	return stale, nil
+	if ok && search && sv.search == nil {
+		if sv.search, ok, err = s.cache.GetSearch(ctx, m, sv.head.SHA); err != nil {
+			return served{}, err
+		}
+	}
+	if ok {
+		return sv, nil
+	}
+	return s.check(ctx, m, marketplaceHead{}, false)
 }
 
-// keepOnOutage records a failed check or crawl and keeps the stale list when
-// the failure may pass. Any other failure fails closed.
-func (s *Service) keepOnOutage(ctx context.Context, m *Marketplace, stale skillList, err error) (skillList, error) {
+// revalidate keeps the cached commit when the ref still resolves to it. The
+// check reads the ref with an installation token, a pinned commit included, so
+// a revoked App, key or repository stops the commit being served. The stored
+// ETags make the reads conditional. A new commit, a partial crawl or one read
+// with other limits crawls again, and a new commit whose tree is unchanged
+// keeps the cached entries. Through an outage, timeout or rate limit during
+// the check or the new crawl, the cached commit stays served.
+func (s *Service) revalidate(ctx context.Context, m *Marketplace, head marketplaceHead) (served, error) {
+	sha, refETag, err := s.crawler.ResolveCommit(ctx, m, head.RefETag)
+	notModified := errors.Is(err, ghclient.ErrNotModified)
+	if notModified {
+		sha, refETag, err = head.SHA, head.RefETag, nil
+	}
+	if err != nil {
+		return s.keepOnOutage(ctx, m, head, err)
+	}
+	reusable := s.crawler.Reusable(head)
+	if sha != head.SHA || !reusable {
+		treeETag := ""
+		if reusable {
+			treeETag = head.TreeETag
+		}
+		list, err := s.crawler.Crawl(ctx, m, sha, treeETag)
+		notModified = errors.Is(err, ghclient.ErrNotModified)
+		if err != nil && !notModified {
+			return s.keepOnOutage(ctx, m, head, err)
+		}
+		if !notModified {
+			list.RefETag = refETag
+			return s.store(ctx, m, list), nil
+		}
+	}
+	head.RefETag = refETag
+	return s.keep(ctx, m, head, notModified)
+}
+
+// keep serves the cached commit for another freshFor and resets the retention
+// of its entries. A commit whose index was evicted is crawled again.
+func (s *Service) keep(ctx context.Context, m *Marketplace, head marketplaceHead, notModified bool) (served, error) {
+	index, ok, err := s.cache.GetIndex(ctx, m, head.SHA)
+	if err != nil {
+		return served{}, err
+	}
+	if !ok {
+		return s.crawl(ctx, m)
+	}
+	head.SyncedAt = time.Now().UTC().Truncate(time.Second)
+	s.logger.Info(ctx, "skill marketplace commit unchanged, cached index kept",
+		logging.Field{Key: "tenant", Value: m.TenantID},
+		logging.Field{Key: "marketplace", Value: m.Slug},
+		logging.Field{Key: "commit", Value: head.SHA},
+		logging.Field{Key: "not_modified", Value: notModified},
+	)
+	paths := make([]string, len(index))
+	for i, skill := range index {
+		paths[i] = skill.Path
+	}
+	if err := s.cache.KeepCommit(ctx, m, head, paths); err != nil {
+		s.logger.Warn(ctx, "failed to keep skill marketplace commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	}
+	return served{head: head, index: index}, nil
+}
+
+// keepOnOutage records a failed check or crawl and keeps the cached commit
+// when the failure may pass. Any other failure fails closed.
+func (s *Service) keepOnOutage(ctx context.Context, m *Marketplace, head marketplaceHead, err error) (served, error) {
 	failure := s.crawlFailed(ctx, m, err)
 	if f, ok := classify(m, err); (ok && f.Transient) || errors.Is(err, context.DeadlineExceeded) {
-		return stale, nil
+		return served{head: head}, nil
 	}
-	return skillList{}, failure
+	return served{}, failure
 }
 
 // crawl reads the Marketplace from GitHub and caches the result.
-func (s *Service) crawl(ctx context.Context, m *Marketplace) (skillList, error) {
-	list, err := s.crawler.Crawl(ctx, m)
+func (s *Service) crawl(ctx context.Context, m *Marketplace) (served, error) {
+	sha, refETag, err := s.crawler.ResolveCommit(ctx, m, "")
 	if err != nil {
-		return skillList{}, s.crawlFailed(ctx, m, err)
+		return served{}, s.crawlFailed(ctx, m, err)
 	}
-	s.stored(ctx, m, list, "skill marketplace crawled")
-	return list, nil
+	list, err := s.crawler.Crawl(ctx, m, sha, "")
+	if err != nil {
+		return served{}, s.crawlFailed(ctx, m, err)
+	}
+	list.RefETag = refETag
+	return s.store(ctx, m, list), nil
 }
 
-// stored logs and caches a crawled or kept list.
-func (s *Service) stored(ctx context.Context, m *Marketplace, list skillList, message string) {
-	s.logger.Info(ctx, message,
+// store logs a crawl and caches it as the commit m serves: the index, the
+// search fields and the head.
+func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) served {
+	s.logger.Info(ctx, "skill marketplace crawled",
 		logging.Field{Key: "tenant", Value: m.TenantID},
 		logging.Field{Key: "marketplace", Value: m.Slug},
 		logging.Field{Key: "commit", Value: list.SHA},
 		logging.Field{Key: "skills", Value: len(list.Skills)},
 	)
-	s.setList(ctx, m, list)
-}
-
-func (s *Service) setList(ctx context.Context, m *Marketplace, list skillList) {
-	if err := s.cache.SetList(ctx, m, list); err != nil {
-		s.logger.Warn(ctx, "failed to cache skill list", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	sv := served{head: list.marketplaceHead, index: make([]indexedSkill, len(list.Skills)), search: make(map[string][]string, len(list.Skills))}
+	for i, r := range list.Skills {
+		sv.index[i] = indexedSkill{SkillSummary: summarize(m.Slug, r), Size: int64(len(r.Content)), Files: r.Files}
+		sv.search[r.Path] = searchFields(r)
 	}
+	if err := s.cache.SetCrawl(ctx, m, sv.head, sv.index, sv.search); err != nil {
+		s.logger.Warn(ctx, "failed to cache skill marketplace", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	}
+	return sv
 }
 
 // detached runs fn once per key, under crawlTimeout and free of the caller's
