@@ -23,7 +23,7 @@ beforeAll(async () => {
   vi.stubEnv('KORA_API_URL', API_URL);
   vi.stubEnv('KORA_TRIGGERS_URL', 'http://kora-triggers.test');
   vi.stubEnv('INFERENCE_GATEWAY_URL', 'http://inference-gateway.test');
-  vi.stubEnv('POLICY_GATEWAY_URL', 'http://policy-gateway.test');
+  vi.stubEnv('POLICY_GATEWAY_URL', 'http://policy-service.test');
   vi.stubEnv('POLICY_SERVICE_URL', 'http://policy-service.test');
   vi.stubEnv('KORA_AGENTS_URL', 'http://kora-agents.test');
   vi.stubEnv('TOOL_GATEWAY_URL', 'http://tool-gateway.test');

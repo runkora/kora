@@ -19,7 +19,6 @@ import (
 	slackMCPConfig "github.com/runkora/kora/backend/cmd/kora-slack-mcp/config"
 	triggersConfig "github.com/runkora/kora/backend/cmd/kora-triggers/config"
 	operatorConfig "github.com/runkora/kora/backend/cmd/operator/config"
-	policyGatewayConfig "github.com/runkora/kora/backend/cmd/policy-gateway/config"
 	policyServiceConfig "github.com/runkora/kora/backend/cmd/policy-service/config"
 	sandboxMountConfig "github.com/runkora/kora/backend/cmd/sandbox-mount/config"
 	skillsServiceConfig "github.com/runkora/kora/backend/cmd/skills-service/config"
@@ -43,7 +42,6 @@ var moduleLoaders = map[string]func() error{
 	"cmd/kora-mcp":          loadService[mcpConfig.Config]("cmd/kora-mcp"),
 	"cmd/kora-slack-mcp":    loadService[slackMCPConfig.Config]("cmd/kora-slack-mcp"),
 	"cmd/kora-triggers":     loadService[triggersConfig.Config]("cmd/kora-triggers"),
-	"cmd/policy-gateway":    loadService[policyGatewayConfig.Config]("cmd/policy-gateway"),
 	"cmd/policy-service":    loadService[policyServiceConfig.Config]("cmd/policy-service"),
 	"cmd/sandbox-mount":     loadService[sandboxMountConfig.Config]("cmd/sandbox-mount"),
 	"cmd/skills-service":    loadService[skillsServiceConfig.Config]("cmd/skills-service"),

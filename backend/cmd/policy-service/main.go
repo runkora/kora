@@ -24,6 +24,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 	"github.com/runkora/kora/backend/internal/platform/token"
+	"github.com/runkora/kora/backend/internal/policygw"
 	"github.com/runkora/kora/backend/internal/policyservice/api"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
@@ -149,9 +150,17 @@ func realMain() error {
 	declaredController := declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindPolicyRoles: api.NewRoleApplier(svc),
 	}).WithEvents(pool)
-	server := initServer(ctx, logger, metrics, controller, declaredController)
+	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController)
 
-	run(ctx, logger, server, metrics)
+	// The in-app authorization API (check, query, scopes, explain, simulate)
+	// listens on its own port, so a network policy can admit tenant and sandbox
+	// pods to the policy API port without admitting them here
+	// (docs/adr/2026-12-09-merge-policy-gateway-into-policy-service.md). It
+	// shares the evaluator, token verifier and JTI blocklist with the API above.
+	gatewayController := policygw.NewController(policygw.NewService(policyEval, logger), verifier, storage.NewJTIBlocklist(redis), logger)
+	gatewayServer := initServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, gatewayController)
+
+	run(ctx, logger, metrics, server, gatewayServer)
 	return nil
 }
 
@@ -255,7 +264,7 @@ func initLogger() logging.Logger {
 	return logging.NewLogger()
 }
 
-func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, controllers ...platformapi.Controller) *http.Server {
+func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, port int, basePath string, controllers ...platformapi.Controller) *http.Server {
 	apiServer := platformapi.NewAPI(ctx, logger)
 
 	// Per-route, not in the global chain below: it must run after RoutePattern
@@ -264,8 +273,8 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 
 	return apiServer.Server(
 		ctx,
-		psc.Current.Server.Port,
-		psc.Current.Server.BasePath,
+		port,
+		basePath,
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(notTimerPoll(psc.Current.Server.BasePath)),
 			mw.LoggingMiddleware(logger),
@@ -291,13 +300,15 @@ func notTimerPoll(basePath string) mw.TraceFilter {
 	}
 }
 
-func run(ctx context.Context, logger logging.Logger, server *http.Server, metrics *platformmetrics.Bootstrap) {
-	go func() {
-		logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error(ctx, "Failed to start server", logging.Field{Key: "error", Value: err.Error()})
-		}
-	}()
+func run(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, servers ...*http.Server) {
+	for _, server := range servers {
+		go func() {
+			logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
+			if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				logger.Error(ctx, "Failed to start server", logging.Field{Key: "error", Value: err.Error()})
+			}
+		}()
+	}
 	metrics.Start(ctx, logger)
 
 	<-ctx.Done()
@@ -306,8 +317,10 @@ func run(ctx context.Context, logger logging.Logger, server *http.Server, metric
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), psc.Current.ShutdownTimeout())
 	defer cancel()
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "error", Value: err.Error()})
+	for _, server := range servers {
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "addr", Value: server.Addr}, logging.Field{Key: "error", Value: err.Error()})
+		}
 	}
 	metrics.StopServer(shutdownCtx, logger)
 

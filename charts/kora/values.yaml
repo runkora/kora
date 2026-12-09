@@ -55,8 +55,7 @@ global:
     # A workload's extraEnv may not set OTEL_METRICS_EXPORTER.
     exporter: otlp
     # The Prometheus /metrics port. 9464 is the OTel Prometheus-exporter
-    # convention, kept distinct from 9090, which allow-mesh-sidecar already
-    # uses for policy-gateway's ext_authz port.
+    # convention.
     port: 9464
     # The namespace running a scraper that reaches into kora-system (e.g.
     # Prometheus / Prometheus Operator / Grafana Alloy). Empty opens no
@@ -998,39 +997,6 @@ policyService:
     pullPolicy: ""
   # -- Operator-owned tenant registry ConfigMap; the gateway bundle lists every tenant in it.
   tenantsConfigMap: kora-tenants
-  replicas: 1
-  resources:
-    requests:
-      cpu: 100m
-      memory: 64Mi
-    limits:
-      cpu: 500m
-      memory: 128Mi
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  topologySpreadConstraints: []
-  priorityClassName: ""
-  podAnnotations: {}
-  podLabels: {}
-  # Env vars for secrets only. Settings go in configOverrides.
-  extraEnv: []
-  extraVolumes: []
-  extraVolumeMounts: []
-  serviceAccount:
-    annotations: {}
-  # -- Raw config merged last over the rendered config files, keyed by config
-  # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow
-  # the Go config structs; an unknown key fails startup.
-  configOverrides: {}
-
-policyGateway:
-  image:
-    registry: ""
-    repository: kora-policy-gateway
-    tag: ""
-    digest: ""
-    pullPolicy: ""
   replicas: 1
   resources:
     requests:

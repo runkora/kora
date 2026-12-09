@@ -49,7 +49,7 @@ let fetchAnalyticsPrincipalByIdFromGateway: typeof import('./analytics-server').
 beforeAll(async () => {
   vi.stubEnv('KORA_API_URL', 'http://kora-api.test');
   vi.stubEnv('INFERENCE_GATEWAY_URL', GATEWAY_URL);
-  vi.stubEnv('POLICY_GATEWAY_URL', 'http://policy-gateway.test');
+  vi.stubEnv('POLICY_GATEWAY_URL', 'http://policy-service.test');
   vi.stubEnv('POLICY_SERVICE_URL', 'http://policy-service.test');
   vi.stubEnv('KORA_AGENTS_URL', 'http://kora-agents.test');
   vi.stubEnv('KORA_TRIGGERS_URL', 'http://kora-triggers.test');

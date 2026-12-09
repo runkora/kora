@@ -9,7 +9,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-// Service implements the HTTP check/query API for the policy-gateway utility server.
+// Service implements the HTTP check/query API served by policy-service on its second port.
 // This is the Layer 2 utility API for non-Go consumers and operator tooling.
 // In-process services should embed platform/policy.Evaluator directly.
 type Service struct {

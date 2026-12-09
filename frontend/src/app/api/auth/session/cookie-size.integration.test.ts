@@ -21,7 +21,7 @@ const jar = vi.hoisted(() => {
 
 vi.mock('next/headers', () => ({ cookies: async () => jar }));
 vi.mock('@runkora/server/config', () => ({
-  config: { koraApiUrl: 'http://test-kora-api', policyGatewayUrl: 'http://test-policy-gateway' },
+  config: { koraApiUrl: 'http://test-kora-api', policyGatewayUrl: 'http://test-policy-service' },
 }));
 vi.mock('@runkora/server/session', () => ({ getSession: vi.fn(), isSessionValid: vi.fn() }));
 

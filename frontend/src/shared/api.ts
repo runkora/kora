@@ -147,7 +147,7 @@ export interface ListPATsResponse {
   tokens: PAT[];
 }
 
-// ── Scopes Explain (policy-gateway) ──────────────────────────────────────────
+// ── Scopes Explain (policy-service) ──────────────────────────────────────────
 
 export interface GrantDetail {
   grant_id: string;

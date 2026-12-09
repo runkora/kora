@@ -20,7 +20,7 @@ var secondsBuckets = []float64{.005, .01, .025, .05, .075, .1, .25, .5, .75, 1, 
 // instrumentServiceName strips a leading "kora-" from the configured
 // observability service name before it's used to build an instrument name.
 // Some services configure "kora-<name>" (e.g. "kora-identity"), others just
-// "<name>" (e.g. "policy-gateway"); without normalizing, the former doubles up
+// "<name>" (e.g. "policy-service"); without normalizing, the former doubles up
 // into "kora.kora-identity...", breaking the PRD's uniform
 // kora_<service>_... naming contract.
 func instrumentServiceName(serviceName string) string {

@@ -1,5 +1,5 @@
 // Package bundle compiles per-tenant OPA policy bundles and serves them
-// to enforcement points (policy-gateway replicas) via a polling endpoint.
+// to enforcement points (OPA sidecars and the in-process evaluator) via a polling endpoint.
 //
 // Each tenant's bundle is compiled on every grant write and cached in memory.
 // The bundle contains:
