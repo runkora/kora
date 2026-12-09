@@ -144,3 +144,19 @@ func TestDenyAll_GatewayDeniesOnlyTheFailedTenant(t *testing.T) {
 		})
 	}
 }
+
+// TestDenyAll_GatewayIgnoresRowsPassedForADeniedTenant covers the compiler on
+// its own. Grants passed for a denied tenant do not reach its gateway entry.
+func TestDenyAll_GatewayIgnoresRowsPassedForADeniedTenant(t *testing.T) {
+	pq := compileAndPrepareGateway(t, gatewayBundleOpts{
+		jwksURL:      startJWKSServer(t).URL + "/jwks",
+		tenantIDs:    []string{failedTenantID},
+		globalRoutes: denyAllRoutes,
+		grants:       map[string][]*grants.Grant{failedTenantID: tenantGrants(failedTenantID, failedAgentID, failedMarkedAgent)},
+		denied:       map[string]bool{failedTenantID: true},
+	})
+
+	if allow, reason := evalGateway(t, pq, "POST", "/v1/chat/completions", requestHeaders(t, failedTenantID, failedAgentID, false)); allow {
+		t.Errorf("a grant passed for the denied tenant allowed its request: %q", reason)
+	}
+}

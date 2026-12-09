@@ -486,7 +486,7 @@ func (c *Compiler) RouteTenantIDs() []string {
 // authz_gateway.rego can enforce access for any external caller without
 // knowing the tenant at compile time. The result is cached and replaces any
 // prior gateway bundle. A tenant in denied gets no grants, no role mappings
-// (reserved roles included) and no memberships.
+// (reserved roles included), no memberships and the denied flag, whatever rows are passed for it.
 func (c *Compiler) CompileGateway(
 	tenantIDs []string,
 	allGrants map[string][]*grants.Grant,
@@ -850,8 +850,12 @@ func buildGatewayBundle(
 	requiresMap := requiresFromVocab(vocabEntries)
 	reservedRoles := ReservedRoles(vocabEntries)
 	for _, tenantID := range tenantIDs {
+		tenantGrants, tenantRoles, tenantPrincipalRoles, tenantReserved := allGrants[tenantID], allRoles[tenantID], allPrincipalRoles[tenantID], reservedRoles
+		if denied[tenantID] {
+			tenantGrants, tenantRoles, tenantPrincipalRoles, tenantReserved = nil, nil, nil, map[string][]string{}
+		}
 		grantDoc := grantsDocument{Grants: make([]grantEntry, 0), ByPrincipal: map[string]map[string][]int{}, Denied: denied[tenantID]}
-		for _, g := range allGrants[tenantID] {
+		for _, g := range tenantGrants {
 			grantDoc.add(grantEntry{
 				ID:                 g.ID,
 				PrincipalType:      string(g.PrincipalType),
@@ -866,11 +870,7 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal grants for tenant %s: %w", tenantID, err)
 		}
 
-		tenantReserved := reservedRoles
-		if denied[tenantID] {
-			tenantReserved = map[string][]string{}
-		}
-		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, allRoles[tenantID], requiresMap))
+		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, tenantRoles, requiresMap))
 		gatewayRoles.RoleScopes = nil
 		rolesJSON, err = json.Marshal(gatewayRoles)
 		if err != nil {
@@ -883,7 +883,7 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal routes for tenant %s: %w", tenantID, err)
 		}
 
-		principalRolesJSON, prErr := marshalPrincipalRoles(allPrincipalRoles[tenantID])
+		principalRolesJSON, prErr := marshalPrincipalRoles(tenantPrincipalRoles)
 		if prErr != nil {
 			return nil, "", fmt.Errorf("tenant %s: %w", tenantID, prErr)
 		}

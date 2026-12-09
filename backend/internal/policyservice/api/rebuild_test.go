@@ -475,6 +475,27 @@ func TestRebuild_GatewayTakesAFreshReadWhoseCompileFails(t *testing.T) {
 	}
 }
 
+// TestRebuild_DeniedTenantOutsideTheKnownSetIsInTheGateway covers a cached
+// tenant that has left the known set and failed closed. The gateway bundle
+// still carries its entry with the denied flag.
+func TestRebuild_DeniedTenantOutsideTheKnownSetIsInTheGateway(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t9", humanGrant("t9", "u9"))
+	failing := &failingTenantGrants{sharedGrants: g}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplica(t, failing, newFakeRouteRepo(), nil, clock)
+	rebuild(t, s)
+
+	g.set("t9")
+	failing.fail("t9")
+	clock.advance(failClosedAfter + time.Second)
+	_ = s.bundleSrv.Rebuild(context.Background())
+
+	if !strings.Contains(gatewayGrants(t, s, "t9"), `"denied":true`) {
+		t.Errorf("the gateway entry for t9 = %s, want the denied flag", gatewayGrants(t, s, "t9"))
+	}
+}
+
 // TestRebuild_NeverCompiledTenantIsDeniedAtOnce covers a tenant whose compile
 // fails from the first tick. It serves the deny-all bundle and is denied in the
 // gateway bundle with no grace period, until its first successful compile.
@@ -560,8 +581,11 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	if grantsDoc := bundleFile(t, denyAll.Data, "grants/data.json"); strings.Contains(grantsDoc, "u0") {
 		t.Errorf("the deny-all bundle holds grants: %s", grantsDoc)
 	}
-	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || gatewayRoleIndex(t, s, "t0") != "{}" {
-		t.Error("past the limit the gateway bundle still holds the tenant's grants or roles")
+	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, `"denied":true`) || gatewayRoleIndex(t, s, "t0") != "{}" {
+		t.Errorf("past the limit the gateway entry is not denied: grants %s, roles %s", gw, gatewayRoleIndex(t, s, "t0"))
+	}
+	if !strings.Contains(bundleFile(t, s.bundleSrv.Compiler().Get("t0").Data, "grants/data.json"), `"denied":true`) {
+		t.Error("the deny-all tenant bundle does not carry the denied flag")
 	}
 	if got := revision(s, "t1"); got != other || !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
 		t.Errorf("the other tenant changed: revision %s, want %s", got, other)
