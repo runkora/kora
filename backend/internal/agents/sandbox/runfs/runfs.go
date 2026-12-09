@@ -44,9 +44,15 @@ func LocalDir(workspace string) string {
 }
 
 // ConfigDir holds files the platform writes for the run's agent. It is beside the
-// workspace and read-only to the agent, and the sandbox never mounts it.
+// workspace and read-only to the agent. The sandbox mounts only SkillsDir of it, read-only.
 func ConfigDir(workspace string) string {
 	return filepath.Join(filepath.Dir(workspace), ".runconfig", filepath.Base(workspace))
+}
+
+// SkillsDir is the run's skills root: bundle skills under .claude/skills, with
+// .agents/skills linked to them (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
+func SkillsDir(workspace string) string {
+	return filepath.Join(ConfigDir(workspace), "skills")
 }
 
 // toolDirs are the sandbox image's toolchains that a non-login shell misses.

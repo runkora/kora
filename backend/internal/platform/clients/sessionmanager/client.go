@@ -141,6 +141,15 @@ type CreateSessionRequest struct {
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Triggered marks a run a trigger started.
 	Triggered bool `json:"triggered,omitempty"`
+	// Skills are the bundle skills the run starts with, in bundle order.
+	Skills []SessionSkill `json:"skills,omitempty"`
+}
+
+// SessionSkill is one skill a run starts with. Files maps each path in the
+// skill folder to its content.
+type SessionSkill struct {
+	Name  string            `json:"name"`
+	Files map[string]string `json:"files"`
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's

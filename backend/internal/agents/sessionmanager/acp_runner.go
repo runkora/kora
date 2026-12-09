@@ -101,6 +101,8 @@ type acpRunnerConfig struct {
 	Logger      logging.Logger
 	// ResumeSessionID makes Start resume or load that session instead of creating one.
 	ResumeSessionID string
+	// Skills are written to the run's skills root before the harness starts.
+	Skills []SessionSkill
 
 	// Test seams; zero values are the production defaults.
 	Spawn      acpSpawner
@@ -209,6 +211,14 @@ func (r *acpRunner) warn(msg string, err error) {
 // Start spawns the adapter, initializes, and opens the session.
 func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 	r.ctx = ctx
+	skipped, err := writeRunSkills(workDir, r.cfg.Skills)
+	if err != nil {
+		r.out.close() // no process, so nothing else ends the event stream
+		return fmt.Errorf("write skills: %w", err)
+	}
+	for _, s := range skipped {
+		r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
+	}
 	env, err := r.cfg.Profile.Prepare(workDir)
 	if err != nil {
 		r.out.close() // no process, so nothing else ends the event stream
@@ -305,7 +315,7 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	switch {
 	case sid == "":
 		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
-			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta)})
+			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
 		if err != nil {
 			return fmt.Errorf("session/new: %w", err)
 		}
@@ -314,7 +324,7 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		}
 	case agentCaps.SessionCapabilities.Resume != nil:
 		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
-			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta)}); err != nil {
+			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories}); err != nil {
 			return fmt.Errorf("session/resume: %w", err)
 		}
 	case agentCaps.LoadSession:
@@ -322,7 +332,7 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		// translator is back to empty before the first prompt.
 		r.tr.setReplaying(true)
 		_, err := acp.SendRequest[acp.LoadSessionResponse](r.conn, ctx, acp.AgentMethodSessionLoad,
-			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta)})
+			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
 		r.tr.setReplaying(false)
 		if err != nil {
 			return fmt.Errorf("session/load: %w", err)

@@ -329,7 +329,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	atSvc.SetScopeResolver(resolver)
 	atSvc.SetBundleAgents(repo)
 	if url := cfg.Platform.SkillsServiceURL; url != "" {
-		atSvc.SetBundleSource(skillsclient.NewClient(url, selfToken, logger))
+		skills := skillsclient.NewClient(url, selfToken, logger)
+		atSvc.SetBundleSource(skills)
+		runSvc.SetSkillResolver(skills)
 	}
 	envSvc.SetScopeResolver(resolver)
 	// An autonomous agent's grant may not exceed the scopes of whoever creates or changes it.

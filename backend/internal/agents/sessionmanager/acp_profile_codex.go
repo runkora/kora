@@ -14,6 +14,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -102,9 +103,13 @@ func (p *codexProfile) ClientCapabilities() map[string]any {
 	return map[string]any{"subagents": map[string]any{}}
 }
 
-// SessionParams declares the gateway MCP servers and switches off the approval review.
+// SessionParams declares the gateway MCP servers, switches off the approval
+// review and adds the run's skills root, whose .agents/skills Codex reads.
 func (p *codexProfile) SessionParams(workDir string) acpSessionParams {
-	return acpSessionParams{CWD: workDir, MCPServers: acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers), Mode: codexFullAccessMode}
+	return acpSessionParams{
+		CWD: workDir, MCPServers: acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers), Mode: codexFullAccessMode,
+		AdditionalDirectories: []string{runfs.SkillsDir(workDir)},
+	}
 }
 
 // codexError is codex-acp's session_info_update._meta.codex.error.

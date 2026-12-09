@@ -101,10 +101,11 @@ type bundleStore interface {
 	DeleteBundle(ctx context.Context, tenantID, slug string) error
 }
 
-// bundleCatalog describes and fills the skills bundles reference. *Service implements it.
+// bundleCatalog describes, fills and resolves the skills bundles reference. *Service implements it.
 type bundleCatalog interface {
 	describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error)
 	fillBundled(ctx context.Context, tenantID string, refs []SkillRef)
+	resolveRun(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]RunSkill, error)
 }
 
 // BundleService serves a tenant's skill bundles.
