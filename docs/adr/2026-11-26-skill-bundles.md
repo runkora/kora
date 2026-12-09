@@ -179,7 +179,7 @@ Each profile adds the root:
 
 The sandbox pod gains a volume mount of the workspaces volume at `ConfigDir/skills` with the subPath `.runconfig/<run>/skills` and `readOnly: true`.
 
-**Consequences:** Bundle skills are listed natively by every harness from the first turn. The agent cannot change them: Landlock makes ConfigDir read-only in the agent pod, and the sandbox mount is read-only. A skill script runs in the sandbox like any command.
+**Consequences:** Bundle skills are listed natively by every harness from the first turn. The agent cannot change them: Landlock makes ConfigDir read-only in the agent pod, and the sandbox mount is read-only. A skill script runs in the sandbox like any command. Claude Code runs with `bare` off. In bare mode it loads no skills.
 
 ### Decision 7: Repository Skills
 
@@ -197,7 +197,7 @@ Skills found in <repo>:
 - <name>: <description> (file: <path to SKILL.md>)
 ```
 
-It announces each `SKILL.md` path once per `sandbox-exec` process. Repository skills stay in the repository, writable like any file in it.
+It announces each `SKILL.md` path once per `sandbox-exec` process. When a command's output exceeds 16 KiB, the announcement goes at the start of the next command's output. Claude Code moves output over its size limit to a file and shows only the start. Repository skills stay in the repository, writable like any file in it.
 
 **Consequences:** One mechanism serves every harness. Skills nested deeper than the repository root are not announced. A `sandbox-exec` restart announces the skills again. When a harness adds skills to a running session natively, its runs can stop relying on the announcement.
 
