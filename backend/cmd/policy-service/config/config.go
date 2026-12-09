@@ -49,6 +49,11 @@ type Config struct {
 		// lists every tenant in it. Each tenant's authoring switch and
 		// declared budget come from it too.
 		TenantsPath string `yaml:"tenantsPath"`
+		// RebuildIntervalSecs is how often every pod rebuilds every bundle from Postgres.
+		RebuildIntervalSecs int `yaml:"rebuildIntervalSecs"`
+		// FailClosedAfterSecs is how long a tenant whose rebuild keeps failing
+		// serves its last good bundle before its bundles deny everything.
+		FailClosedAfterSecs int `yaml:"failClosedAfterSecs"`
 	} `yaml:"bundle"`
 
 	Observability struct {
@@ -60,6 +65,16 @@ type Config struct {
 
 func (c *Config) ShutdownTimeout() time.Duration {
 	return time.Duration(c.Server.ShutdownTimeoutSecs) * time.Second
+}
+
+// RebuildInterval is how often every pod rebuilds every bundle.
+func (c *Config) RebuildInterval() time.Duration {
+	return time.Duration(c.Bundle.RebuildIntervalSecs) * time.Second
+}
+
+// FailClosedAfter is how long a failing tenant keeps its last good bundle.
+func (c *Config) FailClosedAfter() time.Duration {
+	return time.Duration(c.Bundle.FailClosedAfterSecs) * time.Second
 }
 
 // Current holds non-secret configuration for the policy-service.
