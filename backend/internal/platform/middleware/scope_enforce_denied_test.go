@@ -29,6 +29,44 @@ func (e tenantEvaluator) TenantDenied(_ context.Context, tenantID string) (bool,
 	return e.denied[tenantID], nil
 }
 
+// unreadableEvaluator cannot load any tenant's bundle.
+type unreadableEvaluator struct{ tenantEvaluator }
+
+func (unreadableEvaluator) TenantDenied(context.Context, string) (bool, error) {
+	return false, context.DeadlineExceeded
+}
+
+// TestScopeEnforcement_RouteWithoutScopeChecksOnlyTenantCallers covers the
+// other branches on a route without a scope. An unreadable bundle answers 403,
+// and a SYSTEM principal or a caller with no tenant is not checked.
+func TestScopeEnforcement_RouteWithoutScopeChecksOnlyTenantCallers(t *testing.T) {
+	t.Parallel()
+	routes := []routescopes.RouteScope{{PathPrefix: "/api/v1/identity/tokens", Method: "POST"}}
+	chain := MiddlewareChain(ScopeEnforcementMiddleware(unreadableEvaluator{}, routes, "", logging.NewLoggerWithOutput(io.Discard)))
+	h := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	system := runCtxAgentClaims("")
+	system.Kora.PrincipalType = token.PrincipalTypeSystem
+
+	for name, tc := range map[string]struct {
+		claims     *token.PlatformClaims
+		wantStatus int
+	}{
+		"tenant caller, unreadable bundle": {runCtxAgentClaims("t1"), http.StatusForbidden},
+		"system principal":                 {system, http.StatusOK},
+		"caller with no tenant":            {runCtxAgentClaims(""), http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/identity/tokens", nil)
+			req = req.WithContext(token.WithClaims(req.Context(), tc.claims))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
 // TestScopeEnforcement_RefusesADeniedTenant covers a caller whose tenant has
 // failed closed. A route without a scope and a scoped route both answer 403
 // with deny:tenant_denied. A healthy tenant reaches the handler on both.

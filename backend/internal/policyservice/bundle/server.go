@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -75,6 +76,10 @@ type Server struct {
 	timing             Timing
 	// kick holds at most one pending rebuild request. Further kicks coalesce into it.
 	kick chan struct{}
+	// built is set once a rebuild has read the shared tables. Until then a miss
+	// answers 503, so an evaluator keeps the bundle another replica served it.
+	// A 404 would make it drop that bundle, including a deny-all one.
+	built atomic.Bool
 
 	// Only Rebuild touches the fields below.
 
@@ -204,6 +209,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		return errors.Join(append([]error{err}, s.failClosedAndBuildGateway(ctx, now, tenantIDs, s.lastKnown, s.lastVocab)...)...)
 	}
 	s.lastKnown, s.lastVocab = known, vocab
+	defer s.built.Store(true)
 	// A tenant that lost its last grant leaves the known set, and its cached bundle must still drop the grant.
 	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), s.compiler.CachedTenantIDs()...))))
 	var errs []error
@@ -333,11 +339,9 @@ func (s *Server) readTenant(ctx context.Context, tenantID string) (tenantInputs,
 // No application-level authentication is required: the OPA gateway polls this
 // endpoint from inside the mesh; STRICT mTLS and the AuthorizationPolicy gate it.
 func (s *Server) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
 	cached := s.compiler.GetGateway()
 	if cached == nil {
-		api.ErrorResponse(ctx, w, s.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "gateway bundle not available", nil), nil)
+		s.writeMiss(w, r, "gateway bundle not available")
 		return
 	}
 
@@ -389,6 +393,16 @@ func (s *Server) authorizePoolCaller(r *http.Request, tenantID string) (string, 
 	return spiffeID, found && owner == tenantID
 }
 
+// writeMiss answers a request for a bundle this pod has not compiled: 503
+// before the first rebuild has read the shared tables, 404 after it.
+func (s *Server) writeMiss(w http.ResponseWriter, r *http.Request, message string) {
+	if !s.built.Load() {
+		api.ErrorResponse(r.Context(), w, s.logger, api.ServiceUnavailableError("bundles_not_built", "bundles not built yet", nil), nil)
+		return
+	}
+	api.ErrorResponse(r.Context(), w, s.logger, api.NotFoundError(api.ErrCodeResourceNotFound, message, nil), nil)
+}
+
 // isLoopback reports whether the host of a RemoteAddr is 127.0.0.1 or ::1.
 func isLoopback(remoteAddr string) bool {
 	host, _, err := net.SplitHostPort(remoteAddr)
@@ -426,7 +440,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	cached := s.compiler.Get(tenantID)
 	if cached == nil {
-		api.ErrorResponse(ctx, w, s.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "bundle not available", nil), nil)
+		s.writeMiss(w, r, "bundle not available")
 		return
 	}
 

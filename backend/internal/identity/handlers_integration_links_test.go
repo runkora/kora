@@ -28,6 +28,8 @@ func (g *scopeGate) Check(context.Context, policy.CheckInput) (policy.Result, er
 	return policy.Result{Allow: g.allow}, nil
 }
 
+func (g *scopeGate) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 // linkAPI serves the account link routes through their real chains.
 type linkAPI struct {
 	*linkHarness

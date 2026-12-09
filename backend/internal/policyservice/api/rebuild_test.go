@@ -297,20 +297,28 @@ func TestRecordWrite_KicksTheRebuild(t *testing.T) {
 	waitRead(t, g.reads)
 }
 
-// TestServeHTTP_UncompiledTenantGets404 covers a tenant the loop has not
-// compiled. The request gets 404 and no bundle is compiled for it.
-func TestServeHTTP_UncompiledTenantGets404(t *testing.T) {
+// TestServeHTTP_MissBeforeAndAfterTheFirstRebuild covers a request for a
+// tenant the loop has not compiled. Before the first rebuild it gets 503, so an
+// evaluator keeps a bundle another replica served. After it, an unknown tenant
+// gets 404. Neither request compiles a bundle.
+func TestServeHTTP_MissBeforeAndAfterTheFirstRebuild(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
-	req := httptest.NewRequest(http.MethodGet, "/bundles/t1", nil)
-	req.SetPathValue("tenant_id", "t1")
-	req.RemoteAddr = "127.0.0.1:1234"
-	rec := httptest.NewRecorder()
+	fetch := func(tenantID string) int {
+		req := httptest.NewRequest(http.MethodGet, "/bundles/"+tenantID, nil)
+		req.SetPathValue("tenant_id", tenantID)
+		req.RemoteAddr = "127.0.0.1:1234"
+		rec := httptest.NewRecorder()
+		s.bundleSrv.ServeHTTP(rec, req)
+		return rec.Code
+	}
 
-	s.bundleSrv.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound || s.bundleSrv.Compiler().Get("t1") != nil {
-		t.Errorf("status = %d, bundle = %v, want 404 and no bundle", rec.Code, s.bundleSrv.Compiler().Get("t1"))
+	if got := fetch("t1"); got != http.StatusServiceUnavailable || s.bundleSrv.Compiler().Get("t1") != nil {
+		t.Errorf("before the first rebuild: status = %d, want 503 and no bundle", got)
+	}
+	rebuild(t, s)
+	if got := fetch("t7"); got != http.StatusNotFound || s.bundleSrv.Compiler().Get("t7") != nil {
+		t.Errorf("after the first rebuild: status = %d for an unknown tenant, want 404 and no bundle", got)
 	}
 }
 

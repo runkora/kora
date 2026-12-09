@@ -150,6 +150,7 @@ func TestServeHTTPForbiddenBodyDoesNotRevealBundle(t *testing.T) {
 func TestServeHTTP_MissDoesNotKick(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
 	s.kick = make(chan struct{}, 1)
+	s.built.Store(true)
 
 	rec := fetch(s, "b", "", "127.0.0.1:1234")
 
