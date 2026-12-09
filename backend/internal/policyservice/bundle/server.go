@@ -78,7 +78,7 @@ type Server struct {
 
 	// Only Rebuild touches the fields below.
 
-	// lastInputs holds each tenant's rows from its last successful rebuild.
+	// lastInputs holds each tenant's rows from its last successful read. The gateway bundle is built from them.
 	lastInputs map[string]tenantInputs
 	// failingSince holds when each failing tenant's current run of failures began.
 	failingSince map[string]time.Time
@@ -179,11 +179,11 @@ type tenantInputs struct {
 // and compiles every tenant bundle and the gateway bundle from that read.
 //
 // Failures are isolated per tenant. A tenant whose read or compile fails keeps
-// its last good bundle, and the gateway bundle uses its last good rows. Once it
-// has failed for longer than the fail-closed limit, it gets a deny-all bundle
-// and no grants or roles in the gateway bundle, until a rebuild succeeds. Every
-// other tenant still compiles. The gateway bundle waits until every known tenant
-// has been rebuilt once or has failed closed.
+// its last compiled bundle, and the gateway bundle uses its last successfully
+// read rows. Once it has failed for longer than the fail-closed limit, it gets
+// a deny-all bundle and no grants or roles in the gateway bundle, until a
+// rebuild succeeds. A tenant with no rows this pod ever read also gets no
+// grants or roles in the gateway bundle. Every other tenant still compiles.
 //
 // A failed route table, tenant list or vocabulary read compiles nothing. Two
 // Rebuilds must not run at once: Run calls it, and main calls it once before Run starts.
@@ -230,13 +230,13 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	allRoles := make(map[string][]*roles.RoleEntry, len(known))
 	allPrincipalRoles := make(map[string]map[string][]string, len(known))
 	for _, tid := range known {
+		in, ok := s.lastInputs[tid]
+		// A pod with no rows it ever read for a tenant has nothing good to serve, and denies it.
+		if !ok {
+			denied[tid] = true
+		}
 		if denied[tid] {
 			continue
-		}
-		in, ok := s.lastInputs[tid]
-		if !ok {
-			// A gateway bundle without this tenant would deny it on this pod only. Keep the last one.
-			return errors.Join(append(errs, fmt.Errorf("%w: tenant %s has no rows yet", errGatewayHeld, tid))...)
 		}
 		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = in.grants, in.roles, in.principalRoles
 	}
@@ -246,19 +246,18 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// errGatewayHeld reports a rebuild that kept the last gateway bundle.
-var errGatewayHeld = errors.New("gateway bundle held")
-
-// rebuildTenant reads a tenant's rows and compiles its bundle.
+// rebuildTenant reads a tenant's rows and compiles its bundle. A successful
+// read becomes the gateway input even when the compile fails, so a revocation
+// in the fresh rows reaches the gateway bundle at once.
 func (s *Server) rebuildTenant(ctx context.Context, tenantID string, vocab []*vocabulary.ScopeEntry) error {
 	in, err := s.readTenant(ctx, tenantID)
 	if err != nil {
 		return err
 	}
+	s.lastInputs[tenantID] = in
 	if _, err := s.compiler.Compile(tenantID, in.grants, vocab, in.roles, in.budget, in.principalRoles); err != nil {
 		return fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
 	}
-	s.lastInputs[tenantID] = in
 	return nil
 }
 
