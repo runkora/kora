@@ -281,7 +281,7 @@ Each binary under `backend/cmd/` has its own `main.go` and is otherwise independ
 
 - **`cmd/identity`**: the main API (port 8080). Loads its config via `MustLoadService`, initializes observability, builds `*storage.DB` + `*storage.RedisClient` (`initStorage`), wires feature services and their `api.Controller`s (`initControllers`), and serves HTTP. Runs in the cluster; roll a change with `make redeploy SERVICE=identity`.
 - **`cmd/inference-gateway`**: the LLM gateway (port 8081); provider backends under `internal/inferencegw/providers/`.
-- **`cmd/policy-service`**: the PDP/PAP (8083) and the PEP authorization API on a second port (8084, not reachable from tenant pods); see [policy-gateway-and-authorisation-model](adr/2026-04-14-policy-gateway-and-authorisation-model.md) and [merge-policy-gateway-into-policy-service](adr/2026-12-09-merge-policy-gateway-into-policy-service.md).
+- **`cmd/policy-service`**: the PDP/PAP on 8083, the only port tenant pods reach, and the PEP authorization API on 8084. See [policy-gateway-and-authorisation-model](adr/2026-04-14-policy-gateway-and-authorisation-model.md) and [merge-policy-gateway-into-policy-service](adr/2026-12-09-merge-policy-gateway-into-policy-service.md).
 - **`cmd/kora-agents`**: the agent control plane; see [orbit-agents-service-architecture](adr/2026-05-11-orbit-agents-service-architecture.md).
 - **`cmd/kora-triggers`**: the platform's front door for starting work; see [extended-trigger-types](adr/2026-06-20-extended-trigger-types.md).
 - **`cmd/identity-proxy`**: the `ext_proc` sidecar; see [envoy-ext-proc-sidecar-token-injection](adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md).

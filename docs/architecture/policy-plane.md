@@ -12,7 +12,7 @@ A grant attaches scopes to a principal, a role maps an OIDC role to scopes, and 
 
 ## Distribution
 
-Enforcement points pull bundles from policy-service on a poll. By default the edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). Nothing is pushed. A policy change takes effect within one poll interval.
+Enforcement points pull bundles from policy-service on a poll. By default the edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). Nothing is pushed. A policy change takes effect within 5 seconds plus one poll interval.
 
 ## Enforcement
 
@@ -24,7 +24,7 @@ Every enforcement point evaluates the same compiled bundles, default-deny and fa
 
 ## ADRs
 
-[policy-gateway-and-authorisation-model](../adr/2026-04-14-policy-gateway-and-authorisation-model.md), [dynamic-route-scope-registration](../adr/2026-04-14-dynamic-route-scope-registration.md), [universal-gateway-policy-enforcement](../adr/2026-03-05-universal-gateway-policy-enforcement.md), [platform-scope-enforcement-middleware](../adr/2026-06-04-platform-scope-enforcement-middleware.md), [gateway-level-opa-enforcement-for-external-traffic](../adr/2026-04-27-gateway-level-opa-enforcement-for-external-traffic.md).
+[policy-gateway-and-authorisation-model](../adr/2026-04-14-policy-gateway-and-authorisation-model.md), [dynamic-route-scope-registration](../adr/2026-04-14-dynamic-route-scope-registration.md), [universal-gateway-policy-enforcement](../adr/2026-03-05-universal-gateway-policy-enforcement.md), [platform-scope-enforcement-middleware](../adr/2026-06-04-platform-scope-enforcement-middleware.md), [gateway-level-opa-enforcement-for-external-traffic](../adr/2026-04-27-gateway-level-opa-enforcement-for-external-traffic.md), [policy-service-replicas-shared-bundle-state](../adr/2026-12-09-policy-service-replicas-shared-bundle-state.md), [merge-policy-gateway-into-policy-service](../adr/2026-12-09-merge-policy-gateway-into-policy-service.md).
 
 ## See also
 

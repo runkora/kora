@@ -1,6 +1,6 @@
 # Policy Gateway and Authorisation Model
 
-**Status:** Accepted (Amended 2026-11-08; amended 2026-12-09: the `policy-gateway` binary is merged into `policy-service`, see [the merge ADR](2026-12-09-merge-policy-gateway-into-policy-service.md))  
+**Status:** Accepted (Amended 2026-11-08, 2026-12-09: [the merge ADR](2026-12-09-merge-policy-gateway-into-policy-service.md) merges the `policy-gateway` binary into `policy-service`)  
 **Date:** 2026-04-14
 **Deciders:** Engineering Team  
 **Technical Story:** Defining how authorisation policy is expressed, stored, distributed, and enforced across all principal-to-resource communication on the kora platform — and establishing the architectural model that governs what every principal is permitted to do.
@@ -614,7 +614,7 @@ The two layers are additive. Layer 1 is the universal baseline — no cross-pod 
 ### Neutral
 
 - The Policy Service (PAP) becomes a first-class platform component that must be designed for high availability
-- The `policy-gateway` binary continues to exist as a utility HTTP API but is no longer on any enforcement hot path — it is not a hard availability dependency
+- *Amended 2026-12-09: `policy-service` serves this API on its second port, 8084. See [the merge ADR](2026-12-09-merge-policy-gateway-into-policy-service.md).* The `policy-gateway` binary continued to exist as a utility HTTP API. It was on no enforcement hot path and was not a hard availability dependency.
 - Owned services must integrate `internal/platform/policy` for Layer 2 enforcement — an explicit integration step per service, but no runtime dependency on any external component
 
 ---
@@ -664,16 +664,15 @@ An importable Go library, not a binary. Embedded directly in owned service proce
 A purpose-built OPA image injected as a sidecar into agent pods via an Istio injection template. Not a kora-owned binary. Polls the policy-service bundle endpoint directly. Serves the ext_authz gRPC protocol on `localhost:9191`.
 
 **Policy Gateway (`cmd/policy-gateway`) — utility HTTP API only**  
-*Amended 2026-12-09: this server now runs inside `policy-service` on a second port; `cmd/policy-gateway` no longer exists.* A thin HTTP server wrapping `internal/platform/policy`. Provides `POST /v1/policy/check` and `POST /v1/policy/query` for non-Go consumers (frontend BFF, future non-Go services, operator tooling). Not a dependency of any Go platform service for enforcement. Not on any hot path.
+*Amended 2026-12-09: this server now runs inside `policy-service` on its second port, 8084.* A thin HTTP server wrapping `internal/platform/policy`. Provides `POST /v1/policy/check` and `POST /v1/policy/query` for non-Go consumers (frontend BFF, future non-Go services, operator tooling). Not on any hot path.
 
 ### Package Structure
 
+*Amended 2026-12-09: `cmd/policy-service` serves the `policygw` API, and the EnvoyFilter is at `charts/kora/templates/platform/opa-policy-envoyfilter.yaml`.*
+
 ```
 backend/cmd/policy-service/
-└── main.go                         # PAP: config, grant store, vocabulary, bundle compiler + server
-
-backend/cmd/policy-gateway/
-└── main.go                         # Utility HTTP API only — not an enforcement hot path
+└── main.go                         # PAP: config, grant store, vocabulary, bundle compiler + server, policygw API on 8084
 
 backend/internal/policyservice/
 ├── grants/
@@ -698,8 +697,8 @@ backend/internal/policygw/
 └── models.go                       # Request/response types for utility HTTP API
 
 charts/kora/templates/
-└── policy-gateway/
-    └── envoyfilter.yaml            # OPA ext_authz EnvoyFilter for agent pods (SIDECAR_OUTBOUND)
+└── platform/
+    └── opa-policy-envoyfilter.yaml # OPA ext_authz EnvoyFilter for agent pods (SIDECAR_OUTBOUND)
 
 charts/orbit-platform/templates/
 └── opa-injection-template.yaml     # Istio sidecar injection template for OPA Envoy plugin

@@ -253,7 +253,9 @@ The bundle endpoint `GET /api/v1/policy/bundles/{tenant_id}` requires a mesh ide
 
 ## Propagation Timing
 
-Grant writes, role writes, and route registrations trigger a bundle rebuild on the replica that handles them. Every replica also rebuilds all bundles from Postgres every 5 seconds, and replicas with the same data serve identical bundles. In-process evaluators poll for new bundles every 3 to 30 seconds. The edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). A grant or role change, including a revocation, takes effect within one polling cycle.
+Grant writes, role writes, and route registrations trigger a bundle rebuild on the replica that handles them. Every replica also rebuilds all bundles from Postgres every 5 seconds, and replicas with the same data serve identical bundles. In-process evaluators poll for new bundles every 3 to 30 seconds. The edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). The replica that did not take a write serves it after its next rebuild. A grant or role change, including a revocation, takes effect within 5 seconds plus one polling cycle.
+
+A tenant whose rebuild keeps failing keeps its last bundles for `bundle.failClosedAfterSecs` (300 seconds), and from then on every request from the tenant is denied with `deny:tenant_denied` until a rebuild succeeds. A rebuild stops at `bundle.rebuildTimeoutSecs` (30 seconds), and every tenant it has not finished by then counts as failed. The timeout must be below the fail-closed limit. Set these keys and the rebuild interval, `bundle.rebuildIntervalSecs` (5 seconds), under `policyService.configOverrides` in the `cmd/policy-service` module.
 
 ## API Reference
 
