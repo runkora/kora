@@ -212,22 +212,24 @@ func compileAndPrepareGateway(t *testing.T, opts gatewayBundleOpts) rego.Prepare
 		FrontendHost: opts.frontendHost,
 	}
 
-	routeStore := routes.NewStore()
+	var regs []*routes.Registration
 	if len(opts.globalRoutes) > 0 {
-		routeStore.Register(&routes.Registration{
+		regs = append(regs, &routes.Registration{
 			Service: "test-global",
 			Routes:  opts.globalRoutes,
 		})
 	}
 	for tenantID, tRoutes := range opts.tenantRoutes {
 		if len(tRoutes) > 0 {
-			routeStore.Register(&routes.Registration{
+			regs = append(regs, &routes.Registration{
 				Service:  "test-tenant",
 				TenantID: tenantID,
 				Routes:   tRoutes,
 			})
 		}
 	}
+	routeStore := routes.NewStore()
+	routeStore.Replace(regs)
 
 	tenantIDs := opts.tenantIDs
 	if tenantIDs == nil {

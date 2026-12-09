@@ -19,28 +19,17 @@ const (
 	startupBackoffCap = 30 * time.Second
 )
 
-// reregisterInterval is the steady-state cadence, and it is deliberately not
-// configurable. It answers a platform question, "how long may a service's
-// routes stay missing after the policy service restarts", and the answer is the
-// same for every binary because the bundle they are all missing from is the
-// same bundle. A per-service setting would only be a way for them to disagree,
-// which is exactly what the backoff constants above exist to prevent.
-//
-// 30 seconds bounds how long routes stay missing after a restart. A tick that
-// changes nothing costs one call and no bundle recompile: the policy service
-// skips the recompile for an unchanged registration.
+// reregisterInterval is the steady-state cadence, the same for every binary.
+// It renews the registration well inside the policy service's 5-minute expiry.
+// A tick that changes nothing costs one call and no bundle recompile.
 const reregisterInterval = 30 * time.Second
 
 // KeepRegistered keeps a service's route table and scope vocabulary published
 // to the policy service for the life of ctx. Blocks; run it in a goroutine.
 //
-// Registration lives in the policy service's memory. Registering once at
-// startup therefore holds only until that pod restarts, after which nothing
-// re-publishes the route table and every scope the service declares is unknown
-// to it. So this registers immediately — retrying with exponential backoff
-// while the policy service comes up — and then re-registers on every interval
-// tick. register must be idempotent, which the policy service's registration
-// endpoint is; a tick that changes nothing costs one call.
+// It registers immediately, retrying with exponential backoff while the policy
+// service comes up, and then re-registers on every interval tick to renew the
+// registration before it expires. register must be idempotent.
 //
 // register is the one call that publishes this service's routes and scopes:
 // the routescopes client over HTTP, or an in-process call in the policy service.
@@ -75,8 +64,7 @@ func KeepRegistered(ctx context.Context, logger logging.Logger, service string, 
 		}
 	}
 
-	// Steady state: re-register on a fixed cadence to self-heal after a
-	// policy-service restart.
+	// Steady state: renew the registration on a fixed cadence.
 	ticker := time.NewTicker(reregisterInterval)
 	defer ticker.Stop()
 	for {

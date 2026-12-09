@@ -150,6 +150,20 @@ const recompileDebounce = 500 * time.Millisecond
 // the gateway bundle loads all tenant data and is more expensive to compile.
 const gatewayRecompileDebounce = 1 * time.Second
 
+// RebuildInterval is how often every pod rebuilds every bundle from Postgres.
+// It bounds how long a pod serves a bundle that misses another pod's write.
+const RebuildInterval = 5 * time.Second
+
+// routeRegistrationTTL is how long a registration outlives its service's last registration call.
+const routeRegistrationTTL = 5 * time.Minute
+
+// routeRegistrations is the Postgres table of route registrations shared by every pod.
+type routeRegistrations interface {
+	Upsert(ctx context.Context, reg *routes.Registration) (bool, error)
+	List(ctx context.Context) ([]*routes.Registration, error)
+	DeleteStale(ctx context.Context, ttl time.Duration) (int64, error)
+}
+
 // tenantLister names every tenant a global policy change affects. The bundle
 // server implements it by unioning the tenant registry with the tenants that
 // hold grants and the tenants that hold routes.
@@ -167,7 +181,11 @@ type Service struct {
 	bundleSrv        *bundle.Server
 	tenants          tenantLister
 	routeStore       *routes.Store
+	routeRepo        routeRegistrations
 	logger           logging.Logger
+
+	// routesMu orders route store refreshes. The last refresh always holds the latest table read.
+	routesMu sync.Mutex
 
 	// recompileMu protects every field below from concurrent access.
 	recompileMu     sync.Mutex
@@ -199,6 +217,7 @@ func NewService(
 	tenantBudgetRepo tenantbudget.Repository,
 	bundleSrv *bundle.Server,
 	routeStore *routes.Store,
+	routeRepo routeRegistrations,
 	logger logging.Logger,
 ) *Service {
 	return &Service{
@@ -209,11 +228,11 @@ func NewService(
 		bundleSrv:        bundleSrv,
 		tenants:          bundleSrv,
 		routeStore:       routeStore,
+		routeRepo:        routeRepo,
 		logger:           logger,
 		recompileTimers:  make(map[string]*time.Timer),
 		lastWriteAt:      make(map[string]time.Time),
-		// Nothing has failed yet: the process's own bundle bootstrap already
-		// ran before any service registers with it.
+		// Nothing has failed yet. The startup rebuild sets both flags before any service registers.
 		recompileAllHealthy:     true,
 		gatewayRecompileHealthy: true,
 	}
@@ -741,14 +760,16 @@ func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID
 		changed = changed || stateChanged
 	}
 
-	if s.routeStore.Register(&routes.Registration{
+	regChanged, err := s.storeRegistration(ctx, &routes.Registration{
 		Service:  service,
 		TenantID: tenantID,
 		Routes:   markAuthenticatedOnly(tenantID, routeScopes),
 		Scopes:   scopeDecls,
-	}) {
-		changed = true
+	})
+	if err != nil {
+		return err
 	}
+	changed = changed || regChanged
 
 	// Nothing a bundle is compiled from has moved, so the compiled bundles
 	// still match the catalog.
@@ -1020,4 +1041,67 @@ func (s *Service) scheduleRecompileAll(ctx context.Context) {
 		}
 	}
 	s.markRecompileAllHealth(ok)
+}
+
+// storeRegistration upserts a registration and reports whether it changed the
+// routes or scopes. A change reloads the route store for this pod's immediate recompile.
+func (s *Service) storeRegistration(ctx context.Context, reg *routes.Registration) (bool, error) {
+	changed, err := s.routeRepo.Upsert(ctx, reg)
+	if err != nil {
+		return false, fmt.Errorf("store route registration: %w", err)
+	}
+	if changed {
+		if err := s.refreshRoutes(ctx); err != nil {
+			return false, err
+		}
+	}
+	return changed, nil
+}
+
+// refreshRoutes loads the route registration table into the route store.
+func (s *Service) refreshRoutes(ctx context.Context) error {
+	s.routesMu.Lock()
+	defer s.routesMu.Unlock()
+	regs, err := s.routeRepo.List(ctx)
+	if err != nil {
+		return fmt.Errorf("load route registrations: %w", err)
+	}
+	s.routeStore.Replace(regs)
+	return nil
+}
+
+// Rebuild deletes stale route registrations and rebuilds every tenant bundle and
+// the gateway bundle from Postgres. Every pod runs it to serve writes another pod took.
+func (s *Service) Rebuild(ctx context.Context) {
+	if _, err := s.routeRepo.DeleteStale(ctx, routeRegistrationTTL); err != nil {
+		s.logger.Error(ctx, "rebuild: delete stale route registrations failed",
+			logging.Field{Key: "error", Value: err.Error()})
+	}
+	if err := s.refreshRoutes(ctx); err != nil {
+		s.logger.Error(ctx, "rebuild: load route registrations failed",
+			logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	s.scheduleRecompileAll(ctx)
+	if err := s.bundleSrv.RecompileGateway(ctx); err != nil {
+		s.logger.Error(ctx, "rebuild: gateway bundle recompile failed",
+			logging.Field{Key: "error", Value: err.Error()})
+		s.markGatewayRecompileHealth(false)
+		return
+	}
+	s.markGatewayRecompileHealth(true)
+}
+
+// RunRebuild calls Rebuild every interval until ctx ends. Blocks.
+func (s *Service) RunRebuild(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.Rebuild(ctx)
+		}
+	}
 }

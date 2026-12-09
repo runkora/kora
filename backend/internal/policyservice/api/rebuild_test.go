@@ -1,0 +1,179 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/policyservice/bundle"
+	"github.com/runkora/kora/backend/internal/policyservice/grants"
+	"github.com/runkora/kora/backend/internal/policyservice/roles"
+	"github.com/runkora/kora/backend/internal/policyservice/routes"
+	"github.com/runkora/kora/backend/internal/policyservice/tenantbudget"
+)
+
+// sharedGrants is the grants table both replicas read.
+type sharedGrants struct {
+	grants.Repository
+	mu   sync.Mutex
+	rows map[string][]*grants.Grant
+}
+
+func (g *sharedGrants) set(tenantID string, rows ...*grants.Grant) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.rows[tenantID] = rows
+}
+
+func (g *sharedGrants) ListByTenant(_ context.Context, tenantID string, _, _ int) ([]*grants.Grant, int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.rows[tenantID], len(g.rows[tenantID]), nil
+}
+
+func (g *sharedGrants) ListDistinctTenants(context.Context) ([]string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []string
+	for tid, rows := range g.rows {
+		if len(rows) > 0 {
+			out = append(out, tid)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+type emptyRoles struct{ roles.Repository }
+
+func (emptyRoles) ListByTenant(context.Context, string, []string, int, int) ([]*roles.RoleEntry, error) {
+	return nil, nil
+}
+
+type noTenantBudget struct{ tenantbudget.Repository }
+
+func (noTenantBudget) Get(context.Context, string) (*tenantbudget.TenantBudget, error) {
+	return nil, tenantbudget.ErrTenantBudgetNotFound
+}
+
+// newReplica builds one policy-service pod over the shared tables: its own
+// compiler, route store and bundle cache.
+func newReplica(t *testing.T, g *sharedGrants, routeRepo routeRegistrations) *Service {
+	t.Helper()
+	registry := filepath.Join(t.TempDir(), "tenants.yaml")
+	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	store := routes.NewStore()
+	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
+	srv := bundle.NewServer(compiler, g, emptyVocab{}, emptyRoles{}, noTenantBudget{}, nil, declarative.NewRegistry(registry), logger)
+	return NewService(g, emptyVocab{}, emptyRoles{}, noTenantBudget{}, srv, store, routeRepo, logger)
+}
+
+// sameBundles reports whether both replicas serve the same tenant and gateway bundles.
+func sameBundles(a, b *Service) bool {
+	ta, tb := a.bundleSrv.Compiler().Get("t1"), b.bundleSrv.Compiler().Get("t1")
+	ga, gb := a.bundleSrv.Compiler().GetGateway(), b.bundleSrv.Compiler().GetGateway()
+	if ta == nil || tb == nil || ga == nil || gb == nil {
+		return false
+	}
+	return ta.Revision == tb.Revision && bytes.Equal(ta.Data, tb.Data) &&
+		ga.Revision == gb.Revision && bytes.Equal(ga.Data, gb.Data)
+}
+
+// TestRunRebuild_ServesAnotherReplicasWrite covers two replicas behind one
+// Service. A grant and a route written through one pod reach the other pod's
+// bundles on its timer, and both pods then serve the same bytes.
+func TestRunRebuild_ServesAnotherReplicasWrite(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	routeRepo := newFakeRouteRepo()
+	a, b := newReplica(t, g, routeRepo), newReplica(t, g, routeRepo)
+	ctx := context.Background()
+	a.Rebuild(ctx)
+	b.Rebuild(ctx)
+	if !sameBundles(a, b) {
+		t.Fatal("replicas built different bundles from the same tables")
+	}
+	before := b.bundleSrv.Compiler().Get("t1").Revision
+
+	// Pod a takes the writes. Pod b learns of them only from the tables.
+	g.set("t1", &grants.Grant{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "u1", Scopes: []string{"thing:read"}})
+	routeScopes := []routes.RouteScope{{PathPrefix: "/v1/thing", Method: "GET", RequiredScope: "thing:read"}}
+	if err := a.RegisterRoutesWithPrune(ctx, "thing-service", "", routeScopes, nil, false); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	a.Rebuild(ctx)
+	if b.bundleSrv.Compiler().Get("t1").Revision != before {
+		t.Fatal("pod b changed its bundle before its rebuild ran")
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go b.RunRebuild(runCtx, 10*time.Millisecond)
+	deadline := time.Now().Add(5 * time.Second)
+	for !sameBundles(a, b) {
+		if time.Now().After(deadline) {
+			t.Fatal("pod b did not serve pod a's write within 5s")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := b.bundleSrv.Compiler().Get("t1").Revision; got == before {
+		t.Errorf("revision did not change after the write: %s", got)
+	}
+	if global, _ := b.routeStore.RoutesForTenant("t1"); len(global) != 1 || global[0].PathPrefix != "/v1/thing" {
+		t.Errorf("pod b routes = %+v, want the route registered through pod a", global)
+	}
+}
+
+// TestRebuild_PrunesStaleRegistrations covers the TTL. A service that stopped
+// registering loses its routes on the next rebuild after five minutes.
+func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	routeRepo := newFakeRouteRepo(
+		&routes.Registration{Service: "gone", Routes: []routes.RouteScope{{PathPrefix: "/gone", Method: "GET", RequiredScope: "gone:read"}}},
+		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
+	)
+	routeRepo.age("gone", "", routeRegistrationTTL+time.Minute)
+	routeRepo.age("live", "", routeRegistrationTTL-time.Minute)
+	s := newReplica(t, g, routeRepo)
+
+	s.Rebuild(context.Background())
+
+	if routeRepo.lastTTL != routeRegistrationTTL {
+		t.Errorf("DeleteStale ttl = %v, want %v", routeRepo.lastTTL, routeRegistrationTTL)
+	}
+	global, _ := s.routeStore.RoutesForTenant("t1")
+	if len(global) != 1 || global[0].PathPrefix != "/live" {
+		t.Errorf("routes after prune = %+v, want only /live", global)
+	}
+}
+
+// TestRegisterRoutes_ReplacesStoredRoutes keeps the replace semantics of a
+// registration. A route the service no longer publishes leaves the store.
+func TestRegisterRoutes_ReplacesStoredRoutes(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	s := newReplica(t, g, newFakeRouteRepo())
+	ctx := context.Background()
+	first := []routes.RouteScope{{PathPrefix: "/old", Method: "GET", RequiredScope: "x:read"}, {PathPrefix: "/kept", Method: "GET", RequiredScope: "x:read"}}
+	second := []routes.RouteScope{{PathPrefix: "/kept", Method: "GET", RequiredScope: "x:read"}}
+
+	for _, rs := range [][]routes.RouteScope{first, second} {
+		if err := s.RegisterRoutesWithPrune(ctx, "svc", "", rs, nil, false); err != nil {
+			t.Fatalf("register: %v", err)
+		}
+	}
+
+	global, _ := s.routeStore.RoutesForTenant("t1")
+	if len(global) != 1 || global[0].PathPrefix != "/kept" {
+		t.Errorf("routes = %+v, want only /kept", global)
+	}
+}

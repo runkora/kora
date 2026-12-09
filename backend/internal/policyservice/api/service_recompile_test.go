@@ -66,8 +66,10 @@ func TestRegisterRoutes_NoOpDoesNotRecompile(t *testing.T) {
 	declaredRoutes := []routes.RouteScope{{PathPrefix: "/v1/chat", Method: "POST", RequiredScope: "inference:invoke"}}
 
 	s := &Service{
-		vocabRepo:               idempotentVocab{},
-		routeStore:              routes.NewStore(),
+		vocabRepo:  idempotentVocab{},
+		routeStore: routes.NewStore(),
+		// The catalog this service registered previously.
+		routeRepo:               newFakeRouteRepo(&routes.Registration{Service: "inference-gateway", Routes: declaredRoutes, Scopes: declared}),
 		tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
 		logger:                  logging.NewLoggerWithOutput(io.Discard),
 		recompileTimers:         make(map[string]*time.Timer),
@@ -76,8 +78,6 @@ func TestRegisterRoutes_NoOpDoesNotRecompile(t *testing.T) {
 		recompileAllHealthy:     true,
 		gatewayRecompileHealthy: true,
 	}
-	// The catalog this service registered previously.
-	s.routeStore.Register(&routes.Registration{Service: "inference-gateway", Routes: declaredRoutes, Scopes: declared})
 
 	if err := s.RegisterRoutesWithPrune(context.Background(), "inference-gateway", "", declaredRoutes, declared, false); err != nil {
 		t.Fatalf("RegisterRoutesWithPrune: %v", err)
@@ -195,6 +195,7 @@ func TestRegisterRoutes_ScopeDeclarations(t *testing.T) {
 			s := &Service{
 				vocabRepo:               tt.vocab,
 				routeStore:              routes.NewStore(),
+				routeRepo:               newFakeRouteRepo(&routes.Registration{Service: "svc", TenantID: tt.tenantID, Routes: declaredRoutes, Scopes: declared}),
 				tenants:                 fakeTenantLister{tenants: []string{"tenant-1"}},
 				logger:                  logging.NewLoggerWithOutput(io.Discard),
 				recompileTimers:         make(map[string]*time.Timer),
@@ -203,7 +204,6 @@ func TestRegisterRoutes_ScopeDeclarations(t *testing.T) {
 				recompileAllHealthy:     true,
 				gatewayRecompileHealthy: true,
 			}
-			s.routeStore.Register(&routes.Registration{Service: "svc", TenantID: tt.tenantID, Routes: declaredRoutes, Scopes: declared})
 
 			err := s.RegisterRoutesWithPrune(context.Background(), "svc", tt.tenantID, declaredRoutes, declared, false)
 			if !errors.Is(err, tt.wantErr) {

@@ -1,0 +1,15 @@
+{{- if and .Values.policyService.podDisruptionBudget.enabled (gt (int .Values.policyService.replicas) 1) }}
+# Keeps one policy-service replica serving bundles and checks during a node drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kora-policy-service
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.policyService.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.policyService.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "kora.policyService.selectorLabels" . | nindent 6 }}
+{{- end }}

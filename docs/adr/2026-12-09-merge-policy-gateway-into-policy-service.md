@@ -35,7 +35,7 @@ The `policy-service` binary serves the policy-gateway routes. `cmd/policy-gatewa
 
 **D2. Paths unchanged.** The routes keep their paths. The frontend changes its base URL only: `POLICY_GATEWAY_URL` now points at `kora-policy-service` on port 8084.
 
-**One replica.** `policy-service` stays at one replica. Its bundle cache is per pod and is refreshed only by writes to that pod (`backend/internal/policyservice/bundle/compiler.go`, `bundle/server.go`).
+**Replicas.** `policy-service` runs two replicas that build their bundles from shared Postgres state ([Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md)).
 
 **Chart.** The `policy-gateway` templates and the `policyGateway` values are removed. The `opa-policy-ext-authz` EnvoyFilter configures the OPA sidecars of tenant pods, not the gateway, so it stays, in `templates/platform/opa-policy-envoyfilter.yaml`. The `kora-policy-service` Deployment and Service gain the 8084 port. The stale 9090 "policy-gateway ext_authz" entry is removed from the system network policies.
 
