@@ -2,7 +2,9 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"testing"
 
@@ -110,6 +112,9 @@ func TestAgentTypeReads_LiveBundles(t *testing.T) {
 	if err != nil || len(byBundle) != 1 || byBundle[0].ID != "at-2" {
 		t.Errorf("by bundle = %+v, %v", byBundle, err)
 	}
+	if gone, err := svc.ListAgentTypesByBundle(ctx, "deleted"); err != nil || len(gone) != 0 {
+		t.Errorf("a deleted bundle lists %+v, %v, want no agents", gone, err)
+	}
 	src.err = errors.New("down")
 	list, err := svc.ListAgentTypes(ctx)
 	if err != nil || len(list) != 2 {
@@ -122,5 +127,39 @@ func TestAgentTypeReads_LiveBundles(t *testing.T) {
 	}
 	if stored, _ := repo.GetAgentType(context.Background(), "at-1"); !slices.Equal(stored.Bundles, []string{"deleted", "docs"}) {
 		t.Errorf("a read changed the stored slugs: %v", stored.Bundles)
+	}
+}
+
+// The handlers answer an unknown bundle with 400, unreachable bundles with 503,
+// ids alongside bundle with 400, and list a bundle's agents.
+func TestHandleAgentTypes_Bundles(t *testing.T) {
+	c, _, _, _ := newTestController(t)
+	src := &fakeBundleSource{slugs: []string{"review"}}
+	c.agentTypes.SetBundleSource(src)
+	create := func(slug string, bundles ...string) int {
+		return postJSON(t, c.handleCreateAgentType, map[string]any{
+			"name": "Bot", "slug": slug, "model_id": "anthropic/claude-sonnet-5", "bundles": bundles,
+		}).Code
+	}
+	if code := create("bot-a", "review"); code != http.StatusCreated {
+		t.Errorf("a known bundle = %d, want 201", code)
+	}
+	if code := create("bot-b", "gone"); code != http.StatusBadRequest {
+		t.Errorf("an unknown bundle = %d, want 400", code)
+	}
+	src.err = errors.New("down")
+	if code := create("bot-c", "review"); code != http.StatusServiceUnavailable {
+		t.Errorf("bundles unavailable = %d, want 503", code)
+	}
+	src.err = nil
+	if w := getRequest(t, c.handleListAgentTypes, "bundle=review&ids=x"); w.Code != http.StatusBadRequest {
+		t.Errorf("ids with bundle = %d, want 400", w.Code)
+	}
+	w := getRequest(t, c.handleListAgentTypes, "bundle=review")
+	var body struct {
+		AgentTypes []AgentType `json:"agent_types"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK || len(body.AgentTypes) != 1 || body.AgentTypes[0].Slug != "bot-a" {
+		t.Errorf("bundle filter = %d %s", w.Code, w.Body.String())
 	}
 }

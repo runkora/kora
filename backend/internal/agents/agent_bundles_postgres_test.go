@@ -30,6 +30,25 @@ func TestPostgres_AgentBundles(t *testing.T) {
 		t.Errorf("an agent with no bundles reads %#v, want an empty list", got.Bundles)
 	}
 
+	byBundle := func(slug string) []string {
+		t.Helper()
+		ats, err := r.ListAgentTypesByBundle(ctx, tenant, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, a := range ats {
+			ids = append(ids, a.ID)
+		}
+		return ids
+	}
+	if ids := byBundle("review"); !slices.Equal(ids, []string{at.ID}) {
+		t.Errorf("agents of review = %v, want only the assigned agent", ids)
+	}
+	if ids, _ := r.ListAgentTypesByBundle(ctx, "other-"+tenant, "review"); len(ids) != 0 {
+		t.Errorf("another tenant lists %v", ids)
+	}
+
 	got.Bundles = []string{"docs"}
 	if err := r.UpdateAgentType(ctx, *got); err != nil {
 		t.Fatal(err)
