@@ -49,7 +49,7 @@ const RouteRegistrationTTL = 5 * time.Minute
 // routeTable is the route registration table every pod builds its routes documents from.
 type routeTable interface {
 	List(ctx context.Context) ([]*routes.Registration, error)
-	DeleteStale(ctx context.Context, ttl time.Duration) (int64, error)
+	DeleteStale(ctx context.Context, ttl time.Duration) error
 }
 
 // Server serves per-tenant OPA bundles at GET /v1/policy/bundles/{tenant_id}.
@@ -156,7 +156,7 @@ type tenantInputs struct {
 // failed read stores nothing and keeps the last good bundles. Two Rebuilds must
 // not run at once: Run calls it, and main calls it once before Run starts.
 func (s *Server) Rebuild(ctx context.Context) error {
-	if _, err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL); err != nil {
+	if err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL); err != nil {
 		s.logger.Error(ctx, "bundle rebuild: delete stale route registrations failed",
 			logging.Field{Key: "error", Value: err.Error()})
 	}

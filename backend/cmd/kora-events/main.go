@@ -118,7 +118,7 @@ func realMain() error {
 	)
 
 	// Publish events:read so the policy service accepts grants of it and the
-	// edge enforces it, and keep it published across policy-service restarts.
+	// edge enforces it, and keep it registered.
 	identity := identityclient.NewClient(ec.Current.Identity.InternalURL, logger)
 	scopes := routescopes.NewClient(ec.Current.Policy.PolicyServiceURL, identity.SelfTokenSource(), logger)
 	go routescopes.KeepRegistered(ctx, logger, "kora-events", func(ctx context.Context) error {

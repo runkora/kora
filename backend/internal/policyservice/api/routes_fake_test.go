@@ -22,15 +22,16 @@ func (k *countingKicker) Kick() { k.n.Add(1) }
 func kicks(s *Service) int { return int(s.rebuild.(*countingKicker).n.Load()) }
 
 // fakeRouteRepo is the route registration table in memory. Upsert reports a
-// change and DeleteStale measures age from the newest row, as the SQL does.
+// change as the SQL does: the routes or scopes differ from the stored row.
 type fakeRouteRepo struct {
 	mu      sync.Mutex
 	rows    map[[2]string]*routes.Registration
+	stale   map[[2]string]bool
 	lastTTL time.Duration
 }
 
 func newFakeRouteRepo(regs ...*routes.Registration) *fakeRouteRepo {
-	f := &fakeRouteRepo{rows: map[[2]string]*routes.Registration{}}
+	f := &fakeRouteRepo{rows: map[[2]string]*routes.Registration{}, stale: map[[2]string]bool{}}
 	for _, reg := range regs {
 		_, _ = f.Upsert(context.Background(), reg)
 	}
@@ -75,29 +76,21 @@ func (f *fakeRouteRepo) List(context.Context) ([]*routes.Registration, error) {
 	return out, nil
 }
 
-func (f *fakeRouteRepo) DeleteStale(_ context.Context, ttl time.Duration) (int64, error) {
+// DeleteStale records the TTL it was given and deletes the rows marked stale.
+// The SQL rule for staleness is covered by the routes Postgres tests.
+func (f *fakeRouteRepo) DeleteStale(_ context.Context, ttl time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastTTL = ttl
-	var newest time.Time
-	for _, reg := range f.rows {
-		if reg.RegisteredAt.After(newest) {
-			newest = reg.RegisteredAt
-		}
+	for k := range f.stale {
+		delete(f.rows, k)
 	}
-	var n int64
-	for k, reg := range f.rows {
-		if newest.Sub(reg.RegisteredAt) > ttl {
-			delete(f.rows, k)
-			n++
-		}
-	}
-	return n, nil
+	return nil
 }
 
-// age moves a row's last registration into the past.
-func (f *fakeRouteRepo) age(service, tenantID string, by time.Duration) {
+// markStale makes the next DeleteStale delete the row.
+func (f *fakeRouteRepo) markStale(service, tenantID string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.rows[[2]string{service, tenantID}].RegisteredAt = time.Now().Add(-by)
+	f.stale[[2]string{service, tenantID}] = true
 }

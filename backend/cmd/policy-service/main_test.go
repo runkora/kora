@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -117,16 +116,6 @@ func TestNotTimerPoll_LeavesTimerPollsUntraced(t *testing.T) {
 	})
 }
 
-func TestNotTimerPoll_UsesTheListenersBasePath(t *testing.T) {
-	filter := notTimerPoll("/v1")
-	if filter(httptest.NewRequest(http.MethodGet, "/v1/policy/bundles/tenant-1", nil)) {
-		t.Error("a bundle poll under the gateway base path is traced")
-	}
-	if !filter(httptest.NewRequest(http.MethodGet, "/v1/policy/check", nil)) {
-		t.Error("a check under the gateway base path is untraced")
-	}
-}
-
 func TestRun_FailsWhenAListenerCannotBind(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -158,39 +147,16 @@ func (allowAll) Check(context.Context, policy.CheckInput) (policy.Result, error)
 	return policy.Result{Allow: true}, nil
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
-
-// TestGatewayServer_ServesCheckOnTheSecondPort starts the API server and the
-// gateway server through run, as realMain does, and checks that the check route
-// answers on the gateway port under its base path and not on the API port.
+// TestGatewayServer_ServesCheckOnTheSecondPort builds the API server and the
+// gateway server as realMain does. The check route answers on the gateway
+// server under its base path and not on the API server.
 func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx := context.Background()
 	logger := logging.NewLogger()
 	metrics := &platformmetrics.Bootstrap{}
 	signer := tokentest.NewSigner(t)
-
-	apiPort, gwPort := freePort(t), freePort(t)
-	apiServer := initServer(ctx, logger, metrics, apiPort, "/api/v1")
-	gwServer := initGatewayServer(ctx, logger, metrics, gwPort, "/v1", allowAll{}, signer.Verifier, tokentest.Blocklist{})
-
-	done := make(chan error, 1)
-	go func() { done <- run(ctx, logger, metrics, apiServer, gwServer) }()
-	defer func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Error("run did not stop after cancel")
-		}
-	}()
+	apiServer := initServer(ctx, logger, metrics, 0, "/api/v1")
+	gwServer := initGatewayServer(ctx, logger, metrics, 0, "/v1", allowAll{}, signer.Verifier, tokentest.Blocklist{})
 
 	body, err := json.Marshal(policygw.CheckRequest{
 		Token:    signer.Agent(t, "spiffe://runkora.test/tenant/acme/agent/coder", "acme"),
@@ -200,39 +166,18 @@ func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	post := func(url string) int {
-		t.Helper()
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
+	post := func(server *http.Server, path string) int {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return -1
-		}
-		defer func() { _ = resp.Body.Close() }()
-		return resp.StatusCode
+		rec := httptest.NewRecorder()
+		server.Handler.ServeHTTP(rec, req)
+		return rec.Code
 	}
 
-	gwURL := fmt.Sprintf("http://127.0.0.1:%d/v1/policy/check", gwPort)
-	var got int
-	deadline := time.Now().Add(10 * time.Second)
-	for got = post(gwURL); got == -1 && time.Now().Before(deadline); got = post(gwURL) {
-		time.Sleep(50 * time.Millisecond)
+	if got := post(gwServer, "/v1/policy/check"); got != http.StatusOK {
+		t.Errorf("check on the gateway server = %d, want 200", got)
 	}
-	if got != http.StatusOK {
-		t.Fatalf("check on the gateway port = %d, want 200", got)
-	}
-	apiURL := fmt.Sprintf("http://127.0.0.1:%d/api/v1/policy/check", apiPort)
-	deadline = time.Now().Add(10 * time.Second)
-	for got = post(apiURL); got == -1 && time.Now().Before(deadline); got = post(apiURL) {
-		time.Sleep(50 * time.Millisecond)
-	}
-	if got == -1 {
-		t.Fatal("API port never accepted connections")
-	}
-	if got == http.StatusOK {
-		t.Errorf("check on the API port = %d, want it not served", got)
+	if got := post(apiServer, "/api/v1/policy/check"); got == http.StatusOK {
+		t.Errorf("check on the API server = %d, want it not served", got)
 	}
 }

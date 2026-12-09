@@ -155,12 +155,8 @@ func TestPostgres_DeleteStale(t *testing.T) {
 		t.Fatalf("age row: %v", err)
 	}
 
-	deleted, err := repo.DeleteStale(ctx, 5*time.Minute)
-	if err != nil {
+	if err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
 		t.Fatalf("DeleteStale: %v", err)
-	}
-	if deleted < 1 {
-		t.Errorf("deleted = %d, want at least 1", deleted)
 	}
 	got := listOwn(t, repo, prefix)
 	if len(got) != 1 || got[0].Service != prefix+"fresh" {
@@ -201,7 +197,7 @@ func TestPostgres_DeleteStaleKeepsRowsThroughOutage(t *testing.T) {
 		t.Fatalf("age rows: %v", err)
 	}
 
-	if _, err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
+	if err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
 		t.Fatalf("DeleteStale: %v", err)
 	}
 	if got := listOwn(t, repo, prefix); len(got) != 2 {

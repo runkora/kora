@@ -100,7 +100,7 @@ func realMain() error {
 
 	// Publish the Triggers scope vocabulary so the policy service can validate
 	// triggers:read / triggers:write when they are granted, and keep it
-	// published across policy-service restarts.
+	// registered.
 	go routescopes.KeepRegistered(ctx, logger, "kora-triggers",
 		func(ctx context.Context) error {
 			return scopeClient.Register(ctx, "kora-triggers", routeScopes(), scopeDeclarations())
