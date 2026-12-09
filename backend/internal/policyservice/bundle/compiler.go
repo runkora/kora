@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -441,6 +442,15 @@ func (c *Compiler) Get(tenantID string) *CachedBundle {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.bundles[tenantID]
+}
+
+// CachedTenantIDs returns the tenants with a cached bundle, in sorted order.
+func (c *Compiler) CachedTenantIDs() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	ids := slices.Collect(maps.Keys(c.bundles))
+	sort.Strings(ids)
+	return ids
 }
 
 // GetGateway returns the current cached gateway bundle, or nil if not yet compiled.

@@ -41,7 +41,7 @@ The bundle revision carries the compile time (`buildBundle` and `buildGatewayBun
 
 **Timer Rebuild (D1):** Every pod rebuilds all tenant bundles and the gateway bundle from Postgres every 5 seconds. A pod runs one rebuild before it serves requests. The writing pod keeps its debounced rebuild after a grant, role, budget or route write.
 
-**Route Registrations in Postgres (D2):** The `policy_route_registrations` table holds one row per service and tenant with the routes, the scope declarations and `last_seen_at`. A registration upserts its row, replaces the stored routes and scopes, and sets `last_seen_at`. A registration whose routes and scopes match the stored row changes no bundle input and triggers no rebuild. The vocabulary upsert and the prune-on-publish of a global registration are unchanged. Each pod loads the table before every rebuild and builds the routes documents from it. The rebuild deletes rows with a `last_seen_at` older than 5 minutes.
+**Route Registrations in Postgres (D2):** The `policy_route_registrations` table holds one row per service and tenant with the routes, the scope declarations and `last_seen_at`. A registration upserts its row, replaces the stored routes and scopes, and sets `last_seen_at`. A registration whose routes and scopes match the stored row changes no bundle input and triggers no rebuild. The vocabulary upsert and the prune-on-publish of a global registration are unchanged. Each pod loads the table before every rebuild and builds the routes documents from it. The rebuild deletes rows with a `last_seen_at` more than 5 minutes behind the newest `last_seen_at`. A database outage that stops every renewal expires no row. The rebuild also recompiles every tenant with a cached bundle.
 
 **Deterministic Revisions (D3):** A bundle's revision is a SHA-256 hash of its files: `<tenant_id>-<hash>` for a tenant bundle and `gateway-<hash>` for the gateway bundle. The manifest drops `compiled_at`, every tar entry carries a fixed modification time, and routes load in service and tenant order. Pods with the same inputs serve one set of bytes under one revision.
 
@@ -63,6 +63,7 @@ The bundle revision carries the compile time (`buildBundle` and `buildGatewayBun
 *   Each pod reads every tenant's grants, roles, budgets, role memberships and the vocabulary every 5 seconds. The database load grows with tenants and replicas.
 *   A service that stops registering keeps its routes in the bundles for up to 5 minutes.
 *   A pod that did not take a write serves the previous bundle for up to 5 seconds.
+*   Each pod reads the tenant registry from its own ConfigMap volume. After a registry change the pods can serve different gateway bundles until the kubelet updates both volumes.
 
 ### Neutral
 

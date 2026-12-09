@@ -13,7 +13,7 @@ import (
 )
 
 // fakeRouteRepo is the route registration table in memory. Upsert reports a
-// change as the SQL does: the routes or scopes differ from the stored row.
+// change and DeleteStale measures age from the newest row, as the SQL does.
 type fakeRouteRepo struct {
 	mu      sync.Mutex
 	rows    map[[2]string]*routes.Registration
@@ -70,9 +70,15 @@ func (f *fakeRouteRepo) DeleteStale(_ context.Context, ttl time.Duration) (int64
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastTTL = ttl
+	var newest time.Time
+	for _, reg := range f.rows {
+		if reg.RegisteredAt.After(newest) {
+			newest = reg.RegisteredAt
+		}
+	}
 	var n int64
 	for k, reg := range f.rows {
-		if time.Since(reg.RegisteredAt) > ttl {
+		if newest.Sub(reg.RegisteredAt) > ttl {
 			delete(f.rows, k)
 			n++
 		}

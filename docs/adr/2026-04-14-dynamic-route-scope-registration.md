@@ -128,9 +128,9 @@ internal/platform/clients/routescopes/client.go
 
 Services import this package and call `Register(ctx, serviceName, routes, scopes)` at startup. The policy-service URL is passed via each service's config (`POLICY_SERVICE_URL` env var). Retry with backoff is built into the client — the policy service or identity-proxy sidecar may not be ready when a service starts.
 
-### In-memory store
+### Registration store
 
-Registrations persist in Postgres since 2026-12-09 ([Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md)).
+Registrations persist in the `policy_route_registrations` table, and each policy-service pod holds a snapshot of it ([Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md)).
 
 Keyed by `(service_name, tenant_id)`. A global registration (`tenant_id = ""`) is merged into every tenant bundle at compile time. A tenant registration is merged only into that tenant's bundle.
 
@@ -150,9 +150,7 @@ data/config/data.json → {"jwks_url": "...", "issuer": "kora", "audience": "kor
 
 ### Restart behaviour
 
-On policy-service restart, the in-memory store is empty. Bundles recompiled during this window contain no routes, so Layer 1 will deny all requests. Services re-register as they pass their own startup and readiness checks. The window is bounded by the slowest service's startup time — typically a few seconds in a healthy cluster.
-
-If this window is unacceptable, a future iteration can persist registrations to the existing PostgreSQL database. The interface is identical; only the storage backend changes.
+A restarted policy-service pod loads the registrations from Postgres before it serves bundles. A service re-registers every 30 seconds to renew its row.
 
 ---
 
@@ -184,7 +182,7 @@ If this window is unacceptable, a future iteration can persist registrations to 
 | Path | Purpose |
 |---|---|
 | `internal/platform/clients/routescopes/client.go` | Registration client used by all services |
-| `internal/policyservice/routes/store.go` | In-memory route registration store |
+| `internal/policyservice/routes/store.go` | Per-pod snapshot of the route registration table |
 
 ### Modified files
 

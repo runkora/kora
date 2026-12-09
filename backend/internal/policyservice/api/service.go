@@ -1013,8 +1013,10 @@ func (s *Service) scheduleGatewayRecompile(ctx context.Context) {
 // tenant whose principals hold roles alone: its bundle keeps whatever
 // vocabulary existed when it was first compiled, which on a fresh install is
 // none, and every role in it resolves to zero scopes until a restart.
+// Tenants with a cached bundle join the set. A tenant that lost its last grant
+// leaves the known set, and its cached bundle must still drop the grant.
 func (s *Service) scheduleRecompileAll(ctx context.Context) {
-	tenantIDs, err := s.tenants.KnownTenantIDs(ctx)
+	known, err := s.tenants.KnownTenantIDs(ctx)
 	if err != nil {
 		s.logger.Error(ctx, "recompile all: failed to list tenants",
 			logging.Field{Key: "error", Value: err.Error()},
@@ -1022,6 +1024,7 @@ func (s *Service) scheduleRecompileAll(ctx context.Context) {
 		s.markRecompileAllHealth(false)
 		return
 	}
+	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(known, s.bundleSrv.Compiler().CachedTenantIDs()...))))
 	vocab, err := s.vocabRepo.List(ctx, "")
 	if err != nil {
 		s.logger.Error(ctx, "recompile all: failed to list vocabulary",

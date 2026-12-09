@@ -87,11 +87,14 @@ func (r *PostgresRepository) List(ctx context.Context) ([]*Registration, error) 
 	return out, nil
 }
 
-// DeleteStale deletes the registrations not seen within ttl and returns how many it deleted.
+// DeleteStale deletes the registrations last seen more than ttl before the
+// newest registration and returns how many it deleted. Measuring from the
+// newest renewal keeps every row through an outage that stops all renewals.
 func (r *PostgresRepository) DeleteStale(ctx context.Context, ttl time.Duration) (int64, error) {
 	tag, err := r.pool.Exec(ctx, `
 		DELETE FROM policy_route_registrations
-		WHERE last_seen_at < now() - make_interval(secs => $1)`, ttl.Seconds())
+		WHERE last_seen_at < (SELECT max(last_seen_at) FROM policy_route_registrations) - make_interval(secs => $1)`,
+		ttl.Seconds())
 	if err != nil {
 		return 0, fmt.Errorf("delete stale route registrations: %w", err)
 	}
