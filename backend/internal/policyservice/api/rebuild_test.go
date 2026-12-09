@@ -141,6 +141,12 @@ var testVocab = listVocab{entries: []*vocabulary.ScopeEntry{{Scope: "thing:read"
 // compiler, route store, bundle cache and rebuild loop. pr and clock may be nil.
 func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository, clock *testClock) *Service {
 	t.Helper()
+	return newLoggingReplica(t, g, routeRepo, pr, clock, io.Discard)
+}
+
+// newLoggingReplica is newReplica with the pod's log written to logs.
+func newLoggingReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository, clock *testClock, logs io.Writer) *Service {
+	t.Helper()
 	registry := filepath.Join(t.TempDir(), "tenants.yaml")
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -149,7 +155,7 @@ func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr 
 	if clock != nil {
 		timing.Now = clock.Now
 	}
-	logger := logging.NewLoggerWithOutput(io.Discard)
+	logger := logging.NewLoggerWithOutput(logs)
 	store := routes.NewStore()
 	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
 	srv := bundle.NewServer(compiler, g, testVocab, storedRoles{}, noTenantBudget{}, pr, routeRepo, declarative.NewRegistry(registry), timing, logger)
@@ -498,7 +504,8 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	g.set("t1", humanGrant("t1", "u1"))
 	failing := &failingTenantGrants{sharedGrants: g}
 	clock := &testClock{now: time.Unix(1000, 0)}
-	s := newReplica(t, failing, newFakeRouteRepo(), nil, clock)
+	var logs bytes.Buffer
+	s := newLoggingReplica(t, failing, newFakeRouteRepo(), nil, clock, &logs)
 	rebuild(t, s)
 	normal, other := s.bundleSrv.Compiler().Get("t0"), revision(s, "t1")
 
@@ -530,10 +537,67 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	}
 	assertDenied(t, denyAll.Data, "t0", "u0")
 
+	_ = s.bundleSrv.Rebuild(context.Background())
 	failing.fail("")
+	rebuild(t, s)
 	rebuild(t, s)
 	if got := revision(s, "t0"); got != normal.Revision || !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
 		t.Errorf("after recovery revision = %s, want the normal %s", got, normal.Revision)
+	}
+	if crossed, back := strings.Count(logs.String(), "past the fail-closed limit"), strings.Count(logs.String(), "rebuild recovered"); crossed != 1 || back != 1 {
+		t.Errorf("logged the crossing %d times and the recovery %d times, want once each", crossed, back)
+	}
+}
+
+// failingTenantList is a grants table whose tenant list cannot be read while
+// failing is set, the shape of a database outage.
+type failingTenantList struct {
+	*failingTenantGrants
+	failing atomic.Bool
+}
+
+func (f *failingTenantList) ListDistinctTenants(ctx context.Context) ([]string, error) {
+	if f.failing.Load() {
+		return nil, errGrantRead
+	}
+	return f.sharedGrants.ListDistinctTenants(ctx)
+}
+
+// TestRebuild_SharedReadFailuresDoNotHoldOffTheLimit covers a failing tenant
+// while the shared reads fail on alternate ticks. The limit runs from the
+// tenant's last successful compile, and the tenant fails closed once it passes,
+// on a tick whose shared read fails as well.
+func TestRebuild_SharedReadFailuresDoNotHoldOffTheLimit(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
+	grantsTable := &failingTenantList{failingTenantGrants: &failingTenantGrants{sharedGrants: g}}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplica(t, grantsTable, newFakeRouteRepo(), nil, clock)
+	rebuild(t, s)
+	normal := revision(s, "t0")
+
+	grantsTable.fail("t0")
+	for tick := range 6 {
+		grantsTable.failing.Store(tick%2 == 1)
+		_ = s.bundleSrv.Rebuild(context.Background())
+		clock.advance(time.Minute)
+	}
+	if got := revision(s, "t0"); got != normal {
+		t.Fatalf("the tenant failed closed within the limit: %s, want %s", got, normal)
+	}
+
+	grantsTable.failing.Store(true)
+	clock.advance(time.Second)
+	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errGrantRead) {
+		t.Fatalf("rebuild err = %v, want the shared read error", err)
+	}
+
+	if got := revision(s, "t0"); got == normal {
+		t.Error("the tenant still serves its last good bundle past the limit")
+	}
+	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
+		t.Error("the gateway bundle did not drop only the failed-closed tenant's grants")
 	}
 }
 
