@@ -186,8 +186,8 @@ type tenantInputs struct {
 // its last compiled bundle, and the gateway bundle uses its last successfully
 // read rows. Once its last successful compile is older than the fail-closed
 // limit, it gets a deny-all bundle and no grants or roles in the gateway
-// bundle, until a compile succeeds. A tenant with no rows this pod ever read
-// also gets no grants or roles in the gateway bundle. Every other tenant still compiles.
+// bundle, until a compile succeeds. A tenant with no successful compile on this
+// pod gets the same at once. Every other tenant still compiles.
 //
 // A failed route table, tenant list or vocabulary read compiles no tenant
 // bundle. The limit is still checked on that tick, from the last good tenant
@@ -217,18 +217,16 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	return errors.Join(append(errs, s.failClosedAndBuildGateway(ctx, now, tenantIDs, known, vocab)...)...)
 }
 
-// failClosedAndBuildGateway gives every tenant whose last successful compile is
-// older than the limit a deny-all bundle, logs each crossing and recovery once,
-// and compiles the gateway bundle.
+// failClosedAndBuildGateway gives a deny-all bundle to every tenant whose last
+// successful compile on this pod is older than the limit, or that has none, logs
+// each crossing and recovery once, and compiles the gateway bundle. The grace
+// period protects only a bundle that was good on this pod.
 func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, tenantIDs, known []string, vocab []*vocabulary.ScopeEntry) []error {
 	var errs []error
 	denied := map[string]bool{}
 	for _, tid := range tenantIDs {
 		last, ok := s.lastCompiled[tid]
-		if !ok {
-			continue
-		}
-		if now.Sub(last) <= s.timing.FailClosedAfter {
+		if ok && now.Sub(last) <= s.timing.FailClosedAfter {
 			if s.closed[tid] {
 				delete(s.closed, tid)
 				s.logger.Info(ctx, "bundle rebuild recovered, the tenant's bundles allow its grants again",
@@ -239,9 +237,13 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 		denied[tid] = true
 		if !s.closed[tid] {
 			s.closed[tid] = true
+			lastCompiled := "never"
+			if ok {
+				lastCompiled = last.UTC().Format(time.RFC3339)
+			}
 			s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now hold no grants or roles",
 				logging.Field{Key: "tenant_id", Value: tid},
-				logging.Field{Key: "last_compiled", Value: last.UTC().Format(time.RFC3339)})
+				logging.Field{Key: "last_compiled", Value: lastCompiled})
 		}
 		if _, err := s.compiler.CompileDenyAll(tid, vocab); err != nil {
 			errs = append(errs, fmt.Errorf("compile deny-all bundle for tenant %s: %w", tid, err))
@@ -252,14 +254,10 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 	allRoles := make(map[string][]*roles.RoleEntry, len(known))
 	allPrincipalRoles := make(map[string]map[string][]string, len(known))
 	for _, tid := range known {
-		in, ok := s.lastInputs[tid]
-		// A pod with no rows it ever read for a tenant has nothing good to serve, and denies it.
-		if !ok {
-			denied[tid] = true
-		}
 		if denied[tid] {
 			continue
 		}
+		in := s.lastInputs[tid]
 		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = in.grants, in.roles, in.principalRoles
 	}
 	if _, err := s.compiler.CompileGateway(known, allGrants, allRoles, vocab, allPrincipalRoles, denied); err != nil {

@@ -475,6 +475,37 @@ func TestRebuild_GatewayTakesAFreshReadWhoseCompileFails(t *testing.T) {
 	}
 }
 
+// TestRebuild_NeverCompiledTenantIsDeniedAtOnce covers a tenant whose compile
+// fails from the first tick. It serves the deny-all bundle and is denied in the
+// gateway bundle with no grace period, until its first successful compile.
+func TestRebuild_NeverCompiledTenantIsDeniedAtOnce(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	unencodable := humanGrant("t0", "u0")
+	unencodable.Budget = &grants.BudgetAssignment{LimitUSD: math.NaN(), ResetCadence: "monthly"}
+	g.set("t0", unencodable)
+	s := newReplica(t, g, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
+
+	if err := s.bundleSrv.Rebuild(context.Background()); err == nil {
+		t.Fatal("rebuild succeeded, want the tenant compile to fail")
+	}
+	denyAll := s.bundleSrv.Compiler().Get("t0")
+	if denyAll == nil || strings.Contains(bundleFile(t, denyAll.Data, "grants/data.json"), "u0") {
+		t.Fatal("the never-compiled tenant does not serve the deny-all bundle")
+	}
+	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || gatewayRoleIndex(t, s, "t0") != "{}" {
+		t.Error("the never-compiled tenant is not denied in the gateway bundle")
+	}
+
+	g.set("t0", humanGrant("t0", "u0"))
+	rebuild(t, s)
+	if got := s.bundleSrv.Compiler().Get("t0"); got.Revision == denyAll.Revision || !strings.Contains(bundleFile(t, got.Data, "grants/data.json"), "u0") {
+		t.Error("the first successful compile did not restore the real bundle")
+	}
+	if !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
+		t.Error("the first successful compile did not restore the tenant in the gateway bundle")
+	}
+}
+
 // gatewayRoleIndex returns a tenant's role index from the gateway bundle.
 func gatewayRoleIndex(t *testing.T, s *Service, tenantID string) string {
 	t.Helper()
