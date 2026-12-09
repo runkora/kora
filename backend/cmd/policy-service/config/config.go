@@ -24,6 +24,11 @@ type Config struct {
 		Port                int    `yaml:"port"`
 		BasePath            string `yaml:"basePath"`
 		ShutdownTimeoutSecs int    `yaml:"shutdownTimeoutSecs"`
+		// GatewayPort and GatewayBasePath serve the in-app authorization API
+		// (/policy/check, /query, /scopes, /scopes/explain, /check/simulate) on
+		// a second listener. Network policy admits tenant pods to Port only.
+		GatewayPort     int    `yaml:"gatewayPort"`
+		GatewayBasePath string `yaml:"gatewayBasePath"`
 	} `yaml:"server"`
 
 	// Bundle holds cluster-specific values compiled into every OPA bundle.

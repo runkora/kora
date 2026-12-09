@@ -5,6 +5,8 @@ server:
   port: 8083
   basePath: "/api/v1"
   shutdownTimeoutSecs: 30
+  gatewayPort: 8084
+  gatewayBasePath: "/v1"
 
 bundle:
   # The chart renders jwksURL and frontendHost.

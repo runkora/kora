@@ -61,7 +61,7 @@ ENV NEXT_PUBLIC_KORA_VERSION=${KORA_VERSION}
 # kora-frontend-config ConfigMap and kora-frontend-secrets Secret.
 ARG KORA_API_URL=http://kora-identity.kora-system/api/v1
 ARG INFERENCE_GATEWAY_URL=http://kora-inference-gateway.kora-system/v1
-ARG POLICY_GATEWAY_URL=http://kora-policy-gateway.kora-system/v1
+ARG POLICY_GATEWAY_URL=http://kora-policy-service.kora-system:8084/v1
 ARG POLICY_SERVICE_URL=http://kora-policy-service.kora-system/api/v1
 ARG KORA_AGENTS_URL=http://kora-agents.kora-system
 ARG KORA_TRIGGERS_URL=http://kora-triggers.kora-system/api/v1

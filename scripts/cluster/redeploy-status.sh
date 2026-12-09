@@ -22,7 +22,6 @@ SERVICES=(
   "identity            kora-identity             kora-system            deployment/kora-identity"
   "inference-gateway   kora-inference-gateway    kora-system            deployment/kora-inference-gateway"
   "policy-service      kora-policy-service       kora-system            deployment/kora-policy-service"
-  "policy-gateway      kora-policy-gateway       kora-system            deployment/kora-policy-gateway"
   "egress-gateway      kora-egress-gateway       kora-system            deployment/kora-egress-gateway"
   "agents              kora-agents               kora-system            deployment/kora-agents"
   "frontend            kora-frontend             kora-system            deployment/kora-frontend"

@@ -16,8 +16,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 |--------|------|------------|-------------|
 | `identity` | **Main control-plane API**: identity, sessions, PATs, user profiles, tenant registry, integration account links, JWKS | `8080` (`/api/v1`); metrics `9464` | ✅ |
 | `inference-gateway` | OpenAI/Anthropic-compatible LLM gateway: chat/completions, embeddings, responses, model catalog, usage logs, analytics | `8081` (`/v1`); metrics `9464` | ✅ |
-| `policy-service` | Authorization data plane (PDP/PAP): grants, roles, vocabulary, route-scope store; compiles & serves OPA bundles | `8083` (`/api/v1`); metrics `9464` | ✅ |
-| `policy-gateway` | In-app authorization API (PEP): `/policy/check`, `/query`, `/scopes`, `/explain`, `/simulate` | `8084` (`/v1`); metrics `9464` | none |
+| `policy-service` | Authorization data plane (PDP/PAP): grants, roles, vocabulary, route-scope store; compiles & serves OPA bundles. A second listener serves the in-app authorization API (PEP): `/policy/check`, `/query`, `/scopes`, `/scopes/explain`, `/check/simulate` | `8083` (`/api/v1`) and `8084` (`/v1`); metrics `9464` | ✅ |
 | `egress-gateway` | JIT credential broker: intercepts agent outbound calls and injects scoped external credentials (GitHub App, Kubernetes bearer, static API key); mints a token from an integration's connection at `POST /api/v1/internal/connections/{name}/token`, for the tool-gateway and kora-triggers only; backed by `internal/egressgw` and `internal/credentials` | `8085` (CONNECT), `8086` (admin `/api/v1`); metrics `9464` | none |
 | `kora-mcp` | Platform-management MCP server: exposes kora's own APIs as governed MCP tools | `8095`; metrics `9464` | none |
 | `kora-slack-mcp` | Slack MCP server for Slack integrations: six Slack tools on the Slack Web API with the Slack token of each request, stores no token; the operator runs it only while a Slack integration uses it; backed by `internal/slackmcp` | `8100`; metrics `9464` | none |
@@ -49,7 +48,7 @@ A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheu
 | `inferencegw` | Inference router, providers, catalog, usage, analytics, virtual models; OpenAI/Anthropic/embeddings/responses handlers |
 | `agents` | Agent control plane: types, runs, sessions, pubsub, k8s, authz; sub-packages `grading/`, `sandbox/`, `sessionmanager/` |
 | `policyservice` | Authz data plane; sub-packages `api/`, `bundle/`, `grants/`, `principalroles/`, `roles/`, `routes/`, `tenantbudget/`, `vocabulary/` |
-| `policygw` | Policy-gateway HTTP transport (delegates evaluation to policy-service) |
+| `policygw` | In-app authorization API HTTP transport, served by policy-service on port 8084 (delegates evaluation to policy-service) |
 | `operator` | K8s reconciliation: tenant/platform controllers, Helm render, Istio templates, pod webhook, projection of declared resources, the `Integration` reconciler and the `kora-integrations` registry |
 | `identityproxy` | `ext_proc` server, token cache, refresh loop |
 | `example` | Reference implementation, not production. Full feature layout (`models`, `repository`, `postgres`, `service`, `handlers`) with tests, demonstrating the pattern |
@@ -76,7 +75,6 @@ kora/
 │   │   │   └── migrations/           # Goose SQL migrations (per-binary)
 │   │   ├── inference-gateway/        # ... same shape; owns tables (migrations/)
 │   │   ├── policy-service/           # ... owns tables (migrations/)
-│   │   ├── policy-gateway/           # config only (no DB)
 │   │   ├── egress-gateway/           # JIT credential broker (no DB)
 │   │   ├── kora-mcp/                 # platform-management MCP server (no DB)
 │   │   ├── kora-slack-mcp/           # Slack MCP server for Slack integrations (no DB)
@@ -114,7 +112,7 @@ kora/
 │   │   ├── inferencegw/              # ✅ feature: inference gateway (+ providers/ subtree)
 │   │   ├── agents/                   # ✅ feature: agent control plane (+ grading/, sandbox/, sessionmanager/)
 │   │   ├── policyservice/            # ✅ feature: authz data plane (subpackage-per-concern)
-│   │   ├── policygw/                 # ✅ feature: policy-gateway transport
+│   │   ├── policygw/                 # ✅ feature: authorization API transport
 │   │   ├── operator/                 # ✅ feature: k8s reconciliation
 │   │   ├── identityproxy/            # ✅ feature: ext_proc sidecar
 │   │   ├── egressgw/                 # ✅ feature: egress-gateway proxy, connections catalog, mint endpoint
@@ -162,7 +160,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | `logging` | `Logger` interface + implementation; injected via constructors, never global |
 | `middleware` | Request logging, OTel trace injection, platform scope enforcement |
 | `observability` | OTel `TracerProvider` + `MeterProvider` + OTLP exporter setup |
-| `policy` | OPA evaluation helpers / policy-gateway client glue used by owned services |
+| `policy` | OPA evaluation helpers / authorization API client glue used by owned services |
 | `storage` | PostgreSQL (`*pgxpool.Pool` via `storage.DB`) + Redis (`storage.RedisClient`): config, pool builders, transactions |
 | `token` | JWT signing / verification primitives |
 
@@ -283,7 +281,7 @@ Each binary under `backend/cmd/` has its own `main.go` and is otherwise independ
 
 - **`cmd/identity`**: the main API (port 8080). Loads its config via `MustLoadService`, initializes observability, builds `*storage.DB` + `*storage.RedisClient` (`initStorage`), wires feature services and their `api.Controller`s (`initControllers`), and serves HTTP. Runs in the cluster; roll a change with `make redeploy SERVICE=identity`.
 - **`cmd/inference-gateway`**: the LLM gateway (port 8081); provider backends under `internal/inferencegw/providers/`.
-- **`cmd/policy-service`** / **`cmd/policy-gateway`**: the PDP/PAP (8083) and PEP (8084) split; see [policy-gateway-and-authorisation-model](adr/2026-04-14-policy-gateway-and-authorisation-model.md).
+- **`cmd/policy-service`**: the PDP/PAP (8083) and the PEP authorization API on a second port (8084, not reachable from tenant pods); see [policy-gateway-and-authorisation-model](adr/2026-04-14-policy-gateway-and-authorisation-model.md) and [merge-policy-gateway-into-policy-service](adr/2026-12-09-merge-policy-gateway-into-policy-service.md).
 - **`cmd/kora-agents`**: the agent control plane; see [orbit-agents-service-architecture](adr/2026-05-11-orbit-agents-service-architecture.md).
 - **`cmd/kora-triggers`**: the platform's front door for starting work; see [extended-trigger-types](adr/2026-06-20-extended-trigger-types.md).
 - **`cmd/identity-proxy`**: the `ext_proc` sidecar; see [envoy-ext-proc-sidecar-token-injection](adr/2026-03-21-envoy-ext-proc-sidecar-token-injection.md).

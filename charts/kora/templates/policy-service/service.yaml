@@ -13,6 +13,11 @@ spec:
       port: 80
       targetPort: 8083
       protocol: TCP
+    # The in-app authorization API (the authorization API), on its own port.
+    - name: http-authz
+      port: 8084
+      targetPort: 8084
+      protocol: TCP
     {{- if include "kora.metricsPrometheus" $ }}
     - name: http-metrics
       port: {{ .Values.global.metrics.port | default 9464 }}

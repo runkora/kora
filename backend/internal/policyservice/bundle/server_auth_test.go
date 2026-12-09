@@ -95,7 +95,7 @@ func TestServeHTTPBindsTenantCallerToItsTenant(t *testing.T) {
 
 func TestServeHTTPAllowsSystemComponentsForAnyTenant(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
-	for _, c := range []string{"identity", "kora-agents", "skills-service", "inference-gateway", "policy-gateway", "tool-gateway", "kora-triggers", "egress-gateway"} {
+	for _, c := range []string{"identity", "kora-agents", "skills-service", "inference-gateway", "tool-gateway", "kora-triggers", "egress-gateway"} {
 		t.Run(c, func(t *testing.T) {
 			for _, tenant := range []string{"a", "acme"} {
 				if rec := fetch(s, tenant, uri("/system/"+c), "10.0.0.5:4000"); rec.Code != 200 {

@@ -437,7 +437,7 @@ data:
 {{/*
 Volume and mount for the Redis CA bundle from config.redis.tls.caSecret, for the
 workloads that open a Redis client: identity, inference-gateway, triggers,
-agents, policy-service, policy-gateway, the tool-gateway proxy and egress-gateway.
+agents, policy-service, the tool-gateway proxy and egress-gateway.
 Take the root context.
 */}}
 {{- define "kora.redisCAVolume" -}}
@@ -745,15 +745,6 @@ app.kubernetes.io/component: policy-service
 {{- end }}
 {{- define "kora.policyService.selectorLabels" -}}
 app: kora-policy-service
-{{- end }}
-
-{{- define "kora.policyGateway.labels" -}}
-{{ include "kora.labels" . }}
-app.kubernetes.io/name: kora-policy-gateway
-app.kubernetes.io/component: policy-gateway
-{{- end }}
-{{- define "kora.policyGateway.selectorLabels" -}}
-app: kora-policy-gateway
 {{- end }}
 
 {{- define "kora.egressGateway.labels" -}}

@@ -55,6 +55,9 @@ spec:
             - name: http
               containerPort: 8083
               protocol: TCP
+            - name: http-authz
+              containerPort: 8084
+              protocol: TCP
             {{- if include "kora.metricsPrometheus" $ }}
             - name: http-metrics
               containerPort: {{ .Values.global.metrics.port | default 9464 }}

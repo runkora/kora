@@ -4,7 +4,7 @@ import { Text } from '@runkora/hades';
 import { PROFILE_LINK } from '@runkora/lib/routing';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { listPATsFromIdentity } from '@runkora/server/services/identity-server';
-import { fetchScopesExplain } from '@runkora/server/services/policy-gateway-server';
+import { fetchScopesExplain } from '@runkora/server/services/policy-authz-server';
 import { fetchUserProfile } from './_services/profile-server';
 import { ProfilePage } from './_components/profile-page';
 import type { LinkNotice } from './_types';
