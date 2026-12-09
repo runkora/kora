@@ -39,6 +39,7 @@ func TestStore_RoutesForTenantKeepsTablesApart(t *testing.T) {
 // TestStore_KeepsTableOrder pins the route order to the snapshot order. Every
 // replica loads the table in one order and must compile the same bytes. Twenty
 // global registrations in reverse name order make a map-ordered store fail.
+// Service "a" registers both globally and for t1, and each lands in its own table.
 func TestStore_KeepsTableOrder(t *testing.T) {
 	var regs []*Registration
 	var wantGlobal []string
@@ -47,7 +48,11 @@ func TestStore_KeepsTableOrder(t *testing.T) {
 		regs = append(regs, &Registration{Service: prefix[1:], Routes: []RouteScope{{PathPrefix: prefix, Method: "GET"}}})
 		wantGlobal = append(wantGlobal, prefix)
 	}
-	regs = append(regs, &Registration{Service: "a", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1/a", Method: "GET"}}})
+	regs = append(regs,
+		&Registration{Service: "a", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1/a", Method: "GET"}}},
+		&Registration{Service: "a", Routes: []RouteScope{{PathPrefix: "/a", Method: "GET"}}},
+	)
+	wantGlobal = append(wantGlobal, "/a")
 	s := NewStore()
 	s.Replace(regs)
 	prefixes := func(rs []RouteScope) []string {
@@ -59,8 +64,8 @@ func TestStore_KeepsTableOrder(t *testing.T) {
 	}
 
 	global, tenant := s.RoutesForTenant("t1")
-	if want := wantGlobal; !slices.Equal(prefixes(global), want) {
-		t.Errorf("global order = %v, want %v", prefixes(global), want)
+	if !slices.Equal(prefixes(global), wantGlobal) {
+		t.Errorf("global order = %v, want %v", prefixes(global), wantGlobal)
 	}
 	if want := []string{"/t1/a"}; !slices.Equal(prefixes(tenant), want) {
 		t.Errorf("tenant order = %v, want %v", prefixes(tenant), want)

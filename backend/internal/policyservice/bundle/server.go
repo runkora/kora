@@ -56,9 +56,6 @@ type Timing struct {
 	Now func() time.Time
 }
 
-// DefaultRebuildTimeout bounds a rebuild when Timing sets no timeout.
-const DefaultRebuildTimeout = 30 * time.Second
-
 // RouteRegistrationTTL is how far a registration may fall behind the newest renewal before it is deleted.
 const RouteRegistrationTTL = 5 * time.Minute
 
@@ -152,14 +149,14 @@ type Server struct {
 }
 
 // NewServer creates a bundle Server wired to the provided repositories.
-// principalRolesRepo may be nil.
+// principalRolesRepo may be nil. timing.Timeout must be positive: a zero
+// timeout would expire every rebuild at once and fail every tenant closed.
 func NewServer(compiler *Compiler, grantRepo grantReader, vocabRepo vocabularyReader, roleRepo roleReader, tenantBudgetRepo tenantBudgetReader, principalRolesRepo principalRoleReader, routeTable routeTable, tenants tenantLister, timing Timing, logger logging.Logger) *Server {
+	if timing.Timeout <= 0 {
+		panic("bundle.NewServer: Timing.Timeout must be positive")
+	}
 	if timing.Now == nil {
 		timing.Now = time.Now
-	}
-	// A zero timeout would expire every rebuild at once and fail every tenant closed.
-	if timing.Timeout <= 0 {
-		timing.Timeout = DefaultRebuildTimeout
 	}
 	return &Server{
 		compiler:           compiler,
@@ -285,7 +282,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		reads := s.readTenants(ctx, tenantIDs)
 		for i, tid := range tenantIDs {
 			tenantErr := s.compileTenant(tid, reads[i], vocab)
-			s.logStreak(ctx, tenantSubject(tid), tenantErr)
+			s.logStreak(ctx, tenantSubject(tid), tenantErr, s.servingOnFailure(tid, now))
 			if tenantErr != nil {
 				errs = append(errs, tenantErr)
 				continue
@@ -376,18 +373,34 @@ func tenantSubject(tenantID string) logging.Field {
 	return logging.Field{Key: "tenant_id", Value: tenantID}
 }
 
+// servingOnFailure names what a tenant whose rebuild just failed serves: its
+// last good bundle inside the limit, deny-all past it or with no good compile.
+func (s *Server) servingOnFailure(tenantID string, now time.Time) logging.Field {
+	serving := "deny-all"
+	if last, ok := s.lastCompiled[tenantID]; ok && now.Sub(last) <= s.timing.FailClosedAfter {
+		serving = "last good bundle"
+	}
+	return logging.Field{Key: "serving", Value: serving}
+}
+
+// streakKey is a subject's key in streaks.
+func streakKey(subject logging.Field) string {
+	return fmt.Sprint(subject.Key, "=", subject.Value)
+}
+
 // failingNow reports whether the subject's last run failed.
 func (s *Server) failingNow(subject logging.Field) bool {
-	return s.streaks[fmt.Sprint(subject.Key, "=", subject.Value)]
+	return s.streaks[streakKey(subject)]
 }
 
 // logStreak logs the start and the end of a run of failures of one subject.
-func (s *Server) logStreak(ctx context.Context, subject logging.Field, err error) {
-	key := fmt.Sprint(subject.Key, "=", subject.Value)
+// detail adds fields to the start of a streak, such as what a tenant serves meanwhile.
+func (s *Server) logStreak(ctx context.Context, subject logging.Field, err error, detail ...logging.Field) {
+	key := streakKey(subject)
 	switch {
 	case err != nil && !s.streaks[key]:
 		s.streaks[key] = true
-		s.logger.Error(ctx, "bundle rebuild failing", subject, logging.Field{Key: "error", Value: err.Error()})
+		s.logger.Error(ctx, "bundle rebuild failing", append([]logging.Field{subject, {Key: "error", Value: err.Error()}}, detail...)...)
 	case err == nil && s.streaks[key]:
 		delete(s.streaks, key)
 		s.logger.Info(ctx, "bundle rebuild recovered", subject)
@@ -453,7 +466,7 @@ func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeE
 	if err != nil {
 		return nil, nil, fmt.Errorf("load route registrations: %w", err)
 	}
-	s.compiler.ReplaceRoutes(regs)
+	s.compiler.routes.Replace(regs)
 	known, err := s.knownTenantIDs(ctx)
 	if err != nil {
 		return nil, nil, err
