@@ -1,10 +1,9 @@
-// Package routes provides the in-memory registration store for route→scope mappings.
-// Services register their routes at startup; the policy service merges global and
-// tenant-specific registrations into each tenant's OPA bundle at compile time.
+// Package routes stores route→scope registrations. Services register their
+// routes with the policy service, which persists them in Postgres and merges
+// global and tenant-specific registrations into each tenant's OPA bundle.
 package routes
 
 import (
-	"slices"
 	"sync"
 	"time"
 )
@@ -38,61 +37,32 @@ type ScopeDeclaration struct {
 // TenantID == "" means global — compiled into every tenant bundle.
 // TenantID set means tenant-scoped — compiled into that tenant's bundle only.
 type Registration struct {
-	Service      string             `json:"service"`
-	TenantID     string             `json:"tenant_id"`
-	Routes       []RouteScope       `json:"routes"`
-	Scopes       []ScopeDeclaration `json:"scopes,omitempty"`
-	RegisteredAt time.Time          `json:"registered_at"`
+	Service  string             `json:"service"`
+	TenantID string             `json:"tenant_id"`
+	Routes   []RouteScope       `json:"routes"`
+	Scopes   []ScopeDeclaration `json:"scopes,omitempty"`
+	// RegisteredAt is the time of the service's latest registration.
+	RegisteredAt time.Time `json:"registered_at"`
 }
 
-type registrationKey struct {
-	service  string
-	tenantID string
-}
-
-// Store holds in-memory route registrations keyed by (service, tenant_id).
-// All methods are safe for concurrent use. Registrations are lost on restart;
-// services re-register at startup so this is the expected behavior.
+// Store holds a snapshot of the policy_route_registrations table in service and
+// tenant order. The fixed order keeps the compiled bundles identical across
+// replicas. All methods are safe for concurrent use.
 type Store struct {
 	mu            sync.RWMutex
-	registrations map[registrationKey]*Registration
+	registrations []*Registration
 }
 
 // NewStore creates an empty Store.
 func NewStore() *Store {
-	return &Store{
-		registrations: make(map[registrationKey]*Registration),
-	}
+	return &Store{}
 }
 
-// Register records a service's routes and scopes, replacing any previous
-// registration for the same service and tenant. It reports whether the routes
-// or scopes differ from what was already registered, so a caller can tell a
-// periodic re-registration that changed nothing from one that did.
-func (s *Store) Register(reg *Registration) bool {
-	key := registrationKey{service: reg.Service, tenantID: reg.TenantID}
-
-	// Defensive copy so the caller cannot mutate store internals after Register returns.
-	cpy := *reg
-	cpy.Routes = make([]RouteScope, len(reg.Routes))
-	copy(cpy.Routes, reg.Routes)
-	if reg.Scopes != nil {
-		cpy.Scopes = make([]ScopeDeclaration, len(reg.Scopes))
-		copy(cpy.Scopes, reg.Scopes)
-	}
-	cpy.RegisteredAt = time.Now().UTC()
-
+// Replace swaps in a snapshot of the table. The caller must not modify regs afterwards.
+func (s *Store) Replace(regs []*Registration) {
 	s.mu.Lock()
-	previous, existed := s.registrations[key]
-	s.registrations[key] = &cpy
+	s.registrations = regs
 	s.mu.Unlock()
-
-	if !existed {
-		return true
-	}
-	// RegisteredAt moves on every call and says nothing about the content.
-	return !slices.Equal(previous.Routes, cpy.Routes) ||
-		!slices.EqualFunc(previous.Scopes, cpy.Scopes, sameScopeDeclaration)
 }
 
 // ListAll returns all registrations in the store, regardless of tenant.
@@ -101,10 +71,8 @@ func (s *Store) ListAll() []*Registration {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	result := make([]*Registration, 0, len(s.registrations))
-	for _, reg := range s.registrations {
-		result = append(result, reg)
-	}
+	result := make([]*Registration, len(s.registrations))
+	copy(result, s.registrations)
 	return result
 }
 
@@ -115,8 +83,8 @@ func (s *Store) GlobalRoutes() []RouteScope {
 	defer s.mu.RUnlock()
 
 	result := make([]RouteScope, 0)
-	for key, reg := range s.registrations {
-		if key.tenantID == "" {
+	for _, reg := range s.registrations {
+		if reg.TenantID == "" {
 			result = append(result, reg.Routes...)
 		}
 	}
@@ -131,11 +99,11 @@ func (s *Store) AllTenantRoutes() map[string][]RouteScope {
 	defer s.mu.RUnlock()
 
 	result := make(map[string][]RouteScope)
-	for key, reg := range s.registrations {
-		if key.tenantID == "" {
+	for _, reg := range s.registrations {
+		if reg.TenantID == "" {
 			continue
 		}
-		result[key.tenantID] = append(result[key.tenantID], reg.Routes...)
+		result[reg.TenantID] = append(result[reg.TenantID], reg.Routes...)
 	}
 	return result
 }
@@ -150,14 +118,13 @@ func (s *Store) RouteTenantIDs() []string {
 	defer s.mu.RUnlock()
 
 	seen := make(map[string]struct{})
-	for key := range s.registrations {
-		if key.tenantID != "" {
-			seen[key.tenantID] = struct{}{}
+	result := make([]string, 0)
+	for _, reg := range s.registrations {
+		if _, ok := seen[reg.TenantID]; reg.TenantID == "" || ok {
+			continue
 		}
-	}
-	result := make([]string, 0, len(seen))
-	for tid := range seen {
-		result = append(result, tid)
+		seen[reg.TenantID] = struct{}{}
+		result = append(result, reg.TenantID)
 	}
 	return result
 }
@@ -171,8 +138,8 @@ func (s *Store) RoutesForTenant(tenantID string) (global, tenant []RouteScope) {
 	defer s.mu.RUnlock()
 
 	global, tenant = make([]RouteScope, 0), make([]RouteScope, 0)
-	for key, reg := range s.registrations {
-		switch key.tenantID {
+	for _, reg := range s.registrations {
+		switch reg.TenantID {
 		case "":
 			global = append(global, reg.Routes...)
 		case tenantID:
@@ -180,16 +147,4 @@ func (s *Store) RoutesForTenant(tenantID string) (global, tenant []RouteScope) {
 		}
 	}
 	return global, tenant
-}
-
-// sameScopeDeclaration compares two declarations by value. ScopeDeclaration
-// holds slices, so it is not comparable and slices.Equal cannot be used on a
-// slice of them.
-func sameScopeDeclaration(a, b ScopeDeclaration) bool {
-	return a.Scope == b.Scope &&
-		a.ResourceType == b.ResourceType &&
-		a.Action == b.Action &&
-		a.Description == b.Description &&
-		slices.Equal(a.PathSegments, b.PathSegments) &&
-		slices.Equal(a.Requires, b.Requires)
 }

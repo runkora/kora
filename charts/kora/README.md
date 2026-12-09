@@ -479,9 +479,10 @@ Kubernetes: `>=1.34.0-0`
 | policyService.image.tag | string | `""` |  |
 | policyService.nodeSelector | object | `{}` |  |
 | policyService.podAnnotations | object | `{}` |  |
+| policyService.podDisruptionBudget | object | `{"enabled":true,"minAvailable":1}` | Keeps one replica serving bundles and checks during a node drain. Rendered only with more than one replica. |
 | policyService.podLabels | object | `{}` |  |
 | policyService.priorityClassName | string | `""` |  |
-| policyService.replicas | int | `1` |  |
+| policyService.replicas | int | `2` | Every replica builds its bundles from Postgres (docs/adr/2026-12-09-policy-service-replicas-shared-bundle-state.md). |
 | policyService.resources.limits.cpu | string | `"500m"` |  |
 | policyService.resources.limits.memory | string | `"128Mi"` |  |
 | policyService.resources.requests.cpu | string | `"100m"` |  |
@@ -489,7 +490,7 @@ Kubernetes: `>=1.34.0-0`
 | policyService.serviceAccount.annotations | object | `{}` |  |
 | policyService.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the gateway bundle lists every tenant in it. |
 | policyService.tolerations | list | `[]` |  |
-| policyService.topologySpreadConstraints | list | `[]` |  |
+| policyService.topologySpreadConstraints | list | `[{"labelSelector":{"matchLabels":{"app":"kora-policy-service"}},"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}]` | Places the replicas on different nodes when the cluster has room. |
 | publicHosts | list | `[]` |  |
 | sandboxMount.affinity | object | `{}` |  |
 | sandboxMount.configOverrides | object | `{}` | Raw config merged last over the agent's rendered config file, keyed by config module. Keys follow the Go config struct; an unknown key fails startup. e.g. {cmd/sandbox-mount: {node: {resyncSecs: 60}}} |

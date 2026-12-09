@@ -40,10 +40,12 @@ func newRoutesController() *Controller {
 		lastWriteAt:             make(map[string]time.Time),
 		recompileAllHealthy:     true,
 		gatewayRecompileHealthy: true,
+		routeRepo: newFakeRouteRepo(
+			&routes.Registration{Service: "inference-gateway", Routes: registeredRoutes},
+			&routes.Registration{Service: "kora-agents", Routes: registeredRoutes},
+			&routes.Registration{Service: serviceSubject, TenantID: "example", Routes: registeredRoutes},
+		),
 	}
-	s.routeStore.Register(&routes.Registration{Service: "inference-gateway", Routes: registeredRoutes})
-	s.routeStore.Register(&routes.Registration{Service: "kora-agents", Routes: registeredRoutes})
-	s.routeStore.Register(&routes.Registration{Service: serviceSubject, TenantID: "example", Routes: registeredRoutes})
 	return &Controller{svc: s, logger: s.logger}
 }
 

@@ -38,8 +38,8 @@ type tenantLister interface {
 }
 
 // Server serves per-tenant OPA bundles at GET /v1/policy/bundles/{tenant_id}.
-// On startup it compiles all tenants' bundles from the current DB state.
-// On every grant or role write the policy service recompiles the affected tenant's bundle.
+// The policy service recompiles every bundle from the current DB state on a
+// timer and recompiles the affected bundles after a write.
 type Server struct {
 	compiler           *Compiler
 	grantRepo          grants.Repository
@@ -115,14 +115,6 @@ func (s *Server) principalRolesForTenant(ctx context.Context, tenantID string) m
 // to read bundle compilation timestamps.
 func (s *Server) Compiler() *Compiler { return s.compiler }
 
-// BootstrapGateway pre-compiles the cross-tenant gateway bundle at startup so
-// the OPA gateway pod does not receive a 404 on its first poll.
-func (s *Server) BootstrapGateway(ctx context.Context) {
-	if err := s.RecompileGateway(ctx); err != nil {
-		s.logger.Error(ctx, "gateway bundle bootstrap failed", logging.Field{Key: "error", Value: err.Error()})
-	}
-}
-
 // RecompileGateway rebuilds the cross-tenant gateway bundle from the current
 // DB state. Called after any grant, role, or route change that affects the
 // gateway enforcement point.
@@ -185,24 +177,6 @@ func (s *Server) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeBundle(w, r, cached)
-}
-
-// Bootstrap pre-compiles bundles for all tenants that have at least one grant.
-// Called once at startup so enforcement points do not receive a 404 on first poll.
-func (s *Server) Bootstrap(ctx context.Context, tenantIDs []string) {
-	vocab, err := s.vocabRepo.List(ctx, "")
-	if err != nil {
-		s.logger.Error(ctx, "bundle bootstrap: failed to list vocabulary", logging.Field{Key: "error", Value: err.Error()})
-		return
-	}
-	for _, tenantID := range tenantIDs {
-		if err := s.Recompile(ctx, tenantID, vocab); err != nil {
-			s.logger.Error(ctx, "bundle bootstrap: failed to compile",
-				logging.Field{Key: "tenant_id", Value: tenantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
-	}
 }
 
 // Recompile rebuilds the bundle for a single tenant from the current DB state.

@@ -1,6 +1,6 @@
 # Dynamic Route-Scope Registration
 
-**Status:** Accepted (Amended 2026-10-01)  
+**Status:** Accepted (Amended 2026-10-01, 2026-12-09)  
 **Date:** 2026-04-14
 **Deciders:** Engineering Team  
 **Technical Story:** Eliminate hardcoded route→scope mappings from the policy service so that any service — platform or tenant-published — can declare the scopes required to access its own routes without a policy-service code change or redeploy.
@@ -129,6 +129,8 @@ internal/platform/clients/routescopes/client.go
 Services import this package and call `Register(ctx, serviceName, routes, scopes)` at startup. The policy-service URL is passed via each service's config (`POLICY_SERVICE_URL` env var). Retry with backoff is built into the client — the policy service or identity-proxy sidecar may not be ready when a service starts.
 
 ### In-memory store
+
+Registrations persist in Postgres since 2026-12-09 ([Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md)).
 
 Keyed by `(service_name, tenant_id)`. A global registration (`tenant_id = ""`) is merged into every tenant bundle at compile time. A tenant registration is merged only into that tenant's bundle.
 

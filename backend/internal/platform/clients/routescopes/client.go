@@ -16,13 +16,12 @@
 //
 // # Register through KeepRegistered, not once at startup
 //
-// The policy service holds route registrations in memory, so they are lost when
-// it restarts, and Layer 1 enforcement denies an unregistered path outright. A
-// service that registers once at boot is therefore one policy-service restart
-// away from having every scoped request denied, with nothing to recover it.
-// That is not hypothetical: it is what [issue #170] was.
+// The policy service deletes a registration its service has not renewed for 5
+// minutes, and Layer 1 enforcement denies an unregistered path outright. A
+// service that registers once at boot loses every scoped route after that
+// window ([issue #170] was the same failure with an in-memory store).
 //
-// So [KeepRegistered] owns registration. Give it a register function; it retries
+// [KeepRegistered] owns registration. Give it a register function; it retries
 // until the first success and then re-publishes on a fixed cadence. Call
 // [Client.Register] directly only from inside that function. Use
 // [RepublishOnEvent] when a domain event changes what the service publishes and

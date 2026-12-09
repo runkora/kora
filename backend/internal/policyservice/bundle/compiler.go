@@ -1,7 +1,8 @@
 // Package bundle compiles per-tenant OPA policy bundles and serves them
 // to enforcement points (OPA sidecars and the in-process evaluator) via a polling endpoint.
 //
-// Each tenant's bundle is compiled on every grant write and cached in memory.
+// Each pod compiles every bundle from Postgres on a timer and after a write it
+// handles, and caches them in memory. Identical inputs give identical bytes.
 // The bundle contains:
 //   - policy/authz.rego         — the kora authorisation rules
 //   - policy/budget.rego        — the kora.budget enforcement rules
@@ -18,7 +19,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -375,8 +378,7 @@ type manifest struct {
 }
 
 type metadata struct {
-	CompiledAt string `json:"compiled_at"`
-	TenantID   string `json:"tenant_id"`
+	TenantID string `json:"tenant_id"`
 }
 
 // Compiler compiles and caches per-tenant OPA bundles.
@@ -622,8 +624,6 @@ func marshalPrincipalRoles(principalRoles map[string][]string) ([]byte, error) {
 }
 
 func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
-	revision := fmt.Sprintf("%s-%d", tenantID, time.Now().UnixNano())
-
 	// Build grants data document, expanding each grant's scopes with their
 	// transitive requires (from the vocabulary) so both the edge OPA and upstream
 	// services authorize on the effective set.
@@ -684,22 +684,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		return nil, "", err
 	}
 
-	// Build manifest
-	mf := manifest{
-		Revision: revision,
-		Roots:    []string{"kora/authz", "kora/budget", "grants", "vocabulary", "roles", "principal_roles", "routes", "config", "budgets", "role_budgets", "tenant_budget"},
-		Metadata: &metadata{
-			CompiledAt: time.Now().UTC().Format(time.RFC3339),
-			TenantID:   tenantID,
-		},
-	}
-	manifestJSON, err := json.Marshal(mf)
-	if err != nil {
-		return nil, "", fmt.Errorf("marshal manifest: %w", err)
-	}
-
-	bundleBytes, err := writeTarGz([]tarEntry{
-		{".manifest", manifestJSON},
+	files := []tarEntry{
 		{"policy/authz.rego", []byte(authzRego)},
 		{"policy/budget.rego", []byte(budgetRego)},
 		{"grants/data.json", grantsJSON},
@@ -711,12 +696,38 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		{"budgets/data.json", budgetsJSON},
 		{"role_budgets/data.json", roleBudgetsJSON},
 		{"tenant_budget/data.json", tenantBudgetJSON},
-	})
+	}
+	revision := contentRevision(tenantID, files)
+	mf := manifest{
+		Revision: revision,
+		Roots:    []string{"kora/authz", "kora/budget", "grants", "vocabulary", "roles", "principal_roles", "routes", "config", "budgets", "role_budgets", "tenant_budget"},
+		Metadata: &metadata{TenantID: tenantID},
+	}
+	manifestJSON, err := json.Marshal(mf)
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	bundleBytes, err := writeTarGz(append([]tarEntry{{".manifest", manifestJSON}}, files...))
 	if err != nil {
 		return nil, "", err
 	}
 	return bundleBytes, revision, nil
 }
+
+// contentRevision returns prefix plus a SHA-256 of the bundle files. Pods with
+// the same inputs compute the same revision.
+func contentRevision(prefix string, files []tarEntry) string {
+	h := sha256.New()
+	for _, f := range files {
+		fmt.Fprintf(h, "%s\x00%d\x00", f.name, len(f.data))
+		h.Write(f.data)
+	}
+	return prefix + "-" + hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// tarModTime is the modification time of every bundle entry. A fixed time keeps the bytes identical across compiles.
+var tarModTime = time.Unix(0, 0).UTC()
 
 type tarEntry struct {
 	name string
@@ -733,7 +744,7 @@ func writeTarGz(files []tarEntry) ([]byte, error) {
 			Name:    f.name,
 			Mode:    0o644,
 			Size:    int64(len(f.data)),
-			ModTime: time.Now().UTC(),
+			ModTime: tarModTime,
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			return nil, fmt.Errorf("write tar header %s: %w", f.name, err)
@@ -776,8 +787,6 @@ func buildGatewayBundle(
 	tenantRoutes map[string][]routes.RouteScope,
 	cfg Config,
 ) ([]byte, string, error) {
-	revision := fmt.Sprintf("gateway-%d", time.Now().UnixNano())
-
 	cfgJSON, err := json.Marshal(gatewayConfigDocument{
 		JWKSURL:      cfg.JWKSURL,
 		Issuer:       cfg.Issuer,
@@ -854,12 +863,10 @@ func buildGatewayBundle(
 		)
 	}
 
+	revision := contentRevision("gateway", files)
 	mf := manifest{
 		Revision: revision,
 		Roots:    []string{"kora/authz_gateway", "routes", "config", "vocabulary", "tenants"},
-		Metadata: &metadata{
-			CompiledAt: time.Now().UTC().Format(time.RFC3339),
-		},
 	}
 	manifestJSON, err := json.Marshal(mf)
 	if err != nil {
