@@ -755,6 +755,13 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) || crawler.resolves != resolves {
 		t.Errorf("evicted index with a cached failure = %v after %d new reads, want ErrGitHubFailure and none", err, crawler.resolves-resolves)
 	}
+
+	// A failure of another source does not answer for this one.
+	store.failures[cacheKey(m, "failure")] = crawlFailure{Source: "older source", Transient: true}
+	crawls := crawler.crawls
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != crawls+1 {
+		t.Errorf("evicted index with another source's failure = %d, %v, want a new crawl", page.Total, err)
+	}
 }
 
 // While GitHub fails, an expired head is still served.

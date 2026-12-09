@@ -406,11 +406,11 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	if cached && time.Since(head.SyncedAt) < s.freshFor {
 		return served{head: head}, nil
 	}
-	f, failed, err := s.cache.GetFailure(ctx, m)
+	f, failed, err := s.failure(ctx, m)
 	if err != nil {
 		return served{}, err
 	}
-	if failed && f.Source == m.source() {
+	if failed {
 		// A stale commit stays served through an outage, timeout or rate
 		// limit. Any other failure fails closed.
 		if cached && f.Transient {
@@ -419,6 +419,12 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		return served{}, f.err()
 	}
 	return s.check(ctx, m, head, cached)
+}
+
+// failure returns the cached failed crawl of m's current source, if any.
+func (s *Service) failure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error) {
+	f, failed, err := s.cache.GetFailure(ctx, m)
+	return f, failed && f.Source == m.source(), err
 }
 
 // check revalidates a cached head or crawls m. Concurrent callers for one
@@ -456,11 +462,11 @@ func (s *Service) withIndex(ctx context.Context, m *Marketplace, sv served, sear
 	}
 	// A cached failure answers until it expires, so an outage does not send
 	// every request to GitHub.
-	f, failed, err := s.cache.GetFailure(ctx, m)
+	f, failed, err := s.failure(ctx, m)
 	if err != nil {
 		return served{}, err
 	}
-	if failed && f.Source == m.source() {
+	if failed {
 		return served{}, f.err()
 	}
 	// A concurrent check that kept the head through an outage carries no index.
