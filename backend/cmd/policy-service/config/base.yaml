@@ -16,6 +16,8 @@ bundle:
   tenantsPath: /etc/kora/tenants.yaml
   # Every pod rebuilds every bundle from Postgres on this interval.
   rebuildIntervalSecs: 5
+  # One rebuild stops reading at this deadline. It must be below failClosedAfterSecs.
+  rebuildTimeoutSecs: 30
   # A tenant whose rebuild keeps failing serves its last good bundle for this
   # long, then bundles that deny its requests until a rebuild succeeds.
   failClosedAfterSecs: 300

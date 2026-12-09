@@ -3,7 +3,6 @@ package api
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 	"sync"
@@ -22,12 +21,13 @@ func (k *countingKicker) Kick() { k.n.Add(1) }
 func kicks(s *Service) int { return int(s.rebuild.(*countingKicker).n.Load()) }
 
 // fakeRouteRepo is the route registration table in memory. Upsert reports a
-// change as the SQL does: the routes or scopes differ from the stored row.
+// change unless unchanged is set. TestPostgres_UpsertReportsChange covers the SQL rule.
 type fakeRouteRepo struct {
-	mu      sync.Mutex
-	rows    map[[2]string]*routes.Registration
-	stale   map[[2]string]bool
-	lastTTL time.Duration
+	mu        sync.Mutex
+	rows      map[[2]string]*routes.Registration
+	stale     map[[2]string]bool
+	lastTTL   time.Duration
+	unchanged bool
 }
 
 func newFakeRouteRepo(regs ...*routes.Registration) *fakeRouteRepo {
@@ -38,28 +38,13 @@ func newFakeRouteRepo(regs ...*routes.Registration) *fakeRouteRepo {
 	return f
 }
 
-// content is the JSON the table stores for a registration's routes and scopes.
-func content(reg *routes.Registration) string {
-	r, sc := reg.Routes, reg.Scopes
-	if r == nil {
-		r = []routes.RouteScope{}
-	}
-	if sc == nil {
-		sc = []routes.ScopeDeclaration{}
-	}
-	b, _ := json.Marshal([]any{r, sc})
-	return string(b)
-}
-
 func (f *fakeRouteRepo) Upsert(_ context.Context, reg *routes.Registration) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	key := [2]string{reg.Service, reg.TenantID}
-	prev, ok := f.rows[key]
 	cpy := *reg
 	cpy.RegisteredAt = time.Now()
-	f.rows[key] = &cpy
-	return !ok || content(prev) != content(&cpy), nil
+	f.rows[[2]string{reg.Service, reg.TenantID}] = &cpy
+	return !f.unchanged, nil
 }
 
 func (f *fakeRouteRepo) List(context.Context) ([]*routes.Registration, error) {

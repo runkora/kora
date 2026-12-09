@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -83,11 +82,10 @@ func (knownScopes) List(context.Context, string) ([]*vocabulary.ScopeEntry, erro
 func newDeclaredTestService(t *testing.T, repo roles.Repository) *Service {
 	t.Helper()
 	return &Service{
-		roleRepo:    repo,
-		vocabRepo:   knownScopes{scopes: map[string]bool{"agents:runs:read": true}},
-		logger:      logging.NewLoggerWithOutput(io.Discard),
-		rebuild:     &countingKicker{},
-		lastWriteAt: map[string]time.Time{},
+		roleRepo:  repo,
+		vocabRepo: knownScopes{scopes: map[string]bool{"agents:runs:read": true}},
+		logger:    logging.NewLoggerWithOutput(io.Discard),
+		rebuild:   &countingKicker{},
 	}
 }
 
@@ -307,7 +305,6 @@ func TestTenantBudgetWrites_Declared(t *testing.T) {
 				tenantBudgetRepo: apiTenantBudgets{},
 				logger:           logging.NewLoggerWithOutput(io.Discard),
 				rebuild:          &countingKicker{},
-				lastWriteAt:      map[string]time.Time{},
 			}
 			c := &Controller{svc: svc, logger: svc.logger, registry: registry}
 			human := &token.PlatformClaims{Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: "t1"}}

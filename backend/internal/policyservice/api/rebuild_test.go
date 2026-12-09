@@ -3,6 +3,7 @@ package api
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -138,29 +139,47 @@ const failClosedAfter = 5 * time.Minute
 
 var testVocab = listVocab{entries: []*vocabulary.ScopeEntry{{Scope: "thing:read", ResourceType: "thing", Action: "read"}}}
 
+// replica configures one test pod. Zero values take the defaults newReplicaFrom sets.
+type replica struct {
+	grants         grants.Repository
+	routes         *fakeRouteRepo
+	principalRoles principalroles.Repository
+	clock          *testClock
+	vocab          *listVocab
+	timeout        time.Duration
+	logs           io.Writer
+}
+
 // newReplica builds one policy-service pod over the shared tables: its own
 // compiler, route store, bundle cache and rebuild loop. pr and clock may be nil.
 func newReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository, clock *testClock) *Service {
 	t.Helper()
-	return newLoggingReplica(t, g, routeRepo, pr, clock, io.Discard)
+	return newReplicaFrom(t, replica{grants: g, routes: routeRepo, principalRoles: pr, clock: clock})
 }
 
-// newLoggingReplica is newReplica with the pod's log written to logs.
-func newLoggingReplica(t *testing.T, g grants.Repository, routeRepo *fakeRouteRepo, pr principalroles.Repository, clock *testClock, logs io.Writer) *Service {
+func newReplicaFrom(t *testing.T, r replica) *Service {
 	t.Helper()
 	registry := filepath.Join(t.TempDir(), "tenants.yaml")
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	timing := bundle.Timing{Interval: time.Hour, FailClosedAfter: failClosedAfter}
-	if clock != nil {
-		timing.Now = clock.Now
+	timing := bundle.Timing{Interval: time.Hour, Timeout: cmp.Or(r.timeout, 10*time.Second), FailClosedAfter: failClosedAfter}
+	if r.clock != nil {
+		timing.Now = r.clock.Now
+	}
+	vocab := testVocab
+	if r.vocab != nil {
+		vocab = *r.vocab
+	}
+	logs := r.logs
+	if logs == nil {
+		logs = io.Discard
 	}
 	logger := logging.NewLoggerWithOutput(logs)
 	store := routes.NewStore()
 	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "kora", Audience: "kora-platform"}, store)
-	srv := bundle.NewServer(compiler, g, testVocab, storedRoles{}, noTenantBudget{}, pr, routeRepo, declarative.NewRegistry(registry), timing, logger)
-	return NewService(g, testVocab, storedRoles{}, noTenantBudget{}, srv, store, routeRepo, logger)
+	srv := bundle.NewServer(compiler, r.grants, vocab, storedRoles{}, noTenantBudget{}, r.principalRoles, r.routes, declarative.NewRegistry(registry), timing, logger)
+	return NewService(r.grants, vocab, storedRoles{}, noTenantBudget{}, srv, store, r.routes, logger)
 }
 
 func rebuild(t *testing.T, s *Service) {
@@ -271,7 +290,7 @@ func TestRun_StaleReadNeverOverwritesNewerBundle(t *testing.T) {
 	s.bundleSrv.Kick()
 	waitRead(t, g.reads) // The first rebuild has read the grant and waits.
 	g.set("t1")
-	s.recordWrite("t1")
+	s.bundleSrv.Kick()
 	close(g.gate)
 	waitRead(t, g.reads) // The kicked rebuild reads the revocation.
 	s.bundleSrv.Kick()
@@ -282,9 +301,9 @@ func TestRun_StaleReadNeverOverwritesNewerBundle(t *testing.T) {
 	}
 }
 
-// TestRecordWrite_KicksTheRebuild covers the writing pod. A write kicks the
-// loop, so the pod serves the change without waiting for the timer.
-func TestRecordWrite_KicksTheRebuild(t *testing.T) {
+// TestWrite_KicksTheRebuild covers the writing pod. A write kicks the loop, so
+// the pod serves the change without waiting for the timer.
+func TestWrite_KicksTheRebuild(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
 	rebuild(t, s)
@@ -292,7 +311,10 @@ func TestRecordWrite_KicksTheRebuild(t *testing.T) {
 	close(g.gate)
 	go s.bundleSrv.Run(t.Context())
 
-	s.recordWrite("t1")
+	routeScopes := []routes.RouteScope{{PathPrefix: "/v1/thing", Method: "GET", RequiredScope: "thing:read"}}
+	if err := s.RegisterRoutesWithPrune(context.Background(), "thing-service", "", routeScopes, nil, false); err != nil {
+		t.Fatalf("register: %v", err)
+	}
 
 	waitRead(t, g.reads)
 }
@@ -566,7 +588,7 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	failing := &failingTenantGrants{sharedGrants: g}
 	clock := &testClock{now: time.Unix(1000, 0)}
 	var logs bytes.Buffer
-	s := newLoggingReplica(t, failing, newFakeRouteRepo(), nil, clock, &logs)
+	s := newReplicaFrom(t, replica{grants: failing, routes: newFakeRouteRepo(), clock: clock, logs: &logs})
 	rebuild(t, s)
 	normal, other := s.bundleSrv.Compiler().Get("t0"), revision(s, "t1")
 
@@ -608,8 +630,151 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	if got := revision(s, "t0"); got != normal.Revision || !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
 		t.Errorf("after recovery revision = %s, want the normal %s", got, normal.Revision)
 	}
-	if crossed, back := strings.Count(logs.String(), "past the fail-closed limit"), strings.Count(logs.String(), "rebuild recovered"); crossed != 1 || back != 1 {
-		t.Errorf("logged the crossing %d times and the recovery %d times, want once each", crossed, back)
+	assertLogCounts(t, logs.String(), "four failed rebuilds", map[string]int{
+		"failing for tenant":         1,
+		"past the fail-closed limit": 1,
+		"recovered for tenant":       1,
+		"allow its requests again":   1,
+	})
+}
+
+// assertLogCounts checks how many times each message was logged.
+func assertLogCounts(t *testing.T, out, during string, want map[string]int) {
+	t.Helper()
+	for msg, n := range want {
+		if got := strings.Count(out, msg); got != n {
+			t.Errorf("logged %q %d times over %s, want %d", msg, got, during, n)
+		}
+	}
+}
+
+// hangingGrants is a grants table whose reads block until the rebuild's
+// deadline, the shape of a lock wait or an exhausted pool with no statement timeout.
+type hangingGrants struct {
+	*sharedGrants
+	hangShared, hangT0 atomic.Bool
+}
+
+func (h *hangingGrants) ListDistinctTenants(ctx context.Context) ([]string, error) {
+	if h.hangShared.Load() {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return h.sharedGrants.ListDistinctTenants(ctx)
+}
+
+func (h *hangingGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
+	if h.hangT0.Load() && tenantID == "t0" {
+		<-ctx.Done()
+		return nil, 0, ctx.Err()
+	}
+	return h.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
+}
+
+// TestRebuild_HungReadFailsClosedPastTheLimit covers a read that never returns.
+// The rebuild stops at its deadline. Every tenant it did not finish counts as
+// failed, and fails closed once the limit passes.
+func TestRebuild_HungReadFailsClosedPastTheLimit(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		hang func(*hangingGrants)
+	}{
+		{name: "shared read", hang: func(h *hangingGrants) { h.hangShared.Store(true) }},
+		// t0 sorts first, so the rebuild finishes no tenant.
+		{name: "first tenant's read", hang: func(h *hangingGrants) { h.hangT0.Store(true) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+			g.set("t0", humanGrant("t0", "u0"))
+			g.set("t1", humanGrant("t1", "u1"))
+			table := &hangingGrants{sharedGrants: g}
+			clock := &testClock{now: time.Unix(1000, 0)}
+			s := newReplicaFrom(t, replica{grants: table, routes: newFakeRouteRepo(), clock: clock, timeout: 20 * time.Millisecond})
+			rebuild(t, s)
+			normal := map[string]string{"t0": revision(s, "t0"), "t1": revision(s, "t1")}
+
+			tt.hang(table)
+			if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("rebuild err = %v, want the deadline", err)
+			}
+			for tid, rev := range normal {
+				if got := revision(s, tid); got != rev {
+					t.Errorf("%s failed closed within the limit: %s, want %s", tid, got, rev)
+				}
+			}
+
+			clock.advance(failClosedAfter + time.Second)
+			_ = s.bundleSrv.Rebuild(context.Background())
+			for tid, principal := range map[string]string{"t0": "u0", "t1": "u1"} {
+				if gw := gatewayGrants(t, s, tid); strings.Contains(gw, principal) || !strings.Contains(gw, `"denied":true`) {
+					t.Errorf("%s is not denied in the gateway bundle past the limit: %s", tid, gw)
+				}
+				assertDenied(t, s.bundleSrv.Compiler().Get(tid).Data, tid, principal)
+			}
+		})
+	}
+}
+
+// TestRebuild_EmptyVocabularyKeepsTheLimit covers a shared read that once
+// succeeded with no vocabulary rows. A later shared-read failure still fails a
+// tenant closed past the limit. The outage and the tenant's reopening are each logged once.
+func TestRebuild_EmptyVocabularyKeepsTheLimit(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	table := &failingTenantList{failingTenantGrants: &failingTenantGrants{sharedGrants: g}}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	var logs bytes.Buffer
+	s := newReplicaFrom(t, replica{grants: table, routes: newFakeRouteRepo(), clock: clock, vocab: &listVocab{}, logs: &logs})
+	rebuild(t, s)
+
+	table.failing.Store(true)
+	clock.advance(failClosedAfter + time.Second)
+	for range 3 {
+		_ = s.bundleSrv.Rebuild(context.Background())
+	}
+
+	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, `"denied":true`) {
+		t.Errorf("the tenant is not denied past the limit: %s", gw)
+	}
+
+	table.failing.Store(false)
+	rebuild(t, s)
+	// t0 and the registry's t1 each cross the limit and reopen once.
+	assertLogCounts(t, logs.String(), "a three-tick shared outage", map[string]int{
+		"bundle rebuild step failing":   1,
+		"bundle rebuild step recovered": 1,
+		"past the fail-closed limit":    2,
+		"allow its requests again":      2,
+	})
+}
+
+func (*sharedGrants) CountByTenant(context.Context, string) (int, map[grants.PrincipalType]int, error) {
+	return 0, nil, nil
+}
+
+func (storedRoles) CountByTenant(context.Context, string, []string) (int, error) { return 0, nil }
+
+func (listVocab) CountByResourceType(context.Context) (map[string]int, error) { return nil, nil }
+
+// TestStats_ReportsADeniedTenant covers the bundle status the policy overview
+// shows. A tenant serving a deny-all bundle is denied, and another is current.
+func TestStats_ReportsADeniedTenant(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
+	failing := &failingTenantGrants{sharedGrants: g}
+	failing.fail("t0")
+	s := newReplica(t, failing, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
+	_ = s.bundleSrv.Rebuild(context.Background())
+
+	for tid, want := range map[string]string{"t0": "denied", "t1": "current"} {
+		stats, err := s.Stats(context.Background(), tid)
+		if err != nil {
+			t.Fatalf("stats: %v", err)
+		}
+		if got := stats.Bundles.Tenants; len(got) != 1 || got[0].Status != want {
+			t.Errorf("%s bundle status = %+v, want %s", tid, got, want)
+		}
 	}
 }
 

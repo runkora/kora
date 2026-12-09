@@ -86,7 +86,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
     stats.bundles.tenants.length > 0
       ? stats.bundles.tenants.every((t) => t.status === 'current')
         ? 'current'
-        : 'stale'
+        : 'denied'
       : 'none';
 
   return (
@@ -99,8 +99,8 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
             variant={
               bundleStatus === 'current'
                 ? 'healthy'
-                : bundleStatus === 'stale'
-                  ? 'degraded'
+                : bundleStatus === 'denied'
+                  ? 'error'
                   : 'outline'
             }
             dot
@@ -108,8 +108,8 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
           >
             {bundleStatus === 'current'
               ? 'Bundles Current'
-              : bundleStatus === 'stale'
-                ? 'Bundle Stale'
+              : bundleStatus === 'denied'
+                ? 'Bundle Denied'
                 : 'No Bundles'}
           </Badge>
         </Stack>
@@ -227,8 +227,9 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
           <CardContent>
             <Stack gap="snug">
               <Text size="caption" color="muted">
-                OPA policy bundles compiled per tenant. Bundles are recompiled on every grant, role,
-                or route change.
+                OPA policy bundles compiled per tenant. Bundles are rebuilt on every grant, role, or
+                route change, and every few seconds. A denied bundle refuses every request from the
+                tenant until its rebuild succeeds.
               </Text>
               {stats.bundles.tenants.length > 0 ? (
                 <>
@@ -248,7 +249,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                           {fmtDateTime(tenant.last_compiled_at)}
                         </Text>
                         <Badge
-                          variant={tenant.status === 'current' ? 'healthy' : 'degraded'}
+                          variant={tenant.status === 'current' ? 'healthy' : 'error'}
                           size="sm"
                         >
                           {tenant.status}
