@@ -195,6 +195,18 @@ func (m *mockRepository) ListActiveAgentTypes(context.Context) ([]AgentType, err
 	return out, nil
 }
 
+func (m *mockRepository) ListAgentTypesByBundle(_ context.Context, tenantID, slug string) ([]AgentType, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AgentType
+	for _, at := range m.agentTypes {
+		if at.TenantID == tenantID && slices.Contains(at.Bundles, slug) {
+			out = append(out, *at)
+		}
+	}
+	return out, nil
+}
+
 func (m *mockRepository) ListAgentTypesByEnvironment(_ context.Context, tenantID, environmentID string) ([]AgentType, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

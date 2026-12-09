@@ -267,6 +267,10 @@ func (c *Controller) handleListAgentTypes(w http.ResponseWriter, r *http.Request
 		err   error
 	)
 	switch {
+	case query.Has("ids") && query.Has("bundle"):
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, "ids and bundle cannot be combined", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
 	case query.Has("ids"):
 		types, err = c.agentTypes.ListAgentTypesByIDs(withCallerBearerFrom(ctx, r), splitIDs(query.Get("ids")), withAccess)
 	case withAccess:

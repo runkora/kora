@@ -421,13 +421,13 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Mode-qualified authorization AFTER defaulting: an omitted mode defaults
 	// to autonomous, which must not slip past the higher-privilege check.
-	if err := s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
+	if err = s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
 		return nil, err
 	}
-	if err := refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
+	if err = refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
 		return nil, err
 	}
-	bundles, err := s.checkBundles(ctx, req.TenantID, req.Bundles)
+	bundles, err := s.checkBundles(ctx, req.TenantID, req.Bundles, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -662,11 +662,20 @@ func (s *AgentTypeService) ListAgentTypes(ctx context.Context) ([]AgentType, err
 // ListAgentTypesByBundle returns the agent types the principal in ctx may read
 // that are assigned the skill bundle slug.
 func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug string) ([]AgentType, error) {
-	types, err := s.ListAgentTypes(ctx)
+	tenantID := tenantFromContext(ctx)
+	ctx, span := agentsTracer.Start(ctx, "agents.ListAgentTypesByBundle")
+	defer span.End()
+	types, err := s.repo.ListAgentTypesByBundle(ctx, tenantID, slug)
 	if err != nil {
+		observability.RecordFailure(span, err, errSpanListAgentTypes)
 		return nil, err
 	}
-	return withBundle(types, slug), nil
+	if types, err = s.authz.filterAgentTypes(ctx, types); err != nil {
+		return nil, err
+	}
+	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
+	return types, nil
 }
 
 // ListAgentTypesByIDs returns the listed agent types the principal in ctx may read, in listing order.
@@ -781,10 +790,8 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
 	}
-	if req.Bundles != nil {
-		if at.Bundles, err = s.checkBundles(ctx, at.TenantID, *req.Bundles); err != nil {
-			return nil, err
-		}
+	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+		return nil, err
 	}
 
 	applyAgentTypeUpdates(at, req)
@@ -828,6 +835,11 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if !declared {
 		s.reconcileGrantIfNeeded(ctx, at, req, namespace)
 	}
+
+	// The response reads like a GET, without the slugs of deleted bundles.
+	out := []AgentType{*at}
+	s.liveBundles(ctx, at.TenantID, out)
+	at = &out[0]
 
 	return at, nil
 }

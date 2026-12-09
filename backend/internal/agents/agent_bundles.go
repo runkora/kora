@@ -28,26 +28,40 @@ type bundleSlugSource interface {
 func (s *AgentTypeService) SetBundleSource(src bundleSlugSource) { s.bundles = src }
 
 // checkBundles returns slugs sorted and deduplicated. An API write fails with
-// ErrUnknownBundle on a slug the tenant does not have. A declared write is not
-// checked: its bundles may be applied after it.
-func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, slugs []string) ([]string, error) {
+// ErrUnknownBundle on a slug the tenant does not have, unless the agent already
+// holds it in kept. A declared write is not checked: its bundles may be applied after it.
+func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, slugs, kept []string) ([]string, error) {
 	out := slices.Compact(slices.Sorted(slices.Values(slugs)))
 	if out == nil {
 		out = []string{}
 	}
-	if _, declared := declaredFromContext(ctx); declared || s.bundles == nil || len(out) == 0 {
+	added := slices.DeleteFunc(slices.Clone(out), func(slug string) bool { return slices.Contains(kept, slug) })
+	if _, declared := declaredFromContext(ctx); declared || s.bundles == nil || len(added) == 0 {
 		return out, nil
 	}
 	known, err := s.bundles.BundleSlugs(ctx, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrBundlesUnavailable, err)
 	}
-	for _, slug := range out {
+	for _, slug := range added {
 		if !slices.Contains(known, slug) {
 			return nil, fmt.Errorf("%w: %q", ErrUnknownBundle, slug)
 		}
 	}
 	return out, nil
+}
+
+// applyBundleUpdate replaces at's bundles with slugs. Nil leaves them unchanged.
+func (s *AgentTypeService) applyBundleUpdate(ctx context.Context, at *AgentType, slugs *[]string) error {
+	if slugs == nil {
+		return nil
+	}
+	bundles, err := s.checkBundles(ctx, at.TenantID, *slugs, at.Bundles)
+	if err != nil {
+		return err
+	}
+	at.Bundles = bundles
+	return nil
 }
 
 // liveBundles leaves out of each agent the slugs that name no bundle of the
@@ -64,9 +78,4 @@ func (s *AgentTypeService) liveBundles(ctx context.Context, tenantID string, ats
 	for i := range ats {
 		ats[i].Bundles = slices.DeleteFunc(slices.Clone(ats[i].Bundles), func(slug string) bool { return !slices.Contains(known, slug) })
 	}
-}
-
-// withBundle keeps the agents assigned the bundle slug.
-func withBundle(ats []AgentType, slug string) []AgentType {
-	return slices.DeleteFunc(ats, func(at AgentType) bool { return !slices.Contains(at.Bundles, slug) })
 }

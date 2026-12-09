@@ -73,8 +73,15 @@ func TestUpdateAgentType_Bundles(t *testing.T) {
 	ctx := withTenantCtx(context.Background(), "t-1")
 
 	at, err := svc.UpdateAgentType(ctx, UpdateAgentTypeRequest{ID: "at-1", Name: new("Renamed")})
-	if err != nil || !slices.Equal(at.Bundles, []string{"deleted", "docs"}) {
-		t.Errorf("nil bundles = %v, %v, want the stored slugs kept", at.Bundles, err)
+	if err != nil || !slices.Equal(at.Bundles, []string{"docs"}) {
+		t.Errorf("nil bundles respond %v, %v, want the live slugs", at.Bundles, err)
+	}
+	if stored, _ := repo.GetAgentType(ctx, "at-1"); !slices.Equal(stored.Bundles, []string{"deleted", "docs"}) {
+		t.Errorf("nil bundles stored %v, want the stored slugs kept", stored.Bundles)
+	}
+	// A slug the agent already holds passes, even when its bundle is gone.
+	if _, err = svc.UpdateAgentType(ctx, UpdateAgentTypeRequest{ID: "at-1", Bundles: &[]string{"deleted", "docs"}}); err != nil {
+		t.Errorf("re-sending the stored slugs = %v", err)
 	}
 	if at, err = svc.UpdateAgentType(ctx, UpdateAgentTypeRequest{ID: "at-1", Bundles: &[]string{"review"}}); err != nil || !slices.Equal(at.Bundles, []string{"review"}) {
 		t.Errorf("replaced bundles = %v, %v", at.Bundles, err)
