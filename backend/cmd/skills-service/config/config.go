@@ -73,6 +73,8 @@ type Config struct {
 			SkillMdBytesPerMarketplace int64 `yaml:"skillMdBytesPerMarketplace"`
 			// FileCacheBytesPerMarketplace caps the browsed skills cached per Marketplace and commit.
 			FileCacheBytesPerMarketplace int64 `yaml:"fileCacheBytesPerMarketplace"`
+			// BundleCacheBytesPerMarketplace caps the bundled skills cached per Marketplace and commit.
+			BundleCacheBytesPerMarketplace int64 `yaml:"bundleCacheBytesPerMarketplace"`
 		} `yaml:"limits"`
 	} `yaml:"marketplace"`
 

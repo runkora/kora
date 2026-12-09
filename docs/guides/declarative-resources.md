@@ -264,7 +264,7 @@ spec:
 
 - `name`: the bundle's display name, up to 100 characters.
 - `description`: optional, up to 500 characters.
-- `skills`: up to 100 skills in order, each a `SkillMarketplace` name in the namespace and the skill's folder in its repository. A skill can be listed once.
+- `skills`: up to 50 skills in order, each a `SkillMarketplace` name in the namespace and the skill's folder in its repository. A skill can be listed once.
 
 A bundle waits until each marketplace it names exists. A skill the marketplace does not serve is kept and left out of the bundle until the marketplace serves it. See [Register a skill marketplace](register-skill-marketplace.md#bundle-skills) for the bundle API.
 

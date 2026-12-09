@@ -16,7 +16,7 @@ import (
 const (
 	maxBundleName        = 100
 	maxBundleDescription = 500
-	maxBundleSkills      = 100
+	maxBundleSkills      = 50
 )
 
 // slugPattern is a DNS label, so a slug can also be a SkillBundle's metadata.name.
