@@ -234,7 +234,7 @@ None at this time.
 
 ### Implementation
 
-1.  **Cluster check:** On the local cluster, with each of Claude Code, Codex and OpenCode and the current profile settings, including Claude Code's `bare` setting:
+1.  **Cluster check:** On a dev cluster, with each of Claude Code, Codex and OpenCode and the current profile settings, including Claude Code's `bare` setting:
     *   A skill in `ConfigDir/skills` is listed from the first turn and read through the sandbox.
     *   The sandbox mount is read-only.
     *   A skill announced by `sandbox-exec` after a clone is used.
