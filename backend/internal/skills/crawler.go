@@ -317,6 +317,20 @@ func deepestSkill(p string, skillDirs map[string]bool) string {
 	return ""
 }
 
+// FetchFile reads one file at sha and path, of size bytes in the tree. A file
+// that turns out not to be text, or longer than size, returns ErrFileNotFound.
+func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha, p string, size int64) (string, error) {
+	token, err := m.Token(ctx)
+	if err != nil {
+		return "", err
+	}
+	content, err := c.fetch(ctx, token, m, sha, p, size)
+	if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) {
+		return "", fmt.Errorf("%s: %w", p, ErrFileNotFound)
+	}
+	return content, err
+}
+
 // FetchSkill reads every file of skill at sha. A supporting file that turns
 // out not to be text, or longer than its tree size, is left out.
 func (c *Crawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error) {

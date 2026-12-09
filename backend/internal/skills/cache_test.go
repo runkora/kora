@@ -335,6 +335,13 @@ func TestCache_SkillBudget(t *testing.T) {
 	fake.ttls[head] = 10 * time.Minute
 	fake.mu.Unlock()
 
+	if fits, err := c.Fits(ctx, m, "sha", 1); err != nil || fits {
+		t.Errorf("Fits on a spent budget = %v, %v, want false", fits, err)
+	}
+	if fits, err := c.Fits(ctx, m, "other", 1); err != nil || !fits {
+		t.Errorf("Fits on another commit = %v, %v, want true", fits, err)
+	}
+
 	// A skill filled twice, as by two replicas, is counted once.
 	c.fileBudget = 1 << 20
 	for range 2 {

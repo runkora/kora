@@ -46,6 +46,7 @@ type skillStore interface {
 	KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error
 	GetSkill(ctx context.Context, m *Marketplace, sha, path string) (skillContent, bool, error)
 	SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error
+	Fits(ctx context.Context, m *Marketplace, sha string, size int64) (bool, error)
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
 }
@@ -56,6 +57,7 @@ type skillCrawler interface {
 	Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error)
 	Reusable(head marketplaceHead) bool
 	FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error)
+	FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error)
 }
 
 // Service serves a tenant's Marketplaces from the cache, crawling on a miss.
@@ -253,7 +255,7 @@ func nonNil(v []string) []string {
 // GetSkill returns the skill at path with its SKILL.md and the list of its
 // supporting files.
 func (s *Service) GetSkill(ctx context.Context, tenantID, slug, path string) (SkillDetail, error) {
-	m, sha, skill, err := s.skill(ctx, tenantID, slug, path)
+	m, sha, skill, err := s.skill(ctx, tenantID, slug, path, "")
 	if err != nil {
 		return SkillDetail{}, err
 	}
@@ -274,7 +276,7 @@ func (s *Service) GetSkill(ctx context.Context, tenantID, slug, path string) (Sk
 
 // GetSkillFile returns one listed supporting file of the skill at path.
 func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file string) (SkillFileContent, error) {
-	_, _, skill, err := s.skill(ctx, tenantID, slug, path)
+	_, _, skill, err := s.skill(ctx, tenantID, slug, path, file)
 	if err != nil {
 		return SkillFileContent{}, err
 	}
@@ -287,8 +289,9 @@ func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file s
 
 // skill returns the tenant's Marketplace, its served commit and every file of
 // the skill at path. A skill not cached at the commit is read from GitHub
-// once, shared by concurrent callers.
-func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Marketplace, string, skillContent, error) {
+// once, shared by concurrent callers. A skill over the budget holds only
+// file, or only SKILL.md when file is empty.
+func (s *Service) skill(ctx context.Context, tenantID, slug, path, file string) (*Marketplace, string, skillContent, error) {
 	m, ok := s.registry.Find(tenantID, slug)
 	if !ok {
 		return nil, "", skillContent{}, ErrMarketplaceNotFound
@@ -309,6 +312,16 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 		return nil, "", skillContent{}, ErrSkillNotFound
 	}
 	sha := sv.head.SHA
+	fits, err := s.cache.Fits(ctx, m, sha, sv.index[i].bytes())
+	if err != nil {
+		return nil, "", skillContent{}, err
+	}
+	// A skill over the commit's budget is never cached, so a view reads only
+	// what it shows and repeated views cost one GitHub call each.
+	if !fits {
+		part, partErr := s.readPart(ctx, m, sha, sv.index[i], file)
+		return m, sha, part, partErr
+	}
 	res, err := s.detached(ctx, "skill/"+m.TenantID+"/"+m.Slug+"/"+sha+"/"+path, func(ctx context.Context) (any, error) {
 		// A caller that missed the cache while another fill was finishing finds its result here.
 		if filled, ok, cacheErr := s.cache.GetSkill(ctx, m, sha, path); cacheErr == nil && ok && filled.Limits == sv.head.Limits {
@@ -320,6 +333,36 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 		return nil, "", skillContent{}, err
 	}
 	return m, sha, res.(skillContent), nil
+}
+
+// readPart reads only file of skill, or only its SKILL.md when file is empty,
+// and caches nothing.
+func (s *Service) readPart(ctx context.Context, m *Marketplace, sha string, skill indexedSkill, file string) (skillContent, error) {
+	name, size := skillFileName, skill.Size
+	if file != "" {
+		i := slices.IndexFunc(skill.Files, func(f SkillFileInfo) bool { return f.Path == file })
+		if i < 0 {
+			return skillContent{}, ErrFileNotFound
+		}
+		name, size = file, skill.Files[i].Size
+	}
+	full := skill.Path + "/" + name
+	res, err := s.detached(ctx, "file/"+m.TenantID+"/"+m.Slug+"/"+sha+"/"+full, func(ctx context.Context) (any, error) {
+		return s.crawler.FetchFile(ctx, m, sha, full, size)
+	})
+	if err != nil {
+		if f, ok := classify(m, err); ok {
+			return skillContent{}, fmt.Errorf("%w: %w", f.err(), err)
+		}
+		return skillContent{}, err
+	}
+	part := skillContent{Skill: skill, Files: map[string]string{}}
+	if file == "" {
+		part.Content = res.(string)
+	} else {
+		part.Files[file] = res.(string)
+	}
+	return part, nil
 }
 
 // fill reads one skill from GitHub at the head's commit and caches it against

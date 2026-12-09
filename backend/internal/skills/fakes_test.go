@@ -62,6 +62,14 @@ type memStore struct {
 	kept        [][]string
 	indexReads  int
 	searchReads int
+	// full makes every commit's budget spent.
+	full bool
+}
+
+func (s *memStore) Fits(context.Context, *Marketplace, string, int64) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.full, nil
 }
 
 func newMemStore() *memStore {
