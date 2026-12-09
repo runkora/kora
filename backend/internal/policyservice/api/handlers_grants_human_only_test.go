@@ -100,25 +100,13 @@ func runGrantWrite(t *testing.T, op grantOp, callerType token.PrincipalType, gra
 		ID: "g1", TenantID: grantTenant, PrincipalType: grants.PrincipalType(grantType), PrincipalID: "p1",
 	}}
 	svc := &Service{
-		grantRepo:       repo,
-		vocabRepo:       anyScopeVocab{},
-		roleRepo:        fixedRoles{},
-		logger:          logging.NewLoggerWithOutput(io.Discard),
-		recompileTimers: map[string]*time.Timer{},
-		lastWriteAt:     map[string]time.Time{},
+		grantRepo:   repo,
+		vocabRepo:   anyScopeVocab{},
+		roleRepo:    fixedRoles{},
+		logger:      logging.NewLoggerWithOutput(io.Discard),
+		rebuild:     &countingKicker{},
+		lastWriteAt: map[string]time.Time{},
 	}
-	// An allowed write schedules a debounced recompile that needs a bundle
-	// server this test does not have; stop it before it fires.
-	t.Cleanup(func() {
-		svc.recompileMu.Lock()
-		defer svc.recompileMu.Unlock()
-		for _, tm := range svc.recompileTimers {
-			tm.Stop()
-		}
-		if svc.gatewayRecompileTimer != nil {
-			svc.gatewayRecompileTimer.Stop()
-		}
-	})
 	c := &Controller{svc: svc, logger: svc.logger}
 
 	claims := &token.PlatformClaims{

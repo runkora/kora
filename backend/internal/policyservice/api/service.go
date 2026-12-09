@@ -142,26 +142,14 @@ func validateScopes(ctx context.Context, exists func(context.Context, string) (b
 	return nil
 }
 
-// recompileDebounce is the delay before a bundle recompilation fires. Multiple
-// writes within this window are coalesced into a single recompilation.
-const recompileDebounce = 500 * time.Millisecond
-
-// gatewayRecompileDebounce is slightly longer than per-tenant debounce because
-// the gateway bundle loads all tenant data and is more expensive to compile.
-const gatewayRecompileDebounce = 1 * time.Second
-
-// RebuildInterval is how often every pod rebuilds every bundle from Postgres.
-// It bounds how long a pod serves a bundle that misses another pod's write.
-const RebuildInterval = 5 * time.Second
-
-// routeRegistrationTTL is how long a registration outlives its service's last registration call.
-const routeRegistrationTTL = 5 * time.Minute
-
-// routeRegistrations is the Postgres table of route registrations shared by every pod.
-type routeRegistrations interface {
+// routeRegistrar writes a service's row in the route registration table.
+type routeRegistrar interface {
 	Upsert(ctx context.Context, reg *routes.Registration) (bool, error)
-	List(ctx context.Context) ([]*routes.Registration, error)
-	DeleteStale(ctx context.Context, ttl time.Duration) (int64, error)
+}
+
+// rebuildKicker asks the bundle rebuild loop for a rebuild after a write.
+type rebuildKicker interface {
+	Kick()
 }
 
 // tenantLister names every tenant a global policy change affects. The bundle
@@ -171,42 +159,24 @@ type tenantLister interface {
 	KnownTenantIDs(ctx context.Context) ([]string, error)
 }
 
-// Service orchestrates grant, role, vocabulary, and bundle management, including the
-// bundle recompilation side-effect triggered on every write.
+// Service orchestrates grant, role, vocabulary, and bundle management. Every
+// write kicks the bundle rebuild loop.
 type Service struct {
 	grantRepo        grants.Repository
 	vocabRepo        vocabulary.Repository
 	roleRepo         roles.Repository
 	tenantBudgetRepo tenantbudget.Repository
 	bundleSrv        *bundle.Server
+	rebuild          rebuildKicker
 	tenants          tenantLister
 	routeStore       *routes.Store
-	routeRepo        routeRegistrations
+	routeRepo        routeRegistrar
 	logger           logging.Logger
 
-	// routesMu orders route store refreshes. The last refresh always holds the latest table read.
-	routesMu sync.Mutex
-
-	// recompileMu protects every field below from concurrent access.
-	recompileMu     sync.Mutex
-	recompileTimers map[string]*time.Timer
-	lastWriteAt     map[string]time.Time
-
-	// lastKnownTenants is the tenant set a global registration last compared
-	// itself against. A registry-only tenant (no grants, no routes of its own)
-	// moves this set without moving anything upsertDeclaredScopes or
-	// pruneOwnedScopes would notice, so it is tracked separately.
-	lastKnownTenants []string
-	// recompileAllHealthy and gatewayRecompileHealthy report whether the most
-	// recent asynchronous recompile of that kind confirmed success.
-	// scheduleRecompileAll and scheduleGatewayRecompile are fire-and-forget:
-	// a transient failure there is otherwise invisible to the next
-	// registration, and once that registration finds nothing new to compile
-	// it would never retry.
-	recompileAllHealthy     bool
-	gatewayRecompileHealthy bool
-
-	gatewayRecompileTimer *time.Timer
+	// writeMu protects lastWriteAt.
+	writeMu sync.Mutex
+	// lastWriteAt is each tenant's last policy write. The stats endpoint reports a bundle compiled before it as stale.
+	lastWriteAt map[string]time.Time
 }
 
 // NewService creates a Service wired to the provided repositories and bundle server.
@@ -217,7 +187,7 @@ func NewService(
 	tenantBudgetRepo tenantbudget.Repository,
 	bundleSrv *bundle.Server,
 	routeStore *routes.Store,
-	routeRepo routeRegistrations,
+	routeRepo routeRegistrar,
 	logger logging.Logger,
 ) *Service {
 	return &Service{
@@ -226,15 +196,12 @@ func NewService(
 		roleRepo:         roleRepo,
 		tenantBudgetRepo: tenantBudgetRepo,
 		bundleSrv:        bundleSrv,
+		rebuild:          bundleSrv,
 		tenants:          bundleSrv,
 		routeStore:       routeStore,
 		routeRepo:        routeRepo,
 		logger:           logger,
-		recompileTimers:  make(map[string]*time.Timer),
 		lastWriteAt:      make(map[string]time.Time),
-		// Nothing has failed yet. The startup rebuild sets both flags before any service registers.
-		recompileAllHealthy:     true,
-		gatewayRecompileHealthy: true,
 	}
 }
 
@@ -277,8 +244,6 @@ func (s *Service) CreateGrant(ctx context.Context, tenantID string, principalTyp
 	}
 
 	s.recordWrite(g.TenantID)
-	s.scheduleRecompile(ctx, g.TenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return g, nil
 }
 
@@ -287,14 +252,13 @@ func (s *Service) GetGrant(ctx context.Context, id string) (*grants.Grant, error
 }
 
 // UpsertTenantBudget creates or replaces the tenant's rollup spending cap and
-// schedules a bundle recompile so enforcement picks it up.
+// kicks a bundle rebuild so enforcement picks it up.
 func (s *Service) UpsertTenantBudget(ctx context.Context, tenantID string, limitUSD float64, cadence string) (*tenantbudget.TenantBudget, error) {
 	tb := &tenantbudget.TenantBudget{TenantID: tenantID, LimitUSD: limitUSD, ResetCadence: cadence}
 	if err := s.tenantBudgetRepo.Upsert(ctx, tb); err != nil {
 		return nil, err
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
 	return tb, nil
 }
 
@@ -303,14 +267,13 @@ func (s *Service) GetTenantBudget(ctx context.Context, tenantID string) (*tenant
 	return s.tenantBudgetRepo.Get(ctx, tenantID)
 }
 
-// DeleteTenantBudget removes the tenant's rollup spending cap and schedules a
-// bundle recompile.
+// DeleteTenantBudget removes the tenant's rollup spending cap and kicks a
+// bundle rebuild.
 func (s *Service) DeleteTenantBudget(ctx context.Context, tenantID string) error {
 	if err := s.tenantBudgetRepo.Delete(ctx, tenantID); err != nil {
 		return err
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
 	return nil
 }
 
@@ -327,8 +290,6 @@ func (s *Service) UpdateGrantBudget(ctx context.Context, id, tenantID string, bu
 	}
 
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return g, nil
 }
 
@@ -337,8 +298,6 @@ func (s *Service) DeleteGrant(ctx context.Context, id string, tenantID string) e
 		return err
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return nil
 }
 
@@ -415,11 +374,11 @@ func (s *Service) Stats(ctx context.Context, tenantID string) (*statsResponse, e
 	cached := s.bundleSrv.Compiler().Get(tenantID)
 	if cached != nil {
 		status := "current"
-		s.recompileMu.Lock()
+		s.writeMu.Lock()
 		if lastWrite, ok := s.lastWriteAt[tenantID]; ok && lastWrite.After(cached.CompiledAt) {
 			status = "stale"
 		}
-		s.recompileMu.Unlock()
+		s.writeMu.Unlock()
 		tenantBundles = append(tenantBundles, tenantBundleStatus{
 			TenantID:       tenantID,
 			LastCompiledAt: cached.CompiledAt.Format("2006-01-02T15:04:05Z07:00"),
@@ -616,8 +575,6 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 		return nil, fmt.Errorf("upsert role: %w", err)
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return entry, nil
 }
 
@@ -632,8 +589,6 @@ func (s *Service) UpdateRoleBudget(ctx context.Context, tenantID, role string, b
 		return nil, fmt.Errorf("update role budget: %w", err)
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return entry, nil
 }
 
@@ -696,8 +651,6 @@ func (s *Service) DeleteRole(ctx context.Context, tenantID, role string) error {
 		return err
 	}
 	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 	return nil
 }
 
@@ -712,7 +665,7 @@ func (s *Service) ListRoutes() []*routes.Registration {
 //
 // Tenant-scoped registrations (tenantID != "") cannot declare scopes, and every
 // required scope must already exist in the vocabulary.
-// Global registrations (tenantID == "") trigger recompilation for all tenants.
+// A registration that changes anything kicks a rebuild of every bundle.
 func (s *Service) RegisterRoutes(ctx context.Context, service, tenantID string, routeScopes []routes.RouteScope, scopeDecls []routes.ScopeDeclaration) error {
 	return s.RegisterRoutesWithPrune(ctx, service, tenantID, routeScopes, scopeDecls, true)
 }
@@ -735,57 +688,39 @@ func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID
 	}
 
 	// changed tracks whether this registration moved anything a bundle is
-	// compiled from: services re-register on a timer, and recompiling every
-	// tenant for a registration that changed nothing is pure load.
+	// compiled from. Services re-register on a timer, and an unchanged
+	// registration needs no rebuild.
 	incomingScopes, changed, err := s.upsertDeclaredScopes(ctx, service, scopeDecls)
 	if err != nil {
 		return err
 	}
 
-	if tenantID == "" {
-		if prune {
-			pruned, pErr := s.pruneOwnedScopes(ctx, service, incomingScopes)
-			if pErr != nil {
-				return pErr
-			}
-			changed = changed || pruned
+	if tenantID == "" && prune {
+		pruned, pErr := s.pruneOwnedScopes(ctx, service, incomingScopes)
+		if pErr != nil {
+			return pErr
 		}
-		// A registry-only tenant, or a previous recompile that did not
-		// confirm success, needs a recompile this registration's own
-		// vocabulary/route diff cannot see.
-		stateChanged, sErr := s.globalStateChanged(ctx)
-		if sErr != nil {
-			return sErr
-		}
-		changed = changed || stateChanged
+		changed = changed || pruned
 	}
 
-	regChanged, err := s.storeRegistration(ctx, &routes.Registration{
+	regChanged, err := s.routeRepo.Upsert(ctx, &routes.Registration{
 		Service:  service,
 		TenantID: tenantID,
 		Routes:   markAuthenticatedOnly(tenantID, routeScopes),
 		Scopes:   scopeDecls,
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("store route registration: %w", err)
 	}
-	changed = changed || regChanged
-
-	// Nothing a bundle is compiled from has moved, so the compiled bundles
-	// still match the catalog.
-	if !changed {
+	if !changed && !regChanged {
 		return nil
 	}
 
 	if tenantID == "" {
 		s.recordWriteAll(ctx)
-		go s.scheduleRecompileAll(context.WithoutCancel(ctx))
 	} else {
 		s.recordWrite(tenantID)
-		s.scheduleRecompile(ctx, tenantID)
 	}
-	s.scheduleGatewayRecompile(ctx)
-
 	return nil
 }
 
@@ -898,215 +833,27 @@ func (s *Service) pruneOwnedScopes(ctx context.Context, service string, incoming
 	return len(deleted) > 0, nil
 }
 
-// globalStateChanged reports whether a global registration must recompile for
-// a reason upsertDeclaredScopes and pruneOwnedScopes cannot see: the known
-// tenant set moved, or the previous recompileAll/gateway recompile attempt
-// did not confirm success.
-func (s *Service) globalStateChanged(ctx context.Context) (bool, error) {
-	current, err := s.tenants.KnownTenantIDs(ctx)
-	if err != nil {
-		return false, fmt.Errorf("list known tenants: %w", err)
-	}
-
-	s.recompileMu.Lock()
-	defer s.recompileMu.Unlock()
-	tenantsChanged := !slices.Equal(s.lastKnownTenants, current)
-	s.lastKnownTenants = slices.Clone(current)
-	return tenantsChanged || !s.recompileAllHealthy || !s.gatewayRecompileHealthy, nil
-}
-
-// markRecompileAllHealth records whether the most recent scheduleRecompileAll
-// pass compiled every known tenant without error.
-func (s *Service) markRecompileAllHealth(ok bool) {
-	s.recompileMu.Lock()
-	s.recompileAllHealthy = ok
-	s.recompileMu.Unlock()
-}
-
-// markGatewayRecompileHealth records whether the most recent
-// scheduleGatewayRecompile pass compiled the gateway bundle without error.
-func (s *Service) markGatewayRecompileHealth(ok bool) {
-	s.recompileMu.Lock()
-	s.gatewayRecompileHealthy = ok
-	s.recompileMu.Unlock()
-}
-
-// recordWrite marks the current time as the last policy-affecting write for a
-// tenant. Used by Stats to determine bundle staleness.
+// recordWrite marks a policy write for a tenant and kicks the bundle rebuild
+// loop. Stats reports a bundle compiled before the write as stale.
 func (s *Service) recordWrite(tenantID string) {
-	s.recompileMu.Lock()
+	s.writeMu.Lock()
 	s.lastWriteAt[tenantID] = time.Now()
-	s.recompileMu.Unlock()
+	s.writeMu.Unlock()
+	s.rebuild.Kick()
 }
 
-// recordWriteAll marks a write for all active tenants (used after global route
-// registration changes).
+// recordWriteAll marks a write for every known tenant after a global route
+// registration change, and kicks the bundle rebuild loop.
 func (s *Service) recordWriteAll(ctx context.Context) {
+	defer s.rebuild.Kick()
 	tenantIDs, err := s.tenants.KnownTenantIDs(ctx)
 	if err != nil {
 		return
 	}
 	now := time.Now()
-	s.recompileMu.Lock()
+	s.writeMu.Lock()
 	for _, tid := range tenantIDs {
 		s.lastWriteAt[tid] = now
 	}
-	s.recompileMu.Unlock()
-}
-
-// scheduleRecompile debounces bundle recompilation for a tenant. Multiple writes
-// within recompileDebounce are coalesced into a single recompilation, preventing
-// goroutine explosion during bulk provisioning.
-func (s *Service) scheduleRecompile(ctx context.Context, tenantID string) {
-	detachedCtx := context.WithoutCancel(ctx)
-	s.recompileMu.Lock()
-	defer s.recompileMu.Unlock()
-
-	if t, ok := s.recompileTimers[tenantID]; ok {
-		t.Stop()
-	}
-	s.recompileTimers[tenantID] = time.AfterFunc(recompileDebounce, func() {
-		s.recompileMu.Lock()
-		delete(s.recompileTimers, tenantID)
-		s.recompileMu.Unlock()
-
-		if err := s.bundleSrv.Recompile(detachedCtx, tenantID, nil); err != nil {
-			s.logger.Error(detachedCtx, "bundle recompile failed",
-				logging.Field{Key: "tenant_id", Value: tenantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
-	})
-}
-
-// scheduleGatewayRecompile debounces gateway bundle recompilation. Multiple
-// policy changes within the debounce window trigger only one gateway recompile.
-func (s *Service) scheduleGatewayRecompile(ctx context.Context) {
-	detachedCtx := context.WithoutCancel(ctx)
-	s.recompileMu.Lock()
-	defer s.recompileMu.Unlock()
-
-	if s.gatewayRecompileTimer != nil {
-		s.gatewayRecompileTimer.Stop()
-	}
-	s.gatewayRecompileTimer = time.AfterFunc(gatewayRecompileDebounce, func() {
-		s.recompileMu.Lock()
-		s.gatewayRecompileTimer = nil
-		s.recompileMu.Unlock()
-
-		if err := s.bundleSrv.RecompileGateway(detachedCtx); err != nil {
-			s.logger.Error(detachedCtx, "gateway bundle recompile failed",
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			s.markGatewayRecompileHealth(false)
-			return
-		}
-		s.markGatewayRecompileHealth(true)
-	})
-}
-
-// scheduleRecompileAll recompiles all tenant bundles after a global route change.
-// Must be called in a goroutine — it blocks until all tenants are recompiled.
-//
-// The tenant set is the bundle server's union of the registry, tenants with
-// grants and tenants with routes. Listing only tenants with grants misses a
-// tenant whose principals hold roles alone: its bundle keeps whatever
-// vocabulary existed when it was first compiled, which on a fresh install is
-// none, and every role in it resolves to zero scopes until a restart.
-// Tenants with a cached bundle join the set. A tenant that lost its last grant
-// leaves the known set, and its cached bundle must still drop the grant.
-func (s *Service) scheduleRecompileAll(ctx context.Context) {
-	known, err := s.tenants.KnownTenantIDs(ctx)
-	if err != nil {
-		s.logger.Error(ctx, "recompile all: failed to list tenants",
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		s.markRecompileAllHealth(false)
-		return
-	}
-	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(known, s.bundleSrv.Compiler().CachedTenantIDs()...))))
-	vocab, err := s.vocabRepo.List(ctx, "")
-	if err != nil {
-		s.logger.Error(ctx, "recompile all: failed to list vocabulary",
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		s.markRecompileAllHealth(false)
-		return
-	}
-	ok := true
-	for _, tenantID := range tenantIDs {
-		if err := s.bundleSrv.Recompile(ctx, tenantID, vocab); err != nil {
-			ok = false
-			s.logger.Error(ctx, "recompile all: bundle recompile failed",
-				logging.Field{Key: "tenant_id", Value: tenantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
-	}
-	s.markRecompileAllHealth(ok)
-}
-
-// storeRegistration upserts a registration and reports whether it changed the
-// routes or scopes. A change reloads the route store for this pod's immediate recompile.
-func (s *Service) storeRegistration(ctx context.Context, reg *routes.Registration) (bool, error) {
-	changed, err := s.routeRepo.Upsert(ctx, reg)
-	if err != nil {
-		return false, fmt.Errorf("store route registration: %w", err)
-	}
-	if changed {
-		if err := s.refreshRoutes(ctx); err != nil {
-			return false, err
-		}
-	}
-	return changed, nil
-}
-
-// refreshRoutes loads the route registration table into the route store.
-func (s *Service) refreshRoutes(ctx context.Context) error {
-	s.routesMu.Lock()
-	defer s.routesMu.Unlock()
-	regs, err := s.routeRepo.List(ctx)
-	if err != nil {
-		return fmt.Errorf("load route registrations: %w", err)
-	}
-	s.routeStore.Replace(regs)
-	return nil
-}
-
-// Rebuild deletes stale route registrations and rebuilds every tenant bundle and
-// the gateway bundle from Postgres. Every pod runs it to serve writes another pod took.
-func (s *Service) Rebuild(ctx context.Context) {
-	if _, err := s.routeRepo.DeleteStale(ctx, routeRegistrationTTL); err != nil {
-		s.logger.Error(ctx, "rebuild: delete stale route registrations failed",
-			logging.Field{Key: "error", Value: err.Error()})
-	}
-	if err := s.refreshRoutes(ctx); err != nil {
-		s.logger.Error(ctx, "rebuild: load route registrations failed",
-			logging.Field{Key: "error", Value: err.Error()})
-		s.markRecompileAllHealth(false)
-		s.markGatewayRecompileHealth(false)
-		return
-	}
-	s.scheduleRecompileAll(ctx)
-	if err := s.bundleSrv.RecompileGateway(ctx); err != nil {
-		s.logger.Error(ctx, "rebuild: gateway bundle recompile failed",
-			logging.Field{Key: "error", Value: err.Error()})
-		s.markGatewayRecompileHealth(false)
-		return
-	}
-	s.markGatewayRecompileHealth(true)
-}
-
-// RunRebuild calls Rebuild every interval until ctx ends. Blocks.
-func (s *Service) RunRebuild(ctx context.Context, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.Rebuild(ctx)
-		}
-	}
+	s.writeMu.Unlock()
 }
