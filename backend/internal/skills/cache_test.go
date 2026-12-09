@@ -423,7 +423,7 @@ func TestCache_BundleBudget(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
 	skill := skillContent{Content: strings.Repeat("a", 10)}
-	data, err := gzipJSON(skill)
+	data, err := gzipJSON(skillContent{Content: skill.Content, Bundled: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,6 +452,18 @@ func TestCache_BundleBudget(t *testing.T) {
 		t.Errorf("browse budget = %q, want bundled skills kept off it", got)
 	}
 	fake.mu.Unlock()
+
+	// A browsed fill that replaces a bundled entry refunds the bundle counter.
+	c.fileBudget = 1 << 20
+	if err := c.SetSkill(ctx, m, "sha", "a", skill); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	browse, bundle := fake.hashes[cacheKey(m, "head")][budgetField("sha")], fake.hashes[cacheKey(m, "head")][bundleBudgetField("sha")]
+	fake.mu.Unlock()
+	if browse == "" || bundle != "0" {
+		t.Errorf("after a browsed refill: browse %q, bundle %q, want the bytes moved to the browse counter", browse, bundle)
+	}
 
 	if err := c.ExpireSkills(ctx, m, "sha", []string{"a"}, staleCommitTTL); err != nil {
 		t.Fatal(err)

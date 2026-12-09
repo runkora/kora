@@ -11,7 +11,8 @@ Paths sit under each service's base path. Principals are written without
   (dict "app" "kora-agents" "path" "/internal/declared/*")
   (dict "app" "kora-triggers" "path" "/api/v1/internal/declared/*")
   (dict "app" "kora-policy-service" "path" "/api/v1/internal/declared/*")
-  (dict "app" "kora-inference-gateway" "path" "/v1/internal/declared/*") }}
+  (dict "app" "kora-inference-gateway" "path" "/v1/internal/declared/*")
+  (dict "app" "kora-skills-service" "path" "/internal/declared/*") }}
 ---
 apiVersion: security.istio.io/v1beta1
 kind: AuthorizationPolicy
