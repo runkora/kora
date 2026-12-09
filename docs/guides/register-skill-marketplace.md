@@ -90,7 +90,7 @@ A bundle holds up to 50 skills. kora caches every bundled skill when the bundle 
 
 Assign bundles to an agent (see [Create an agent](create-an-agent.md)). Every run of the agent starts with the skills of its bundles at the commit each marketplace serves when the run starts. A skill held by two bundles is delivered once. Claude Code, Codex and OpenCode list the skills from the first turn. The sandbox sees them read-only at the same path, so a skill's scripts run there like any command.
 
-A skill whose marketplace cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or `"error": "marketplace_unavailable"` for one not delivered.
+A skill whose marketplace cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. A skill whose name is not a plain folder name, or whose name an earlier skill already holds, is left out of the run. Skill files are not executable, so a script runs through its interpreter, such as `python3 scripts/check.py`. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or `"error": "marketplace_unavailable"` for one not delivered.
 
 ## Limits
 
