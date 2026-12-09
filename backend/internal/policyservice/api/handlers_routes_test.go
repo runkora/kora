@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -27,22 +26,14 @@ const serviceSubject = "spiffe://runkora.test/tenant/kora-tenant-example/service
 
 var registeredRoutes = []routes.RouteScope{{PathPrefix: "/v1/thing", Method: "GET", RequiredScope: "thing:read"}}
 
-// newRoutesController returns a controller whose route table already holds the
-// registrations the test callers send. A permitted call then changes nothing
-// and asks for no rebuild.
+// newRoutesController returns a controller over an empty route table.
 func newRoutesController() *Controller {
 	s := &Service{
-		vocabRepo:   knownVocab{},
-		routeStore:  routes.NewStore(),
-		tenants:     fakeTenantLister{},
-		logger:      logging.NewLoggerWithOutput(io.Discard),
-		rebuild:     &countingKicker{},
-		lastWriteAt: make(map[string]time.Time),
-		routeRepo: newFakeRouteRepo(
-			&routes.Registration{Service: "inference-gateway", Routes: registeredRoutes},
-			&routes.Registration{Service: "kora-agents", Routes: registeredRoutes},
-			&routes.Registration{Service: serviceSubject, TenantID: "example", Routes: registeredRoutes},
-		),
+		vocabRepo:  knownVocab{},
+		routeStore: routes.NewStore(),
+		logger:     logging.NewLoggerWithOutput(io.Discard),
+		rebuild:    &countingKicker{},
+		routeRepo:  newFakeRouteRepo(),
 	}
 	return &Controller{svc: s, logger: s.logger}
 }

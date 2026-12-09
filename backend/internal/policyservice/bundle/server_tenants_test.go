@@ -15,7 +15,7 @@ func (unreadableRegistry) Loaded() bool                             { return fal
 
 func TestKnownTenantIDsFailsOnAnUnreadableRegistry(t *testing.T) {
 	s := &Server{tenants: unreadableRegistry{}}
-	if _, err := s.KnownTenantIDs(context.Background()); err == nil {
+	if _, err := s.knownTenantIDs(context.Background()); err == nil {
 		t.Error("an unreadable registry with no last good contents was read as no tenants")
 	}
 }

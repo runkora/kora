@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -100,12 +99,11 @@ func runGrantWrite(t *testing.T, op grantOp, callerType token.PrincipalType, gra
 		ID: "g1", TenantID: grantTenant, PrincipalType: grants.PrincipalType(grantType), PrincipalID: "p1",
 	}}
 	svc := &Service{
-		grantRepo:   repo,
-		vocabRepo:   anyScopeVocab{},
-		roleRepo:    fixedRoles{},
-		logger:      logging.NewLoggerWithOutput(io.Discard),
-		rebuild:     &countingKicker{},
-		lastWriteAt: map[string]time.Time{},
+		grantRepo: repo,
+		vocabRepo: anyScopeVocab{},
+		roleRepo:  fixedRoles{},
+		logger:    logging.NewLoggerWithOutput(io.Discard),
+		rebuild:   &countingKicker{},
 	}
 	c := &Controller{svc: svc, logger: svc.logger}
 

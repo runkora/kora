@@ -9,8 +9,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -152,13 +150,6 @@ type rebuildKicker interface {
 	Kick()
 }
 
-// tenantLister names every tenant a global policy change affects. The bundle
-// server implements it by unioning the tenant registry with the tenants that
-// hold grants and the tenants that hold routes.
-type tenantLister interface {
-	KnownTenantIDs(ctx context.Context) ([]string, error)
-}
-
 // Service orchestrates grant, role, vocabulary, and bundle management. Every
 // write kicks the bundle rebuild loop.
 type Service struct {
@@ -168,15 +159,9 @@ type Service struct {
 	tenantBudgetRepo tenantbudget.Repository
 	bundleSrv        *bundle.Server
 	rebuild          rebuildKicker
-	tenants          tenantLister
 	routeStore       *routes.Store
 	routeRepo        routeRegistrar
 	logger           logging.Logger
-
-	// writeMu protects lastWriteAt.
-	writeMu sync.Mutex
-	// lastWriteAt is each tenant's last policy write. The stats endpoint reports a bundle compiled before it as stale.
-	lastWriteAt map[string]time.Time
 }
 
 // NewService creates a Service wired to the provided repositories and bundle server.
@@ -197,11 +182,9 @@ func NewService(
 		tenantBudgetRepo: tenantBudgetRepo,
 		bundleSrv:        bundleSrv,
 		rebuild:          bundleSrv,
-		tenants:          bundleSrv,
 		routeStore:       routeStore,
 		routeRepo:        routeRepo,
 		logger:           logger,
-		lastWriteAt:      make(map[string]time.Time),
 	}
 }
 
@@ -243,7 +226,7 @@ func (s *Service) CreateGrant(ctx context.Context, tenantID string, principalTyp
 		return nil, fmt.Errorf("create grant: %w", err)
 	}
 
-	s.recordWrite(g.TenantID)
+	s.rebuild.Kick()
 	return g, nil
 }
 
@@ -258,7 +241,7 @@ func (s *Service) UpsertTenantBudget(ctx context.Context, tenantID string, limit
 	if err := s.tenantBudgetRepo.Upsert(ctx, tb); err != nil {
 		return nil, err
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return tb, nil
 }
 
@@ -273,7 +256,7 @@ func (s *Service) DeleteTenantBudget(ctx context.Context, tenantID string) error
 	if err := s.tenantBudgetRepo.Delete(ctx, tenantID); err != nil {
 		return err
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return nil
 }
 
@@ -289,7 +272,7 @@ func (s *Service) UpdateGrantBudget(ctx context.Context, id, tenantID string, bu
 		return nil, err
 	}
 
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return g, nil
 }
 
@@ -297,7 +280,7 @@ func (s *Service) DeleteGrant(ctx context.Context, id string, tenantID string) e
 	if err := s.grantRepo.Delete(ctx, id, tenantID); err != nil {
 		return err
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return nil
 }
 
@@ -374,11 +357,9 @@ func (s *Service) Stats(ctx context.Context, tenantID string) (*statsResponse, e
 	cached := s.bundleSrv.Compiler().Get(tenantID)
 	if cached != nil {
 		status := "current"
-		s.writeMu.Lock()
-		if lastWrite, ok := s.lastWriteAt[tenantID]; ok && lastWrite.After(cached.CompiledAt) {
-			status = "stale"
+		if cached.Denied {
+			status = "denied"
 		}
-		s.writeMu.Unlock()
 		tenantBundles = append(tenantBundles, tenantBundleStatus{
 			TenantID:       tenantID,
 			LastCompiledAt: cached.CompiledAt.Format("2006-01-02T15:04:05Z07:00"),
@@ -574,7 +555,7 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 	if err := s.roleRepo.Upsert(ctx, entry); err != nil {
 		return nil, fmt.Errorf("upsert role: %w", err)
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return entry, nil
 }
 
@@ -588,7 +569,7 @@ func (s *Service) UpdateRoleBudget(ctx context.Context, tenantID, role string, b
 	if err != nil {
 		return nil, fmt.Errorf("update role budget: %w", err)
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return entry, nil
 }
 
@@ -650,7 +631,7 @@ func (s *Service) DeleteRole(ctx context.Context, tenantID, role string) error {
 	if err := s.roleRepo.Delete(ctx, tenantID, role); err != nil {
 		return err
 	}
-	s.recordWrite(tenantID)
+	s.rebuild.Kick()
 	return nil
 }
 
@@ -712,14 +693,8 @@ func (s *Service) RegisterRoutesWithPrune(ctx context.Context, service, tenantID
 	if err != nil {
 		return fmt.Errorf("store route registration: %w", err)
 	}
-	if !changed && !regChanged {
-		return nil
-	}
-
-	if tenantID == "" {
-		s.recordWriteAll(ctx)
-	} else {
-		s.recordWrite(tenantID)
+	if changed || regChanged {
+		s.rebuild.Kick()
 	}
 	return nil
 }
@@ -831,29 +806,4 @@ func (s *Service) pruneOwnedScopes(ctx context.Context, service string, incoming
 		}
 	}
 	return len(deleted) > 0, nil
-}
-
-// recordWrite marks a policy write for a tenant and kicks the bundle rebuild
-// loop. Stats reports a bundle compiled before the write as stale.
-func (s *Service) recordWrite(tenantID string) {
-	s.writeMu.Lock()
-	s.lastWriteAt[tenantID] = time.Now()
-	s.writeMu.Unlock()
-	s.rebuild.Kick()
-}
-
-// recordWriteAll marks a write for every known tenant after a global route
-// registration change, and kicks the bundle rebuild loop.
-func (s *Service) recordWriteAll(ctx context.Context) {
-	defer s.rebuild.Kick()
-	tenantIDs, err := s.tenants.KnownTenantIDs(ctx)
-	if err != nil {
-		return
-	}
-	now := time.Now()
-	s.writeMu.Lock()
-	for _, tid := range tenantIDs {
-		s.lastWriteAt[tid] = now
-	}
-	s.writeMu.Unlock()
 }

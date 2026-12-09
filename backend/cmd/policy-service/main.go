@@ -46,6 +46,9 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	if err := psc.Current.Validate(); err != nil {
+		return fmt.Errorf("invalid config: %w", err)
+	}
 	logger := initLogger()
 	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
@@ -95,7 +98,7 @@ func realMain() error {
 	compiler := bundle.NewCompiler(bundleCfg, routeStore)
 	tenantRegistry := declarative.NewRegistry(psc.Current.Bundle.TenantsPath)
 	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, routeRepo, tenantRegistry,
-		bundle.Timing{Interval: psc.Current.RebuildInterval(), FailClosedAfter: psc.Current.FailClosedAfter()}, logger)
+		bundle.Timing{Interval: psc.Current.RebuildInterval(), Timeout: psc.Current.RebuildTimeout(), FailClosedAfter: psc.Current.FailClosedAfter()}, logger)
 
 	// The shared revoked-JTI blocklist refuses a revoked delegation before its
 	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).

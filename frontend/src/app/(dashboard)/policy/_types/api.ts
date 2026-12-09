@@ -165,7 +165,8 @@ export interface StatsResponse {
 export interface TenantBundleStatus {
   tenant_id: string;
   last_compiled_at: string;
-  status: 'current' | 'stale';
+  /** 'denied' marks a tenant whose bundle rebuild has failed closed. */
+  status: 'current' | 'denied';
 }
 
 // ── Scopes Explain (policy-service) ──────────────────────────────────────────

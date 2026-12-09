@@ -81,7 +81,7 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("apply PolicyRole %s: %w", item.Name, err)
 	}
-	a.svc.recordWrite(entry.TenantID)
+	a.svc.rebuild.Kick()
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: entry.ID, Ready: true}, nil
 }
 
@@ -91,7 +91,7 @@ func (a *RoleApplier) Delete(ctx context.Context, tenantID, name string) error {
 	if err != nil || !deleted {
 		return err
 	}
-	a.svc.recordWrite(tenantID)
+	a.svc.rebuild.Kick()
 	return nil
 }
 
@@ -191,7 +191,7 @@ func (s *Service) syncTenantBudgets(ctx context.Context, registry budgetRegistry
 				if err := s.tenantBudgetRepo.DeleteDeclared(ctx, tenantID); err != nil {
 					return err
 				}
-				s.recordWrite(tenantID)
+				s.rebuild.Kick()
 			}
 			continue
 		}
@@ -207,7 +207,7 @@ func (s *Service) syncTenantBudgets(ctx context.Context, registry budgetRegistry
 		if err := s.tenantBudgetRepo.UpsertDeclared(ctx, &tenantbudget.TenantBudget{TenantID: tenantID, LimitUSD: b.LimitUSD, ResetCadence: cadence}); err != nil {
 			return err
 		}
-		s.recordWrite(tenantID)
+		s.rebuild.Kick()
 	}
 	return nil
 }

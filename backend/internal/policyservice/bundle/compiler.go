@@ -401,6 +401,8 @@ type CachedBundle struct {
 	Data       []byte
 	Revision   string
 	CompiledAt time.Time
+	// Denied marks a tenant's deny-all bundle.
+	Denied bool
 }
 
 // NewCompiler creates a Compiler with an empty cache.
@@ -443,6 +445,7 @@ func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabE
 		Data:       data,
 		Revision:   revision,
 		CompiledAt: time.Now().UTC(),
+		Denied:     denied,
 	}
 
 	c.mu.Lock()
@@ -474,7 +477,7 @@ func (c *Compiler) GetGateway() *CachedBundle {
 }
 
 // RouteTenantIDs returns the distinct tenant IDs that have tenant-scoped route
-// registrations in the route store. Used by KnownTenantIDs to include tenants
+// registrations in the route store. Used by knownTenantIDs to include tenants
 // with routes but no grants in the gateway bundle.
 func (c *Compiler) RouteTenantIDs() []string {
 	return c.routes.RouteTenantIDs()

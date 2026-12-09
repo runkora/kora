@@ -43,7 +43,7 @@ type bundleStats struct {
 type tenantBundleStatus struct {
 	TenantID       string `json:"tenant_id"`
 	LastCompiledAt string `json:"last_compiled_at"`
-	Status         string `json:"status"` // "current" or "stale"
+	Status         string `json:"status"` // "current", or "denied" for a failed-closed tenant
 }
 
 // handleStats handles GET /policy/stats.
