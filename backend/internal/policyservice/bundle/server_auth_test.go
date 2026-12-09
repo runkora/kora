@@ -143,3 +143,17 @@ func TestServeHTTPForbiddenBodyDoesNotRevealBundle(t *testing.T) {
 		t.Errorf("403 bodies differ: %q vs %q", withBundle.Body, withoutBundle.Body)
 	}
 }
+
+// TestServeHTTP_MissDoesNotKick covers a registered tenant with no bundle. The
+// request gets 404 and does not ask the loop for a rebuild. A kick per request
+// would turn one failing tenant into back-to-back rebuilds of every tenant.
+func TestServeHTTP_MissDoesNotKick(t *testing.T) {
+	s := newAuthServer(t, authRegistry)
+	s.kick = make(chan struct{}, 1)
+
+	rec := fetch(s, "b", "", "127.0.0.1:1234")
+
+	if rec.Code != http.StatusNotFound || len(s.kick) != 0 {
+		t.Errorf("status = %d, kicks = %d, want 404 and no kick", rec.Code, len(s.kick))
+	}
+}

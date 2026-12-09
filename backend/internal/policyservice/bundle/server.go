@@ -44,7 +44,7 @@ type tenantLister interface {
 type Timing struct {
 	// Interval bounds how long a pod serves a bundle that misses another pod's write.
 	Interval time.Duration
-	// FailClosedAfter is how long a tenant may fail before its bundles deny everything.
+	// FailClosedAfter is how long a tenant may fail before its bundles hold no grants or roles.
 	FailClosedAfter time.Duration
 	// Now is the clock the fail-closed limit is measured on. Nil uses time.Now.
 	Now func() time.Time
@@ -80,10 +80,14 @@ type Server struct {
 
 	// lastInputs holds each tenant's rows from its last successful read. The gateway bundle is built from them.
 	lastInputs map[string]tenantInputs
-	// failingSince holds when each failing tenant's current run of failures began.
-	failingSince map[string]time.Time
+	// lastCompiled holds when each tenant's bundle last compiled. Only a successful compile sets it.
+	lastCompiled map[string]time.Time
 	// closed holds the tenants serving deny-all bundles.
 	closed map[string]bool
+	// lastKnown and lastVocab are the last successful shared read. A tick whose
+	// shared read fails still fails tenants closed from them.
+	lastKnown []string
+	lastVocab []*vocabulary.ScopeEntry
 }
 
 // NewServer creates a bundle Server wired to the provided repositories.
@@ -93,7 +97,7 @@ func NewServer(compiler *Compiler, grantRepo grants.Repository, vocabRepo vocabu
 	}
 	return &Server{
 		timing:             timing,
-		failingSince:       map[string]time.Time{},
+		lastCompiled:       map[string]time.Time{},
 		closed:             map[string]bool{},
 		compiler:           compiler,
 		grantRepo:          grantRepo,
@@ -161,7 +165,7 @@ func (s *Server) Run(ctx context.Context) {
 		case <-s.kick:
 		}
 		if err := s.Rebuild(ctx); err != nil {
-			s.logger.Error(ctx, "bundle rebuild failed in part, the failed bundles keep their last good version",
+			s.logger.Error(ctx, "bundle rebuild failed in part",
 				logging.Field{Key: "error", Value: err.Error()})
 		}
 	}
@@ -180,49 +184,67 @@ type tenantInputs struct {
 //
 // Failures are isolated per tenant. A tenant whose read or compile fails keeps
 // its last compiled bundle, and the gateway bundle uses its last successfully
-// read rows. Once it has failed for longer than the fail-closed limit, it gets
-// a deny-all bundle and no grants or roles in the gateway bundle, until a
-// rebuild succeeds. A tenant with no rows this pod ever read also gets no
-// grants or roles in the gateway bundle. Every other tenant still compiles.
+// read rows. Once its last successful compile is older than the fail-closed
+// limit, it gets a deny-all bundle and no grants or roles in the gateway
+// bundle, until a compile succeeds. A tenant with no rows this pod ever read
+// also gets no grants or roles in the gateway bundle. Every other tenant still compiles.
 //
-// A failed route table, tenant list or vocabulary read compiles nothing. Two
-// Rebuilds must not run at once: Run calls it, and main calls it once before Run starts.
+// A failed route table, tenant list or vocabulary read compiles no tenant
+// bundle. The limit is still checked on that tick, from the last good tenant
+// list, vocabulary and routes. Two Rebuilds must not run at once: Run calls it,
+// and main calls it once before Run starts.
 func (s *Server) Rebuild(ctx context.Context) error {
-	if err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL); err != nil {
-		s.logger.Error(ctx, "bundle rebuild: delete stale route registrations failed",
-			logging.Field{Key: "error", Value: err.Error()})
-	}
-	regs, err := s.routeTable.List(ctx)
+	now := s.timing.Now()
+	known, vocab, err := s.readShared(ctx)
 	if err != nil {
-		return fmt.Errorf("load route registrations: %w", err)
+		if s.lastVocab == nil {
+			return err
+		}
+		tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(s.lastKnown), s.compiler.CachedTenantIDs()...))))
+		return errors.Join(append([]error{err}, s.failClosedAndBuildGateway(ctx, now, tenantIDs, s.lastKnown, s.lastVocab)...)...)
 	}
-	s.compiler.routes.Replace(regs)
-
-	known, err := s.KnownTenantIDs(ctx)
-	if err != nil {
-		return err
-	}
-	vocab, err := s.vocabRepo.List(ctx, "")
-	if err != nil {
-		return fmt.Errorf("list vocabulary: %w", err)
-	}
+	s.lastKnown, s.lastVocab = known, vocab
 	// A tenant that lost its last grant leaves the known set, and its cached bundle must still drop the grant.
 	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), s.compiler.CachedTenantIDs()...))))
-	now := s.timing.Now()
+	var errs []error
+	for _, tid := range tenantIDs {
+		if tenantErr := s.rebuildTenant(ctx, tid, vocab); tenantErr != nil {
+			errs = append(errs, tenantErr)
+			continue
+		}
+		s.lastCompiled[tid] = now
+	}
+	return errors.Join(append(errs, s.failClosedAndBuildGateway(ctx, now, tenantIDs, known, vocab)...)...)
+}
+
+// failClosedAndBuildGateway gives every tenant whose last successful compile is
+// older than the limit a deny-all bundle, logs each crossing and recovery once,
+// and compiles the gateway bundle.
+func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, tenantIDs, known []string, vocab []*vocabulary.ScopeEntry) []error {
 	var errs []error
 	denied := map[string]bool{}
 	for _, tid := range tenantIDs {
-		tenantErr := s.rebuildTenant(ctx, tid, vocab)
-		if tenantErr == nil {
-			s.recovered(ctx, tid)
+		last, ok := s.lastCompiled[tid]
+		if !ok {
 			continue
 		}
-		errs = append(errs, tenantErr)
-		if s.pastFailClosedLimit(ctx, tid, now) {
-			denied[tid] = true
-			if _, denyErr := s.compiler.CompileDenyAll(tid, vocab); denyErr != nil {
-				errs = append(errs, fmt.Errorf("compile deny-all bundle for tenant %s: %w", tid, denyErr))
+		if now.Sub(last) <= s.timing.FailClosedAfter {
+			if s.closed[tid] {
+				delete(s.closed, tid)
+				s.logger.Info(ctx, "bundle rebuild recovered, the tenant's bundles allow its grants again",
+					logging.Field{Key: "tenant_id", Value: tid})
 			}
+			continue
+		}
+		denied[tid] = true
+		if !s.closed[tid] {
+			s.closed[tid] = true
+			s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now hold no grants or roles",
+				logging.Field{Key: "tenant_id", Value: tid},
+				logging.Field{Key: "last_compiled", Value: last.UTC().Format(time.RFC3339)})
+		}
+		if _, err := s.compiler.CompileDenyAll(tid, vocab); err != nil {
+			errs = append(errs, fmt.Errorf("compile deny-all bundle for tenant %s: %w", tid, err))
 		}
 	}
 
@@ -240,10 +262,33 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		}
 		allGrants[tid], allRoles[tid], allPrincipalRoles[tid] = in.grants, in.roles, in.principalRoles
 	}
-	if _, err = s.compiler.CompileGateway(known, allGrants, allRoles, vocab, allPrincipalRoles, denied); err != nil {
+	if _, err := s.compiler.CompileGateway(known, allGrants, allRoles, vocab, allPrincipalRoles, denied); err != nil {
 		errs = append(errs, fmt.Errorf("compile gateway bundle: %w", err))
 	}
-	return errors.Join(errs...)
+	return errs
+}
+
+// readShared loads the route table and reads the tenant list and the vocabulary
+// that every tenant's bundles are compiled from.
+func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeEntry, error) {
+	if err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL); err != nil {
+		s.logger.Error(ctx, "bundle rebuild: delete stale route registrations failed",
+			logging.Field{Key: "error", Value: err.Error()})
+	}
+	regs, err := s.routeTable.List(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load route registrations: %w", err)
+	}
+	s.compiler.routes.Replace(regs)
+	known, err := s.KnownTenantIDs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	vocab, err := s.vocabRepo.List(ctx, "")
+	if err != nil {
+		return nil, nil, fmt.Errorf("list vocabulary: %w", err)
+	}
+	return known, vocab, nil
 }
 
 // rebuildTenant reads a tenant's rows and compiles its bundle. A successful
@@ -259,36 +304,6 @@ func (s *Server) rebuildTenant(ctx context.Context, tenantID string, vocab []*vo
 		return fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
 	}
 	return nil
-}
-
-// recovered ends a tenant's run of failures and logs once if it had failed closed.
-func (s *Server) recovered(ctx context.Context, tenantID string) {
-	delete(s.failingSince, tenantID)
-	if s.closed[tenantID] {
-		delete(s.closed, tenantID)
-		s.logger.Info(ctx, "bundle rebuild recovered, the tenant's bundles allow its grants again",
-			logging.Field{Key: "tenant_id", Value: tenantID})
-	}
-}
-
-// pastFailClosedLimit records a tenant's failure and reports whether its run of
-// failures has outlasted the fail-closed limit. It logs once when the tenant crosses it.
-func (s *Server) pastFailClosedLimit(ctx context.Context, tenantID string, now time.Time) bool {
-	since, ok := s.failingSince[tenantID]
-	if !ok {
-		s.failingSince[tenantID] = now
-		since = now
-	}
-	if now.Sub(since) <= s.timing.FailClosedAfter {
-		return false
-	}
-	if !s.closed[tenantID] {
-		s.closed[tenantID] = true
-		s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now deny everything",
-			logging.Field{Key: "tenant_id", Value: tenantID},
-			logging.Field{Key: "failing_since", Value: since.UTC().Format(time.RFC3339)})
-	}
-	return true
 }
 
 // readTenant reads the rows a tenant's bundles are compiled from.
