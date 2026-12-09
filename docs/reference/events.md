@@ -221,6 +221,16 @@ Category `policy.tenant_budget`.
 | `policy.tenant_budget.updated.v1` | The tenant budget was changed. |
 | `policy.tenant_budget.deleted.v1` | The tenant budget was removed. |
 
+### Skill bundles
+
+Category `skills.bundle`.
+
+| Type | Recorded when |
+| --- | --- |
+| `skills.bundle.created.v1` | A skill bundle was created. |
+| `skills.bundle.updated.v1` | A skill bundle was changed. |
+| `skills.bundle.deleted.v1` | A skill bundle was deleted. |
+
 ### Declared resources
 
 Category `declarative.resource`.

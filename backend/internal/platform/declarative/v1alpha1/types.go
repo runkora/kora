@@ -2,7 +2,8 @@
 // +groupName=runkora.io
 
 // Package v1alpha1 holds the declarative resource kinds: VirtualModel,
-// Environment, Agent, TriggerSource, Trigger, PolicyRole and Grader. Each owning
+// Environment, Agent, TriggerSource, Trigger, PolicyRole, Grader and
+// SkillBundle. Each owning
 // service projects its kinds into its own tables; the kora-crds chart ships
 // their CRDs, which controller-gen generates from the markers in this file
 // (make generate).
@@ -19,7 +20,7 @@ import (
 // GroupVersion is the API group and version of the declarative kinds.
 var GroupVersion = schema.GroupVersion{Group: "runkora.io", Version: "v1alpha1"}
 
-// AddToScheme registers the seven kinds and their lists.
+// AddToScheme registers the eight kinds and their lists.
 func AddToScheme(s *runtime.Scheme) error {
 	s.AddKnownTypes(GroupVersion,
 		&VirtualModel{}, &VirtualModelList{},
@@ -29,6 +30,7 @@ func AddToScheme(s *runtime.Scheme) error {
 		&Trigger{}, &TriggerList{},
 		&PolicyRole{}, &PolicyRoleList{},
 		&Grader{}, &GraderList{},
+		&SkillBundle{}, &SkillBundleList{},
 	)
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil
@@ -753,4 +755,65 @@ type GraderList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata"`
 	Items           []Grader `json:"items"`
+}
+
+// ─── SkillBundle ──────────────────────────────────────────────────────────────
+
+// SkillBundle groups skills from the tenant's Marketplaces. metadata.name is
+// the bundle slug. See docs/adr/2026-11-26-skill-bundles.md.
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:resource:scope=Namespaced,shortName=ksb
+// +kubebuilder:printcolumn:name=Accepted,type=string,JSONPath=`.status.conditions[?(@.type=="Accepted")].status`
+// +kubebuilder:printcolumn:name=Ready,type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name=Age,type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$') && size(self.metadata.name) <= 63",message="metadata.name must be a DNS label."
+type SkillBundle struct {
+	metav1.TypeMeta `json:",inline"`
+	// +optional
+	metav1.ObjectMeta `json:"metadata"`
+
+	Spec SkillBundleSpec `json:"spec"`
+	// +optional
+	Status Status `json:"status,omitzero"`
+}
+
+// SkillBundleSpec is the SkillBundle resource.
+type SkillBundleSpec struct {
+	// Name is the bundle's display name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=100
+	Name string `json:"name"`
+	// Description says what the bundle is for.
+	// +kubebuilder:validation:MaxLength=500
+	// +optional
+	Description string `json:"description,omitempty"`
+	// Skills are keyed by Marketplace and path, so the API server rejects a
+	// repeated skill. Their order is the bundle's order.
+	// +kubebuilder:validation:MaxItems=100
+	// +listType=map
+	// +listMapKey=marketplace
+	// +listMapKey=path
+	// +optional
+	Skills []SkillBundleSkill `json:"skills,omitempty"`
+}
+
+// SkillBundleSkill names one skill by its SkillMarketplace and folder.
+type SkillBundleSkill struct {
+	// Marketplace is a SkillMarketplace name in this namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Marketplace string `json:"marketplace"`
+	// Path is the skill folder in the Marketplace repository, such as skills/pdf.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=1024
+	Path string `json:"path"`
+}
+
+// SkillBundleList is a list of SkillBundle resources.
+// +kubebuilder:object:root=true
+type SkillBundleList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata"`
+	Items           []SkillBundle `json:"items"`
 }

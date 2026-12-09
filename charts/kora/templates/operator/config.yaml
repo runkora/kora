@@ -71,6 +71,7 @@ cmd/operator:
     triggersURL: {{ printf "%s/api/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-triggers")) | toJson }}
     policyServiceURL: {{ printf "%s/api/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-policy-service")) | toJson }}
     inferenceGatewayURL: {{ printf "%s/v1" (include "kora.serviceURL" (dict "root" . "name" "kora-inference-gateway")) | toJson }}
+    skillsServiceURL: {{ printf "%s:8098" (include "kora.serviceURL" (dict "root" . "name" "kora-skills-service")) | toJson }}
 {{ include "kora.observabilityConfigModule" . }}
 {{ include "kora.brandConfigModule" . }}
 {{- end }}

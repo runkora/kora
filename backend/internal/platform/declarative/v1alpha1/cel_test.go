@@ -36,6 +36,7 @@ var celCases = map[string]map[string]celCase{
 	"generated/runkora.io_environments.yaml":   {dnsLabel: dnsLabelCase},
 	"generated/runkora.io_triggersources.yaml": {dnsLabel: dnsLabelCase},
 	"generated/runkora.io_policyroles.yaml":    {dnsLabel: dnsLabelCase},
+	"generated/runkora.io_skillbundles.yaml":   {dnsLabel: dnsLabelCase},
 	"generated/runkora.io_graders.yaml": {
 		dnsLabel: dnsLabelCase,
 		"!has(self.minPassRate) || int(self.minPassRate.substring(0, size(self.minPassRate) - 1)) <= 100": {

@@ -64,6 +64,30 @@ type memStore struct {
 	searchReads int
 	// full makes every commit's budget spent.
 	full bool
+	// bundled holds the keys written outside the budget.
+	bundled []string
+}
+
+func (s *memStore) SetBundledSkill(_ context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := cacheKey(m, "skill", sha, path)
+	s.skills[key] = skill
+	s.bundled = append(s.bundled, key)
+	return nil
+}
+
+func (s *memStore) bundledKeys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.bundled...)
+}
+
+// fakeBundles serves the bundled paths of each "<tenant>/<marketplace>".
+type fakeBundles map[string][]string
+
+func (f fakeBundles) BundledPaths(_ context.Context, tenantID, marketplace string) ([]string, error) {
+	return f[tenantID+"/"+marketplace], nil
 }
 
 func (s *memStore) Fits(context.Context, *Marketplace, string, int64) (bool, error) {
