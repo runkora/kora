@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
+	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 )
 
 // Bundle skill delivery (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
@@ -74,17 +74,13 @@ func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, erro
 }
 
 // skillRejection is why s cannot be written, or "".
+// The check is kora-agents' own, so the run record and the writer agree on what is written.
 func skillRejection(s SessionSkill, written map[string]bool) string {
 	switch {
-	case s.Name == "" || s.Name == "." || s.Name == ".." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name):
-		return "name is not one path element"
+	case !(smclient.SessionSkill{Name: s.Name, Files: s.Files}).Writable():
+		return "name is not one path element, or a file path leaves the skill folder"
 	case written[s.Name]:
 		return "an earlier skill has this name"
-	}
-	for path := range s.Files {
-		if !filepath.IsLocal(path) {
-			return fmt.Sprintf("file %q is outside the skill folder", path)
-		}
 	}
 	return ""
 }

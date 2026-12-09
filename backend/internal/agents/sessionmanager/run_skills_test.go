@@ -62,8 +62,9 @@ func TestWriteRunSkills(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("skill folders = %v, want only pdf", entries)
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(root)), "escape")); !os.IsNotExist(err) {
-		t.Errorf("a skill escaped the root: %v", err)
+	// "../escape" under .claude/skills would land at .claude/escape.
+	if _, err := os.Stat(filepath.Join(root, ".claude", "escape")); !os.IsNotExist(err) {
+		t.Errorf("a skill escaped its folder: %v", err)
 	}
 
 	// A run with no skills still gets an empty root for the sandbox mount.
