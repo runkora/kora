@@ -34,7 +34,9 @@ export async function policyAuthzFetch<T>(
     return {
       ok: false,
       status: isTimeout ? 504 : 502,
-      message: isTimeout ? 'Policy authorization API timed out' : 'Failed to reach policy authorization API',
+      message: isTimeout
+        ? 'Policy authorization API timed out'
+        : 'Failed to reach policy authorization API',
     };
   }
 
