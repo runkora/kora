@@ -527,6 +527,13 @@ func TestClaudeProfile_AdapterSignal(t *testing.T) {
 	if sig.InFlightWork == nil || *sig.InFlightWork != 1 {
 		t.Errorf("in-flight work = %v, want the one task that is not ambient", sig.InFlightWork)
 	}
+	sig = p.AdapterSignal(claudeSDK(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"ag1","task_type":"local_agent"},{"task_id":"m1","task_type":"monitor"}]}`))
+	if sig.InFlightWork == nil || *sig.InFlightWork != 2 || sig.Tasks != "ag1:local_agent,m1:monitor" {
+		t.Errorf("in-flight work = %v tasks = %q, want an async agent and a Monitor", sig.InFlightWork, sig.Tasks)
+	}
+	if sig := p.AdapterSignal(acpAdapterMessage{Method: claudeSDKMessageMethod, Params: json.RawMessage(`{"message":"not an object"}`)}); sig.Malformed == "" {
+		t.Error("an SDK message that fails to decode is not reported")
+	}
 	if !p.AdapterSignal(claudeSDK(`{"type":"result","subtype":"success"}`)).TurnEnded {
 		t.Error("a result does not end the turn")
 	}

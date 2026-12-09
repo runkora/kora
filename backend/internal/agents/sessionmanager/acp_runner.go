@@ -417,6 +417,13 @@ func (r *acpRunner) onSubagent(params json.RawMessage) {
 
 func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 	sig := r.cfg.Profile.AdapterSignal(msg)
+	if sig.Malformed != "" {
+		r.log.Warn(r.ctx, "Adapter message failed to decode, dropping it", r.fields(
+			logging.Field{Key: "method", Value: msg.Method},
+			logging.Field{Key: "error", Value: sig.Malformed},
+			logging.Field{Key: "raw", Value: truncateLog(string(msg.Params), 512)},
+		)...)
+	}
 	endOwn, drop, stop := false, false, acp.StopReasonEndTurn
 	if sig.TurnEnded {
 		endOwn, drop, stop = r.turnEnd()
@@ -429,6 +436,10 @@ func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 		r.tr.endTurn(stop, nil)
 	}
 	if sig.InFlightWork != nil {
+		r.log.Debug(r.ctx, "Background tasks changed", r.fields(
+			logging.Field{Key: "in_flight", Value: *sig.InFlightWork},
+			logging.Field{Key: "tasks", Value: sig.Tasks},
+		)...)
 		r.inFlightWork.Store(int64(*sig.InFlightWork))
 		select {
 		case r.workChanged <- struct{}{}:
@@ -906,4 +917,12 @@ func (o *acpOutbox) run() {
 			<-o.wake
 		}
 	}
+}
+
+// truncateLog cuts s to n bytes for a log line.
+func truncateLog(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }

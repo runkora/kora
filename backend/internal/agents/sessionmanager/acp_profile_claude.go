@@ -188,13 +188,23 @@ func (p *claudeProfile) SessionParams(workDir string) acpSessionParams {
 
 // claudeSDKMessage is the raw SDK message of a _claude/sdkMessage notification.
 func claudeSDKMessage(msg acpAdapterMessage) (claudeOutputWrapper, bool) {
+	w, ok, _ := decodeClaudeSDKMessage(msg)
+	return w, ok
+}
+
+// decodeClaudeSDKMessage is claudeSDKMessage that also returns the decode
+// error of an SDK message it could not read.
+func decodeClaudeSDKMessage(msg acpAdapterMessage) (claudeOutputWrapper, bool, error) {
 	var n struct {
 		Message claudeOutputWrapper `json:"message"`
 	}
-	if msg.Method != claudeSDKMessageMethod || json.Unmarshal(msg.Params, &n) != nil {
-		return claudeOutputWrapper{}, false
+	if msg.Method != claudeSDKMessageMethod {
+		return claudeOutputWrapper{}, false, nil
 	}
-	return n.Message, true
+	if err := json.Unmarshal(msg.Params, &n); err != nil {
+		return claudeOutputWrapper{}, false, err
+	}
+	return n.Message, true, nil
 }
 
 // ClassifyError ends the turn from its last raw result. The JSON-RPC error
@@ -251,8 +261,10 @@ func (p *claudeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 // AdapterSignal reads provider retries, the background task set and the end of
 // a turn from the raw SDK messages.
 func (p *claudeProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
-	w, ok := claudeSDKMessage(msg)
+	w, ok, err := decodeClaudeSDKMessage(msg)
 	switch {
+	case err != nil:
+		return acpSignal{Malformed: err.Error()}
 	case !ok:
 	case w.Type == "result":
 		return acpSignal{TurnEnded: true}
@@ -261,7 +273,7 @@ func (p *claudeProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 		return acpSignal{Retry: &retry}
 	case w.Subtype == "background_tasks_changed":
 		n := liveBackgroundTasks(w.Tasks)
-		return acpSignal{InFlightWork: &n}
+		return acpSignal{InFlightWork: &n, Tasks: describeBackgroundTasks(w.Tasks)}
 	}
 	return acpSignal{}
 }
@@ -301,6 +313,8 @@ type claudeOutputWrapper struct {
 
 // claudeBackgroundTask is one entry of a background_tasks_changed event.
 type claudeBackgroundTask struct {
+	TaskID   string `json:"task_id"`
+	TaskType string `json:"task_type"` // local_bash, local_agent, monitor and others
 	// Ambient marks a task that is not activity, such as a live-update watcher.
 	Ambient bool `json:"ambient"`
 }
@@ -332,4 +346,18 @@ func liveBackgroundTasks(tasks []claudeBackgroundTask) int {
 		}
 	}
 	return n
+}
+
+// describeBackgroundTasks lists every task of a report, ambient ones included,
+// as "id:type" pairs.
+func describeBackgroundTasks(tasks []claudeBackgroundTask) string {
+	parts := make([]string, 0, len(tasks))
+	for _, t := range tasks {
+		d := t.TaskID + ":" + t.TaskType
+		if t.Ambient {
+			d += ":ambient"
+		}
+		parts = append(parts, d)
+	}
+	return strings.Join(parts, ",")
 }
