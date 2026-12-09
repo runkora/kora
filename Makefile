@@ -509,7 +509,7 @@ dev-cluster-down: ## Tear down the local k3d cluster
 # matters only for readability — they're all built serially via redeploy.sh.
 # Adding a new service is a one-line edit here plus an entry in redeploy.sh.
 REDEPLOY_PLATFORM_SERVICES := \
-	identity identity-proxy inference-gateway policy-service policy-gateway \
+	identity identity-proxy inference-gateway policy-service \
 	egress-gateway agents frontend kora-mcp kora-slack-mcp tool-gateway kora-triggers kora-events skills-service migrate operator \
 	session-manager sandbox-mount sandbox-base
 REDEPLOY_TENANT_SERVICES := example
@@ -519,7 +519,7 @@ REDEPLOY_TENANT_SERVICES := example
 # (on-demand), session-manager (tenant pool and agent pods, may not exist yet) and
 # operator (helm-managed — upgraded separately so chart/CRD changes land).
 REDEPLOY_ROLLOUT_SERVICES := \
-	identity inference-gateway policy-service policy-gateway egress-gateway \
+	identity inference-gateway policy-service egress-gateway \
 	agents frontend kora-mcp kora-slack-mcp tool-gateway kora-triggers kora-events
 
 # kora-system deployments we don't build (third-party images) but still restart
@@ -634,7 +634,7 @@ redeploy-warm: redeploy-platform redeploy-tenant ## Pre-build every service to w
 # REDEPLOY_PLATFORM_SERVICES).
 BAKE_PLATFORM_IMAGES := \
 	kora-identity kora-identity-proxy kora-inference-gateway \
-	kora-policy-service kora-policy-gateway kora-egress-gateway \
+	kora-policy-service kora-egress-gateway \
 	kora-agents kora-frontend kora-mcp kora-slack-mcp kora-tool-gateway kora-triggers kora-events kora-migrate \
 	kora-operator kora-session-manager kora-sandbox-mount kora-sandbox-base
 
@@ -893,10 +893,6 @@ redeploy-inference-gateway: ## Redeploy the inference gateway
 .PHONY: redeploy-policy-service
 redeploy-policy-service: ## Redeploy the policy service (PDP/PAP)
 	@bash scripts/cluster/redeploy.sh policy-service $(REDEPLOY_FLAGS)
-
-.PHONY: redeploy-policy-gateway
-redeploy-policy-gateway: ## Redeploy the policy gateway (PEP)
-	@bash scripts/cluster/redeploy.sh policy-gateway $(REDEPLOY_FLAGS)
 
 .PHONY: redeploy-egress-gateway
 redeploy-egress-gateway: ## Redeploy the egress gateway (per-tenant credential broker)

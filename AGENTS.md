@@ -67,7 +67,7 @@ TOKEN=$(jq -r '.access_token' /tmp/kora_credentials.json) && curl -sk -X POST \
 | Main API (`identity`) | `8080` |
 | Inference Gateway     | `8081` |
 | Policy Service        | `8083` |
-| Policy Gateway        | `8084` |
+| Policy Service (authz API) | `8084` |
 | Triggers              | `8097` |
 | Session Manager       | `8090` |
 | Skills Service        | `8098` |
@@ -186,8 +186,7 @@ kora follows a **feature-based architecture** with the repository pattern for da
 | ------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
 | `identity`                                                                                  | `cmd/identity/`          | **Main control-plane API**: identity, sessions, PATs, tenant registry (port 8080)                                             |
 | `inference-gateway`                                                                         | `cmd/inference-gateway/` | OpenAI/Anthropic-compatible LLM gateway (port 8081)                                                                           |
-| `policy-service`                                                                            | `cmd/policy-service/`    | Authz data plane (PDP/PAP): grants, roles, OPA bundles (port 8083)                                                            |
-| `policy-gateway`                                                                            | `cmd/policy-gateway/`    | In-app authz API (PEP) (port 8084)                                                                                            |
+| `policy-service`                                                                            | `cmd/policy-service/`    | Authz data plane (PDP/PAP): grants, roles, OPA bundles (port 8083, authz API 8084)                                                            |
 | `kora-agents`                                                                               | `cmd/kora-agents/`       | Agent control plane: runs, sessions, event streaming, k8s orchestration                                                       |
 | `kora-triggers`                                                                             | `cmd/kora-triggers/`     | Triggers: webhook ingestion, trigger API, cron scheduler, manual fire (port 8097)                                             |
 | `kora-events`                                                                               | `cmd/kora-events/`       | Event spine: relays the event outbox into the event log, serves the event API and streams (port 8099)                         |

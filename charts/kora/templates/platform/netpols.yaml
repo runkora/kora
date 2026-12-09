@@ -42,8 +42,8 @@ spec:
 # port before iptables redirects into the sidecar: the app ports below are
 # required even though every call goes through Envoy.
 # 3000 frontend, 8080 identity, 8081 inference-gateway, 8083 policy-service,
-# 8084 policy-gateway, 8098 skills-service, 8095 kora-mcp, 8096 tool-gateway,
-# 8097 triggers, 8099 kora-events, 9090 policy-gateway ext_authz, 15006/15008 Envoy redirect/HBONE,
+# 8084 policy-service authorization API, 8098 skills-service, 8095 kora-mcp,
+# 8096 tool-gateway, 8097 triggers, 8099 kora-events, 15006/15008 Envoy redirect/HBONE,
 # 15090 metrics.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -73,7 +73,6 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
-        - port: 9090
         - port: 15006
         - port: 15008
         - port: 15090
@@ -94,7 +93,6 @@ spec:
         - port: 8097
         - port: 8098
         - port: 8099
-        - port: 9090
         - port: 15006
         - port: 15008
 ---
@@ -525,8 +523,8 @@ spec:
               {{- include "kora.gatewayWorkloadSelector" $ | nindent 14 }}
       ports:
         # Allow gateway traffic to kora backends. Scoped to the ports the
-        # VirtualService actually routes to; policy-service and
-        # policy-gateway have no external route.
+        # VirtualService actually routes to; policy-service has no
+        # external route.
         - port: 3000
           protocol: TCP
         - port: 8080

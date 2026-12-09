@@ -54,7 +54,6 @@ target "backend-images" {
       { service = "identity-proxy" },
       { service = "inference-gateway" },
       { service = "policy-service" },
-      { service = "policy-gateway" },
       { service = "egress-gateway" },
       { service = "tool-gateway" },
       { service = "skills-service" },

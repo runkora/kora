@@ -2,7 +2,7 @@ import 'server-only';
 
 import { declarativeRefusal } from '@runkora/lib/declarative';
 import { config } from '@runkora/server/config';
-import { policyGatewayFetch } from '@runkora/server/services/policy-gateway-server';
+import { policyAuthzFetch } from '@runkora/server/services/policy-authz-server';
 import type {
   StatsResponse,
   GrantsListResponse,
@@ -21,7 +21,7 @@ import type {
 
 // ── Shared (promoted to src/server/services/) ─────────────────────────────────
 
-export { fetchScopesExplain } from '@runkora/server/services/policy-gateway-server';
+export { fetchScopesExplain } from '@runkora/server/services/policy-authz-server';
 
 // ── Result types ─────────────────────────────────────────────────────────────
 
@@ -257,7 +257,7 @@ export async function checkSimulate(
   accessToken: string,
   body: CheckSimulateRequest,
 ): Promise<Result<CheckResponse>> {
-  return policyGatewayFetch('/check/simulate', accessToken, {
+  return policyAuthzFetch('/check/simulate', accessToken, {
     method: 'POST',
     body: JSON.stringify(body),
   });

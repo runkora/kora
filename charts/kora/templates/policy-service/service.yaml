@@ -13,6 +13,13 @@ spec:
       port: 80
       targetPort: 8083
       protocol: TCP
+    # The in-app authorization API (/policy/check, /policy/query, /policy/scopes,
+    # /policy/scopes/explain, /policy/check/simulate) on its own port. The tenant
+    # network policy admits 8083 only, so tenant and sandbox pods cannot reach it.
+    - name: http-authz
+      port: 8084
+      targetPort: 8084
+      protocol: TCP
     {{- if include "kora.metricsPrometheus" $ }}
     - name: http-metrics
       port: {{ .Values.global.metrics.port | default 9464 }}

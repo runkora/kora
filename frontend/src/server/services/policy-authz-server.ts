@@ -11,7 +11,7 @@ export type Result<T> = Ok<T> | Err;
 
 // ── Internal fetch helper ────────────────────────────────────────────────────
 
-export async function policyGatewayFetch<T>(
+export async function policyAuthzFetch<T>(
   path: string,
   accessToken: string,
   init?: RequestInit,
@@ -30,17 +30,19 @@ export async function policyGatewayFetch<T>(
     });
   } catch (err) {
     const isTimeout = err instanceof DOMException && err.name === 'TimeoutError';
-    console.error(`[policyGatewayFetch] ${path}: ${isTimeout ? 'timeout' : 'network error'}`, err);
+    console.error(`[policyAuthzFetch] ${path}: ${isTimeout ? 'timeout' : 'network error'}`, err);
     return {
       ok: false,
       status: isTimeout ? 504 : 502,
-      message: isTimeout ? 'Policy gateway timed out' : 'Failed to reach policy gateway',
+      message: isTimeout
+        ? 'Policy authorization API timed out'
+        : 'Failed to reach policy authorization API',
     };
   }
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    console.error(`[policyGatewayFetch] ${path}: ${res.status} ${res.statusText}`);
+    console.error(`[policyAuthzFetch] ${path}: ${res.status} ${res.statusText}`);
     return { ok: false, status: res.status, message: body || res.statusText };
   }
 
@@ -48,12 +50,12 @@ export async function policyGatewayFetch<T>(
     const data = (await res.json()) as T;
     return { ok: true, data };
   } catch {
-    console.error(`[policyGatewayFetch] ${path}: failed to parse JSON`);
-    return { ok: false, status: 502, message: 'Invalid response from policy gateway' };
+    console.error(`[policyAuthzFetch] ${path}: failed to parse JSON`);
+    return { ok: false, status: 502, message: 'Invalid response from policy authorization API' };
   }
 }
 
-// ── Policy Gateway (PDP) endpoints ───────────────────────────────────────────
+// ── Policy authorization (PDP) endpoints ───────────────────────────────────────────
 
 export async function fetchScopesExplain(
   accessToken: string,
@@ -64,5 +66,5 @@ export async function fetchScopesExplain(
   if (principalType) params.set('principal_type', principalType);
   if (principalId) params.set('principal_id', principalId);
   const qs = params.toString();
-  return policyGatewayFetch(`/scopes/explain${qs ? `?${qs}` : ''}`, accessToken);
+  return policyAuthzFetch(`/scopes/explain${qs ? `?${qs}` : ''}`, accessToken);
 }

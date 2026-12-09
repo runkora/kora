@@ -467,28 +467,6 @@ Kubernetes: `>=1.34.0-0`
 | operator.tolerations | list | `[]` |  |
 | operator.topologySpreadConstraints | list | `[]` |  |
 | platform.spiffe.enabled | bool | `true` |  |
-| policyGateway.affinity | object | `{}` |  |
-| policyGateway.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
-| policyGateway.extraEnv | list | `[]` |  |
-| policyGateway.extraVolumeMounts | list | `[]` |  |
-| policyGateway.extraVolumes | list | `[]` |  |
-| policyGateway.image.digest | string | `""` |  |
-| policyGateway.image.pullPolicy | string | `""` |  |
-| policyGateway.image.registry | string | `""` |  |
-| policyGateway.image.repository | string | `"kora-policy-gateway"` |  |
-| policyGateway.image.tag | string | `""` |  |
-| policyGateway.nodeSelector | object | `{}` |  |
-| policyGateway.podAnnotations | object | `{}` |  |
-| policyGateway.podLabels | object | `{}` |  |
-| policyGateway.priorityClassName | string | `""` |  |
-| policyGateway.replicas | int | `1` |  |
-| policyGateway.resources.limits.cpu | string | `"500m"` |  |
-| policyGateway.resources.limits.memory | string | `"128Mi"` |  |
-| policyGateway.resources.requests.cpu | string | `"100m"` |  |
-| policyGateway.resources.requests.memory | string | `"64Mi"` |  |
-| policyGateway.serviceAccount.annotations | object | `{}` |  |
-| policyGateway.tolerations | list | `[]` |  |
-| policyGateway.topologySpreadConstraints | list | `[]` |  |
 | policyService.affinity | object | `{}` |  |
 | policyService.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | policyService.extraEnv | list | `[]` |  |

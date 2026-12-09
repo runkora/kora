@@ -1,7 +1,7 @@
 // ── Policy wire types ────────────────────────────────────────────────────────
 //
 // Mirrors the JSON shapes returned by the policy-service (PAP) and
-// policy-gateway (PDP). Feature-local — NOT in shared/api.ts.
+// policy-service authorization API (PDP). Feature-local — NOT in shared/api.ts.
 // Only promote to shared when another feature module needs them.
 import type { ResourceSource } from '@runkora/shared/api';
 
@@ -168,11 +168,11 @@ export interface TenantBundleStatus {
   status: 'current' | 'stale';
 }
 
-// ── Scopes Explain (policy-gateway) ──────────────────────────────────────────
+// ── Scopes Explain (policy-service) ──────────────────────────────────────────
 
 export type { GrantDetail, RoleDetail, ScopesExplainResponse } from '@runkora/shared/api';
 
-// ── Check Simulate (policy-gateway) ──────────────────────────────────────────
+// ── Check Simulate (policy-service) ──────────────────────────────────────────
 
 export interface CheckSimulateRequest {
   principal_type: PrincipalType;
