@@ -87,3 +87,26 @@ func TestResolveRunSkills_FailureStartsWithout(t *testing.T) {
 		t.Errorf("record = %+v, %v", record, err)
 	}
 }
+
+// A skill session-manager would not write, or a second skill of one name, is
+// left out of the delivery, the digest keys and the record.
+func TestResolveRunSkills_LeavesOutUnwritable(t *testing.T) {
+	f, _, _, _ := schedulerService(t)
+	res := skillsclient.RunSkills{
+		Bundles: []skillsclient.RunBundle{{Slug: "b", Skills: []skillsclient.SkillRef{{Marketplace: "a", Path: "pdf"}, {Marketplace: "b", Path: "pdf"}, {Marketplace: "a", Path: "bad"}}}},
+		Skills: []skillsclient.RunSkill{
+			{Marketplace: "a", Path: "pdf", Name: "pdf", Commit: "c", Files: map[string]string{"SKILL.md": "a"}},
+			{Marketplace: "b", Path: "pdf", Name: "pdf", Commit: "c", Files: map[string]string{"SKILL.md": "b"}},
+			{Marketplace: "a", Path: "bad", Name: "../x", Commit: "c", Files: map[string]string{"SKILL.md": "x"}},
+		},
+	}
+	f.run.SetSkillResolver(&fakeSkillResolver{res: res})
+	got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Bundles: []string{"b"}}, "run-1")
+	if len(got.deliver) != 1 || got.deliver[0].Files["SKILL.md"] != "a" || !slices.Equal(got.keys, []string{"a:pdf@c"}) {
+		t.Errorf("deliver = %+v, keys %v, want only the first pdf", got.deliver, got.keys)
+	}
+	var record skillsclient.RunSkills
+	if err := json.Unmarshal(got.record, &record); err != nil || len(record.Skills) != 1 || len(record.Bundles[0].Skills) != 1 {
+		t.Errorf("record = %+v, %v, want only the delivered skill", record, err)
+	}
+}

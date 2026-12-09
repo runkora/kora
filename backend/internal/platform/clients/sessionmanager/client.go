@@ -19,7 +19,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
@@ -150,6 +152,20 @@ type CreateSessionRequest struct {
 type SessionSkill struct {
 	Name  string            `json:"name"`
 	Files map[string]string `json:"files"`
+}
+
+// Writable reports whether session-manager writes s: its name is one path
+// element and each file path stays inside the skill folder.
+func (s SessionSkill) Writable() bool {
+	if s.Name == "" || s.Name == "." || s.Name == ".." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
+		return false
+	}
+	for path := range s.Files {
+		if !filepath.IsLocal(path) {
+			return false
+		}
+	}
+	return true
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's
