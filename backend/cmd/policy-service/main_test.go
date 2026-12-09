@@ -224,7 +224,15 @@ func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
 	if got != http.StatusOK {
 		t.Fatalf("check on the gateway port = %d, want 200", got)
 	}
-	if got := post(fmt.Sprintf("http://127.0.0.1:%d/api/v1/policy/check", apiPort)); got == http.StatusOK || got == -1 {
+	apiURL := fmt.Sprintf("http://127.0.0.1:%d/api/v1/policy/check", apiPort)
+	deadline = time.Now().Add(10 * time.Second)
+	for got = post(apiURL); got == -1 && time.Now().Before(deadline); got = post(apiURL) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got == -1 {
+		t.Fatal("API port never accepted connections")
+	}
+	if got == http.StatusOK {
 		t.Errorf("check on the API port = %d, want it not served", got)
 	}
 }
