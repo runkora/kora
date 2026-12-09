@@ -83,8 +83,8 @@ func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (decla
 		before = row.Skills
 	}
 	if added := addedRefs(before, put.Skills); len(added) > 0 {
-		ctx := context.WithoutCancel(ctx)
-		a.background(func() { a.filler.fillBundled(ctx, b.TenantID, added) })
+		fillCtx := context.WithoutCancel(ctx)
+		a.background(func() { a.filler.fillBundled(fillCtx, b.TenantID, added) })
 	}
 	return projected(put.ID), nil
 }

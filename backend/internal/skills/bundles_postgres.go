@@ -67,12 +67,12 @@ func (r *BundlePostgres) get(ctx context.Context, tenantID, slug, lock string) (
 
 // CreateBundle stores an API bundle. A taken slug returns ErrBundleExists.
 func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, err := json.Marshal(b.Skills)
-	if err != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", err)
+	skills, encErr := json.Marshal(b.Skills)
+	if encErr != nil {
+		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
 	}
 	var out *Bundle
-	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		// A taken slug inserts nothing, which leaves an enclosing transaction usable.
 		created, err := scanBundle(r.pool.QueryRow(ctx, `
 			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source)
@@ -95,12 +95,12 @@ func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, e
 // UpdateBundle writes the name, description and skills of an API bundle. A
 // declared bundle returns declarative.ErrManagedByResource.
 func (r *BundlePostgres) UpdateBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, err := json.Marshal(b.Skills)
-	if err != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", err)
+	skills, encErr := json.Marshal(b.Skills)
+	if encErr != nil {
+		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
 	}
 	var out *Bundle
-	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		before, err := r.get(ctx, b.TenantID, b.Slug, "FOR UPDATE")
 		if err != nil {
 			return err
@@ -157,12 +157,12 @@ func (r *BundlePostgres) delete(ctx context.Context, tenantID, slug, source stri
 // PutDeclaredBundle upserts a declared bundle by tenant and slug. It returns
 // nil when an API bundle holds the slug.
 func (r *BundlePostgres) PutDeclaredBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, err := json.Marshal(b.Skills)
-	if err != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", err)
+	skills, encErr := json.Marshal(b.Skills)
+	if encErr != nil {
+		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
 	}
 	var out *Bundle
-	err = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		before, err := r.get(ctx, b.TenantID, b.Slug, "FOR UPDATE")
 		if err != nil && !errors.Is(err, ErrBundleNotFound) {
 			return err
