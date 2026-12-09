@@ -84,7 +84,8 @@ func (c *Client) send(ctx context.Context, token, method, path string, params []
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
+		err := statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
+		return &StatusError{Code: resp.StatusCode, Err: err}
 	}
 	if out == nil {
 		return nil

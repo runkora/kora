@@ -136,7 +136,7 @@ Category `triggers.feedback`.
 
 | Type | Recorded when |
 | --- | --- |
-| `triggers.feedback.write.v1` | The state of a delivery's runs failed to write to the item the delivery came from. |
+| `triggers.feedback.write.v1` | The state of a delivery's runs failed to write to the item the delivery came from. The payload's `status` is the provider's HTTP status for a refused or unavailable write, and is omitted when the provider gave no response, as for a mint failure or a network error. |
 
 ### Budgets
 

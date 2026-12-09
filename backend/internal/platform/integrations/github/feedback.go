@@ -76,15 +76,15 @@ func (definition) Origin(eventType string, doc any) (integrations.Origin, bool) 
 }
 
 // Permissions ask only for what the origin's writes need: an App without
-// statuses: write still writes reactions.
+// statuses: write still writes reactions. A comment on a pull request belongs to
+// the pull request, and the event does not say which a comment is on, so every
+// reaction asks for both issues: write and pull_requests: write.
 func (definition) Permissions(origin integrations.Origin) map[string]string {
 	switch {
 	case origin.Fields[fieldHeadSHA] != "":
 		return map[string]string{"statuses": "write"}
-	case origin.Fields[fieldOn] == ghclient.ReactionOnReviewComment:
-		return map[string]string{"pull_requests": "write"}
 	default:
-		return map[string]string{"issues": "write"}
+		return map[string]string{"issues": "write", "pull_requests": "write"}
 	}
 }
 

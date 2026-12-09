@@ -85,6 +85,19 @@ var (
 	ErrBadCommit = errors.New("github ref did not resolve to a commit SHA")
 )
 
+// StatusError is the error of a call that GitHub answered with a non-2xx status.
+// Any error statusError returns for that call matches it with errors.As.
+type StatusError struct {
+	Code int
+	Err  error
+}
+
+func (e *StatusError) Error() string { return e.Err.Error() }
+func (e *StatusError) Unwrap() error { return e.Err }
+
+// HTTPStatus is the status GitHub answered with.
+func (e *StatusError) HTTPStatus() int { return e.Code }
+
 // InstallationTokenRequest optionally scopes an installation token to a subset
 // of repositories and/or permissions. Empty fields request the installation's
 // full configured access.
