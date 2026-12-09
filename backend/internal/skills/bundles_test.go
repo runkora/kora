@@ -70,10 +70,21 @@ func (m *memBundles) CreateBundle(_ context.Context, b Bundle) (*Bundle, error) 
 	return &b, nil
 }
 
-func (m *memBundles) UpdateBundle(_ context.Context, b Bundle) (*Bundle, error) {
+func (m *memBundles) UpdateBundle(_ context.Context, tenantID, slug string, apply func(*Bundle) error) (*Bundle, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.rows[b.TenantID+"/"+b.Slug] = b
+	b, ok := m.rows[tenantID+"/"+slug]
+	if !ok {
+		return nil, ErrBundleNotFound
+	}
+	if b.Source != declarative.SourceAPI {
+		return nil, declarative.ErrManagedByResource
+	}
+	b.Skills = slices.Clone(b.Skills)
+	if err := apply(&b); err != nil {
+		return nil, err
+	}
+	m.rows[tenantID+"/"+slug] = b
 	return &b, nil
 }
 
@@ -219,6 +230,42 @@ func TestBundleService_UpdateFillsAddedSkills(t *testing.T) {
 	}
 	if len(catalog.fills) != 1 || !slices.Equal(catalog.fills[0], []SkillRef{ref("skills/xlsx")}) {
 		t.Errorf("fills = %v, want only the added skill", catalog.fills)
+	}
+}
+
+// A PATCH checks only the Marketplaces of the skills it adds, so a bundle that
+// holds a removed Marketplace's skill can still be renamed.
+func TestBundleService_UpdateChecksAddedMarketplacesOnly(t *testing.T) {
+	removed := SkillRef{Marketplace: "removed", Path: "skills/a"}
+	bs, store, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Skills: []SkillRef{removed}, Source: declarative.SourceAPI})
+	name := "Renamed"
+	if _, err := bs.UpdateBundle(context.Background(), "example", "review", UpdateBundleRequest{Name: &name}); err != nil {
+		t.Errorf("rename = %v", err)
+	}
+	skills := []SkillRef{removed, {Marketplace: "other", Path: "skills/b"}}
+	if _, err := bs.UpdateBundle(context.Background(), "example", "review", UpdateBundleRequest{Skills: &skills}); !errors.Is(err, ErrUnknownMarketplace) {
+		t.Errorf("adding another unknown marketplace = %v", err)
+	}
+	if row, _ := store.GetBundle(context.Background(), "example", "review"); row.Name != "Renamed" || len(row.Skills) != 1 {
+		t.Errorf("row after a refused update = %+v", row)
+	}
+}
+
+// failingCatalog fails every describe, as with Redis down.
+type failingCatalog struct{ recordingFiller }
+
+func (*failingCatalog) describe(context.Context, string, []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error) {
+	return nil, nil, errors.New("redis down")
+}
+
+// A write that commits answers with its skills even when they cannot be described.
+func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
+	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
+	bs := NewBundleService(newMemBundles(), svc.registry, &failingCatalog{}, discard())
+	bs.background = inPlace
+	got, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/pdf")}})
+	if err != nil || len(got.Skills) != 1 || got.Skills[0].Path != "skills/pdf" || got.Skills[0].Skill != nil {
+		t.Errorf("create = %+v, %v, want the stored skill without catalog fields", got, err)
 	}
 }
 
