@@ -413,7 +413,7 @@ function SkillRow({ s }: { s: RunSkillView }) {
             </Text>
           ) : (
             <Text as="span" size="caption" color="muted">
-              Not delivered
+              Marketplace unreachable
             </Text>
           )}
         </Stack>
