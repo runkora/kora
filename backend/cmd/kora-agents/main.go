@@ -132,8 +132,8 @@ func realMain() error {
 		return fmt.Errorf("initialize server: %w", err)
 	}
 
-	// Register now and keep the registration alive across policy-service
-	// restarts; the shared helper owns the retry and re-registration cadence.
+	// Register now and keep it registered. The shared helper owns the retry
+	// and re-registration cadence.
 	go routescopes.KeepRegistered(ctx, logger, "kora-agents", initScopeRegistration(logger, selfToken, repo, atSvc))
 	go runSvc.StartReaper(ctx)
 	go atSvc.ApplyAll(ctx, repo)

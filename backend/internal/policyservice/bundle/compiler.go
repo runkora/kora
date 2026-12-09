@@ -444,13 +444,11 @@ func (c *Compiler) Get(tenantID string) *CachedBundle {
 	return c.bundles[tenantID]
 }
 
-// CachedTenantIDs returns the tenants with a cached bundle, in sorted order.
+// CachedTenantIDs returns the tenants with a cached bundle, in no particular order.
 func (c *Compiler) CachedTenantIDs() []string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	ids := slices.Collect(maps.Keys(c.bundles))
-	sort.Strings(ids)
-	return ids
+	return slices.Collect(maps.Keys(c.bundles))
 }
 
 // GetGateway returns the current cached gateway bundle, or nil if not yet compiled.

@@ -369,8 +369,8 @@ func run(ctx context.Context, logger logging.Logger, server *http.Server, metric
 	}()
 	metrics.Start(runCtx, logger)
 
-	// Register now and keep the registration alive across policy-service
-	// restarts; the shared helper owns the retry and re-registration cadence.
+	// Register now and keep it registered. The shared helper owns the retry
+	// and re-registration cadence.
 	go routescopes.KeepRegistered(runCtx, logger, "inference-gateway", register)
 
 	<-runCtx.Done()

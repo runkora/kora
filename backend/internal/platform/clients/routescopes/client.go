@@ -16,10 +16,11 @@
 //
 // # Register through KeepRegistered, not once at startup
 //
-// The policy service deletes a registration that falls 5 minutes behind the
-// newest renewal of any service, and Layer 1 enforcement denies an unregistered
-// path outright. A service that registers once at boot loses every scoped route
-// after that window ([issue #170] was the same failure with an in-memory store).
+// The policy service deletes a registration that falls too far behind the
+// newest renewal of any service (its registration expiry), and Layer 1
+// enforcement denies an unregistered path outright. A service that registers
+// once at boot loses every scoped route after that window ([issue #170] was the
+// same failure with an in-memory store).
 //
 // [KeepRegistered] owns registration. Give it a register function; it retries
 // until the first success and then re-publishes on a fixed cadence. Call

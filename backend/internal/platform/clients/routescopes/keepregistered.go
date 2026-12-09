@@ -8,8 +8,8 @@ import (
 )
 
 // Registration timing, shared by every binary that keeps itself registered.
-// One policy here rather than one per main.go, so recovery behavior after a
-// policy-service restart cannot drift between services.
+// One policy here rather than one per main.go, so renewal timing cannot drift
+// between services.
 const (
 	// startupBackoffBase is the first retry delay while the policy service
 	// comes up; subsequent retries double from here.
@@ -20,7 +20,7 @@ const (
 )
 
 // reregisterInterval is the steady-state cadence, the same for every binary.
-// It renews the registration well inside the policy service's 5-minute expiry.
+// It renews the registration well inside the policy service's registration expiry.
 // A tick that changes nothing costs one call and no bundle recompile.
 const reregisterInterval = 30 * time.Second
 

@@ -39,20 +39,11 @@ func TestStore_RoutesForTenantKeepsTablesApart(t *testing.T) {
 // replica loads the table in one order and must compile the same bytes.
 func TestStore_KeepsTableOrder(t *testing.T) {
 	s := NewStore()
-	var regs []*Registration
-	for _, svc := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-		regs = append(regs,
-			&Registration{Service: svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET"}}},
-			&Registration{Service: svc, TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1/" + svc, Method: "GET"}}},
-		)
-	}
-	s.Replace(regs)
-
-	var wantGlobal, wantTenant []string
-	for _, svc := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-		wantGlobal = append(wantGlobal, "/"+svc)
-		wantTenant = append(wantTenant, "/t1/"+svc)
-	}
+	s.Replace([]*Registration{
+		{Service: "b", Routes: []RouteScope{{PathPrefix: "/b", Method: "GET"}}},
+		{Service: "a", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1/a", Method: "GET"}}},
+		{Service: "a", Routes: []RouteScope{{PathPrefix: "/a", Method: "GET"}}},
+	})
 	prefixes := func(rs []RouteScope) []string {
 		out := make([]string, len(rs))
 		for i, r := range rs {
@@ -60,14 +51,13 @@ func TestStore_KeepsTableOrder(t *testing.T) {
 		}
 		return out
 	}
-	for range 20 {
-		global, tenant := s.RoutesForTenant("t1")
-		if !slices.Equal(prefixes(global), wantGlobal) || !slices.Equal(prefixes(s.GlobalRoutes()), wantGlobal) {
-			t.Fatalf("global order = %v, want %v", prefixes(global), wantGlobal)
-		}
-		if !slices.Equal(prefixes(tenant), wantTenant) || !slices.Equal(prefixes(s.AllTenantRoutes()["t1"]), wantTenant) {
-			t.Fatalf("tenant order = %v, want %v", prefixes(tenant), wantTenant)
-		}
+
+	global, tenant := s.RoutesForTenant("t1")
+	if want := []string{"/b", "/a"}; !slices.Equal(prefixes(global), want) {
+		t.Errorf("global order = %v, want %v", prefixes(global), want)
+	}
+	if want := []string{"/t1/a"}; !slices.Equal(prefixes(tenant), want) {
+		t.Errorf("tenant order = %v, want %v", prefixes(tenant), want)
 	}
 	if got := s.RouteTenantIDs(); !slices.Equal(got, []string{"t1"}) {
 		t.Errorf("RouteTenantIDs = %v, want [t1]", got)

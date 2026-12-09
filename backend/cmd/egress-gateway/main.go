@@ -223,8 +223,7 @@ func realMain() error {
 	// (ListByTenant("") returns every connection in the mounted registry),
 	// republish on every registry reload (a Connection CR / Secret change
 	// re-aggregated by the operator), and republish on a fixed cadence so the
-	// vocabulary survives a policy-service restart. Its registration store is
-	// in memory, and an unregistered route is denied by Layer 1 enforcement.
+	// registration does not expire. An unregistered route is denied by Layer 1 enforcement.
 	// The reload hook and the self-heal loop may overlap; that is harmless,
 	// because the policy service's registration endpoint is idempotent.
 	republish := routescopes.RepublishOnEvent(logger, egressgw.ServiceName, registerScopes)

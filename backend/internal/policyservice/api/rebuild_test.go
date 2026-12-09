@@ -193,7 +193,7 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 		&routes.Registration{Service: "gone", Routes: []routes.RouteScope{{PathPrefix: "/gone", Method: "GET", RequiredScope: "gone:read"}}},
 		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
 	)
-	routeRepo.age("gone", "", bundle.RouteRegistrationTTL+time.Minute)
+	routeRepo.markStale("gone", "")
 	s := newReplica(t, g, routeRepo, nil)
 
 	rebuild(t, s)
