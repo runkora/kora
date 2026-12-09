@@ -587,7 +587,7 @@ func TestRebuild_NeverCompiledTenantIsDeniedAtOnce(t *testing.T) {
 		{1, map[string]string{"message": msgFailing, "tenant_id": "t0", "serving": "deny-all"}},
 	})
 	denyAll := served(t, s, "t0")
-	if denyAll == nil || strings.Contains(bundleFile(t, denyAll.Data, "grants/data.json"), "u0") {
+	if strings.Contains(bundleFile(t, denyAll.Data, "grants/data.json"), "u0") {
 		t.Fatal("the never-compiled tenant does not serve the deny-all bundle")
 	}
 	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || gatewayRoleIndex(t, s, "t0") != "{}" {
