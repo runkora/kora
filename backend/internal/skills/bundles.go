@@ -206,7 +206,11 @@ func (s *BundleService) writtenView(ctx context.Context, b Bundle) BundleView {
 	s.logger.Warn(ctx, "failed to describe a written skill bundle", logging.Field{Key: "slug", Value: b.Slug}, logging.Field{Key: "error", Value: err.Error()})
 	v = view(b, nil)
 	for _, ref := range b.Skills {
-		v.Skills = append(v.Skills, BundleSkill{Marketplace: ref.Marketplace, Path: ref.Path})
+		skill := BundleSkill{Marketplace: ref.Marketplace, Path: ref.Path}
+		if m, ok := s.registry.Find(b.TenantID, ref.Marketplace); ok {
+			skill.Repository, skill.Ref = m.Repository(), m.Ref
+		}
+		v.Skills = append(v.Skills, skill)
 	}
 	return v
 }

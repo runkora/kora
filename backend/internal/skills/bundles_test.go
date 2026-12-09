@@ -264,8 +264,8 @@ func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
 	bs := NewBundleService(newMemBundles(), svc.registry, &failingCatalog{}, discard())
 	bs.background = inPlace
 	got, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/pdf")}})
-	if err != nil || len(got.Skills) != 1 || got.Skills[0].Path != "skills/pdf" || got.Skills[0].Skill != nil {
-		t.Errorf("create = %+v, %v, want the stored skill without catalog fields", got, err)
+	if err != nil || len(got.Skills) != 1 || got.Skills[0].Path != "skills/pdf" || got.Skills[0].Skill != nil || got.Skills[0].Repository != "example-org/skills" {
+		t.Errorf("create = %+v, %v, want the stored skill with its repository and no catalog fields", got, err)
 	}
 }
 
