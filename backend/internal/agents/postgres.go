@@ -107,6 +107,9 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		if err = writeAgentEnvironments(ctx, tx, at.ID, at.Environments); err != nil {
 			return err
 		}
+		if err = writeAgentBundles(ctx, tx, at.ID, at.Bundles); err != nil {
+			return err
+		}
 		created, err := r.GetAgentType(ctx, at.ID)
 		if err != nil {
 			return err
@@ -127,6 +130,23 @@ func writeAgentEnvironments(ctx context.Context, tx pgx.Tx, agentTypeID string, 
 		); err != nil {
 			return fmt.Errorf("attach environment %q: %w", e.EnvironmentID, err)
 		}
+	}
+	return nil
+}
+
+// writeAgentBundles replaces an agent's skill bundle slugs.
+func writeAgentBundles(ctx context.Context, tx pgx.Tx, agentTypeID string, slugs []string) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM agent_bundles WHERE agent_type_id=$1`, agentTypeID); err != nil {
+		return fmt.Errorf("clear agent bundles: %w", err)
+	}
+	if len(slugs) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO agent_bundles (agent_type_id, bundle_slug) SELECT $1, unnest($2::text[]) ON CONFLICT DO NOTHING`,
+		agentTypeID, slugs,
+	); err != nil {
+		return fmt.Errorf("assign agent bundles: %w", err)
 	}
 	return nil
 }
@@ -229,6 +249,9 @@ func (r *PostgresRepository) UpdateAgentType(ctx context.Context, at AgentType) 
 			return ErrNotFound
 		}
 		if err = writeAgentEnvironments(ctx, tx, at.ID, at.Environments); err != nil {
+			return err
+		}
+		if err = writeAgentBundles(ctx, tx, at.ID, at.Bundles); err != nil {
 			return err
 		}
 		after, err := r.GetAgentType(ctx, at.ID)
@@ -1414,10 +1437,12 @@ type scanner interface {
 // columns to scan destinations positionally and errors on a count mismatch, so
 // a query that drifts from the scanner fails on every row at runtime rather
 // than at compile time.
-// The last column aggregates the agent's environment links, default first.
+// The last two columns aggregate the agent's environment links, default first,
+// and its skill bundle slugs.
 const agentTypeColumns = `id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, activated_at, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), COALESCE(idle_timeout_secs, 0),
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('environment_id', ae.environment_id, 'is_default', ae.is_default) ORDER BY ae.is_default DESC, ae.environment_id)
-		FROM agent_environments ae WHERE ae.agent_type_id = agent_types.id), '[]'::jsonb)`
+		FROM agent_environments ae WHERE ae.agent_type_id = agent_types.id), '[]'::jsonb),
+	ARRAY(SELECT ab.bundle_slug FROM agent_bundles ab WHERE ab.agent_type_id = agent_types.id ORDER BY ab.bundle_slug)`
 
 func scanAgentType(s scanner) (*AgentType, error) {
 	var at AgentType
@@ -1426,7 +1451,7 @@ func scanAgentType(s scanner) (*AgentType, error) {
 	var activatedAt *time.Time
 	err := s.Scan(
 		&at.ID, &at.TenantID, &at.Name, &at.Slug, &at.Description, &at.SystemPrompt, &framework,
-		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &environmentsJSON,
+		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &environmentsJSON, &at.Bundles,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

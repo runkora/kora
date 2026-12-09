@@ -31,6 +31,7 @@ The agent can only reach what you grant here. Every request is checked against t
 - **Connections:** grant the actions the agent may take on each connected system. For systems such as GitHub, you can narrow the grant to selected repositories. The agent never sees the connection's credential.
 - **Network egress:** choose `None` for platform services only, `Allowlist` for the hosts you list, or `Open` for any host. Credentialed systems are still reached only through connections.
 - **Environments:** attach the [environments](../concepts/sandboxes.md) the agent may run its sandboxes in. The first one becomes the default. An agent with none runs on the `kora-base` image at the default size.
+- **Skill bundles:** assign [skill bundles](register-skill-marketplace.md#bundle-skills) by slug. Through the API the field is `bundles`. A create or update that names a slug the tenant has no bundle for returns `400`. On an update, leaving `bundles` out keeps the assignment and an empty list clears it. A deleted bundle's slug stays on the agent and is left out of reads. `GET /api/v1/agent-types?bundle=<slug>` lists the agents assigned a bundle.
 
 The effective access panel shows what the agent can reach once its environments' hosts and connections are added to its own.
 

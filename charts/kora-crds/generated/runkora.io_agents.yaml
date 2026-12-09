@@ -75,6 +75,16 @@ spec:
                     - monthly
                     type: string
                 type: object
+              bundles:
+                description: |-
+                  Bundles are the SkillBundle names whose skills every run of the agent
+                  starts with. A name with no bundle is kept and skipped.
+                items:
+                  maxLength: 63
+                  type: string
+                maxItems: 50
+                type: array
+                x-kubernetes-list-type: set
               connectivity:
                 description: Connectivity is the agent's egress posture. Hosts applies
                   in whitelist mode.

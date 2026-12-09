@@ -110,6 +110,7 @@ func newAgentEntity(at AgentType) events.AgentPayload {
 	return events.AgentPayload{
 		ID: at.ID, Slug: at.Slug, Name: at.Name, ModelID: at.ModelID, State: string(at.State),
 		IdentityMode: string(at.IdentityMode.OrDefault()), EnvironmentIDs: envs, Connections: connectionNames(at.Connectors),
+		Bundles: slices.Concat([]string{}, at.Bundles),
 	}
 }
 

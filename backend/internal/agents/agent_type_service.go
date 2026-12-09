@@ -84,6 +84,8 @@ type AgentTypeService struct {
 	pubsub *PubSub
 	// authoring can lock a tenant to its declarative resources.
 	authoring authoringSwitch
+	// bundles lists the tenant's skill bundles; nil skips the bundle checks.
+	bundles bundleSlugSource
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -425,6 +427,10 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 	if err := refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
 		return nil, err
 	}
+	bundles, err := s.checkBundles(ctx, req.TenantID, req.Bundles)
+	if err != nil {
+		return nil, err
+	}
 
 	// grant_scopes is NOT NULL in the database; default a missing slice to an
 	// empty one so a request that omits the field still creates cleanly.
@@ -460,6 +466,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		Connectors:        req.Connectors,
 		MCPTools:          mcpTools,
 		Environments:      validated.environments,
+		Bundles:           bundles,
 		Guardrails:        guardrailsOrDefault(req.Guardrails),
 		MaxConcurrentRuns: maxRuns,
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
@@ -613,6 +620,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	}
 	withAccess := []AgentType{*at}
 	s.setCallerAccess(ctx, withAccess)
+	s.liveBundles(ctx, at.TenantID, withAccess)
 	at = &withAccess[0]
 
 	// Enrich with the budget carried by the agent's grant — the grant is the
@@ -647,7 +655,18 @@ func (s *AgentTypeService) ListAgentTypes(ctx context.Context) ([]AgentType, err
 		return nil, err
 	}
 	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
 	return types, nil
+}
+
+// ListAgentTypesByBundle returns the agent types the principal in ctx may read
+// that are assigned the skill bundle slug.
+func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug string) ([]AgentType, error) {
+	types, err := s.ListAgentTypes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return withBundle(types, slug), nil
 }
 
 // ListAgentTypesByIDs returns the listed agent types the principal in ctx may read, in listing order.
@@ -674,6 +693,7 @@ func (s *AgentTypeService) ListAgentTypesByIDs(ctx context.Context, ids []string
 		return nil, err
 	}
 	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
 	if !withAccess {
 		return types, nil
 	}
@@ -760,6 +780,11 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	}
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
+	}
+	if req.Bundles != nil {
+		if at.Bundles, err = s.checkBundles(ctx, at.TenantID, *req.Bundles); err != nil {
+			return nil, err
+		}
 	}
 
 	applyAgentTypeUpdates(at, req)

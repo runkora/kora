@@ -225,6 +225,9 @@ type AgentType struct {
 	// Environments are the sandboxes this agent may run in, one of them the default; none means kora-base.
 	// Their egress and connectors join the agent's grant.
 	Environments []AgentEnvironment `json:"environments"`
+	// Bundles are the slugs of the skill bundles assigned to the agent, in slug
+	// order. A read leaves out a slug whose bundle no longer exists.
+	Bundles []string `json:"bundles"`
 	// MaxConcurrentRuns caps the agent's concurrent runs.
 	MaxConcurrentRuns int `json:"max_concurrent_runs"`
 	// IdleTimeoutSecs is how long the agent's runs stay idle before their session closes, when a person or another

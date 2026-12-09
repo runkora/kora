@@ -1,0 +1,72 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
+)
+
+// Agent skill bundle assignment (docs/adr/2026-11-26-skill-bundles.md, Decision 3).
+
+var (
+	// ErrUnknownBundle refuses an API write that names a skill bundle the tenant does not have (400).
+	ErrUnknownBundle = errors.New("the tenant has no skill bundle")
+	// ErrBundlesUnavailable means skills-service could not list the tenant's bundles (503).
+	ErrBundlesUnavailable = errors.New("skill bundles are unavailable")
+)
+
+// bundleSlugSource lists the slugs of a tenant's skill bundles. The skills-service client implements it.
+type bundleSlugSource interface {
+	BundleSlugs(ctx context.Context, tenantID string) ([]string, error)
+}
+
+// SetBundleSource checks API bundle assignments against src and leaves out
+// deleted bundles on reads.
+func (s *AgentTypeService) SetBundleSource(src bundleSlugSource) { s.bundles = src }
+
+// checkBundles returns slugs sorted and deduplicated. An API write fails with
+// ErrUnknownBundle on a slug the tenant does not have. A declared write is not
+// checked: its bundles may be applied after it.
+func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, slugs []string) ([]string, error) {
+	out := slices.Compact(slices.Sorted(slices.Values(slugs)))
+	if out == nil {
+		out = []string{}
+	}
+	if _, declared := declaredFromContext(ctx); declared || s.bundles == nil || len(out) == 0 {
+		return out, nil
+	}
+	known, err := s.bundles.BundleSlugs(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBundlesUnavailable, err)
+	}
+	for _, slug := range out {
+		if !slices.Contains(known, slug) {
+			return nil, fmt.Errorf("%w: %q", ErrUnknownBundle, slug)
+		}
+	}
+	return out, nil
+}
+
+// liveBundles leaves out of each agent the slugs that name no bundle of the
+// tenant. A failed lookup leaves the stored slugs, so a read never fails on it.
+func (s *AgentTypeService) liveBundles(ctx context.Context, tenantID string, ats []AgentType) {
+	if s.bundles == nil || !slices.ContainsFunc(ats, func(at AgentType) bool { return len(at.Bundles) > 0 }) {
+		return
+	}
+	known, err := s.bundles.BundleSlugs(ctx, tenantID)
+	if err != nil {
+		s.logger.Warn(ctx, "skill bundle lookup failed, agent bundles shown as stored", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	for i := range ats {
+		ats[i].Bundles = slices.DeleteFunc(slices.Clone(ats[i].Bundles), func(slug string) bool { return !slices.Contains(known, slug) })
+	}
+}
+
+// withBundle keeps the agents assigned the bundle slug.
+func withBundle(ats []AgentType, slug string) []AgentType {
+	return slices.DeleteFunc(ats, func(at AgentType) bool { return !slices.Contains(at.Bundles, slug) })
+}
