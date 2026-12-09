@@ -29,14 +29,32 @@ import { APP_ROUTES } from '@runkora/lib/routing';
 import { fmtDate, fmtDateTime } from '@runkora/utils';
 import Link from 'next/link';
 import type {
+  BundleState,
   Grant,
   RoleEntry,
   RouteRegistration,
   ScopeEntryWithUsage,
   StatsResponse,
+  TenantBundleStatus,
 } from '../_types';
 import { PrincipalBadge, principalLabel, ScopeChipList } from '@runkora/components';
 import { QuickLinkCard } from './quick-link-card';
+
+const STATE_VARIANT = { current: 'healthy', failing: 'degraded', denied: 'error' } as const;
+
+const HEADER_BADGE = {
+  current: { variant: 'healthy', label: 'Bundles Current' },
+  failing: { variant: 'degraded', label: 'Bundle Failing' },
+  denied: { variant: 'error', label: 'Bundle Denied' },
+  none: { variant: 'outline', label: 'No Bundles' },
+} as const;
+
+/** The header shows the worst state of any tenant's bundle. */
+function worstBundleState(tenants: TenantBundleStatus[]): BundleState | 'none' {
+  if (tenants.length === 0) return 'none';
+  const order: BundleState[] = ['denied', 'failing', 'current'];
+  return order.find((state) => tenants.some((t) => t.status === state)) ?? 'current';
+}
 
 /** The ring and its legend read best with the biggest part first. */
 function largestFirst<T extends { value: number }>(items: T[]): T[] {
@@ -82,12 +100,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
     );
   }
 
-  const bundleStatus =
-    stats.bundles.tenants.length > 0
-      ? stats.bundles.tenants.every((t) => t.status === 'current')
-        ? 'current'
-        : 'denied'
-      : 'none';
+  const header = HEADER_BADGE[worstBundleState(stats.bundles.tenants)];
 
   return (
     <Stack direction="vertical" gap="comfortable">
@@ -95,22 +108,8 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
       <Stack gap="snug">
         <Stack direction="horizontal" align="center" gap="snug">
           <Heading variant="title">Policy Engine</Heading>
-          <Badge
-            variant={
-              bundleStatus === 'current'
-                ? 'healthy'
-                : bundleStatus === 'denied'
-                  ? 'error'
-                  : 'outline'
-            }
-            dot
-            size="sm"
-          >
-            {bundleStatus === 'current'
-              ? 'Bundles Current'
-              : bundleStatus === 'denied'
-                ? 'Bundle Denied'
-                : 'No Bundles'}
+          <Badge variant={header.variant} dot size="sm">
+            {header.label}
           </Badge>
         </Stack>
         <Text size="supporting" color="muted">
@@ -228,8 +227,8 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
             <Stack gap="snug">
               <Text size="caption" color="muted">
                 OPA policy bundles compiled per tenant. Bundles are rebuilt on every grant, role, or
-                route change, and every few seconds. A denied bundle refuses every request from the
-                tenant until its rebuild succeeds.
+                route change, and every few seconds. A failing tenant keeps its last good bundle. A
+                denied bundle refuses every request from the tenant until its rebuild succeeds.
               </Text>
               {stats.bundles.tenants.length > 0 ? (
                 <>
@@ -246,12 +245,9 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                       </Text>
                       <Stack direction="horizontal" align="center" gap="snug">
                         <Text size="caption" color="subtle">
-                          {fmtDateTime(tenant.last_compiled_at)}
+                          {tenant.last_compiled_at ? fmtDateTime(tenant.last_compiled_at) : 'never'}
                         </Text>
-                        <Badge
-                          variant={tenant.status === 'current' ? 'healthy' : 'error'}
-                          size="sm"
-                        >
+                        <Badge variant={STATE_VARIANT[tenant.status]} size="sm">
                           {tenant.status}
                         </Badge>
                       </Stack>

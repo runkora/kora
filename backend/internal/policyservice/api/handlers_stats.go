@@ -41,9 +41,10 @@ type bundleStats struct {
 }
 
 type tenantBundleStatus struct {
-	TenantID       string `json:"tenant_id"`
-	LastCompiledAt string `json:"last_compiled_at"`
-	Status         string `json:"status"` // "current", or "denied" for a failed-closed tenant
+	TenantID string `json:"tenant_id"`
+	// LastCompiledAt is the last successful compile, empty for a tenant never compiled on the pod.
+	LastCompiledAt string `json:"last_compiled_at,omitempty"`
+	Status         string `json:"status"` // bundle.StateCurrent, StateFailing or StateDenied
 }
 
 // handleStats handles GET /policy/stats.

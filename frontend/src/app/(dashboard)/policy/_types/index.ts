@@ -20,6 +20,7 @@ export type {
   RouteRegistration,
   RoutesListResponse,
   StatsResponse,
+  BundleState,
   TenantBundleStatus,
   GrantDetail,
   RoleDetail,

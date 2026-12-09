@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -354,17 +355,12 @@ func (s *Service) Stats(ctx context.Context, tenantID string) (*statsResponse, e
 	// Bundle status: only return status for the requested tenant to avoid
 	// leaking other tenant identifiers and bundle timestamps.
 	tenantBundles := []tenantBundleStatus{}
-	cached := s.bundleSrv.Compiler().Get(tenantID)
-	if cached != nil {
-		status := "current"
-		if cached.Denied {
-			status = "denied"
+	if st, ok := s.bundleSrv.TenantStatus(tenantID); ok {
+		status := tenantBundleStatus{TenantID: tenantID, Status: st.State}
+		if !st.LastCompiled.IsZero() {
+			status.LastCompiledAt = st.LastCompiled.UTC().Format(time.RFC3339)
 		}
-		tenantBundles = append(tenantBundles, tenantBundleStatus{
-			TenantID:       tenantID,
-			LastCompiledAt: cached.CompiledAt.Format("2006-01-02T15:04:05Z07:00"),
-			Status:         status,
-		})
+		tenantBundles = append(tenantBundles, status)
 	}
 
 	return &statsResponse{

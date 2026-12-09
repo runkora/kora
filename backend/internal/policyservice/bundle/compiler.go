@@ -401,8 +401,6 @@ type CachedBundle struct {
 	Data       []byte
 	Revision   string
 	CompiledAt time.Time
-	// Denied marks a tenant's deny-all bundle.
-	Denied bool
 }
 
 // NewCompiler creates a Compiler with an empty cache.
@@ -445,7 +443,6 @@ func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabE
 		Data:       data,
 		Revision:   revision,
 		CompiledAt: time.Now().UTC(),
-		Denied:     denied,
 	}
 
 	c.mu.Lock()

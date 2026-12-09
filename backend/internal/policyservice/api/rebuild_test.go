@@ -671,48 +671,69 @@ func (h *hangingGrants) ListByTenant(ctx context.Context, tenantID string, limit
 	return h.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
 }
 
-// TestRebuild_HungReadFailsClosedPastTheLimit covers a read that never returns.
-// The rebuild stops at its deadline. Every tenant it did not finish counts as
-// failed, and fails closed once the limit passes.
-func TestRebuild_HungReadFailsClosedPastTheLimit(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		hang func(*hangingGrants)
-	}{
-		{name: "shared read", hang: func(h *hangingGrants) { h.hangShared.Store(true) }},
-		// t0 sorts first, so the rebuild finishes no tenant.
-		{name: "first tenant's read", hang: func(h *hangingGrants) { h.hangT0.Store(true) }},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-			g.set("t0", humanGrant("t0", "u0"))
-			g.set("t1", humanGrant("t1", "u1"))
-			table := &hangingGrants{sharedGrants: g}
-			clock := &testClock{now: time.Unix(1000, 0)}
-			s := newReplicaFrom(t, replica{grants: table, routes: newFakeRouteRepo(), clock: clock, timeout: 20 * time.Millisecond})
-			rebuild(t, s)
-			normal := map[string]string{"t0": revision(s, "t0"), "t1": revision(s, "t1")}
+// TestRebuild_HungSharedReadFailsClosedPastTheLimit covers a shared read that
+// never returns. The rebuild stops at its deadline, every tenant keeps its last
+// bundle within the limit, and every tenant fails closed once the limit passes.
+func TestRebuild_HungSharedReadFailsClosedPastTheLimit(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
+	table := &hangingGrants{sharedGrants: g}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplicaFrom(t, replica{grants: table, routes: newFakeRouteRepo(), clock: clock, timeout: 20 * time.Millisecond})
+	rebuild(t, s)
+	normal := map[string]string{"t0": revision(s, "t0"), "t1": revision(s, "t1")}
 
-			tt.hang(table)
-			if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("rebuild err = %v, want the deadline", err)
-			}
-			for tid, rev := range normal {
-				if got := revision(s, tid); got != rev {
-					t.Errorf("%s failed closed within the limit: %s, want %s", tid, got, rev)
-				}
-			}
-
-			clock.advance(failClosedAfter + time.Second)
-			_ = s.bundleSrv.Rebuild(context.Background())
-			for tid, principal := range map[string]string{"t0": "u0", "t1": "u1"} {
-				if gw := gatewayGrants(t, s, tid); strings.Contains(gw, principal) || !strings.Contains(gw, `"denied":true`) {
-					t.Errorf("%s is not denied in the gateway bundle past the limit: %s", tid, gw)
-				}
-				assertDenied(t, s.bundleSrv.Compiler().Get(tid).Data, tid, principal)
-			}
-		})
+	table.hangShared.Store(true)
+	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("rebuild err = %v, want the deadline", err)
 	}
+	for tid, rev := range normal {
+		if got := revision(s, tid); got != rev {
+			t.Errorf("%s failed closed within the limit: %s, want %s", tid, got, rev)
+		}
+	}
+
+	clock.advance(failClosedAfter + time.Second)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	for tid, principal := range map[string]string{"t0": "u0", "t1": "u1"} {
+		if gw := gatewayGrants(t, s, tid); strings.Contains(gw, principal) || !strings.Contains(gw, `"denied":true`) {
+			t.Errorf("%s is not denied in the gateway bundle past the limit: %s", tid, gw)
+		}
+		assertDenied(t, s.bundleSrv.Compiler().Get(tid).Data, tid, principal)
+	}
+}
+
+// TestRebuild_HungTenantReadFailsOnlyThatTenant covers one tenant read that
+// never returns, on a pod's first rebuild. The tenants that sort after it
+// compile and serve their real bundles in the same rebuild. The hung tenant has
+// never compiled on the pod, so it is denied at once.
+func TestRebuild_HungTenantReadFailsOnlyThatTenant(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	for _, tid := range []string{"t0", "t1", "t2"} {
+		g.set(tid, humanGrant(tid, "u"+tid[1:]))
+	}
+	table := &hangingGrants{sharedGrants: g}
+	table.hangT0.Store(true)
+	s := newReplicaFrom(t, replica{grants: table, routes: newFakeRouteRepo(), clock: &testClock{now: time.Unix(1000, 0)}, timeout: 50 * time.Millisecond})
+
+	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("rebuild err = %v, want the hung read's deadline", err)
+	}
+
+	for _, tid := range []string{"t1", "t2"} {
+		principal := "u" + tid[1:]
+		if res := checkThingRead(t, evaluator(t, s.bundleSrv.Compiler().Get(tid).Data), humanClaims(tid, principal, "")); !res.Allow {
+			t.Errorf("%s does not serve its real bundle: %s", tid, res.Reason)
+		}
+		if gw := gatewayGrants(t, s, tid); !strings.Contains(gw, principal) || strings.Contains(gw, `"denied":true`) {
+			t.Errorf("%s gateway entry = %s, want its grant and no denied flag", tid, gw)
+		}
+	}
+	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, `"denied":true`) {
+		t.Errorf("the hung tenant is not denied in the gateway bundle: %s", gw)
+	}
+	assertDenied(t, s.bundleSrv.Compiler().Get("t0").Data, "t0", "u0")
 }
 
 // TestRebuild_EmptyVocabularyKeepsTheLimit covers a shared read that once
@@ -756,24 +777,71 @@ func (storedRoles) CountByTenant(context.Context, string, []string) (int, error)
 
 func (listVocab) CountByResourceType(context.Context) (map[string]int, error) { return nil, nil }
 
-// TestStats_ReportsADeniedTenant covers the bundle status the policy overview
-// shows. A tenant serving a deny-all bundle is denied, and another is current.
-func TestStats_ReportsADeniedTenant(t *testing.T) {
+// TestStats_ReportsEachTenantsBundleState covers the bundle status the policy
+// overview shows, with the time of each tenant's last good compile.
+func TestStats_ReportsEachTenantsBundleState(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	g.set("t0", humanGrant("t0", "u0"))
 	g.set("t1", humanGrant("t1", "u1"))
 	failing := &failingTenantGrants{sharedGrants: g}
-	failing.fail("t0")
-	s := newReplica(t, failing, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
-	_ = s.bundleSrv.Rebuild(context.Background())
+	start := time.Unix(1000, 0)
+	clock := &testClock{now: start}
+	s := newReplica(t, failing, newFakeRouteRepo(), nil, clock)
+	rebuild(t, s)
 
-	for tid, want := range map[string]string{"t0": "denied", "t1": "current"} {
+	// t0's reads start failing, and t2 arrives with a grant whose compile fails.
+	failing.fail("t0")
+	unencodable := humanGrant("t2", "u2")
+	unencodable.Budget = &grants.BudgetAssignment{LimitUSD: math.NaN(), ResetCadence: "monthly"}
+	g.set("t2", unencodable)
+	clock.advance(time.Minute)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	assertStats(t, s, map[string]tenantBundleStatus{
+		"t0": {Status: bundle.StateFailing, LastCompiledAt: "1970-01-01T00:16:40Z"},
+		"t1": {Status: bundle.StateCurrent, LastCompiledAt: "1970-01-01T00:17:40Z"},
+		"t2": {Status: bundle.StateDenied},
+	})
+
+	clock.advance(failClosedAfter)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	assertStats(t, s, map[string]tenantBundleStatus{
+		"t0": {Status: bundle.StateDenied, LastCompiledAt: "1970-01-01T00:16:40Z"},
+	})
+}
+
+// TestStats_FailingDuringASharedReadFailure covers a tick whose shared read
+// fails. Every tenant serves its last good bundle and reports failing, until
+// the next successful rebuild.
+func TestStats_FailingDuringASharedReadFailure(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"))
+	table := &failingTenantList{failingTenantGrants: &failingTenantGrants{sharedGrants: g}}
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplica(t, table, newFakeRouteRepo(), nil, clock)
+	rebuild(t, s)
+
+	table.failing.Store(true)
+	clock.advance(time.Minute)
+	_ = s.bundleSrv.Rebuild(context.Background())
+	assertStats(t, s, map[string]tenantBundleStatus{"t0": {Status: bundle.StateFailing, LastCompiledAt: "1970-01-01T00:16:40Z"}})
+
+	table.failing.Store(false)
+	clock.advance(time.Minute)
+	rebuild(t, s)
+	assertStats(t, s, map[string]tenantBundleStatus{"t0": {Status: bundle.StateCurrent, LastCompiledAt: "1970-01-01T00:18:40Z"}})
+}
+
+// assertStats checks the one bundle status Stats returns for each tenant.
+func assertStats(t *testing.T, s *Service, want map[string]tenantBundleStatus) {
+	t.Helper()
+	for tid, w := range want {
 		stats, err := s.Stats(context.Background(), tid)
 		if err != nil {
 			t.Fatalf("stats: %v", err)
 		}
-		if got := stats.Bundles.Tenants; len(got) != 1 || got[0].Status != want {
-			t.Errorf("%s bundle status = %+v, want %s", tid, got, want)
+		w.TenantID = tid
+		if got := stats.Bundles.Tenants; len(got) != 1 || got[0] != w {
+			t.Errorf("%s bundle status = %+v, want %+v", tid, got, w)
 		}
 	}
 }
