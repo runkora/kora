@@ -20,7 +20,13 @@ import {
   fetchSkillFile,
   fetchSkills,
 } from '@runkora/server/skills-client';
-import { PAGE_SIZE, type BundleAgent, type BundleRow, type SkillsBrowse } from '../_types';
+import {
+  PAGE_SIZE,
+  SHOWN_BUNDLE_AGENTS,
+  type BundleAgent,
+  type BundleRow,
+  type SkillsBrowse,
+} from '../_types';
 
 /**
  * The tenant's bundles, each with the number of agents the caller can see it assigned to. The
@@ -71,13 +77,15 @@ export async function loadBundleAgents(
     console.error('[loadBundleAgents] failed:', err);
     return loadFailure(err, 'the agents');
   }
-  // The newest run of each agent is a nicety; one that cannot be read shows no run.
+  // The newest run is a nicety, read only for the agents the page shows before "+N more".
   const lastRuns = await Promise.allSettled(
-    agents.map((a) =>
-      client.get<RunsPage>(
-        `/api/v1/runs?${new URLSearchParams({ agent_type_id: a.id, limit: '1' })}`,
+    agents
+      .slice(0, SHOWN_BUNDLE_AGENTS)
+      .map((a) =>
+        client.get<RunsPage>(
+          `/api/v1/runs?${new URLSearchParams({ agent_type_id: a.id, limit: '1' })}`,
+        ),
       ),
-    ),
   );
   return {
     ok: true,
@@ -87,7 +95,8 @@ export async function loadBundleAgents(
         name: a.name,
         slug: a.slug,
         state: a.state,
-        lastRunAt: page?.status === 'fulfilled' ? (page.value?.runs[0]?.created_at ?? null) : null,
+        lastRunAt:
+          page?.status === 'fulfilled' ? (page.value?.runs[0]?.created_at ?? null) : undefined,
       };
     }),
   };

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SkillSummary } from '@runkora/shared/api';
 import { fetchSkills } from '../_services/skills-api';
 import { toSearch, type SkillsLoadError } from '../_types';
+import { SEARCH_DEBOUNCE_MS } from './use-skills';
 
 export interface SkillPickerState {
   /** Every page loaded so far for the current search, in title order. */
@@ -17,8 +18,6 @@ export interface SkillPickerState {
   loadMore(): void;
   retry(): void;
 }
-
-const SEARCH_DEBOUNCE_MS = 300;
 
 /** The catalog across every Marketplace, searched on the server and loaded a page at a time. */
 export function useSkillPicker(): SkillPickerState {
