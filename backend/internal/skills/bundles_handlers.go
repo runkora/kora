@@ -132,13 +132,14 @@ type bundleSlugs interface {
 // AuthorizationPolicy and the controller both admit only kora-agents.
 type InternalController struct {
 	store  bundleSlugs
+	runs   runSkillResolver
 	auth   mw.Middleware
 	logger logging.Logger
 }
 
 // NewInternalController verifies the platform token with verifier.
-func NewInternalController(store bundleSlugs, verifier *token.Verifier, logger logging.Logger) *InternalController {
-	return &InternalController{store: store, auth: mw.AuthMiddleware(verifier, logger), logger: logger}
+func NewInternalController(store bundleSlugs, runs runSkillResolver, verifier *token.Verifier, logger logging.Logger) *InternalController {
+	return &InternalController{store: store, runs: runs, auth: mw.AuthMiddleware(verifier, logger), logger: logger}
 }
 
 // GroupedBy leaves paths explicit in Boot.
@@ -152,6 +153,7 @@ func (c *InternalController) Middleware() mw.MiddlewareHandler {
 // Boot registers the internal routes.
 func (c *InternalController) Boot(mux *api.Mux) {
 	mux.Handle("GET /internal/v1/bundles", c.handleSlugs)
+	mux.Handle("POST /internal/v1/runs/skills", c.handleRunSkills)
 }
 
 // BundleSlugsResponse is the response of GET /internal/v1/bundles.

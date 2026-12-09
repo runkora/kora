@@ -207,6 +207,8 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		},
 		"share":      "disabled",
 		"autoupdate": false,
+		// The run's bundle skills, read once when the session starts.
+		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), ".agents", "skills")}},
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
 		// Both fetch from this container, outside the sandbox's egress policy.

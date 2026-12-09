@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -616,14 +617,14 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest str
 	return nil
 }
 
-func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest string) error {
+func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest string, skills json.RawMessage) error {
 	if m.setRunAgentConfigErr != nil {
 		return m.setRunAgentConfigErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, ok := m.runs[runID]; ok {
-		r.AgentConfig = &digest
+		r.AgentConfig, r.Skills = &digest, skills
 	}
 	return nil
 }

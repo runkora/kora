@@ -61,6 +61,8 @@ type acpSessionParams struct {
 	CWD        string
 	MCPServers []acp.McpServer
 	Meta       map[string]any
+	// AdditionalDirectories are extra roots the harness reads, such as the run's skills root.
+	AdditionalDirectories []string
 	// Mode is set with session/set_config_option after the session opens; Start
 	// fails if the adapter refuses it.
 	Mode string

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -31,7 +32,9 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	}{{false, "first", "first"}, {false, "second", "first"}, {true, "second", "second"}, {false, "third", "second"}} {
 		write := r.InitRunAgentConfig
 		if step.replace {
-			write = r.SetRunAgentConfig
+			write = func(ctx context.Context, runID, digest string) error {
+				return r.SetRunAgentConfig(ctx, runID, digest, json.RawMessage(`{"bundles":[],"skills":[{"marketplace":"m","path":"p","commit":"c","bundles":["b"]}]}`))
+			}
 		}
 		if err := write(ctx, run.ID, step.digest); err != nil {
 			t.Fatalf("write agent_config %q: %v", step.digest, err)
@@ -51,7 +54,13 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	if len(listed) != 1 || listed[0].AgentConfig == nil || *listed[0].AgentConfig != "second" {
 		t.Errorf("listed runs %+v, want one with agent_config second", listed)
 	}
-	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x"); err != nil {
+	var skills struct {
+		Skills []struct{ Commit string } `json:"skills"`
+	}
+	if err := json.Unmarshal(listed[0].Skills, &skills); err != nil || len(skills.Skills) != 1 || skills.Skills[0].Commit != "c" {
+		t.Errorf("run skills = %s, %v, want the stored record", listed[0].Skills, err)
+	}
+	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x", nil); err != nil {
 		t.Errorf("SetRunAgentConfig on a missing run: %v", err)
 	}
 }

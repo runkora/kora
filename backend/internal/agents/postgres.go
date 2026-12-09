@@ -552,7 +552,7 @@ const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.pod_name, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
 	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.trigger_idle_timeout_secs,
-	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text`
+	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills`
 
 // GetRun returns the run, a terminated one included.
 func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error) {
@@ -1019,9 +1019,10 @@ func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, dige
 	return nil
 }
 
-// SetRunAgentConfig replaces the run's agent config digest. Zero rows affected (run gone) is not an error.
-func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, digest string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE runs SET agent_config=$1, updated_at=$2 WHERE id=$3`, digest, time.Now().UTC(), runID)
+// SetRunAgentConfig replaces the run's agent config digest and the skills it
+// started with. Zero rows affected (run gone) is not an error.
+func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error {
+	_, err := r.pool.Exec(ctx, `UPDATE runs SET agent_config=$1, skills=$2, updated_at=$3 WHERE id=$4`, digest, skills, time.Now().UTC(), runID)
 	if err != nil {
 		return fmt.Errorf("set run agent config: %w", err)
 	}
@@ -1520,7 +1521,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
-		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
