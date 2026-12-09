@@ -1340,7 +1340,7 @@ func (reg *Registry) watchWork(ctx context.Context, s *session) {
 // until they end.
 func (reg *Registry) holdForWork(ctx context.Context, s *session) bool {
 	n := s.workInFlight()
-	reg.logger.Info(ctx, "Turn end work check",
+	reg.logger.Debug(ctx, "Turn end work check",
 		logging.Field{Key: "run_id", Value: s.runID},
 		logging.Field{Key: "in_flight", Value: n},
 	)

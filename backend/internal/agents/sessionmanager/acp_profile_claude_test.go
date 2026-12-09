@@ -15,6 +15,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 func testClaudeProfile() *claudeProfile {
@@ -514,6 +515,28 @@ func TestClaudeProfile_BudgetDenialFromWire(t *testing.T) {
 	if p := payloadOf[RunErrorPayload](t, evs[0]); p.Code != events.RunErrorBudgetExhausted ||
 		p.Message != "Failed to authenticate. API Error: 403 budget exceeded: a spending ceiling for this principal or run has been reached" {
 		t.Errorf("run_error = %+v", p)
+	}
+}
+
+// A malformed SDK message is logged at Warn with its method and error, and its
+// params stay out of the log.
+func TestClaudeProfile_MalformedSDKMessageIsLogged(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		a.writeLine([]byte(`{"jsonrpc":"2.0","method":"_claude/sdkMessage","params":{"message":"secret-user-content"}}`))
+		a.respond(id, map[string]any{"stopReason": "end_turn"})
+	}
+	var buf syncBuffer
+	r := startACP(t, a, testClaudeProfile(), func(c *acpRunnerConfig) { c.Logger = logging.NewLoggerWithOutput(&buf) })
+	prompt(t, r, "go")
+	eventsUntilStop(t, r)
+	_ = r.Close()
+	out := buf.String()
+	if !strings.Contains(out, "Adapter message failed to decode") || !strings.Contains(out, claudeSDKMessageMethod) {
+		t.Errorf("decode failure not logged:\n%s", out)
+	}
+	if strings.Contains(out, "secret-user-content") {
+		t.Errorf("raw params in the log:\n%s", out)
 	}
 }
 

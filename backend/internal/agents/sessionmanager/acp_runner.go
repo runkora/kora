@@ -421,7 +421,7 @@ func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
 		r.log.Warn(r.ctx, "Adapter message failed to decode, dropping it", r.fields(
 			logging.Field{Key: "method", Value: msg.Method},
 			logging.Field{Key: "error", Value: sig.Malformed},
-			logging.Field{Key: "raw", Value: truncateLog(string(msg.Params), 512)},
+			logging.Field{Key: "params_bytes", Value: len(msg.Params)},
 		)...)
 	}
 	endOwn, drop, stop := false, false, acp.StopReasonEndTurn
@@ -917,12 +917,4 @@ func (o *acpOutbox) run() {
 			<-o.wake
 		}
 	}
-}
-
-// truncateLog cuts s to n bytes for a log line.
-func truncateLog(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "..."
 }

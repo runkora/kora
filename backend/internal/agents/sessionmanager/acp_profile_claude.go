@@ -186,14 +186,8 @@ func (p *claudeProfile) SessionParams(workDir string) acpSessionParams {
 	return acpSessionParams{CWD: workDir, MCPServers: servers, Meta: meta, Mode: claudeBypassMode, OwnTurns: true}
 }
 
-// claudeSDKMessage is the raw SDK message of a _claude/sdkMessage notification.
-func claudeSDKMessage(msg acpAdapterMessage) (claudeOutputWrapper, bool) {
-	w, ok, _ := decodeClaudeSDKMessage(msg)
-	return w, ok
-}
-
-// decodeClaudeSDKMessage is claudeSDKMessage that also returns the decode
-// error of an SDK message it could not read.
+// decodeClaudeSDKMessage is the raw SDK message of a _claude/sdkMessage
+// notification. It also returns the decode error of a message it could not read.
 func decodeClaudeSDKMessage(msg acpAdapterMessage) (claudeOutputWrapper, bool, error) {
 	var n struct {
 		Message claudeOutputWrapper `json:"message"`
@@ -242,7 +236,7 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 // message reported a budget denial.
 func claudeLastResult(msgs []acpAdapterMessage) (result *claudeOutputWrapper, budgetHit bool) {
 	for _, msg := range msgs {
-		w, ok := claudeSDKMessage(msg)
+		w, ok, _ := decodeClaudeSDKMessage(msg)
 		switch {
 		case !ok:
 		case w.Type == "result":

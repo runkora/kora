@@ -57,8 +57,9 @@ type emptyTurnGuard struct {
 	retryTool      string // the tool named in the retry prompt now being sent
 	retries        int    // turns retried for a lost tool input
 
-	// blankIsEmpty makes a text block of only whitespace no output. It is set
-	// for a triggered run, which has no person to see the turn end.
+	// blankIsEmpty makes whitespace-only text no output, wherever it falls in
+	// the turn. It is set for a triggered run, which has no person to see the
+	// turn end.
 	blankIsEmpty bool
 	// last describes the turn that just ended, for the log.
 	last turnSummary
@@ -131,7 +132,8 @@ func (g *emptyTurnGuard) observeToolUse(ev Event) {
 }
 
 // isBlankText reports a text event whose text is only whitespace. A model can
-// end a turn after a tool result with an empty text block, which is no answer.
+// end a turn with an empty text block, which is no answer. A triggered run
+// counts such text as no output.
 func isBlankText(ev Event) bool {
 	var p struct {
 		Delta   string `json:"delta"`
