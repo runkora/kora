@@ -44,15 +44,20 @@ func (a *skillAnnouncer) sendHeld(send func(string) error) error {
 	if a == nil {
 		return nil
 	}
+	// The send runs outside the lock, so a stalled stream does not block other commands.
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.held == "" {
+	held := a.held
+	a.held = ""
+	a.mu.Unlock()
+	if held == "" {
 		return nil
 	}
-	if err := send(strings.TrimPrefix(a.held, "\n") + "\n"); err != nil {
+	if err := send(strings.TrimPrefix(held, "\n") + "\n"); err != nil {
+		a.mu.Lock()
+		a.held = held + a.held
+		a.mu.Unlock()
 		return err
 	}
-	a.held = ""
 	return nil
 }
 
