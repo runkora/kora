@@ -159,10 +159,14 @@ func frontmatterBlock(s string) (string, bool) {
 }
 
 // lineValue returns the value of an unindented "key: value" line, without surrounding quotes.
+// A block scalar's text is on the following lines, so it returns "" for one.
 func lineValue(block, key string) string {
 	for line := range strings.SplitSeq(block, "\n") {
 		if v, ok := strings.CutPrefix(line, key+":"); ok {
 			v = strings.TrimSpace(v)
+			if strings.HasPrefix(v, "|") || strings.HasPrefix(v, ">") {
+				return ""
+			}
 			if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 				v = v[1 : len(v)-1]
 			}
@@ -172,5 +176,14 @@ func lineValue(block, key string) string {
 	return ""
 }
 
-// oneLine collapses all whitespace, newlines included, to single spaces.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+// maxSkillFieldRunes bounds an announced name or description, the Agent Skills limit for a description.
+const maxSkillFieldRunes = 1024
+
+// oneLine collapses whitespace and control characters to single spaces and bounds the length.
+func oneLine(s string) string {
+	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	if r := []rune(s); len(r) > maxSkillFieldRunes {
+		s = string(r[:maxSkillFieldRunes]) + "..."
+	}
+	return s
+}
