@@ -5,6 +5,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"time"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -48,30 +49,101 @@ func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
 	return nil, false
 }
 
-// memStore is an in-memory skillStore keyed like the Redis cache.
+// memStore is an in-memory skillStore keyed like the Redis cache. It counts
+// index and search reads, and kept records the skill paths of each
+// KeepCommit.
 type memStore struct {
-	mu       sync.Mutex
-	lists    map[string]skillList
-	failures map[string]crawlFailure
-	files    map[string]string
+	mu          sync.Mutex
+	heads       map[string]marketplaceHead
+	indexes     map[string][]indexedSkill
+	searches    map[string]map[string][]string
+	skills      map[string]skillContent
+	failures    map[string]crawlFailure
+	kept        [][]string
+	indexReads  int
+	searchReads int
 }
 
 func newMemStore() *memStore {
-	return &memStore{lists: map[string]skillList{}, failures: map[string]crawlFailure{}, files: map[string]string{}}
+	return &memStore{
+		heads: map[string]marketplaceHead{}, indexes: map[string][]indexedSkill{}, searches: map[string]map[string][]string{},
+		skills: map[string]skillContent{}, failures: map[string]crawlFailure{},
+	}
 }
 
-func (s *memStore) GetList(_ context.Context, m *Marketplace) (skillList, bool, error) {
+func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	l, ok := s.lists[cacheKey(m, "list")]
-	return l, ok, nil
+	h, ok := s.heads[cacheKey(m, "head")]
+	return h, ok, nil
 }
 
-func (s *memStore) SetList(_ context.Context, m *Marketplace, l skillList) error {
+func (s *memStore) GetIndex(_ context.Context, m *Marketplace, sha string) ([]indexedSkill, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lists[cacheKey(m, "list")] = l
+	s.indexReads++
+	index, ok := s.indexes[cacheKey(m, "index", sha)]
+	return index, ok, nil
+}
+
+func (s *memStore) GetSearch(_ context.Context, m *Marketplace, sha string) (map[string][]string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.searchReads++
+	search, ok := s.searches[cacheKey(m, "search", sha)]
+	return search, ok, nil
+}
+
+func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.indexes[cacheKey(m, "index", head.SHA)] = index
+	s.searches[cacheKey(m, "search", head.SHA)] = search
+	s.heads[cacheKey(m, "head")] = head
 	return nil
+}
+
+func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heads[cacheKey(m, "head")] = head
+	s.kept = append(s.kept, paths)
+	return nil
+}
+
+func (s *memStore) GetSkill(_ context.Context, m *Marketplace, sha, path string) (skillContent, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	skill, ok := s.skills[cacheKey(m, "skill", sha, path)]
+	return skill, ok, nil
+}
+
+func (s *memStore) SetSkill(_ context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.skills[cacheKey(m, "skill", sha, path)] = skill
+	return nil
+}
+
+// expire ages m's head past freshness and lets edit change it.
+func (s *memStore) expire(m *Marketplace, edit func(*marketplaceHead)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.heads[cacheKey(m, "head")]
+	h.SyncedAt = h.SyncedAt.Add(-time.Hour)
+	edit(&h)
+	s.heads[cacheKey(m, "head")] = h
+}
+
+// moveCommit makes the cached head and index of m those of commit sha.
+func (s *memStore) moveCommit(m *Marketplace, sha string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := s.heads[cacheKey(m, "head")]
+	s.indexes[cacheKey(m, "index", sha)] = s.indexes[cacheKey(m, "index", h.SHA)]
+	s.searches[cacheKey(m, "search", sha)] = s.searches[cacheKey(m, "search", h.SHA)]
+	h.SHA = sha
+	s.heads[cacheKey(m, "head")] = h
 }
 
 func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, bool, error) {
@@ -88,21 +160,8 @@ func (s *memStore) SetFailure(_ context.Context, m *Marketplace, f crawlFailure)
 	return nil
 }
 
-func (s *memStore) GetFile(_ context.Context, m *Marketplace, sha, path string) (string, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, ok := s.files[cacheKey(m, "file", sha, path)]
-	return f, ok, nil
-}
-
-func (s *memStore) SetFile(_ context.Context, m *Marketplace, sha, path, content string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.files[cacheKey(m, "file", sha, path)] = content
-	return nil
-}
-
-// fakeGitHub serves one repository at testSHA.
+// fakeGitHub serves one repository at testSHA. refTag and treeTag are the
+// ETags it answers with; a read that sends the current one gets a 304.
 type fakeGitHub struct {
 	mu       sync.Mutex
 	tree     []ghclient.TreeEntry
@@ -111,22 +170,37 @@ type fakeGitHub struct {
 	fetchErr error
 	// failOnce fails the first fetch of a path with its error.
 	failOnce map[string]error
+	refTag   string
+	treeTag  string
 	refs     []string
+	trees    int
 	fetched  []string
 }
 
-func (g *fakeGitHub) ResolveRef(_ context.Context, _, _, _, ref string) (string, error) {
+func (g *fakeGitHub) ResolveRef(_ context.Context, _, _, _, ref, etag string) (string, string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.refs = append(g.refs, ref)
-	return testSHA, g.refErr
+	if g.refErr != nil {
+		return "", "", g.refErr
+	}
+	if etag != "" && etag == g.refTag {
+		return "", "", ghclient.ErrNotModified
+	}
+	return testSHA, g.refTag, nil
 }
 
-func (g *fakeGitHub) GetTree(_ context.Context, _, _, _, sha string) ([]ghclient.TreeEntry, error) {
+func (g *fakeGitHub) GetTree(_ context.Context, _, _, _, sha, etag string) ([]ghclient.TreeEntry, string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.trees++
 	if sha != testSHA {
-		return nil, ghclient.ErrNotFound
+		return nil, "", ghclient.ErrNotFound
 	}
-	return g.tree, nil
+	if etag != "" && etag == g.treeTag {
+		return nil, "", ghclient.ErrNotModified
+	}
+	return g.tree, g.treeTag, nil
 }
 
 func (g *fakeGitHub) GetRawContent(_ context.Context, _, _, _, ref, path string, maxBytes int64) ([]byte, error) {

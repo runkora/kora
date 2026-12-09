@@ -68,19 +68,50 @@ type SkillFileContent struct {
 	Content string `json:"content"`
 }
 
-// skillList is one crawl of a Marketplace as cached in Redis. Source records
-// the repository and ref it was read from, so an edited Marketplace is crawled
-// again instead of serving the old repository.
-type skillList struct {
-	Source   string    `json:"source"`
-	SHA      string    `json:"sha"`
+// marketplaceHead is the served commit of a Marketplace as cached in Redis.
+// Source records the repository and ref it was read from, so an edited
+// Marketplace is crawled again instead of serving the old repository.
+type marketplaceHead struct {
+	Source string `json:"source"`
+	SHA    string `json:"sha"`
+	// SyncedAt is when the commit was last read or confirmed unchanged.
 	SyncedAt time.Time `json:"syncedAt"`
-	// Limits are the crawl limits the list was read with. Partial marks a
+	// Limits are the crawl limits the commit was read with. Partial marks a
 	// SKILL.md whose download failed; a limit skip is not partial, since other
 	// limits already force a crawl.
-	Limits  Limits        `json:"limits"`
-	Partial bool          `json:"partial,omitempty"`
-	Skills  []skillRecord `json:"skills"`
+	Limits     Limits `json:"limits"`
+	Partial    bool   `json:"partial,omitempty"`
+	SkillCount int    `json:"skillCount"`
+	// RefETag and TreeETag make the next check conditional, so an unchanged
+	// Marketplace costs a 304.
+	RefETag  string `json:"refETag,omitempty"`
+	TreeETag string `json:"treeETag,omitempty"`
+}
+
+// skillList is one crawl of a Marketplace, before it is split into the
+// cache's head, index and search entries.
+type skillList struct {
+	marketplaceHead
+	Skills []skillRecord
+}
+
+// indexedSkill is one skill in a Marketplace's index: its list fields, the
+// size of its SKILL.md and its supporting files, without content.
+type indexedSkill struct {
+	SkillSummary
+	Size  int64           `json:"size"`
+	Files []SkillFileInfo `json:"files,omitempty"`
+}
+
+// skillContent is every file of one skill at one commit, as cached in Redis.
+// Files holds each supporting file by path; one that is not text or is over
+// its size is absent. Limits are the crawl limits of the index it was read
+// from, so a crawl of the same commit under other limits reads it again.
+type skillContent struct {
+	Limits  Limits            `json:"limits"`
+	Skill   indexedSkill      `json:"skill"`
+	Content string            `json:"content"`
+	Files   map[string]string `json:"files,omitempty"`
 }
 
 // SkillFileInfo is one supporting file of a skill, its path relative to the
@@ -90,8 +121,9 @@ type SkillFileInfo struct {
 	Size int64  `json:"size"`
 }
 
-// skillRecord is one skill. Content is the full SKILL.md, used for search and
-// the skill page. Files are the supporting files, each fetched on request.
+// skillRecord is one crawled skill. Content is the full SKILL.md, used for the
+// index and search. Files are the supporting files, fetched with the skill on
+// first request.
 type skillRecord struct {
 	Path        string   `json:"path"`
 	Name        string   `json:"name"`

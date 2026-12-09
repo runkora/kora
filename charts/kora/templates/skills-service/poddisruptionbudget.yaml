@@ -1,0 +1,15 @@
+{{- if gt (int .Values.skillsService.replicas) 1 }}
+# Keeps one skills-service replica serving skills during a node drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kora-skills-service
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.skillsService.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "kora.skillsService.selectorLabels" . | nindent 6 }}
+{{- end }}

@@ -83,6 +83,10 @@ var (
 	// ErrBadCommit is returned when GitHub resolves a ref to something that is
 	// not a commit SHA.
 	ErrBadCommit = errors.New("github ref did not resolve to a commit SHA")
+
+	// ErrNotModified is returned by ResolveRef and GetTree when GitHub answers
+	// 304 to the ETag sent: the caller's copy is current.
+	ErrNotModified = errors.New("github resource not modified")
 )
 
 // StatusError is the error of a call that GitHub answered with a non-2xx status.
@@ -324,10 +328,11 @@ func (c *Client) GetInstallationPermissions(ctx context.Context, appJWT string, 
 }
 
 // ResolveRef returns the commit SHA that ref (a branch, tag or commit SHA)
-// points at. Pass "HEAD" for the default branch.
-func (c *Client) ResolveRef(ctx context.Context, token, owner, repo, ref string) (string, error) {
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+token)
+// points at, and the response's ETag. Pass "HEAD" for the default branch. A
+// non-empty etag makes the read conditional, and returns ErrNotModified when
+// it still matches.
+func (c *Client) ResolveRef(ctx context.Context, token, owner, repo, ref, etag string) (string, string, error) {
+	header := conditionalHeader(token, etag)
 	header.Set("Accept", "application/vnd.github.sha")
 
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
@@ -336,23 +341,26 @@ func (c *Client) ResolveRef(ctx context.Context, token, owner, repo, ref string)
 	})
 	defer span.End()
 	if err != nil {
-		return "", transportError(ctx, err)
+		return "", "", transportError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusNotModified {
+		return "", "", ErrNotModified
+	}
 	// GitHub answers an unknown ref with 422 and an unknown repository with 404.
 	if resp.StatusCode != http.StatusOK {
-		return "", statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound, http.StatusUnprocessableEntity)
+		return "", "", statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound, http.StatusUnprocessableEntity)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
 	if err != nil {
-		return "", transportError(ctx, fmt.Errorf("read response body: %w", err))
+		return "", "", transportError(ctx, fmt.Errorf("read response body: %w", err))
 	}
 	sha := strings.TrimSpace(string(body))
 	if !isCommitSHA(sha) {
-		return "", c.RecordError(span, ErrBadCommit)
+		return "", "", c.RecordError(span, ErrBadCommit)
 	}
-	return sha, nil
+	return sha, resp.Header.Get("ETag"), nil
 }
 
 // isCommitSHA reports whether s is a 40-character lowercase hex SHA.
@@ -368,11 +376,12 @@ func isCommitSHA(s string) bool {
 	return true
 }
 
-// GetTree returns the recursive file tree at sha. It returns ErrTreeTruncated
-// when GitHub marks the response truncated.
-func (c *Client) GetTree(ctx context.Context, token, owner, repo, sha string) ([]TreeEntry, error) {
-	header := http.Header{}
-	header.Set("Authorization", "Bearer "+token)
+// GetTree returns the recursive file tree at sha and the response's ETag. It
+// returns ErrTreeTruncated when GitHub marks the response truncated. A
+// non-empty etag makes the read conditional, and returns ErrNotModified when
+// it still matches.
+func (c *Client) GetTree(ctx context.Context, token, owner, repo, sha, etag string) ([]TreeEntry, string, error) {
+	header := conditionalHeader(token, etag)
 	header.Set("Accept", acceptHeader)
 
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
@@ -381,12 +390,15 @@ func (c *Client) GetTree(ctx context.Context, token, owner, repo, sha string) ([
 	})
 	defer span.End()
 	if err != nil {
-		return nil, transportError(ctx, err)
+		return nil, "", transportError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, "", ErrNotModified
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
+		return nil, "", statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
 	}
 	limited := &io.LimitedReader{R: resp.Body, N: maxTreeBytes}
 	resp.Body = struct {
@@ -396,14 +408,25 @@ func (c *Client) GetTree(ctx context.Context, token, owner, repo, sha string) ([
 	var body treeResponse
 	if err := c.DecodeJSON(span, resp, &body); err != nil {
 		if limited.N == 0 {
-			return nil, c.RecordError(span, ErrTreeTruncated)
+			return nil, "", c.RecordError(span, ErrTreeTruncated)
 		}
-		return nil, err
+		return nil, "", err
 	}
 	if body.Truncated {
-		return nil, c.RecordError(span, ErrTreeTruncated)
+		return nil, "", c.RecordError(span, ErrTreeTruncated)
 	}
-	return body.Tree, nil
+	return body.Tree, resp.Header.Get("ETag"), nil
+}
+
+// conditionalHeader authorizes a read and, with a non-empty etag, makes it
+// conditional on that ETag.
+func conditionalHeader(token, etag string) http.Header {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	if etag != "" {
+		header.Set("If-None-Match", etag)
+	}
+	return header
 }
 
 // GetRawContent returns the content of the file at path and ref, reading at
