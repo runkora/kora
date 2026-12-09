@@ -190,8 +190,42 @@ func rebuild(t *testing.T, s *Service) {
 	}
 }
 
+// servedBundle is a bundle as the pod serves it.
+type servedBundle struct {
+	Data     []byte
+	Revision string
+}
+
+// served fetches a tenant's bundle from the pod's bundle endpoint over
+// loopback, the way its own evaluator does. It returns nil on any status but 200.
+func served(s *Service, tenantID string) *servedBundle {
+	req := httptest.NewRequest(http.MethodGet, "/bundles/"+tenantID, nil)
+	req.SetPathValue("tenant_id", tenantID)
+	req.RemoteAddr = "127.0.0.1:1234"
+	return serve(s.bundleSrv.ServeHTTP, req)
+}
+
+// servedGateway fetches the pod's gateway bundle.
+func servedGateway(s *Service) *servedBundle {
+	return serve(s.bundleSrv.ServeGatewayHTTP, httptest.NewRequest(http.MethodGet, "/bundles/gateway", nil))
+}
+
+func serve(handler http.HandlerFunc, req *http.Request) *servedBundle {
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	if rec.Code != http.StatusOK {
+		return nil
+	}
+	return &servedBundle{Data: rec.Body.Bytes(), Revision: strings.Trim(rec.Header().Get("ETag"), `"`)}
+}
+
+// same reports whether two served bundles carry the same revision and bytes.
+func same(a, b *servedBundle) bool {
+	return a.Revision == b.Revision && bytes.Equal(a.Data, b.Data)
+}
+
 func revision(s *Service, tenantID string) string {
-	return s.bundleSrv.Compiler().Get(tenantID).Revision
+	return served(s, tenantID).Revision
 }
 
 // waitRead waits for the grants fake to report a read of t1.
@@ -229,10 +263,7 @@ func bundleFile(t *testing.T, data []byte, name string) string {
 
 // sameBundles reports whether both replicas serve the same tenant and gateway bundles.
 func sameBundles(a, b *Service) bool {
-	ta, tb := a.bundleSrv.Compiler().Get("t1"), b.bundleSrv.Compiler().Get("t1")
-	ga, gb := a.bundleSrv.Compiler().GetGateway(), b.bundleSrv.Compiler().GetGateway()
-	return ta.Revision == tb.Revision && bytes.Equal(ta.Data, tb.Data) &&
-		ga.Revision == gb.Revision && bytes.Equal(ga.Data, gb.Data)
+	return same(served(a, "t1"), served(b, "t1")) && same(servedGateway(a), servedGateway(b))
 }
 
 func humanGrant(tenantID, principalID string) *grants.Grant {
@@ -336,11 +367,11 @@ func TestServeHTTP_MissBeforeAndAfterTheFirstRebuild(t *testing.T) {
 		return rec.Code
 	}
 
-	if got := fetch("t1"); got != http.StatusServiceUnavailable || s.bundleSrv.Compiler().Get("t1") != nil {
+	if got := fetch("t1"); got != http.StatusServiceUnavailable || served(s, "t1") != nil {
 		t.Errorf("before the first rebuild: status = %d, want 503 and no bundle", got)
 	}
 	rebuild(t, s)
-	if got := fetch("t7"); got != http.StatusNotFound || s.bundleSrv.Compiler().Get("t7") != nil {
+	if got := fetch("t7"); got != http.StatusNotFound || served(s, "t7") != nil {
 		t.Errorf("after the first rebuild: status = %d for an unknown tenant, want 404 and no bundle", got)
 	}
 }
@@ -383,7 +414,7 @@ func TestRebuild_RevokesLastGrantOfUnregisteredTenant(t *testing.T) {
 	rebuild(t, a)
 	rebuild(t, b)
 
-	got, want := b.bundleSrv.Compiler().Get("t9"), a.bundleSrv.Compiler().Get("t9")
+	got, want := served(b, "t9"), served(a, "t9")
 	if got.Revision == granted || got.Revision != want.Revision || !bytes.Equal(got.Data, want.Data) {
 		t.Errorf("pod b revision = %s, want %s (granted %s)", got.Revision, want.Revision, granted)
 	}
@@ -408,18 +439,18 @@ func TestRebuild_KeepsBundlesWhenMembershipReadFails(t *testing.T) {
 	pr := &flakyPrincipalRoles{}
 	s := newReplica(t, g, newFakeRouteRepo(), pr, nil)
 	rebuild(t, s)
-	tenant, gateway := s.bundleSrv.Compiler().Get("t1"), s.bundleSrv.Compiler().GetGateway()
+	tenant, gateway := served(s, "t1"), servedGateway(s)
 
 	pr.failing.Store(true)
 	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errMembershipRead) {
 		t.Fatalf("rebuild err = %v, want the membership read error", err)
 	}
 
-	if got := s.bundleSrv.Compiler().Get("t1"); got != tenant {
+	if got := served(s, "t1"); !same(got, tenant) {
 		t.Errorf("tenant bundle replaced after a failed read: %s, want %s", got.Revision, tenant.Revision)
 	}
 	// The gateway bundle is rebuilt from the tenant's last good rows, so its content is unchanged.
-	if got := s.bundleSrv.Compiler().GetGateway(); got.Revision != gateway.Revision || !bytes.Equal(got.Data, gateway.Data) {
+	if got := servedGateway(s); got.Revision != gateway.Revision || !bytes.Equal(got.Data, gateway.Data) {
 		t.Errorf("gateway bundle changed after a failed read: %s, want %s", got.Revision, gateway.Revision)
 	}
 }
@@ -435,7 +466,7 @@ func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
 	routeRepo := newFakeRouteRepo()
 	a, b := newReplica(t, failing, routeRepo, nil, nil), newReplica(t, g, routeRepo, nil, nil)
 	rebuild(t, a)
-	granted := a.bundleSrv.Compiler().Get("t0")
+	granted := served(a, "t0")
 
 	failing.fail("t0")
 	g.set("t1")
@@ -444,7 +475,7 @@ func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
 	}
 	rebuild(t, b)
 
-	if got := a.bundleSrv.Compiler().Get("t0"); got != granted {
+	if got := served(a, "t0"); !same(got, granted) {
 		t.Errorf("the failed tenant's bundle was replaced: %s, want %s", got.Revision, granted.Revision)
 	}
 	if !sameBundles(a, b) {
@@ -489,7 +520,7 @@ func TestRebuild_GatewayTakesAFreshReadWhoseCompileFails(t *testing.T) {
 	g.set("t0", humanGrant("t0", "u0"), humanGrant("t0", "ux"))
 	s := newReplica(t, g, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
 	rebuild(t, s)
-	lastGood := s.bundleSrv.Compiler().Get("t0")
+	lastGood := served(s, "t0")
 
 	// u0 is revoked, and a budget JSON cannot encode fails the tenant bundle compile.
 	unencodable := humanGrant("t0", "ux")
@@ -499,7 +530,7 @@ func TestRebuild_GatewayTakesAFreshReadWhoseCompileFails(t *testing.T) {
 		t.Fatal("rebuild succeeded, want the tenant compile to fail")
 	}
 
-	if got := s.bundleSrv.Compiler().Get("t0"); got != lastGood {
+	if got := served(s, "t0"); !same(got, lastGood) {
 		t.Errorf("the tenant bundle changed within the limit: %s, want %s", got.Revision, lastGood.Revision)
 	}
 	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, "ux") {
@@ -541,7 +572,7 @@ func TestRebuild_NeverCompiledTenantIsDeniedAtOnce(t *testing.T) {
 	if err := s.bundleSrv.Rebuild(context.Background()); err == nil {
 		t.Fatal("rebuild succeeded, want the tenant compile to fail")
 	}
-	denyAll := s.bundleSrv.Compiler().Get("t0")
+	denyAll := served(s, "t0")
 	if denyAll == nil || strings.Contains(bundleFile(t, denyAll.Data, "grants/data.json"), "u0") {
 		t.Fatal("the never-compiled tenant does not serve the deny-all bundle")
 	}
@@ -551,7 +582,7 @@ func TestRebuild_NeverCompiledTenantIsDeniedAtOnce(t *testing.T) {
 
 	g.set("t0", humanGrant("t0", "u0"))
 	rebuild(t, s)
-	if got := s.bundleSrv.Compiler().Get("t0"); got.Revision == denyAll.Revision || !strings.Contains(bundleFile(t, got.Data, "grants/data.json"), "u0") {
+	if got := served(s, "t0"); got.Revision == denyAll.Revision || !strings.Contains(bundleFile(t, got.Data, "grants/data.json"), "u0") {
 		t.Error("the first successful compile did not restore the real bundle")
 	}
 	if !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
@@ -562,7 +593,7 @@ func TestRebuild_NeverCompiledTenantIsDeniedAtOnce(t *testing.T) {
 // gatewayRoleIndex returns a tenant's role index from the gateway bundle.
 func gatewayRoleIndex(t *testing.T, s *Service, tenantID string) string {
 	t.Helper()
-	doc := bundleFile(t, s.bundleSrv.Compiler().GetGateway().Data, "tenants/"+tenantID+"/roles/data.json")
+	doc := bundleFile(t, servedGateway(s).Data, "tenants/"+tenantID+"/roles/data.json")
 	var roles struct {
 		Index json.RawMessage `json:"role_scope_index"`
 	}
@@ -575,7 +606,7 @@ func gatewayRoleIndex(t *testing.T, s *Service, tenantID string) string {
 // gatewayGrants returns a tenant's grants document from the gateway bundle.
 func gatewayGrants(t *testing.T, s *Service, tenantID string) string {
 	t.Helper()
-	return bundleFile(t, s.bundleSrv.Compiler().GetGateway().Data, "tenants/"+tenantID+"/grants/data.json")
+	return bundleFile(t, servedGateway(s).Data, "tenants/"+tenantID+"/grants/data.json")
 }
 
 // TestRebuild_FailsClosedPastTheLimit covers a tenant whose rebuild keeps
@@ -591,13 +622,13 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	var logs bytes.Buffer
 	s := newReplicaFrom(t, replica{grants: failing, routes: newFakeRouteRepo(), clock: clock, logs: &logs})
 	rebuild(t, s)
-	normal, other := s.bundleSrv.Compiler().Get("t0"), revision(s, "t1")
+	normal, other := served(s, "t0"), revision(s, "t1")
 
 	failing.fail("t0")
 	_ = s.bundleSrv.Rebuild(context.Background())
 	clock.advance(failClosedAfter)
 	_ = s.bundleSrv.Rebuild(context.Background())
-	if got := s.bundleSrv.Compiler().Get("t0"); got.Revision != normal.Revision {
+	if got := served(s, "t0"); got.Revision != normal.Revision {
 		t.Errorf("under the limit the bundle changed: %s, want %s", got.Revision, normal.Revision)
 	}
 	if !strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
@@ -606,7 +637,7 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 
 	clock.advance(time.Second)
 	_ = s.bundleSrv.Rebuild(context.Background())
-	denyAll := s.bundleSrv.Compiler().Get("t0")
+	denyAll := served(s, "t0")
 	if denyAll.Revision == normal.Revision || !strings.HasPrefix(denyAll.Revision, "t0-") {
 		t.Fatalf("past the limit revision = %s, want a new t0- revision", denyAll.Revision)
 	}
@@ -616,7 +647,7 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, `"denied":true`) || gatewayRoleIndex(t, s, "t0") != "{}" {
 		t.Errorf("past the limit the gateway entry is not denied: grants %s, roles %s", gw, gatewayRoleIndex(t, s, "t0"))
 	}
-	if !strings.Contains(bundleFile(t, s.bundleSrv.Compiler().Get("t0").Data, "grants/data.json"), `"denied":true`) {
+	if !strings.Contains(bundleFile(t, served(s, "t0").Data, "grants/data.json"), `"denied":true`) {
 		t.Error("the deny-all tenant bundle does not carry the denied flag")
 	}
 	if got := revision(s, "t1"); got != other || !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
@@ -632,19 +663,26 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 		t.Errorf("after recovery revision = %s, want the normal %s", got, normal.Revision)
 	}
 	assertLogCounts(t, logs.String(), "four failed rebuilds", map[string]int{
-		"failing for tenant":         1,
-		"past the fail-closed limit": 1,
-		"recovered for tenant":       1,
-		"allow its requests again":   1,
+		`"bundle rebuild failing"|"tenant_id":"t0"`:   1,
+		"past the fail-closed limit":                  1,
+		`"bundle rebuild recovered"|"tenant_id":"t0"`: 1,
+		"allow its requests again":                    1,
 	})
 }
 
-// assertLogCounts checks how many times each message was logged.
+// assertLogCounts checks how many log lines hold each pattern. A pattern
+// lists the parts one line must all hold, separated by |.
 func assertLogCounts(t *testing.T, out, during string, want map[string]int) {
 	t.Helper()
-	for msg, n := range want {
-		if got := strings.Count(out, msg); got != n {
-			t.Errorf("logged %q %d times over %s, want %d", msg, got, during, n)
+	for pattern, n := range want {
+		got := 0
+		for line := range strings.Lines(out) {
+			if !slices.ContainsFunc(strings.Split(pattern, "|"), func(part string) bool { return !strings.Contains(line, part) }) {
+				got++
+			}
+		}
+		if got != n {
+			t.Errorf("logged %q %d times over %s, want %d", pattern, got, during, n)
 		}
 	}
 }
@@ -701,7 +739,7 @@ func TestRebuild_HungSharedReadFailsClosedPastTheLimit(t *testing.T) {
 		if gw := gatewayGrants(t, s, tid); strings.Contains(gw, principal) || !strings.Contains(gw, `"denied":true`) {
 			t.Errorf("%s is not denied in the gateway bundle past the limit: %s", tid, gw)
 		}
-		assertDenied(t, s.bundleSrv.Compiler().Get(tid).Data, tid, principal)
+		assertDenied(t, served(s, tid).Data, tid, principal)
 	}
 }
 
@@ -724,7 +762,7 @@ func TestRebuild_HungTenantReadFailsOnlyThatTenant(t *testing.T) {
 
 	for _, tid := range []string{"t1", "t2"} {
 		principal := "u" + tid[1:]
-		if res := checkThingRead(t, evaluator(t, s.bundleSrv.Compiler().Get(tid).Data), humanClaims(tid, principal, "")); !res.Allow {
+		if res := checkThingRead(t, evaluator(t, served(s, tid).Data), humanClaims(tid, principal, "")); !res.Allow {
 			t.Errorf("%s does not serve its real bundle: %s", tid, res.Reason)
 		}
 		if gw := gatewayGrants(t, s, tid); !strings.Contains(gw, principal) || strings.Contains(gw, `"denied":true`) {
@@ -734,7 +772,7 @@ func TestRebuild_HungTenantReadFailsOnlyThatTenant(t *testing.T) {
 	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, `"denied":true`) {
 		t.Errorf("the hung tenant is not denied in the gateway bundle: %s", gw)
 	}
-	assertDenied(t, s.bundleSrv.Compiler().Get("t0").Data, "t0", "u0")
+	assertDenied(t, served(s, "t0").Data, "t0", "u0")
 }
 
 // slowGrants is a grants table whose tenant reads each take readDelay and never hang.
@@ -770,7 +808,12 @@ func TestRebuild_SlowReadsReachEveryTenant(t *testing.T) {
 	}
 
 	// A fresh pod denies the tenants it has not read yet, until a rebuild reaches them.
-	_ = s.bundleSrv.Rebuild(context.Background())
+	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("first rebuild err = %v, want the deadline", err)
+	}
+	if len(denied()) == 0 {
+		t.Fatal("every read started before the deadline, so the test does not exercise unstarted reads")
+	}
 	clock.advance(30 * time.Second)
 	for tick := 1; len(denied()) > 0; tick++ {
 		if tick == len(tenantIDs) {
@@ -816,10 +859,10 @@ func TestRebuild_EmptyVocabularyKeepsTheLimit(t *testing.T) {
 	rebuild(t, s)
 	// t0 and the registry's t1 each cross the limit and reopen once.
 	assertLogCounts(t, logs.String(), "a three-tick shared outage", map[string]int{
-		"bundle rebuild step failing":   1,
-		"bundle rebuild step recovered": 1,
-		"past the fail-closed limit":    2,
-		"allow its requests again":      2,
+		`"bundle rebuild failing"|"step":"shared read"`:   1,
+		`"bundle rebuild recovered"|"step":"shared read"`: 1,
+		"past the fail-closed limit":                      2,
+		"allow its requests again":                        2,
 	})
 }
 
@@ -1003,7 +1046,7 @@ func TestRebuild_NormalBundleAllowsWhatDenyAllDenies(t *testing.T) {
 	g.set("t0", humanGrant("t0", "u0"))
 	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
 	rebuild(t, s)
-	eval := evaluator(t, s.bundleSrv.Compiler().Get("t0").Data)
+	eval := evaluator(t, served(s, "t0").Data)
 
 	if res := checkThingRead(t, eval, humanClaims("t0", "u0", "")); !res.Allow {
 		t.Errorf("the normal bundle denied the grant holder: %s", res.Reason)

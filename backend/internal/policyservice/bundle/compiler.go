@@ -473,6 +473,9 @@ func (c *Compiler) GetGateway() *CachedBundle {
 	return c.gatewayBundle
 }
 
+// ReplaceRoutes swaps the route table every later compile reads for regs.
+func (c *Compiler) ReplaceRoutes(regs []*routes.Registration) { c.routes.Replace(regs) }
+
 // RouteTenantIDs returns the distinct tenant IDs that have tenant-scoped route
 // registrations in the route store. Used by knownTenantIDs to include tenants
 // with routes but no grants in the gateway bundle.
