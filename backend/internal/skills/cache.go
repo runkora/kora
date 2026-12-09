@@ -93,25 +93,21 @@ func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHe
 	if err := c.set(ctx, cacheKey(m, "search", head.SHA), search, c.retention()); err != nil {
 		return err
 	}
-	paths := make([]string, len(index))
-	for i, skill := range index {
-		paths[i] = skill.Path
-	}
-	return c.KeepCommit(ctx, m, head, paths)
+	return c.KeepCommit(ctx, m, head, index)
 }
 
 // KeepCommit stores a head whose commit is unchanged and resets the retention
-// of the commit's index, search and skill keys at paths, so content in use
-// outlives each check.
-func (c *Cache) KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
+// of the commit's index, search and skill keys, so content in use outlives
+// each check.
+func (c *Cache) KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill) error {
 	if err := c.setHead(ctx, m, head); err != nil {
 		return err
 	}
 	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.PExpire(ctx, cacheKey(m, "index", head.SHA), c.retention())
 		p.PExpire(ctx, cacheKey(m, "search", head.SHA), c.retention())
-		for _, path := range paths {
-			p.PExpire(ctx, cacheKey(m, "skill", head.SHA, path), c.retention())
+		for _, skill := range index {
+			p.PExpire(ctx, cacheKey(m, "skill", head.SHA, skill.Path), c.retention())
 		}
 		return nil
 	})

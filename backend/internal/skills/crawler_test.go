@@ -263,8 +263,8 @@ func TestCrawl_Errors(t *testing.T) {
 	}
 }
 
-// A skill is read whole at the commit. A file that is not text, or longer
-// than its tree size, is left out; an outage fails the read.
+// A skill is read whole at the commit. A file that is missing, not text, or
+// longer than its tree size is left out; an outage fails the read.
 func TestFetchSkill(t *testing.T) {
 	g := repo(map[string]string{
 		"skills/pdf/SKILL.md": "body", "skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01",
@@ -273,7 +273,7 @@ func TestFetchSkill(t *testing.T) {
 	c := NewCrawler(g, testLimits, discard())
 	m := testMarketplace(t, "example", "m")
 	skill := indexedSkill{SkillSummary: SkillSummary{Path: "skills/pdf"}, Size: 4, Files: []SkillFileInfo{
-		{Path: "a.md", Size: 1}, {Path: "bin.json", Size: 2}, {Path: "long.md", Size: 4},
+		{Path: "a.md", Size: 1}, {Path: "bin.json", Size: 2}, {Path: "long.md", Size: 4}, {Path: "gone.md", Size: 1},
 	}}
 
 	got, err := c.FetchSkill(context.Background(), m, testSHA, skill)

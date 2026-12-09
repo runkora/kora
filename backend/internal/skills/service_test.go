@@ -747,6 +747,14 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 10); err != nil || page.Total != 1 || crawler.crawls != 3 {
 		t.Errorf("evicted search = %d, %v after %d crawls, want a new crawl", page.Total, err, crawler.crawls)
 	}
+
+	// While a failure is cached, an evicted index returns it without calling GitHub.
+	store.failures[cacheKey(m, "failure")] = crawlFailure{Source: m.source(), Transient: true}
+	delete(store.indexes, cacheKey(m, "index", testSHA))
+	resolves := crawler.resolves
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) || crawler.resolves != resolves {
+		t.Errorf("evicted index with a cached failure = %v after %d new reads, want ErrGitHubFailure and none", err, crawler.resolves-resolves)
+	}
 }
 
 // While GitHub fails, an expired head is still served.
