@@ -255,6 +255,13 @@ type AgentSpec struct {
 	// +listType=map
 	// +listMapKey=name
 	Environments []AgentEnvironment `json:"environments,omitempty"`
+	// Bundles are the SkillBundle names whose skills every run of the agent
+	// starts with. A name with no bundle is kept and skipped.
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=50
+	// +kubebuilder:validation:items:MaxLength=63
+	// +optional
+	Bundles []string `json:"bundles,omitempty"`
 	// +optional
 	Connectivity Connectivity `json:"connectivity,omitzero"`
 	// +listType=map

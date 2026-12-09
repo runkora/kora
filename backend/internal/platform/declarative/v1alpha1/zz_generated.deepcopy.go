@@ -107,6 +107,11 @@ func (in *AgentSpec) DeepCopyInto(out *AgentSpec) {
 		*out = make([]AgentEnvironment, len(*in))
 		copy(*out, *in)
 	}
+	if in.Bundles != nil {
+		in, out := &in.Bundles, &out.Bundles
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	in.Connectivity.DeepCopyInto(&out.Connectivity)
 	if in.Connectors != nil {
 		in, out := &in.Connectors, &out.Connectors

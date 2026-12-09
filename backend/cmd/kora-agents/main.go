@@ -24,6 +24,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -326,6 +327,9 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	k8s.SetScopeResolver(resolver)
 	atSvc.SetEnvironmentLookup(repo)
 	atSvc.SetScopeResolver(resolver)
+	if url := cfg.Platform.SkillsServiceURL; url != "" {
+		atSvc.SetBundleSource(skillsclient.NewClient(url, selfToken, logger))
+	}
 	envSvc.SetScopeResolver(resolver)
 	// An autonomous agent's grant may not exceed the scopes of whoever creates or changes it.
 	atSvc.SetCallerScopes(pc)
