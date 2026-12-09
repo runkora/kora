@@ -84,7 +84,7 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 `kora-builder` and the roles above it hold `skills:bundles:write`. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
 
-kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit. These skills do not count against `fileCacheBytesPerMarketplace`.
+A bundle holds up to 50 skills. kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. The bundled skills of the commit served before are dropped 15 minutes after the new commit is read.
 
 ## Limits
 
@@ -97,6 +97,7 @@ Platform teams can cap how much of each repository kora reads with `skillsServic
 | `bytesPerFile` | 128 KiB | The size of one file |
 | `skillMdBytesPerMarketplace` | 8 MiB | Every `SKILL.md` in a marketplace together |
 | `fileCacheBytesPerMarketplace` | 32 MiB | Browsed skills cached per marketplace commit. A skill past it is still served, without caching |
+| `bundleCacheBytesPerMarketplace` | 128 MiB | Bundled skills cached per marketplace commit. A skill past it is still served, without caching |
 
 kora caches each marketplace for 12 hours, then checks whether its branch has a new commit. It only reads the repository again when it does.
 

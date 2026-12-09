@@ -155,7 +155,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
 	}, logger)
-	cache := skills.NewCache(redis, sc.Current.CacheTTL(), sc.Current.FailureTTL(), limits.FileCacheBytesPerMarketplace)
+	cache := skills.NewCache(redis, sc.Current.CacheTTL(), sc.Current.FailureTTL(), limits.FileCacheBytesPerMarketplace, limits.BundleCacheBytesPerMarketplace)
 
 	pol := policy.NewEvaluator(
 		sc.Current.Policy.BundleEndpoint,

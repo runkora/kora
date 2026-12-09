@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -62,10 +63,20 @@ type memStore struct {
 	kept        [][]string
 	indexReads  int
 	searchReads int
-	// full makes every commit's budget spent.
-	full bool
-	// bundled holds the keys written outside the budget.
+	// full and bundleFull make every commit's browsed or bundled budget spent.
+	full       bool
+	bundleFull bool
+	// bundled holds the keys written against the bundle budget.
 	bundled []string
+	// expired holds each ExpireSkills call as "<sha> <paths>".
+	expired []string
+}
+
+func (s *memStore) ExpireSkills(_ context.Context, _ *Marketplace, sha string, paths []string, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expired = append(s.expired, sha+" "+strings.Join(paths, ","))
+	return nil
 }
 
 func (s *memStore) SetBundledSkill(_ context.Context, m *Marketplace, sha, path string, skill skillContent) error {
@@ -90,9 +101,12 @@ func (f fakeBundles) BundledPaths(_ context.Context, tenantID, marketplace strin
 	return f[tenantID+"/"+marketplace], nil
 }
 
-func (s *memStore) Fits(context.Context, *Marketplace, string, int64) (bool, error) {
+func (s *memStore) Fits(_ context.Context, _ *Marketplace, _ string, _ int64, bundled bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if bundled {
+		return !s.bundleFull, nil
+	}
 	return !s.full, nil
 }
 

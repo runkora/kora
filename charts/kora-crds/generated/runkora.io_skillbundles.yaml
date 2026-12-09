@@ -86,7 +86,7 @@ spec:
                   - marketplace
                   - path
                   type: object
-                maxItems: 100
+                maxItems: 50
                 type: array
                 x-kubernetes-list-map-keys:
                 - marketplace

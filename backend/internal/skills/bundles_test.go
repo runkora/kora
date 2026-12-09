@@ -5,16 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
-	"github.com/runkora/kora/backend/internal/platform/declarative"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
@@ -283,6 +286,75 @@ func TestService_BundledFillsSkipTheBudget(t *testing.T) {
 	}
 	if keys := store.bundledKeys(); len(keys) != 2 || keys[1] != want {
 		t.Errorf("a browse of a bundled skill over the budget cached %v, want it filled again", keys)
+	}
+}
+
+// Bundled skills past the bundle budget are served and not cached.
+func TestService_BundleBudgetSpent(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	svc, _, store := newTestService(t, sampleRepo(), m)
+	svc.background = inPlace
+	svc.WithBundles(fakeBundles{"example/team-skills": {"skills/pdf"}})
+	store.bundleFull = true
+
+	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	skill, err := svc.GetSkill(context.Background(), "example", "team-skills", "skills/pdf")
+	if err != nil || skill.Content == "" {
+		t.Fatalf("GetSkill = %+v, %v, want it served", skill, err)
+	}
+	if keys := store.bundledKeys(); len(keys) != 0 {
+		t.Errorf("cached past the bundle budget: %v", keys)
+	}
+}
+
+// A new commit shortens the previous commit's bundled skill keys.
+func TestService_NewCommitExpiresPreviousBundledSkills(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
+	svc.background = inPlace
+	svc.WithBundles(fakeBundles{"example/team-skills": {"skills/pdf"}})
+	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.expired) != 0 {
+		t.Errorf("a first crawl expired %v", store.expired)
+	}
+	store.moveCommit(m, "old")
+	store.expire(m, func(h *marketplaceHead) { h.RefETag = "" })
+	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"old skills/pdf"}; !slices.Equal(store.expired, want) {
+		t.Errorf("expired = %v, want %v", store.expired, want)
+	}
+}
+
+func TestBundleSkillCap(t *testing.T) {
+	skills := make([]SkillRef, maxBundleSkills+1)
+	for i := range skills {
+		skills[i] = ref(fmt.Sprintf("skills/s%d", i))
+	}
+	bs, _, _ := newBundleService(t)
+	if _, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: skills}); !errors.Is(err, ErrInvalidBundle) {
+		t.Errorf("API create of %d skills = %v, want ErrInvalidBundle", len(skills), err)
+	}
+	if _, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: skills[:maxBundleSkills]}); err != nil {
+		t.Errorf("API create of %d skills = %v", maxBundleSkills, err)
+	}
+	spec := v1alpha1.SkillBundleSpec{Name: "B"}
+	for _, s := range skills {
+		spec.Skills = append(spec.Skills, v1alpha1.SkillBundleSkill{Marketplace: s.Marketplace, Path: s.Path})
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewBundleApplier(newMemBundles(), bs.registry, &recordingFiller{})
+	res, err := a.Apply(context.Background(), declarative.Item{TenantID: "example", Name: "b", UID: "u", Spec: raw})
+	if err != nil || res.Outcome != declarative.OutcomeInvalid {
+		t.Errorf("declared bundle of %d skills = %+v, %v, want Invalid", len(skills), res, err)
 	}
 }
 

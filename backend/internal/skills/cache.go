@@ -19,7 +19,7 @@ import (
 
 // Cache is the Redis skill cache. Every key carries the tenant ID:
 //
-//	skills:{tenant}:{slug}:head                 hash: state (marketplaceHead), skillBytes:{sha} (fill budget)
+//	skills:{tenant}:{slug}:head                 hash: state (marketplaceHead), skillBytes:{sha} and bundleBytes:{sha} (fill budgets)
 //	skills:{tenant}:{slug}:index:{sha}          []indexedSkill
 //	skills:{tenant}:{slug}:search:{sha}         lowercased search fields by skill path
 //	skills:{tenant}:{slug}:skill:{sha}:{path}   gzip-compressed skillContent
@@ -28,15 +28,17 @@ type Cache struct {
 	redis      *storage.RedisClient
 	ttl        time.Duration
 	failureTTL time.Duration
-	// fileBudget caps the stored bytes of skills cached per Marketplace and commit. Zero is no cap.
-	fileBudget int64
+	// fileBudget and bundleBudget cap the stored bytes of browsed and of
+	// bundled skills cached per Marketplace and commit. Zero is no cap.
+	fileBudget   int64
+	bundleBudget int64
 }
 
 // NewCache returns a Cache whose commits are checked after ttl, whose failed
 // crawls expire after failureTTL, and that caches at most fileBudget bytes of
-// skills per Marketplace and commit.
-func NewCache(redis *storage.RedisClient, ttl, failureTTL time.Duration, fileBudget int64) *Cache {
-	return &Cache{redis: redis, ttl: ttl, failureTTL: failureTTL, fileBudget: fileBudget}
+// browsed skills and bundleBudget bytes of bundled skills per Marketplace and commit.
+func NewCache(redis *storage.RedisClient, ttl, failureTTL time.Duration, fileBudget, bundleBudget int64) *Cache {
+	return &Cache{redis: redis, ttl: ttl, failureTTL: failureTTL, fileBudget: fileBudget, bundleBudget: bundleBudget}
 }
 
 // commitRetention is how many cache TTLs a commit's entries are kept for, so
@@ -46,8 +48,19 @@ const commitRetention = 2
 // headState is the head hash field that holds the marketplaceHead.
 const headState = "state"
 
-// budgetField is the head hash field that counts the bytes of skills cached at sha.
+// budgetField is the head hash field that counts the bytes of browsed skills cached at sha.
 func budgetField(sha string) string { return "skillBytes:" + sha }
+
+// bundleBudgetField is the head hash field that counts the bytes of bundled skills cached at sha.
+func bundleBudgetField(sha string) string { return "bundleBytes:" + sha }
+
+// budget is the counter field and cap of a browsed or a bundled fill at sha.
+func (c *Cache) budget(sha string, bundled bool) (string, int64) {
+	if bundled {
+		return bundleBudgetField(sha), c.bundleBudget
+	}
+	return budgetField(sha), c.fileBudget
+}
 
 func cacheKey(m *Marketplace, parts ...string) string {
 	var key strings.Builder
@@ -129,7 +142,9 @@ func (c *Cache) setHead(ctx context.Context, m *Marketplace, head marketplaceHea
 	if err != nil {
 		return fmt.Errorf("cache get %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
-	stale := slices.DeleteFunc(fields, func(f string) bool { return f == headState || f == budgetField(head.SHA) })
+	stale := slices.DeleteFunc(fields, func(f string) bool {
+		return f == headState || f == budgetField(head.SHA) || f == bundleBudgetField(head.SHA)
+	})
 	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
 		if len(stale) > 0 {
 			p.HDel(ctx, key, stale...)
@@ -159,19 +174,33 @@ func (c *Cache) GetSkill(ctx context.Context, m *Marketplace, sha, path string) 
 	return skill, ok, err
 }
 
-// SetSkill caches every file of the skill at path and sha, gzip-compressed. A
-// browsed skill that would take the commit past fileBudget, counted in stored
-// bytes, is not cached, so one Marketplace cannot fill the shared Redis.
+// SetSkill caches every file of a browsed skill at path and sha,
+// gzip-compressed. A skill that would take the commit past fileBudget, counted
+// in stored bytes, is not cached, so one Marketplace cannot fill the shared Redis.
 func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error {
-	if c.fileBudget == 0 {
-		return c.SetBundledSkill(ctx, m, sha, path, skill)
-	}
+	return c.setSkill(ctx, m, sha, path, skill, false)
+}
+
+// SetBundledSkill caches a skill a bundle references like SetSkill, against
+// bundleBudget instead of fileBudget.
+func (c *Cache) SetBundledSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+	return c.setSkill(ctx, m, sha, path, skill, true)
+}
+
+func (c *Cache) setSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent, bundled bool) error {
 	key := cacheKey(m, "skill", sha, path)
 	data, err := gzipJSON(skill)
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
 	}
-	ttl, ok, err := c.chargeBudget(ctx, m, sha, int64(len(data)))
+	field, limit := c.budget(sha, bundled)
+	if limit == 0 {
+		if err = c.redis.Set(ctx, key, data, c.retention()); err != nil {
+			return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+		}
+		return nil
+	}
+	ttl, ok, err := c.chargeBudget(ctx, m, field, limit, int64(len(data)))
 	if err != nil || !ok {
 		return err
 	}
@@ -183,7 +212,7 @@ func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, 
 		refund = int64(len(data))
 	}
 	if refund > 0 {
-		if rerr := c.redis.Client().HIncrBy(ctx, cacheKey(m, "head"), budgetField(sha), -refund).Err(); rerr != nil {
+		if rerr := c.redis.Client().HIncrBy(ctx, cacheKey(m, "head"), field, -refund).Err(); rerr != nil {
 			return fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, rerr)
 		}
 	}
@@ -193,46 +222,48 @@ func (c *Cache) SetSkill(ctx context.Context, m *Marketplace, sha, path string, 
 	return nil
 }
 
-// SetBundledSkill caches every file of a skill a bundle references,
-// gzip-compressed and outside fileBudget, for the commit's retention.
-func (c *Cache) SetBundledSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error {
-	key := cacheKey(m, "skill", sha, path)
-	data, err := gzipJSON(skill)
-	if err != nil {
-		return fmt.Errorf("cache encode %q: %w", key, err)
+// Fits reports whether size more bytes fit the commit's browsed or bundled
+// budget. It is checked before a fill so an uncacheable skill is not read
+// whole; SetSkill and SetBundledSkill enforce the budget.
+func (c *Cache) Fits(ctx context.Context, m *Marketplace, sha string, size int64, bundled bool) (bool, error) {
+	field, limit := c.budget(sha, bundled)
+	if limit == 0 {
+		return true, nil
 	}
-	if err = c.redis.Set(ctx, key, data, c.retention()); err != nil {
-		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	key := cacheKey(m, "head")
+	used, err := c.redis.Client().HGet(ctx, key, field).Int64()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return false, fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return used+size <= limit, nil
+}
+
+// ExpireSkills shortens the lifetime of the skill keys at sha and paths to
+// ttl, for a commit a Marketplace no longer serves.
+func (c *Cache) ExpireSkills(ctx context.Context, m *Marketplace, sha string, paths []string, ttl time.Duration) error {
+	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+		for _, path := range paths {
+			p.PExpire(ctx, cacheKey(m, "skill", sha, path), ttl)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("cache expire %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
 	}
 	return nil
 }
 
-// Fits reports whether size more bytes fit the commit's budget. It is checked
-// before a fill so an uncacheable skill is not read whole; SetSkill enforces
-// the budget.
-func (c *Cache) Fits(ctx context.Context, m *Marketplace, sha string, size int64) (bool, error) {
-	if c.fileBudget == 0 {
-		return true, nil
-	}
+// chargeBudget adds size to field in m's head and reports whether it stays
+// within limit, with the head's remaining lifetime for the skill entry, so no
+// skill outlives the counter that charged it.
+func (c *Cache) chargeBudget(ctx context.Context, m *Marketplace, field string, limit, size int64) (time.Duration, bool, error) {
 	key := cacheKey(m, "head")
-	used, err := c.redis.Client().HGet(ctx, key, budgetField(sha)).Int64()
-	if err != nil && !errors.Is(err, redis.Nil) {
-		return false, fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	return used+size <= c.fileBudget, nil
-}
-
-// chargeBudget adds size to the commit's counter in m's head and reports
-// whether it fits, with the head's remaining lifetime for the skill entry, so
-// no skill outlives the counter that charged it.
-func (c *Cache) chargeBudget(ctx context.Context, m *Marketplace, sha string, size int64) (time.Duration, bool, error) {
-	key, field := cacheKey(m, "head"), budgetField(sha)
 	rc := c.redis.Client()
 	used, err := rc.HIncrBy(ctx, key, field, size).Result()
 	if err != nil {
 		return 0, false, fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
-	if used > c.fileBudget {
+	if used > limit {
 		if err = rc.HIncrBy(ctx, key, field, -size).Err(); err != nil {
 			return 0, false, fmt.Errorf("cache budget %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 		}

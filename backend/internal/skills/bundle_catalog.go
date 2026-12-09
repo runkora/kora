@@ -3,6 +3,7 @@ package skills
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -87,18 +88,28 @@ func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []Skill
 	}
 }
 
+// staleCommitTTL is how long the bundled skills of a commit a Marketplace no
+// longer serves are kept, for run starts that resolved the commit just before.
+const staleCommitTTL = 15 * time.Minute
+
 // fillCommit caches every skill the tenant's bundles reference in m at the
-// commit a crawl just stored.
-func (s *Service) fillCommit(ctx context.Context, m *Marketplace, sv served) {
+// commit a crawl just stored, and expires those skills at previous soon.
+func (s *Service) fillCommit(ctx context.Context, m *Marketplace, sv served, previous string) {
 	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
 	if err != nil {
 		s.logFillFailure(ctx, m, "", err)
 		return
 	}
+	if previous != "" && len(paths) > 0 {
+		if err := s.cache.ExpireSkills(ctx, m, previous, paths, staleCommitTTL); err != nil {
+			s.logFillFailure(ctx, m, "", err)
+		}
+	}
 	s.fillPaths(ctx, m, sv, paths)
 }
 
-// fillPaths fills each path of sv's index that is not cached at its commit.
+// fillPaths fills each path of sv's index that is not cached at its commit. A
+// skill past the commit's bundle budget is left to be read on each use.
 func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, paths []string) {
 	for _, skill := range sv.index {
 		if !slices.Contains(paths, skill.Path) {
@@ -106,6 +117,13 @@ func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, path
 		}
 		cached, ok, err := s.cache.GetSkill(ctx, m, sv.head.SHA, skill.Path)
 		if err == nil && ok && cached.Limits == sv.head.Limits {
+			continue
+		}
+		fits, err := s.cache.Fits(ctx, m, sv.head.SHA, skill.bytes(), true)
+		if err != nil || !fits {
+			if err != nil {
+				s.logFillFailure(ctx, m, skill.Path, err)
+			}
 			continue
 		}
 		if _, err := s.fillShared(ctx, m, sv.head, skill, true); err != nil {

@@ -47,7 +47,8 @@ type skillStore interface {
 	GetSkill(ctx context.Context, m *Marketplace, sha, path string) (skillContent, bool, error)
 	SetSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error
 	SetBundledSkill(ctx context.Context, m *Marketplace, sha, path string, skill skillContent) error
-	Fits(ctx context.Context, m *Marketplace, sha string, size int64) (bool, error)
+	Fits(ctx context.Context, m *Marketplace, sha string, size int64, bundled bool) (bool, error)
+	ExpireSkills(ctx context.Context, m *Marketplace, sha string, paths []string, ttl time.Duration) error
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
 }
@@ -325,17 +326,15 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path, file string) 
 	}
 	sha := sv.head.SHA
 	bundled := s.isBundled(ctx, m, path)
-	if !bundled {
-		fits, err := s.cache.Fits(ctx, m, sha, sv.index[i].bytes())
-		if err != nil {
-			return nil, "", skillContent{}, err
-		}
-		// A skill over the commit's budget is never cached, so a view reads only
-		// what it shows and repeated views cost one GitHub call each.
-		if !fits {
-			part, partErr := s.readPart(ctx, m, sha, sv.index[i], file)
-			return m, sha, part, partErr
-		}
+	fits, err := s.cache.Fits(ctx, m, sha, sv.index[i].bytes(), bundled)
+	if err != nil {
+		return nil, "", skillContent{}, err
+	}
+	// A skill over the commit's budget is never cached, so a view reads only
+	// what it shows and repeated views cost one GitHub call each.
+	if !fits {
+		part, partErr := s.readPart(ctx, m, sha, sv.index[i], file)
+		return m, sha, part, partErr
 	}
 	content, err := s.fillShared(ctx, m, sv.head, sv.index[i], bundled)
 	if err != nil {
@@ -601,6 +600,11 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 		sv.index[i] = indexedSkill{SkillSummary: summarize(m.Slug, r), Size: int64(len(r.Content)), Files: r.Files}
 		sv.search[r.Path] = searchFields(r)
 	}
+	// The commit served before this crawl, whose bundled skills are dropped soon after.
+	var previous string
+	if prev, ok, err := s.cache.GetHead(ctx, m); err == nil && ok && prev.SHA != sv.head.SHA {
+		previous = prev.SHA
+	}
 	if err := s.cache.SetCrawl(ctx, m, sv.head, sv.index, sv.search); err != nil {
 		s.logger.Warn(ctx, "failed to cache skill marketplace", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 		return sv
@@ -608,7 +612,7 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 	if s.bundles != nil {
 		// The crawl returns now; the bundled skills fill behind it.
 		ctx := context.WithoutCancel(ctx)
-		s.background(func() { s.fillCommit(ctx, m, sv) })
+		s.background(func() { s.fillCommit(ctx, m, sv, previous) })
 	}
 	return sv
 }
