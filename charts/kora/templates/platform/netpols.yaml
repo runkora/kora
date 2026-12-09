@@ -541,8 +541,6 @@ spec:
         # kora-events: the event read API and stream.
         - port: 8099
           protocol: TCP
-        - port: 9090
-          protocol: TCP
         - port: 15006
           protocol: TCP
         - port: 15008
