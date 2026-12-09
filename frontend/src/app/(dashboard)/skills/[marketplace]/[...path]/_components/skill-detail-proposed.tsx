@@ -319,20 +319,13 @@ function AddToBundle({
   );
 }
 
-const dot = (
-  <Text as="span" size="supporting" color="subtle">
-    ·
-  </Text>
-);
-
-/** The agent header's mono identifier line: name, Marketplace repository, version. */
+/** The agent header's mono identifier line: name, Marketplace repository, version, separated by gaps. */
 function IdentifierLine({ skill }: { skill: Skill }) {
   return (
-    <Stack direction="horizontal" align="center" gap="snug" wrap>
+    <Stack direction="horizontal" align="center" gap="relaxed" wrap>
       <Text as="span" mono size="supporting" color="subtle">
         {skill.name}
       </Text>
-      {dot}
       <Stack direction="horizontal" align="center" gap="tight">
         <Icon name="github" size="xs" color="subtle" label="" />
         <Text as="span" mono size="supporting" color="subtle">
@@ -340,12 +333,9 @@ function IdentifierLine({ skill }: { skill: Skill }) {
         </Text>
       </Stack>
       {skill.version && (
-        <>
-          {dot}
-          <Text as="span" mono size="supporting" color="subtle">
-            v{skill.version}
-          </Text>
-        </>
+        <Text as="span" mono size="supporting" color="subtle">
+          v{skill.version}
+        </Text>
       )}
     </Stack>
   );
@@ -379,7 +369,7 @@ function SkillMdCard({ content, fill }: { content: string; fill?: boolean }) {
         <CardHeader
           compact
           title={SKILL_MD}
-          description={`${formatBytes(bytes)} · ${lines} lines`}
+          description={`${formatBytes(bytes)}, ${lines} lines`}
           divider
           action={
             <Stack direction="horizontal" align="center" gap="snug">
