@@ -1,0 +1,151 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"unicode"
+
+	sandboxfolder "github.com/runkora/kora/backend/internal/agents/sandbox/folder"
+	"sigs.k8s.io/yaml"
+)
+
+// repoSkillPatterns match the skills of each repository in the sandbox folder
+// (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+var repoSkillPatterns = []string{"*/.claude/skills/*/SKILL.md", "*/.agents/skills/*/SKILL.md"}
+
+const (
+	// maxSkillsPerCommand bounds the SKILL.md files one command reads. The rest are read after the next command.
+	maxSkillsPerCommand = 50
+	// maxSkillFileBytes bounds the read of one SKILL.md. The frontmatter is at the top.
+	maxSkillFileBytes = 64 << 10
+)
+
+// skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
+type skillAnnouncer struct {
+	dir       string
+	mu        sync.Mutex
+	announced map[string]bool
+}
+
+// newSkillAnnouncer returns nil without a workspace, which announces nothing.
+func newSkillAnnouncer(workspace string) *skillAnnouncer {
+	if workspace == "" {
+		return nil
+	}
+	return &skillAnnouncer{dir: filepath.Join(workspace, sandboxfolder.Dir), announced: map[string]bool{}}
+}
+
+// announce returns the skills not announced yet, as text to append to a command's output.
+func (a *skillAnnouncer) announce() string {
+	if a == nil {
+		return ""
+	}
+	var paths []string
+	for _, pattern := range repoSkillPatterns {
+		// Glob fails only on a malformed pattern.
+		matches, _ := filepath.Glob(filepath.Join(a.dir, pattern))
+		paths = append(paths, matches...)
+	}
+	// Sorted paths keep each repository's skills together and the order stable.
+	sort.Strings(paths)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var b strings.Builder
+	repo, read := "", 0
+	for _, path := range paths {
+		if a.announced[path] {
+			continue
+		}
+		if read == maxSkillsPerCommand {
+			break
+		}
+		read++
+		a.announced[path] = true
+		// A control character in the path, such as a newline in a folder name, could forge announcement lines.
+		if strings.ContainsFunc(path, unicode.IsControl) {
+			continue
+		}
+		name, description, ok := readSkillFrontmatter(path)
+		if !ok {
+			continue
+		}
+		rel, _ := filepath.Rel(a.dir, path)
+		if r, _, _ := strings.Cut(rel, string(filepath.Separator)); r != repo {
+			repo = r
+			fmt.Fprintf(&b, "\nSkills found in %s:\n", repo)
+		}
+		fmt.Fprintf(&b, "- %s: %s (file: %s)\n", name, description, path)
+	}
+	return b.String()
+}
+
+// readSkillFrontmatter reads name and description from a SKILL.md's YAML frontmatter.
+// It reports false for a file without both.
+func readSkillFrontmatter(path string) (name, description string, ok bool) {
+	// O_NONBLOCK keeps a FIFO from blocking the open, and only a regular file is read.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", "", false
+	}
+	defer func() { _ = f.Close() }()
+	if fi, statErr := f.Stat(); statErr != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
+	head, err := io.ReadAll(io.LimitReader(f, maxSkillFileBytes))
+	if err != nil {
+		return "", "", false
+	}
+	block, ok := frontmatterBlock(string(head))
+	if !ok {
+		return "", "", false
+	}
+	var fm struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	// Hand-written frontmatter is often not strict YAML, as in "description: Use when: ...".
+	// Then the single-line values are used.
+	if err := yaml.Unmarshal([]byte(block), &fm); err != nil {
+		fm.Name, fm.Description = lineValue(block, "name"), lineValue(block, "description")
+	}
+	name, description = oneLine(fm.Name), oneLine(fm.Description)
+	return name, description, name != "" && description != ""
+}
+
+// frontmatterBlock returns the text between an opening "---" line and the next "---" line.
+func frontmatterBlock(s string) (string, bool) {
+	lines := strings.Split(strings.TrimPrefix(s, "\ufeff"), "\n")
+	if strings.TrimSpace(lines[0]) != "---" {
+		return "", false
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimSpace(lines[i]) == "---" {
+			return strings.Join(lines[1:i], "\n"), true
+		}
+	}
+	return "", false
+}
+
+// lineValue returns the value of an unindented "key: value" line, without surrounding quotes.
+func lineValue(block, key string) string {
+	for line := range strings.SplitSeq(block, "\n") {
+		if v, ok := strings.CutPrefix(line, key+":"); ok {
+			v = strings.TrimSpace(v)
+			if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+				v = v[1 : len(v)-1]
+			}
+			return v
+		}
+	}
+	return ""
+}
+
+// oneLine collapses all whitespace, newlines included, to single spaces.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

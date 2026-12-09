@@ -73,7 +73,7 @@ func main() {
 		grpc.StreamInterceptor(requireExecTokenStream(execToken)),
 		grpc.UnaryInterceptor(requireExecTokenUnary(execToken)),
 	)
-	execpb.RegisterExecServiceServer(srv, &execServer{})
+	execpb.RegisterExecServiceServer(srv, &execServer{skills: newSkillAnnouncer(os.Getenv("WORKSPACE"))})
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
@@ -122,6 +122,7 @@ func requireExecTokenUnary(want string) grpc.UnaryServerInterceptor {
 
 type execServer struct {
 	execpb.UnimplementedExecServiceServer
+	skills *skillAnnouncer
 }
 
 func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStreamingServer[execpb.ExecuteResponse]) error {
@@ -175,6 +176,16 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 			exitCode = exitErr.ExitCode()
 		} else {
 			return err
+		}
+	}
+
+	// Repository skills the command brought in follow its output (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	// An interrupted command announces nothing, so its skills follow the next command.
+	if stream.Context().Err() == nil {
+		if a := s.skills.announce(); a != "" {
+			if err := out.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(a)}}); err != nil {
+				return err
+			}
 		}
 	}
 
