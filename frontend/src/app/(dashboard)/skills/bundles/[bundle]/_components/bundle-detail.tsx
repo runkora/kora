@@ -30,6 +30,7 @@ import { SkillNameCell, bundleSkillDescription } from '../../../_components/bund
 import { BundleWizard } from '../../../_components/bundle-wizard';
 import {
   BUNDLES_WRITE_SCOPE,
+  SHOWN_BUNDLE_AGENTS,
   bundleSkillTitle,
   isDeclared,
   skillKey,
@@ -129,9 +130,11 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
             <Link href={APP_ROUTES.agents.detail(agent.slug)}>{agent.name}</Link>
           </Anchor>
         </Text>
-        <Text as="span" size="caption" color="muted">
-          {agent.lastRunAt ? `Last run ${relativeTime(agent.lastRunAt)}` : 'No runs yet'}
-        </Text>
+        {agent.lastRunAt !== undefined && (
+          <Text as="span" size="caption" color="muted">
+            {agent.lastRunAt ? `Last run ${relativeTime(agent.lastRunAt)}` : 'No runs yet'}
+          </Text>
+        )}
       </Stack>
       <Stack shrink={false} noWrap>
         <StatusBadge status={AGENT_STATUS[agent.state]} label={AGENT_STATUS_LABEL[agent.state]} />
@@ -140,12 +143,9 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
   );
 }
 
-/** Agents shown before "+N more". */
-const SHOWN_AGENTS = 8;
-
 function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
   const [all, setAll] = useState(false);
-  const shown = all ? agents : agents?.slice(0, SHOWN_AGENTS);
+  const shown = all ? agents : agents?.slice(0, SHOWN_BUNDLE_AGENTS);
   const hidden = (agents?.length ?? 0) - (shown?.length ?? 0);
   const note = (text: string) => (
     <CardContent padded>

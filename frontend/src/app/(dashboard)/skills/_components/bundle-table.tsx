@@ -78,10 +78,11 @@ function columns(open: (b: BundleRow) => void): DataTableColumn<BundleRow>[] {
       gridWidth: '6rem',
       align: 'right',
       sortable: true,
-      sortAccessor: (b) => b.agentCount ?? 0,
+      // An unknown count, when the agents could not be read, sorts below every known one.
+      sortAccessor: (b) => b.agentCount ?? -1,
       cell: (b) => (
         <Text as="span" size="supporting" tabular color={b.agentCount ? 'foreground' : 'subtle'}>
-          {b.agentCount}
+          {b.agentCount ?? 'Unknown'}
         </Text>
       ),
     },

@@ -14,13 +14,19 @@ export interface BundleRow extends SkillBundle {
   agentCount: number | null;
 }
 
-/** An agent a bundle is assigned to. `lastRunAt` is null when it has never run or could not be read. */
+/**
+ * An agent a bundle is assigned to. `lastRunAt` is null when it has never run, and undefined when it
+ * was not read: past the agents the page shows first, or when the read failed.
+ */
 export interface BundleAgent {
   name: string;
   slug: string;
   state: AgentTypeState;
-  lastRunAt: string | null;
+  lastRunAt?: string | null;
 }
+
+/** The agents the bundle page lists before "+N more". */
+export const SHOWN_BUNDLE_AGENTS = 8;
 
 /** Creating, changing and deleting bundles needs this scope; reading them needs only skills:read. */
 export const BUNDLES_WRITE_SCOPE = 'skills:bundles:write';
