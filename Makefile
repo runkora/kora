@@ -747,7 +747,8 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@echo "$(COLOR_YELLOW)Resolving Docker container IPs...$(COLOR_RESET)"
 	@bash scripts/cluster/resolve-docker-ips.sh
 	@echo "$(COLOR_YELLOW)Applying the reference Helmfile (SPIRE, Istio, kora)...$(COLOR_RESET)"
-	@cd deploy/reference && helmfile -e local apply
+	@# A first install has nothing to diff against, and diffing it took about 90 s.
+	@cd deploy/reference && helmfile -e local apply --skip-diff-on-install
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
 	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
@@ -781,8 +782,16 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@# builds its OIDC providers at startup. It watches the ConfigMap, but the fsnotify
 	@# watcher dies with "too many open files" when the host's inotify limits are low,
 	@# leaving federated auth disabled and `make auth` failing with oidc_not_configured.
+	@# The kubelet syncs the ConfigMap volume within about 10 s (k3d-config.yaml), so
+	@# give the watcher 30 s before falling back to a restart. A hot reload logs "reloaded".
+	@# A dead watcher logs "hot-reload disabled" and goes straight to the restart.
+	@echo "  Waiting up to 30 s for kora-identity to load the tenant OIDC config..."
+	@for i in $$(seq 1 30); do \
+		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)|hot-reload disabled" && break; \
+		sleep 1; \
+	done
 	@# Restart it unless it has already initialised a provider.
-	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -q "OIDC provider initialized"; then \
+	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)"; then \
 		echo "  kora-identity has the tenant OIDC config"; \
 	else \
 		echo "$(COLOR_YELLOW)  kora-identity booted before the tenant existed; restarting it$(COLOR_RESET)"; \
@@ -813,10 +822,11 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
-	@echo "$(COLOR_YELLOW)Waiting for example workload to be ready...$(COLOR_RESET)"
-	@until kubectl get deployment kora-example -n kora-tenant-example &>/dev/null; do sleep 3; done
-	@kubectl rollout status deployment/kora-example -n kora-tenant-example --timeout=180s
-	@echo "$(COLOR_GREEN)✓ Tenant workloads deployed$(COLOR_RESET)"
+	@# The edge refuses the tenant until its OPA gateway polls a bundle that holds it.
+	@echo "$(COLOR_YELLOW)Waiting for the edge OPA gateway to load the tenant's policy...$(COLOR_RESET)"
+	@bash scripts/cluster/wait-edge-policy.sh example
+	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
+	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
 
 .PHONY: cluster-update
 cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image and restart deployments

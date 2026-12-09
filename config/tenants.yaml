@@ -36,8 +36,8 @@ tenants:
       # Dex must be reachable at this URL from the identity service process.
       # In make dev (host process): add to /etc/hosts —
       #   127.0.0.1  dex.local.runkora.io
-      # In cluster (k3d): CoreDNS is patched by dev-cluster-up.sh to resolve
-      #   dex.local.runkora.io → Docker bridge gateway IP.
+      # In cluster (k3d): the identity pod's hostAliases and the CoreDNS NodeHosts
+      #   entry from resolve-docker-ips.sh point dex.local.runkora.io at the Dex container.
       issuerURL: "https://dex.local.runkora.io:5556/dex"
       clientID: "kora-local"
       # kora-local is a public Dex client — no client secret is required.
