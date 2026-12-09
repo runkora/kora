@@ -86,7 +86,7 @@ var (
 )
 
 // StatusError is the error of a call that GitHub answered with a non-2xx status.
-// Any error statusError returns for that call matches it with errors.As.
+// Only the errors of the feedback writes in feedback.go (send) match it with errors.As.
 type StatusError struct {
 	Code int
 	Err  error
