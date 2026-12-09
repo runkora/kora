@@ -74,6 +74,7 @@ ok "kora-network:  ${SUBNET}"
 # k3s drops k3d's entries on restart, and the operator reads sandbox images from kora-registry.
 # The local domain names point at Dex and the Docker gateway, because the public records say 127.0.0.1.
 step "Patching CoreDNS NodeHosts with Docker container IPs"
+# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
 DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
 GATEWAY_IP="$(docker network inspect kora-network --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
 [[ -n "${GATEWAY_IP}" ]] || die "Could not detect the kora-network gateway: is the network created? (make dev-up)"
@@ -116,8 +117,6 @@ step "Writing deploy/reference/environments/local.generated.yaml"
 
 GENERATED="${REPO_ROOT}/deploy/reference/environments/local.generated.yaml"
 [[ -f "${GENERATED}" ]] || echo "{}" > "${GENERATED}"
-# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
-DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
 yq -i "
   .frontendHost = \"${DOMAIN}\" |
   .frontend.config.nextPublicAppUrl = \"https://${DOMAIN}:8443\" |

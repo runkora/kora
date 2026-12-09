@@ -776,8 +776,10 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@# leaving federated auth disabled and `make auth` failing with oidc_not_configured.
 	@# The kubelet syncs the ConfigMap volume within about 10 s (k3d-config.yaml), so
 	@# give the watcher 30 s before falling back to a restart. A hot reload logs "reloaded".
+	@# A dead watcher logs "hot-reload disabled" and goes straight to the restart.
+	@echo "  Waiting up to 30 s for kora-identity to load the tenant OIDC config..."
 	@for i in $$(seq 1 30); do \
-		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)" && break; \
+		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)|hot-reload disabled" && break; \
 		sleep 1; \
 	done
 	@# Restart it unless it has already initialised a provider.
