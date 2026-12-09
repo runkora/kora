@@ -1,7 +1,8 @@
 // Package bundle compiles per-tenant OPA policy bundles and serves them
 // to enforcement points (OPA sidecars and the in-process evaluator) via a polling endpoint.
 //
-// Each tenant's bundle is compiled on every grant write and cached in memory.
+// Each pod compiles every bundle from Postgres on a timer and after a write it
+// handles, and caches them in memory. Identical inputs give identical bytes.
 // The bundle contains:
 //   - policy/authz.rego         — the kora authorisation rules
 //   - policy/budget.rego        — the kora.budget enforcement rules
@@ -18,10 +19,13 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -104,6 +108,9 @@ type grantsDocument struct {
 	// ByPrincipal maps principal type, then principal id, to the positions of
 	// that principal's grants in Grants. The rego reads a principal's grants through it.
 	ByPrincipal map[string]map[string][]int `json:"by_principal"`
+	// Denied marks a tenant that has failed closed. The rego denies its
+	// authenticated-only routes too, so it gets no request through on a token alone.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // add appends a grant and indexes it under its principal.
@@ -375,8 +382,7 @@ type manifest struct {
 }
 
 type metadata struct {
-	CompiledAt string `json:"compiled_at"`
-	TenantID   string `json:"tenant_id"`
+	TenantID string `json:"tenant_id"`
 }
 
 // Compiler compiles and caches per-tenant OPA bundles.
@@ -414,9 +420,21 @@ func NewCompiler(cfg Config, routeStore *routes.Store) *Compiler {
 // user carries roles). The result is cached and replaces any prior bundle for
 // that tenant. Returns the compiled bundle bytes.
 func (c *Compiler) Compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string) (*CachedBundle, error) {
+	return c.compile(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, false)
+}
+
+// CompileDenyAll builds and caches a bundle for the tenant that denies every
+// request. It keeps the policy files and routes, holds no grants, no role
+// mappings (reserved roles included), no memberships and no budgets, and marks
+// the tenant denied for its authenticated-only routes.
+func (c *Compiler) CompileDenyAll(tenantID string, vocabEntries []*vocabulary.ScopeEntry) (*CachedBundle, error) {
+	return c.compile(tenantID, nil, vocabEntries, nil, nil, nil, true)
+}
+
+func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, denied bool) (*CachedBundle, error) {
 	globalRoutes, tenantRoutes := c.routes.RoutesForTenant(tenantID)
 	routesDoc := routesDocument{RouteScopes: globalRoutes, TenantRouteScopes: tenantRoutes}
-	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, routesDoc, c.cfg)
+	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, denied, routesDoc, c.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("build bundle for tenant %s: %w", tenantID, err)
 	}
@@ -441,6 +459,13 @@ func (c *Compiler) Get(tenantID string) *CachedBundle {
 	return c.bundles[tenantID]
 }
 
+// CachedTenantIDs returns the tenants with a cached bundle, in no particular order.
+func (c *Compiler) CachedTenantIDs() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Collect(maps.Keys(c.bundles))
+}
+
 // GetGateway returns the current cached gateway bundle, or nil if not yet compiled.
 func (c *Compiler) GetGateway() *CachedBundle {
 	c.gatewayMu.RLock()
@@ -449,7 +474,7 @@ func (c *Compiler) GetGateway() *CachedBundle {
 }
 
 // RouteTenantIDs returns the distinct tenant IDs that have tenant-scoped route
-// registrations in the route store. Used by RecompileGateway to include tenants
+// registrations in the route store. Used by knownTenantIDs to include tenants
 // with routes but no grants in the gateway bundle.
 func (c *Compiler) RouteTenantIDs() []string {
 	return c.routes.RouteTenantIDs()
@@ -460,18 +485,20 @@ func (c *Compiler) RouteTenantIDs() []string {
 // per-tenant grants/roles/routes/principal-role membership so that
 // authz_gateway.rego can enforce access for any external caller without
 // knowing the tenant at compile time. The result is cached and replaces any
-// prior gateway bundle.
+// prior gateway bundle. A tenant in denied gets no grants, no role mappings
+// (reserved roles included), no memberships and the denied flag, whatever rows are passed for it.
 func (c *Compiler) CompileGateway(
 	tenantIDs []string,
 	allGrants map[string][]*grants.Grant,
 	allRoles map[string][]*roles.RoleEntry,
 	vocabEntries []*vocabulary.ScopeEntry,
 	allPrincipalRoles map[string]map[string][]string,
+	denied map[string]bool,
 ) (*CachedBundle, error) {
 	tenantRoutes := c.routes.AllTenantRoutes()
 	globalRoutes := c.routes.GlobalRoutes()
 
-	data, revision, err := buildGatewayBundle(tenantIDs, allGrants, allRoles, vocabEntries, allPrincipalRoles, globalRoutes, tenantRoutes, c.cfg)
+	data, revision, err := buildGatewayBundle(tenantIDs, allGrants, allRoles, vocabEntries, allPrincipalRoles, denied, globalRoutes, tenantRoutes, c.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("build gateway bundle: %w", err)
 	}
@@ -621,14 +648,16 @@ func marshalPrincipalRoles(principalRoles map[string][]string) ([]byte, error) {
 	return out, nil
 }
 
-func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
-	revision := fmt.Sprintf("%s-%d", tenantID, time.Now().UnixNano())
-
+func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, denied bool, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
 	// Build grants data document, expanding each grant's scopes with their
 	// transitive requires (from the vocabulary) so both the edge OPA and upstream
 	// services authorize on the effective set.
 	requiresMap := requiresFromVocab(vocabEntries)
-	grantDoc := grantsDocument{Grants: make([]grantEntry, 0, len(tenantGrants)), ByPrincipal: map[string]map[string][]int{}}
+	grantDoc := grantsDocument{Grants: make([]grantEntry, 0, len(tenantGrants)), ByPrincipal: map[string]map[string][]int{}, Denied: denied}
+	reserved := ReservedRoles(vocabEntries)
+	if denied {
+		reserved = map[string][]string{}
+	}
 	for _, g := range tenantGrants {
 		grantDoc.add(grantEntry{
 			ID:                 g.ID,
@@ -655,7 +684,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		return nil, "", err
 	}
 
-	rolesDoc := newRolesDocument(mergeRoles(ReservedRoles(vocabEntries), roleEntries, requiresMap))
+	rolesDoc := newRolesDocument(mergeRoles(reserved, roleEntries, requiresMap))
 	rolesJSON, err := json.Marshal(rolesDoc)
 	if err != nil {
 		return nil, "", fmt.Errorf("marshal roles: %w", err)
@@ -684,22 +713,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		return nil, "", err
 	}
 
-	// Build manifest
-	mf := manifest{
-		Revision: revision,
-		Roots:    []string{"kora/authz", "kora/budget", "grants", "vocabulary", "roles", "principal_roles", "routes", "config", "budgets", "role_budgets", "tenant_budget"},
-		Metadata: &metadata{
-			CompiledAt: time.Now().UTC().Format(time.RFC3339),
-			TenantID:   tenantID,
-		},
-	}
-	manifestJSON, err := json.Marshal(mf)
-	if err != nil {
-		return nil, "", fmt.Errorf("marshal manifest: %w", err)
-	}
-
-	bundleBytes, err := writeTarGz([]tarEntry{
-		{".manifest", manifestJSON},
+	files := []tarEntry{
 		{"policy/authz.rego", []byte(authzRego)},
 		{"policy/budget.rego", []byte(budgetRego)},
 		{"grants/data.json", grantsJSON},
@@ -711,12 +725,38 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		{"budgets/data.json", budgetsJSON},
 		{"role_budgets/data.json", roleBudgetsJSON},
 		{"tenant_budget/data.json", tenantBudgetJSON},
-	})
+	}
+	revision := contentRevision(tenantID, files)
+	mf := manifest{
+		Revision: revision,
+		Roots:    []string{"kora/authz", "kora/budget", "grants", "vocabulary", "roles", "principal_roles", "routes", "config", "budgets", "role_budgets", "tenant_budget"},
+		Metadata: &metadata{TenantID: tenantID},
+	}
+	manifestJSON, err := json.Marshal(mf)
+	if err != nil {
+		return nil, "", fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	bundleBytes, err := writeTarGz(append([]tarEntry{{".manifest", manifestJSON}}, files...))
 	if err != nil {
 		return nil, "", err
 	}
 	return bundleBytes, revision, nil
 }
+
+// contentRevision returns prefix plus a SHA-256 of the bundle files. Pods with
+// the same inputs compute the same revision.
+func contentRevision(prefix string, files []tarEntry) string {
+	h := sha256.New()
+	for _, f := range files {
+		fmt.Fprintf(h, "%s\x00%d\x00", f.name, len(f.data))
+		h.Write(f.data)
+	}
+	return prefix + "-" + hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// tarModTime is the modification time of every bundle entry. A fixed time keeps the bytes identical across compiles.
+var tarModTime = time.Unix(0, 0).UTC()
 
 type tarEntry struct {
 	name string
@@ -733,7 +773,7 @@ func writeTarGz(files []tarEntry) ([]byte, error) {
 			Name:    f.name,
 			Mode:    0o644,
 			Size:    int64(len(f.data)),
-			ModTime: time.Now().UTC(),
+			ModTime: tarModTime,
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
 			return nil, fmt.Errorf("write tar header %s: %w", f.name, err)
@@ -772,12 +812,11 @@ func buildGatewayBundle(
 	allRoles map[string][]*roles.RoleEntry,
 	vocabEntries []*vocabulary.ScopeEntry,
 	allPrincipalRoles map[string]map[string][]string,
+	denied map[string]bool,
 	globalRoutes []routes.RouteScope,
 	tenantRoutes map[string][]routes.RouteScope,
 	cfg Config,
 ) ([]byte, string, error) {
-	revision := fmt.Sprintf("gateway-%d", time.Now().UnixNano())
-
 	cfgJSON, err := json.Marshal(gatewayConfigDocument{
 		JWKSURL:      cfg.JWKSURL,
 		Issuer:       cfg.Issuer,
@@ -811,8 +850,12 @@ func buildGatewayBundle(
 	requiresMap := requiresFromVocab(vocabEntries)
 	reservedRoles := ReservedRoles(vocabEntries)
 	for _, tenantID := range tenantIDs {
-		grantDoc := grantsDocument{Grants: make([]grantEntry, 0), ByPrincipal: map[string]map[string][]int{}}
-		for _, g := range allGrants[tenantID] {
+		tenantGrants, tenantRoles, tenantPrincipalRoles, tenantReserved := allGrants[tenantID], allRoles[tenantID], allPrincipalRoles[tenantID], reservedRoles
+		if denied[tenantID] {
+			tenantGrants, tenantRoles, tenantPrincipalRoles, tenantReserved = nil, nil, nil, map[string][]string{}
+		}
+		grantDoc := grantsDocument{Grants: make([]grantEntry, 0), ByPrincipal: map[string]map[string][]int{}, Denied: denied[tenantID]}
+		for _, g := range tenantGrants {
 			grantDoc.add(grantEntry{
 				ID:                 g.ID,
 				PrincipalType:      string(g.PrincipalType),
@@ -827,7 +870,7 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal grants for tenant %s: %w", tenantID, err)
 		}
 
-		gatewayRoles := newRolesDocument(mergeRoles(reservedRoles, allRoles[tenantID], requiresMap))
+		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, tenantRoles, requiresMap))
 		gatewayRoles.RoleScopes = nil
 		rolesJSON, err = json.Marshal(gatewayRoles)
 		if err != nil {
@@ -840,7 +883,7 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal routes for tenant %s: %w", tenantID, err)
 		}
 
-		principalRolesJSON, prErr := marshalPrincipalRoles(allPrincipalRoles[tenantID])
+		principalRolesJSON, prErr := marshalPrincipalRoles(tenantPrincipalRoles)
 		if prErr != nil {
 			return nil, "", fmt.Errorf("tenant %s: %w", tenantID, prErr)
 		}
@@ -854,12 +897,10 @@ func buildGatewayBundle(
 		)
 	}
 
+	revision := contentRevision("gateway", files)
 	mf := manifest{
 		Revision: revision,
 		Roots:    []string{"kora/authz_gateway", "routes", "config", "vocabulary", "tenants"},
-		Metadata: &metadata{
-			CompiledAt: time.Now().UTC().Format(time.RFC3339),
-		},
 	}
 	manifestJSON, err := json.Marshal(mf)
 	if err != nil {

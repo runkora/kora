@@ -159,7 +159,8 @@ func (c *capturingEvaluator) ListBudgets(context.Context, string) (map[policy.Bu
 func (c *capturingEvaluator) GetTenantBudget(context.Context, string) (*policy.TenantBudget, error) {
 	return nil, nil
 }
-func (c *capturingEvaluator) Start(context.Context) {}
+func (c *capturingEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+func (c *capturingEvaluator) Start(context.Context)                              {}
 
 // TestScopeEnforcement_PopulatesRunID proves the scope-enforcement path feeds
 // the stripped run prefix into policy.CheckInput.RunID so the engine can apply

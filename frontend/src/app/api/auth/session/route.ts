@@ -104,7 +104,7 @@ function decodeJwtPayload(token: string): KoraJwtPayload {
 
 // ── Scopes projection ────────────────────────────────────────────────────────
 
-/** Policy gateway response shape for GET /v1/policy/scopes. */
+/** Policy authorization API response shape for GET /v1/policy/scopes. */
 interface ScopesResponse {
   scopes: string[];
   tenant_id: string;
@@ -112,7 +112,7 @@ interface ScopesResponse {
 }
 
 /**
- * Fetches the principal's effective scope set from the policy gateway.
+ * Fetches the principal's effective scope set from the policy authorization API.
  * Fail-closed: returns an empty scope set on any error.
  */
 async function fetchScopes(accessToken: string): Promise<string[]> {

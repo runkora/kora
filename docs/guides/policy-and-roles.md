@@ -247,13 +247,15 @@ The edge OPA, the sidecar OPA, and the in-process `ScopeEnforcementMiddleware` r
 
 ### Route Storage
 
-Route registrations live in the policy service's memory. After a restart, bundles hold no routes until services re-register. The policy service must run as a single replica.
+Route registrations persist in the `policy_route_registrations` table. Every policy service replica loads the table before each bundle rebuild. A registration that falls 5 minutes behind the newest renewal is deleted. Register through `routescopes.KeepRegistered` to renew it every 30 seconds.
 
 The bundle endpoint `GET /api/v1/policy/bundles/{tenant_id}` requires a mesh identity (SPIFFE ID from the mTLS client certificate). A tenant workload may read only its own tenant's bundle, resolved from its namespace through the tenant registry, and gets 403 for any other tenant. System components may read any tenant. Keep STRICT mTLS enabled for `kora-system` in every environment.
 
 ## Propagation Timing
 
-Grant writes, role writes, and route registrations trigger a bundle recompile. The edge OPA gateway polls for a new bundle every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). A grant or role change, including a revocation, takes effect within one polling cycle.
+Grant writes, role writes, and route registrations trigger a bundle rebuild on the replica that handles them. Every replica also rebuilds all bundles from Postgres every 5 seconds, and replicas with the same data serve identical bundles. In-process evaluators poll for new bundles every 3 to 30 seconds. The edge OPA gateway polls every 15 to 30 seconds (`opaGateway.bundlePolling`), and the OPA sidecar in each tenant pod every 30 to 60 seconds (`operator.injection.opa.bundlePolling`). The replica that did not take a write serves it after its next rebuild. A grant or role change, including a revocation, takes effect within 5 seconds plus one poll interval while rebuilds succeed.
+
+A tenant whose rebuild keeps failing keeps its last bundles for `bundle.failClosedAfterSecs` (300 seconds), and from then on every request from the tenant is denied with `deny:tenant_denied` until a rebuild succeeds. A rebuild reads up to four tenants at once and stops at `bundle.rebuildTimeoutSecs` (30 seconds). A hung read fails its own tenant. A tenant whose read has not started by the deadline also fails, whether reads hang or are slow. The read order rotates each rebuild. The next rebuild starts with the first tenant the last one did not read. The timeout must be below the fail-closed limit. Set these keys and the rebuild interval, `bundle.rebuildIntervalSecs` (5 seconds), under `policyService.configOverrides` in the `cmd/policy-service` module.
 
 ## API Reference
 

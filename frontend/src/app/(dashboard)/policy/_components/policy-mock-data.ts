@@ -318,13 +318,17 @@ export const STATS: StatsResponse = {
   },
 };
 
-export const STATS_STALE: StatsResponse = {
+export const STATS_FAILING: StatsResponse = {
   ...STATS,
   bundles: {
-    tenants: [
-      { tenant_id: TENANT_ID, last_compiled_at: minutesAgo(190), status: 'stale' },
-      { tenant_id: 'ten_c41d9e77', last_compiled_at: minutesAgo(14), status: 'current' },
-    ],
+    tenants: [{ tenant_id: TENANT_ID, last_compiled_at: minutesAgo(3), status: 'failing' }],
+  },
+};
+
+export const STATS_DENIED: StatsResponse = {
+  ...STATS,
+  bundles: {
+    tenants: [{ tenant_id: TENANT_ID, last_compiled_at: minutesAgo(12), status: 'denied' }],
   },
 };
 

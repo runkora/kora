@@ -303,7 +303,7 @@ export function useAgentBuilder(params: {
 
   // ── Identity-mode create permissions ───────────────────────────────────────
   // Resolved from the session scope set the app already loads (the
-  // PermissionsProvider caches the policy gateway's effective-scope
+  // PermissionsProvider caches the policy authorization API's effective-scope
   // projection). Coverage uses the prefix-covers hierarchy, never string
   // equality: agents:types:write covers both mode-qualified children.
   const { scopes: sessionScopes, loaded: scopesLoaded } = usePermissions();

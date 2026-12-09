@@ -1,64 +1,20 @@
 package routes
 
-import "testing"
-
-// TestStore_RegisterReportsChange covers the signal the policy service uses to
-// decide whether a registration needs the bundles recompiled. Services
-// re-register on a timer, and an unchanged catalog must not look like a change.
-func TestStore_RegisterReportsChange(t *testing.T) {
-	reg := func() *Registration {
-		return &Registration{
-			Service: "inference-gateway",
-			Routes:  []RouteScope{{PathPrefix: "/v1/chat", Method: "POST", RequiredScope: "inference:invoke"}},
-			Scopes: []ScopeDeclaration{{
-				Scope:        "inference:invoke",
-				ResourceType: "inference",
-				Action:       "invoke",
-				PathSegments: []string{},
-			}},
-		}
-	}
-
-	s := NewStore()
-
-	if !s.Register(reg()) {
-		t.Error("first registration reported no change")
-	}
-	if s.Register(reg()) {
-		t.Error("identical re-registration reported a change")
-	}
-
-	withRoute := reg()
-	withRoute.Routes = append(withRoute.Routes, RouteScope{PathPrefix: "/v1/models", Method: "GET", RequiredScope: ""})
-	if !s.Register(withRoute) {
-		t.Error("added route reported no change")
-	}
-
-	withScope := withRoute
-	withScope.Scopes = []ScopeDeclaration{{
-		Scope:        "inference:invoke",
-		ResourceType: "inference",
-		Action:       "invoke",
-		PathSegments: []string{"anthropic"},
-	}}
-	if !s.Register(withScope) {
-		t.Error("changed scope declaration reported no change")
-	}
-
-	other := reg()
-	other.TenantID = "tenant-1"
-	if !s.Register(other) {
-		t.Error("first registration for a second tenant reported no change")
-	}
-}
+import (
+	"fmt"
+	"slices"
+	"testing"
+)
 
 // TestStore_RoutesForTenantKeepsTablesApart: the rego gives global routes
 // precedence, so the tenant bundle must carry them separately.
 func TestStore_RoutesForTenantKeepsTablesApart(t *testing.T) {
 	s := NewStore()
-	s.Register(&Registration{Service: "global", Routes: []RouteScope{{PathPrefix: "/g", Method: "GET"}}})
-	s.Register(&Registration{Service: "svc", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1", Method: "GET"}}})
-	s.Register(&Registration{Service: "svc", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/t2", Method: "GET"}}})
+	s.Replace([]*Registration{
+		{Service: "global", Routes: []RouteScope{{PathPrefix: "/g", Method: "GET"}}},
+		{Service: "svc", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1", Method: "GET"}}},
+		{Service: "svc", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/t2", Method: "GET"}}},
+	})
 
 	tests := []struct {
 		tenant         string
@@ -77,5 +33,44 @@ func TestStore_RoutesForTenantKeepsTablesApart(t *testing.T) {
 		if tenant == nil || len(tenant) != tc.wantTenantLen || (tc.wantTenantLen == 1 && tenant[0].PathPrefix != tc.wantTenantPath) {
 			t.Errorf("%s: tenant = %+v", tc.tenant, tenant)
 		}
+	}
+}
+
+// TestStore_KeepsTableOrder pins the route order to the snapshot order. Every
+// replica loads the table in one order and must compile the same bytes. Twenty
+// global registrations in reverse name order make a map-ordered store fail.
+// Service "a" registers both globally and for t1, and each lands in its own table.
+func TestStore_KeepsTableOrder(t *testing.T) {
+	var regs []*Registration
+	var wantGlobal []string
+	for i := 19; i >= 0; i-- {
+		prefix := fmt.Sprintf("/svc-%02d", i)
+		regs = append(regs, &Registration{Service: prefix[1:], Routes: []RouteScope{{PathPrefix: prefix, Method: "GET"}}})
+		wantGlobal = append(wantGlobal, prefix)
+	}
+	regs = append(regs,
+		&Registration{Service: "a", TenantID: "t1", Routes: []RouteScope{{PathPrefix: "/t1/a", Method: "GET"}}},
+		&Registration{Service: "a", Routes: []RouteScope{{PathPrefix: "/a", Method: "GET"}}},
+	)
+	wantGlobal = append(wantGlobal, "/a")
+	s := NewStore()
+	s.Replace(regs)
+	prefixes := func(rs []RouteScope) []string {
+		out := make([]string, len(rs))
+		for i, r := range rs {
+			out[i] = r.PathPrefix
+		}
+		return out
+	}
+
+	global, tenant := s.RoutesForTenant("t1")
+	if !slices.Equal(prefixes(global), wantGlobal) {
+		t.Errorf("global order = %v, want %v", prefixes(global), wantGlobal)
+	}
+	if want := []string{"/t1/a"}; !slices.Equal(prefixes(tenant), want) {
+		t.Errorf("tenant order = %v, want %v", prefixes(tenant), want)
+	}
+	if got := s.RouteTenantIDs(); !slices.Equal(got, []string{"t1"}) {
+		t.Errorf("RouteTenantIDs = %v, want [t1]", got)
 	}
 }

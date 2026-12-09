@@ -203,6 +203,10 @@ _principal_requires_delegation if {
 	grant.delegation_required == true
 }
 
+# A tenant that has failed closed holds no grants, and its authenticated-only
+# routes refuse every token, delegation-required agents included.
+_tenant_denied if data.tenants[_tenant_id].grants.denied == true
+
 # The token-scope leg applies only when the delegation context carries scopes —
 # v1 delegation tokens carry no scope claim (Decision 3); authority is
 # evaluated live from the agent-grant and delegator legs.
@@ -435,6 +439,7 @@ allow if {
 # must still pass its binding checks, and a delegation-required principal must
 # present a delegation.
 _authenticated_allowed if {
+	not _tenant_denied
 	_authenticated_route
 	_claims
 	not _is_delegated
@@ -442,6 +447,7 @@ _authenticated_allowed if {
 }
 
 _authenticated_allowed if {
+	not _tenant_denied
 	_authenticated_route
 	_claims
 	_is_delegated
@@ -606,6 +612,18 @@ reason := "deny:no_route_match" if {
 	not _delegation_binding_failed
 	_claims
 	not _route
+}
+
+# A failed-closed tenant is named as the reason unless a bypass, the delegation
+# or the route match decided first. A denied tenant holds no grants and no
+# roles, so no other reason rule can fire alongside this one.
+reason := "deny:tenant_denied" if {
+	_tenant_denied
+	not _is_frontend_request
+	not _is_platform_internal_path
+	not _is_self_enforced_path
+	not _delegation_binding_failed
+	_route
 }
 
 # ══ ROUTE MATCHING ════════════════════════════════════════════════════════════

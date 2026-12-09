@@ -81,7 +81,7 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("apply PolicyRole %s: %w", item.Name, err)
 	}
-	a.svc.recordRoleWrite(ctx, entry.TenantID)
+	a.svc.rebuild.Kick()
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: entry.ID, Ready: true}, nil
 }
 
@@ -91,7 +91,7 @@ func (a *RoleApplier) Delete(ctx context.Context, tenantID, name string) error {
 	if err != nil || !deleted {
 		return err
 	}
-	a.svc.recordRoleWrite(ctx, tenantID)
+	a.svc.rebuild.Kick()
 	return nil
 }
 
@@ -120,13 +120,6 @@ func (s *Service) missingScopes(ctx context.Context, scopes []string) ([]string,
 func sameDeclaredRole(stored, entry *roles.RoleEntry) bool {
 	return stored.Source == declarative.SourceCRD && stored.ResourceUID == entry.ResourceUID && stored.ResourceName == entry.ResourceName && stored.Repository == entry.Repository &&
 		slices.Equal(stored.Scopes, entry.Scopes) && reflect.DeepEqual(stored.Budget, entry.Budget)
-}
-
-// recordRoleWrite recompiles the tenant and gateway bundles after a role change.
-func (s *Service) recordRoleWrite(ctx context.Context, tenantID string) {
-	s.recordWrite(tenantID)
-	s.scheduleRecompile(ctx, tenantID)
-	s.scheduleGatewayRecompile(ctx)
 }
 
 // isDeclaredRole reports whether the tenant's role is projected from a resource.
@@ -198,8 +191,7 @@ func (s *Service) syncTenantBudgets(ctx context.Context, registry budgetRegistry
 				if err := s.tenantBudgetRepo.DeleteDeclared(ctx, tenantID); err != nil {
 					return err
 				}
-				s.recordWrite(tenantID)
-				s.scheduleRecompile(ctx, tenantID)
+				s.rebuild.Kick()
 			}
 			continue
 		}
@@ -215,8 +207,7 @@ func (s *Service) syncTenantBudgets(ctx context.Context, registry budgetRegistry
 		if err := s.tenantBudgetRepo.UpsertDeclared(ctx, &tenantbudget.TenantBudget{TenantID: tenantID, LimitUSD: b.LimitUSD, ResetCadence: cadence}); err != nil {
 			return err
 		}
-		s.recordWrite(tenantID)
-		s.scheduleRecompile(ctx, tenantID)
+		s.rebuild.Kick()
 	}
 	return nil
 }

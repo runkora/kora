@@ -448,6 +448,8 @@ func (m *mockPolicyEvaluator) GetTenantBudget(_ context.Context, _ string) (*pol
 	return nil, nil
 }
 
+func (m *mockPolicyEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 func (m *mockPolicyEvaluator) GetBudgetCategories(_ context.Context, _, _, _ string) ([]policy.BudgetCategory, error) {
 	return nil, nil
 }

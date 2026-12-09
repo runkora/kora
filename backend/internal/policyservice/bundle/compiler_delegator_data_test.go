@@ -91,6 +91,7 @@ func TestCompileGateway_EmitsPrincipalRolesAndVocabulary(t *testing.T) {
 		nil,
 		delegatorDataVocab(),
 		map[string]map[string][]string{"acme": {"user-1": {"analyst", "engineer"}}},
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("compile gateway: %v", err)

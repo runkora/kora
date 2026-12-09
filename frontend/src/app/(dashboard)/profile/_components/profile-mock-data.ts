@@ -92,7 +92,7 @@ export const EXPLAIN_EMPTY: ScopesExplainResponse = {
 export const EXPLAIN_FAILED = {
   ok: false as const,
   status: 502,
-  message: 'policy gateway unreachable',
+  message: 'Failed to reach policy authorization API',
 };
 
 const pat = (

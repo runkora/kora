@@ -46,6 +46,9 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	if err := psc.Current.Validate(); err != nil {
+		return fmt.Errorf("invalid config: %w", err)
+	}
 	logger := initLogger()
 	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
@@ -83,6 +86,7 @@ func realMain() error {
 	tenantBudgetRepo := tenantbudget.NewPostgresRepository(pool)
 	principalRolesRepo := principalroles.NewPostgresRepository(db.Pool())
 	routeStore := routes.NewStore()
+	routeRepo := routes.NewPostgresRepository(pool)
 
 	bundleCfg := bundle.Config{
 		JWKSURL:            psc.Current.Bundle.JWKSURL,
@@ -93,18 +97,8 @@ func realMain() error {
 	}
 	compiler := bundle.NewCompiler(bundleCfg, routeStore)
 	tenantRegistry := declarative.NewRegistry(psc.Current.Bundle.TenantsPath)
-	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, tenantRegistry, logger)
-
-	// Pre-compile bundles for every known tenant: registered, with grants, or
-	// with routes.
-	if tenantIDs, bootErr := bundleSrv.KnownTenantIDs(ctx); bootErr == nil {
-		bundleSrv.Bootstrap(ctx, tenantIDs)
-	} else {
-		logger.Error(ctx, "bundle bootstrap: failed to list tenants", logging.Field{Key: "error", Value: bootErr.Error()})
-	}
-
-	// Pre-compile the cross-tenant gateway bundle.
-	bundleSrv.BootstrapGateway(ctx)
+	bundleSrv := bundle.NewServer(compiler, grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, principalRolesRepo, routeRepo, tenantRegistry,
+		bundle.Timing{Interval: psc.Current.RebuildInterval(), Timeout: psc.Current.RebuildTimeout(), FailClosedAfter: psc.Current.FailClosedAfter()}, logger)
 
 	// The shared revoked-JTI blocklist refuses a revoked delegation before its
 	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
@@ -115,20 +109,21 @@ func realMain() error {
 	defer func() { _ = redis.Close() }()
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
-	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, logger)
+	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, routeRepo, logger)
+
+	// Build every bundle before serving so an enforcement point's first poll
+	// finds one. The loop then rebuilds on a timer and on each write's kick.
+	if err := bundleSrv.Rebuild(ctx); err != nil {
+		logger.Error(ctx, "startup bundle rebuild failed", logging.Field{Key: "error", Value: err.Error()})
+	}
+	go bundleSrv.Run(ctx)
 
 	// Self-register the policy service's own routes and platform scope
 	// vocabulary, and keep re-registering.
 	//
-	// The call is direct — no HTTP round-trip, since the service owns the route
-	// store — so it goes through KeepRegistered rather than the routescopes
-	// client, and needs no token. The reason
-	// to use the shared helper anyway is its retry: the route store is
-	// in-memory and survives as long as the process, but the scope declarations
-	// are upserted into Postgres, so a database blip at boot used to leave the
-	// platform:* vocabulary unpublished for the life of the process with
-	// nothing but one log line to show for it. The periodic tick then costs one
-	// in-process call and keeps the recovery behavior uniform across services.
+	// The call is in-process and needs no token. KeepRegistered retries it
+	// until the first success, so a database blip at boot does not leave the
+	// platform:* vocabulary unpublished.
 	go routescopes.KeepRegistered(ctx, logger, "policy-service",
 		func(ctx context.Context) error {
 			return svc.RegisterRoutes(ctx, "policy-service", "", selfRegisteredRoutes(), selfRegisteredScopes())
@@ -163,7 +158,7 @@ func realMain() error {
 }
 
 // selfRegisteredRoutes returns the route → scope bindings the policy service
-// publishes for itself into its own route store, from which they are compiled
+// publishes for itself into the route registration table, from which they are compiled
 // into every tenant bundle for Layer 1 Envoy/OPA enforcement.
 func selfRegisteredRoutes() []routes.RouteScope {
 	return []routes.RouteScope{

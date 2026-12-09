@@ -1,0 +1,77 @@
+package config_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/yaml"
+)
+
+// policyServiceRender holds the rendered policy-service objects that the replica count and the second port shape.
+type policyServiceRender struct {
+	pdbRendered  bool
+	minAvailable int
+	servicePorts []int32
+}
+
+func renderPolicyService(t *testing.T, values string) policyServiceRender {
+	t.Helper()
+	var got policyServiceRender
+	for doc := range strings.SplitSeq(renderChart(t, values), "\n---\n") {
+		var obj struct {
+			Kind     string                `json:"kind"`
+			Metadata struct{ Name string } `json:"metadata"`
+			Spec     struct {
+				MinAvailable int                  `json:"minAvailable"`
+				Ports        []corev1.ServicePort `json:"ports"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &obj); err != nil {
+			t.Fatalf("parse rendered manifest: %v", err)
+		}
+		if obj.Metadata.Name != "kora-policy-service" {
+			continue
+		}
+		switch obj.Kind {
+		case "PodDisruptionBudget":
+			got.pdbRendered, got.minAvailable = true, obj.Spec.MinAvailable
+		case "Service":
+			for _, p := range obj.Spec.Ports {
+				got.servicePorts = append(got.servicePorts, p.TargetPort.IntVal)
+			}
+		}
+	}
+	return got
+}
+
+// The PodDisruptionBudget exists only with more than one replica, and the
+// Service exposes the policy API (8083) and the authorization API (8084).
+func TestChartPolicyServiceReplicas(t *testing.T) {
+	tests := []struct {
+		name    string
+		values  string
+		wantPDB bool
+	}{
+		{name: "default", values: "", wantPDB: true},
+		{name: "one replica", values: "policyService:\n  replicas: 1\n", wantPDB: false},
+		{name: "budget disabled", values: "policyService:\n  podDisruptionBudget:\n    enabled: false\n", wantPDB: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := renderPolicyService(t, tt.values)
+			if got.pdbRendered != tt.wantPDB {
+				t.Errorf("PodDisruptionBudget rendered = %v, want %v", got.pdbRendered, tt.wantPDB)
+			}
+			if tt.wantPDB && got.minAvailable != 1 {
+				t.Errorf("minAvailable = %d, want 1", got.minAvailable)
+			}
+			for _, port := range []int32{8083, 8084} {
+				if !slices.Contains(got.servicePorts, port) {
+					t.Errorf("Service target ports = %v, want %d", got.servicePorts, port)
+				}
+			}
+		})
+	}
+}

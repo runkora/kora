@@ -103,7 +103,7 @@ func TestCompile_BuiltinRoles(t *testing.T) {
 			return compiler.Compile("acme", nil, vocab, stored, nil, nil)
 		}, "roles/data.json"},
 		{"gateway", func() (*CachedBundle, error) {
-			return compiler.CompileGateway([]string{"acme", "beta"}, nil, map[string][]*roles.RoleEntry{"acme": stored, "beta": betaStored}, vocab, nil)
+			return compiler.CompileGateway([]string{"acme", "beta"}, nil, map[string][]*roles.RoleEntry{"acme": stored, "beta": betaStored}, vocab, nil, nil)
 		}, "tenants/acme/roles/data.json"},
 	}
 	for _, tc := range cases {

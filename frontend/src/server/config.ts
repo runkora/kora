@@ -40,7 +40,7 @@ export const config = {
   inferenceGatewayUrl: requireEnv('INFERENCE_GATEWAY_URL').replace(/\/$/, ''),
 
   /**
-   * Base URL of the policy gateway (port 8084).
+   * Base URL of the policy authorization API on policy-service (port 8084).
    * Used by the BFF to fetch the principal's effective scope set on login
    * and token refresh. Never sent to the browser.
    */

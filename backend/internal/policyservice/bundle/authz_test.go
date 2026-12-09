@@ -70,20 +70,22 @@ func compileAndPrepare(t testing.TB, opts bundleOpts) rego.PreparedEvalQuery {
 		TelemetryCollector: opts.telemetryCollector,
 	}
 
-	routeStore := routes.NewStore()
+	var regs []*routes.Registration
 	if len(opts.routes) > 0 {
-		routeStore.Register(&routes.Registration{
+		regs = append(regs, &routes.Registration{
 			Service: "test",
 			Routes:  opts.routes,
 		})
 	}
 	if len(opts.tenantRoutes) > 0 {
-		routeStore.Register(&routes.Registration{
+		regs = append(regs, &routes.Registration{
 			Service:  "test-tenant-service",
 			TenantID: testTenantID,
 			Routes:   opts.tenantRoutes,
 		})
 	}
+	routeStore := routes.NewStore()
+	routeStore.Replace(regs)
 
 	compiler := bundle.NewCompiler(cfg, routeStore)
 	cached, err := compiler.Compile(testTenantID, opts.grants, opts.vocab, opts.roles, nil, opts.principalRoles)
@@ -241,20 +243,22 @@ func compileAndPrepareScopesQuery(t *testing.T, opts bundleOpts) rego.PreparedEv
 		Audience: "kora-platform",
 	}
 
-	routeStore := routes.NewStore()
+	var regs []*routes.Registration
 	if len(opts.routes) > 0 {
-		routeStore.Register(&routes.Registration{
+		regs = append(regs, &routes.Registration{
 			Service: "test",
 			Routes:  opts.routes,
 		})
 	}
 	if len(opts.tenantRoutes) > 0 {
-		routeStore.Register(&routes.Registration{
+		regs = append(regs, &routes.Registration{
 			Service:  "test-tenant-service",
 			TenantID: testTenantID,
 			Routes:   opts.tenantRoutes,
 		})
 	}
+	routeStore := routes.NewStore()
+	routeStore.Replace(regs)
 
 	compiler := bundle.NewCompiler(cfg, routeStore)
 	cached, err := compiler.Compile(testTenantID, opts.grants, opts.vocab, opts.roles, nil, opts.principalRoles)

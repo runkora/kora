@@ -50,7 +50,7 @@ func TestWriteBundle_IfNoneMatch(t *testing.T) {
 // The gateway handler answers 304 to the current revision and 200 to an older one.
 func TestServeGatewayHTTPNotModified(t *testing.T) {
 	s := newAuthServer(t, authRegistry)
-	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil)
+	cached, err := s.compiler.CompileGateway([]string{"a"}, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
