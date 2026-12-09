@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -412,26 +414,72 @@ func TestRebuild_IsolatesATenantsFailedRead(t *testing.T) {
 	}
 }
 
-// TestRebuild_HoldsGatewayUntilEveryTenantIsRead covers a fresh pod whose first
-// read of one tenant fails. It serves no gateway bundle rather than one that
-// leaves the tenant out.
-func TestRebuild_HoldsGatewayUntilEveryTenantIsRead(t *testing.T) {
+// TestRebuild_DeniesANeverReadTenantInTheGateway covers a pod that has never
+// read one tenant's rows. The gateway bundle denies that tenant, and another
+// tenant's revocation still reaches the gateway bundle.
+func TestRebuild_DeniesANeverReadTenantInTheGateway(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	g.set("t0", humanGrant("t0", "u0"))
+	g.set("t1", humanGrant("t1", "u1"))
 	failing := &failingTenantGrants{sharedGrants: g}
 	failing.fail("t0")
 	s := newReplica(t, failing, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
+	_ = s.bundleSrv.Rebuild(context.Background())
+	if !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
+		t.Fatal("the healthy tenant's grant is missing from the gateway bundle")
+	}
 
+	g.set("t1")
 	if err := s.bundleSrv.Rebuild(context.Background()); !errors.Is(err, errGrantRead) {
 		t.Fatalf("rebuild err = %v, want the grant read error", err)
 	}
 
-	if s.bundleSrv.Compiler().GetGateway() != nil {
-		t.Error("a gateway bundle was stored without the unread tenant")
+	if strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
+		t.Error("the revocation did not reach the gateway bundle")
 	}
-	if s.bundleSrv.Compiler().Get("t1") == nil {
-		t.Error("the healthy tenant has no bundle")
+	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || gatewayRoleIndex(t, s, "t0") != "{}" {
+		t.Errorf("the never-read tenant is not denied in the gateway bundle: grants %s, roles %s", gatewayGrants(t, s, "t0"), gatewayRoleIndex(t, s, "t0"))
 	}
+}
+
+// TestRebuild_GatewayTakesAFreshReadWhoseCompileFails covers a tenant whose
+// read succeeds with a revocation and whose bundle compile fails. The gateway
+// bundle drops the revoked grant at once, and the tenant bundle stays on its
+// last good version within the limit.
+func TestRebuild_GatewayTakesAFreshReadWhoseCompileFails(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	g.set("t0", humanGrant("t0", "u0"), humanGrant("t0", "ux"))
+	s := newReplica(t, g, newFakeRouteRepo(), nil, &testClock{now: time.Unix(1000, 0)})
+	rebuild(t, s)
+	lastGood := s.bundleSrv.Compiler().Get("t0")
+
+	// u0 is revoked, and a budget JSON cannot encode fails the tenant bundle compile.
+	unencodable := humanGrant("t0", "ux")
+	unencodable.Budget = &grants.BudgetAssignment{LimitUSD: math.NaN(), ResetCadence: "monthly"}
+	g.set("t0", unencodable)
+	if err := s.bundleSrv.Rebuild(context.Background()); err == nil {
+		t.Fatal("rebuild succeeded, want the tenant compile to fail")
+	}
+
+	if got := s.bundleSrv.Compiler().Get("t0"); got != lastGood {
+		t.Errorf("the tenant bundle changed within the limit: %s, want %s", got.Revision, lastGood.Revision)
+	}
+	if gw := gatewayGrants(t, s, "t0"); strings.Contains(gw, "u0") || !strings.Contains(gw, "ux") {
+		t.Errorf("gateway grants = %s, want ux and not the revoked u0", gw)
+	}
+}
+
+// gatewayRoleIndex returns a tenant's role index from the gateway bundle.
+func gatewayRoleIndex(t *testing.T, s *Service, tenantID string) string {
+	t.Helper()
+	doc := bundleFile(t, s.bundleSrv.Compiler().GetGateway().Data, "tenants/"+tenantID+"/roles/data.json")
+	var roles struct {
+		Index json.RawMessage `json:"role_scope_index"`
+	}
+	if err := json.Unmarshal([]byte(doc), &roles); err != nil {
+		t.Fatal(err)
+	}
+	return string(roles.Index)
 }
 
 // gatewayGrants returns a tenant's grants document from the gateway bundle.
@@ -474,8 +522,8 @@ func TestRebuild_FailsClosedPastTheLimit(t *testing.T) {
 	if grantsDoc := bundleFile(t, denyAll.Data, "grants/data.json"); strings.Contains(grantsDoc, "u0") {
 		t.Errorf("the deny-all bundle holds grants: %s", grantsDoc)
 	}
-	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") {
-		t.Error("past the limit the gateway bundle still holds the tenant's grants")
+	if strings.Contains(gatewayGrants(t, s, "t0"), "u0") || gatewayRoleIndex(t, s, "t0") != "{}" {
+		t.Error("past the limit the gateway bundle still holds the tenant's grants or roles")
 	}
 	if got := revision(s, "t1"); got != other || !strings.Contains(gatewayGrants(t, s, "t1"), "u1") {
 		t.Errorf("the other tenant changed: revision %s, want %s", got, other)
