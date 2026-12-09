@@ -29,7 +29,6 @@ The Layer 1 route→scope table is currently hardcoded in the policy-service Go 
 
 ### Non-Goals
 
-- Persistent route storage across policy-service restarts (acceptable tradeoff; services re-register on startup)
 - Per-route allow/deny overrides (grant model from [policy-gateway-and-authorisation-model](2026-04-14-policy-gateway-and-authorisation-model.md) handles this)
 - Dynamic update of Rego rules themselves
 
@@ -165,7 +164,7 @@ A restarted policy-service pod loads the registrations from Postgres before it s
 
 ### Negative
 
-- Brief enforcement gap after policy-service restart until services re-register
+- A service must renew its registration. A row that falls 5 minutes behind the newest renewal is deleted
 - Services must be configured with the policy-service internal URL (one env var per service)
 
 ### Neutral
