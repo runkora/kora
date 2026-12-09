@@ -39,16 +39,38 @@ export const Bundles: Story = {};
 
 export const BundlesEmpty: Story = { args: { bundles: [] } };
 
-/** The catalog tab is today's Skills page, unchanged under the tabs. */
-export const Catalog: Story = { args: { initialTab: 'catalog' } };
+export const CatalogCards: Story = { args: { initialTab: 'catalog' } };
 
-export const NewBundle: Story = { args: { newBundle: {} } };
+/** The view toggle's table view. */
+export const CatalogTable: Story = { args: { initialTab: 'catalog', initialView: 'list' } };
 
-export const NewBundleWithSkills: Story = {
-  args: { newBundle: { initial: bundleSkills(['pdf', 'code-review']), initialQuery: 'pptx' } },
+const DRAFT = {
+  name: 'Report writing',
+  description: 'Turn findings into PDF and Word reports.',
+  skills: bundleSkills(['pdf', 'docx', 'code-review']),
 };
 
-/** The catalog failed to load: the search is off and Try again loads it. */
+/** The slug follows the name until it is edited. */
+export const NewBundleDetails: Story = {
+  args: { newBundle: { name: DRAFT.name } },
+};
+
+/** The chosen skills sit above the catalog, which leaves them out. */
+export const NewBundleSkills: Story = {
+  args: { newBundle: { ...DRAFT, step: 1, initialQuery: 'document' } },
+};
+
+export const NewBundleSkillsEmpty: Story = {
+  args: { newBundle: { ...DRAFT, skills: [], step: 1 } },
+};
+
+/** The catalog failed to load: Try again loads it. */
 export const NewBundleCatalogFailed: Story = {
-  args: { newBundle: { initial: bundleSkills(['pdf']), catalogFailed: true } },
+  args: {
+    newBundle: { ...DRAFT, skills: bundleSkills(['pdf']), step: 1, catalogFailed: true },
+  },
+};
+
+export const NewBundleReview: Story = {
+  args: { newBundle: { ...DRAFT, step: 2 } },
 };

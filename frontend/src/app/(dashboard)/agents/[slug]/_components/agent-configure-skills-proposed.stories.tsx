@@ -6,8 +6,10 @@ import { rowFor, runRowsFor, withRoutes } from './agent-detail-page-mock-data';
 import { mockOverview } from './agent-overview-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
 import { AgentConfigureSkillsProposed } from './agent-configure-skills-proposed';
+import { OVERLAP_BUNDLES } from './agent-skills-section-proposed-fixtures';
 
 type Props = React.ComponentProps<typeof AgentConfigureSkillsProposed>;
+type Story = StoryObj<Props>;
 
 /** Proposed: the Configure modal's Skills section, open over the agent detail page. */
 const meta: Meta<Props> = {
@@ -20,8 +22,9 @@ const meta: Meta<Props> = {
   decorators: withRoutes(CODE_REVIEWER),
   args: {
     agentName: CODE_REVIEWER.name,
+    agentSlug: CODE_REVIEWER.slug,
     bundles: BUNDLES,
-    assigned: ['code-review-kit', 'office-documents'],
+    assigned: ['office-documents', 'code-review-kit'],
   },
   render: (args) => (
     <>
@@ -36,41 +39,36 @@ const meta: Meta<Props> = {
       <AgentConfigureSkillsProposed {...args} />
     </>
   ),
+  // The shipped Configure stories select their section from the rail, which leaves it outlined.
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: /^Skills/ }));
+  },
 };
 export default meta;
-type Story = StoryObj<Props>;
+
+/** Opens Code review kit after selecting the rail step. */
+const expandFirst: Story['play'] = async (ctx) => {
+  await meta.play!(ctx);
+  const body = within(ctx.canvasElement.ownerDocument.body);
+  await userEvent.click(await body.findByRole('button', { name: 'Expand Code review kit skills' }));
+  // The click leaves the chevron focused, which draws a focus ring over the card.
+  (ctx.canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+};
 
 export const ConfigureSkills: Story = {};
 
 /** A bundle opened to show its skills. */
-export const ConfigureSkillsExpanded: Story = {
-  play: async ({ canvasElement }) => {
-    const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole('button', { name: 'Expand Code review kit skills' }),
-    );
-  },
-};
+export const ConfigureSkillsExpanded: Story = { play: expandFirst };
 
 export const ConfigureSkillsNoneAssigned: Story = { args: { assigned: [] } };
 
 export const ConfigureSkillsNoBundles: Story = { args: { bundles: [], assigned: [] } };
 
-/** Two bundles that share a skill: it reaches the run once. */
+/** Two bundles that share a skill: it reaches the run once, and each copy names the other bundle. */
 export const ConfigureSkillsOverlap: Story = {
-  args: {
-    bundles: [
-      ...BUNDLES,
-      {
-        ...BUNDLES[0]!,
-        slug: 'debugging',
-        name: 'Debugging',
-        description: 'Find the cause before the fix.',
-        skills: BUNDLES[0]!.skills.slice(1, 3),
-      },
-    ],
-    assigned: ['code-review-kit', 'debugging'],
-  },
+  args: { bundles: OVERLAP_BUNDLES, assigned: ['code-review-kit', 'debugging'] },
+  play: expandFirst,
 };
 
 /** Without edit access, or the agent is managed in git: only the assigned bundles, no checkboxes. */

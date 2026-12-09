@@ -1,7 +1,7 @@
 /** @tier 3 — skills-scoped. Proposed: the skill bundle shape and one builder of sample bundles. */
 
 import type { SkillSummary } from '@runkora/shared/api';
-import { SKILL_FIXTURES } from './skills-story-fixtures';
+import { MARKETPLACE_FIXTURES, SKILL_FIXTURES } from './skills-story-fixtures';
 
 /** A skill in a bundle. A skill its Marketplace no longer serves drops out of the bundle. */
 export interface BundleSkill {
@@ -16,6 +16,9 @@ export interface BundleSkill {
 export interface BundleAgent {
   name: string;
   slug: string;
+  state: 'active' | 'provisioning' | 'deleting';
+  /** When the agent's newest run started; absent when it has never run. */
+  lastRunAt?: string;
 }
 
 export interface SkillBundle {
@@ -46,10 +49,29 @@ export function bundleSkills(names: string[]): BundleSkill[] {
   }));
 }
 
-const agent = (name: string): BundleAgent => ({
-  name,
-  slug: name.toLowerCase().replace(/ /g, '-'),
-});
+const HOUR = 60 * 60 * 1000;
+
+/** Sample agents by name: how many hours ago each last ran, and one still provisioning that never has. */
+const AGENTS: Record<string, Pick<BundleAgent, 'state'> & { ranHoursAgo?: number }> = {
+  'Code Reviewer': { state: 'active', ranHoursAgo: 0.3 },
+  'Release Bot': { state: 'active', ranHoursAgo: 26 },
+  'Invoice Processor': { state: 'active', ranHoursAgo: 5 },
+  'Contract Summariser': { state: 'provisioning' },
+  'Support Triage': { state: 'active', ranHoursAgo: 2 },
+};
+
+const agent = (name: string): BundleAgent => {
+  const { state, ranHoursAgo } = AGENTS[name] ?? { state: 'active' };
+  return {
+    name,
+    slug: name.toLowerCase().replace(/ /g, '-'),
+    state,
+    lastRunAt:
+      ranHoursAgo === undefined
+        ? undefined
+        : new Date(Date.now() - ranHoursAgo * HOUR).toISOString(),
+  };
+};
 
 function bundle(
   name: string,
@@ -112,5 +134,29 @@ export function distinctSkills(bundles: SkillBundle[]): BundleSkill[] {
   for (const b of bundles) for (const s of b.skills) seen.set(keyOf(s), s);
   return [...seen.values()];
 }
+
+/** A tenant with many bundles: the sample four, then `count - 4` more with one skill each. */
+export function manyBundles(count: number): SkillBundle[] {
+  const teams = ['Platform', 'Payments', 'Search', 'Mobile', 'Data', 'Support', 'Growth'];
+  const kinds = ['review', 'onboarding', 'incident', 'release', 'research'];
+  const extra = Array.from({ length: Math.max(0, count - BUNDLES.length) }, (_, i) =>
+    bundle(
+      `${teams[i % teams.length]} ${kinds[i % kinds.length]}`,
+      `Skills for ${teams[i % teams.length]!.toLowerCase()} ${kinds[i % kinds.length]} work.`,
+      ['brainstorming'],
+      i % 3 === 0 ? [] : ['Support Triage'],
+      { declared: i % 4 === 1, repository: i % 4 === 1 ? 'example-org/kora-config' : undefined },
+    ),
+  );
+  return [...BUNDLES, ...extra];
+}
+
+/** The Marketplace's repository, the name the catalog chips already use. */
+export const marketplaceName = (slug: string) =>
+  MARKETPLACE_FIXTURES.find((m) => m.slug === slug)?.repository ?? slug;
+
+/** "A", "A and B", "A, B and C". */
+export const listNames = (names: string[]) =>
+  new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(names);
 
 export { SKILL_FIXTURES as SKILL_CATALOG };

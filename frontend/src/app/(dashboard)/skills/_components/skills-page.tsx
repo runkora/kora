@@ -67,7 +67,7 @@ export function SkillsPage() {
 }
 
 /** "74 skills from 3 Marketplaces", or the Marketplace count while any list is still unread. */
-export function Summary({ allSkills }: { allSkills: number | null }) {
+function Summary({ allSkills }: { allSkills: number | null }) {
   const { marketplaces } = useSkillsContext();
   const sources = plural(marketplaces.length, 'Marketplace');
   const text = allSkills === null ? sources : `${plural(allSkills, 'skill')} from ${sources}`;
@@ -78,7 +78,7 @@ export function Summary({ allSkills }: { allSkills: number | null }) {
   );
 }
 
-export function Browse({ allSkills }: { allSkills: number | null }) {
+function Browse({ allSkills }: { allSkills: number | null }) {
   const { marketplaces, browse, skills, total, status, error, favourites, selectChip, retry } =
     useSkillsContext();
   const [preferredView, setView] = useState<ViewMode>('cards');
