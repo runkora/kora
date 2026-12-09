@@ -38,19 +38,22 @@ type skillAnnouncer struct {
 	held string
 }
 
-// takeHeld returns the held announcement, if any, to put before a command's output.
-func (a *skillAnnouncer) takeHeld() string {
+// sendHeld sends the held announcement, if any, before a command's output.
+// It keeps the announcement held when the send fails.
+func (a *skillAnnouncer) sendHeld(send func(string) error) error {
 	if a == nil {
-		return ""
+		return nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	held := a.held
-	a.held = ""
-	if held == "" {
-		return ""
+	if a.held == "" {
+		return nil
 	}
-	return strings.TrimPrefix(held, "\n") + "\n"
+	if err := send(strings.TrimPrefix(a.held, "\n") + "\n"); err != nil {
+		return err
+	}
+	a.held = ""
+	return nil
 }
 
 // newSkillAnnouncer returns nil without a workspace, which announces nothing.

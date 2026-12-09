@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	sandboxfolder "github.com/runkora/kora/backend/internal/agents/sandbox/folder"
 	execpb "github.com/runkora/kora/backend/internal/agents/sandbox/proto"
@@ -20,6 +20,8 @@ type recordingExecStream struct {
 	grpc.ServerStream
 	ctx       context.Context
 	responses []*execpb.ExecuteResponse
+	// onStdout, when set, runs on each stdout chunk.
+	onStdout func()
 }
 
 func (r *recordingExecStream) Context() context.Context {
@@ -31,6 +33,9 @@ func (r *recordingExecStream) Context() context.Context {
 
 func (r *recordingExecStream) Send(resp *execpb.ExecuteResponse) error {
 	r.responses = append(r.responses, resp)
+	if r.onStdout != nil && len(resp.GetStdout()) > 0 {
+		r.onStdout()
+	}
 	return nil
 }
 
@@ -97,12 +102,11 @@ func TestExecute_InterruptedCommandLeavesSkillsForTheNext(t *testing.T) {
 	writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
 	srv := &execServer{skills: newSkillAnnouncer(workspace)}
 
-	// Cancelled while the command runs, so the command starts and ends before the guard.
+	// Cancelled once the command prints, so it starts and ends before the guard.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	time.AfterFunc(200*time.Millisecond, cancel)
-	interrupted := &recordingExecStream{ctx: ctx}
-	if err := srv.Execute(&execpb.ExecuteRequest{Command: "exec sleep 5"}, interrupted); err != nil {
+	interrupted := &recordingExecStream{ctx: ctx, onStdout: cancel}
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "echo started; exec sleep 5"}, interrupted); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	for _, resp := range interrupted.responses {
@@ -231,5 +235,19 @@ func TestOneLine_BoundsLength(t *testing.T) {
 func TestAnnounce_NoWorkspace(t *testing.T) {
 	if got := newSkillAnnouncer("").announce(0); got != "" {
 		t.Errorf("announce without a workspace = %q", got)
+	}
+}
+
+func TestSendHeld_KeepsAnnouncementWhenSendFails(t *testing.T) {
+	a := &skillAnnouncer{announced: map[string]bool{}, held: "\nSkills found in repo:\n- a: b (file: f)\n"}
+	if err := a.sendHeld(func(string) error { return errors.New("stream closed") }); err == nil {
+		t.Fatal("sendHeld returned no error for a failed send")
+	}
+	var sent string
+	if err := a.sendHeld(func(s string) error { sent = s; return nil }); err != nil || sent != "Skills found in repo:\n- a: b (file: f)\n\n" {
+		t.Errorf("retry sent %q, %v, want the held announcement", sent, err)
+	}
+	if err := a.sendHeld(func(s string) error { t.Errorf("sent %q again", s); return nil }); err != nil {
+		t.Fatal(err)
 	}
 }

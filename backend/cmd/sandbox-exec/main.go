@@ -148,16 +148,17 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		return fmt.Errorf("stderr pipe: %w", err)
 	}
 
+	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
+	out := &lockedSender{send: stream.Send}
+	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	if err := s.skills.sendHeld(out.sendText); err != nil {
+		return err
+	}
+
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
 
-	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
-	out := &lockedSender{send: stream.Send}
-	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
-	if err := out.sendText(s.skills.takeHeld()); err != nil {
-		return err
-	}
 	done := make(chan error, 2)
 	go streamPipe(out, stdout, func(b []byte) *execpb.ExecuteResponse {
 		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: b}}
