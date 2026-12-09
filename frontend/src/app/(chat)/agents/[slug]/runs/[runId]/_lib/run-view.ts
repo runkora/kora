@@ -226,6 +226,23 @@ interface RunRecord {
   cachedTokens: number;
   sandbox?: { image: string; environment: string };
   connectors: { connection: string; actions: string[] }[];
+  /** The bundles the run started with, in the agent's order. */
+  bundles: RunBundleView[];
+}
+
+/** A skill delivered to the run, at the commit its Marketplace resolved to when the run started. */
+export interface RunSkillView {
+  name: string;
+  marketplace: string;
+  path: string;
+  /** Null when the skill was not delivered. */
+  commit: string | null;
+}
+
+export interface RunBundleView {
+  name: string;
+  slug: string;
+  skills: RunSkillView[];
 }
 
 // ── Steps from ACP calls ─────────────────────────────────────────────────────

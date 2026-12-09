@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — agents-scoped. Builder step 5: the complete configuration, grouped by owning step. */
+/** @tier 3 — agents-scoped. The builder's last step: the complete configuration, grouped by owning step. */
 
 import { useMemo } from 'react';
 import { Alert, SectionHeading, Stack, Wizard } from '@runkora/hades';
@@ -8,6 +8,8 @@ import { useBrand } from '@runkora/theme/brand-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { FRAMEWORK_LABELS } from '../motif/framework-cards';
 import { IDENTITY_MODE_LABELS } from '../motif/identity-mode-cards';
+import { plural } from '@runkora/utils';
+import { distinctSkillCount } from '../agent-skills-section';
 
 export function StepReview() {
   const { fields, catalogues, goTo, createBlockers, submitError } = useAgentBuilderContext();
@@ -40,6 +42,15 @@ export function StepReview() {
   }, [fields.connectors]);
 
   const frameworkName = FRAMEWORK_LABELS[fields.framework];
+  // "Code review kit, Office documents (7 skills)", counting a skill in two bundles once.
+  const chosen = catalogues.bundles.filter((b) => fields.bundles.includes(b.slug));
+  const skillCount = distinctSkillCount(catalogues.bundles, fields.bundles);
+  const bundlesSummary =
+    catalogues.status.bundles !== 'success' && fields.bundles.length
+      ? fields.bundles.join(', ')
+      : chosen.length
+        ? `${chosen.map((b) => b.name).join(', ')} (${plural(skillCount, 'skill', 'skills')})`
+        : 'None';
 
   return (
     <Stack gap="relaxed">
@@ -82,9 +93,15 @@ export function StepReview() {
           ]}
         />
         <Wizard.ReviewCard
+          icon="library"
+          title="Skills"
+          onEdit={() => goTo(2)}
+          rows={[{ label: 'Bundles', value: bundlesSummary }]}
+        />
+        <Wizard.ReviewCard
           icon="wrench"
           title="Tools & access"
-          onEdit={() => goTo(2)}
+          onEdit={() => goTo(3)}
           rows={[
             { label: 'MCP servers', value: String(grantedServers) },
             { label: 'MCP tools granted', value: String(fields.mcpTools.length), mono: true },
@@ -96,7 +113,7 @@ export function StepReview() {
         <Wizard.ReviewCard
           icon="shield"
           title="Guardrails"
-          onEdit={() => goTo(3)}
+          onEdit={() => goTo(4)}
           rows={[
             {
               label: 'Agent budget',

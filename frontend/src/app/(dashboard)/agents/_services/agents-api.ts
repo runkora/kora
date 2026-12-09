@@ -22,6 +22,7 @@ import type {
   Run,
   RunState,
   RunsPageResponse,
+  SkillBundle,
   StartRunRequest,
 } from '@runkora/shared/api';
 import { indexAgentTypes, toAgentTypeRow, toRunRow } from '../_types';
@@ -403,5 +404,15 @@ export function fetchEnvironments(): Promise<{ data: Environment[]; error: strin
     (b) => (b as { data?: Environment[] }).data ?? [],
     [],
     'environments',
+  );
+}
+
+/** The tenant's skill bundles, for the Skills step and section. */
+export function fetchSkillBundles(): Promise<{ data: SkillBundle[]; error: string | null }> {
+  return fetchCatalogue(
+    ApiRoute.skillBundles.GET(),
+    (b) => (b as { data?: SkillBundle[] }).data ?? [],
+    [],
+    'the skill bundles',
   );
 }

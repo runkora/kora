@@ -35,6 +35,7 @@ export interface ConfigurationSection {
 export const CONFIG_SECTIONS: ConfigurationSection[] = [
   { id: 'identity', title: 'Identity', sub: 'Name & description', icon: 'user' },
   { id: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
+  { id: 'skills', title: 'Skills', sub: 'Skill bundles', icon: 'library' },
   { id: 'tools', title: 'Tools & access', sub: 'Servers & scopes', icon: 'wrench' },
   { id: 'network', title: 'Network access', sub: 'Connectors & egress', icon: 'network' },
   { id: 'guardrails', title: 'Guardrails', sub: 'Limits & capacity', icon: 'shield' },

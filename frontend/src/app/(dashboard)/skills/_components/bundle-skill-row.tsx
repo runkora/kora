@@ -1,9 +1,8 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The Marketplace pill, and a bundle's skills as table columns or dense lines. */
+/** @tier 3 — skills-scoped. A bundle's skills as table columns or dense lines, each with its Marketplace pill. */
 
 import {
-  Badge,
   Button,
   Icon,
   Separator,
@@ -14,17 +13,9 @@ import {
   TooltipTrigger,
 } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
+import { MarketplaceBadge } from '@runkora/components';
 import type { BundleSkill } from '@runkora/shared/api';
 import { bundleSkillTitle, skillKey } from '../_types';
-
-/** The Marketplace a skill comes from, by its repository, as the pill the catalog uses for tags. */
-export function MarketplaceBadge({ repository }: { repository: string }) {
-  return (
-    <Badge variant="secondary" size="sm">
-      {repository}
-    </Badge>
-  );
-}
 
 /** A skill's title with its Marketplace pill beside it, over its one-line description. */
 function SkillNameCell({ skill }: { skill: BundleSkill }) {
@@ -35,7 +26,7 @@ function SkillNameCell({ skill }: { skill: BundleSkill }) {
           {bundleSkillTitle(skill)}
         </Text>
         <Stack shrink={false} noWrap>
-          <MarketplaceBadge repository={skill.repository} />
+          <MarketplaceBadge name={skill.repository} />
         </Stack>
       </Stack>
       <Text as="span" size="caption" color="muted" truncate>

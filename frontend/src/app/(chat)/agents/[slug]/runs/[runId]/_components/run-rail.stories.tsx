@@ -116,6 +116,86 @@ export const Grades: StoryObj = {
   ),
 };
 
+const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
+
+/** The run record's skills: each bundle's skills, and each skill once, unavailable when its Marketplace is `down`. */
+function runSkills(bundles: { slug: string; name: string; paths: string[] }[], down?: string) {
+  const refs = (paths: string[]) =>
+    paths.map((p) => ({ marketplace: p.split(':')[0]!, path: p.split(':')[1]! }));
+  const all = [...new Set(bundles.flatMap((b) => b.paths))];
+  return {
+    bundles: bundles.map((b) => ({ slug: b.slug, name: b.name, skills: refs(b.paths) })),
+    skills: refs(all).map((r) => ({
+      ...r,
+      name: r.path.split('/').pop()!,
+      bundles: bundles
+        .filter((b) => b.paths.includes(`${r.marketplace}:${r.path}`))
+        .map((b) => b.slug),
+      ...(r.marketplace === down ? { error: 'marketplace_unavailable' } : { commit: COMMIT }),
+    })),
+  };
+}
+
+const REVIEW = {
+  slug: 'code-review-kit',
+  name: 'Code review kit',
+  paths: [
+    'mattpocock-skills:skills/code-review',
+    'partner-skills:skills/systematic-debugging',
+    'partner-skills:skills/test-driven-development',
+  ],
+};
+const OFFICE = {
+  slug: 'office-documents',
+  name: 'Office documents',
+  paths: ['anthropic-skills:skills/pdf', 'anthropic-skills:skills/docx'],
+};
+const HANDBOOK = {
+  slug: 'engineering-handbook',
+  name: 'Engineering handbook',
+  paths: Array.from({ length: 16 }, (_, i) => `anthropic-skills:skills/practice-${i + 1}`),
+};
+
+/** A finished run with its own id that started with `skills`. */
+const withSkills = (id: string, skills: ReturnType<typeof runSkills>): MockRun => {
+  const run = doneRun();
+  run.body.data.id = id;
+  run.body.data.skills = skills;
+  return run;
+};
+
+const SKILL_STATES = [
+  { label: 'All delivered', run: withSkills('skills-all', runSkills([REVIEW, OFFICE])) },
+  {
+    label: 'Some not delivered',
+    run: withSkills('skills-some', runSkills([REVIEW, OFFICE], 'partner-skills')),
+  },
+  { label: 'One bundle, many skills', run: withSkills('skills-many', runSkills([HANDBOOK])) },
+];
+
+/** The Skills section: bundles collapsed, a bundle with a skill not delivered open on its own. */
+export const Skills: StoryObj = {
+  decorators: runStory(SKILL_STATES.map((s) => s.run)),
+  render: () => (
+    <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+      <Grid
+        gapX="spacious"
+        gapY="loose"
+        style={{ gridTemplateColumns: 'repeat(3, 320px)', alignItems: 'start' }}
+      >
+        {SKILL_STATES.map((s) => (
+          <Stack key={s.label} gap="snug">
+            <Heading variant="subsection">{s.label}</Heading>
+            <RunProvider slug="code-reviewer" runId={s.run.body.data.id}>
+              <Rail />
+            </RunProvider>
+          </Stack>
+        ))}
+      </Grid>
+    </Stack>
+  ),
+};
+
 /** The Slack session's rail with People open, for the sender its starting delivery recorded. */
 const senderStory = (sender: RunSender): StoryObj => {
   const run = slackRun(sender);

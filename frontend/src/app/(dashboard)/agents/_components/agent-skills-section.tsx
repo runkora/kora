@@ -1,13 +1,13 @@
 'use client';
 
 /**
- * @tier 3 — agents/[slug]-scoped. Proposed: the Skills section where bundles are assigned, shared by
- * the Configure modal and the Agent Builder. Bundles are the shipped Tools & access cards with their
- * skill names on the second line.
+ * @tier 3 — agents-scoped. The Skills section where bundles are assigned, shared by the Configure modal and
+ * the Agent Builder. Bundles are the Tools & access cards with their skill names on the second line.
  */
 
 import { useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   CardContent,
@@ -17,17 +17,14 @@ import {
   CollapsibleTrigger,
   Icon,
   Separator,
+  Skeleton,
   Stack,
   Text,
 } from '@runkora/hades';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import type { BundleSkill, SkillBundle } from '@runkora/shared/api';
 import { plural } from '@runkora/utils';
-import { distinctSkills, keyOf } from '../../../skills/_components/skill-bundles-proposed-fixtures';
-import type {
-  BundleSkill,
-  SkillBundle,
-} from '../../../skills/_components/skill-bundles-proposed-fixtures';
-
-const BUNDLES_HREF = '/skills?tab=bundles';
+import { bundleSkillTitle, skillKey } from '../../skills/_types';
 
 /** Assigned bundles first, in the order they were assigned when the section opened. */
 function useAssignedFirst(bundles: SkillBundle[], assigned: string[]) {
@@ -40,25 +37,34 @@ const toggle = (assigned: string[], slug: string, on: boolean) =>
   on ? [...assigned, slug] : assigned.filter((s) => s !== slug);
 
 /** For each skill in more than one assigned bundle, the other assigned bundles that hold it. */
-function sharedWith(bundles: SkillBundle[], assigned: string[]) {
+export function sharedWith(bundles: SkillBundle[], assigned: string[]) {
   const holders = new Map<string, string[]>();
   for (const b of bundles.filter((b) => assigned.includes(b.slug)))
-    for (const s of b.skills) holders.set(keyOf(s), [...(holders.get(keyOf(s)) ?? []), b.name]);
+    for (const s of b.skills)
+      holders.set(skillKey(s), [...(holders.get(skillKey(s)) ?? []), b.name]);
   return (bundle: SkillBundle, skill: BundleSkill) =>
-    (holders.get(keyOf(skill)) ?? []).filter((n) => n !== bundle.name);
+    (holders.get(skillKey(skill)) ?? []).filter((n) => n !== bundle.name);
+}
+
+/** The distinct skills of the assigned bundles: a skill in two bundles reaches a run once. */
+export function distinctSkillCount(bundles: SkillBundle[], assigned: string[]): number {
+  const keys = bundles
+    .filter((b) => assigned.includes(b.slug))
+    .flatMap((b) => b.skills.map(skillKey));
+  return new Set(keys).size;
 }
 
 /** "2 bundles, 7 skills", counting a skill in two bundles once. Nothing until a bundle is chosen. */
 function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: string[] }) {
-  const chosen = bundles.filter((b) => assigned.includes(b.slug));
-  if (!chosen.length) return null;
-  const skills = distinctSkills(chosen).length;
+  const chosen = bundles.filter((b) => assigned.includes(b.slug)).length;
+  if (!chosen) return null;
+  const skills = distinctSkillCount(bundles, assigned);
   return (
     <Text as="span" size="supporting" color="muted" tabular>
       <Text as="span" size="supporting" weight="heavy" color="accent">
-        {chosen.length}
+        {chosen}
       </Text>{' '}
-      {chosen.length === 1 ? 'bundle' : 'bundles'},{' '}
+      {chosen === 1 ? 'bundle' : 'bundles'},{' '}
       <Text as="span" size="supporting" weight="heavy">
         {skills}
       </Text>{' '}
@@ -77,7 +83,7 @@ function BundlesLink({
 }) {
   return (
     <Button asChild variant={variant} size="xs">
-      <a href={BUNDLES_HREF} target="_blank" rel="noopener noreferrer">
+      <a href={APP_ROUTES.skills.bundles} target="_blank" rel="noopener noreferrer">
         {label}
         <Icon name="external-link" size="2xs" label="" />
       </a>
@@ -85,7 +91,7 @@ function BundlesLink({
   );
 }
 
-function EmptyBundles({ anyBundles }: { anyBundles: boolean }) {
+function EmptyBundles({ anyBundles, canCreate }: { anyBundles: boolean; canCreate: boolean }) {
   return (
     <Card>
       <CardContent padded>
@@ -93,7 +99,7 @@ function EmptyBundles({ anyBundles }: { anyBundles: boolean }) {
           <Text size="supporting" color="muted">
             {anyBundles ? 'No bundles assigned.' : 'No bundles yet.'}
           </Text>
-          {!anyBundles && <BundlesLink label="Create a bundle" variant="outline" />}
+          {!anyBundles && canCreate && <BundlesLink label="Create a bundle" variant="outline" />}
         </Stack>
       </CardContent>
     </Card>
@@ -106,11 +112,13 @@ function SkillLine({ skill, alsoIn }: { skill: BundleSkill; alsoIn: string[] }) 
     <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
       <Stack grow gap="tight" minWidth="none">
         <Text as="span" size="caption" weight="heavy" truncate>
-          {skill.skill.title}
+          {bundleSkillTitle(skill)}
         </Text>
-        <Text as="span" size="micro" color="subtle" truncate>
-          {skill.skill.description}
-        </Text>
+        {skill.skill?.description && (
+          <Text as="span" size="micro" color="subtle" truncate>
+            {skill.skill.description}
+          </Text>
+        )}
       </Stack>
       {alsoIn.length > 0 && (
         <Stack shrink={false}>
@@ -155,7 +163,7 @@ function BundleCard({
                 {bundle.name}
               </Text>
               <Text as="span" size="micro" color="muted" truncate>
-                {bundle.skills.map((s) => s.skill.title).join(', ')}
+                {bundle.skills.map(bundleSkillTitle).join(', ')}
               </Text>
             </Stack>
             <Text as="span" size="micro" weight="heavy" color={on ? 'accent' : 'muted'} tabular>
@@ -173,7 +181,7 @@ function BundleCard({
           </Stack>
           <CollapsibleContent>
             {bundle.skills.map((s) => (
-              <Stack key={keyOf(s)} gap="none">
+              <Stack key={skillKey(s)} gap="none">
                 <Separator />
                 <Stack padding="cozy" paddingInline="relaxed">
                   <SkillLine skill={s} alsoIn={on ? alsoIn(s) : []} />
@@ -188,19 +196,58 @@ function BundleCard({
 }
 
 interface Props {
-  bundles: SkillBundle[];
+  /** The tenant's bundles, or null while they load. */
+  bundles: SkillBundle[] | null;
+  /** Why the bundles could not be loaded. */
+  error?: string | null;
   assigned: string[];
   /** Without edit access, or with the agent managed in git: only the assigned bundles, no checkboxes. */
   readOnly: boolean;
+  /** The caller may create bundles, so an empty tenant links to the Bundles tab. */
+  canCreate?: boolean;
   onChange: (next: string[]) => void;
 }
 
-export function AgentSkillsSection({ bundles, assigned, readOnly, onChange }: Props) {
-  const sorted = useAssignedFirst(bundles, assigned);
+export function AgentSkillsSection({
+  bundles,
+  error,
+  assigned,
+  readOnly,
+  canCreate = false,
+  onChange,
+}: Props) {
+  const sorted = useAssignedFirst(bundles ?? [], assigned);
+  if (error) {
+    // The assigned slugs are still known, so they stay listed by slug.
+    return (
+      <Stack gap="snug">
+        <Alert variant="error">
+          <Text size="caption" color="status-error">
+            {error}
+          </Text>
+        </Alert>
+        {assigned.length > 0 && (
+          <Text size="supporting" color="muted">
+            Assigned: {assigned.join(', ')}
+          </Text>
+        )}
+      </Stack>
+    );
+  }
+  if (!bundles) {
+    return (
+      <Stack gap="snug" role="status" aria-label="Loading bundles">
+        <Skeleton shape="block" width="full" size="sm" />
+        <Skeleton shape="block" width="full" size="sm" />
+      </Stack>
+    );
+  }
   const shown = readOnly ? sorted.filter((b) => assigned.includes(b.slug)) : sorted;
   const shared = sharedWith(bundles, assigned);
 
-  if (!shown.length) return <EmptyBundles anyBundles={readOnly || bundles.length > 0} />;
+  if (!shown.length) {
+    return <EmptyBundles anyBundles={readOnly || bundles.length > 0} canCreate={canCreate} />;
+  }
 
   return (
     <Stack gap="relaxed">
@@ -208,7 +255,7 @@ export function AgentSkillsSection({ bundles, assigned, readOnly, onChange }: Pr
         <Stack grow>
           <Summary bundles={bundles} assigned={assigned} />
         </Stack>
-        {!readOnly && <BundlesLink label="Manage bundles" />}
+        {!readOnly && canCreate && <BundlesLink label="Manage bundles" />}
       </Stack>
       <Stack gap="snug">
         {shown.map((b) => (
