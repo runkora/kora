@@ -6,7 +6,7 @@ runkora authorizes every action against policy before it runs. policy-service co
 
 ## Authoring and compilation
 
-policy-service owns policy authoring and compilation. It stores grants, roles, and scope vocabulary in Postgres, and holds the route-to-scope table in memory, which services register at startup. It compiles these into per-tenant OPA bundles and one gateway bundle.
+policy-service owns policy authoring and compilation. It stores grants, roles, scope vocabulary and route registrations in Postgres, and services renew their route registrations every 30 seconds. It compiles these into per-tenant OPA bundles and one gateway bundle. Every policy-service replica rebuilds all bundles from Postgres every 5 seconds and after each write it takes.
 
 A grant attaches scopes to a principal, a role maps an OIDC role to scopes, and a route declares the scope it requires. Scopes take the form `resource:path:action`. kora-agents provisions an agent's grants when its agent type is created.
 

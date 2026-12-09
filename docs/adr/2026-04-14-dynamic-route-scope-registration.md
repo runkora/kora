@@ -72,9 +72,13 @@ Services call a cluster-internal HTTP endpoint on the policy service at startup.
 
 **Chosen Option:** Option 3 — In-memory registration via internal HTTP endpoint
 
+*Amended 2026-12-09: registrations persist in Postgres. See [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md).*
+
 ### Rationale
 
 The identity-proxy sidecar ([envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md)) already injects platform tokens on all outbound requests. Reusing this mechanism for route registration requires no additional secret distribution or management — the service's SPIFFE SVID is the credential; the identity-proxy exchanges it for a platform token automatically. In-memory storage is sufficient because services register at startup anyway; the policy service restart window is brief and bounded by service readiness probes.
+
+*Amended 2026-12-09: a restarted pod loads the registrations from Postgres and has no restart window. See [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md).*
 
 ---
 
@@ -182,6 +186,8 @@ A restarted policy-service pod loads the registrations from Postgres before it s
 |---|---|
 | `internal/platform/clients/routescopes/client.go` | Registration client used by all services |
 | `internal/policyservice/routes/store.go` | Per-pod snapshot of the route registration table |
+| `internal/policyservice/routes/postgres.go` | The `policy_route_registrations` table: upsert, list and stale delete (amended 2026-12-09) |
+| `cmd/policy-service/migrations/20261209052029_create_policy_route_registrations.sql` | Creates `policy_route_registrations` (amended 2026-12-09) |
 
 ### Modified files
 

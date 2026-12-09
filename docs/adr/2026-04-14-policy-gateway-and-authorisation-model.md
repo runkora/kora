@@ -385,7 +385,7 @@ The `Evaluator` implementation:
 `CheckInput` carries `*token.PlatformClaims` (already validated by the service's auth middleware), an optional `*DelegationClaims`, and the resource attributes. The library constructs the OPA input document internally. Callers have no knowledge of OPA, bundle format, or polling mechanics.
 
 **`cmd/policy-gateway` utility server (non-enforcement):**  
-*Amended 2026-12-09: these routes are now served by `policy-service` on a second port and `cmd/policy-gateway` is deleted.* The `policy-gateway` binary continued to exist but was no longer on any enforcement hot path. It hosts the HTTP `Check`/`Query` API as a utility interface for non-Go consumers (services in other languages, the frontend BFF, operator tooling). It also embeds `internal/platform/policy` for its own evaluation. It is not a dependency of any Go platform service for enforcement purposes.
+*Amended 2026-12-09: these routes are now served by `policy-service` on a second port and `cmd/policy-gateway` is deleted.* The `policy-gateway` binary continued to exist but was no longer on any enforcement hot path. It hosted the HTTP `Check`/`Query` API as a utility interface for non-Go consumers (services in other languages, the frontend BFF, operator tooling). It also embedded `internal/platform/policy` for its own evaluation. It was not a dependency of any Go platform service for enforcement purposes.
 
 ### Token Validation
 
