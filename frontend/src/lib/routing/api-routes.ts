@@ -635,6 +635,29 @@ export const ApiRoute = {
     }): `${typeof API_BASE}/skills/file?${string}` =>
       `${API_BASE}/skills/file?${new URLSearchParams(params).toString()}`,
   },
+
+  /**
+   * `/api/skills/bundles`
+   *
+   * GET: the tenant's skill bundles, each with the number of agents it is assigned to.
+   * POST: create a bundle.
+   */
+  skillBundles: {
+    GET: (): `${typeof API_BASE}/skills/bundles` => `${API_BASE}/skills/bundles`,
+    POST: (): `${typeof API_BASE}/skills/bundles` => `${API_BASE}/skills/bundles`,
+  },
+
+  /**
+   * `/api/skills/bundles/:slug`
+   *
+   * PATCH: change a bundle. DELETE: delete it.
+   */
+  skillBundle: {
+    PATCH: (slug: string): `${typeof API_BASE}/skills/bundles/${string}` =>
+      `${API_BASE}/skills/bundles/${encodeURIComponent(slug)}`,
+    DELETE: (slug: string): `${typeof API_BASE}/skills/bundles/${string}` =>
+      `${API_BASE}/skills/bundles/${encodeURIComponent(slug)}`,
+  },
 } as const;
 
 /**
@@ -676,6 +699,8 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['integrationLinks']['callback']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>
   | ReturnType<(typeof ApiRoute)['skillFile']['GET']>
+  | ReturnType<(typeof ApiRoute)['skillBundles']['GET']>
+  | ReturnType<(typeof ApiRoute)['skillBundle']['PATCH']>
   | ReturnType<(typeof ApiRoute)['usageBudget']['GET']>
   | ReturnType<(typeof ApiRoute)['catalogPricing']['GET']>
   | ReturnType<(typeof ApiRoute)['catalogPricingOverride']['PUT']>

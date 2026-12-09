@@ -2,15 +2,52 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@runkora/server/api-error';
 
-const { fetchSkills } = vi.hoisted(() => ({ fetchSkills: vi.fn() }));
+const { fetchSkills, fetchBundles, agentsGet } = vi.hoisted(() => ({
+  fetchSkills: vi.fn(),
+  fetchBundles: vi.fn(),
+  agentsGet: vi.fn(),
+}));
 vi.mock('@runkora/server/skills-client', () => ({
   fetchMarketplaces: vi.fn(),
   fetchSkill: vi.fn(),
   fetchSkillFile: vi.fn(),
   fetchSkills,
+  fetchBundles,
+  fetchBundle: vi.fn(),
 }));
+vi.mock('@runkora/server/agents-client', () => ({ agentsClient: () => ({ get: agentsGet }) }));
 
-import { loadSkills } from './skills-server';
+import { loadBundles, loadSkills } from './skills-server';
+
+describe('loadBundles', () => {
+  const bundles = { bundles: [{ slug: 'a' }, { slug: 'b' }] };
+
+  it('counts the agents each bundle is assigned to', async () => {
+    fetchBundles.mockResolvedValue(bundles);
+    agentsGet.mockResolvedValue({
+      agent_types: [{ bundles: ['a', 'b'] }, { bundles: ['a'] }, {}],
+    });
+
+    const result = await loadBundles('token');
+
+    expect(result).toEqual({
+      ok: true,
+      data: [
+        { slug: 'a', agentCount: 2 },
+        { slug: 'b', agentCount: 1 },
+      ],
+    });
+  });
+
+  it('loads the bundles without counts when the agents cannot be read', async () => {
+    fetchBundles.mockResolvedValue(bundles);
+    agentsGet.mockRejectedValue(new ApiError(503, 'unavailable', 'down'));
+
+    const result = await loadBundles('token');
+
+    expect(result.ok && result.data.map((b) => b.agentCount)).toEqual([null, null]);
+  });
+});
 
 const browse = { marketplace: 'team-skills', favourites: false, search: 'pdf', page: 3 };
 

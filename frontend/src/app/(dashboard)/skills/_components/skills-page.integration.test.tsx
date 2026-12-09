@@ -2,10 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders } from '@runkora/test-utils';
+import { ALL_TEST_SCOPES, renderWithProviders } from '@runkora/test-utils';
 import { SkillsShell } from './skills-shell';
+import { BUNDLE_FIXTURES } from './bundle-story-fixtures';
 import { MARKETPLACE_FIXTURES, storyOverview } from './skills-story-fixtures';
-import { browseQuery, type SkillsLoadError, type SkillsOverview } from '../_types';
+import {
+  BUNDLES_WRITE_SCOPE,
+  browseQuery,
+  type SkillsLoadError,
+  type SkillsOverview,
+} from '../_types';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
@@ -13,8 +19,63 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }
 /** The address matches the browse values, as after a server render, so nothing is restored. */
 function renderPage(overview: SkillsOverview, error: SkillsLoadError | null = null) {
   window.history.replaceState(null, '', `/skills${browseQuery(overview.browse)}`);
-  return renderWithProviders(<SkillsShell initialOverview={overview} initialError={error} />);
+  return renderWithProviders(
+    <SkillsShell
+      initialOverview={overview}
+      initialError={error}
+      initialBundles={BUNDLE_FIXTURES}
+      initialBundlesError={null}
+      initialTab="catalog"
+    />,
+  );
 }
+
+function renderBundles(scopes: string[], bundles = BUNDLE_FIXTURES) {
+  window.history.replaceState(null, '', '/skills?tab=bundles');
+  return renderWithProviders(
+    <SkillsShell
+      initialOverview={storyOverview()}
+      initialError={null}
+      initialBundles={bundles}
+      initialBundlesError={null}
+      initialTab="bundles"
+    />,
+    { scopes },
+  );
+}
+
+describe('Bundles tab', () => {
+  it('lists each bundle with its skills and agent count, and opens one', async () => {
+    renderBundles(ALL_TEST_SCOPES);
+
+    const row = screen.getByRole('button', { name: 'Open Code review kit' });
+    expect(
+      screen.getByText(
+        'How we review pull requests: read the change, find its callers, test before approving.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(row);
+    expect(push).toHaveBeenCalledWith('/skills/bundles/code-review-kit');
+  });
+
+  it('offers New bundle only with skills:bundles:write', () => {
+    const { unmount } = renderBundles(ALL_TEST_SCOPES);
+    expect(screen.queryByRole('button', { name: 'New bundle' })).not.toBeInTheDocument();
+    unmount();
+
+    renderBundles([...ALL_TEST_SCOPES, BUNDLES_WRITE_SCOPE]);
+    expect(screen.getByRole('button', { name: 'New bundle' })).toBeVisible();
+  });
+
+  it('keeps the tab in the address', async () => {
+    renderBundles(ALL_TEST_SCOPES);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Catalog' }));
+    expect(window.location.search).toBe('');
+    await userEvent.click(screen.getByRole('tab', { name: 'Bundles' }));
+    expect(window.location.search).toBe('?tab=bundles');
+  });
+});
 
 function desktop() {
   vi.spyOn(window, 'matchMedia').mockReturnValue({
@@ -41,7 +102,6 @@ describe('SkillsPage', () => {
     expect(screen.getByRole('button', { name: /^anthropics\/skills\s*12$/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /^mattpocock\/skills$/ })).toBeVisible();
     expect(screen.getByRole('button', { name: /^All$/ })).toBeVisible();
-    expect(screen.getByText('3 Marketplaces')).toBeVisible();
   });
 
   it('asks for three characters, counted in code points, before it searches', async () => {

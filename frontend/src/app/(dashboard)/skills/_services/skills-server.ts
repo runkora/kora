@@ -1,15 +1,97 @@
 import 'server-only';
 
-import type { Marketplace, Skill, SkillFile, SkillsPage } from '@runkora/shared/api';
+import type {
+  AgentType,
+  Marketplace,
+  RunsPage,
+  Skill,
+  SkillBundle,
+  SkillFile,
+  SkillsPage,
+} from '@runkora/shared/api';
+import { agentsClient } from '@runkora/server/agents-client';
 import { ApiError } from '@runkora/server/api-error';
 import { loadFailure, type Loaded } from '@runkora/server/load-failure';
 import {
+  fetchBundle,
+  fetchBundles,
   fetchMarketplaces,
   fetchSkill,
   fetchSkillFile,
   fetchSkills,
 } from '@runkora/server/skills-client';
-import { PAGE_SIZE, type SkillsBrowse } from '../_types';
+import { PAGE_SIZE, type BundleAgent, type BundleRow, type SkillsBrowse } from '../_types';
+
+/**
+ * The tenant's bundles, each with the number of agents the caller can see it assigned to. The
+ * agent count is null when the agents cannot be read; the bundles still load.
+ */
+export async function loadBundles(accessToken: string): Promise<Loaded<BundleRow[]>> {
+  const [bundles, agents] = await Promise.allSettled([
+    fetchBundles(accessToken),
+    agentsClient(accessToken).get<{ agent_types: AgentType[] }>('/api/v1/agent-types'),
+  ]);
+  if (bundles.status === 'rejected') {
+    return failure('[loadBundles]', bundles.reason, 'the bundles');
+  }
+  const assigned =
+    agents.status === 'fulfilled'
+      ? (agents.value?.agent_types ?? []).flatMap((a) => a.bundles ?? [])
+      : null;
+  return {
+    ok: true,
+    data: bundles.value.bundles.map((b) => ({
+      ...b,
+      agentCount: assigned && assigned.filter((slug) => slug === b.slug).length,
+    })),
+  };
+}
+
+export async function loadBundle(accessToken: string, slug: string): Promise<Loaded<SkillBundle>> {
+  try {
+    return { ok: true, data: await fetchBundle(accessToken, slug) };
+  } catch (err) {
+    return failure('[loadBundle]', err, 'this bundle');
+  }
+}
+
+/** The agents the caller can see a bundle assigned to, each with when its newest run started. */
+export async function loadBundleAgents(
+  accessToken: string,
+  slug: string,
+): Promise<Loaded<BundleAgent[]>> {
+  const client = agentsClient(accessToken);
+  let agents: AgentType[];
+  try {
+    const query = new URLSearchParams({ bundle: slug });
+    agents =
+      (await client.get<{ agent_types: AgentType[] }>(`/api/v1/agent-types?${query}`))
+        ?.agent_types ?? [];
+  } catch (err) {
+    console.error('[loadBundleAgents] failed:', err);
+    return loadFailure(err, 'the agents');
+  }
+  // The newest run of each agent is a nicety; one that cannot be read shows no run.
+  const lastRuns = await Promise.allSettled(
+    agents.map((a) =>
+      client.get<RunsPage>(
+        `/api/v1/runs?${new URLSearchParams({ agent_type_id: a.id, limit: '1' })}`,
+      ),
+    ),
+  );
+  return {
+    ok: true,
+    data: agents.map((a, i) => {
+      const page = lastRuns[i];
+      return {
+        name: a.name,
+        slug: a.slug,
+        state: a.state,
+        lastRunAt: page?.status === 'fulfilled' ? (page.value?.runs[0]?.created_at ?? null) : null,
+      };
+    }),
+  };
+}
 
 export async function loadMarketplaces(accessToken: string): Promise<Loaded<Marketplace[]>> {
   try {
