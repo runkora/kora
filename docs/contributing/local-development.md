@@ -25,7 +25,7 @@ On Linux, `make setup` runs `setup-tls` and writes `secrets/tls.crt`, `secrets/t
 
 With SELinux enforcing, the bind mounts in `docker-compose.yml` use the `z` option to relabel the mounted files. `make dev-up` runs Dex as your user and the key stays mode 600.
 
-The sign-in page fetches Dex's discovery document from `https://dex.local.runkora.io:5556`. Without a trusted CA it shows "Unable to reach the identity provider". Open `https://dex.local.runkora.io:5556/dex/.well-known/openid-configuration` once and accept the certificate warning. Installing `mkcert` and trusting its CA removes the warning.
+The sign-in page fetches Dex's discovery document from `https://dex.<domain>:5556`, where `<domain>` is `KORA_LOCAL_DOMAIN` (default `local.runkora.io`). Without a trusted CA it shows "Unable to reach the identity provider". Open `https://dex.<domain>:5556/dex/.well-known/openid-configuration` once and accept the certificate warning. Installing `mkcert` and trusting its CA removes the warning.
 
 ## Set up
 
