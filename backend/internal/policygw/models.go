@@ -29,7 +29,7 @@ type CheckResponse struct {
 
 // QueryRequest is the body for POST /v1/policy/query.
 // The calling service provides its full resource catalog as candidates;
-// the policy gateway returns only those the principal is permitted to access.
+// the authorization API returns only those the principal is permitted to access.
 type QueryRequest struct {
 	Token           string           `json:"token"`
 	DelegationToken string           `json:"delegation_token,omitempty"`
