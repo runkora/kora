@@ -33,12 +33,14 @@ func TestWriteRunSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for _, s := range skipped {
-		names = append(names, s.name)
+	want := []skippedSkill{
+		{name: "pdf", reason: "an earlier skill has this name"},
+		{name: "../escape", reason: "name is not one path element"},
+		{name: "bad-file", reason: `file "../../etc/passwd" is outside the skill folder`},
+		{name: "..", reason: "name is not one path element"},
 	}
-	if !slices.Equal(names, []string{"pdf", "../escape", "bad-file", ".."}) {
-		t.Errorf("skipped = %v", skipped)
+	if !slices.Equal(skipped, want) {
+		t.Errorf("skipped = %v, want %v", skipped, want)
 	}
 	root := runfs.SkillsDir(workDir)
 	read := func(rel string) string {
