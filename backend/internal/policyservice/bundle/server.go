@@ -56,6 +56,9 @@ type Timing struct {
 	Now func() time.Time
 }
 
+// DefaultRebuildTimeout bounds a rebuild when Timing sets no timeout.
+const DefaultRebuildTimeout = 30 * time.Second
+
 // RouteRegistrationTTL is how far a registration may fall behind the newest renewal before it is deleted.
 const RouteRegistrationTTL = 5 * time.Minute
 
@@ -136,11 +139,9 @@ type Server struct {
 	lastInputs map[string]tenantInputs
 	// lastCompiled holds when each tenant's bundle last compiled. Only a successful compile sets it.
 	lastCompiled map[string]time.Time
-	// failing holds the tenants whose last rebuild failed, to log each failure streak once.
-	failing map[string]bool
 	// closed holds the tenants serving deny-all bundles.
 	closed map[string]bool
-	// streaks holds the rebuild steps that are failing, to log each failure streak once.
+	// streaks holds the rebuild steps and tenants whose last run failed, to log each failure streak once.
 	streaks map[string]bool
 	// lastKnown and lastVocab are the last successful shared read. A tick whose
 	// shared read fails still fails tenants closed from them.
@@ -156,6 +157,10 @@ func NewServer(compiler *Compiler, grantRepo grantReader, vocabRepo vocabularyRe
 	if timing.Now == nil {
 		timing.Now = time.Now
 	}
+	// A zero timeout would expire every rebuild at once and fail every tenant closed.
+	if timing.Timeout <= 0 {
+		timing.Timeout = DefaultRebuildTimeout
+	}
 	return &Server{
 		compiler:           compiler,
 		grantRepo:          grantRepo,
@@ -170,7 +175,6 @@ func NewServer(compiler *Compiler, grantRepo grantReader, vocabRepo vocabularyRe
 		kick:               make(chan struct{}, 1),
 		lastInputs:         map[string]tenantInputs{},
 		lastCompiled:       map[string]time.Time{},
-		failing:            map[string]bool{},
 		closed:             map[string]bool{},
 		streaks:            map[string]bool{},
 	}
@@ -201,9 +205,6 @@ func (s *Server) knownTenantIDs(ctx context.Context) ([]string, error) {
 	}
 	return slices.Sorted(maps.Keys(set)), nil
 }
-
-// Compiler returns the underlying bundle compiler, for reading the cached bundles.
-func (s *Server) Compiler() *Compiler { return s.compiler }
 
 // Kick asks the rebuild loop for a rebuild without blocking. A write calls it
 // so the writing pod serves the change at once.
@@ -266,7 +267,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	now := s.timing.Now()
 
 	known, vocab, err := s.readShared(ctx)
-	s.logStreak(ctx, stepSharedRead, err)
+	s.logStreak(ctx, stepSubject(stepSharedRead), err)
 	if err != nil && !s.built.Load() {
 		return err
 	}
@@ -284,7 +285,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		reads := s.readTenants(ctx, tenantIDs)
 		for i, tid := range tenantIDs {
 			tenantErr := s.compileTenant(tid, reads[i], vocab)
-			s.logTenantStreak(ctx, tid, tenantErr)
+			s.logStreak(ctx, tenantSubject(tid), tenantErr)
 			if tenantErr != nil {
 				errs = append(errs, tenantErr)
 				continue
@@ -293,7 +294,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		}
 	}
 	compileErr := errors.Join(s.failClosedAndBuildGateway(ctx, now, tenantIDs, known, vocab)...)
-	s.logStreak(ctx, "deny-all and gateway compile", compileErr)
+	s.logStreak(ctx, stepSubject("deny-all and gateway compile"), compileErr)
 	s.publishStatuses(tenantIDs)
 	return errors.Join(append(errs, compileErr)...)
 }
@@ -350,7 +351,7 @@ func (s *Server) publishStatuses(tenantIDs []string) {
 		switch {
 		case s.closed[tid]:
 			st.State = StateDenied
-		case s.failing[tid] || s.streaks[stepSharedRead]:
+		case s.failingNow(tenantSubject(tid)) || s.failingNow(stepSubject(stepSharedRead)):
 			st.State = StateFailing
 		}
 		statuses[tid] = st
@@ -369,33 +370,27 @@ func (s *Server) TenantStatus(tenantID string) (TenantStatus, bool) {
 	return st, ok
 }
 
-// logStreak logs the start and the end of a run of failures of one rebuild step.
-func (s *Server) logStreak(ctx context.Context, step string, err error) {
-	switch {
-	case err != nil && !s.streaks[step]:
-		s.streaks[step] = true
-		s.logger.Error(ctx, "bundle rebuild step failing",
-			logging.Field{Key: "step", Value: step},
-			logging.Field{Key: "error", Value: err.Error()})
-	case err == nil && s.streaks[step]:
-		delete(s.streaks, step)
-		s.logger.Info(ctx, "bundle rebuild step recovered",
-			logging.Field{Key: "step", Value: step})
-	}
+// The subjects of a failure streak: one rebuild step, or one tenant's rebuild.
+func stepSubject(step string) logging.Field { return logging.Field{Key: "step", Value: step} }
+func tenantSubject(tenantID string) logging.Field {
+	return logging.Field{Key: "tenant_id", Value: tenantID}
 }
 
-// logTenantStreak logs the start and the end of a tenant's run of failed rebuilds.
-func (s *Server) logTenantStreak(ctx context.Context, tenantID string, err error) {
+// failingNow reports whether the subject's last run failed.
+func (s *Server) failingNow(subject logging.Field) bool {
+	return s.streaks[fmt.Sprint(subject.Key, "=", subject.Value)]
+}
+
+// logStreak logs the start and the end of a run of failures of one subject.
+func (s *Server) logStreak(ctx context.Context, subject logging.Field, err error) {
+	key := fmt.Sprint(subject.Key, "=", subject.Value)
 	switch {
-	case err != nil && !s.failing[tenantID]:
-		s.failing[tenantID] = true
-		s.logger.Error(ctx, "bundle rebuild failing for tenant, serving its last compiled bundle",
-			logging.Field{Key: "tenant_id", Value: tenantID},
-			logging.Field{Key: "error", Value: err.Error()})
-	case err == nil && s.failing[tenantID]:
-		delete(s.failing, tenantID)
-		s.logger.Info(ctx, "bundle rebuild recovered for tenant",
-			logging.Field{Key: "tenant_id", Value: tenantID})
+	case err != nil && !s.streaks[key]:
+		s.streaks[key] = true
+		s.logger.Error(ctx, "bundle rebuild failing", subject, logging.Field{Key: "error", Value: err.Error()})
+	case err == nil && s.streaks[key]:
+		delete(s.streaks, key)
+		s.logger.Info(ctx, "bundle rebuild recovered", subject)
 	}
 }
 
@@ -453,12 +448,12 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 // readShared loads the route table and reads the tenant list and the vocabulary
 // that every tenant's bundles are compiled from.
 func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeEntry, error) {
-	s.logStreak(ctx, "delete stale route registrations", s.routeTable.DeleteStale(ctx, RouteRegistrationTTL))
+	s.logStreak(ctx, stepSubject("delete stale route registrations"), s.routeTable.DeleteStale(ctx, RouteRegistrationTTL))
 	regs, err := s.routeTable.List(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("load route registrations: %w", err)
 	}
-	s.compiler.routes.Replace(regs)
+	s.compiler.ReplaceRoutes(regs)
 	known, err := s.knownTenantIDs(ctx)
 	if err != nil {
 		return nil, nil, err

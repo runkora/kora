@@ -43,9 +43,9 @@ import { QuickLinkCard } from './quick-link-card';
 const STATE_VARIANT = { current: 'healthy', failing: 'degraded', denied: 'error' } as const;
 
 const HEADER_BADGE = {
-  current: { variant: 'healthy', label: 'Bundles Current' },
-  failing: { variant: 'degraded', label: 'Bundle Failing' },
-  denied: { variant: 'error', label: 'Bundle Denied' },
+  current: { variant: STATE_VARIANT.current, label: 'Bundles Current' },
+  failing: { variant: STATE_VARIANT.failing, label: 'Bundle Failing' },
+  denied: { variant: STATE_VARIANT.denied, label: 'Bundle Denied' },
   none: { variant: 'outline', label: 'No Bundles' },
 } as const;
 
