@@ -157,8 +157,7 @@ func realMain() error {
 	// pods to the policy API port without admitting them here
 	// (docs/adr/2026-12-09-merge-policy-gateway-into-policy-service.md). It
 	// shares the evaluator, token verifier and JTI blocklist with the API above.
-	gatewayController := policygw.NewController(policygw.NewService(policyEval, logger), verifier, storage.NewJTIBlocklist(redis), logger)
-	gatewayServer := initServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, gatewayController)
+	gatewayServer := initGatewayServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, policyEval, verifier, storage.NewJTIBlocklist(redis))
 
 	return run(ctx, logger, metrics, server, gatewayServer)
 }
@@ -261,6 +260,13 @@ func initLogger() logging.Logger {
 		return logging.NewDevelopmentLogger()
 	}
 	return logging.NewLogger()
+}
+
+// initGatewayServer builds the server for the in-app authorization API: the
+// check, query and scopes routes, backed by the shared evaluator.
+func initGatewayServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, port int, basePath string, eval policy.Evaluator, verifier *token.Verifier, blocklist mw.JTIBlocklist) *http.Server {
+	controller := policygw.NewController(policygw.NewService(eval, logger), verifier, blocklist, logger)
+	return initServer(ctx, logger, metrics, port, basePath, controller)
 }
 
 func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, port int, basePath string, controllers ...platformapi.Controller) *http.Server {
