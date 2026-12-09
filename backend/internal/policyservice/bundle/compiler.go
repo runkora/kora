@@ -108,6 +108,9 @@ type grantsDocument struct {
 	// ByPrincipal maps principal type, then principal id, to the positions of
 	// that principal's grants in Grants. The rego reads a principal's grants through it.
 	ByPrincipal map[string]map[string][]int `json:"by_principal"`
+	// Denied marks a tenant that has failed closed. The rego denies its
+	// authenticated-only routes too, so it gets no request through on a token alone.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // add appends a grant and indexes it under its principal.
@@ -417,20 +420,21 @@ func NewCompiler(cfg Config, routeStore *routes.Store) *Compiler {
 // user carries roles). The result is cached and replaces any prior bundle for
 // that tenant. Returns the compiled bundle bytes.
 func (c *Compiler) Compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string) (*CachedBundle, error) {
-	return c.compile(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, ReservedRoles(vocabEntries))
+	return c.compile(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, false)
 }
 
-// CompileDenyAll builds and caches a bundle for the tenant that allows nothing
-// a grant or role would allow. It keeps the policy files and routes, and holds
-// no grants, no role mappings (reserved roles included), no memberships and no budgets.
+// CompileDenyAll builds and caches a bundle for the tenant that denies every
+// request. It keeps the policy files and routes, holds no grants, no role
+// mappings (reserved roles included), no memberships and no budgets, and marks
+// the tenant denied for its authenticated-only routes.
 func (c *Compiler) CompileDenyAll(tenantID string, vocabEntries []*vocabulary.ScopeEntry) (*CachedBundle, error) {
-	return c.compile(tenantID, nil, vocabEntries, nil, nil, nil, map[string][]string{})
+	return c.compile(tenantID, nil, vocabEntries, nil, nil, nil, true)
 }
 
-func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, reserved map[string][]string) (*CachedBundle, error) {
+func (c *Compiler) compile(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, denied bool) (*CachedBundle, error) {
 	globalRoutes, tenantRoutes := c.routes.RoutesForTenant(tenantID)
 	routesDoc := routesDocument{RouteScopes: globalRoutes, TenantRouteScopes: tenantRoutes}
-	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, reserved, routesDoc, c.cfg)
+	data, revision, err := buildBundle(tenantID, tenantGrants, vocabEntries, roleEntries, tenantBudget, principalRoles, denied, routesDoc, c.cfg)
 	if err != nil {
 		return nil, fmt.Errorf("build bundle for tenant %s: %w", tenantID, err)
 	}
@@ -644,12 +648,16 @@ func marshalPrincipalRoles(principalRoles map[string][]string) ([]byte, error) {
 	return out, nil
 }
 
-func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, reserved map[string][]string, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
+func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*vocabulary.ScopeEntry, roleEntries []*roles.RoleEntry, tenantBudget *tenantbudget.TenantBudget, principalRoles map[string][]string, denied bool, routesDoc routesDocument, cfg Config) ([]byte, string, error) {
 	// Build grants data document, expanding each grant's scopes with their
 	// transitive requires (from the vocabulary) so both the edge OPA and upstream
 	// services authorize on the effective set.
 	requiresMap := requiresFromVocab(vocabEntries)
-	grantDoc := grantsDocument{Grants: make([]grantEntry, 0, len(tenantGrants)), ByPrincipal: map[string]map[string][]int{}}
+	grantDoc := grantsDocument{Grants: make([]grantEntry, 0, len(tenantGrants)), ByPrincipal: map[string]map[string][]int{}, Denied: denied}
+	reserved := ReservedRoles(vocabEntries)
+	if denied {
+		reserved = map[string][]string{}
+	}
 	for _, g := range tenantGrants {
 		grantDoc.add(grantEntry{
 			ID:                 g.ID,
@@ -842,7 +850,7 @@ func buildGatewayBundle(
 	requiresMap := requiresFromVocab(vocabEntries)
 	reservedRoles := ReservedRoles(vocabEntries)
 	for _, tenantID := range tenantIDs {
-		grantDoc := grantsDocument{Grants: make([]grantEntry, 0), ByPrincipal: map[string]map[string][]int{}}
+		grantDoc := grantsDocument{Grants: make([]grantEntry, 0), ByPrincipal: map[string]map[string][]int{}, Denied: denied[tenantID]}
 		for _, g := range allGrants[tenantID] {
 			grantDoc.add(grantEntry{
 				ID:                 g.ID,

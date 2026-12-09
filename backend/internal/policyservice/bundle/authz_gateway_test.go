@@ -45,6 +45,8 @@ type gatewayBundleOpts struct {
 	frontendHost   string
 	// jwksURL overrides the default failing JWKS URL for tests that need real JWT verification.
 	jwksURL string
+	// denied lists the tenants that have failed closed.
+	denied map[string]bool
 }
 
 // ---------------------------------------------------------------------------
@@ -246,7 +248,7 @@ func compileAndPrepareGateway(t *testing.T, opts gatewayBundleOpts) rego.Prepare
 	}
 
 	compiler := bundle.NewCompiler(cfg, routeStore)
-	cached, err := compiler.CompileGateway(tenantIDs, allGrants, allRoles, opts.vocab, opts.principalRoles, nil)
+	cached, err := compiler.CompileGateway(tenantIDs, allGrants, allRoles, opts.vocab, opts.principalRoles, opts.denied)
 	if err != nil {
 		t.Fatalf("compile gateway bundle: %v", err)
 	}

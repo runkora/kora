@@ -52,7 +52,7 @@ type Config struct {
 		// RebuildIntervalSecs is how often every pod rebuilds every bundle from Postgres.
 		RebuildIntervalSecs int `yaml:"rebuildIntervalSecs"`
 		// FailClosedAfterSecs is how long a tenant whose rebuild keeps failing
-		// serves its last good bundle before its bundles hold no grants or roles.
+		// serves its last good bundle before its bundles deny its requests.
 		FailClosedAfterSecs int `yaml:"failClosedAfterSecs"`
 	} `yaml:"bundle"`
 

@@ -392,6 +392,10 @@ _principal_requires_delegation if {
 	grant.delegation_required == true
 }
 
+# A tenant that has failed closed holds no grants, and its authenticated-only
+# routes refuse every token, delegation-required agents included.
+_tenant_denied if data.grants.denied == true
+
 # The token-scope leg of the delegated intersection applies only when the
 # delegation context carries scopes. v1 delegation tokens carry no scope claim
 # (delegated-agent-identity ADR, Decision 3): authority is evaluated live from
@@ -432,6 +436,7 @@ allow if {
 # present a delegation.
 _authenticated_allowed if {
 	not _is_connect
+	not _tenant_denied
 	_authenticated_route
 	_layer1_claims
 	not _is_delegated
@@ -440,6 +445,7 @@ _authenticated_allowed if {
 
 _authenticated_allowed if {
 	not _is_connect
+	not _tenant_denied
 	_authenticated_route
 	_layer1_claims
 	_is_delegated

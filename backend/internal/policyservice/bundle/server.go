@@ -44,7 +44,7 @@ type tenantLister interface {
 type Timing struct {
 	// Interval bounds how long a pod serves a bundle that misses another pod's write.
 	Interval time.Duration
-	// FailClosedAfter is how long a tenant may fail before its bundles hold no grants or roles.
+	// FailClosedAfter is how long a tenant may fail before its bundles deny its requests.
 	FailClosedAfter time.Duration
 	// Now is the clock the fail-closed limit is measured on. Nil uses time.Now.
 	Now func() time.Time
@@ -241,7 +241,7 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 			if ok {
 				lastCompiled = last.UTC().Format(time.RFC3339)
 			}
-			s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now hold no grants or roles",
+			s.logger.Error(ctx, "bundle rebuild failing past the fail-closed limit, the tenant's bundles now deny its requests",
 				logging.Field{Key: "tenant_id", Value: tid},
 				logging.Field{Key: "last_compiled", Value: lastCompiled})
 		}
