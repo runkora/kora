@@ -78,7 +78,7 @@ Services call a cluster-internal HTTP endpoint on the policy service at startup.
 
 The identity-proxy sidecar ([envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md)) already injects platform tokens on all outbound requests. Reusing this mechanism for route registration requires no additional secret distribution or management — the service's SPIFFE SVID is the credential; the identity-proxy exchanges it for a platform token automatically. In-memory storage is sufficient because services register at startup anyway; the policy service restart window is brief and bounded by service readiness probes.
 
-*Amended 2026-12-09: a restarted pod loads the registrations from Postgres and has no restart window. See [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md).*
+*Amended 2026-12-09: a restarted pod loads the registrations from Postgres and has no restart window.*
 
 ---
 

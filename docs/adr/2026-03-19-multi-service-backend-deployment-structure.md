@@ -1,6 +1,6 @@
 # Multi-Service Backend Deployment Structure
 
-**Status:** Accepted (amended 2026-09-10: the Makefile aggregation and `make migrate-up` are replaced by [Database Migrations](2026-09-10-database-migrations.md); amended 2026-12-09: `policy-gateway` is merged into `policy-service` by [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md))
+**Status:** Accepted (amended 2026-09-10: the Makefile aggregation and `make migrate-up` are replaced by [Database Migrations](2026-09-10-database-migrations.md). Amended 2026-12-09: `policy-gateway` is merged into `policy-service` by [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md).)
 **Date:** 2026-03-19
 **Deciders:** Engineering Team
 **Technical Story:** The enforcement architecture defined in [spiffe-spire-workload-attestation](2026-03-05-spiffe-spire-workload-attestation.md) and [universal-gateway-policy-enforcement](2026-03-05-universal-gateway-policy-enforcement.md), and 0015 requires each platform service to run as a separate Kubernetes workload with its own SPIFFE identity, Istio sidecar, and Cilium network policy. The current single-binary backend cannot satisfy this requirement. This ADR defines how the Go monorepo is restructured to produce multiple independently deployable binaries without abandoning the monorepo model.
