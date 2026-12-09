@@ -814,6 +814,9 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
+	@# The edge refuses the tenant until its OPA gateway polls a bundle that holds it.
+	@echo "$(COLOR_YELLOW)Waiting for the edge OPA gateway to load the tenant's policy...$(COLOR_RESET)"
+	@bash scripts/cluster/wait-edge-policy.sh example
 	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
 	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
 
