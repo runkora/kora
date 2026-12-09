@@ -240,6 +240,8 @@ func (e scopeSetEvaluator) Check(_ context.Context, in policy.CheckInput) (polic
 	return policy.Result{Allow: e.held[scope]}, nil
 }
 
+func (scopeSetEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 // The fire route carries no route scope. triggers:write must neither be needed nor be enough.
 func TestBoot_FireIsAuthorizedByTriggerScopeAlone(t *testing.T) {
 	routes := []routescopes.RouteScope{
