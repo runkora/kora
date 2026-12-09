@@ -335,13 +335,14 @@ db-up: ## Start the PostgreSQL database (docker-compose)
 .PHONY: db-down
 db-down: ## Stop the PostgreSQL database
 	@echo "$(COLOR_YELLOW)Stopping database...$(COLOR_RESET)"
-	@docker compose down
+	@docker compose stop postgres
 	@echo "$(COLOR_GREEN)✓ Database stopped$(COLOR_RESET)"
 
 .PHONY: db-reset
 db-reset: ## DESTRUCTIVE: destroy the Postgres volume and recreate it. Every local database row is lost.
 	@echo "$(COLOR_YELLOW)Resetting database...$(COLOR_RESET)"
-	@docker compose down -v
+	@docker compose rm -sf postgres
+	@docker volume rm -f kora_postgres_18_data > /dev/null
 	@docker compose up -d --wait postgres
 	@$(MAKE) --no-print-directory schema-reset-marker
 	@echo "$(COLOR_GREEN)✓ Database reset complete$(COLOR_RESET)"
@@ -416,7 +417,7 @@ redeploy-migrate: ## Rebuild the migrate image and re-apply the kora release so 
 # ===========================================
 
 .PHONY: dev-up
-dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily Go development
+dev-up: ## Start Postgres, Redis, glauth, Dex (local OIDC provider), the image registry and the registry caches
 	@if [ ! -f secrets/signing.key ]; then \
 		echo "$(COLOR_YELLOW)→ secrets/signing.key not found — generating RSA signing key...$(COLOR_RESET)"; \
 		$(MAKE) --no-print-directory gen-signing-key; \
@@ -427,10 +428,13 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 		if [ "$$crt_before" != "$$(cat secrets/tls.crt 2>/dev/null | cksum)" ]; then docker compose rm -sf dex >/dev/null 2>&1 || true; fi
 	@[ -f secrets/mkcert-ca.pem ] || \
 		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
-	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
+	@# Clusters created before the Compose registry hold a k3d registry of the same name.
+	@old=$$(docker ps -aq --filter label=app=k3d --filter name='^kora-registry$$'); \
+		if [ -n "$$old" ]; then docker rm -f $$old > /dev/null; fi
+	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy + image registry and caches)...$(COLOR_RESET)"
 	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
-		docker compose up -d --wait postgres redis glauth dex port-proxy
-	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
+		docker compose up -d --wait postgres redis glauth dex port-proxy registry mirror-docker mirror-ghcr mirror-k8s mirror-cgr
+	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy + image registry and caches ready$(COLOR_RESET)"
 	@echo "  Dex OIDC issuer:  https://dex.$(KORA_LOCAL_DOMAIN):5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
 	@echo "  Client ID:        kora-local  (no secret — public client)"
@@ -438,13 +442,13 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 	@echo "  Authenticate:     make auth"
 
 .PHONY: dev-down
-dev-down: ## Stop Postgres + Redis
+dev-down: ## Stop the Docker Compose services (keeps their data and images)
 	@echo "$(COLOR_YELLOW)Stopping local services...$(COLOR_RESET)"
 	@docker compose down
 	@echo "$(COLOR_GREEN)✓ Local services stopped$(COLOR_RESET)"
 
 .PHONY: dev-down-clean
-dev-down-clean: ## DESTRUCTIVE: stop Postgres + Redis and delete their volumes. Every local database row is lost.
+dev-down-clean: ## DESTRUCTIVE: stop the Docker Compose services and delete their volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Stopping local services and removing volumes...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker
@@ -477,13 +481,13 @@ up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring u
 	@echo "$(COLOR_BLUE)Next: 'make auth' for a token, 'make redeploy SERVICE=<name>' to iterate$(COLOR_RESET)"
 
 .PHONY: down
-down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres and Redis data)
+down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres, Redis and registry data)
 
-# k3d owns the image registry, so deleting the cluster deletes every built image
-# and the next `up` rebuilds them all. Postgres and Redis are Docker Compose
-# volumes and are never touched. `make dev-down-clean` is the one that drops data.
+# The image registry, Postgres and Redis are Docker Compose volumes and are never
+# touched, so the next `up` builds only images missing for the current commit.
+# `make dev-down-clean` is the one that drops data and images.
 .PHONY: reset
-reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres and Redis data; rebuilds every image.
+reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres, Redis and registry data; builds only images missing for HEAD.
 
 .PHONY: auth
 auth: auth-device-k3d ## Authenticate against the cluster (Device Authorization Grant)
@@ -587,18 +591,15 @@ else
 	@docker image prune -f > /dev/null
 endif
 
-# Builds only what the registry is missing. `make up` is re-run constantly, and
-# rebuilding every image each time fills the k3d node's ephemeral storage, which
-# puts the kubelet into DiskPressure and evicts the platform. Use `make redeploy`
-# to force a rebuild.
+# Builds only what the registry is missing for HEAD. redeploy.sh tags each push
+# with the commit, so a new commit rebuilds and an unchanged one rebuilds nothing.
+# A tree with uncommitted changes always builds: its -dirty tag does not track edits.
+# `make up` is re-run constantly, and rebuilding every image each time fills the
+# k3d node's ephemeral storage, which puts the kubelet into DiskPressure and evicts the platform.
 .PHONY: redeploy-platform-missing
 redeploy-platform-missing: ## Build + push only the platform images absent from the local registry (identity also when its CA file changed)
 	@for svc in $(REDEPLOY_PLATFORM_SERVICES); do \
-		if bash scripts/cluster/redeploy.sh $$svc --registry-current; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -612,12 +613,7 @@ redeploy-tenant: ## Build + push every tenant service to the local registry (no 
 .PHONY: redeploy-tenant-missing
 redeploy-tenant-missing: ## Build + push only the tenant images absent from the local registry
 	@for svc in $(REDEPLOY_TENANT_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -706,28 +702,6 @@ redeploy-tenant-bake: ## (Experimental) Build + push every tenant service via do
 	done
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Tenant images built and pushed via bake$(COLOR_RESET)"
-
-# Re-push every locally-built image to the registry (no build). Recover from a
-# Colima/k3d restart without rebuilding anything.
-.PHONY: cluster-restore
-cluster-restore: ## Re-push locally-built images to the registry after a Colima/k3d restart
-	@echo "$(COLOR_YELLOW)Syncing locally-built images to local registry...$(COLOR_RESET)"
-	@for svc in $(REDEPLOY_PLATFORM_SERVICES) $(REDEPLOY_TENANT_SERVICES); do \
-		if docker image inspect kora-$$svc:latest > /dev/null 2>&1; then \
-			echo "  pushing kora-$$svc:latest"; \
-			docker tag kora-$$svc:latest localhost:5001/kora-$$svc:latest || exit $$?; \
-			docker push localhost:5001/kora-$$svc:latest > /dev/null || exit $$?; \
-		fi; \
-	done
-	@for img in $(THIRD_PARTY_IMAGES); do \
-		if docker image inspect $$img > /dev/null 2>&1; then \
-			echo "  pushing $$img"; \
-			docker tag $$img localhost:5001/$$img || exit $$?; \
-			docker push localhost:5001/$$img > /dev/null || exit $$?; \
-		fi; \
-	done
-	@docker image prune -f > /dev/null
-	@echo "$(COLOR_GREEN)✓ Registry synced$(COLOR_RESET)"
 
 .PHONY: cluster-platform
 cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install SPIRE, Istio and kora from deploy/reference/helmfile.yaml.gotmpl
@@ -1338,7 +1312,7 @@ clean: ## Clean build artifacts and temporary files
 	@echo "$(COLOR_GREEN)✓ Clean complete$(COLOR_RESET)"
 
 .PHONY: clean-all
-clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Postgres and Redis volumes. Every local database row is lost.
+clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Docker Compose volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Cleaning all artifacts and stopping services...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker

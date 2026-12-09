@@ -1,6 +1,13 @@
 # A fixed project name keeps container and volume names the same in any checkout.
 name: kora
 
+# Shared settings for the image registry and the pull-through caches below.
+x-registry: &registry
+  image: registry:2
+  restart: unless-stopped
+  networks:
+    - kora-network
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -141,11 +148,61 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # Image registry for the k3d cluster. It lives here rather than in k3d so a
+  # cluster rebuild keeps every image and make up rebuilds only what changed.
+  # The port binds to loopback: the registry has no authentication, and only
+  # this machine pushes to it.
+  registry:
+    <<: *registry
+    container_name: kora-registry
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - registry_data:/var/lib/registry
+
+  # Pull-through caches for the upstream registries the cluster pulls from.
+  # k3d-config.yaml points the nodes at them, so a rebuilt cluster pulls third
+  # party images from here. A node falls back to the upstream if one is down.
+  mirror-docker:
+    <<: *registry
+    container_name: kora-mirror-docker
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry-1.docker.io
+    volumes:
+      - mirror_docker:/var/lib/registry
+  mirror-ghcr:
+    <<: *registry
+    container_name: kora-mirror-ghcr
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://ghcr.io
+    volumes:
+      - mirror_ghcr:/var/lib/registry
+  mirror-k8s:
+    <<: *registry
+    container_name: kora-mirror-k8s
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry.k8s.io
+    volumes:
+      - mirror_k8s:/var/lib/registry
+  mirror-cgr:
+    <<: *registry
+    container_name: kora-mirror-cgr
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://cgr.dev
+    volumes:
+      - mirror_cgr:/var/lib/registry
+
 volumes:
   postgres_18_data:
     driver: local
   redis_data:
     driver: local
+  registry_data:
+    driver: local
+  mirror_docker:
+  mirror_ghcr:
+  mirror_k8s:
+  mirror_cgr:
 
 networks:
   kora-network:

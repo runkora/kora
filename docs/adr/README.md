@@ -21,7 +21,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md) — `Accepted (Amended 2026-10-31)` · 2026-03-21
 - [Prometheus Metrics Endpoints for Backend Services](2026-10-06-prometheus-metrics-endpoints.md) — `Accepted (Amended 2026-12-08)` · 2026-10-06
 - [Local Development Environment](2026-03-10-local-development-environment.md) — `Superseded` · 2026-03-10
-- [Kubernetes-Only Local Development](2026-07-10-kubernetes-only-local-development.md) — `Accepted` · 2026-07-10
+- [Kubernetes-Only Local Development](2026-07-10-kubernetes-only-local-development.md) — `Accepted (Amended 2026-12-09)` · 2026-07-10
 - [CI Pipeline and Local Build Parallelisation](2026-07-21-ci-pipeline-and-local-build-parallelisation.md) — `Accepted` · 2026-07-21
 - [Rendered Service Config Files](2026-10-06-rendered-service-config-files.md) — `Accepted` · 2026-10-06
 - [Event Spine](2026-11-06-event-spine.md) — `Accepted (Amended 2026-11-25; internal stream callers and filters)` · 2026-11-06
@@ -311,7 +311,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-06-29 | [MCP OAuth Authentication Model](2026-06-29-mcp-oauth-authentication.md) | Accepted | — |
 | 2026-06-30 | [kora MCP — Platform Management MCP Server](2026-06-30-orbit-mcp.md) | Accepted | — |
 | 2026-07-04 | [North-South Ingress and External Service Exposure](2026-07-04-north-south-ingress-and-external-service-exposure.md) | Accepted | — |
-| 2026-07-10 | [Kubernetes-Only Local Development](2026-07-10-kubernetes-only-local-development.md) | Accepted | — |
+| 2026-07-10 | [Kubernetes-Only Local Development](2026-07-10-kubernetes-only-local-development.md) | Accepted (Amended 2026-12-09) | — |
 | 2026-06-19 | [Multi-Account AWS Bedrock Support](2026-06-19-multi-account-bedrock.md) | Superseded by [crd-inference-providers](2026-10-01-crd-inference-providers.md) | — |
 | 2026-07-21 | [Alertmanager Webhook Adapter](2026-07-21-alertmanager-webhook-adapter.md) | Accepted (curated fields and sub-decision 3 superseded in part 2026-09-29) | — |
 | 2026-07-21 | [CI Pipeline and Local Build Parallelisation](2026-07-21-ci-pipeline-and-local-build-parallelisation.md) | Accepted | — |

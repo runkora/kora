@@ -46,8 +46,7 @@ Flags:
   --tenant <slug>   Target tenant namespace (defaults to 'example' for tenant-scoped services)
   --build-only      Build and push to localhost:5001; skip the kubectl rollout
   --no-build        Skip build+push; only do the kubectl rollout
-  --print-image     Print the image name for <service> and exit
-  --registry-current  Exit 0 when the registry already holds the image to build (identity: with the current CA)
+  --if-missing      Skip the build when the registry already holds the image for this commit (identity: with the current CA)
 EOF
 }
 
@@ -431,8 +430,13 @@ ca_tag() {
   printf 'ca-%s' "$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"
 }
 
+# `docker buildx imagetools inspect --format` is unreliable across versions,
+# so grep the default output for the Digest line. awk reads to the end rather
+# than exiting at the first match: an early exit closes the pipe while buildx
+# is still writing, and under pipefail the script dies with buildx's status 255.
+# A missing image prints nothing and must not trip set -e.
 registry_digest() {
-  docker buildx imagetools inspect "$1" 2>/dev/null | awk '/^Digest:/ {print $2}'
+  docker buildx imagetools inspect "$1" 2>/dev/null | awk '/^Digest:/ {print $2}' || true
 }
 
 layer_mkcert_ca() {
@@ -451,8 +455,7 @@ SERVICE=""
 TENANT=""
 BUILD_ONLY=0
 NO_BUILD=0
-PRINT_IMAGE=0
-REGISTRY_CURRENT=0
+IF_MISSING=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -460,8 +463,7 @@ while [ $# -gt 0 ]; do
     --tenant) TENANT="$2"; shift 2 ;;
     --build-only) BUILD_ONLY=1; shift ;;
     --no-build) NO_BUILD=1; shift ;;
-    --print-image) PRINT_IMAGE=1; shift ;;
-    --registry-current) REGISTRY_CURRENT=1; shift ;;
+    --if-missing) IF_MISSING=1; shift ;;
     --) shift; break ;;
     -*) err "Unknown flag: $1"; usage; exit 2 ;;
     *)
@@ -518,37 +520,17 @@ if [[ "$NAMESPACE" == *"{tenant}"* ]] || [[ "$WORKLOAD" == *"{tenant}"* ]] || [[
   exit 1
 fi
 
-# Callers that only need to know which image a service maps to, e.g. to test
-# whether it is already in the registry before paying for a rebuild.
-if [ "$PRINT_IMAGE" -eq 1 ]; then
-  printf '%s\n' "$IMAGE"
-  exit 0
-fi
-
-# Exit 0 when the registry holds the image this tree would build. The identity
-# image also has to carry the current CA file: its CA tag must point at :latest,
-# since a tag left by an earlier build with the same CA does not prove :latest has it.
-if [ "$REGISTRY_CURRENT" -eq 1 ]; then
-  docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" >/dev/null 2>&1 || exit 1
-  if [ "$POST_BUILD" = layer_mkcert_ca ]; then
-    require_ca_file
-    latest="$(registry_digest "localhost:5001/$IMAGE:latest")"
-    [ -n "$latest" ] && [ "$latest" = "$(registry_digest "localhost:5001/$IMAGE:$(ca_tag)")" ] || exit 1
-  fi
-  exit 0
-fi
-
 # Fail before the build, not after it, when the identity image has no CA to layer.
 if [ "$POST_BUILD" = layer_mkcert_ca ] && [ "$NO_BUILD" -eq 0 ]; then
   require_ca_file
 fi
 
 # ── preflight ─────────────────────────────────────────────────────────────────
-# Without this, a torn-down cluster surfaces as a raw
+# Without this, a stopped registry surfaces as a raw
 # `dial tcp [::1]:5001: connect: connection refused` from `docker push`.
 if ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "kora-registry"; then
   err "The local image registry (kora-registry) is not running."
-  echo "  k3d owns it, so the cluster is down. Bring it up with: make up" >&2
+  echo "  It runs in Docker Compose. Start it with: make dev-up" >&2
   exit 1
 fi
 # Every kubectl and helmfile call below uses the current context. Refuse
@@ -579,6 +561,25 @@ if [ -n "$(git -C "$ROOT_DIR" status --porcelain 2>/dev/null)" ]; then
 fi
 
 DIGEST=""
+
+# The registry outlives the cluster and other clones push to it, so :latest may
+# hold another commit. Point it back at this commit's image. The digest is
+# recorded below. A -dirty or unknown tag does not track edits, so those trees build.
+# The identity image also has to carry the current CA file: its CA tag must name the same image.
+COMMIT_DIGEST=""
+if [ "$IF_MISSING" -eq 1 ] && [[ "$GIT_SHA" != *-dirty && "$GIT_SHA" != unknown ]]; then
+  COMMIT_DIGEST="$(registry_digest "localhost:5001/$IMAGE:$GIT_SHA")"
+  if [ "$POST_BUILD" = layer_mkcert_ca ] && [ "$COMMIT_DIGEST" != "$(registry_digest "localhost:5001/$IMAGE:$(ca_tag)")" ]; then
+    COMMIT_DIGEST=""
+  fi
+fi
+if [ -n "$COMMIT_DIGEST" ]; then
+  NO_BUILD=1
+  if [ "$COMMIT_DIGEST" != "$(registry_digest "localhost:5001/$IMAGE:latest")" ]; then
+    docker buildx imagetools create -t "localhost:5001/$IMAGE:latest" "localhost:5001/$IMAGE:$GIT_SHA"
+  fi
+  info "$IMAGE:$GIT_SHA already in the registry; skipping the build"
+fi
 
 if [ "$NO_BUILD" -eq 0 ]; then
   log "Building $IMAGE:$GIT_SHA from $DOCKERFILE (context=$CONTEXT)..."
@@ -617,13 +618,8 @@ fi
 # Helmfile. Build-only runs (make up's missing-image pass) record it too, or
 # a fresh cluster would render digests from the previous registry. Even with
 # NO_BUILD=1 the registry is queried for a deterministic reference.
-# `docker buildx imagetools inspect --format` is unreliable across versions,
-# so grep the default output for the Digest line. awk reads to the end rather
-# than exiting at the first match: an early exit closes the pipe while buildx
-# is still writing, and under pipefail the script dies with buildx's status 255.
 if [ -n "$VALUES_KEY" ] || { [ "$RESTART" = "true" ] && [ "$WORKLOAD" != "on-demand" ]; }; then
-  DIGEST="$(docker buildx imagetools inspect "localhost:5001/$IMAGE:latest" 2>/dev/null \
-    | awk '/^Digest:/ {print $2}')"
+  DIGEST="$(registry_digest "localhost:5001/$IMAGE:latest")"
 fi
 
 # Record the pushed digest in local.generated.yaml for subsequent Helmfile renders.

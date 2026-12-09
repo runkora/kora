@@ -94,7 +94,7 @@ if k3d cluster list | awk '{print $1}' | grep -qx "${CLUSTER_NAME}"; then
   if [ -n "${PINNED_IMAGE}" ] && [ "${running_image}" != "${PINNED_IMAGE}" ]; then
     echo "  ERROR: cluster '${CLUSTER_NAME}' runs ${running_image}, but k3d-config.yaml pins ${PINNED_IMAGE}."
     echo "  The charts require the pinned Kubernetes minor, so deploys will fail until the cluster is recreated."
-    echo "  Recreate it (keeps Postgres and Redis data, rebuilds every image):"
+    echo "  Recreate it (keeps Postgres, Redis and registry data):"
     echo "    make reset"
     exit 1
   fi

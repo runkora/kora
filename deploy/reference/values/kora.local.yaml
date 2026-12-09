@@ -37,7 +37,7 @@ frontend:
   config:
     nextPublicAppUrl: https://local.runkora.io:8443
 
-# Mirrored into the k3d registry by make docker-pull-third-party.
+# Mirrored into the local registry by make docker-pull-third-party.
 opaGateway:
   image:
     registry: kora-registry:5001
@@ -67,7 +67,7 @@ agents:
         enabled: false
       node:
         enabled: false
-    # Image references name kora-registry:5001. Inside the cluster the k3d
+    # Image references name kora-registry:5001. Inside the cluster the local
     # registry serves plain HTTP on kora-registry:5000.
     registryMirrors:
       kora-registry:5001: http://kora-registry:5000

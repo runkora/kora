@@ -141,7 +141,7 @@ The local cluster relies on Docker networking and a CoreDNS route to the Compose
 make reset
 ```
 
-`make reset` deletes and recreates the k3d cluster but preserves the Postgres and Redis volumes. Do not use `make dev-down-clean` unless you intend to delete local data.
+`make reset` deletes and recreates the k3d cluster but preserves the Postgres, Redis and image registry volumes. Do not use `make dev-down-clean` unless you intend to delete local data.
 
 ## Identity fails to parse the signing key
 
