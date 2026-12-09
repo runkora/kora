@@ -187,7 +187,7 @@ func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string,
 	if req.Skills != nil {
 		next.Skills = nonNilRefs(*req.Skills)
 	}
-	if err := s.validate(next); err != nil {
+	if err = s.validate(next); err != nil {
 		return BundleView{}, err
 	}
 	updated, err := s.store.UpdateBundle(ctx, next)

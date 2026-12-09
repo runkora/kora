@@ -209,18 +209,9 @@ func (c *Cache) setSkill(ctx context.Context, m *Marketplace, sha, path string, 
 	// refunds the entry's bytes to the counter that charged them, so a skill
 	// filled twice is counted once.
 	old, err := c.redis.Client().SetArgs(ctx, key, data, redis.SetArgs{TTL: ttl, Get: true}).Result()
-	refundField, refund := field, int64(len(old))
-	if err != nil && !errors.Is(err, redis.Nil) {
-		refund = int64(len(data))
-	} else if refund > 0 {
-		var prior skillContent
-		if raw, gerr := gunzip([]byte(old)); gerr == nil && json.Unmarshal(raw, &prior) == nil && prior.Bundled != bundled {
-			var priorLimit int64
-			refundField, priorLimit = c.budget(sha, prior.Bundled)
-			if priorLimit == 0 {
-				refund = 0
-			}
-		}
+	refundField, refund := field, int64(len(data))
+	if err == nil || errors.Is(err, redis.Nil) {
+		refundField, refund = c.replaced(sha, old, field, bundled)
 	}
 	if refund > 0 {
 		if rerr := c.redis.Client().HIncrBy(ctx, cacheKey(m, "head"), refundField, -refund).Err(); rerr != nil {
@@ -231,6 +222,24 @@ func (c *Cache) setSkill(ctx context.Context, m *Marketplace, sha, path string, 
 		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	return nil
+}
+
+// replaced returns the counter and bytes to refund for an entry a write
+// replaced: the counter that charged it, or nothing when that budget is off.
+func (c *Cache) replaced(sha, old, field string, bundled bool) (string, int64) {
+	if old == "" {
+		return field, 0
+	}
+	var prior skillContent
+	raw, err := gunzip([]byte(old))
+	if err != nil || json.Unmarshal(raw, &prior) != nil || prior.Bundled == bundled {
+		return field, int64(len(old))
+	}
+	priorField, priorLimit := c.budget(sha, prior.Bundled)
+	if priorLimit == 0 {
+		return priorField, 0
+	}
+	return priorField, int64(len(old))
 }
 
 // Fits reports whether size more bytes fit the commit's browsed or bundled

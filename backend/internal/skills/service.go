@@ -611,8 +611,8 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 	}
 	if s.bundles != nil {
 		// The crawl returns now; the bundled skills fill behind it.
-		ctx := context.WithoutCancel(ctx)
-		s.background(func() { s.fillCommit(ctx, m, sv, previous) })
+		fillCtx := context.WithoutCancel(ctx)
+		s.background(func() { s.fillCommit(fillCtx, m, sv, previous) })
 	}
 	return sv
 }
