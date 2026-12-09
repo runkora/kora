@@ -168,6 +168,26 @@ func (r *PostgresRepository) DeleteEnvironment(ctx context.Context, tenantID, id
 	})
 }
 
+// ListAgentTypesByBundle returns the live agents in a tenant assigned the skill bundle slug.
+func (r *PostgresRepository) ListAgentTypesByBundle(ctx context.Context, tenantID, slug string) ([]AgentType, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+agentTypeColumns+`
+		FROM agent_types
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		  AND id IN (SELECT agent_type_id FROM agent_bundles WHERE bundle_slug = $2)
+		ORDER BY created_at DESC`, tenantID, slug)
+	if err != nil {
+		return nil, fmt.Errorf("query agent_types by bundle: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AgentType, error) {
+		at, err := scanAgentType(row)
+		if err != nil {
+			return AgentType{}, err
+		}
+		return *at, nil
+	})
+}
+
 // ListAgentTypesByEnvironment returns the agents in a tenant an environment is attached to.
 func (r *PostgresRepository) ListAgentTypesByEnvironment(ctx context.Context, tenantID, environmentID string) ([]AgentType, error) {
 	rows, err := r.pool.Query(ctx, `
