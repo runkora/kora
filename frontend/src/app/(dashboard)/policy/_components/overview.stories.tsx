@@ -7,6 +7,7 @@ import {
   STATS,
   STATS_EMPTY,
   STATS_DENIED,
+  STATS_FAILING,
   VOCABULARY,
 } from './policy-mock-data';
 import { policyParameters, withPolicy } from './policy-story-setup';
@@ -31,7 +32,12 @@ export const Default: Story = {
   },
 };
 
-/** One tenant's bundle rebuild has failed closed, so the header badge and bundle list turn red. */
+/** The tenant's rebuilds are failing inside the limit, so it serves its last good bundle and the badges turn amber. */
+export const FailingBundle: Story = {
+  args: { ...Default.args, stats: STATS_FAILING },
+};
+
+/** The tenant's rebuilds failed past the limit, so its bundle denies every request and the badges turn red. */
 export const DeniedBundle: Story = {
   args: { ...Default.args, stats: STATS_DENIED },
 };

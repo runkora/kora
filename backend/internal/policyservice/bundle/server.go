@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
@@ -81,6 +83,30 @@ type (
 	}
 )
 
+// The states a tenant's bundles can be in after a rebuild.
+const (
+	// StateCurrent is a tenant whose last rebuild compiled.
+	StateCurrent = "current"
+	// StateFailing is a tenant whose rebuilds fail inside the limit. It serves its last good bundle.
+	StateFailing = "failing"
+	// StateDenied is a tenant past the limit, or never compiled on this pod. It serves a deny-all bundle.
+	StateDenied = "denied"
+)
+
+// stepSharedRead names the route table, tenant list and vocabulary read in the failure streaks.
+const stepSharedRead = "shared read"
+
+// tenantReadConcurrency bounds the tenant reads one rebuild runs at once.
+// A hung read then holds one worker while the others keep reading.
+const tenantReadConcurrency = 4
+
+// TenantStatus is a tenant's bundle state after the last rebuild.
+type TenantStatus struct {
+	State string
+	// LastCompiled is the tenant's last successful compile. It is zero for a tenant never compiled on this pod.
+	LastCompiled time.Time
+}
+
 // Server serves per-tenant OPA bundles at GET /v1/policy/bundles/{tenant_id}.
 // Its rebuild loop is the only writer of the bundle cache. It rebuilds every
 // bundle from the current DB state on a timer and when a write kicks it.
@@ -101,6 +127,8 @@ type Server struct {
 	// answers 503, so an evaluator keeps the bundle another replica served it.
 	// A 404 would make it drop that bundle, including a deny-all one.
 	built atomic.Bool
+	// statuses is each tenant's state after the last rebuild. Stats reads it without waiting on a running rebuild.
+	statuses atomic.Pointer[map[string]TenantStatus]
 
 	// rebuildMu holds one Rebuild at a time and guards every field below.
 	rebuildMu sync.Mutex
@@ -172,8 +200,7 @@ func (s *Server) knownTenantIDs(ctx context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(set)), nil
 }
 
-// Compiler returns the underlying bundle compiler. Used by the stats endpoint
-// to read each tenant's bundle state.
+// Compiler returns the underlying bundle compiler, for reading the cached bundles.
 func (s *Server) Compiler() *Compiler { return s.compiler }
 
 // Kick asks the rebuild loop for a rebuild without blocking. A write calls it
@@ -221,9 +248,10 @@ type tenantInputs struct {
 // gateway bundle uses its last successfully read rows. Once its last successful
 // compile is older than the fail-closed limit, it gets a deny-all bundle and no
 // grants or roles in the gateway bundle, until a compile succeeds. A tenant with
-// no successful compile on this pod gets the same at once. A failure in one
-// tenant's rows leaves the other tenants compiling. A read that runs into the
-// timeout fails every tenant the rebuild has not reached.
+// no successful compile on this pod gets the same at once. Up to
+// tenantReadConcurrency tenants are read at once under the rebuild's deadline.
+// A hung read holds one worker and fails its own tenant. A tenant whose read
+// has not started by the deadline fails too.
 //
 // A failed route table, tenant list or vocabulary read compiles no tenant
 // bundle. The limit is still checked on that tick, from the last good tenant
@@ -236,7 +264,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	now := s.timing.Now()
 
 	known, vocab, err := s.readShared(ctx)
-	s.logStreak(ctx, "shared read", err)
+	s.logStreak(ctx, stepSharedRead, err)
 	if err != nil && !s.built.Load() {
 		return err
 	}
@@ -251,8 +279,9 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	// A tenant that lost its last grant leaves the known set, and its cached bundle must still drop the grant.
 	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), s.compiler.CachedTenantIDs()...))))
 	if err == nil {
-		for _, tid := range tenantIDs {
-			tenantErr := s.rebuildTenant(ctx, tid, vocab)
+		reads := s.readTenants(ctx, tenantIDs)
+		for i, tid := range tenantIDs {
+			tenantErr := s.compileTenant(tid, reads[i], vocab)
 			s.logTenantStreak(ctx, tid, tenantErr)
 			if tenantErr != nil {
 				errs = append(errs, tenantErr)
@@ -263,7 +292,58 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	}
 	compileErr := errors.Join(s.failClosedAndBuildGateway(ctx, now, tenantIDs, known, vocab)...)
 	s.logStreak(ctx, "deny-all and gateway compile", compileErr)
+	s.publishStatuses(tenantIDs)
 	return errors.Join(append(errs, compileErr)...)
+}
+
+// tenantRead is one tenant's rows, or why they could not be read.
+type tenantRead struct {
+	in  tenantInputs
+	err error
+}
+
+// readTenants reads every tenant's rows with a bounded number of reads at once.
+// The result is in the order of tenantIDs.
+func (s *Server) readTenants(ctx context.Context, tenantIDs []string) []tenantRead {
+	reads := make([]tenantRead, len(tenantIDs))
+	var g errgroup.Group
+	g.SetLimit(tenantReadConcurrency)
+	for i, tid := range tenantIDs {
+		g.Go(func() error {
+			reads[i].in, reads[i].err = s.readTenant(ctx, tid)
+			return nil
+		})
+	}
+	_ = g.Wait() // Each read's error is in its result.
+	return reads
+}
+
+// publishStatuses records each tenant's state for Stats. A tenant is failing
+// when its own rebuild failed or the shared read failed this tick.
+func (s *Server) publishStatuses(tenantIDs []string) {
+	statuses := make(map[string]TenantStatus, len(tenantIDs))
+	for _, tid := range tenantIDs {
+		st := TenantStatus{State: StateCurrent, LastCompiled: s.lastCompiled[tid]}
+		switch {
+		case s.closed[tid]:
+			st.State = StateDenied
+		case s.failing[tid] || s.streaks[stepSharedRead]:
+			st.State = StateFailing
+		}
+		statuses[tid] = st
+	}
+	s.statuses.Store(&statuses)
+}
+
+// TenantStatus returns a tenant's bundle state after the last rebuild, and
+// false for a tenant the rebuild loop has not seen.
+func (s *Server) TenantStatus(tenantID string) (TenantStatus, bool) {
+	statuses := s.statuses.Load()
+	if statuses == nil {
+		return TenantStatus{}, false
+	}
+	st, ok := (*statuses)[tenantID]
+	return st, ok
 }
 
 // logStreak logs the start and the end of a run of failures of one rebuild step.
@@ -367,14 +447,14 @@ func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeE
 	return known, vocab, nil
 }
 
-// rebuildTenant reads a tenant's rows and compiles its bundle. A successful
-// read becomes the gateway input even when the compile fails, so a revocation
-// in the fresh rows reaches the gateway bundle at once.
-func (s *Server) rebuildTenant(ctx context.Context, tenantID string, vocab []*vocabulary.ScopeEntry) error {
-	in, err := s.readTenant(ctx, tenantID)
-	if err != nil {
-		return err
+// compileTenant compiles a tenant's bundle from its read. A successful read
+// becomes the gateway input even when the compile fails, so a revocation in
+// the fresh rows reaches the gateway bundle at once.
+func (s *Server) compileTenant(tenantID string, read tenantRead, vocab []*vocabulary.ScopeEntry) error {
+	if read.err != nil {
+		return read.err
 	}
+	in := read.in
 	s.lastInputs[tenantID] = in
 	if _, err := s.compiler.Compile(tenantID, in.grants, vocab, in.roles, in.budget, in.principalRoles); err != nil {
 		return fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
@@ -385,7 +465,7 @@ func (s *Server) rebuildTenant(ctx context.Context, tenantID string, vocab []*vo
 // readTenant reads the rows a tenant's bundles are compiled from.
 func (s *Server) readTenant(ctx context.Context, tenantID string) (tenantInputs, error) {
 	var in tenantInputs
-	// A tenant the rebuild reaches after its deadline fails, whatever the repositories do with a done context.
+	// A read that starts after the deadline fails, whatever the repositories do with a done context.
 	err := ctx.Err()
 	if err != nil {
 		return in, fmt.Errorf("read tenant %s: %w", tenantID, err)
