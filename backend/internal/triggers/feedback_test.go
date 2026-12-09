@@ -93,14 +93,7 @@ func (f *fakeFeedback) Render(_ context.Context, _ integrations.Writer, o integr
 }
 
 func (f *fakeFeedback) Permissions(integrations.Origin) map[string]string {
-	return map[string]string{"checks": "write"}
-}
-
-func (f *fakeFeedback) Author(integrations.Spec) string { return "" }
-
-// Authored reads an event whose author field is author as one feedback wrote.
-func (f *fakeFeedback) Authored(_ string, doc any, author string) bool {
-	return integrations.ResolvePath(doc, "author") == author
+	return map[string]string{"statuses": "write"}
 }
 
 type fakeRegistry struct{ entry registeredIntegration }
@@ -133,7 +126,7 @@ func newFeedbackFixture(store *fakeFeedbackStore) *feedbackFixture {
 	fx := &feedbackFixture{store: store, provider: &fakeFeedback{}, minter: &fakeConnectionMinter{}}
 	fx.host = &Feedback{
 		repo: store, minter: fx.minter, consoleURL: "https://console.example", product: "Example Agents", logger: silentLogger(),
-		registry: fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example", Connection: testIntegration, Feedback: true, Author: "42"}},
+		registry: fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example", Connection: testIntegration, Feedback: true}},
 		byProvider: func(p string) (integrations.Definition, bool) {
 			return integrations.Definition{Provider: p, Feedback: fx.provider}, p == "example"
 		},
@@ -192,7 +185,7 @@ func TestFeedbackSweep_Writes(t *testing.T) {
 	fx.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "active", Started: true}})
 	fx.host.sweepOnce(context.Background())
 	rec := fx.store.records[0]
-	if len(fx.provider.renders) != 1 || fx.provider.origins[0].ID != "d-1" || rec.Reason != "" || rec.RetryAt != nil || rec.State["kept"] != "1" {
+	if len(fx.provider.renders) != 1 || len(fx.provider.origins) != 1 || rec.Reason != "" || rec.RetryAt != nil || rec.State["kept"] != "1" {
 		t.Fatalf("record = %+v, renders %+v, want one written render", rec, fx.provider.renders)
 	}
 	fx.host.sweepOnce(context.Background())
@@ -304,7 +297,7 @@ func TestFeedbackHandleRunEvent(t *testing.T) {
 func TestFeedback_Ingest(t *testing.T) {
 	svc, deps, src := senderSetup(t, testIntegration, &fakeSenderLinks{})
 	fx := newFeedbackFixture(&deps.repo.fakeFeedbackStore)
-	svc.SetFeedback(fx.host, nil)
+	svc.SetFeedback(fx.host)
 
 	d := ingestFrom(t, svc, deps, src, senderBody(583231, "Dana-Lee"))
 	store := &deps.repo.fakeFeedbackStore
@@ -314,27 +307,5 @@ func TestFeedback_Ingest(t *testing.T) {
 	}
 	if !slices.Equal(store.seeds, []string{d.ID + "/run-1/started"}) {
 		t.Errorf("seeds = %v, want the started run", store.seeds)
-	}
-}
-
-// A delivery about an item the integration's feedback wrote starts nothing
-// and stores no origin. One by another author fires as any delivery does.
-func TestFeedback_IngestAuthored(t *testing.T) {
-	svc, deps, src := senderSetup(t, testIntegration, &fakeSenderLinks{})
-	svc.SetFeedback(newFeedbackFixture(&deps.repo.fakeFeedbackStore).host, nil)
-	for i, author := range []string{"42", "7"} {
-		body := []byte(`{"action":"opened","pull_request":{"number":43},"author":"` + author + `"}`)
-		headers := sign(src.Secret, body)
-		headers.Set("X-Github-Delivery", "delivery-"+author)
-		if _, err := svc.Ingest(context.Background(), src.ID, headers, body); err != nil {
-			t.Fatalf("Ingest: %v", err)
-		}
-		drainPending(t, svc, deps.repo)
-		if got := deps.agents.callCount(); got != i {
-			t.Errorf("author %s: runs started = %d, want %d", author, got, i)
-		}
-		if got := len(deps.repo.fakeFeedbackStore.origins); got != i {
-			t.Errorf("author %s: origins = %d, want %d", author, got, i)
-		}
 	}
 }

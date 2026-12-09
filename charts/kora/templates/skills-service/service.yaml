@@ -12,7 +12,7 @@ spec:
     - name: http
       port: 8098
       targetPort: 8098
-    {{- if .Values.global.metrics.enabled }}
+    {{- if include "kora.metricsPrometheus" $ }}
     - name: http-metrics
       port: {{ .Values.global.metrics.port | default 9464 }}
       targetPort: http-metrics

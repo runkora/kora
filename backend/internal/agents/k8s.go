@@ -46,6 +46,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
+	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
 	"github.com/runkora/kora/backend/internal/platform/ports"
 	"github.com/runkora/kora/backend/internal/platform/probes"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
@@ -90,9 +91,15 @@ type K8sProvisionerConfig struct {
 	// makes in the sandbox (GIT_AUTHOR_*/GIT_COMMITTER_*). Empty = leave unset.
 	GitAuthorName  string
 	GitAuthorEmail string
-	// OTLPEndpoint is passed to the session-manager so a provisioned agent
-	// exports to the same collector as the platform. Empty disables its export.
+	// OTLPEndpoint is passed to the session-manager as OTEL_EXPORTER_OTLP_ENDPOINT
+	// so a provisioned agent exports to the same collector as the platform.
+	// Empty disables its export.
 	OTLPEndpoint string
+	// OTLPProtocol is passed alongside it as OTEL_EXPORTER_OTLP_PROTOCOL.
+	OTLPProtocol string
+	// MetricsExporter is passed to the session-manager as OTEL_METRICS_EXPORTER,
+	// so it runs the metric exporters the chart selects.
+	MetricsExporter string
 	// ProductName is passed to the session-manager as KORA_PRODUCT_NAME.
 	ProductName string
 	// SamplingRate is passed alongside it so a provisioned agent samples at the
@@ -1823,9 +1830,11 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 							// ConfigMap. It reaches Postgres through kora-agents, so the
 							// tenant pod holds no database credential for an agent to read
 							// out of its own environment.
-							Env: []corev1.EnvVar{
+							Env: append([]corev1.EnvVar{
 								{Name: "ANTHROPIC_BASE_URL", Value: inferenceURL},
-								{Name: "KORA_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
+								{Name: "OTEL_EXPORTER_OTLP_ENDPOINT", Value: p.cfg.OTLPEndpoint},
+								{Name: "OTEL_EXPORTER_OTLP_PROTOCOL", Value: p.cfg.OTLPProtocol},
+								{Name: "OTEL_METRICS_EXPORTER", Value: p.cfg.MetricsExporter},
 								{Name: "KORA_SAMPLING_RATE", Value: p.cfg.SamplingRate},
 								{Name: brand.EnvProductName, Value: p.cfg.ProductName},
 								// kora-agents URL for live event push (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
@@ -1841,7 +1850,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 								// The session-manager ends its drain before the kubelet stops the pod.
 								{Name: "KORA_TERMINATION_GRACE_PERIOD_SECS", Value: strconv.FormatInt(p.cfg.DrainGracePeriodSecs, 10)},
 								{Name: "KORA_PRESSURE_LIMIT", Value: strconv.FormatFloat(p.cfg.PressureLimit, 'f', -1, 64)},
-							},
+							}, podenv.Env()...),
 							// The pod turns Ready within a second of the session-manager serving
 							// (docs/adr/2026-11-22-agent-cold-tier.md).
 							ReadinessProbe: &corev1.Probe{

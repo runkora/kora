@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -222,11 +221,8 @@ func TestPostgres_IntegrationLinks_EmailMatch(t *testing.T) {
 	}
 
 	// The row resolves while email matching is on, and the caller decides when it is off.
-	if _, err := f.raw.Exec(ctx, `UPDATE user_profiles SET roles = '{platform-admin}' WHERE tenant_id = $1 AND id = $2`, f.tenant, f.dana); err != nil {
-		t.Fatalf("set roles: %v", err)
-	}
 	got, name, err := f.repo.ByExternalID(ctx, f.tenant, matching, "U1")
-	if err != nil || got.Method != LinkMethodEmail || got.UserID != f.dana || name != "Dana Lee" || !slices.Equal(got.Roles, []string{"platform-admin"}) {
+	if err != nil || got.Method != LinkMethodEmail || got.UserID != f.dana || name != "Dana Lee" {
 		t.Fatalf("ByExternalID = %+v, %q, %v", got, name, err)
 	}
 	if _, _, err := f.repo.ByExternalID(ctx, f.tenant, IntegrationRef{Name: f.in.Name, UID: "uid-2"}, "U1"); !errors.Is(err, ErrLinkNotFound) {
@@ -316,66 +312,6 @@ func TestPostgres_IntegrationLinks_MembersAndCounts(t *testing.T) {
 	}
 	if _, linked, _ := f.repo.Counts(ctx, f.tenant, []IntegrationRef{off}); linked[f.in.Name] != 1 {
 		t.Errorf("Counts with email matching off = %v, want 1", linked)
-	}
-}
-
-// A linked user is a member while they have a profile and a live session and
-// refresh token in the tenant.
-func TestPostgres_IntegrationLinks_Membership(t *testing.T) {
-	f := newLinkFixture(t)
-	ctx := context.Background()
-	t.Cleanup(func() { _, _ = f.raw.Exec(ctx, `DELETE FROM identity_sessions WHERE tenant_id = $1`, f.tenant) })
-	if _, err := f.repo.Link(ctx, f.link(f.dana, "U1", "dana")); err != nil {
-		t.Fatalf("Link: %v", err)
-	}
-	member := func() bool {
-		t.Helper()
-		got, _, err := f.repo.ByExternalID(ctx, f.tenant, f.in, "U1")
-		if err != nil {
-			t.Fatalf("ByExternalID: %v", err)
-		}
-		return got.Member
-	}
-	if member() {
-		t.Error("a user with no session is a member")
-	}
-	session := func(tenant string, refreshExpires time.Time) string {
-		id := uuid.NewString()
-		if _, err := f.raw.Exec(ctx, `
-			INSERT INTO identity_sessions (id, jti, principal_id, principal_type, tenant_id, identity_source, created_at, expires_at)
-			VALUES ($1, $1, $2, 'HUMAN', $3, 'FEDERATED', now(), now() + interval '1 hour')`, id, f.dana, tenant); err != nil {
-			t.Fatalf("seed session: %v", err)
-		}
-		if _, err := f.raw.Exec(ctx, `
-			INSERT INTO identity_refresh_tokens (id, session_id, token_hash, created_at, expires_at) VALUES ($1, $1, $1, now(), $2)`,
-			id, refreshExpires); err != nil {
-			t.Fatalf("seed refresh token: %v", err)
-		}
-		return id
-	}
-	other := "other-" + f.tenant
-	t.Cleanup(func() { _, _ = f.raw.Exec(ctx, `DELETE FROM identity_sessions WHERE tenant_id = $1`, other) })
-	session(other, time.Now().Add(time.Hour))
-	session(f.tenant, time.Now().Add(-time.Minute))
-	if member() {
-		t.Error("a session in another tenant or an expired refresh token made a member")
-	}
-	live := session(f.tenant, time.Now().Add(time.Hour))
-	if !member() {
-		t.Error("a user with a live session is not a member")
-	}
-	if _, err := f.raw.Exec(ctx, `UPDATE identity_sessions SET revoked_at = now() WHERE id = $1`, live); err != nil {
-		t.Fatal(err)
-	}
-	if member() {
-		t.Error("a revoked session made a member")
-	}
-	session(f.tenant, time.Now().Add(time.Hour))
-	if _, err := f.raw.Exec(ctx, `DELETE FROM user_profiles WHERE tenant_id = $1 AND id = $2`, f.tenant, f.dana); err != nil {
-		t.Fatal(err)
-	}
-	if member() {
-		t.Error("a user with no profile is a member")
 	}
 }
 

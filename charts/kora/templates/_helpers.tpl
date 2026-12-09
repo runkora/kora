@@ -294,7 +294,7 @@ then its extraEnv. A key the extraEnv sets replaces the platform entry.
 Takes (dict "root" $ "name" "identity" "keys" (list "DB_PASSWORD" ...)).
 */}}
 {{- define "kora.platformEnv" -}}
-{{- $extraEnv := (index .root.Values .name).extraEnv | default list }}
+{{- $extraEnv := include "kora.extraEnvList" . | fromYamlArray }}
 {{- $overridden := list }}
 {{- range $extraEnv }}
 {{- $overridden = append $overridden .name }}
@@ -311,6 +311,85 @@ Takes (dict "root" $ "name" "identity" "keys" (list "DB_PASSWORD" ...)).
 {{- with $extraEnv }}
 {{ toYaml . }}
 {{- end }}
+{{- end }}
+
+{{/*
+"true" when global.metrics.exporter names prometheus. The metrics port, the
+ServiceMonitors and the scrape NetworkPolicy render only then.
+*/}}
+{{- define "kora.metricsPrometheus" -}}
+{{- $names := list }}
+{{- range splitList "," .Values.global.metrics.exporter }}
+{{- $names = append $names (lower (trim .)) }}
+{{- end }}
+{{- if has "prometheus" $names }}true{{ end }}
+{{- end }}
+
+{{/*
+Telemetry env for a workload that exports metrics or traces, in the
+OpenTelemetry SDK environment variables:
+- OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_PROTOCOL=grpc from
+  global.observability.otlpEndpoint. A workload's extraEnv may set either instead.
+- OTEL_METRICS_EXPORTER from global.metrics.exporter, unless "metrics" is false.
+  extraEnv may not set it. The rendered metrics port follows the global value.
+- OTEL_RESOURCE_ATTRIBUTES with the pod UID as service.instance.id, the pod
+  name and the namespace. Replicas exporting to one collector stay separate
+  series. An extraEnv OTEL_RESOURCE_ATTRIBUTES is appended. It may not set
+  these keys, and extraEnv may not set POD_UID, POD_NAME or POD_NAMESPACE.
+The workload renders its extraEnv with "telemetry" true, which leaves
+OTEL_RESOURCE_ATTRIBUTES to this helper.
+Takes (dict "root" $ "name" "<values key>") and optionally "metrics" false.
+*/}}
+{{- define "kora.telemetryEnv" -}}
+{{- $extra := dict }}
+{{- range (index .root.Values .name).extraEnv }}
+{{- if and (eq .name "OTEL_RESOURCE_ATTRIBUTES") .valueFrom }}
+{{- fail (printf "%s.extraEnv OTEL_RESOURCE_ATTRIBUTES must be a value; the chart appends it to the identity keys" $.name) }}
+{{- end }}
+{{- $_ := set $extra .name (.value | default "") }}
+{{- end }}
+{{- range list "OTEL_METRICS_EXPORTER" "POD_UID" "POD_NAME" "POD_NAMESPACE" }}
+{{- if hasKey $extra . }}
+{{- fail (printf "%s.extraEnv may not set %s; the chart sets it" $.name .) }}
+{{- end }}
+{{- end }}
+{{- $attrs := "service.instance.id=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)" }}
+{{- with (get $extra "OTEL_RESOURCE_ATTRIBUTES") }}
+{{- range splitList "," . }}
+{{- if has (trim (first (splitList "=" .))) (list "service.instance.id" "k8s.pod.name" "k8s.namespace.name") }}
+{{- fail (printf "%s.extraEnv OTEL_RESOURCE_ATTRIBUTES may not set %s; the chart sets it" $.name (trim (first (splitList "=" .)))) }}
+{{- end }}
+{{- end }}
+{{- $attrs = printf "%s,%s" $attrs . }}
+{{- end }}
+{{- with .root.Values.global.observability.otlpEndpoint }}
+{{- if not (hasKey $extra "OTEL_EXPORTER_OTLP_ENDPOINT") }}
+- name: OTEL_EXPORTER_OTLP_ENDPOINT
+  value: {{ . | quote }}
+{{- end }}
+{{- if not (hasKey $extra "OTEL_EXPORTER_OTLP_PROTOCOL") }}
+- name: OTEL_EXPORTER_OTLP_PROTOCOL
+  value: grpc
+{{- end }}
+{{- end }}
+{{- if ne (toString .metrics) "false" }}
+- name: OTEL_METRICS_EXPORTER
+  value: {{ .root.Values.global.metrics.exporter | quote }}
+{{- end }}
+- name: POD_UID
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.uid
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+- name: POD_NAMESPACE
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.namespace
+- name: OTEL_RESOURCE_ATTRIBUTES
+  value: {{ $attrs | quote }}
 {{- end }}
 
 {{/*
@@ -406,7 +485,6 @@ Config modules of the shared platform packages. Take the root context.
 {{- $obs := .Values.global.observability -}}
 internal/platform/observability:
   logFormat: {{ .Values.global.logFormat | toJson }}
-  otlpEndpoint: {{ $obs.otlpEndpoint | toJson }}
   tenantOtlpEndpoint: {{ $obs.otlpEndpoint | toJson }}
   {{- if ne (toString $obs.samplingRate) "" }}
   samplingRate: {{ $obs.samplingRate | float64 }}
@@ -543,9 +621,23 @@ Takes (dict "root" $ "name" "<values key>").
 {{- end }}
 
 {{- define "kora.extraEnv" -}}
-{{- with (index .root.Values .name).extraEnv }}
+{{- with (include "kora.extraEnvList" . | fromYamlArray) }}
 {{- toYaml . }}
 {{- end }}
+{{- end }}
+
+{{/*
+A workload's extraEnv as a YAML list. With "telemetry" true it leaves out
+OTEL_RESOURCE_ATTRIBUTES, which kora.telemetryEnv merges.
+*/}}
+{{- define "kora.extraEnvList" -}}
+{{- $out := list }}
+{{- range (index .root.Values .name).extraEnv | default list }}
+{{- if not (and $.telemetry (eq .name "OTEL_RESOURCE_ATTRIBUTES")) }}
+{{- $out = append $out . }}
+{{- end }}
+{{- end }}
+{{- toYaml $out }}
 {{- end }}
 
 {{- define "kora.extraVolumes" -}}

@@ -19,7 +19,7 @@ It also runs `mkcert -install`. That adds a local CA to your system trust store 
 On Linux, `make setup` runs `setup-tls` and writes `secrets/tls.crt`, `secrets/tls.key` and `secrets/mkcert-ca.pem`.
 
 - **With `mkcert` on `PATH`:** `setup-tls` uses it as on macOS. If `mkcert -install` cannot write to the trust store, the script continues and prints a warning. Run `mkcert -install` yourself, then `FORCE=1 make setup-tls` and `docker compose restart dex`.
-- **Without `mkcert`:** `setup-tls` creates a local CA with `openssl`, limited to `local.runkora.io` and its subdomains, and signs the server certificate with it. The CA key is deleted after signing. Browsers do not trust this CA.
+- **Without `mkcert`:** `setup-tls` creates a local CA with `openssl`, limited to the local domain (`KORA_LOCAL_DOMAIN`, default `local.runkora.io`) and its subdomains, and signs the server certificate with it. The CA key is deleted after signing. Browsers do not trust this CA.
 
 `mkcert-ca.pem` is the CA that the identity image trusts to verify Dex. `make up` stops when the file is missing, and rebuilds the identity image when the file changes.
 
@@ -51,7 +51,7 @@ make up
 `make up` is idempotent. Run it again whenever the cluster drifts. It runs the following steps:
 
 - `dev-up`: Starts Postgres, Redis, glauth, and Dex in Docker Compose. Generates `secrets/signing.key` on first run.
-- `dev-cluster`: Creates the k3d cluster `kora-local` with a registry at `kora-registry:5001`, and patches CoreDNS so pods resolve `dex.local.runkora.io`.
+- `dev-cluster`: Creates the k3d cluster `kora-local` with a registry at `kora-registry:5001`, and patches CoreDNS so pods resolve `dex.<domain>`.
 - `cluster-observability`: Runs the `grafana/otel-lgtm` stack (Grafana, Tempo, Prometheus, Loki) as `lgtm` in the `observability` namespace. Platform services and agent runs export telemetry to it. The local values sample every trace.
 - `cluster-platform`: Builds any missing service images, creates the `kora-system` namespace, secrets and TLS, writes the Docker network values to `deploy/reference/environments/local.generated.yaml`, then runs `helmfile -e local apply` from `deploy/reference/`. That installs SPIRE, Istio and the two kora charts in dependency order, the same sequence on any cluster. The `kora` chart's pre-install hook applies the database schema before any service starts. Helmfile diffs before applying, so an unchanged environment is a no-op.
 - `cluster-deploy`: Runs `create-secrets.sh`, applies the `KoraTenant` resources, and deploys the workload fixtures. When `secrets/kora-github-app.pem` exists, it also declares the GitHub `Integration` `github-clear-route` from `deploy/local/integrations/github.yaml` with that key.
@@ -61,6 +61,8 @@ Endpoints once it finishes:
 - Dashboard: `https://local.runkora.io`
 - Backend API: `https://api.local.runkora.io`
 - Grafana: `make grafana`, then `http://localhost:3000`
+
+`KORA_LOCAL_DOMAIN` in `.env` sets the domain these endpoints use and defaults to `local.runkora.io`. The dashboard is at `https://<domain>`, the API at `https://api.<domain>` and Dex at `https://dex.<domain>:5556`.
 
 An HAProxy container maps host 443 and 80 to the k3d load balancer. If something else on your machine holds port 443 it will not start. The cluster is then reachable on `:8443` directly.
 

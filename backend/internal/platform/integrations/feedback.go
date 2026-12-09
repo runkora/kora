@@ -19,18 +19,10 @@ type Feedback interface {
 	Render(ctx context.Context, w Writer, origin Origin, runs []RunView) (State, error)
 	// Permissions are the permissions a token for writes to origin asks for, or nil.
 	Permissions(origin Origin) map[string]string
-	// Author returns the provider's id of the account the writes act as,
-	// such as a GitHub App id, or "".
-	Author(spec Spec) string
-	// Authored reports whether an event is about an item written as author.
-	// Such a delivery matches no trigger.
-	Authored(eventType string, doc any, author string) bool
 }
 
 // Origin is the item an event came from.
 type Origin struct {
-	// ID is the delivery's id.
-	ID string `json:"-"`
 	// Fields are the provider's ids the writes need.
 	Fields map[string]string `json:"fields"`
 	// State is what Render kept on the origin, such as a reaction's id.
@@ -92,9 +84,7 @@ type Writer struct {
 	Pins      map[string]string
 	// Product is the name the written text starts with.
 	Product string
-	// Author is the id Feedback.Author returned for the integration.
-	Author string
-	Logger logging.Logger
+	Logger  logging.Logger
 }
 
 // ReactionState is the one state a reaction shows for all the runs of an origin.
@@ -130,27 +120,3 @@ var (
 	ErrFeedbackUnavailable = errors.New("the provider failed or rate-limited the feedback write")
 	ErrFeedbackRefused     = errors.New("the provider refused the feedback write")
 )
-
-// Interactions is implemented by a Feedback whose writes carry buttons. The
-// host asks it only about an event Authored reports.
-type Interactions interface {
-	// Interaction reads a press of a button. ok is false for every other event.
-	Interaction(eventType string, doc any) (press Interaction, ok bool)
-}
-
-// InteractionKind is the button a person pressed.
-type InteractionKind string
-
-// The buttons.
-const (
-	InteractionStop  InteractionKind = "stop"
-	InteractionRerun InteractionKind = "rerun"
-)
-
-// Interaction is a press of a button on an item written for one of a
-// delivery's runs. The presser is the event's sender.
-type Interaction struct {
-	DeliveryID string
-	RunID      string
-	Kind       InteractionKind
-}

@@ -233,7 +233,7 @@ Kubernetes: `>=1.34.0-0`
 | global.imageRegistry | string | `"ghcr.io/runkora"` |  |
 | global.imageTag | string | `""` |  |
 | global.logFormat | string | `"json"` |  |
-| global.metrics.enabled | bool | `true` |  |
+| global.metrics.exporter | string | `"otlp"` | The metric exporters, rendered to each workload's OTEL_METRICS_EXPORTER: otlp, prometheus, console, none, or a comma-separated list such as prometheus,otlp. Names are case-insensitive. A service logs and ignores a name it does not support. otlp pushes to global.observability.otlpEndpoint. prometheus serves /metrics on global.metrics.port. The metrics port, the ServiceMonitors and the scrape NetworkPolicy render only when the list names prometheus. A workload's extraEnv may not set OTEL_METRICS_EXPORTER. |
 | global.metrics.port | int | `9464` |  |
 | global.metrics.scraperNamespace | string | `""` |  |
 | global.metrics.serviceMonitor.additionalLabels | object | `{}` |  |

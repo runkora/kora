@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-tls.sh — Generate a TLS certificate for *.local.runkora.io
+# setup-tls.sh — Generate a TLS certificate for $KORA_LOCAL_DOMAIN and *.$KORA_LOCAL_DOMAIN
 #
 # macOS, and Linux with mkcert on PATH:
 #   Uses mkcert to generate a browser-trusted wildcard certificate and installs
@@ -8,7 +8,7 @@
 #   can need sudo; if it fails the script continues and says what to run.
 #
 # Linux without mkcert:
-#   Falls back to a throwaway openssl CA, name-constrained to local.runkora.io,
+#   Falls back to a throwaway openssl CA, name-constrained to $KORA_LOCAL_DOMAIN,
 #   that signs the server certificate. Dex and the rest of the stack will work,
 #   but browsers will show a certificate warning until it is accepted once.
 #
@@ -40,6 +40,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SECRETS_DIR="${REPO_ROOT}/secrets"
 CERT_FILE="${SECRETS_DIR}/tls.crt"
 KEY_FILE="${SECRETS_DIR}/tls.key"
+# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
+DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
 
 OS="$(uname -s)"
 
@@ -57,8 +59,8 @@ esac
 # A certificate issued for another domain, or one with no CA file beside it,
 # is replaced rather than reused.
 if [[ -f "${CERT_FILE}" && -f "${KEY_FILE}" && -f "${SECRETS_DIR}/mkcert-ca.pem" && "${FORCE:-}" != "1" ]] \
-  && openssl x509 -in "${CERT_FILE}" -noout -text 2>/dev/null | grep -q "DNS:\*\.local\.runkora\.io"; then
-  ok "TLS certificate for *.local.runkora.io already exists (secrets/tls.crt). Skipping."
+  && openssl x509 -in "${CERT_FILE}" -noout -text 2>/dev/null | grep -qF "DNS:*.${DOMAIN}"; then
+  ok "TLS certificate for *.${DOMAIN} already exists (secrets/tls.crt). Skipping."
   ok "To regenerate, run: FORCE=1 make setup-tls (then restart a running Dex: docker compose restart dex)"
   exit 0
 fi
@@ -89,8 +91,8 @@ if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
     die "mkcert -install failed"
   fi
 
-  info "Generating TLS certificate for local.runkora.io + *.local.runkora.io..."
-  mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "local.runkora.io" "*.local.runkora.io"
+  info "Generating TLS certificate for ${DOMAIN} + *.${DOMAIN}..."
+  mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "${DOMAIN}" "*.${DOMAIN}"
   chmod 600 "${KEY_FILE}"
   ok "Certificate written:"
   echo "    cert: ${CERT_FILE}"
@@ -104,10 +106,10 @@ if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
 
   echo ""
   echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
-  echo -e "${GREEN}  TLS certificate for *.local.runkora.io generated      ${RESET}"
+  echo -e "${GREEN}  TLS certificate for *.${DOMAIN} generated      ${RESET}"
   echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
   echo ""
-  echo "  Browsers on this machine will trust https://local.runkora.io:8443"
+  echo "  Browsers on this machine will trust https://${DOMAIN}:8443"
   echo "  without certificate warnings once the local CA is installed."
   echo ""
   echo "  To load into the k3d cluster:"
@@ -126,26 +128,26 @@ warn "Dex and the local stack will work, but browsers will show a certificate wa
 warn "For browser-trusted certs, install mkcert: https://github.com/FiloSottile/mkcert#installation"
 
 # A small throwaway CA signs the server certificate, so the identity image
-# trusts a CA that can only issue for local.runkora.io rather than a leaf that
+# trusts a CA that can only issue for the local domain rather than a leaf that
 # is itself a CA. The CA key is deleted after signing; running with FORCE=1
 # makes a new pair.
 CA_FILE="${SECRETS_DIR}/mkcert-ca.pem"
 work="$(mktemp -d)"
 trap 'rm -rf -- "${work:?}"' EXIT
 
-info "Generating a local CA and a TLS certificate for local.runkora.io + *.local.runkora.io..."
+info "Generating a local CA and a TLS certificate for ${DOMAIN} + *.${DOMAIN}..."
 openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout "${work}/ca.key" -out "${CA_FILE}" -days 365 \
   -subj "/CN=kora local CA" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
-  -addext "nameConstraints=critical,permitted;DNS:local.runkora.io,permitted;DNS:.local.runkora.io" \
+  -addext "nameConstraints=critical,permitted;DNS:${DOMAIN},permitted;DNS:.${DOMAIN}" \
   2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout "${KEY_FILE}" -out "${work}/leaf.csr" \
-  -subj "/CN=local.runkora.io" 2>/dev/null
+  -subj "/CN=${DOMAIN}" 2>/dev/null
 chmod 600 "${KEY_FILE}"
-cat > "${work}/leaf.ext" <<'EXT'
-subjectAltName=DNS:local.runkora.io,DNS:*.local.runkora.io
+cat > "${work}/leaf.ext" <<EXT
+subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN}
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
@@ -163,7 +165,7 @@ echo -e "${GREEN}  Local TLS certificate generated                  ${RESET}"
 echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
 echo ""
 echo "  The local stack will work, but browsers will show a warning until you"
-echo "  open https://dex.local.runkora.io:5556/dex/.well-known/openid-configuration"
+echo "  open https://dex.${DOMAIN}:5556/dex/.well-known/openid-configuration"
 echo "  and accept the certificate once. To avoid the warning, install mkcert and"
 echo "  run: FORCE=1 make setup-tls, then: docker compose restart dex"
 echo ""

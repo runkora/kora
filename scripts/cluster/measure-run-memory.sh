@@ -15,7 +15,7 @@
 # Needs make auth (/tmp/kora_credentials.json). KORA_KUBE_CONTEXT defaults to k3d-kora-local.
 set -euo pipefail
 
-API=${KORA_API:-https://api.local.runkora.io}
+API=${KORA_API:-https://api.${KORA_LOCAL_DOMAIN:-local.runkora.io}}
 NS=${TENANT_NAMESPACE:-kora-tenant-example}
 CONTEXT=${KORA_KUBE_CONTEXT:-k3d-kora-local}
 RUNS=${RUNS:-3}

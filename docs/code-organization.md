@@ -37,6 +37,8 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `migrate` | Schema migrations: embeds every service's `migrations/` and runs them as the chart's pre-install/pre-upgrade hook Job | none | none |
 | `example` | Reference implementation demonstrating the patterns (not production) | `8081` | ✅ |
 
+A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheus`. The chart sets it from `global.metrics.exporter`.
+
 > The sandbox, shell, MCP and session-runner binaries form the agent execution stack. `session-manager` runs Claude Code through `kora-session-runner`, and Claude calls `kora-runtime-mcp` to `list_environments`, `provision_sandbox` and `replace_environment`. The sandbox pod runs `sandbox-exec`, and Claude's `Bash` goes through `kora-shell` to that pod. With `sandboxMount.enabled`, `sandbox-mount` shares the sandbox's local folder with the session-manager pod ([sandbox-workspace-mount](adr/2026-10-08-sandbox-workspace-mount.md)). See [sandbox-provisioning-and-shell-proxy](adr/2026-05-11-sandbox-provisioning-and-shell-proxy.md).
 
 ### Feature packages (`backend/internal/`)

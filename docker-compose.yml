@@ -81,7 +81,7 @@ services:
   # Authorization Grant (RFC 8628) protocol executes without any cloud accounts.
   # Backed by glauth (LDAP) for user authentication and group membership.
   #
-  # Issuer:   https://dex.local.runkora.io:5556/dex
+  # Issuer:   https://dex.<KORA_LOCAL_DOMAIN>:5556/dex
   # Test user: dev@local.runkora.io / password
   # Client ID: kora-local  (public client — no secret)
   #
@@ -99,6 +99,9 @@ services:
     # KORA_DEX_USER to the host user and the private key can stay mode 600.
     # Start Dex through `make dev-up`; a bare `docker compose up` runs it as `dex`.
     user: "${KORA_DEX_USER:-dex}"
+    # The Dex image renders config.yaml with gomplate, which reads the domain from here.
+    environment:
+      KORA_LOCAL_DOMAIN: ${KORA_LOCAL_DOMAIN:-local.runkora.io}
     ports:
       - "5556:5556"
     volumes:
