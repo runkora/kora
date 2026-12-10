@@ -27,7 +27,7 @@ func TestWriteRunSkills(t *testing.T) {
 		{Name: "pdf", Files: map[string]string{"SKILL.md": "first", "scripts/fill.py": "print()"}, Executable: []string{"scripts/fill.py"}},
 		{Name: "pdf", Files: map[string]string{"SKILL.md": "second"}},
 		{Name: "../escape", Files: map[string]string{"SKILL.md": "x"}},
-		{Name: "bad-file", Files: map[string]string{"SKILL.md": "x", "../../etc/passwd": "x"}},
+		{Name: "bad-file", Files: map[string]string{"SKILL.md": "x", "../../etc/passwd": "x", "../zz": "x"}},
 		{Name: "..", Files: map[string]string{"SKILL.md": "x"}},
 	})
 	if err != nil {

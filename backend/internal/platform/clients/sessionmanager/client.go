@@ -17,9 +17,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -155,18 +157,21 @@ type SessionSkill struct {
 	Executable []string          `json:"executable,omitempty"`
 }
 
-// Writable reports whether session-manager writes s: its name is one path
-// element and each file path stays inside the skill folder.
-func (s SessionSkill) Writable() bool {
+// Writable reports whether session-manager writes s.
+func (s SessionSkill) Writable() bool { return s.Rejection() == "" }
+
+// Rejection is why session-manager would not write s, or "": its name must be
+// one path element and each file path must stay inside the skill folder.
+func (s SessionSkill) Rejection() string {
 	if s.Name == "" || s.Name == "." || s.Name == ".." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
-		return false
+		return "name is not one path element"
 	}
-	for path := range s.Files {
+	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
 		if !filepath.IsLocal(path) {
-			return false
+			return fmt.Sprintf("file %q is outside the skill folder", path)
 		}
 	}
-	return true
+	return ""
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's
