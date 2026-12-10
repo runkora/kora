@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"sigs.k8s.io/yaml"
 
 	skillsConfig "github.com/runkora/kora/backend/cmd/skills-service/config"
@@ -229,5 +230,31 @@ func TestChartSkillsServiceRoute(t *testing.T) {
 	slices.Sort(matches)
 	if want := []string{"exact /v1/marketplaces", "prefix /v1/marketplaces/"}; !slices.Equal(matches, want) {
 		t.Errorf("skills-service matches = %v, want %v", matches, want)
+	}
+}
+
+// skills-service runs two replicas under a disruption budget that keeps one
+// serving. One replica renders no budget, which would block every drain.
+func TestChartSkillsServiceAvailability(t *testing.T) {
+	var deploy appsv1.Deployment
+	if err := yaml.Unmarshal([]byte(renderChart(t, "{}\n", "--show-only", "templates/skills-service/deployment.yaml")), &deploy); err != nil {
+		t.Fatal(err)
+	}
+	if deploy.Spec.Replicas == nil || *deploy.Spec.Replicas != 2 {
+		t.Errorf("replicas = %v, want 2", deploy.Spec.Replicas)
+	}
+	var pdb policyv1.PodDisruptionBudget
+	if err := yaml.Unmarshal([]byte(renderChart(t, "{}\n", "--show-only", "templates/skills-service/poddisruptionbudget.yaml")), &pdb); err != nil {
+		t.Fatal(err)
+	}
+	if pdb.Spec.MinAvailable == nil || pdb.Spec.MinAvailable.IntValue() != 1 || pdb.Spec.Selector == nil || pdb.Spec.Selector.MatchLabels["app"] != "kora-skills-service" {
+		t.Errorf("disruption budget = %+v, want minAvailable 1 over the skills-service pods", pdb.Spec)
+	}
+	out, err := helmTemplate(t, "skillsService:\n  replicas: 1\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "kind: PodDisruptionBudget\nmetadata:\n  name: kora-skills-service") {
+		t.Error("one replica rendered a disruption budget")
 	}
 }
