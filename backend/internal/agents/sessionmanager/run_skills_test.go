@@ -24,7 +24,7 @@ func TestWriteRunSkills(t *testing.T) {
 	}
 
 	skipped, err := writeRunSkills(workDir, []SessionSkill{
-		{Name: "pdf", Files: map[string]string{"SKILL.md": "first", "scripts/fill.py": "print()"}},
+		{Name: "pdf", Files: map[string]string{"SKILL.md": "first", "scripts/fill.py": "print()"}, Executable: []string{"scripts/fill.py"}},
 		{Name: "pdf", Files: map[string]string{"SKILL.md": "second"}},
 		{Name: "../escape", Files: map[string]string{"SKILL.md": "x"}},
 		{Name: "bad-file", Files: map[string]string{"SKILL.md": "x", "../../etc/passwd": "x"}},
@@ -56,6 +56,15 @@ func TestWriteRunSkills(t *testing.T) {
 	}
 	if got := read(".agents/skills/pdf/scripts/fill.py"); got != "print()" {
 		t.Errorf("through .agents/skills = %q", got)
+	}
+	for rel, want := range map[string]os.FileMode{".claude/skills/pdf/scripts/fill.py": 0o755, ".claude/skills/pdf/SKILL.md": 0o644} {
+		fi, err := os.Stat(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, want %v", rel, fi.Mode().Perm(), want)
+		}
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("a stale skill survived: %v", err)

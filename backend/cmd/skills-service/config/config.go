@@ -78,6 +78,11 @@ type Config struct {
 		} `yaml:"limits"`
 	} `yaml:"marketplace"`
 
+	Skills struct {
+		// RunSkillBytes caps the uncompressed file bytes of the skills one run starts with. Zero is no cap.
+		RunSkillBytes int64 `yaml:"runSkillBytes"`
+	} `yaml:"skills"`
+
 	GitHub struct {
 		// APIBaseURL is the GitHub API root.
 		APIBaseURL string `yaml:"apiBaseURL"`

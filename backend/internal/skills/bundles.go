@@ -114,14 +114,16 @@ type BundleService struct {
 	registry marketplaceFinder
 	catalog  bundleCatalog
 	logger   logging.Logger
+	// runSkillBytes caps the file bytes of the skills one run starts with. Zero is no cap.
+	runSkillBytes int64
 	// background runs the fill after a write. Tests run it in place.
 	background func(func())
 }
 
 // NewBundleService returns a BundleService that checks Marketplaces against
-// registry and reads skills through catalog.
-func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, logger logging.Logger) *BundleService {
-	return &BundleService{store: store, registry: registry, catalog: catalog, logger: logger, background: func(f func()) { go f() }}
+// registry, reads skills through catalog and caps a run's skills at runSkillBytes.
+func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, runSkillBytes int64, logger logging.Logger) *BundleService {
+	return &BundleService{store: store, registry: registry, catalog: catalog, runSkillBytes: runSkillBytes, logger: logger, background: func(f func()) { go f() }}
 }
 
 // ListBundles returns the tenant's bundles in slug order with their skills.

@@ -53,7 +53,7 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 	names := map[string]bool{}
 	for _, skill := range resolved.Skills {
 		if skill.Error == "" {
-			deliver := sessionmanager.SessionSkill{Name: skill.Name, Files: skill.Files}
+			deliver := sessionmanager.SessionSkill{Name: skill.Name, Files: skill.Files, Executable: skill.Executable}
 			if !deliver.Writable() || names[skill.Name] {
 				s.logger.Warn(ctx, "bundle skill left out of the run", logging.Field{Key: "run_id", Value: runID},
 					logging.Field{Key: "marketplace", Value: skill.Marketplace}, logging.Field{Key: "path", Value: skill.Path})
@@ -63,7 +63,7 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 			out.deliver = append(out.deliver, deliver)
 			out.keys = append(out.keys, skill.Marketplace+":"+skill.Path+"@"+skill.Commit)
 		}
-		skill.Files = nil
+		skill.Files, skill.Executable = nil, nil
 		kept = append(kept, skill)
 	}
 	resolved.Skills = kept
