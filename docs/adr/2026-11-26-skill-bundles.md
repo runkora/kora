@@ -119,7 +119,7 @@ CREATE TABLE agent_bundles (
 CREATE INDEX idx_agent_bundles_slug ON agent_bundles (bundle_slug);
 ```
 
-`CreateAgentTypeRequest` gains `Bundles []string`, and `UpdateAgentTypeRequest` gains `Bundles *[]string` where nil leaves the assignment unchanged and an empty list clears it. `AgentType` returns `bundles`, `AgentSpec` gains `bundles`, and `agentCreateRequest` and `agentUpdateRequest` carry it. An API write checks each slug through `GET /internal/v1/bundles?tenant={id}` on skills-service, behind the same system-caller check as the run resolution API (Decision 5), and a declared write does not check slugs. `newAgentFields` adds `bundles`, and `agents.agent.updated.v1` carries the change. `GET /api/v1/agent-types?bundle={slug}` lists the agents of a bundle.
+`CreateAgentTypeRequest` gains `Bundles []string`, and `UpdateAgentTypeRequest` gains `Bundles *[]string` where nil leaves the assignment unchanged and an empty list clears it. `AgentType` returns `bundles`, `AgentSpec` gains `bundles`, and `agentCreateRequest` and `agentUpdateRequest` carry it. An API write checks each added slug through `GET /internal/v1/bundles?tenant={id}` on skills-service, behind the same system-caller check as the run resolution API (Decision 5), and a declared write does not check slugs. `newAgentFields` adds `bundles`, and `agents.agent.updated.v1` carries the change. `GET /api/v1/agent-types?bundle={slug}` lists the agents of a bundle.
 
 Deleting a bundle leaves its slug on agents. Agent reads and run resolution skip a slug that has no bundle.
 
@@ -140,7 +140,7 @@ Deleting a bundle leaves its slug on agents. Agent reads and run resolution skip
 *   `skills:{tenant}:{slug}:skill:{sha}:{path}` holds every file of one skill as gzip-compressed JSON.
 *   `skills:{tenant}:{slug}:failure` is unchanged.
 
-The `list`, `file` and `filebytes` keys are removed. `ListMarketplaces` reads only `head`. `ListSkills` reads `index` and reads `search` only for a query. `GetSkill` and `GetSkillFile` read one `skill` key. The `index`, `search` and `skill` keys keep the retention of today's `list` key. A check that finds the commit unchanged resets the retention of the commit's `index`, `search` and bundled `skill` keys.
+The `list`, `file` and `filebytes` keys are removed. `ListMarketplaces` reads only `head`. `ListSkills` reads `index` and reads `search` only for a query. `GetSkill` and `GetSkillFile` read one `skill` key. The `index`, `search` and `skill` keys are kept for two `cacheTTL` periods. A check that finds the commit unchanged resets the retention of the commit's `index`, `search` and bundled `skill` keys.
 
 A skill miss fills the key through `detached` with the flight key `skill/{tenant}/{slug}/{sha}/{path}`. The fill reads each file with `GetRawContent` at the commit SHA under the existing fetch limits. A crawl that finds a new commit fills every skill that a bundle of the tenant references in that Marketplace after it writes the index. Browse-only fills count against `fileCacheBytesPerMarketplace` per commit. Fills of bundle-referenced skills count against `bundleCacheBytesPerMarketplace` (128 MiB) per commit instead. A bundle holds at most 50 skills. When a new commit is stored, the previous commit's bundled skill keys expire after 15 minutes. A browse-only skill over the budget is served and not cached.
 
@@ -170,7 +170,7 @@ A typed client in `backend/internal/platform/clients/skills/client.go` embeds `h
 *   **Option C (rejected):** Write skills into the run's working folder. The agent and the sandbox can edit the working folder.
 *   **Option D (rejected):** session-manager fetches skills from skills-service. session-manager runs per tenant and would need its own route and credential to skills-service.
 
-**Decision:** `CreateSessionRequest` and its mirror in `sessionmanager/server.go` gain `Skills []SessionSkill`, each with `Name` and `Files` (path to content). `Prepare` writes each skill to `ConfigDir/skills/.claude/skills/<name>/` with `os.OpenRoot` and removes any existing file first, like `writeClaudeUserSettings`. `ConfigDir/skills/.agents/skills` is a relative symlink to `../.claude/skills`. A skill's `name` must be a single path element other than `.` and `..`. A file path must pass `filepath.IsLocal`. A skill that fails either check is not written. When two skills share a name, the first in bundle order is written. A file with git mode 100755 is written executable.
+**Decision:** `CreateSessionRequest` and its mirror in `sessionmanager/server.go` gain `Skills []SessionSkill`, each with `Name` and `Files` (path to content). Before the harness starts, session-manager writes each skill to `ConfigDir/skills/.claude/skills/<name>/` with `os.OpenRoot` and removes any existing file first, like `writeClaudeUserSettings`. `ConfigDir/skills/.agents/skills` is a relative symlink to `../.claude/skills`. A skill's `name` must be a single path element other than `.` and `..`. A file path must pass `filepath.IsLocal`. A skill that fails either check is not written. When two skills share a name, the first in bundle order is written. A file with git mode 100755 is written executable.
 
 Harness hooks run in the agent pod, and a skill can declare them. Claude Code's managed settings set `allowManagedHooksOnly`, `disableAllHooks` and an empty `allowedHttpHookUrls`. The Codex profile turns off its `hooks` and `skill_mcp_dependency_install` features.
 
@@ -247,7 +247,7 @@ None at this time.
 4.  **Assignment:** Add `agent_bundles`, the API and `AgentSpec` fields, and the bundle filter on the agent list.
 5.  **Delivery:** Add the resolution API, the skills client, `runs.skills`, the digest change, `SessionSkill`, the profile writers, `AdditionalDirectories` and the sandbox mount.
 6.  **Repository skills:** Add the announcement to `sandbox-exec`.
-7.  **Dashboard:** Build the Bundles tab, the bundle page, the skill page Bundles card, the agent Skills step and section, and the run page Skills section from the proposed stories.
+7.  **Dashboard:** Build the Bundles tab, the bundle page, the skill page Bundles card, the agent Skills step and section, and the run page Skills section from the approved designs.
 
 ---
 

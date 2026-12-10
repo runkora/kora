@@ -66,7 +66,7 @@ This release will not:
 *   [ ] I can search every Marketplace of my tenant and add skills from several Marketplaces to one bundle.
 *   [ ] I can remove a skill from a bundle and delete a bundle.
 *   [ ] I can add a skill to an existing or a new bundle from the skill's page.
-*   [ ] Each bundle shows its skills, the Marketplace and folder of each skill, and the commit runs would get now.
+*   [ ] Each bundle shows its skills, the Marketplace of each skill and the agents it is assigned to.
 *   [ ] Each bundle shows the agents it is assigned to.
 
 **As an** agent owner,  
