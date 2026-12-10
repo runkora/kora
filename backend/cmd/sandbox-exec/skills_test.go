@@ -293,13 +293,38 @@ func TestAnnounce_BoundedText(t *testing.T) {
 	}
 }
 
-func TestAnnounce_FirstSkillPastBudgetStillListed(t *testing.T) {
+func TestAnnounce_HeldTextSharesTheBudget(t *testing.T) {
 	workspace := t.TempDir()
-	writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	for _, name := range []string{"a", "b"} {
+		writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+strings.Repeat("d", 300)+"\n---\n")
+	}
 	a := newSkillAnnouncer(workspace)
-	a.held = strings.Repeat("x", maxAnnouncementBytes)
-	a.announce(maxOutputForAnnouncement + 1)
-	if !strings.Contains(a.held, "- deploy: Deploy it.") {
-		t.Error("a skill past a full held budget was not held")
+	large := maxOutputForAnnouncement + 1
+	ignore := func(string) error { return nil }
+
+	// A full held text takes no skill, even one entry over the remaining budget.
+	full := strings.Repeat("x", maxAnnouncementBytes)
+	a.held = full
+	a.announce(large)
+	if a.held != full {
+		t.Fatalf("held grew to %d bytes past a full budget", len(a.held))
+	}
+
+	// Room for one entry of two: the other is left for later, and held stays within the limit.
+	if err := a.sendHeld(ignore); err != nil {
+		t.Fatal(err)
+	}
+	a.held = strings.Repeat("x", maxAnnouncementBytes-trailerReserve-600)
+	a.announce(large)
+	if len(a.held) > maxAnnouncementBytes || !strings.Contains(a.held, "- a: ") || strings.Contains(a.held, "- b: ") || !strings.HasSuffix(a.held, "- and 1 more skills, listed after the next command\n") {
+		t.Errorf("held is %d bytes and ends %q, want a only, the count of the rest and at most %d bytes", len(a.held), a.held[len(a.held)-60:], maxAnnouncementBytes)
+	}
+
+	// Once held text is sent, the rest follows.
+	if err := a.sendHeld(ignore); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.announce(0); !strings.Contains(got, "- b: ") {
+		t.Errorf("announce after the held text was sent = %q, want b", got)
 	}
 }

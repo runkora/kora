@@ -29,6 +29,8 @@ const (
 	maxOutputForAnnouncement = 16 << 10
 	// maxAnnouncementBytes bounds one announcement, so a held one stays well inside the next command's start.
 	maxAnnouncementBytes = 8 << 10
+	// trailerReserve is the room kept for the "and N more skills" line.
+	trailerReserve = 64
 )
 
 // skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
@@ -77,22 +79,18 @@ func (a *skillAnnouncer) announce(output int) string {
 	if a == nil {
 		return ""
 	}
-	var paths []string
-	for _, pattern := range repoSkillPatterns {
-		// Glob fails only on a malformed pattern.
-		matches, _ := filepath.Glob(filepath.Join(a.dir, pattern))
-		paths = append(paths, matches...)
-	}
-	// Sorted paths keep each repository's skills together and the order stable.
-	sort.Strings(paths)
+	paths := a.skillPaths()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	hold := output > maxOutputForAnnouncement
-	budget := maxAnnouncementBytes
+	// Held text shares the budget, so held text stays within maxAnnouncementBytes.
+	budget := maxAnnouncementBytes - trailerReserve
 	if hold {
 		budget -= len(a.held)
 	}
+	// Only a skill line longer than the whole budget is written past it, so nothing waits forever.
+	forceFirst := !hold || a.held == ""
 	var b strings.Builder
 	repo, read, more := "", 0, 0
 	for i, path := range paths {
@@ -103,24 +101,18 @@ func (a *skillAnnouncer) announce(output int) string {
 			break
 		}
 		read++
-		// A control character in the path, such as a newline in a folder name, could forge announcement lines.
-		if strings.ContainsFunc(path, unicode.IsControl) {
-			a.announced[path] = true
-			continue
-		}
-		name, description, ok := readSkillFrontmatter(path)
+		entry, ok := skillLine(path)
 		if !ok {
 			a.announced[path] = true
 			continue
 		}
-		entry := fmt.Sprintf("- %s: %s (file: %s)\n", name, description, path)
 		rel, _ := filepath.Rel(a.dir, path)
 		r, _, _ := strings.Cut(rel, string(filepath.Separator))
 		if r != repo {
 			entry = fmt.Sprintf("\nSkills found in %s:\n", r) + entry
 		}
-		// Past the budget this skill and the rest wait for a later command. The first one always fits.
-		if b.Len() > 0 && b.Len()+len(entry) > budget {
+		// Past the budget this skill and the rest wait for a later command.
+		if b.Len()+len(entry) > budget && (b.Len() > 0 || !forceFirst) {
 			more = a.unannounced(paths[i:])
 			break
 		}
@@ -136,6 +128,32 @@ func (a *skillAnnouncer) announce(output int) string {
 		return ""
 	}
 	return b.String()
+}
+
+// skillPaths lists the SKILL.md paths of the sandbox's repositories, sorted so each
+// repository's skills stay together in a stable order.
+func (a *skillAnnouncer) skillPaths() []string {
+	var paths []string
+	for _, pattern := range repoSkillPatterns {
+		// Glob fails only on a malformed pattern.
+		matches, _ := filepath.Glob(filepath.Join(a.dir, pattern))
+		paths = append(paths, matches...)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// skillLine is a skill's announcement line. It reports false for a skill that is never announced.
+func skillLine(path string) (string, bool) {
+	// A control character in the path, such as a newline in a folder name, could forge announcement lines.
+	if strings.ContainsFunc(path, unicode.IsControl) {
+		return "", false
+	}
+	name, description, ok := readSkillFrontmatter(path)
+	if !ok {
+		return "", false
+	}
+	return fmt.Sprintf("- %s: %s (file: %s)\n", name, description, path), true
 }
 
 // unannounced counts the paths not announced yet. The caller holds a.mu.
