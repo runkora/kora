@@ -167,6 +167,8 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
 	svc := skills.NewService(registry, cache, crawler, bundles, sc.Current.CacheTTL(), logger)
+	// Marketplaces are read before the first request, so nobody waits on a crawl after a restart.
+	go svc.Warm(ctx, registry.All())
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and
 	// revoked delegation tokens before natural expiry.

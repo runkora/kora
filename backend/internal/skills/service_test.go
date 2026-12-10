@@ -58,7 +58,10 @@ func newServiceFor(g *fakeGitHub, freshFor time.Duration, ms ...*Marketplace) (*
 	}
 	crawler := &countingCrawler{inner: NewCrawler(g, testLimits, discard())}
 	store := newMemStore()
-	return NewService(reg, store, crawler, fakeBundles{}, freshFor, discard()), crawler, store
+	svc := NewService(reg, store, crawler, fakeBundles{}, freshFor, discard())
+	// A check behind a request runs before the request returns, so each test sees its effect.
+	svc.background = inPlace
+	return svc, crawler, store
 }
 
 func sampleRepo() *fakeGitHub {
@@ -760,6 +763,49 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	}
 }
 
+// A request never waits on a check of a commit it can be served: an expired
+// head, or one Redis lost that this replica served, answers at once while the
+// check runs behind it.
+func TestHead_ServesKnownCommitWhileChecking(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newServiceFor(sampleRepo(), time.Minute, m)
+	var pending []func()
+	svc.background = func(f func()) { pending = append(pending, f) }
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	pending = nil
+
+	store.expire(m, func(*marketplaceHead) {})
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.resolves != 1 || len(pending) != 1 {
+		t.Fatalf("expired head = %d, %v after %d commit reads, %d checks queued, want it served and one check behind", page.Total, err, crawler.resolves, len(pending))
+	}
+	pending[0]()
+	pending = nil
+
+	// Redis is replaced and loses every key.
+	*store = *newMemStore()
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 1 || len(pending) != 1 {
+		t.Fatalf("lost head = %d, %v after %d crawls, %d checks queued, want the last commit served and one check behind", page.Total, err, crawler.crawls, len(pending))
+	}
+	pending[0]()
+	if _, ok := store.heads[cacheKey(m, "head")]; !ok || crawler.crawls != 2 {
+		t.Errorf("after the check: head stored %v, crawls %d, want the commit crawled into Redis again", ok, crawler.crawls)
+	}
+}
+
+// Warm crawls each Marketplace once, so the first request finds it cached.
+func TestService_Warm(t *testing.T) {
+	ctx := context.Background()
+	a, b := testMarketplace(t, "example", "a"), testMarketplace(t, "other", "b")
+	svc, crawler, _ := newServiceFor(sampleRepo(), time.Hour, a, b)
+	svc.Warm(ctx, []*Marketplace{a, b})
+	if _, err := listOne(ctx, svc, "example", "a", "", 0, 10); err != nil || crawler.crawls != 2 {
+		t.Errorf("list after Warm = %v after %d crawls, want one crawl per Marketplace and none on the request", err, crawler.crawls)
+	}
+}
+
 // While GitHub fails, an expired head is still served.
 func TestHead_StaleHeadSurvivesAnOutage(t *testing.T) {
 	ctx := context.Background()
@@ -776,15 +822,20 @@ func TestHead_StaleHeadSurvivesAnOutage(t *testing.T) {
 			t.Errorf("during an outage = %d, %v, want the stale index", page.Total, err)
 		}
 	}
+	// The request that finds the repository removed is served the stale index
+	// while the check behind it runs; the next one fails closed.
 	g.refErr = ghclient.ErrNotFound
 	delete(store.failures, cacheKey(m, "failure"))
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrRepositoryNotFound) {
 		t.Errorf("a removed repository = %v, want ErrRepositoryNotFound", err)
 	}
 }
 
 // A credential that GitHub refuses at revalidation stops serving the cached
-// commit, a pinned one included.
+// commit, a pinned one included, from the request after the check.
 func TestHead_RevokedCredentialAtRevalidationFailsClosed(t *testing.T) {
 	for _, ref := range []string{"", testSHA} {
 		ctx := context.Background()
@@ -798,6 +849,9 @@ func TestHead_RevokedCredentialAtRevalidationFailsClosed(t *testing.T) {
 		store.expire(m, func(*marketplaceHead) {})
 
 		g.refErr = fmt.Errorf("%w: status 401", ghclient.ErrUnauthorized)
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
 		for range 2 {
 			_, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10)
 			if !errors.Is(err, ErrCredentialUnavailable) {
@@ -848,6 +902,9 @@ func TestHead_ChangedCommitOutageAndSyncState(t *testing.T) {
 	g.fetchErr = nil
 	g.refErr = ghclient.ErrNotFound
 	delete(store.failures, cacheKey(m, "failure"))
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrRepositoryNotFound) {
 		t.Fatalf("removed repository = %v", err)
 	}
@@ -900,6 +957,7 @@ func TestHead_LimitSkippedCrawlIsKept(t *testing.T) {
 	crawler := &countingCrawler{inner: NewCrawler(sampleRepo(), limits, discard())}
 	store := newMemStore()
 	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Minute, discard())
+	svc.background = inPlace
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 2 || store.heads[cacheKey(m, "head")].Partial {
 		t.Fatalf("first crawl = %d, %v, partial %v, want 2 skills and a complete crawl", page.Total, err, store.heads[cacheKey(m, "head")].Partial)
 	}

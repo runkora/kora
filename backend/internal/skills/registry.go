@@ -101,6 +101,17 @@ func (r *Registry) Marketplaces(tenantID string) []*Marketplace {
 	return r.byTenant[tenantID]
 }
 
+// All returns every tenant's Marketplaces.
+func (r *Registry) All() []*Marketplace {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*Marketplace
+	for _, ms := range r.byTenant {
+		out = append(out, ms...)
+	}
+	return out
+}
+
 // Find returns the tenant's Marketplace with this slug.
 func (r *Registry) Find(tenantID, slug string) (*Marketplace, bool) {
 	for _, m := range r.Marketplaces(tenantID) {
