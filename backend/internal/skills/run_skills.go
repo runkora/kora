@@ -54,16 +54,28 @@ type RunSkill struct {
 	Error       string            `json:"error,omitempty"`
 }
 
+// ServeRun resolves the bundles of a run and passes the result to write
+// within one of runResolutions slots, so the response is held in memory by at
+// most that many requests at once.
+func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error {
+	if s.runSlots != nil {
+		if err := s.runSlots.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer s.runSlots.Release(1)
+	}
+	out, err := s.ResolveRun(ctx, tenantID, slugs)
+	if err != nil {
+		return err
+	}
+	write(out)
+	return nil
+}
+
 // ResolveRun resolves the bundles of a run to their skills. A missing bundle,
 // a removed Marketplace and a skill the Marketplace no longer serves are left out.
 // Skills count against runSkillBytes in bundle then skill order.
 func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error) {
-	if s.runSlots != nil {
-		if err := s.runSlots.Acquire(ctx, 1); err != nil {
-			return RunSkillsResponse{}, err
-		}
-		defer s.runSlots.Release(1)
-	}
 	all, err := s.store.ListBundles(ctx, tenantID)
 	if err != nil {
 		return RunSkillsResponse{}, err
@@ -219,7 +231,7 @@ func (s *Service) loadRunFiles(ctx context.Context, m *Marketplace, sha string, 
 
 // runSkillResolver resolves a run's bundles. *BundleService implements it.
 type runSkillResolver interface {
-	ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error)
+	ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error
 }
 
 // handleRunSkills resolves the bundles of a run that kora-agents is starting.
@@ -232,10 +244,10 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 		api.ErrorResponse(r.Context(), w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id is required.", nil), nil)
 		return
 	}
-	out, err := c.runs.ResolveRun(r.Context(), req.TenantID, req.Bundles)
+	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Bundles, func(out RunSkillsResponse) {
+		api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
+	})
 	if err != nil {
 		respondError(w, r, c.logger, err)
-		return
 	}
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
 }
