@@ -285,6 +285,29 @@ func TestGetSkill(t *testing.T) {
 	}
 }
 
+// A listed file that turns out not to be text is read from GitHub once and
+// then known to be absent, for file views and run starts alike.
+func TestReadFiles_NonTextFileIsReadOnce(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	g := sampleRepo()
+	g.files["skills/pdf/blank.json"] = "\x00\x01"
+	g.tree = append(g.tree, blob("skills/pdf/blank.json", "\x00\x01"))
+	svc, crawler, _ := newTestService(t, g, m)
+	ctx := context.Background()
+	for range 2 {
+		if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "blank.json"); !errors.Is(err, ErrFileNotFound) {
+			t.Errorf("GetSkillFile = %v, want ErrFileNotFound", err)
+		}
+		got, err := svc.resolveRun(ctx, "example", []SkillRef{ref("skills/pdf")}, 0)
+		if _, ok := got[ref("skills/pdf")].Files["blank.json"]; err != nil || ok || got[ref("skills/pdf")].Error != "" {
+			t.Errorf("resolveRun = %+v, %v, want the skill delivered without the file", got, err)
+		}
+	}
+	if crawler.fileFetches != 2 {
+		t.Errorf("file fetches = %d, want blank.json and forms.md once each", crawler.fileFetches)
+	}
+}
+
 // Once the commit's budget is spent, a file view reads only that file each
 // time and caches nothing.
 func TestGetSkillFile_OverBudgetIsNotCached(t *testing.T) {
@@ -856,6 +879,34 @@ func TestHead_GraceAndRevocation(t *testing.T) {
 	g.refErr = ghclient.ErrUnavailable
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
 		t.Errorf("outage past the grace = %d, %v, want the commit kept", page.Total, err)
+	}
+}
+
+// A commit one replica drops for a revoked credential is not served from
+// another replica's memory after the failure record expires.
+func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	g := sampleRepo()
+	a, _, store := newServiceFor(g, time.Minute, m)
+	b := NewService(a.registry, store, NewCrawler(g, testLimits, discard()), fakeBundles{}, time.Minute, discard())
+	b.background = inPlace
+	for _, svc := range []*Service{a, b} {
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.refErr = fmt.Errorf("%w: status 401", ghclient.ErrUnauthorized)
+	store.expire(m, func(h *marketplaceHead) { h.SyncedAt = time.Now().Add(-3 * time.Hour) })
+	if _, err := listOne(ctx, a, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrCredentialUnavailable) {
+		t.Fatalf("replica a = %v, want ErrCredentialUnavailable", err)
+	}
+	delete(store.failures, cacheKey(m, "failure"))
+	if _, err := listOne(ctx, b, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrCredentialUnavailable) {
+		t.Errorf("replica b after the failure record expired = %v, want ErrCredentialUnavailable", err)
+	}
+	if _, err := b.GetSkill(ctx, "example", "team-skills", "skills/pdf"); err == nil {
+		t.Error("replica b served a skill of the dropped commit")
 	}
 }
 

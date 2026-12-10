@@ -48,7 +48,8 @@ type skillStore interface {
 	GetBlobs(ctx context.Context, m *Marketplace, files []manifestFile) ([]string, []bool, error)
 	SetBlob(ctx context.Context, m *Marketplace, sha string, f manifestFile, content string, bundled bool) error
 	ExpireBlobs(ctx context.Context, m *Marketplace, shas []string, ttl time.Duration) error
-	DeleteHead(ctx context.Context, m *Marketplace) error
+	DropHead(ctx context.Context, m *Marketplace, ttl time.Duration) error
+	Dropped(ctx context.Context, m *Marketplace) (bool, error)
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
 }
@@ -377,6 +378,9 @@ func (s *Service) readFiles(ctx context.Context, m *Marketplace, sha string, fil
 	g.SetLimit(perCrawlFetches)
 	for i, f := range files {
 		if found[i] {
+			if isGone(f.manifestFile, contents[i]) {
+				errs[i] = ErrFileNotFound
+			}
 			continue
 		}
 		g.Go(func() error {
@@ -394,15 +398,31 @@ func (s *Service) readFiles(ctx context.Context, m *Marketplace, sha string, fil
 	return contents, errs, nil
 }
 
-// fillBlob reads one file from GitHub at commit sha and caches it.
+// isGone reports whether the cached content of f marks a file that is gone or
+// not text: an empty blob for a file the tree lists with content.
+func isGone(f manifestFile, content string) bool {
+	return content == "" && f.Size > 0
+}
+
+// fillBlob reads one file from GitHub at commit sha and caches it. A file
+// that is gone or not text is cached empty, so later reads skip GitHub.
 func (s *Service) fillBlob(ctx context.Context, m *Marketplace, sha string, f skillFile, bundled bool) (string, error) {
 	// A caller that missed the cache while another fill was finishing finds its result here.
 	if contents, found, err := s.cache.GetBlobs(ctx, m, []manifestFile{f.manifestFile}); err == nil && found[0] {
+		if isGone(f.manifestFile, contents[0]) {
+			return "", ErrFileNotFound
+		}
 		return contents[0], nil
 	}
 	content, err := s.crawler.FetchFile(ctx, m, sha, f.skill+"/"+f.Path, f.Size)
 	if errors.Is(err, ghclient.ErrNotFound) {
-		return "", fmt.Errorf("%w: %w", ErrFileNotFound, err)
+		err = fmt.Errorf("%w: %w", ErrFileNotFound, err)
+	}
+	if errors.Is(err, ErrFileNotFound) {
+		if cacheErr := s.cache.SetBlob(ctx, m, sha, f.manifestFile, "", bundled); cacheErr != nil {
+			s.logger.Warn(ctx, "failed to cache skill file", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
+		}
+		return "", err
 	}
 	if err != nil {
 		if failure, ok := classify(m, err); ok {
@@ -452,10 +472,17 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		}
 		return served{}, f.err()
 	}
-	// Redis lost the head this replica last served: with no failure recorded,
-	// it is served again within the grace while a check stores it anew.
+	// Redis lost the head this replica last served: with no failure recorded
+	// and the commit not dropped by any replica, it is served again within the
+	// grace while a check stores it anew.
 	if last, ok := s.lastHeads.Load(cacheKey(m, "head")); !cached && ok && last.(marketplaceHead).Source == m.source() {
-		head, cached = last.(marketplaceHead), true
+		dropped, err := s.cache.Dropped(ctx, m)
+		if err != nil {
+			return served{}, err
+		}
+		if !dropped {
+			head, cached = last.(marketplaceHead), true
+		}
 	}
 	// Past the grace, or never read, the request waits for the check, so a
 	// revoked credential or repository stops being served within the grace.
@@ -700,10 +727,11 @@ func (s *Service) crawlFailed(ctx context.Context, m *Marketplace, err error) er
 		s.logger.Warn(ctx, "failed to cache crawl failure", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
 	}
 	// A refused credential or a missing repository drops the served commit at
-	// once, so nothing serves it again once the failure record expires.
+	// once on every replica, so nothing serves it again once the failure record
+	// expires. The mark outlives any replica's last head.
 	if f.Credential || f.NotFound {
 		s.lastHeads.Delete(cacheKey(m, "head"))
-		if cacheErr := s.cache.DeleteHead(ctx, m); cacheErr != nil {
+		if cacheErr := s.cache.DropHead(ctx, m, s.freshFor+staleGrace); cacheErr != nil {
 			s.logger.Warn(ctx, "failed to drop the served commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
 		}
 	}

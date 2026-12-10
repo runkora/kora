@@ -56,16 +56,17 @@ func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
 // summaries and bodies reads, kept records the skill paths of each
 // KeepCommit, and blobs are keyed by blob SHA as in Redis.
 type memStore struct {
-	mu          sync.Mutex
-	heads       map[string]marketplaceHead
-	summaries   map[string][]SkillSummary
-	bodies      map[string][]string
-	manifests   map[string]skillManifest
-	blobs       map[string]string
-	failures    map[string]crawlFailure
-	kept        [][]string
-	indexReads  int
-	blobReads   int
+	mu         sync.Mutex
+	heads      map[string]marketplaceHead
+	summaries  map[string][]SkillSummary
+	bodies     map[string][]string
+	manifests  map[string]skillManifest
+	blobs      map[string]string
+	failures   map[string]crawlFailure
+	dropped    map[string]bool
+	kept       [][]string
+	indexReads int
+	blobReads  int
 	// full and bundleFull make every commit's browsed or bundled budget spent.
 	full       bool
 	bundleFull bool
@@ -78,7 +79,7 @@ type memStore struct {
 func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
-		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{},
+		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{}, dropped: map[string]bool{},
 	}
 }
 
@@ -122,6 +123,7 @@ func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceH
 		s.manifests[cacheKey(m, "skill", head.SHA, summaries[i].Path)] = man
 	}
 	s.heads[cacheKey(m, "head")] = head
+	delete(s.dropped, cacheKey(m, "dropped"))
 	return nil
 }
 
@@ -129,6 +131,7 @@ func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heads[cacheKey(m, "head")] = head
+	delete(s.dropped, cacheKey(m, "dropped"))
 	s.kept = append(s.kept, paths)
 	return nil
 }
@@ -204,11 +207,18 @@ func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	s.heads[cacheKey(m, "head")] = h
 }
 
-func (s *memStore) DeleteHead(_ context.Context, m *Marketplace) error {
+func (s *memStore) DropHead(_ context.Context, m *Marketplace, _ time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.heads, cacheKey(m, "head"))
+	s.dropped[cacheKey(m, "dropped")] = true
 	return nil
+}
+
+func (s *memStore) Dropped(_ context.Context, m *Marketplace) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dropped[cacheKey(m, "dropped")], nil
 }
 
 func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, bool, error) {

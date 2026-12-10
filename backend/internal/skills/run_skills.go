@@ -88,7 +88,7 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
-	out :=RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
+	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
 	for _, ref := range refs {
 		if skill, ok := resolved[ref]; ok {
 			skill.Bundles = holders[ref]
