@@ -21,7 +21,7 @@ import (
 //
 //	skills:{tenant}:{slug}:head                 hash: state (marketplaceHead), skillBytes:{sha} and bundleBytes:{sha} (fill budgets)
 //	skills:{tenant}:{slug}:index:{sha}          []indexedSkill
-//	skills:{tenant}:{slug}:search:{sha}         lowercased search fields by skill path
+//	skills:{tenant}:{slug}:bodies:{sha}         lowercased SKILL.md bodies in index order, NUL-separated
 //	skills:{tenant}:{slug}:skill:{sha}:{path}   gzip-compressed skillContent
 //	skills:{tenant}:{slug}:failure              crawlFailure (failure TTL)
 type Cache struct {
@@ -82,35 +82,52 @@ func (c *Cache) GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, b
 	return head, ok, err
 }
 
-// GetIndex returns the index of m at sha, if cached.
-func (c *Cache) GetIndex(ctx context.Context, m *Marketplace, sha string) ([]indexedSkill, bool, error) {
+// GetCatalog returns the index of m at sha decoded for listing, if cached.
+func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error) {
 	var index []indexedSkill
-	ok, err := c.get(ctx, cacheKey(m, "index", sha), &index)
-	return index, ok, err
+	key := cacheKey(m, "index", sha)
+	data, err := c.redis.Client().Get(ctx, key).Bytes()
+	ok, err := decode(key, data, err, &index)
+	if !ok || err != nil {
+		return nil, ok, err
+	}
+	return newCatalog(index), true, nil
 }
 
-// GetSearch returns the search fields of m at sha by skill path, if cached.
-func (c *Cache) GetSearch(ctx context.Context, m *Marketplace, sha string) (map[string][]string, bool, error) {
-	var search map[string][]string
-	ok, err := c.get(ctx, cacheKey(m, "search", sha), &search)
-	return search, ok, err
+// GetBodies returns the lowercased SKILL.md body of each skill of m at sha,
+// in index order, if cached.
+func (c *Cache) GetBodies(ctx context.Context, m *Marketplace, sha string) ([]string, bool, error) {
+	key := cacheKey(m, "bodies", sha)
+	data, err := c.redis.Client().Get(ctx, key).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("cache get %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return strings.Split(data, bodySeparator), true, nil
 }
 
-// SetCrawl caches a crawl of m. The head is written last, so a reader that
-// finds the head finds its index and search entries. A crawl of the same
-// commit keeps its skill keys as long as the head that counts their bytes.
-func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error {
+// bodySeparator joins the bodies in one key. A fetched file never holds a NUL.
+const bodySeparator = "\x00"
+
+// SetCrawl caches a crawl of m: its index and the lowercased SKILL.md bodies
+// in index order. The head is written last, so a reader that finds the head
+// finds its index. A crawl of the same commit keeps its skill keys as long as
+// the head that counts their bytes.
+func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, bodies []string) error {
 	if err := c.set(ctx, cacheKey(m, "index", head.SHA), index, c.retention()); err != nil {
 		return err
 	}
-	if err := c.set(ctx, cacheKey(m, "search", head.SHA), search, c.retention()); err != nil {
-		return err
+	key := cacheKey(m, "bodies", head.SHA)
+	if err := c.redis.Set(ctx, key, strings.Join(bodies, bodySeparator), c.retention()); err != nil {
+		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	return c.KeepCommit(ctx, m, head, index)
 }
 
 // KeepCommit stores a head whose commit is unchanged and resets the retention
-// of the commit's index, search and skill keys, so content in use outlives
+// of the commit's index, bodies and skill keys, so content in use outlives
 // each check.
 func (c *Cache) KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill) error {
 	if err := c.setHead(ctx, m, head); err != nil {
@@ -118,7 +135,7 @@ func (c *Cache) KeepCommit(ctx context.Context, m *Marketplace, head marketplace
 	}
 	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
 		p.PExpire(ctx, cacheKey(m, "index", head.SHA), c.retention())
-		p.PExpire(ctx, cacheKey(m, "search", head.SHA), c.retention())
+		p.PExpire(ctx, cacheKey(m, "bodies", head.SHA), c.retention())
 		for _, skill := range index {
 			p.PExpire(ctx, cacheKey(m, "skill", head.SHA, skill.Path), c.retention())
 		}

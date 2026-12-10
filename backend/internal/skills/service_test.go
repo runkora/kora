@@ -130,7 +130,7 @@ func TestListSkills_SearchAndPaging(t *testing.T) {
 	}
 }
 
-// Browsing reads the index and reads the search fields only for a query.
+// Browsing reads the index into memory once and reads the bodies only for a query.
 func TestListSkills_ReadsSearchOnlyForAQuery(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
@@ -138,8 +138,12 @@ func TestListSkills_ReadsSearchOnlyForAQuery(t *testing.T) {
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 25); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 25); err != nil {
-		t.Fatal(err)
+	// Another replica has not decoded the crawl yet.
+	svc.catalogs = newCatalogCache(catalogCacheBytes)
+	for range 2 {
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 25); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if store.indexReads != 1 || store.searchReads != 0 {
 		t.Errorf("index reads %d, search reads %d, want 1 and 0", store.indexReads, store.searchReads)
@@ -739,18 +743,25 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
+	// The decoded index in memory answers while Redis lost it.
 	delete(store.indexes, cacheKey(m, "index", testSHA))
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 1 {
+		t.Errorf("evicted index with a decoded copy = %d, %v after %d crawls, want no crawl", page.Total, err, crawler.crawls)
+	}
+	svc.catalogs = newCatalogCache(catalogCacheBytes)
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 2 {
 		t.Errorf("evicted index = %d, %v after %d crawls, want a new crawl", page.Total, err, crawler.crawls)
 	}
-	delete(store.searches, cacheKey(m, "search", testSHA))
-	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 10); err != nil || page.Total != 1 || crawler.crawls != 3 {
-		t.Errorf("evicted search = %d, %v after %d crawls, want a new crawl", page.Total, err, crawler.crawls)
+	// Without the bodies a search matches the title, name and description only.
+	delete(store.bodies, cacheKey(m, "bodies", testSHA))
+	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 10); err != nil || page.Total != 0 || crawler.crawls != 2 {
+		t.Errorf("evicted bodies = %d, %v after %d crawls, want no body match and no crawl", page.Total, err, crawler.crawls)
 	}
 
 	// While a failure is cached, an evicted index returns it without calling GitHub.
 	store.failures[cacheKey(m, "failure")] = crawlFailure{Source: m.source(), Transient: true}
 	delete(store.indexes, cacheKey(m, "index", testSHA))
+	svc.catalogs = newCatalogCache(catalogCacheBytes)
 	resolves := crawler.resolves
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) || crawler.resolves != resolves {
 		t.Errorf("evicted index with a cached failure = %v after %d new reads, want ErrGitHubFailure and none", err, crawler.resolves-resolves)

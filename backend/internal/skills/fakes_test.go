@@ -57,7 +57,7 @@ type memStore struct {
 	mu          sync.Mutex
 	heads       map[string]marketplaceHead
 	indexes     map[string][]indexedSkill
-	searches    map[string]map[string][]string
+	bodies      map[string][]string
 	skills      map[string]skillContent
 	failures    map[string]crawlFailure
 	kept        [][]string
@@ -112,7 +112,7 @@ func (s *memStore) Fits(_ context.Context, _ *Marketplace, _ string, _ int64, bu
 
 func newMemStore() *memStore {
 	return &memStore{
-		heads: map[string]marketplaceHead{}, indexes: map[string][]indexedSkill{}, searches: map[string]map[string][]string{},
+		heads: map[string]marketplaceHead{}, indexes: map[string][]indexedSkill{}, bodies: map[string][]string{},
 		skills: map[string]skillContent{}, failures: map[string]crawlFailure{},
 	}
 }
@@ -124,27 +124,30 @@ func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, 
 	return h, ok, nil
 }
 
-func (s *memStore) GetIndex(_ context.Context, m *Marketplace, sha string) ([]indexedSkill, bool, error) {
+func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*catalog, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.indexReads++
 	index, ok := s.indexes[cacheKey(m, "index", sha)]
-	return index, ok, nil
+	if !ok {
+		return nil, false, nil
+	}
+	return newCatalog(index), true, nil
 }
 
-func (s *memStore) GetSearch(_ context.Context, m *Marketplace, sha string) (map[string][]string, bool, error) {
+func (s *memStore) GetBodies(_ context.Context, m *Marketplace, sha string) ([]string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.searchReads++
-	search, ok := s.searches[cacheKey(m, "search", sha)]
-	return search, ok, nil
+	bodies, ok := s.bodies[cacheKey(m, "bodies", sha)]
+	return bodies, ok, nil
 }
 
-func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, search map[string][]string) error {
+func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, bodies []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.indexes[cacheKey(m, "index", head.SHA)] = index
-	s.searches[cacheKey(m, "search", head.SHA)] = search
+	s.bodies[cacheKey(m, "bodies", head.SHA)] = bodies
 	s.heads[cacheKey(m, "head")] = head
 	return nil
 }
@@ -191,7 +194,7 @@ func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	defer s.mu.Unlock()
 	h := s.heads[cacheKey(m, "head")]
 	s.indexes[cacheKey(m, "index", sha)] = s.indexes[cacheKey(m, "index", h.SHA)]
-	s.searches[cacheKey(m, "search", sha)] = s.searches[cacheKey(m, "search", h.SHA)]
+	s.bodies[cacheKey(m, "bodies", sha)] = s.bodies[cacheKey(m, "bodies", h.SHA)]
 	h.SHA = sha
 	s.heads[cacheKey(m, "head")] = h
 }

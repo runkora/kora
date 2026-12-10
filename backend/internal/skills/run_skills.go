@@ -151,7 +151,7 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 			continue
 		}
 		head := indexes[i].head
-		for _, indexed := range indexes[i].index {
+		for _, indexed := range indexes[i].cat.index {
 			ref := SkillRef{Marketplace: m.Slug, Path: indexed.Path}
 			if !slices.Contains(byMarketplace[m.Slug], ref) {
 				continue
