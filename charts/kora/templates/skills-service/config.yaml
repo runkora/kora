@@ -18,6 +18,8 @@ cmd/skills-service:
       skillMdBytesPerMarketplace: {{ $limits.skillMdBytesPerMarketplace | default 0 | int64 }}
       fileCacheBytesPerMarketplace: {{ $limits.fileCacheBytesPerMarketplace | default 0 | int64 }}
       bundleCacheBytesPerMarketplace: {{ $limits.bundleCacheBytesPerMarketplace | default 0 | int64 }}
+  skills:
+    runResolutions: {{ .Values.skillsService.runResolutions | int64 }}
 {{ include "kora.observabilityConfigModule" . }}
 {{ include "kora.storageConfigModule" (dict "root" . "redisClient" true) }}
 {{ include "kora.tokenConfigModule" . }}

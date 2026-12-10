@@ -541,9 +541,9 @@ Kubernetes: `>=1.34.0-0`
 | skillsService.image.registry | string | `""` |  |
 | skillsService.image.repository | string | `"kora-skills-service"` |  |
 | skillsService.image.tag | string | `""` |  |
-| skillsService.limits.bundleCacheBytesPerMarketplace | int | `134217728` | Bytes of bundled skills cached for one Marketplace commit. A skill over it is served uncached. |
+| skillsService.limits.bundleCacheBytesPerMarketplace | int | `134217728` | Bytes of bundled files cached for one Marketplace commit. A file over it is served uncached. |
 | skillsService.limits.bytesPerFile | int | `131072` | Bytes of one file. |
-| skillsService.limits.fileCacheBytesPerMarketplace | int | `33554432` | Bytes of browsed skills cached for one Marketplace commit. A skill over it is served uncached. |
+| skillsService.limits.fileCacheBytesPerMarketplace | int | `33554432` | Bytes of browsed files cached for one Marketplace commit. A file over it is served uncached. |
 | skillsService.limits.filesPerSkill | int | `500` | Supporting files listed for one skill. |
 | skillsService.limits.skillMdBytesPerMarketplace | int | `8388608` | Bytes of all SKILL.md files of one Marketplace. |
 | skillsService.limits.skillsPerMarketplace | int | `500` | Skills read from one Marketplace. |
@@ -556,6 +556,7 @@ Kubernetes: `>=1.34.0-0`
 | skillsService.resources.limits.memory | string | `"256Mi"` |  |
 | skillsService.resources.requests.cpu | string | `"100m"` |  |
 | skillsService.resources.requests.memory | string | `"64Mi"` |  |
+| skillsService.runResolutions | int | `2` | Run resolutions one replica serves at once. More wait their turn. Each holds up to a few times skills.runSkillBytes in memory, so raise it only with the memory limit. Zero is no cap. |
 | skillsService.serviceAccount.annotations | object | `{}` |  |
 | skillsService.tolerations | list | `[]` |  |
 | skillsService.topologySpreadConstraints | list | `[]` |  |
