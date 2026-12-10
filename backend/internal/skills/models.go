@@ -74,8 +74,10 @@ type SkillFileContent struct {
 type marketplaceHead struct {
 	Source string `json:"source"`
 	SHA    string `json:"sha"`
-	// SyncedAt is when the commit was last read or confirmed unchanged.
-	SyncedAt time.Time `json:"syncedAt"`
+	// SyncedAt is when the commit was last read or confirmed unchanged, and
+	// CrawledAt when it was last read, which names the crawl in memory.
+	SyncedAt  time.Time `json:"syncedAt"`
+	CrawledAt time.Time `json:"crawledAt"`
 	// Limits are the crawl limits the commit was read with. Partial marks a
 	// SKILL.md whose download failed; a limit skip is not partial, since other
 	// limits already force a crawl.

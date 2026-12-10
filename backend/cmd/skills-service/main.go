@@ -126,13 +126,22 @@ func initObservability(ctx context.Context, logger logging.Logger) (func(), *res
 }
 
 // setMemoryLimit sets the Go memory limit from MEMORY_LIMIT_BYTES, the
-// container's limit the chart passes in. A GOMEMLIMIT set by hand wins.
+// container's limit the chart passes in.
 func setMemoryLimit() {
-	limit, err := strconv.ParseInt(os.Getenv("MEMORY_LIMIT_BYTES"), 10, 64)
-	if err != nil || limit <= 0 || os.Getenv("GOMEMLIMIT") != "" {
-		return
+	if limit, ok := memoryLimit(os.Getenv("MEMORY_LIMIT_BYTES"), os.Getenv("GOMEMLIMIT")); ok {
+		debug.SetMemoryLimit(limit)
 	}
-	debug.SetMemoryLimit(int64(float64(limit) * memoryLimitShare))
+}
+
+// memoryLimit returns the Go memory limit for a container limit of
+// containerBytes. A GOMEMLIMIT set by hand wins, and an unset or invalid
+// limit leaves the runtime's own.
+func memoryLimit(containerBytes, gomemlimit string) (int64, bool) {
+	limit, err := strconv.ParseInt(containerBytes, 10, 64)
+	if err != nil || limit <= 0 || gomemlimit != "" {
+		return 0, false
+	}
+	return int64(float64(limit) * memoryLimitShare), true
 }
 
 func initLogger() logging.Logger {
@@ -185,7 +194,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
 	svc := skills.NewService(registry, cache, crawler, bundles, sc.Current.CacheTTL(), logger)
-	// Marketplaces are read before the first request, so nobody waits on a crawl after a restart.
+	// Marketplaces are read in the background from start, so after a restart few requests wait on a crawl.
 	go svc.Warm(ctx, registry.All())
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and

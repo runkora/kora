@@ -225,11 +225,7 @@ func (s *Service) readIndexes(ctx context.Context, ms []*Marketplace) ([]served,
 	var wg sync.WaitGroup
 	for i, m := range ms {
 		wg.Go(func() {
-			sv, err := s.head(ctx, m)
-			if err == nil {
-				sv, err = s.withCatalog(ctx, m, sv)
-			}
-			out[i], errs[i] = sv, err
+			out[i], errs[i] = s.serve(ctx, m)
 		})
 	}
 	wg.Wait()
@@ -341,10 +337,7 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 	if !ok {
 		return nil, served{}, SkillSummary{}, skillManifest{}, ErrMarketplaceNotFound
 	}
-	sv, err := s.head(ctx, m)
-	if err == nil {
-		sv, err = s.withCatalog(ctx, m, sv)
-	}
+	sv, err := s.serve(ctx, m)
 	if err != nil {
 		return nil, served{}, SkillSummary{}, skillManifest{}, err
 	}
@@ -521,15 +514,20 @@ func (s *Service) checkBehind(ctx context.Context, m *Marketplace, head marketpl
 	})
 }
 
-// Warm reads every Marketplace into the cache ahead of the first request,
-// crawling the ones Redis does not hold.
+// serve returns the commit m serves with its catalog.
+func (s *Service) serve(ctx context.Context, m *Marketplace) (served, error) {
+	sv, err := s.head(ctx, m)
+	if err != nil {
+		return served{}, err
+	}
+	return s.withCatalog(ctx, m, sv)
+}
+
+// Warm reads every Marketplace into the cache and memory, crawling the ones
+// Redis does not hold.
 func (s *Service) Warm(ctx context.Context, ms []*Marketplace) {
 	for _, m := range ms {
-		sv, err := s.head(ctx, m)
-		if err == nil {
-			_, err = s.withCatalog(ctx, m, sv)
-		}
-		if err != nil {
+		if _, err := s.serve(ctx, m); err != nil {
 			s.logger.Warn(ctx, "failed to warm skill marketplace", logging.Field{Key: "tenant", Value: m.TenantID},
 				logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 		}
@@ -558,9 +556,9 @@ func (s *Service) check(ctx context.Context, m *Marketplace, head marketplaceHea
 }
 
 // catalogKey names the crawl a head serves in memory. A crawl stored again
-// at the same commit has a new sync time.
+// at the same commit has a new crawl time; a check that keeps it does not.
 func catalogKey(m *Marketplace, head marketplaceHead) string {
-	return cacheKey(m, head.SHA, head.SyncedAt.Format(time.RFC3339))
+	return cacheKey(m, head.SHA, head.CrawledAt.Format(time.RFC3339Nano))
 }
 
 // withCatalog adds the catalog to sv, from memory or else the cache. Entries
@@ -579,7 +577,11 @@ func (s *Service) withCatalog(ctx context.Context, m *Marketplace, sv served) (s
 		return served{}, err
 	}
 	if ok {
-		s.catalogs.put(key, cat)
+		// A catalog Redis lost the bodies of serves this request only, so the
+		// next one reads them again.
+		if cat.bodies != nil || len(cat.skills) == 0 {
+			s.catalogs.put(key, cat)
+		}
 		sv.cat = cat
 		return sv, nil
 	}
