@@ -76,23 +76,15 @@ func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, erro
 }
 
 // skillRejection is why s cannot be written, or "". It applies the client's
-// SessionSkill.Writable rule, which kora-agents also applies before it records a run's skills.
+// SessionSkill rule, which kora-agents also applies before it records a run's skills.
 func skillRejection(s SessionSkill, written map[string]bool) string {
-	if (smclient.SessionSkill{Name: s.Name, Files: s.Files}).Writable() {
-		if written[s.Name] {
-			return "an earlier skill has this name"
-		}
-		return ""
+	if reason := (smclient.SessionSkill{Name: s.Name, Files: s.Files}).Rejection(); reason != "" {
+		return reason
 	}
-	if !(smclient.SessionSkill{Name: s.Name}).Writable() {
-		return "name is not one path element"
+	if written[s.Name] {
+		return "an earlier skill has this name"
 	}
-	for path := range s.Files {
-		if !filepath.IsLocal(path) {
-			return fmt.Sprintf("file %q is outside the skill folder", path)
-		}
-	}
-	return "not writable"
+	return ""
 }
 
 // writeSkill writes every file of s under its folder, or returns why it could not.
