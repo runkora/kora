@@ -74,11 +74,22 @@ func (f *respServer) reply(args []string) string {
 			}
 		}
 		return out
-	case "DEL":
+	case "EXISTS":
 		n := 0
 		for _, key := range args[1:] {
 			if _, ok := f.vals[key]; ok {
+				n++
+			}
+		}
+		return fmt.Sprintf(":%d\r\n", n)
+	case "DEL":
+		n := 0
+		for _, key := range args[1:] {
+			_, isVal := f.vals[key]
+			_, isHash := f.hashes[key]
+			if isVal || isHash {
 				delete(f.vals, key)
+				delete(f.hashes, key)
 				delete(f.ttls, key)
 				n++
 			}
@@ -403,8 +414,7 @@ func TestCache_BlobBudget(t *testing.T) {
 }
 
 // No blob outlives the head that holds its counter: a charge gives a head
-// without a lifetime one, and a blob gets at most the head's remaining
-// lifetime, so an expired counter never leaves charged bytes in Redis.
+// without a lifetime one, and a blob gets at most the head's remaining lifetime.
 func TestCache_BlobNeverOutlivesItsCounter(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
@@ -450,6 +460,37 @@ func TestCache_BlobNeverOutlivesItsCounter(t *testing.T) {
 	defer fake.mu.Unlock()
 	if got := fake.ttls[head]; got <= 0 || got > commitRetention*time.Hour {
 		t.Errorf("head TTL after a charge = %v, want a lifetime no longer than the retention", got)
+	}
+}
+
+// A dropped head stays marked for its TTL until a crawl stores a head again.
+func TestCache_DropHead(t *testing.T) {
+	ctx := context.Background()
+	c, fake := newTestCache(t, time.Hour, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	head := marketplaceHead{Source: m.source(), SHA: testSHA}
+	if err := c.SetCrawl(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.DropHead(ctx, m, 13*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := c.GetHead(ctx, m); ok {
+		t.Error("the dropped head is still cached")
+	}
+	fake.mu.Lock()
+	if got := fake.ttls[cacheKey(m, "dropped")]; got != 13*time.Hour {
+		t.Errorf("dropped TTL = %v, want 13h", got)
+	}
+	fake.mu.Unlock()
+	if dropped, err := c.Dropped(ctx, m); err != nil || !dropped {
+		t.Errorf("Dropped = %v, %v, want true", dropped, err)
+	}
+	if err := c.SetCrawl(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if dropped, err := c.Dropped(ctx, m); err != nil || dropped {
+		t.Errorf("Dropped after a crawl = %v, %v, want false", dropped, err)
 	}
 }
 

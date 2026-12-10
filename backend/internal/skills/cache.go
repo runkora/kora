@@ -25,6 +25,7 @@ import (
 //	skills:{tenant}:{slug}:skill:{sha}:{path}       gzip-compressed skillManifest
 //	skills:{tenant}:{slug}:blob:{blob sha}          one gzip-compressed file, shared by every commit that holds it
 //	skills:{tenant}:{slug}:failure                  crawlFailure (failure TTL)
+//	skills:{tenant}:{slug}:dropped                  set while a refused credential or missing repository keeps the last commit unserved
 type Cache struct {
 	redis      *storage.RedisClient
 	ttl        time.Duration
@@ -184,6 +185,7 @@ func (c *Cache) setHead(ctx context.Context, m *Marketplace, head marketplaceHea
 		}
 		p.HSet(ctx, key, headState, data)
 		p.PExpire(ctx, key, c.retention())
+		p.Del(ctx, cacheKey(m, "dropped"))
 		return nil
 	})
 	if err != nil {
@@ -247,8 +249,7 @@ func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manif
 	}
 	rc := c.redis.Client()
 	head := cacheKey(m, "head")
-	// No blob outlives the head that holds its counter, so expired counters
-	// never leave charged bytes behind.
+	// No blob outlives the head that holds its counter.
 	ttl, err := c.headTTL(ctx, head)
 	if err != nil {
 		return err
@@ -320,13 +321,28 @@ func (c *Cache) ExpireBlobs(ctx context.Context, m *Marketplace, shas []string, 
 	return nil
 }
 
-// DeleteHead drops the commit m serves, so nothing serves it until a crawl
-// stores one again.
-func (c *Cache) DeleteHead(ctx context.Context, m *Marketplace) error {
-	if err := c.redis.Delete(ctx, cacheKey(m, "head")); err != nil {
-		return fmt.Errorf("cache delete head: %w: %w", storage.ErrRedisUnavailable, err)
+// DropHead deletes the commit m serves and marks it dropped for ttl, so no
+// replica serves the commit it last knew until a crawl stores one again.
+func (c *Cache) DropHead(ctx context.Context, m *Marketplace, ttl time.Duration) error {
+	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+		p.Del(ctx, cacheKey(m, "head"))
+		p.Set(ctx, cacheKey(m, "dropped"), "1", ttl)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("cache drop head: %w: %w", storage.ErrRedisUnavailable, err)
 	}
 	return nil
+}
+
+// Dropped reports whether the commit m served was dropped and no crawl has
+// stored one since.
+func (c *Cache) Dropped(ctx context.Context, m *Marketplace) (bool, error) {
+	n, err := c.redis.Client().Exists(ctx, cacheKey(m, "dropped")).Result()
+	if err != nil {
+		return false, fmt.Errorf("cache get dropped: %w: %w", storage.ErrRedisUnavailable, err)
+	}
+	return n > 0, nil
 }
 
 // GetFailure returns the cached failed crawl of m, if any.

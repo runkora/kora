@@ -116,7 +116,7 @@ type BundleService struct {
 	registry marketplaceFinder
 	catalog  bundleCatalog
 	logger   logging.Logger
-	runs   RunLimits
+	runs     RunLimits
 	// runSlots bounds concurrent run resolutions; nil is no bound.
 	runSlots *semaphore.Weighted
 	// background runs the fill after a write. Tests run it in place.
