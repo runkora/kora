@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -389,9 +390,18 @@ func gzipJSON(value any) ([]byte, error) {
 	return gzipBytes(data)
 }
 
+// gzipWriters and gzipReaders reuse compressor and decompressor state, about
+// 800 KiB and 40 KiB each, across fills and reads.
+var (
+	gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
+	gzipReaders sync.Pool
+)
+
 func gzipBytes(data []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
+	zw := gzipWriters.Get().(*gzip.Writer)
+	defer gzipWriters.Put(zw)
+	zw.Reset(&buf)
 	if _, err := zw.Write(data); err != nil {
 		return nil, err
 	}
@@ -404,10 +414,17 @@ func gzipBytes(data []byte) ([]byte, error) {
 // gunzip decompresses data into a buffer sized for size bytes, the file's
 // size in the tree, so a read does not grow it.
 func gunzip(data string, size int64) ([]byte, error) {
-	zr, err := gzip.NewReader(strings.NewReader(data))
+	zr, ok := gzipReaders.Get().(*gzip.Reader)
+	var err error
+	if ok {
+		err = zr.Reset(strings.NewReader(data))
+	} else {
+		zr, err = gzip.NewReader(strings.NewReader(data))
+	}
 	if err != nil {
 		return nil, err
 	}
+	defer gzipReaders.Put(zr)
 	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
 	if _, err := buf.ReadFrom(zr); err != nil {
 		return nil, err
