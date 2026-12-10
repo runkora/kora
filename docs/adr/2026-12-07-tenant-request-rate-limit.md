@@ -58,7 +58,7 @@ type requestLimiter interface {
 }
 ```
 
-If Redis is unreachable the limiter allows the request, logs once per transition and increments a metric. `checkBudget` fails open the same way (`service.go:937-955`). The call is skipped when `Available()` is false.
+If Redis is unreachable the limiter allows the request, logs once per transition and increments a metric. `checkBudget` fails open the same way (`service.go:937-955`). The call is skipped when `Available()` is false. The gateway logs a refusal as one warning per tenant per one-minute window, however many requests the window refuses.
 
 ### Decision 3: Source of the Limit
 
