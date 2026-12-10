@@ -124,6 +124,7 @@ func TestOperatorJoinsTheMesh(t *testing.T) {
 		"kora-triggers":          "/api/v1/internal/declared/*",
 		"kora-policy-service":    "/api/v1/internal/declared/*",
 		"kora-inference-gateway": "/v1/internal/declared/*",
+		"kora-skills-service":    "/internal/declared/*",
 	}
 	for app, path := range want {
 		if denied[app] != path {
@@ -132,11 +133,32 @@ func TestOperatorJoinsTheMesh(t *testing.T) {
 	}
 }
 
-// TestOperatorAccess checks the operator may read the seven kinds and patch
+// TestSkillsServiceInternalPolicy checks the mesh admits only kora-agents to
+// skills-service's internal bundle routes.
+func TestSkillsServiceInternalPolicy(t *testing.T) {
+	docs := renderDocs(t, "templates/skills-service/authorizationpolicy.yaml")
+	if len(docs) != 1 {
+		t.Fatalf("rendered %d documents, want one policy", len(docs))
+	}
+	d := docs[0]
+	rules, _ := field(d, "spec", "rules").([]any)
+	if field(d, "spec", "action") != "DENY" || field(d, "spec", "selector", "matchLabels", "app") != "kora-skills-service" || len(rules) != 1 {
+		t.Fatalf("policy = %v", d["spec"])
+	}
+	to, _ := field(rules[0], "to").([]any)
+	paths, _ := field(to[0], "operation", "paths").([]any)
+	from, _ := field(rules[0], "from").([]any)
+	principals, _ := field(from[0], "source", "notPrincipals").([]any)
+	if len(paths) != 1 || paths[0] != "/internal/v1/*" || len(principals) != 1 || !strings.HasSuffix(principals[0].(string), "/system/kora-agents") {
+		t.Errorf("rule = %v, want /internal/v1/* denied to all but kora-agents", rules[0])
+	}
+}
+
+// TestOperatorAccess checks the operator may read the eight kinds and patch
 // their status, and that kora-triggers admits it only on the declared paths.
 func TestOperatorAccess(t *testing.T) {
 	docs := renderDocs(t, "templates/operator/clusterrole.yaml", "templates/triggers/authorizationpolicy.yaml")
-	kinds := []string{"virtualmodels", "environments", "agents", "triggersources", "triggers", "policyroles", "graders"}
+	kinds := []string{"virtualmodels", "environments", "agents", "triggersources", "triggers", "policyroles", "graders", "skillbundles"}
 	granted := map[string][]any{}
 	operatorRule := false
 	for _, d := range docs {
@@ -172,5 +194,23 @@ func TestOperatorAccess(t *testing.T) {
 	}
 	if !operatorRule {
 		t.Error("kora-triggers has no rule admitting the operator to /api/v1/internal/declared/*")
+	}
+}
+
+// TestOperatorReachesSkillsService checks the operator calls skills-service's
+// declared routes at the service root, where skills-service serves /internal.
+func TestOperatorReachesSkillsService(t *testing.T) {
+	docs := renderDocs(t, "templates/operator/config.yaml")
+	data, _ := field(docs[0], "data", "cmd.operator.yaml").(string)
+	var module struct {
+		Declared struct {
+			SkillsServiceURL string `json:"skillsServiceURL"`
+		} `json:"declared"`
+	}
+	if err := yaml.Unmarshal([]byte(data), &module); err != nil {
+		t.Fatal(err)
+	}
+	if got := module.Declared.SkillsServiceURL; !strings.HasPrefix(got, "http://kora-skills-service.") || !strings.HasSuffix(got, ".svc.cluster.local:8098") {
+		t.Errorf("skillsServiceURL = %q, want the skills-service root on port 8098", got)
 	}
 }

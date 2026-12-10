@@ -115,20 +115,20 @@ func (c *Controller) Boot(mux *api.Mux) {
 }
 
 func (c *Controller) handleListMarketplaces(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
 	marketplaces, err := c.service.ListMarketplaces(r.Context(), tenantID)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, ListMarketplacesResponse{Marketplaces: marketplaces})
 }
 
 func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
@@ -136,7 +136,7 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	offset, okOffset := parseInt(query.Get("offset"), 0, 0)
 	limit, okLimit := parseInt(query.Get("limit"), defaultLimit, 1)
 	if !okOffset || !okLimit {
-		c.respondError(w, r, ErrInvalidPage)
+		respondError(w, r, c.logger, ErrInvalidPage)
 		return
 	}
 	q := SkillQuery{Marketplace: query.Get("marketplace"), Search: query.Get("search"), Offset: offset, Limit: min(limit, maxLimit)}
@@ -152,7 +152,7 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	page, failed, err := c.service.ListSkills(r.Context(), tenantID, q)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	for _, f := range failed {
@@ -164,24 +164,24 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleGetSkill(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
 	path := r.PathValue("path")
 	if !isSkillPath(path) {
-		c.respondError(w, r, ErrSkillNotFound)
+		respondError(w, r, c.logger, ErrSkillNotFound)
 		return
 	}
 	if query := r.URL.Query(); query.Has("file") {
 		file := query.Get("file")
 		if !isSkillPath(file) {
-			c.respondError(w, r, ErrFileNotFound)
+			respondError(w, r, c.logger, ErrFileNotFound)
 			return
 		}
 		content, err := c.service.GetSkillFile(r.Context(), tenantID, r.PathValue("slug"), path, file)
 		if err != nil {
-			c.respondError(w, r, err)
+			respondError(w, r, c.logger, err)
 			return
 		}
 		api.JSON(r.Context(), w, c.logger, http.StatusOK, content)
@@ -189,7 +189,7 @@ func (c *Controller) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	skill, err := c.service.GetSkill(r.Context(), tenantID, r.PathValue("slug"), path)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, skill)
@@ -217,11 +217,7 @@ func parseInt(raw string, def, floor int) (int, bool) {
 	return n, err == nil && n >= floor
 }
 
-// tenantID returns the tenant of the verified platform token.
-func (c *Controller) tenantID(w http.ResponseWriter, r *http.Request) (string, bool) {
-	return tenantOf(w, r, c.logger)
-}
-
+// tenantOf returns the tenant of the verified platform token.
 func tenantOf(w http.ResponseWriter, r *http.Request, logger logging.Logger) (string, bool) {
 	claims, ok := token.ClaimsFromContext(r.Context())
 	if !ok || claims == nil || claims.Kora.TenantID == "" {
@@ -231,17 +227,13 @@ func tenantOf(w http.ResponseWriter, r *http.Request, logger logging.Logger) (st
 	return claims.Kora.TenantID, true
 }
 
-func (c *Controller) respondError(w http.ResponseWriter, r *http.Request, err error) {
-	// A caller that went away gets no response.
+// respondError answers err with its status. A write to a declared bundle is a
+// 409, and a caller that went away gets no response.
+func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger, err error) {
 	if r.Context().Err() != nil {
-		c.logger.Debug(r.Context(), "skills request cancelled", logging.Field{Key: "error", Value: err.Error()})
+		logger.Debug(r.Context(), "skills request cancelled", logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
-	respondError(w, r, c.logger, err)
-}
-
-// respondError answers err with its status. A write to a declared bundle is a 409.
-func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger, err error) {
 	if declarative.WriteRefusal(r.Context(), w, logger, err) {
 		return
 	}

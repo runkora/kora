@@ -67,8 +67,8 @@ func (s *Service) bundleMarketplaces(tenantID string, refs []SkillRef) ([]*Marke
 	return ms, byMarketplace
 }
 
-// fillBundled caches each ref at its Marketplace's served commit, outside the
-// cache budget. A failure is logged; the next read fills the skill again.
+// fillBundled caches each ref at its Marketplace's served commit, against the
+// commit's bundle budget. A failure is logged; the next read fills the skill again.
 func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []SkillRef) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
 	for _, m := range ms {
@@ -135,9 +135,6 @@ func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, path
 // isBundled reports whether a bundle of m's tenant references path. A failed
 // lookup counts the skill as browsed, so the budget still applies.
 func (s *Service) isBundled(ctx context.Context, m *Marketplace, path string) bool {
-	if s.bundles == nil {
-		return false
-	}
 	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
 	if err != nil {
 		s.logBundleFailure(ctx, "failed to list bundled skills", m, path, err)

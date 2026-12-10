@@ -51,12 +51,16 @@ func (r *BundlePostgres) ListBundles(ctx context.Context, tenantID string) ([]Bu
 
 // GetBundle returns the tenant's bundle with slug, or ErrBundleNotFound.
 func (r *BundlePostgres) GetBundle(ctx context.Context, tenantID, slug string) (*Bundle, error) {
-	return r.get(ctx, tenantID, slug, "")
+	return r.get(ctx, tenantID, slug, false)
 }
 
-// get reads one bundle, locked for the transaction when lock is "FOR UPDATE".
-func (r *BundlePostgres) get(ctx context.Context, tenantID, slug, lock string) (*Bundle, error) {
-	b, err := scanBundle(r.pool.QueryRow(ctx, `SELECT `+bundleColumns+` FROM skill_bundles WHERE tenant_id = $1 AND slug = $2 `+lock, tenantID, slug))
+// get reads one bundle, locked for the transaction with forUpdate.
+func (r *BundlePostgres) get(ctx context.Context, tenantID, slug string, forUpdate bool) (*Bundle, error) {
+	query := `SELECT ` + bundleColumns + ` FROM skill_bundles WHERE tenant_id = $1 AND slug = $2`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
+	b, err := scanBundle(r.pool.QueryRow(ctx, query, tenantID, slug))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrBundleNotFound
 	}
@@ -99,7 +103,7 @@ func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, e
 func (r *BundlePostgres) UpdateBundle(ctx context.Context, tenantID, slug string, apply func(*Bundle) error) (*Bundle, error) {
 	var out *Bundle
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.get(ctx, tenantID, slug, "FOR UPDATE")
+		before, err := r.get(ctx, tenantID, slug, true)
 		if err != nil {
 			return err
 		}
@@ -147,7 +151,7 @@ func (r *BundlePostgres) DeleteDeclaredBundle(ctx context.Context, tenantID, slu
 // delete deletes the bundle when its source is source.
 func (r *BundlePostgres) delete(ctx context.Context, tenantID, slug, source string) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.get(ctx, tenantID, slug, "FOR UPDATE")
+		before, err := r.get(ctx, tenantID, slug, true)
 		if err != nil {
 			return err
 		}
@@ -170,7 +174,7 @@ func (r *BundlePostgres) PutDeclaredBundle(ctx context.Context, b Bundle) (*Bund
 	}
 	var out *Bundle
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.get(ctx, b.TenantID, b.Slug, "FOR UPDATE")
+		before, err := r.get(ctx, b.TenantID, b.Slug, true)
 		if err != nil && !errors.Is(err, ErrBundleNotFound) {
 			return err
 		}

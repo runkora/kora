@@ -302,13 +302,13 @@ func TestService_DescribeFailedAndRemovedMarketplaces(t *testing.T) {
 	}
 }
 
-// Bundled skills are cached outside the budget, on a new commit and on a
-// browse of a bundled skill.
-func TestService_BundledFillsSkipTheBudget(t *testing.T) {
+// Bundled skills are cached outside the browse budget, on a new commit and on
+// a browse of a bundled skill.
+func TestService_BundledFillsSkipTheBrowseBudget(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
 	svc.background = inPlace
-	svc.WithBundles(fakeBundles{"example/team-skills": {"skills/pdf", "skills/missing"}})
+	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf", "skills/missing"}}
 	store.full = true
 
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
@@ -341,7 +341,7 @@ func TestService_BundleBudgetSpent(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
 	svc.background = inPlace
-	svc.WithBundles(fakeBundles{"example/team-skills": {"skills/pdf"}})
+	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf"}}
 	store.bundleFull = true
 
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
@@ -361,7 +361,7 @@ func TestService_NewCommitExpiresPreviousBundledSkills(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
 	svc.background = inPlace
-	svc.WithBundles(fakeBundles{"example/team-skills": {"skills/pdf"}})
+	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf"}}
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}

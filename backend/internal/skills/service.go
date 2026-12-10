@@ -70,23 +70,17 @@ type Service struct {
 	crawler  skillCrawler
 	logger   logging.Logger
 	flights  singleflight.Group
-	// bundles lists the skills a tenant's bundles reference. Nil means none.
+	// bundles lists the skills a tenant's bundles reference, which each new commit fills.
 	bundles bundledSkills
 	// background runs the bundle fill after a crawl. Tests run it in place.
 	background func(func())
 }
 
 // NewService returns a Service that checks a Marketplace's commit once the
-// last check is older than freshFor.
-func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawler, freshFor time.Duration, logger logging.Logger) *Service {
-	return &Service{registry: registry, cache: cache, crawler: crawler, freshFor: freshFor, logger: logger, background: func(f func()) { go f() }}
-}
-
-// WithBundles fills the skills bundles reference on each new commit, outside
-// the cache budget.
-func (s *Service) WithBundles(bundles bundledSkills) *Service {
-	s.bundles = bundles
-	return s
+// last check is older than freshFor, and fills the skills bundles reference
+// against the commit's bundle budget.
+func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawler, bundles bundledSkills, freshFor time.Duration, logger logging.Logger) *Service {
+	return &Service{registry: registry, cache: cache, crawler: crawler, bundles: bundles, freshFor: freshFor, logger: logger, background: func(f func()) { go f() }}
 }
 
 // ListMarketplaces returns the tenant's Marketplaces, oldest first, with the
@@ -609,11 +603,9 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 		s.logger.Warn(ctx, "failed to cache skill marketplace", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 		return sv
 	}
-	if s.bundles != nil {
-		// The crawl returns now; the bundled skills fill behind it.
-		fillCtx := context.WithoutCancel(ctx)
-		s.background(func() { s.fillCommit(fillCtx, m, sv, previous) })
-	}
+	// The crawl returns now; the bundled skills fill behind it.
+	fillCtx := context.WithoutCancel(ctx)
+	s.background(func() { s.fillCommit(fillCtx, m, sv, previous) })
 	return sv
 }
 
