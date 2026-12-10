@@ -71,3 +71,4 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Skill Bundles](skill-bundles.md) | Approved | [skill-bundles](../adr/2026-11-26-skill-bundles.md) |
 
 | [Tenant Limits and Fair Scheduling](tenant-limits-and-fair-scheduling.md) | In Review | [tenant-limits-placement-and-usage](../adr/2026-12-07-tenant-limits-placement-and-usage.md), [weighted-fair-run-claiming](../adr/2026-12-07-weighted-fair-run-claiming.md), [tenant-request-rate-limit](../adr/2026-12-07-tenant-request-rate-limit.md) |
+| [Tenant Limits and Fair Scheduling](tenant-limits-and-fair-scheduling.md) | Approved | [tenant-limits-placement-and-usage](../adr/2026-12-07-tenant-limits-placement-and-usage.md), [weighted-fair-run-claiming](../adr/2026-12-07-weighted-fair-run-claiming.md), [tenant-request-rate-limit](../adr/2026-12-07-tenant-request-rate-limit.md) |

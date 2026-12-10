@@ -1,6 +1,6 @@
 # Tenant Limits and Fair Scheduling - Product Requirements Document
 
-**Status:** In Review  
+**Status:** Approved  
 **Created:** 2026-12-07  
 **Last Updated:** 2026-12-07  
 **Owner:** Justin Wilkin  

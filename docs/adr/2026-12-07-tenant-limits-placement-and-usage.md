@@ -169,7 +169,7 @@ type LimitUsage struct {
 
 kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at most once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
 
-A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
+A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint and refreshes it every 30 seconds. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
 **Option A (chosen):** kora-agents is the single writer. It reads the trigger and role counts through service-authenticated endpoints, and only kora-agents needs `patch` on the status subresource.
 
@@ -179,7 +179,7 @@ A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It
 
 ### Decision 11: Threshold Events
 
-The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go:234`). The `level` values are `50`, `80` and `100`.
+The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go:234`). The `level` values are `50`, `80` and `100`. The `limit` enum holds `agents`, `triggers`, `roles`, `concurrent_runs` and `concurrent_sandboxes`. The sandbox size cap and the request rate are configured values with no running total. Their refusals return the 403 or 429 body of Decision 4 and publish no event.
 
 The threshold event publishes inside the create transaction under the tenant lock. The crossing test is `before < level <= after`, and the lock makes creates exact against each other. Deletes of agents, triggers and roles do not take the tenant lock. Crossings are computed on creates only, and a delete publishes none. A delete that commits between the count and the insert of a create can hide a crossing. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide one in the same way. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again.
 
