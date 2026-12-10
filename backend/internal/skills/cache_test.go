@@ -331,6 +331,35 @@ func TestCache_Refresh(t *testing.T) {
 	}
 }
 
+// Supersede shortens a replaced commit's keys and the blobs the new commit
+// does not hold to supersededTTL.
+func TestCache_Supersede(t *testing.T) {
+	ctx := context.Background()
+	c, fake := newTestCache(t, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Supersede(ctx, m, testSHA, []string{"skills/pdf"}, map[string]bool{testForms.SHA: true}); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for key, want := range map[string]time.Duration{
+		cacheKey(m, "summaries", testSHA):              supersededTTL,
+		cacheKey(m, "skill", testSHA, "skills/pdf"):    supersededTTL,
+		tenantKey(m.TenantID, "blob", testSkillMD.SHA): supersededTTL,
+		tenantKey(m.TenantID, "blob", testForms.SHA):   contentTTL,
+	} {
+		if got := fake.ttls[key]; got != want {
+			t.Errorf("%s TTL = %v, want %v", key, got, want)
+		}
+	}
+}
+
 func TestCache_CorruptEntryIsAMiss(t *testing.T) {
 	cache, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")

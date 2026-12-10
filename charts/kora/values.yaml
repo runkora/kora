@@ -1099,6 +1099,10 @@ skillsService:
     bytesPerFile: 131072
     # -- Bytes of all SKILL.md files of one Marketplace.
     skillMdBytesPerMarketplace: 8388608
+    # -- Decompressed bytes of the tarball one read of a Marketplace commit takes. Files past it are read one by one.
+    archiveBytes: 268435456
+    # -- Bytes of skill files the commits of one tenant's Marketplaces hold together. A commit past it is not read, and the commit served before it stays served.
+    bytesPerTenant: 536870912
 
 triggers:
   image:

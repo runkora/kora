@@ -269,6 +269,20 @@
                 "null"
               ],
               "minimum": 0
+            },
+            "archiveBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "bytesPerTenant": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
             }
           }
         }

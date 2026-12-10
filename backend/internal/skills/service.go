@@ -48,6 +48,7 @@ type skillStore interface {
 	GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error)
 	SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error
 	Refresh(ctx context.Context, m *Marketplace, sha string, paths []string) error
+	Supersede(ctx context.Context, m *Marketplace, sha string, paths []string, keep map[string]bool) error
 	GetManifests(ctx context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error)
 	Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error)
 	Unlock(ctx context.Context, m *Marketplace, sha string) error
@@ -61,7 +62,7 @@ type skillStore interface {
 // skillCrawler is the crawler surface the service uses.
 type skillCrawler interface {
 	ResolveCommit(ctx context.Context, m *Marketplace, etag string) (string, string, error)
-	Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error)
+	Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs, budget int64) (skillList, error)
 	Reusable(head marketplaceHead) bool
 	FetchBlob(ctx context.Context, m *Marketplace, f manifestFile) ([]byte, error)
 }
@@ -69,7 +70,10 @@ type skillCrawler interface {
 // Service serves a tenant's Marketplaces from the cache, crawling on a miss.
 type Service struct {
 	freshFor time.Duration
-	registry marketplaceFinder
+	// tenantBytes caps the skill files of the commits a tenant's Marketplaces
+	// serve together. Zero is no cap.
+	tenantBytes int64
+	registry    marketplaceFinder
 	cache    skillStore
 	crawler  skillCrawler
 	logger   logging.Logger
@@ -93,10 +97,10 @@ const staleGrace = time.Hour
 const catalogCacheBytes = 16 << 20
 
 // NewService returns a Service that checks a Marketplace's commit every
-// freshFor.
-func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawler, freshFor time.Duration, logger logging.Logger) *Service {
+// freshFor and stores at most tenantBytes of skill files per tenant.
+func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawler, freshFor time.Duration, tenantBytes int64, logger logging.Logger) *Service {
 	return &Service{
-		registry: registry, cache: cache, crawler: crawler, freshFor: freshFor, logger: logger,
+		registry: registry, cache: cache, crawler: crawler, freshFor: freshFor, tenantBytes: tenantBytes, logger: logger,
 		catalogs: newCatalogCache(catalogCacheBytes), nextChecks: map[string]time.Time{}, background: func(f func()) { go f() },
 	}
 }
@@ -721,7 +725,11 @@ func (s *Service) ingest(ctx context.Context, m *Marketplace, sha, refETag strin
 			s.logger.Warn(ctx, "failed to release skill ingest lock", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: unlockErr.Error()})
 		}
 	}()
-	list, err := s.crawler.Crawl(ctx, m, sha, s.cache)
+	budget, err := s.budget(ctx, m)
+	if err != nil {
+		return served{}, err
+	}
+	list, err := s.crawler.Crawl(ctx, m, sha, s.cache, budget)
 	if err != nil {
 		if prev != nil {
 			return s.keepOnOutage(ctx, m, *prev, err)
@@ -729,7 +737,29 @@ func (s *Service) ingest(ctx context.Context, m *Marketplace, sha, refETag strin
 		return served{}, s.crawlFailed(ctx, m, err)
 	}
 	list.RefETag, list.RefreshedAt = refETag, list.CrawledAt
-	return s.store(ctx, m, list), nil
+	return s.store(ctx, m, list, prev), nil
+}
+
+// budget is what is left of tenantBytes for m: the cap less the commits the
+// tenant's other Marketplaces serve. Zero is no cap.
+func (s *Service) budget(ctx context.Context, m *Marketplace) (int64, error) {
+	if s.tenantBytes == 0 {
+		return 0, nil
+	}
+	left := s.tenantBytes
+	for _, other := range s.registry.Marketplaces(m.TenantID) {
+		if other.Slug == m.Slug {
+			continue
+		}
+		head, ok, err := s.cache.GetHead(ctx, other)
+		if err != nil {
+			return 0, err
+		}
+		if ok && head.Source == other.source() {
+			left -= head.Bytes
+		}
+	}
+	return max(left, 1), nil
 }
 
 // awaitHead waits for another replica to store commit sha of m.
@@ -773,7 +803,7 @@ func (s *Service) crawl(ctx context.Context, m *Marketplace) (served, error) {
 
 // store logs a crawl and caches it as the commit m serves: the summaries, the
 // SKILL.md bodies, the manifests and the head.
-func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) served {
+func (s *Service) store(ctx context.Context, m *Marketplace, list skillList, prev *marketplaceHead) served {
 	s.logger.Info(ctx, "skill marketplace crawled",
 		logging.Field{Key: "tenant", Value: m.TenantID},
 		logging.Field{Key: "marketplace", Value: m.Slug},
@@ -792,8 +822,30 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 	s.catalogs.put(catalogKey(m, sv.head), sv.cat)
 	if err := s.cache.SetCommit(ctx, m, sv.head, summaries, bodies, manifests); err != nil {
 		s.logger.Warn(ctx, "failed to cache skill marketplace", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+		return sv
+	}
+	if prev != nil && prev.SHA != sv.head.SHA {
+		s.supersede(ctx, m, prev.SHA, manifests)
 	}
 	return sv
+}
+
+// supersede shortens the life of the keys of commit old, and of the blobs
+// only it holds among the commits of m, now that current replaced it.
+func (s *Service) supersede(ctx context.Context, m *Marketplace, old string, current []skillManifest) {
+	cat, ok, err := s.cache.GetCatalog(ctx, m, old)
+	if err != nil || !ok {
+		return
+	}
+	keep := map[string]bool{}
+	for _, man := range current {
+		for _, f := range man.Files {
+			keep[f.SHA] = true
+		}
+	}
+	if err := s.cache.Supersede(ctx, m, old, cat.paths(), keep); err != nil {
+		s.logger.Warn(ctx, "failed to expire a superseded skill marketplace commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	}
 }
 
 // detached runs fn once per key, under crawlTimeout and free of the caller's
@@ -850,7 +902,8 @@ func classify(m *Marketplace, err error) (crawlFailure, bool) {
 		f.Credential = true
 	case errors.Is(err, ghclient.ErrNotFound):
 		f.NotFound = true
-	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, ghclient.ErrArchive):
+	// A commit over the tenant's budget leaves the commit served before it served.
+	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, ghclient.ErrArchive), errors.Is(err, errTenantBudget):
 		f.Transient = true
 	case errors.Is(err, ghclient.ErrUnexpectedStatus),
 		errors.Is(err, ghclient.ErrTreeTruncated), errors.Is(err, ghclient.ErrBadCommit),

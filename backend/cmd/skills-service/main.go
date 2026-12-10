@@ -181,6 +181,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		FilesPerSkill:              limits.FilesPerSkill,
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
+		ArchiveBytes:               limits.ArchiveBytes,
 	}, logger)
 	cache := skills.NewCache(redis, sc.Current.FailureTTL())
 
@@ -193,7 +194,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(registry, cache, crawler, sc.Current.CheckInterval(), logger)
+	svc := skills.NewService(registry, cache, crawler, sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
 	// The check loop keeps every Marketplace current and reads them all again
 	// when Redis loses a tenant's keys, first start included.
 	go svc.Run(ctx)

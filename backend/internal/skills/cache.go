@@ -155,6 +155,39 @@ func (c *Cache) Refresh(ctx context.Context, m *Marketplace, sha string, paths [
 	return nil
 }
 
+// supersededTTL is how long the keys of a commit a newer one replaced are kept,
+// for reads that resolved the old commit just before.
+const supersededTTL = time.Hour
+
+// Supersede shortens to supersededTTL the summaries, bodies and manifests of
+// m at sha, at paths, and the blobs those manifests list that keep does not.
+func (c *Cache) Supersede(ctx context.Context, m *Marketplace, sha string, paths []string, keep map[string]bool) error {
+	manifests, err := c.GetManifests(ctx, m, sha, paths)
+	if err != nil {
+		return err
+	}
+	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+		p.PExpire(ctx, cacheKey(m, "summaries", sha), supersededTTL)
+		p.PExpire(ctx, cacheKey(m, "bodies", sha), supersededTTL)
+		for i, path := range paths {
+			p.PExpire(ctx, cacheKey(m, "skill", sha, path), supersededTTL)
+			if manifests[i] == nil {
+				continue
+			}
+			for _, f := range manifests[i].Files {
+				if !keep[f.SHA] {
+					p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), supersededTTL)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("cache supersede %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
+	}
+	return nil
+}
+
 // GetManifests returns the manifest of each skill of m at sha and paths, in one
 // read. A manifest that is not cached, or does not decode, is nil.
 func (c *Cache) GetManifests(ctx context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error) {
