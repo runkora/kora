@@ -49,6 +49,8 @@ describe('runBundles', () => {
     expect(notDeliveredReason({ ...skill, reason: 'too_large' })).toBe(
       "Not delivered: the run's skills passed the size limit",
     );
+    expect(notDeliveredReason(skill)).toBe('Not delivered');
+    expect(notDeliveredReason({ ...skill, reason: 'something_new' })).toBe('Not delivered');
   });
 
   it('counts a skill in two bundles once', () => {
