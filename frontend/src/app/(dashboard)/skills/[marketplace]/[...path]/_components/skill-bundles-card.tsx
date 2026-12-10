@@ -3,17 +3,15 @@
 /** @tier 3 — skills/[marketplace]/[...path]-scoped. The bundles that hold the skill, as the agent Recent Runs list:
  * a titled table without headers. */
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, DataTable, Icon, Stack, Text } from '@runkora/hades';
+import { DataTable, Icon, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import { ManagedInGitBadge } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { plural } from '@runkora/utils';
+import { useShowMore } from '../../../_hooks/use-show-more';
 import { isDeclared, type BundleRow } from '../../../_types';
-
-/** Bundles shown before "+N more". */
-const SHOWN = 8;
 
 const agentsLine = (count: number | null) =>
   count === null ? '' : count ? plural(count, 'agent', 'agents') : 'No agents';
@@ -28,7 +26,7 @@ interface Props {
 
 export function SkillBundlesCard({ bundles, addTo, error }: Props) {
   const router = useRouter();
-  const [all, setAll] = useState(false);
+  const { shown, more } = useShowMore(bundles);
   const columns = useMemo<DataTableColumn<BundleRow>[]>(
     () => [
       {
@@ -55,12 +53,10 @@ export function SkillBundlesCard({ bundles, addTo, error }: Props) {
     ],
     [],
   );
-  const hidden = all ? 0 : Math.max(0, bundles.length - SHOWN);
-
   return (
     <Stack gap="snug">
       <DataTable
-        data={hidden ? bundles.slice(0, SHOWN) : bundles}
+        data={shown}
         columns={columns}
         getRowKey={(b) => b.slug}
         noun="bundles"
@@ -76,13 +72,7 @@ export function SkillBundlesCard({ bundles, addTo, error }: Props) {
         onRowClick={(b) => router.push(APP_ROUTES.skills.bundle(b.slug))}
         rowLabel={(b) => `Open ${b.name}`}
       />
-      {hidden > 0 && (
-        <Stack direction="horizontal">
-          <Button variant="ghost" size="xs" onClick={() => setAll(true)}>
-            +{hidden} more
-          </Button>
-        </Stack>
-      )}
+      {more}
     </Stack>
   );
 }

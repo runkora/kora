@@ -3,7 +3,7 @@
 import type { Decorator } from '@storybook/react';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@runkora/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
-import type { SkillBundle, UpdateBundleRequest } from '@runkora/shared/api';
+import type { UpdateBundleRequest } from '@runkora/shared/api';
 import { BUNDLES_WRITE_SCOPE, toBundleSkill, type BundleAgent, type BundleRow } from '../_types';
 import { MARKETPLACE_FIXTURES, SKILL_FIXTURES } from './skills-story-fixtures';
 
@@ -97,14 +97,14 @@ export function bundlesPage(routes: MockRoutes): Decorator {
 }
 
 /** The bundle write routes, answering as skills-service would. */
-export function bundleWriteRoutes(bundles: SkillBundle[] = BUNDLE_FIXTURES): MockRoutes {
+function bundleWriteRoutes(): MockRoutes {
   return {
     'POST /api/skills/bundles': ({ body }: MockRequest) => ({
-      data: { ...bundles[0], ...(body as object) },
+      data: { ...BUNDLE_FIXTURES[0], ...(body as object) },
     }),
     'PATCH /api/skills/bundles/:slug': ({ url, body }: MockRequest) => {
       const slug = decodeURIComponent(url.pathname.split('/').pop() ?? '');
-      const current = bundles.find((b) => b.slug === slug) ?? bundles[0]!;
+      const current = BUNDLE_FIXTURES.find((b) => b.slug === slug) ?? BUNDLE_FIXTURES[0]!;
       const change = body as UpdateBundleRequest;
       const pool = bundleSkills(SKILL_FIXTURES.map((s) => s.name));
       const skills = change.skills

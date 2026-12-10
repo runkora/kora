@@ -37,6 +37,7 @@ import { AgentTriggersTab } from './agent-triggers-tab';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { AgentGradesTab } from './agent-grades';
 import { gradeFilterOf } from '../../_lib/grades';
+import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../_types';
 
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
 function viewOf(params: URLSearchParams, canReadTriggers: boolean) {
@@ -148,16 +149,6 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
   if (!agent) return null;
 
-  const statusMap: Record<string, 'healthy' | 'degraded' | 'error'> = {
-    active: 'healthy',
-    provisioning: 'degraded',
-    deleting: 'error',
-  };
-  const labelMap: Partial<Record<string, string>> = {
-    provisioning: 'Provisioning',
-    deleting: 'Deleting',
-  };
-
   return (
     <Stack gap="comfortable">
       {/* Provisioning banner */}
@@ -175,8 +166,8 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               <Heading variant="title">{agent.name}</Heading>
               <StatusBadge
-                status={statusMap[agent.state] ?? 'unknown'}
-                label={labelMap[agent.state]}
+                status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
+                label={AGENT_STATE_LABEL[agent.state]}
               />
               {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
             </Stack>

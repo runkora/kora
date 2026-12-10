@@ -25,6 +25,10 @@ const (
 	originExternal = "external"
 )
 
+// ReservedMarketplaceSlug is the dashboard path segment of bundle pages,
+// /skills/bundles/{slug}. A Marketplace with this slug would be unreachable there.
+const ReservedMarketplaceSlug = "bundles"
+
 // registryReloadDebounce coalesces a burst of fsnotify events into one reload.
 const registryReloadDebounce = 200 * time.Millisecond
 
@@ -138,6 +142,13 @@ func (r *Registry) reload(ctx context.Context) error {
 					logging.Field{Key: "tenant", Value: tenant.ID},
 					logging.Field{Key: "marketplace", Value: spec.Slug},
 					logging.Field{Key: "origin", Value: spec.Origin},
+				)
+				continue
+			}
+			if spec.Slug == ReservedMarketplaceSlug {
+				r.logger.Warn(ctx, "skipping skill marketplace with a reserved slug",
+					logging.Field{Key: "tenant", Value: tenant.ID},
+					logging.Field{Key: "marketplace", Value: spec.Slug},
 				)
 				continue
 			}

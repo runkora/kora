@@ -4,7 +4,7 @@
 
 import { BundlesProvider } from '../_context/bundles-context';
 import { SkillsProvider } from '../_context/skills-context';
-import type { BundleRow, SkillsLoadError, SkillsOverview, SkillsTab } from '../_types';
+import type { BundleRow, SkillsLoadError, SkillsOverview } from '../_types';
 import { SkillsPage } from './skills-page';
 
 interface SkillsShellProps {
@@ -12,7 +12,6 @@ interface SkillsShellProps {
   initialError: SkillsLoadError | null;
   initialBundles: BundleRow[];
   initialBundlesError: SkillsLoadError | null;
-  initialTab: SkillsTab;
 }
 
 export function SkillsShell({
@@ -20,12 +19,11 @@ export function SkillsShell({
   initialError,
   initialBundles,
   initialBundlesError,
-  initialTab,
 }: SkillsShellProps) {
   return (
     <SkillsProvider initialData={initialOverview} initialError={initialError}>
       <BundlesProvider initialData={initialBundles} initialError={initialBundlesError}>
-        <SkillsPage initialTab={initialTab} />
+        <SkillsPage />
       </BundlesProvider>
     </SkillsProvider>
   );

@@ -55,14 +55,7 @@ function IdentifierLine({ skill }: { skill: Skill }) {
   );
 }
 
-/** `addToBundle` is the Add to bundle picker, left out for a caller who cannot change bundles. */
-export function SkillHeader({
-  skill,
-  addToBundle,
-}: {
-  skill: Skill;
-  addToBundle?: React.ReactNode;
-}) {
+export function SkillHeader({ skill }: { skill: Skill }) {
   const { preferences, updatePreferences } = usePreferences();
   const key = skillKey(skill);
   const favourite = preferences.skills.favouriteSkills.includes(key);
@@ -106,7 +99,6 @@ export function SkillHeader({
             View source
           </a>
         </Button>
-        {addToBundle}
       </Stack>
     </Stack>
   );

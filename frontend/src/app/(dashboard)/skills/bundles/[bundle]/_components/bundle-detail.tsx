@@ -20,17 +20,17 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
-import type { DataTableColumn } from '@runkora/hades';
-import { ManagedInGitNotice, StatusBadge, type KoraStatus } from '@runkora/components';
+import { ManagedInGitNotice, StatusBadge } from '@runkora/components';
 import { relativeTime } from '@runkora/lib/relative-time';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { BundleSkill, Marketplace, SkillBundle } from '@runkora/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
-import { SkillNameCell, bundleSkillDescription } from '../../../_components/bundle-skill-row';
+import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../../../agents/_types';
+import { SkillCountTitle, bundleSkillColumns } from '../../../_components/bundle-skill-row';
 import { BundleWizard } from '../../../_components/bundle-wizard';
+import { useShowMore } from '../../../_hooks/use-show-more';
 import {
   BUNDLES_WRITE_SCOPE,
-  SHOWN_BUNDLE_AGENTS,
   bundleSkillTitle,
   isDeclared,
   skillKey,
@@ -57,61 +57,6 @@ export function stopGetting(agents: BundleAgent[]): string {
   return `${list} ${agents.length === 1 ? 'stops' : 'stop'} getting`;
 }
 
-function skillColumns(onRemove?: (s: BundleSkill) => void): DataTableColumn<BundleSkill>[] {
-  const cols: DataTableColumn<BundleSkill>[] = [
-    {
-      id: 'skill',
-      header: 'Skill',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '14rem',
-      locked: true,
-      cell: (s) => (
-        <SkillNameCell
-          title={bundleSkillTitle(s)}
-          description={bundleSkillDescription(s)}
-          repository={s.repository}
-        />
-      ),
-    },
-  ];
-  if (onRemove) {
-    cols.push({
-      id: 'remove',
-      header: '',
-      gridWidth: '3rem',
-      align: 'right',
-      locked: true,
-      pinEnd: true,
-      // The button keeps its width; only the icon shows, on row hover or focus, as on the runs list.
-      cell: (s) => (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Remove ${bundleSkillTitle(s)}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove(s);
-          }}
-        >
-          <Icon name="close" size="xs" color="muted" groupReveal />
-        </Button>
-      ),
-    });
-  }
-  return cols;
-}
-
-/** The agent's state as the Agents page shows it on each agent card. */
-const AGENT_STATUS: Record<BundleAgent['state'], KoraStatus> = {
-  active: 'healthy',
-  provisioning: 'degraded',
-  deleting: 'error',
-};
-const AGENT_STATUS_LABEL: Partial<Record<BundleAgent['state'], string>> = {
-  provisioning: 'Provisioning',
-  deleting: 'Deleting',
-};
-
 /** One agent on the bundle: its name links to the agent, over when it last ran, with its state. */
 function AgentRow({ agent }: { agent: BundleAgent }) {
   return (
@@ -137,16 +82,17 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
         )}
       </Stack>
       <Stack shrink={false} noWrap>
-        <StatusBadge status={AGENT_STATUS[agent.state]} label={AGENT_STATUS_LABEL[agent.state]} />
+        <StatusBadge
+          status={AGENT_STATE_STATUS[agent.state]}
+          label={AGENT_STATE_LABEL[agent.state]}
+        />
       </Stack>
     </Stack>
   );
 }
 
 function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? agents : agents?.slice(0, SHOWN_BUNDLE_AGENTS);
-  const hidden = (agents?.length ?? 0) - (shown?.length ?? 0);
+  const { shown, more } = useShowMore(agents ?? []);
   const note = (text: string) => (
     <CardContent padded>
       <Text size="supporting" color="muted">
@@ -161,14 +107,10 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
         ? note('The agents could not be loaded.')
         : agents.length === 0
           ? note('Not assigned to any agent.')
-          : shown!.map((a) => <AgentRow key={a.slug} agent={a} />)}
-      {hidden > 0 && (
+          : shown.map((a) => <AgentRow key={a.slug} agent={a} />)}
+      {more && (
         <Stack paddingInline="relaxed" paddingBlock="snug">
-          <Stack direction="horizontal">
-            <Button variant="ghost" size="xs" onClick={() => setAll(true)}>
-              +{hidden} more
-            </Button>
-          </Stack>
+          {more}
         </Stack>
       )}
     </Card>
@@ -227,20 +169,11 @@ export function BundleDetail({ initialBundle, agents, marketplaces }: Props) {
         <Stack grow minWidth="none">
           <DataTable
             data={bundle.skills}
-            columns={skillColumns(editable && !pending ? askRemove : undefined)}
+            columns={bundleSkillColumns(editable && !pending ? askRemove : undefined)}
             getRowKey={skillKey}
             onRowClick={(s) => router.push(APP_ROUTES.skills.skill(s.marketplace, s.path))}
             rowLabel={(s) => `Open ${bundleSkillTitle(s)}`}
-            toolbarTitle={
-              <Stack direction="horizontal" align="baseline" gap="snug">
-                <Text size="supporting" weight="emphasis">
-                  Skills
-                </Text>
-                <Text size="caption" color="subtle" tabular>
-                  {bundle.skills.length}
-                </Text>
-              </Stack>
-            }
+            toolbarTitle={<SkillCountTitle count={bundle.skills.length} />}
             hideHeader
             columnToggle={false}
             noun="skills"

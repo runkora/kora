@@ -45,27 +45,28 @@ const meta: Meta<typeof SkillsShell> = {
     initialError: null,
     initialBundles: BUNDLE_FIXTURES,
     initialBundlesError: null,
-    initialTab: 'catalog',
   },
 };
 export default meta;
 type Story = StoryObj<typeof SkillsShell>;
 
-export const AllMarketplaces: Story = {};
-
-export const Bundles: Story = { args: { initialTab: 'bundles' } };
-
-export const BundlesEmpty: Story = { args: { initialTab: 'bundles', initialBundles: [] } };
-
-/** Without skills:bundles:write: no New bundle. */
-export const BundlesReadOnly: Story = {
-  args: { initialTab: 'bundles' },
-  parameters: { readOnly: true },
+/** The page at `/skills?tab=bundles`, which opens the Bundles tab. */
+const BUNDLES_TAB = {
+  nextjs: { appDirectory: true, navigation: { pathname: '/skills', query: { tab: 'bundles' } } },
 };
 
+export const AllMarketplaces: Story = {};
+
+export const Bundles: Story = { parameters: BUNDLES_TAB };
+
+export const BundlesEmpty: Story = { parameters: BUNDLES_TAB, args: { initialBundles: [] } };
+
+/** Without skills:bundles:write: no New bundle. */
+export const BundlesReadOnly: Story = { parameters: { ...BUNDLES_TAB, readOnly: true } };
+
 export const BundlesUnavailable: Story = {
+  parameters: BUNDLES_TAB,
   args: {
-    initialTab: 'bundles',
     initialBundles: [],
     initialBundlesError: { status: 500, message: 'Could not load the bundles. Try again.' },
   },
@@ -78,11 +79,11 @@ const openWizard: Story['play'] = async ({ canvasElement }) => {
 };
 
 /** The slug follows the name until it is edited. */
-export const NewBundleDetails: Story = { args: { initialTab: 'bundles' }, play: openWizard };
+export const NewBundleDetails: Story = { parameters: BUNDLES_TAB, play: openWizard };
 
 /** The chosen skills sit above the catalog, which leaves them out. */
 export const NewBundleSkills: Story = {
-  args: { initialTab: 'bundles' },
+  parameters: BUNDLES_TAB,
   play: async (ctx) => {
     await openWizard!(ctx);
     const body = within(ctx.canvasElement.ownerDocument.body);
@@ -94,7 +95,7 @@ export const NewBundleSkills: Story = {
 };
 
 export const NewBundleReview: Story = {
-  args: { initialTab: 'bundles' },
+  parameters: BUNDLES_TAB,
   play: async (ctx) => {
     await NewBundleSkills.play!(ctx);
     const body = within(ctx.canvasElement.ownerDocument.body);
