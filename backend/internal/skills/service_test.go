@@ -33,11 +33,11 @@ func (c *countingCrawler) ResolveCommit(ctx context.Context, m *Marketplace, eta
 	return c.inner.ResolveCommit(ctx, m, etag)
 }
 
-func (c *countingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
+func (c *countingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs, budget int64) (skillList, error) {
 	c.mu.Lock()
 	c.crawls++
 	c.mu.Unlock()
-	return c.inner.Crawl(ctx, m, sha, blobs)
+	return c.inner.Crawl(ctx, m, sha, blobs, budget)
 }
 
 func (c *countingCrawler) FetchBlob(ctx context.Context, m *Marketplace, f manifestFile) ([]byte, error) {
@@ -58,7 +58,7 @@ func newServiceFor(g *fakeGitHub, freshFor time.Duration, ms ...*Marketplace) (*
 	}
 	crawler := &countingCrawler{inner: NewCrawler(g, testLimits, discard())}
 	store := newMemStore()
-	svc := NewService(reg, store, crawler, freshFor, discard())
+	svc := NewService(reg, store, crawler, freshFor, 0, discard())
 	// A check behind a request runs before the request returns, so each test sees its effect.
 	svc.background = inPlace
 	return svc, crawler, store
@@ -360,7 +360,7 @@ func TestGetSkillFile_SharedDetachedFill(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingFetcher{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, 0, discard())
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
@@ -421,12 +421,12 @@ type blockingCrawler struct {
 	crawls  int
 }
 
-func (b *blockingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
+func (b *blockingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs, budget int64) (skillList, error) {
 	b.mu.Lock()
 	b.crawls++
 	b.mu.Unlock()
 	<-b.release
-	return b.skillCrawler.Crawl(ctx, m, sha, blobs)
+	return b.skillCrawler.Crawl(ctx, m, sha, blobs, budget)
 }
 
 // Concurrent callers share one crawl, and a caller that gives up does not
@@ -435,7 +435,7 @@ func TestListSkills_SharedDetachedCrawl(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingCrawler{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, 0, discard())
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 3)
@@ -529,7 +529,7 @@ func (f failingCrawler) ResolveCommit(context.Context, *Marketplace, string) (st
 // Marketplace alone.
 func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 	m := testMarketplace(t, "example", "broken")
-	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, time.Hour, 0, discard())
 	page, failed, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10})
 	if err != nil || len(failed) != 1 || page.Total != 0 {
 		t.Errorf("ListSkills = %+v, %v, %v, want one failure", page, failed, err)
@@ -538,7 +538,7 @@ func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 		t.Errorf("message = %q", msg)
 	}
 
-	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, time.Hour, discard())
+	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, time.Hour, 0, discard())
 	if _, _, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10}); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("Redis error = %v, want it to fail the request", err)
 	}
@@ -851,7 +851,7 @@ func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
 	a, _, store := newServiceFor(g, time.Minute, m)
-	b := NewService(a.registry, store, NewCrawler(g, testLimits, discard()), time.Minute, discard())
+	b := NewService(a.registry, store, NewCrawler(g, testLimits, discard()), time.Minute, 0, discard())
 	b.background = inPlace
 	for _, svc := range []*Service{a, b} {
 		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
@@ -960,6 +960,66 @@ func TestService_EpochRecovery(t *testing.T) {
 	}
 	if !store.epochs["example"] {
 		t.Error("the epoch was not set again")
+	}
+}
+
+// The commits a tenant's Marketplaces serve share bytesPerTenant: a
+// Marketplace whose commit would pass what the others leave is not read, and
+// a new commit past it leaves the commit served before it served.
+func TestService_TenantBudget(t *testing.T) {
+	ctx := context.Background()
+	a, b := testMarketplace(t, "example", "a"), testMarketplace(t, "example", "b")
+	svc, _, store := newServiceFor(sampleRepo(), time.Minute, a, b)
+	if _, err := listOne(ctx, svc, "example", "a", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	size := store.heads[cacheKey(a, "head")].Bytes
+	if size == 0 {
+		t.Fatal("the head records no bytes")
+	}
+	svc.tenantBytes = size + size/2
+	if _, err := listOne(ctx, svc, "example", "b", "", 0, 10); !errors.Is(err, ErrGitHubFailure) {
+		t.Errorf("second Marketplace past the budget = %v, want ErrGitHubFailure", err)
+	}
+	if _, ok := store.heads[cacheKey(b, "head")]; ok {
+		t.Error("a commit past the budget was stored")
+	}
+
+	svc.tenantBytes = 1
+	store.moveCommit(a, otherSHA)
+	store.expire(a, func(*marketplaceHead) {})
+	delete(store.failures, cacheKey(a, "failure"))
+	for range 2 {
+		if page, err := listOne(ctx, svc, "example", "a", "", 0, 10); err != nil || page.Total != 6 {
+			t.Errorf("new commit past the budget = %d, %v, want the commit served before", page.Total, err)
+		}
+	}
+	if h := store.heads[cacheKey(a, "head")]; h.SHA != otherSHA {
+		t.Errorf("head = %s, want the commit served before kept", h.SHA)
+	}
+}
+
+// A new commit shortens the life of the blobs only the commit it replaced
+// holds, and keeps the ones both hold.
+func TestService_NewCommitSupersedesTheOld(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	store.moveCommit(m, otherSHA)
+	store.mu.Lock()
+	old := store.manifests[cacheKey(m, "skill", otherSHA, "skills/pdf")]
+	old.Files = append(slices.Clone(old.Files), manifestFile{SkillFileInfo: SkillFileInfo{Path: "gone.md"}, SHA: "gone"})
+	store.manifests[cacheKey(m, "skill", otherSHA, "skills/pdf")] = old
+	store.mu.Unlock()
+	store.expire(m, func(*marketplaceHead) {})
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(store.superseded, []string{"gone"}) {
+		t.Errorf("superseded = %v, want only the blob the new commit does not hold", store.superseded)
 	}
 }
 
@@ -1140,7 +1200,7 @@ func TestHead_LimitSkippedCrawlIsKept(t *testing.T) {
 	limits.SkillsPerMarketplace = 2
 	crawler := &countingCrawler{inner: NewCrawler(sampleRepo(), limits, discard())}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Minute, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Minute, 0, discard())
 	svc.background = inPlace
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 2 {
 		t.Fatalf("first crawl = %d, %v, want 2 skills", page.Total, err)

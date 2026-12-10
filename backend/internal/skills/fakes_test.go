@@ -81,6 +81,7 @@ type memStore struct {
 	locks      map[string]bool
 	epochs     map[string]bool
 	refreshed  [][]string
+	superseded []string
 	indexReads int
 	blobReads  int
 }
@@ -146,6 +147,19 @@ func (s *memStore) Refresh(_ context.Context, _ *Marketplace, _ string, paths []
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refreshed = append(s.refreshed, paths)
+	return nil
+}
+
+func (s *memStore) Supersede(_ context.Context, m *Marketplace, sha string, paths []string, keep map[string]bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range paths {
+		for _, f := range s.manifests[cacheKey(m, "skill", sha, p)].Files {
+			if !keep[f.SHA] {
+				s.superseded = append(s.superseded, f.SHA)
+			}
+		}
+	}
 	return nil
 }
 

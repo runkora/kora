@@ -81,6 +81,9 @@ type marketplaceHead struct {
 	// Limits are the crawl limits the commit was read with.
 	Limits     Limits `json:"limits"`
 	SkillCount int    `json:"skillCount"`
+	// Bytes is the size of the commit's distinct skill files, which count
+	// against the tenant's bytesPerTenant.
+	Bytes int64 `json:"bytes"`
 	// RefETag makes the next check conditional, so an unchanged Marketplace
 	// costs a 304.
 	RefETag string `json:"refETag,omitempty"`

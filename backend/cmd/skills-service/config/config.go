@@ -71,6 +71,10 @@ type Config struct {
 			FilesPerSkill              int   `yaml:"filesPerSkill"`
 			BytesPerFile               int64 `yaml:"bytesPerFile"`
 			SkillMdBytesPerMarketplace int64 `yaml:"skillMdBytesPerMarketplace"`
+			// ArchiveBytes bounds the decompressed tarball one crawl reads.
+			ArchiveBytes int64 `yaml:"archiveBytes"`
+			// BytesPerTenant caps the skill files a tenant's served commits hold together.
+			BytesPerTenant int64 `yaml:"bytesPerTenant"`
 		} `yaml:"limits"`
 	} `yaml:"marketplace"`
 

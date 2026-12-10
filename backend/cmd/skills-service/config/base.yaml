@@ -33,6 +33,8 @@ marketplace:
     filesPerSkill: 500
     bytesPerFile: 131072 # 128 KiB
     skillMdBytesPerMarketplace: 8388608 # 8 MiB
+    archiveBytes: 268435456 # 256 MiB
+    bytesPerTenant: 536870912 # 512 MiB
 
 skills:
   # A skill that would take a run's skills past it is not delivered, as too_large.

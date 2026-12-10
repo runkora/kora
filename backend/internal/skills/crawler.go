@@ -35,6 +35,9 @@ type Limits struct {
 	FilesPerSkill              int
 	BytesPerFile               int64
 	SkillMdBytesPerMarketplace int64
+	// ArchiveBytes bounds the decompressed tarball one crawl reads. A crawl
+	// whose archive passes it reads the rest of its files one by one.
+	ArchiveBytes int64
 }
 
 // over reports whether n passes limit. A zero limit is no cap.
@@ -95,8 +98,9 @@ const (
 	// maxBlobReads is the most files a crawl reads one by one. More are read
 	// from one tarball of the commit.
 	maxBlobReads = 50
-	// maxArchiveBytes bounds the compressed archive one crawl reads.
-	maxArchiveBytes = 256 << 20
+	// maxArchiveEntries bounds the tar entries one crawl reads. A crawl whose
+	// archive passes it reads the rest of its files one by one.
+	maxArchiveEntries = 100_000
 	// blobBatchBytes is how much content a crawl holds before it stores it.
 	blobBatchBytes = 4 << 20
 )
@@ -104,8 +108,9 @@ const (
 // Crawl reads the skills of commit sha: the tree, then every file of every
 // skill that the tenant's blobs lack, from one tarball or by SHA, whichever
 // takes fewer calls. It stores the files it reads and returns the skills in
-// path order. A file that is not UTF-8 text is left out.
-func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
+// path order. A file that is not UTF-8 text is left out. A commit whose files
+// pass budget bytes is refused before any is read; a zero budget is no cap.
+func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs, budget int64) (skillList, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
 		return skillList{}, err
@@ -121,6 +126,10 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 			want[path.Join(f.path, file.Path)] = file
 		}
 	}
+	size := commitBytes(want)
+	if over(size, budget) {
+		return skillList{}, fmt.Errorf("%s/%s@%s holds %d bytes, %d left: %w", m.Owner, m.Repo, sha, size, budget, errTenantBudget)
+	}
 	read, err := c.readMissing(ctx, token, m, sha, want, blobs)
 	if err != nil {
 		return skillList{}, err
@@ -133,10 +142,23 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 	return skillList{
 		marketplaceHead: marketplaceHead{
 			Source: m.source(), SHA: sha, SyncedAt: now.Truncate(time.Second), CrawledAt: now,
-			Limits: c.limits, SkillCount: len(skills),
+			Limits: c.limits, SkillCount: len(skills), Bytes: size,
 		},
 		Skills: skills,
 	}, nil
+}
+
+// commitBytes is the size of the distinct blobs of want.
+func commitBytes(want map[string]manifestFile) int64 {
+	sizes := map[string]int64{}
+	for _, f := range want {
+		sizes[f.SHA] = f.Size
+	}
+	var n int64
+	for _, s := range sizes {
+		n += s
+	}
+	return n
 }
 
 // Reusable reports whether the crawl of an unchanged commit can be kept: it
@@ -259,11 +281,7 @@ func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace,
 		batch, batchBytes = map[string][]byte{}, 0
 		return blobs.SetBlobs(ctx, m.TenantID, full)
 	}
-	if len(todo) > maxBlobReads {
-		err = c.readTarball(ctx, token, m, sha, want, store)
-	} else {
-		err = c.readBlobs(ctx, token, m, todo, store)
-	}
+	err = c.readTodo(ctx, token, m, sha, want, todo, func(sha string) bool { return missing[sha] }, store)
 	if err == nil && len(missing) > 0 {
 		err = fmt.Errorf("%w: %d files", errFilesMissing, len(missing))
 	}
@@ -275,6 +293,20 @@ func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace,
 		return read, fmt.Errorf("read files of %s/%s@%s: %w", m.Owner, m.Repo, sha, err)
 	}
 	return read, nil
+}
+
+// readTodo reads the files of todo from one tarball when there are more than
+// maxBlobReads, else one by one. An archive past its bounds leaves the files
+// still missing to be read one by one.
+func (c *Crawler) readTodo(ctx context.Context, token string, m *Marketplace, sha string, want, todo map[string]manifestFile, missing func(string) bool, store func(manifestFile, []byte) error) error {
+	if len(todo) > maxBlobReads {
+		err := c.readTarball(ctx, token, m, sha, want, store)
+		if !errors.Is(err, errArchiveTooLarge) {
+			return err
+		}
+		maps.DeleteFunc(todo, func(sha string, _ manifestFile) bool { return !missing(sha) })
+	}
+	return c.readBlobs(ctx, token, m, todo, store)
 }
 
 // readBlobs reads each file of todo by its SHA.
@@ -302,12 +334,15 @@ func (c *Crawler) readBlobs(ctx context.Context, token string, m *Marketplace, t
 // file's size and Git blob SHA must match the tree.
 func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace, sha string, want map[string]manifestFile, store func(manifestFile, []byte) error) error {
 	return c.github.GetTarball(ctx, token, m.Owner, m.Repo, sha, func(r io.Reader) error {
-		zr, err := gzip.NewReader(io.LimitReader(r, maxArchiveBytes))
+		zr, err := gzip.NewReader(r)
 		if err != nil {
 			return err
 		}
-		tr := tar.NewReader(zr)
-		for {
+		tr := tar.NewReader(&boundedReader{r: zr, limit: c.limits.ArchiveBytes})
+		for entries := 0; ; entries++ {
+			if entries == maxArchiveEntries {
+				return fmt.Errorf("%w: over %d entries", errArchiveTooLarge, maxArchiveEntries)
+			}
 			h, err := tr.Next()
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -315,6 +350,8 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			if err != nil {
 				return err
 			}
+			// Links, devices and anything else not a regular file are skipped
+			// before their body is read.
 			_, rel, ok := strings.Cut(h.Name, "/")
 			f, wanted := want[rel]
 			if !ok || !wanted || h.Typeflag != tar.TypeReg || h.Size != f.Size {
@@ -334,6 +371,21 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 	})
 }
 
+// boundedReader fails with errArchiveTooLarge once more than limit bytes are
+// read. A zero limit is no bound.
+type boundedReader struct {
+	r           io.Reader
+	limit, read int64
+}
+
+func (b *boundedReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if b.read += int64(n); over(b.read, b.limit) {
+		return n, fmt.Errorf("%w: over %d decompressed bytes", errArchiveTooLarge, b.limit)
+	}
+	return n, err
+}
+
 // gitBlobSHA is the Git object ID of a file with content data.
 func gitBlobSHA(data []byte) string {
 	h := sha1.New() // #nosec G401 -- Git names a blob by its SHA-1.
@@ -347,6 +399,10 @@ var (
 	errFilesMissing = errors.New("files of the tree were not read")
 	// errBlobMismatch is a file whose content does not hash to its tree SHA.
 	errBlobMismatch = errors.New("file content does not match its blob SHA")
+	// errArchiveTooLarge is a tarball past ArchiveBytes or maxArchiveEntries.
+	errArchiveTooLarge = errors.New("archive is too large")
+	// errTenantBudget is a commit that would take its tenant past bytesPerTenant.
+	errTenantBudget = errors.New("tenant skill storage budget exceeded")
 )
 
 // ResolveCommit returns the commit the Marketplace ref points at and the
