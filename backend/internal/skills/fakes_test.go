@@ -65,7 +65,6 @@ type memStore struct {
 	failures    map[string]crawlFailure
 	kept        [][]string
 	indexReads  int
-	searchReads int
 	blobReads   int
 	// full and bundleFull make every commit's browsed or bundled budget spent.
 	full       bool
@@ -111,15 +110,7 @@ func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*c
 	if !ok {
 		return nil, false, nil
 	}
-	return newCatalog(summaries), true, nil
-}
-
-func (s *memStore) GetBodies(_ context.Context, m *Marketplace, sha string) ([]string, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.searchReads++
-	bodies, ok := s.bodies[cacheKey(m, "bodies", sha)]
-	return bodies, ok, nil
+	return newCatalog(summaries, s.bodies[cacheKey(m, "bodies", sha)]), true, nil
 }
 
 func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {

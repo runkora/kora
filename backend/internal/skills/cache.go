@@ -82,30 +82,23 @@ func (c *Cache) GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, b
 	return head, ok, err
 }
 
-// GetCatalog returns the summaries of m at sha prepared for listing, if cached.
+// GetCatalog returns the summaries and SKILL.md bodies of m at sha prepared
+// for listing and search, in one read, if the summaries are cached.
 func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error) {
-	var summaries []SkillSummary
-	key := cacheKey(m, "summaries", sha)
-	data, err := c.redis.Client().Get(ctx, key).Bytes()
-	ok, err := decode(key, data, err, &summaries)
-	if !ok || err != nil {
-		return nil, ok, err
+	values, err := c.mget(ctx, []string{cacheKey(m, "summaries", sha), cacheKey(m, "bodies", sha)})
+	if err != nil {
+		return nil, false, err
 	}
-	return newCatalog(summaries), true, nil
-}
-
-// GetBodies returns the lowercased SKILL.md body of each skill of m at sha,
-// in summaries order, if cached.
-func (c *Cache) GetBodies(ctx context.Context, m *Marketplace, sha string) ([]string, bool, error) {
-	key := cacheKey(m, "bodies", sha)
-	data, err := c.redis.Client().Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
+	var summaries []SkillSummary
+	if values[0] == "" || json.Unmarshal([]byte(values[0]), &summaries) != nil {
 		return nil, false, nil
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("cache get %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	// Without its bodies a catalog searches the title, name and description only.
+	var bodies []string
+	if values[1] != "" {
+		bodies = strings.Split(values[1], bodySeparator)
 	}
-	return strings.Split(data, bodySeparator), true, nil
+	return newCatalog(summaries, bodies), true, nil
 }
 
 // bodySeparator joins the bodies in one key. A fetched file never holds a NUL.

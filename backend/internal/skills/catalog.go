@@ -14,12 +14,18 @@ type catalog struct {
 	// name and description, the sort key and the search fields.
 	titles []string
 	fields []string
+	// bodies holds each skill's lowercased SKILL.md body, nil when Redis lost them.
+	bodies []string
 	size   int64
 }
 
-// newCatalog prepares skills once for every request that lists them.
-func newCatalog(skills []SkillSummary) *catalog {
+// newCatalog prepares skills and their bodies once for every request that
+// lists or searches them.
+func newCatalog(skills []SkillSummary, bodies []string) *catalog {
 	c := &catalog{skills: skills, byPath: make(map[string]int, len(skills)), titles: make([]string, len(skills)), fields: make([]string, len(skills))}
+	if len(bodies) == len(skills) {
+		c.bodies = bodies
+	}
 	for i, s := range skills {
 		c.byPath[s.Path] = i
 		c.titles[i] = strings.ToLower(s.Title)
@@ -27,13 +33,16 @@ func newCatalog(skills []SkillSummary) *catalog {
 		// Every string is held twice, as read and lowercased, beside the slice and map entries.
 		c.size += int64(2*(len(s.Path)+len(s.Name)+len(s.Title)+len(s.Description)) + 256)
 	}
+	for _, b := range c.bodies {
+		c.size += int64(len(b))
+	}
 	return c
 }
 
-// matches reports whether skill i holds query, lowercased, in its title, name,
-// description or body. bodies is nil when they could not be read.
-func (c *catalog) matches(i int, bodies []string, query string) bool {
-	return strings.Contains(c.fields[i], query) || (i < len(bodies) && strings.Contains(bodies[i], query))
+// matches reports whether skill i holds query, lowercased, in its title,
+// name, description or body.
+func (c *catalog) matches(i int, query string) bool {
+	return strings.Contains(c.fields[i], query) || (c.bodies != nil && strings.Contains(c.bodies[i], query))
 }
 
 // paths lists the skills' folder paths in path order.

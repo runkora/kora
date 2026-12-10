@@ -117,7 +117,7 @@ var errManifestMissing = errors.New("skill manifest not cached")
 // order, is too_large before any file is read. Redis failing fails the call.
 func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef, limit int64) (map[SkillRef]RunSkill, error) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
-	indexes, errs := s.readIndexes(ctx, ms, false)
+	indexes, errs := s.readIndexes(ctx, ms)
 	out := make(map[SkillRef]RunSkill, len(refs))
 	manifests := make(map[SkillRef]*skillManifest, len(refs))
 	for i, m := range ms {
