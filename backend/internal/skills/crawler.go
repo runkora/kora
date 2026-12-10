@@ -1,18 +1,23 @@
 package skills
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"crypto/sha1" // #nosec G505 -- Git names a blob by its SHA-1; it is an ID, not a security check.
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"path"
 	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
-	"golang.org/x/sync/semaphore"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -20,10 +25,8 @@ import (
 
 const (
 	skillFileName = "SKILL.md"
-	// perCrawlFetches bounds the concurrent file fetches of one crawl or one read of files.
+	// perCrawlFetches bounds the concurrent file reads of one crawl.
 	perCrawlFetches = 10
-	// globalFetches bounds concurrent file fetches across the process.
-	globalFetches = 50
 )
 
 // Limits caps what one Marketplace may cost a crawl. A zero limit is no cap.
@@ -64,7 +67,16 @@ func isTextPath(p string) bool {
 type githubReader interface {
 	ResolveRef(ctx context.Context, token, owner, repo, ref, etag string) (string, string, error)
 	GetTree(ctx context.Context, token, owner, repo, sha, etag string) ([]ghclient.TreeEntry, string, error)
-	GetRawContent(ctx context.Context, token, owner, repo, ref, path string, maxBytes int64) ([]byte, error)
+	GetTarball(ctx context.Context, token, owner, repo, ref string, read func(io.Reader) error) error
+	GetBlob(ctx context.Context, token, owner, repo, sha string, maxBytes int64) ([]byte, error)
+}
+
+// tenantBlobs is the store of the files one tenant holds, by Git blob SHA.
+// The cache implements it.
+type tenantBlobs interface {
+	HasBlobs(ctx context.Context, tenantID string, shas []string) ([]bool, error)
+	GetBlobs(ctx context.Context, tenantID string, files []manifestFile) ([]string, []bool, error)
+	SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte) error
 }
 
 // Crawler reads skills from a Marketplace repository.
@@ -72,104 +84,270 @@ type Crawler struct {
 	github githubReader
 	limits Limits
 	logger logging.Logger
-	global *semaphore.Weighted
 }
 
 // NewCrawler returns a Crawler bounded by limits.
 func NewCrawler(github githubReader, limits Limits, logger logging.Logger) *Crawler {
-	return &Crawler{github: github, limits: limits, logger: logger, global: semaphore.NewWeighted(globalFetches)}
+	return &Crawler{github: github, limits: limits, logger: logger}
 }
 
-// Crawl reads the tree at commit sha and fetches every SKILL.md. Skills come
-// back in path order. A non-empty treeETag returns ghclient.ErrNotModified
-// when the tree still matches it.
-func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error) {
+const (
+	// maxBlobReads is the most files a crawl reads one by one. More are read
+	// from one tarball of the commit.
+	maxBlobReads = 50
+	// maxArchiveBytes bounds the compressed archive one crawl reads.
+	maxArchiveBytes = 256 << 20
+	// blobBatchBytes is how much content a crawl holds before it stores it.
+	blobBatchBytes = 4 << 20
+)
+
+// Crawl reads the skills of commit sha: the tree, then every file of every
+// skill that the tenant's blobs lack, from one tarball or by SHA, whichever
+// takes fewer calls. It stores the files it reads and returns the skills in
+// path order. A file that is not UTF-8 text is left out.
+func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
 		return skillList{}, err
 	}
-	tree, etag, err := c.github.GetTree(ctx, token, m.Owner, m.Repo, sha, treeETag)
+	tree, _, err := c.github.GetTree(ctx, token, m.Owner, m.Repo, sha, "")
 	if err != nil {
 		return skillList{}, fmt.Errorf("read tree of %s/%s@%s: %w", m.Owner, m.Repo, sha, err)
 	}
-
 	folders := c.skillFolders(ctx, m, tree)
-	skills, unread, err := c.readSkills(ctx, token, m, sha, folders)
+	want := map[string]manifestFile{}
+	for _, f := range folders {
+		for _, file := range append([]manifestFile{f.skill}, f.files...) {
+			want[path.Join(f.path, file.Path)] = file
+		}
+	}
+	read, err := c.readMissing(ctx, token, m, sha, want, blobs)
 	if err != nil {
-		return skillList{}, fmt.Errorf("fetch skills of %s/%s: %w", m.Owner, m.Repo, err)
+		return skillList{}, err
 	}
-	// Skills were found but none could be read: a failed crawl, not an empty
-	// Marketplace.
-	if len(folders) > 0 && len(skills) == 0 {
-		return skillList{}, fmt.Errorf("%s/%s: %w (%d found)", m.Owner, m.Repo, errNoSkillsRead, len(folders))
+	if err := readHeldSkillMDs(ctx, m, folders, read, blobs); err != nil {
+		return skillList{}, err
 	}
+	skills := c.records(ctx, m, folders, read)
+	now := time.Now().UTC()
 	return skillList{
 		marketplaceHead: marketplaceHead{
-			Source: m.source(), SHA: sha, SyncedAt: time.Now().UTC().Truncate(time.Second), CrawledAt: time.Now().UTC(),
-			Limits: c.limits, Partial: unread, SkillCount: len(skills), TreeETag: etag,
+			Source: m.source(), SHA: sha, SyncedAt: now.Truncate(time.Second), CrawledAt: now,
+			Limits: c.limits, SkillCount: len(skills),
 		},
 		Skills: skills,
 	}, nil
 }
 
-// Reusable reports whether the crawl of an unchanged commit can be kept: it is
-// complete and was read with the current limits.
+// Reusable reports whether the crawl of an unchanged commit can be kept: it
+// was read with the current limits.
 func (c *Crawler) Reusable(head marketplaceHead) bool {
-	return !head.Partial && head.Limits == c.limits
+	return head.Limits == c.limits
 }
 
-// readSkills fetches and parses every folder's SKILL.md and returns the
-// skills in path order. A skill that cannot be read is skipped and logged, and
-// unread reports a SKILL.md whose download failed in a way that may pass. An
-// outage aborts.
-func (c *Crawler) readSkills(ctx context.Context, token string, m *Marketplace, sha string, folders []skillFolder) (skills []skillRecord, unread bool, err error) {
-	var failed atomic.Bool
-	records := make([]skillRecord, len(folders))
-	found := make([]bool, len(folders))
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(perCrawlFetches)
-	for i, f := range folders {
-		g.Go(func() error {
-			raw, err := c.fetch(gctx, token, m, sha, path.Join(f.path, skillFileName), f.size)
-			if err != nil {
-				// An outage or a refused credential fails the whole crawl.
-				if errors.Is(err, ghclient.ErrUnavailable) || errors.Is(err, ghclient.ErrUnauthorized) || gctx.Err() != nil {
-					return err
-				}
-				// Non-text or oversized content is the same on every crawl.
-				if !errors.Is(err, errNotText) && !errors.Is(err, ghclient.ErrTooLarge) {
-					failed.Store(true)
-				}
-				c.skip(gctx, m, f.path, err.Error())
-				return nil
-			}
-			fm, err := parseSkillFrontmatter(raw)
-			if err != nil {
-				c.skip(gctx, m, f.path, err.Error())
-				return nil
-			}
-			records[i] = skillRecord{
-				Path: f.path, Name: fm.Name, Title: fm.Title, Description: fm.Description,
-				Version: fm.Version, Tags: fm.Tags, Tools: fm.Tools, ManualOnly: fm.ManualOnly,
-				Content: raw, BodyStart: fm.BodyStart, Files: f.files,
-			}
-			found[i] = true
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return nil, false, err
-	}
-	for i, r := range records {
-		if found[i] {
-			skills = append(skills, r)
+// crawlRead is what a crawl read from GitHub: the SKILL.md files by blob SHA,
+// and the SHAs of files that are not text.
+type crawlRead struct {
+	skillMDs map[string]string
+	notText  map[string]bool
+}
+
+// readHeldSkillMDs adds to read each SKILL.md of folders the tenant already
+// held, in one read.
+func readHeldSkillMDs(ctx context.Context, m *Marketplace, folders []skillFolder, read crawlRead, blobs tenantBlobs) error {
+	var held []manifestFile
+	for _, f := range folders {
+		if _, ok := read.skillMDs[f.skill.SHA]; !ok && !read.notText[f.skill.SHA] {
+			held = append(held, f.skill)
 		}
 	}
-	return skills, failed.Load(), nil
+	contents, found, err := blobs.GetBlobs(ctx, m.TenantID, held)
+	if err != nil {
+		return err
+	}
+	for i, f := range held {
+		if found[i] {
+			read.skillMDs[f.SHA] = contents[i]
+		}
+	}
+	return nil
 }
 
-// errNoSkillsRead is a crawl that found skills and could read none of them.
-var errNoSkillsRead = errors.New("no skill could be read")
+// records parses the SKILL.md of each folder into a skill whose files leave
+// out the ones that are not text.
+func (c *Crawler) records(ctx context.Context, m *Marketplace, folders []skillFolder, read crawlRead) []skillRecord {
+	var skills []skillRecord
+	for _, f := range folders {
+		raw, ok := read.skillMDs[f.skill.SHA]
+		if !ok {
+			c.skip(ctx, m, f.path, "SKILL.md is not UTF-8 text or could not be read")
+			continue
+		}
+		fm, err := parseSkillFrontmatter(raw)
+		if err != nil {
+			c.skip(ctx, m, f.path, err.Error())
+			continue
+		}
+		files := []manifestFile{f.skill}
+		for _, file := range f.files {
+			if !read.notText[file.SHA] {
+				files = append(files, file)
+			}
+		}
+		skills = append(skills, skillRecord{
+			Path: f.path, Name: fm.Name, Title: fm.Title, Description: fm.Description,
+			Version: fm.Version, Tags: fm.Tags, Tools: fm.Tools, ManualOnly: fm.ManualOnly,
+			Content: raw, BodyStart: fm.BodyStart, Files: files,
+		})
+	}
+	return skills
+}
+
+// missingFiles returns one file of want for each blob SHA the tenant does not hold.
+func missingFiles(ctx context.Context, m *Marketplace, want map[string]manifestFile, blobs tenantBlobs) (map[string]manifestFile, error) {
+	bySHA := map[string]manifestFile{}
+	for _, f := range want {
+		bySHA[f.SHA] = f
+	}
+	shas := slices.Sorted(maps.Keys(bySHA))
+	held, err := blobs.HasBlobs(ctx, m.TenantID, shas)
+	if err != nil {
+		return nil, err
+	}
+	for i, s := range shas {
+		if held[i] {
+			delete(bySHA, s)
+		}
+	}
+	return bySHA, nil
+}
+
+// readMissing reads every file of want, by path, that the tenant does not
+// hold, and stores the text ones.
+func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace, sha string, want map[string]manifestFile, blobs tenantBlobs) (crawlRead, error) {
+	read := crawlRead{skillMDs: map[string]string{}, notText: map[string]bool{}}
+	todo, err := missingFiles(ctx, m, want, blobs)
+	if err != nil || len(todo) == 0 {
+		return read, err
+	}
+	missing := map[string]bool{}
+	for s := range todo {
+		missing[s] = true
+	}
+
+	var mu sync.Mutex
+	batch, batchBytes := map[string][]byte{}, 0
+	store := func(f manifestFile, data []byte) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !missing[f.SHA] {
+			return nil
+		}
+		delete(missing, f.SHA)
+		if !utf8.Valid(data) || slices.Contains(data, 0) {
+			read.notText[f.SHA] = true
+			return nil
+		}
+		if f.Path == skillFileName {
+			read.skillMDs[f.SHA] = string(data)
+		}
+		batch[f.SHA], batchBytes = data, batchBytes+len(data)
+		if batchBytes < blobBatchBytes {
+			return nil
+		}
+		full := batch
+		batch, batchBytes = map[string][]byte{}, 0
+		return blobs.SetBlobs(ctx, m.TenantID, full)
+	}
+	if len(todo) > maxBlobReads {
+		err = c.readTarball(ctx, token, m, sha, want, store)
+	} else {
+		err = c.readBlobs(ctx, token, m, todo, store)
+	}
+	if err == nil && len(missing) > 0 {
+		err = fmt.Errorf("%w: %d files", errFilesMissing, len(missing))
+	}
+	// Files read before a failure are verified, so the next crawl keeps them.
+	if setErr := blobs.SetBlobs(ctx, m.TenantID, batch); err == nil {
+		err = setErr
+	}
+	if err != nil {
+		return read, fmt.Errorf("read files of %s/%s@%s: %w", m.Owner, m.Repo, sha, err)
+	}
+	return read, nil
+}
+
+// readBlobs reads each file of todo by its SHA.
+func (c *Crawler) readBlobs(ctx context.Context, token string, m *Marketplace, todo map[string]manifestFile, store func(manifestFile, []byte) error) error {
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(perCrawlFetches)
+	for _, f := range todo {
+		g.Go(func() error {
+			data, err := c.github.GetBlob(gctx, token, m.Owner, m.Repo, f.SHA, f.Size)
+			if err != nil {
+				return err
+			}
+			if gitBlobSHA(data) != f.SHA {
+				return fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
+			}
+			return store(f, data)
+		})
+	}
+	return g.Wait()
+}
+
+// readTarball reads the files of want from the archive of commit sha. Only an
+// archive entry whose path, below the archive's top folder, is a path of want
+// is read, so a link, an absolute path or a ".." segment is never used. Each
+// file's size and Git blob SHA must match the tree.
+func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace, sha string, want map[string]manifestFile, store func(manifestFile, []byte) error) error {
+	return c.github.GetTarball(ctx, token, m.Owner, m.Repo, sha, func(r io.Reader) error {
+		zr, err := gzip.NewReader(io.LimitReader(r, maxArchiveBytes))
+		if err != nil {
+			return err
+		}
+		tr := tar.NewReader(zr)
+		for {
+			h, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			_, rel, ok := strings.Cut(h.Name, "/")
+			f, wanted := want[rel]
+			if !ok || !wanted || h.Typeflag != tar.TypeReg || h.Size != f.Size {
+				continue
+			}
+			data, err := io.ReadAll(io.LimitReader(tr, f.Size))
+			if err != nil {
+				return err
+			}
+			if gitBlobSHA(data) != f.SHA {
+				return fmt.Errorf("%w: %s", errBlobMismatch, rel)
+			}
+			if err := store(f, data); err != nil {
+				return err
+			}
+		}
+	})
+}
+
+// gitBlobSHA is the Git object ID of a file with content data.
+func gitBlobSHA(data []byte) string {
+	h := sha1.New() // #nosec G401 -- Git names a blob by its SHA-1.
+	fmt.Fprintf(h, "blob %d\x00", len(data))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+var (
+	// errFilesMissing is a crawl whose archive or blob reads lacked files the tree lists.
+	errFilesMissing = errors.New("files of the tree were not read")
+	// errBlobMismatch is a file whose content does not hash to its tree SHA.
+	errBlobMismatch = errors.New("file content does not match its blob SHA")
+)
 
 // ResolveCommit returns the commit the Marketplace ref points at and the
 // ETag of the answer. A non-empty etag returns ghclient.ErrNotModified when
@@ -190,11 +368,10 @@ func (c *Crawler) ResolveCommit(ctx context.Context, m *Marketplace, etag string
 	return sha, newETag, nil
 }
 
-// skillFolder is a folder holding a SKILL.md of size bytes and its supporting
-// files.
+// skillFolder is a folder holding a SKILL.md and its supporting files.
 type skillFolder struct {
 	path  string
-	size  int64
+	skill manifestFile
 	files []manifestFile
 }
 
@@ -276,7 +453,7 @@ func (c *Crawler) findSkills(ctx context.Context, m *Marketplace, tree []ghclien
 		case over(e.Size, c.limits.BytesPerFile):
 			c.skip(ctx, m, dir, fmt.Sprintf("SKILL.md is over bytesPerFile (%d)", c.limits.BytesPerFile))
 		default:
-			found = append(found, &skillFolder{path: dir, size: e.Size})
+			found = append(found, &skillFolder{path: dir, skill: manifestFile{SkillFileInfo: SkillFileInfo{Path: skillFileName, Size: e.Size}, SHA: e.SHA}})
 		}
 	}
 	slices.SortFunc(found, func(a, b *skillFolder) int { return strings.Compare(a.path, b.path) })
@@ -295,10 +472,10 @@ func (c *Crawler) findSkills(ctx context.Context, m *Marketplace, tree []ghclien
 		switch {
 		case over(len(folders)+1, c.limits.SkillsPerMarketplace):
 			c.skip(ctx, m, f.path, fmt.Sprintf("over skillsPerMarketplace (%d)", c.limits.SkillsPerMarketplace))
-		case over(budget+f.size, c.limits.SkillMdBytesPerMarketplace):
+		case over(budget+f.skill.Size, c.limits.SkillMdBytesPerMarketplace):
 			c.skip(ctx, m, f.path, fmt.Sprintf("over skillMdBytesPerMarketplace (%d)", c.limits.SkillMdBytesPerMarketplace))
 		default:
-			budget += f.size
+			budget += f.skill.Size
 			folders = append(folders, f)
 			winners[id] = f.path
 		}
@@ -317,65 +494,21 @@ func deepestSkill(p string, skillDirs map[string]bool) string {
 	return ""
 }
 
-// FetchFile reads one file at sha and path, of size bytes in the tree. A file
-// that turns out not to be text, or longer than size, returns ErrFileNotFound.
-func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha, p string, size int64) (string, error) {
+// FetchBlob reads the file f of m again by its Git blob SHA, for a blob Redis
+// evicted.
+func (c *Crawler) FetchBlob(ctx context.Context, m *Marketplace, f manifestFile) ([]byte, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	content, err := c.fetch(ctx, token, m, sha, p, size)
-	if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) {
-		return "", fmt.Errorf("%s: %w", p, ErrFileNotFound)
-	}
-	return content, err
-}
-
-// retryDelay is the pause before the one retry of a file fetch.
-const retryDelay = 250 * time.Millisecond
-
-func retryable(err error) bool {
-	for _, final := range []error{ghclient.ErrNotFound, ghclient.ErrTooLarge, ghclient.ErrRateLimited, ghclient.ErrUnauthorized} {
-		if errors.Is(err, final) {
-			return false
-		}
-	}
-	return true
-}
-
-// errNotText is a fetched file that is not UTF-8 text.
-var errNotText = errors.New("file is not UTF-8 text")
-
-// fetch downloads one text file.
-func (c *Crawler) fetch(ctx context.Context, token string, m *Marketplace, sha, p string, size int64) (string, error) {
-	if err := c.global.Acquire(ctx, 1); err != nil {
-		return "", err
-	}
-	defer c.global.Release(1)
-
-	// A read never exceeds the tree's size, so the SKILL.md budget counts what
-	// is read, and never exceeds the configured cap.
-	limit := size
-	if c.limits.BytesPerFile > 0 {
-		limit = min(size, c.limits.BytesPerFile)
-	}
-	raw, err := c.github.GetRawContent(ctx, token, m.Owner, m.Repo, sha, p, limit)
-	// One retry for a failure that may pass. A missing file, a file over its
-	// bound, a refused credential or a rate limit gives the same answer again.
-	if err != nil && retryable(err) && ctx.Err() == nil {
-		select {
-		case <-ctx.Done():
-		case <-time.After(retryDelay):
-			raw, err = c.github.GetRawContent(ctx, token, m.Owner, m.Repo, sha, p, limit)
-		}
-	}
+	data, err := c.github.GetBlob(ctx, token, m.Owner, m.Repo, f.SHA, f.Size)
 	if err != nil {
-		return "", fmt.Errorf("download %s: %w", p, err)
+		return nil, fmt.Errorf("read blob %s of %s/%s: %w", f.SHA, m.Owner, m.Repo, err)
 	}
-	if !utf8.Valid(raw) || slices.Contains(raw, 0) {
-		return "", errNotText
+	if gitBlobSHA(data) != f.SHA {
+		return nil, fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 	}
-	return string(raw), nil
+	return data, nil
 }
 
 // skip logs one skipped skill or file with the reason.

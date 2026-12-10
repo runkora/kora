@@ -12,14 +12,14 @@ func TestValidate(t *testing.T) {
 		cache, failure int
 		wantErr        string
 	}{
-		{43200, 60, ""},
-		{0, 60, "cacheTTLSecs"},
-		{-1, 60, "cacheTTLSecs"},
-		{43200, 0, "failureTTLSecs"},
-		{43200, -5, "failureTTLSecs"},
+		{600, 60, ""},
+		{0, 60, "checkIntervalSecs"},
+		{-1, 60, "checkIntervalSecs"},
+		{600, 0, "failureTTLSecs"},
+		{600, -5, "failureTTLSecs"},
 	} {
 		var c sc.Config
-		c.Marketplace.CacheTTLSecs, c.Marketplace.FailureTTLSecs = tc.cache, tc.failure
+		c.Marketplace.CheckIntervalSecs, c.Marketplace.FailureTTLSecs = tc.cache, tc.failure
 		err := c.Validate()
 		if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
 			t.Errorf("Validate(%d, %d) = %v, want %q", tc.cache, tc.failure, err, tc.wantErr)

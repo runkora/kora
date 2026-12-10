@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -15,71 +14,66 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
-// Cache is the Redis skill cache. Every key carries the tenant ID:
+// Cache is the Redis skill cache. Every key holds one tenant's content:
 //
-//	skills:{tenant}:{slug}:head                     hash: state (marketplaceHead), skillBytes:{sha} and bundleBytes:{sha} (fill budgets)
+//	skills:{tenant}:epoch                           set while Redis holds the tenant's keys
+//	skills:{tenant}:blob:{blob sha}                 one zstd-compressed file
+//	skills:{tenant}:{slug}:head                     marketplaceHead, without TTL
 //	skills:{tenant}:{slug}:summaries:{sha}          []SkillSummary in path order
 //	skills:{tenant}:{slug}:bodies:{sha}             lowercased SKILL.md bodies in summaries order, NUL-separated
 //	skills:{tenant}:{slug}:skill:{sha}:{path}       zstd-compressed skillManifest
-//	skills:{tenant}:{slug}:blob:{blob sha}          one zstd-compressed file, shared by every commit that holds it
+//	skills:{tenant}:{slug}:lock:{sha}               the ingest of commit sha
 //	skills:{tenant}:{slug}:failure                  crawlFailure (failure TTL)
 //	skills:{tenant}:{slug}:dropped                  set while a refused credential or missing repository keeps the last commit unserved
+//
+// Content keys (blob, summaries, bodies, skill) expire contentTTL after a
+// crawl or refresh last wrote them.
 type Cache struct {
 	redis      *storage.RedisClient
-	ttl        time.Duration
 	failureTTL time.Duration
-	// fileBudget and bundleBudget cap the stored bytes of the blobs browsing
-	// and bundles add per Marketplace and commit. Zero is no cap.
-	fileBudget   int64
-	bundleBudget int64
 }
 
-// NewCache returns a Cache whose commits are checked after ttl, whose failed
-// crawls expire after failureTTL, and that adds at most fileBudget bytes of
-// browsed and bundleBudget bytes of bundled files per Marketplace and commit.
-func NewCache(redis *storage.RedisClient, ttl, failureTTL time.Duration, fileBudget, bundleBudget int64) *Cache {
-	return &Cache{redis: redis, ttl: ttl, failureTTL: failureTTL, fileBudget: fileBudget, bundleBudget: bundleBudget}
+// NewCache returns a Cache whose failed crawls expire after failureTTL.
+func NewCache(redis *storage.RedisClient, failureTTL time.Duration) *Cache {
+	return &Cache{redis: redis, failureTTL: failureTTL}
 }
 
-// commitRetention is how many cache TTLs a commit's entries are kept for, so
-// an unchanged commit can be kept after its check.
-const commitRetention = 2
+// contentTTL is how long a tenant's content outlives its last crawl or refresh.
+const contentTTL = 30 * 24 * time.Hour
 
-// headState is the head hash field that holds the marketplaceHead.
-const headState = "state"
-
-// budgetField is the head hash field that counts the bytes of browsed files cached at sha.
-func budgetField(sha string) string { return "skillBytes:" + sha }
-
-// bundleBudgetField is the head hash field that counts the bytes of bundled files cached at sha.
-func bundleBudgetField(sha string) string { return "bundleBytes:" + sha }
-
-// budget is the counter field and cap of a browsed or a bundled fill at sha.
-func (c *Cache) budget(sha string, bundled bool) (string, int64) {
-	if bundled {
-		return bundleBudgetField(sha), c.bundleBudget
-	}
-	return budgetField(sha), c.fileBudget
+func tenantKey(tenantID string, parts ...string) string {
+	return "skills:" + tenantID + ":" + strings.Join(parts, ":")
 }
 
 func cacheKey(m *Marketplace, parts ...string) string {
-	var key strings.Builder
-	key.WriteString("skills:" + m.TenantID + ":" + m.Slug)
-	for _, p := range parts {
-		key.WriteString(":" + p)
-	}
-	return key.String()
+	return tenantKey(m.TenantID, append([]string{m.Slug}, parts...)...)
 }
-
-func (c *Cache) retention() time.Duration { return commitRetention * c.ttl }
 
 // GetHead returns the served commit of m, if any.
 func (c *Cache) GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error) {
 	var head marketplaceHead
 	key := cacheKey(m, "head")
-	data, err := c.redis.Client().HGet(ctx, key, headState).Bytes()
+	data, err := c.redis.Client().Get(ctx, key).Bytes()
 	ok, err := decode(key, data, err, &head)
 	return head, ok, err
+}
+
+// SetHead stores the commit m serves.
+func (c *Cache) SetHead(ctx context.Context, m *Marketplace, head marketplaceHead) error {
+	key := cacheKey(m, "head")
+	data, err := json.Marshal(head)
+	if err != nil {
+		return fmt.Errorf("cache encode %q: %w", key, err)
+	}
+	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+		p.Set(ctx, key, data, 0)
+		p.Del(ctx, cacheKey(m, "dropped"))
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return nil
 }
 
 // GetCatalog returns the summaries and SKILL.md bodies of m at sha prepared
@@ -104,13 +98,13 @@ func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*ca
 	return newCatalog(summaries, bodies), true, nil
 }
 
-// bodySeparator joins the bodies in one key. A fetched file never holds a NUL.
+// bodySeparator joins the bodies in one key. A stored file never holds a NUL.
 const bodySeparator = "\x00"
 
-// SetCrawl caches a crawl of m: its summaries, the lowercased SKILL.md bodies
-// and the manifest of each skill, all in path order. The head is written last,
-// so a reader that finds the head finds the rest.
-func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
+// SetCommit stores a crawl of m: its summaries, the lowercased SKILL.md
+// bodies and the manifest of each skill, all in path order, then its head. A
+// reader that finds the head finds the rest.
+func (c *Cache) SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	list, err := json.Marshal(summaries)
 	if err != nil {
 		return fmt.Errorf("cache encode summaries: %w", err)
@@ -122,75 +116,41 @@ func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHe
 		}
 	}
 	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.Set(ctx, cacheKey(m, "summaries", head.SHA), list, c.retention())
-		p.Set(ctx, cacheKey(m, "bodies", head.SHA), strings.Join(bodies, bodySeparator), c.retention())
+		p.Set(ctx, cacheKey(m, "summaries", head.SHA), list, contentTTL)
+		p.Set(ctx, cacheKey(m, "bodies", head.SHA), strings.Join(bodies, bodySeparator), contentTTL)
 		for i, data := range encoded {
-			p.Set(ctx, cacheKey(m, "skill", head.SHA, summaries[i].Path), data, c.retention())
+			p.Set(ctx, cacheKey(m, "skill", head.SHA, summaries[i].Path), data, contentTTL)
 		}
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("cache crawl %q: %w: %w", head.SHA, storage.ErrRedisUnavailable, err)
 	}
-	return c.setHead(ctx, m, head)
+	return c.SetHead(ctx, m, head)
 }
 
-// KeepCommit stores a head whose commit is unchanged and resets the retention
-// of the commit's summaries, bodies, manifests and the blobs they name, so
-// content in use outlives each check.
-func (c *Cache) KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
-	if err := c.setHead(ctx, m, head); err != nil {
-		return err
-	}
-	manifests, err := c.GetManifests(ctx, m, head.SHA, paths)
+// Refresh gives the summaries, bodies and manifests of m at sha, at paths,
+// and the blobs those manifests list, a full content TTL.
+func (c *Cache) Refresh(ctx context.Context, m *Marketplace, sha string, paths []string) error {
+	manifests, err := c.GetManifests(ctx, m, sha, paths)
 	if err != nil {
 		return err
 	}
 	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.PExpire(ctx, cacheKey(m, "summaries", head.SHA), c.retention())
-		p.PExpire(ctx, cacheKey(m, "bodies", head.SHA), c.retention())
+		p.PExpire(ctx, cacheKey(m, "summaries", sha), contentTTL)
+		p.PExpire(ctx, cacheKey(m, "bodies", sha), contentTTL)
 		for i, path := range paths {
-			p.PExpire(ctx, cacheKey(m, "skill", head.SHA, path), c.retention())
+			p.PExpire(ctx, cacheKey(m, "skill", sha, path), contentTTL)
 			if manifests[i] != nil {
 				for _, f := range manifests[i].Files {
-					p.PExpire(ctx, cacheKey(m, "blob", f.SHA), c.retention())
+					p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), contentTTL)
 				}
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("cache keep %q: %w: %w", head.SHA, storage.ErrRedisUnavailable, err)
-	}
-	return nil
-}
-
-// setHead writes m's head and drops the budget counters of other commits.
-func (c *Cache) setHead(ctx context.Context, m *Marketplace, head marketplaceHead) error {
-	key := cacheKey(m, "head")
-	data, err := json.Marshal(head)
-	if err != nil {
-		return fmt.Errorf("cache encode %q: %w", key, err)
-	}
-	rc := c.redis.Client()
-	fields, err := rc.HKeys(ctx, key).Result()
-	if err != nil {
-		return fmt.Errorf("cache get %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	stale := slices.DeleteFunc(fields, func(f string) bool {
-		return f == headState || f == budgetField(head.SHA) || f == bundleBudgetField(head.SHA)
-	})
-	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
-		if len(stale) > 0 {
-			p.HDel(ctx, key, stale...)
-		}
-		p.HSet(ctx, key, headState, data)
-		p.PExpire(ctx, key, c.retention())
-		p.Del(ctx, cacheKey(m, "dropped"))
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+		return fmt.Errorf("cache refresh %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
 	}
 	return nil
 }
@@ -219,12 +179,31 @@ func (c *Cache) GetManifests(ctx context.Context, m *Marketplace, sha string, pa
 	return out, nil
 }
 
-// GetBlobs returns the content of each file of m, in one read, and whether it
-// was cached.
-func (c *Cache) GetBlobs(ctx context.Context, m *Marketplace, files []manifestFile) ([]string, []bool, error) {
+// HasBlobs reports which of shas the tenant holds, in one round trip.
+func (c *Cache) HasBlobs(ctx context.Context, tenantID string, shas []string) ([]bool, error) {
+	cmds := make([]*redis.IntCmd, len(shas))
+	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+		for i, sha := range shas {
+			cmds[i] = p.Exists(ctx, tenantKey(tenantID, "blob", sha))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("cache check %d blobs: %w: %w", len(shas), storage.ErrRedisUnavailable, err)
+	}
+	out := make([]bool, len(shas))
+	for i, cmd := range cmds {
+		out[i] = cmd.Val() > 0
+	}
+	return out, nil
+}
+
+// GetBlobs returns the content of each file the tenant holds, in one read,
+// and whether it was cached.
+func (c *Cache) GetBlobs(ctx context.Context, tenantID string, files []manifestFile) ([]string, []bool, error) {
 	keys := make([]string, len(files))
 	for i, f := range files {
-		keys[i] = cacheKey(m, "blob", f.SHA)
+		keys[i] = tenantKey(tenantID, "blob", f.SHA)
 	}
 	values, err := c.mget(ctx, keys)
 	if err != nil {
@@ -241,85 +220,51 @@ func (c *Cache) GetBlobs(ctx context.Context, m *Marketplace, files []manifestFi
 	return values, found, nil
 }
 
-// SetBlob caches one file of m read at commit sha. A blob already stored, by
-// this or another commit, is kept and counted once. A blob that would take the
-// commit past its browsed or bundled budget, counted in stored bytes, is not
-// cached, so one Marketplace cannot fill the shared Redis.
-func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manifestFile, content string, bundled bool) error {
-	key := cacheKey(m, "blob", f.SHA)
-	data := compress([]byte(content))
-	rc := c.redis.Client()
-	head := cacheKey(m, "head")
-	// No blob outlives the head that holds its counter.
-	ttl, err := c.headTTL(ctx, head)
-	if err != nil {
-		return err
-	}
-	stored, err := rc.SetNX(ctx, key, data, ttl).Result()
-	if err != nil {
-		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	if !stored {
-		if err = rc.PExpire(ctx, key, ttl).Err(); err != nil {
-			return fmt.Errorf("cache keep %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-		}
+// SetBlobs stores files of the tenant by Git blob SHA, in one round trip.
+func (c *Cache) SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte) error {
+	if len(blobs) == 0 {
 		return nil
 	}
-	field, limit := c.budget(sha, bundled)
-	if limit == 0 {
-		return nil
-	}
-	// The counter keeps the lifetime the blob was given, so a head recreated
-	// by the charge expires with the blob.
-	var incr *redis.IntCmd
-	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
-		incr = p.HIncrBy(ctx, head, field, int64(len(data)))
-		p.PExpire(ctx, head, ttl)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("cache budget %q: %w: %w", head, storage.ErrRedisUnavailable, err)
-	}
-	if used := incr.Val(); used <= limit {
-		return nil
-	}
-	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.HIncrBy(ctx, head, field, -int64(len(data)))
-		p.Del(ctx, key)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("cache budget %q: %w: %w", head, storage.ErrRedisUnavailable, err)
-	}
-	return nil
-}
-
-// headTTL returns the remaining lifetime of the head key, or the commit
-// retention for a head that has none, which the charge then gives it.
-func (c *Cache) headTTL(ctx context.Context, head string) (time.Duration, error) {
-	ttl, err := c.redis.Client().PTTL(ctx, head).Result()
-	if err != nil {
-		return 0, fmt.Errorf("cache ttl %q: %w: %w", head, storage.ErrRedisUnavailable, err)
-	}
-	if ttl > 0 {
-		return ttl, nil
-	}
-	return c.retention(), nil
-}
-
-// ExpireBlobs shortens the lifetime of the blobs of m with shas to ttl, for
-// files that only a commit the Marketplace no longer serves holds.
-func (c *Cache) ExpireBlobs(ctx context.Context, m *Marketplace, shas []string, ttl time.Duration) error {
 	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		for _, sha := range shas {
-			p.PExpire(ctx, cacheKey(m, "blob", sha), ttl)
+		for sha, data := range blobs {
+			p.Set(ctx, tenantKey(tenantID, "blob", sha), compress(data), contentTTL)
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("cache expire blobs: %w: %w", storage.ErrRedisUnavailable, err)
+		return fmt.Errorf("cache set %d blobs: %w: %w", len(blobs), storage.ErrRedisUnavailable, err)
 	}
 	return nil
+}
+
+// Lock takes the ingest of commit sha of m for ttl. It reports false when
+// another replica holds it.
+func (c *Cache) Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error) {
+	key := cacheKey(m, "lock", sha)
+	ok, err := c.redis.Client().SetNX(ctx, key, "1", ttl).Result()
+	if err != nil {
+		return false, fmt.Errorf("cache lock %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return ok, nil
+}
+
+// Unlock releases the ingest of commit sha of m.
+func (c *Cache) Unlock(ctx context.Context, m *Marketplace, sha string) error {
+	if err := c.redis.Delete(ctx, cacheKey(m, "lock", sha)); err != nil {
+		return fmt.Errorf("cache unlock: %w: %w", storage.ErrRedisUnavailable, err)
+	}
+	return nil
+}
+
+// MarkEpoch sets the tenant's epoch and reports whether it was missing, which
+// means Redis lost the tenant's keys since the last mark.
+func (c *Cache) MarkEpoch(ctx context.Context, tenantID string) (bool, error) {
+	key := tenantKey(tenantID, "epoch")
+	set, err := c.redis.Client().SetNX(ctx, key, "1", 0).Result()
+	if err != nil {
+		return false, fmt.Errorf("cache epoch %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	}
+	return set, nil
 }
 
 // DropHead deletes the commit m serves and marks it dropped for ttl, so no
@@ -407,8 +352,8 @@ func compressJSON(value any) ([]byte, error) {
 	return compress(data), nil
 }
 
-// zstdEncoder and zstdDecoder are shared by every fill and read; both are safe
-// for concurrent use.
+// zstdEncoder and zstdDecoder are shared by every crawl and read; both are
+// safe for concurrent use.
 var (
 	zstdEncoder, _ = zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
 	zstdDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(0), zstd.WithDecoderMaxMemory(maxBlobBytes))

@@ -182,7 +182,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
 	}, logger)
-	cache := skills.NewCache(redis, sc.Current.CacheTTL(), sc.Current.FailureTTL(), limits.FileCacheBytesPerMarketplace, limits.BundleCacheBytesPerMarketplace)
+	cache := skills.NewCache(redis, sc.Current.FailureTTL())
 
 	pol := policy.NewEvaluator(
 		sc.Current.Policy.BundleEndpoint,
@@ -193,9 +193,10 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(registry, cache, crawler, bundles, sc.Current.CacheTTL(), logger)
-	// Marketplaces are read in the background from start, so after a restart few requests wait on a crawl.
-	go svc.Warm(ctx, registry.All())
+	svc := skills.NewService(registry, cache, crawler, sc.Current.CheckInterval(), logger)
+	// The check loop keeps every Marketplace current and reads them all again
+	// when Redis loses a tenant's keys, first start included.
+	go svc.Run(ctx)
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and
 	// revoked delegation tokens before natural expiry.
@@ -203,7 +204,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// The operator projects SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
-		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry, svc),
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry),
 	}).WithEvents(pool)
 
 	bundleSvc := skills.NewBundleService(bundles, registry, svc, skills.RunLimits{

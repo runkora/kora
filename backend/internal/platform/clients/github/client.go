@@ -59,8 +59,8 @@ var (
 	// be filtered safely.
 	ErrTreeTruncated = errors.New("github tree response was truncated")
 
-	// ErrUnavailable is returned by CreateInstallationToken, ResolveRef, GetTree
-	// and GetRawContent when GitHub cannot serve the call for now: a timeout or
+	// ErrUnavailable is returned by CreateInstallationToken, ResolveRef, GetTree,
+	// GetBlob and GetTarball when GitHub cannot serve the call for now: a timeout or
 	// network failure, a 5xx status, or a rate limit. For a status failure, the
 	// error also matches ErrUnexpectedStatus.
 	ErrUnavailable = errors.New("github is unavailable or rate-limited")
@@ -73,12 +73,15 @@ var (
 	// rate-limits the call. Retrying at once does not help.
 	ErrRateLimited = errors.New("github rate limit")
 
-	// ErrNotFound is returned by ResolveRef, GetTree and GetRawContent when the
+	// ErrNotFound is returned by ResolveRef, GetTree, GetBlob and GetTarball when the
 	// repository, ref or file does not exist or the token cannot see it.
 	ErrNotFound = errors.New("github repository, ref or file not found")
 
-	// ErrTooLarge is returned by GetRawContent for a file over its byte limit.
+	// ErrTooLarge is returned by GetBlob for a blob over its byte limit.
 	ErrTooLarge = errors.New("github file is over the size limit")
+
+	// ErrArchive is returned by GetTarball when the archive could not be read.
+	ErrArchive = errors.New("github archive could not be read")
 
 	// ErrBadCommit is returned when GitHub resolves a ref to something that is
 	// not a commit SHA.
@@ -433,16 +436,40 @@ func conditionalHeader(token, etag string) http.Header {
 	return header
 }
 
-// GetRawContent returns the content of the file at path and ref, reading at
-// most maxBytes. A longer file returns ErrTooLarge.
-func (c *Client) GetRawContent(ctx context.Context, token, owner, repo, ref, path string, maxBytes int64) ([]byte, error) {
+// GetTarball streams the gzip-compressed archive of the repository at ref to
+// read, following GitHub's redirect to the download. The archive is read within
+// the call.
+func (c *Client) GetTarball(ctx context.Context, token, owner, repo, ref string, read func(io.Reader) error) error {
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+token)
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/repos/{owner}/{repo}/tarball/{ref}",
+		Params: []string{owner, repo, ref}, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return transportError(ctx, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
+	}
+	if err := read(resp.Body); err != nil {
+		return fmt.Errorf("%w: %w", c.RecordError(span, ErrArchive), err)
+	}
+	return nil
+}
+
+// GetBlob returns the content of the Git blob sha, reading at most maxBytes. A
+// longer blob returns ErrTooLarge.
+func (c *Client) GetBlob(ctx context.Context, token, owner, repo, sha string, maxBytes int64) ([]byte, error) {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
 	header.Set("Accept", "application/vnd.github.raw+json")
 
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/repos/{owner}/{repo}/contents/{path}",
-		Params: []string{owner, repo, path}, Query: url.Values{"ref": {ref}}, Header: header,
+		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/repos/{owner}/{repo}/git/blobs/{sha}",
+		Params: []string{owner, repo, sha}, Header: header,
 	})
 	defer span.End()
 	if err != nil {
