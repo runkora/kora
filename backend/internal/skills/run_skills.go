@@ -160,6 +160,20 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 		}
 	}
 
+	s.capRun(ctx, tenantID, refs, manifests, limit, out)
+	for i, m := range ms {
+		if errs[i] == nil {
+			if err := s.loadRunFiles(ctx, m, indexes[i].head.SHA, byMarketplace[m.Slug], manifests, out); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// capRun marks, in refs order, each resolved skill whose manifest is missing
+// skill_unavailable and each that would take the run past limit bytes too_large.
+func (s *Service) capRun(ctx context.Context, tenantID string, refs []SkillRef, manifests map[SkillRef]*skillManifest, limit int64, out map[SkillRef]RunSkill) {
 	var total int64
 	for _, ref := range refs {
 		skill, ok := out[ref]
@@ -180,15 +194,6 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 		}
 		out[ref] = skill
 	}
-
-	for i, m := range ms {
-		if errs[i] == nil {
-			if err := s.loadRunFiles(ctx, m, indexes[i].head.SHA, byMarketplace[m.Slug], manifests, out); err != nil {
-				return nil, err
-			}
-		}
-	}
-	return out, nil
 }
 
 // loadRunFiles reads the files of each delivered skill of refs, all of m's in

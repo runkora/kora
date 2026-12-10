@@ -481,16 +481,9 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		}
 		return served{}, f.err()
 	}
-	// Redis lost the head this replica last served: with no failure recorded
-	// and the commit not dropped by any replica, it is served again within the
-	// grace while a check stores it anew.
-	if last, ok := s.lastHeads.Load(cacheKey(m, "head")); !cached && ok && last.(marketplaceHead).Source == m.source() {
-		dropped, err := s.cache.Dropped(ctx, m)
-		if err != nil {
+	if !cached {
+		if head, cached, err = s.lastHead(ctx, m); err != nil {
 			return served{}, err
-		}
-		if !dropped {
-			head, cached = last.(marketplaceHead), true
 		}
 	}
 	// Past the grace, or never read, the request waits for the check, so a
@@ -498,14 +491,34 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	if !cached || time.Since(head.SyncedAt) >= s.freshFor+staleGrace {
 		return s.check(ctx, m, head, cached)
 	}
-	// A person is served the commit they had while it is checked behind them.
+	s.checkBehind(ctx, m, head)
+	return served{head: head}, nil
+}
+
+// lastHead returns the head this replica last served for m after Redis lost
+// it, unless any replica has dropped the commit since. The caller has found
+// no failure recorded.
+func (s *Service) lastHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error) {
+	last, ok := s.lastHeads.Load(cacheKey(m, "head"))
+	if !ok || last.(marketplaceHead).Source != m.source() {
+		return marketplaceHead{}, false, nil
+	}
+	dropped, err := s.cache.Dropped(ctx, m)
+	if err != nil || dropped {
+		return marketplaceHead{}, false, err
+	}
+	return last.(marketplaceHead), true, nil
+}
+
+// checkBehind checks head in the background, so a person is served the
+// commit they had while it is checked.
+func (s *Service) checkBehind(ctx context.Context, m *Marketplace, head marketplaceHead) {
 	checkCtx := context.WithoutCancel(ctx)
 	s.background(func() {
 		if _, err := s.check(checkCtx, m, head, true); err != nil {
 			s.logger.Debug(checkCtx, "skill marketplace check failed", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 		}
 	})
-	return served{head: head}, nil
 }
 
 // Warm reads every Marketplace into the cache ahead of the first request,
