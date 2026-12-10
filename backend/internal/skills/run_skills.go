@@ -121,6 +121,16 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 	out := make(map[SkillRef]RunSkill, len(refs))
 	manifests := make(map[SkillRef]*skillManifest, len(refs))
 	for i, m := range ms {
+		var paths []string
+		var got []*skillManifest
+		if errs[i] == nil {
+			for _, ref := range byMarketplace[m.Slug] {
+				if _, ok := indexes[i].cat.find(ref.Path); ok {
+					paths = append(paths, ref.Path)
+				}
+			}
+			indexes[i], got, errs[i] = s.readManifests(ctx, m, indexes[i], paths)
+		}
 		if err := errs[i]; err != nil {
 			if !isMarketplaceFailure(err) {
 				return nil, err
@@ -130,19 +140,11 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 			}
 			continue
 		}
-		var paths []string
-		for _, ref := range byMarketplace[m.Slug] {
-			if summary, ok := indexes[i].cat.find(ref.Path); ok {
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Commit: indexes[i].head.SHA}
-				paths = append(paths, ref.Path)
-			}
-		}
-		got, err := s.cache.GetManifests(ctx, m, indexes[i].head.SHA, paths)
-		if err != nil {
-			return nil, err
-		}
 		for j, p := range paths {
-			manifests[SkillRef{Marketplace: m.Slug, Path: p}] = got[j]
+			ref := SkillRef{Marketplace: m.Slug, Path: p}
+			summary, _ := indexes[i].cat.find(p)
+			out[ref] = RunSkill{Marketplace: m.Slug, Path: p, Name: summary.Name, Commit: indexes[i].head.SHA}
+			manifests[ref] = got[j]
 		}
 	}
 

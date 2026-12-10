@@ -319,9 +319,23 @@ func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file s
 	return SkillFileContent{Path: file, Content: contents[0]}, nil
 }
 
+// readManifests returns the manifests of paths at sv's commit. Manifests
+// evicted before their commit's summaries are read again with one crawl,
+// whose commit is returned.
+func (s *Service) readManifests(ctx context.Context, m *Marketplace, sv served, paths []string) (served, []*skillManifest, error) {
+	got, err := s.cache.GetManifests(ctx, m, sv.head.SHA, paths)
+	if err != nil || !slices.Contains(got, nil) {
+		return sv, got, err
+	}
+	if sv, err = s.check(ctx, m, marketplaceHead{}, false); err != nil {
+		return served{}, nil, err
+	}
+	got, err = s.cache.GetManifests(ctx, m, sv.head.SHA, paths)
+	return sv, got, err
+}
+
 // skill returns the tenant's Marketplace, its served commit, and the summary
-// and manifest of the skill at path. Manifests evicted before their commit's
-// summaries are read again with a crawl.
+// and manifest of the skill at path.
 func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Marketplace, served, SkillSummary, skillManifest, error) {
 	m, ok := s.registry.Find(tenantID, slug)
 	if !ok {
@@ -338,14 +352,9 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 	if !ok {
 		return nil, served{}, SkillSummary{}, skillManifest{}, ErrSkillNotFound
 	}
-	manifests, err := s.cache.GetManifests(ctx, m, sv.head.SHA, []string{path})
+	sv, manifests, err := s.readManifests(ctx, m, sv, []string{path})
 	if err == nil && manifests[0] == nil {
-		if sv, err = s.check(ctx, m, marketplaceHead{}, false); err == nil {
-			manifests, err = s.cache.GetManifests(ctx, m, sv.head.SHA, []string{path})
-		}
-		if err == nil && manifests[0] == nil {
-			err = ErrGitHubFailure
-		}
+		err = ErrGitHubFailure
 	}
 	if err != nil {
 		return nil, served{}, SkillSummary{}, skillManifest{}, err

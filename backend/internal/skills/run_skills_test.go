@@ -108,6 +108,21 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 	}
 }
 
+// A manifest evicted before its commit's summaries is read again with one
+// crawl, and the run starts with the skill.
+func TestResolveRun_EvictedManifestCrawlsAgain(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newTestService(t, sampleRepo(), m)
+	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	delete(store.manifests, cacheKey(m, "skill", testSHA, "skills/pdf"))
+	got, err := svc.resolveRun(context.Background(), "example", []SkillRef{ref("skills/pdf"), ref("skills/docx")}, 0)
+	if err != nil || got[ref("skills/pdf")].Error != "" || got[ref("skills/pdf")].Files["forms.md"] != "forms" || crawler.crawls != 2 {
+		t.Errorf("resolveRun = %+v, %v after %d crawls, want pdf delivered after one more crawl", got, err, crawler.crawls)
+	}
+}
+
 // A file with mode 100755 in the tree is listed as executable.
 func TestResolveRun_Executable(t *testing.T) {
 	g := sampleRepo()
