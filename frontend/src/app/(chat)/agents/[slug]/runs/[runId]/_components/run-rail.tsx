@@ -400,8 +400,16 @@ export function notDeliveredReason(s: RunSkillView): string {
   switch (s.reason) {
     case 'marketplace_unavailable':
       return `Not delivered: ${s.marketplace} unreachable`;
+    case 'skill_unavailable':
+      return "Not delivered: the skill's files could not be read";
     case 'too_large':
       return "Not delivered: the run's skills passed the size limit";
+    case 'invalid_name':
+      return 'Not delivered: invalid skill name';
+    case 'invalid_path':
+      return 'Not delivered: invalid file path in the skill';
+    case 'duplicate_name':
+      return 'Not delivered: another skill has the same name';
     default:
       return 'Not delivered';
   }
@@ -487,6 +495,28 @@ export function deliveredLabel(bundles: RunBundleView[]): string {
 function Skills({ run }: { run: RunView }) {
   const bundles = run.record?.bundles ?? [];
   if (!bundles.length) return null;
+  // The run started with no skills: its bundles are listed by name, with nothing to open.
+  if (run.record?.skillsUnavailable) {
+    return (
+      <Stack gap="cozy">
+        <Label>Skills</Label>
+        <Stack direction="horizontal" align="start" gap="snug">
+          <NotDeliveredMark />
+          <Text size="caption" color="muted">
+            Skills could not be loaded for this run
+          </Text>
+        </Stack>
+        {bundles.map((b) => (
+          <Stack key={b.slug} direction="horizontal" align="center" gap="snug">
+            <Stack shrink style={{ width: 14 }} />
+            <Text size="supporting" truncate>
+              {b.name}
+            </Text>
+          </Stack>
+        ))}
+      </Stack>
+    );
+  }
   return (
     <Stack gap="cozy">
       <Label aside={deliveredLabel(bundles)}>Skills</Label>

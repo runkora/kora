@@ -49,8 +49,31 @@ describe('runBundles', () => {
     expect(notDeliveredReason({ ...skill, reason: 'too_large' })).toBe(
       "Not delivered: the run's skills passed the size limit",
     );
+    expect(notDeliveredReason({ ...skill, reason: 'skill_unavailable' })).toBe(
+      "Not delivered: the skill's files could not be read",
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'invalid_name' })).toBe(
+      'Not delivered: invalid skill name',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'invalid_path' })).toBe(
+      'Not delivered: invalid file path in the skill',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'duplicate_name' })).toBe(
+      'Not delivered: another skill has the same name',
+    );
     expect(notDeliveredReason(skill)).toBe('Not delivered');
     expect(notDeliveredReason({ ...skill, reason: 'something_new' })).toBe('Not delivered');
+  });
+
+  it('names a bundle by its slug when the run could not load its skills', () => {
+    const unavailable = {
+      bundles: [{ slug: 'code-review-kit', skills: [] }],
+      skills: [],
+      error: 'skills_unavailable',
+    };
+    expect(runBundles(unavailable)).toEqual([
+      { name: 'code-review-kit', slug: 'code-review-kit', skills: [] },
+    ]);
   });
 
   it('counts a skill in two bundles once', () => {
