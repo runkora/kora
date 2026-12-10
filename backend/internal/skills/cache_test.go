@@ -273,8 +273,8 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 		t.Errorf("keys = %v, want only the tenant-scoped keys", fake.ttls)
 	}
 	for _, key := range []string{"skill:" + testSHA + ":skills/pdf", "blob:" + testForms.SHA} {
-		if v := fake.vals["skills:tenant-a:team-skills:"+key]; !strings.HasPrefix(v, "\x1f\x8b") {
-			t.Errorf("%s is not gzip-compressed", key)
+		if v := fake.vals["skills:tenant-a:team-skills:"+key]; !strings.HasPrefix(v, "\x28\xb5\x2f\xfd") {
+			t.Errorf("%s is not zstd-compressed", key)
 		}
 	}
 	fake.mu.Unlock()
@@ -363,11 +363,7 @@ func TestCache_BlobBudget(t *testing.T) {
 	size := map[string]int64{}
 	for name, content := range contents {
 		files[name] = manifestFile{SkillFileInfo: SkillFileInfo{Path: name, Size: int64(len(content))}, SHA: blobSHA(content)}
-		data, err := gzipBytes([]byte(content))
-		if err != nil {
-			t.Fatal(err)
-		}
-		size[name] = int64(len(data))
+		size[name] = int64(len(compress([]byte(content))))
 	}
 	c, fake := newTestCache(t, time.Hour, time.Minute, size["a"]+size["c"])
 
@@ -499,10 +495,7 @@ func TestCache_BundleBudget(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
 	content := strings.Repeat("a", 10)
-	data, err := gzipBytes([]byte(content))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := compress([]byte(content))
 	c, fake := newTestCache(t, time.Hour, time.Minute, 1)
 	c.bundleBudget = int64(len(data))
 	a := manifestFile{SkillFileInfo: SkillFileInfo{Path: "a", Size: 10}, SHA: "a"}
