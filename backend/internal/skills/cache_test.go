@@ -405,6 +405,57 @@ func TestCache_BlobBudget(t *testing.T) {
 	}
 }
 
+// No blob outlives the head that holds its counter: a charge gives a head
+// without a lifetime one, and a blob gets at most the head's remaining
+// lifetime, so an expired counter never leaves charged bytes in Redis.
+func TestCache_BlobNeverOutlivesItsCounter(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	c, fake := newTestCache(t, time.Hour, time.Minute, 1<<20)
+	head := cacheKey(m, "head")
+	file := func(name string) manifestFile {
+		return manifestFile{SkillFileInfo: SkillFileInfo{Path: name, Size: int64(len(name))}, SHA: blobSHA(name)}
+	}
+
+	if err := c.SetBlob(ctx, m, "sha", file("a"), "a", false); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	if got := fake.ttls[head]; got != commitRetention*time.Hour {
+		t.Errorf("head created by a charge has TTL %v, want the commit retention", got)
+	}
+	if got := fake.ttls[cacheKey(m, "blob", file("a").SHA)]; got != commitRetention*time.Hour {
+		t.Errorf("blob TTL = %v, want the head's", got)
+	}
+	fake.ttls[head] = 10 * time.Minute
+	fake.mu.Unlock()
+
+	if err := c.SetBlob(ctx, m, "sha", file("b"), "b", false); err != nil {
+		t.Fatal(err)
+	}
+	// A blob already stored is kept no longer than the head either.
+	if err := c.SetBlob(ctx, m, "sha", file("a"), "a", true); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	for _, name := range []string{"a", "b"} {
+		if got := fake.ttls[cacheKey(m, "blob", file(name).SHA)]; got > 10*time.Minute {
+			t.Errorf("blob %s TTL = %v, want at most the head's remaining 10m", name, got)
+		}
+	}
+	// A head that lost its lifetime gets one back with the next charge.
+	fake.ttls[head] = 0
+	fake.mu.Unlock()
+	if err := c.SetBlob(ctx, m, "sha", file("c"), "c", false); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if got := fake.ttls[head]; got <= 0 || got > commitRetention*time.Hour {
+		t.Errorf("head TTL after a charge = %v, want a lifetime no longer than the retention", got)
+	}
+}
+
 // Bundled files count against their own budget, apart from browsed files.
 func TestCache_BundleBudget(t *testing.T) {
 	ctx := context.Background()

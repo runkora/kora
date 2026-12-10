@@ -252,12 +252,19 @@ func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manif
 		return fmt.Errorf("cache encode %q: %w", key, err)
 	}
 	rc := c.redis.Client()
-	stored, err := rc.SetNX(ctx, key, data, c.retention()).Result()
+	head := cacheKey(m, "head")
+	// No blob outlives the head that holds its counter, so expired counters
+	// never leave charged bytes behind.
+	ttl, err := c.headTTL(ctx, head)
+	if err != nil {
+		return err
+	}
+	stored, err := rc.SetNX(ctx, key, data, ttl).Result()
 	if err != nil {
 		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	if !stored {
-		if err := rc.PExpire(ctx, key, c.retention()).Err(); err != nil {
+		if err := rc.PExpire(ctx, key, ttl).Err(); err != nil {
 			return fmt.Errorf("cache keep %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 		}
 		return nil
@@ -266,12 +273,18 @@ func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manif
 	if limit == 0 {
 		return nil
 	}
-	head := cacheKey(m, "head")
-	used, err := rc.HIncrBy(ctx, head, field, int64(len(data))).Result()
+	// The counter keeps the lifetime the blob was given, so a head recreated
+	// by the charge expires with the blob.
+	var incr *redis.IntCmd
+	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
+		incr = p.HIncrBy(ctx, head, field, int64(len(data)))
+		p.PExpire(ctx, head, ttl)
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("cache budget %q: %w: %w", head, storage.ErrRedisUnavailable, err)
 	}
-	if used <= limit {
+	if used := incr.Val(); used <= limit {
 		return nil
 	}
 	_, err = rc.Pipelined(ctx, func(p redis.Pipeliner) error {
@@ -283,6 +296,19 @@ func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manif
 		return fmt.Errorf("cache budget %q: %w: %w", head, storage.ErrRedisUnavailable, err)
 	}
 	return nil
+}
+
+// headTTL returns the remaining lifetime of the head key, or the commit
+// retention for a head that has none, which the charge then gives it.
+func (c *Cache) headTTL(ctx context.Context, head string) (time.Duration, error) {
+	ttl, err := c.redis.Client().PTTL(ctx, head).Result()
+	if err != nil {
+		return 0, fmt.Errorf("cache ttl %q: %w: %w", head, storage.ErrRedisUnavailable, err)
+	}
+	if ttl > 0 {
+		return ttl, nil
+	}
+	return c.retention(), nil
 }
 
 // ExpireBlobs shortens the lifetime of the blobs of m with shas to ttl, for
