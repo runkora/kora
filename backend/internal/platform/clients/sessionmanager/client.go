@@ -148,10 +148,11 @@ type CreateSessionRequest struct {
 }
 
 // SessionSkill is one skill a run starts with. Files maps each path in the
-// skill folder to its content.
+// skill folder to its content; the paths in Executable are written executable.
 type SessionSkill struct {
-	Name  string            `json:"name"`
-	Files map[string]string `json:"files"`
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
 }
 
 // Writable reports whether session-manager writes s: its name is one path

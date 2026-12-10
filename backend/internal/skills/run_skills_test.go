@@ -46,13 +46,56 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	g := sampleRepo()
 	g.refErr = ghclient.ErrUnavailable
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, discard())
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got.Skills) != 2 || got.Skills[0].Error != SkillUnavailable || got.Skills[0].Files != nil {
 		t.Errorf("skills = %+v, want both marked unavailable", got.Skills)
+	}
+}
+
+// A skill that would pass the run cap is too_large; a later skill that fits is still delivered.
+func TestResolveRun_RunSkillBytes(t *testing.T) {
+	bs, _, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "a", Name: "A", Skills: []SkillRef{ref("skills/pdf"), ref("skills/docx"), ref("skills/xlsx")}, Source: declarative.SourceAPI})
+	uncapped, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf, docx, xlsx := uncapped.Skills[0].size(), uncapped.Skills[1].size(), uncapped.Skills[2].size()
+	if docx <= xlsx {
+		t.Fatalf("fixture: docx (%d) must be larger than xlsx (%d)", docx, xlsx)
+	}
+	bs.runSkillBytes = pdf + xlsx
+	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errs []string
+	for _, s := range got.Skills {
+		errs = append(errs, s.Error)
+	}
+	if !slices.Equal(errs, []string{"", SkillTooLarge, ""}) || got.Skills[1].Files != nil || len(got.Bundles[0].Skills) != 3 {
+		t.Errorf("skills = %+v, want docx too_large", got.Skills)
+	}
+}
+
+// A file with mode 100755 in the tree is listed as executable.
+func TestResolveRun_Executable(t *testing.T) {
+	g := sampleRepo()
+	g.files["skills/pdf/scripts/fill.sh"] = "#!/bin/sh\n"
+	script := blob("skills/pdf/scripts/fill.sh", "#!/bin/sh\n")
+	script.Mode = ghclient.ExecutableMode
+	g.tree = append(g.tree, script)
+	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
+	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pdf := got.Skills[0]; pdf.Files["scripts/fill.sh"] == "" || !slices.Equal(pdf.Executable, []string{"scripts/fill.sh"}) {
+		t.Errorf("pdf = %+v, want scripts/fill.sh executable", pdf)
 	}
 }
 

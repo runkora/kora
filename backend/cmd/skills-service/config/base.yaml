@@ -36,5 +36,9 @@ marketplace:
     fileCacheBytesPerMarketplace: 33554432 # 32 MiB
     bundleCacheBytesPerMarketplace: 134217728 # 128 MiB
 
+skills:
+  # A skill that would take a run's skills past it is not delivered, as too_large.
+  runSkillBytes: 8388608 # 8 MiB
+
 github:
   apiBaseURL: https://api.github.com

@@ -297,10 +297,11 @@ type CreateSessionRequest struct {
 }
 
 // SessionSkill is the wire form of one skill: its name and each file by path
-// in the skill folder.
+// in the skill folder, and the paths to write executable.
 type SessionSkill struct {
-	Name  string            `json:"name"`
-	Files map[string]string `json:"files"`
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
 }
 
 // RunGuardrails is the wire form of a run's guardrails.

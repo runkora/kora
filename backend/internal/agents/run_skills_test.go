@@ -27,7 +27,7 @@ func resolvedSkills() skillsclient.RunSkills {
 	return skillsclient.RunSkills{
 		Bundles: []skillsclient.RunBundle{{Slug: "review", Name: "Review", Skills: []skillsclient.SkillRef{{Marketplace: "m", Path: "skills/pdf"}}}},
 		Skills: []skillsclient.RunSkill{
-			{Marketplace: "m", Path: "skills/pdf", Name: "pdf", Commit: "c1", Bundles: []string{"review"}, Files: map[string]string{"SKILL.md": "body"}},
+			{Marketplace: "m", Path: "skills/pdf", Name: "pdf", Commit: "c1", Bundles: []string{"review"}, Files: map[string]string{"SKILL.md": "body", "run.sh": "true"}, Executable: []string{"run.sh"}},
 			{Marketplace: "down", Path: "skills/x", Bundles: []string{"review"}, Error: "marketplace_unavailable"},
 		},
 	}
@@ -51,14 +51,14 @@ func TestStartClaimed_DeliversSkills(t *testing.T) {
 		t.Fatalf("sessions = %d", len(sm.sessions))
 	}
 	got := sm.sessions[0].Skills
-	if len(got) != 1 || got[0].Name != "pdf" || got[0].Files["SKILL.md"] != "body" {
+	if len(got) != 1 || got[0].Name != "pdf" || got[0].Files["SKILL.md"] != "body" || !slices.Equal(got[0].Executable, []string{"run.sh"}) {
 		t.Errorf("session skills = %+v, want only the delivered pdf", got)
 	}
 	if !slices.Equal(resolver.bundles, []string{"review"}) {
 		t.Errorf("resolved bundles = %v", resolver.bundles)
 	}
 	stored := repo.runs[run.ID]
-	if strings.Contains(string(stored.Skills), "body") || !strings.Contains(string(stored.Skills), "marketplace_unavailable") {
+	if strings.Contains(string(stored.Skills), "body") || strings.Contains(string(stored.Skills), "run.sh") || !strings.Contains(string(stored.Skills), "marketplace_unavailable") {
 		t.Errorf("run skills = %s, want the record without files and with the undelivered skill", stored.Skills)
 	}
 	at := *repo.agentTypes["at-1"]

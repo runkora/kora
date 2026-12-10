@@ -62,7 +62,8 @@ type SkillRef struct {
 }
 
 // RunSkill is one skill of a run. Files maps each path in the skill folder to
-// its content. Error is set, and Files empty, for a skill not delivered.
+// its content, and Executable lists the paths with mode 100755. Error is set,
+// and Files empty, for a skill not delivered.
 type RunSkill struct {
 	Marketplace string            `json:"marketplace"`
 	Path        string            `json:"path"`
@@ -70,6 +71,7 @@ type RunSkill struct {
 	Commit      string            `json:"commit,omitempty"`
 	Bundles     []string          `json:"bundles"`
 	Files       map[string]string `json:"files,omitempty"`
+	Executable  []string          `json:"executable,omitempty"`
 	Error       string            `json:"error,omitempty"`
 }
 

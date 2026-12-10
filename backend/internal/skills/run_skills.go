@@ -13,6 +13,9 @@ import (
 // SkillUnavailable marks a skill whose Marketplace could not be read for a run.
 const SkillUnavailable = "marketplace_unavailable"
 
+// SkillTooLarge marks a skill that would take a run's skills past the run's byte cap.
+const SkillTooLarge = "too_large"
+
 // RunSkillsRequest is the body of POST /internal/v1/runs/skills.
 type RunSkillsRequest struct {
 	TenantID string   `json:"tenant_id"`
@@ -34,8 +37,8 @@ type RunBundle struct {
 }
 
 // RunSkill is one skill a run starts with. Files maps each path in the skill
-// folder to its content, SKILL.md included. A skill whose Marketplace cannot
-// be read carries Error and no files.
+// folder to its content, SKILL.md included, and Executable lists the paths
+// with mode 100755. A skill not delivered carries Error and no files.
 type RunSkill struct {
 	Marketplace string            `json:"marketplace"`
 	Path        string            `json:"path"`
@@ -43,11 +46,22 @@ type RunSkill struct {
 	Commit      string            `json:"commit,omitempty"`
 	Bundles     []string          `json:"bundles"`
 	Files       map[string]string `json:"files,omitempty"`
+	Executable  []string          `json:"executable,omitempty"`
 	Error       string            `json:"error,omitempty"`
+}
+
+// size is the uncompressed bytes of the skill's files.
+func (s RunSkill) size() int64 {
+	var n int64
+	for _, body := range s.Files {
+		n += int64(len(body))
+	}
+	return n
 }
 
 // ResolveRun resolves the bundles of a run to their skills. A missing bundle,
 // a removed Marketplace and a skill the Marketplace no longer serves are left out.
+// Skills count against runSkillBytes in bundle then skill order.
 func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error) {
 	all, err := s.store.ListBundles(ctx, tenantID)
 	if err != nil {
@@ -73,6 +87,7 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
+	s.capRunSkills(refs, resolved)
 	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
 	for _, ref := range refs {
 		if skill, ok := resolved[ref]; ok {
@@ -90,6 +105,23 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 		out.Bundles = append(out.Bundles, rb)
 	}
 	return out, nil
+}
+
+// capRunSkills marks SkillTooLarge each skill, in refs order, that would take the run past runSkillBytes.
+func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunSkill) {
+	var total int64
+	for _, ref := range refs {
+		skill, ok := resolved[ref]
+		if !ok || skill.Error != "" {
+			continue
+		}
+		if size := skill.size(); over(total+size, s.runSkillBytes) {
+			skill.Files, skill.Executable, skill.Error = nil, nil, SkillTooLarge
+			resolved[ref] = skill
+		} else {
+			total += size
+		}
+	}
 }
 
 // resolveRun reads every file of each ref at its Marketplace's served commit,
@@ -127,7 +159,13 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 				for path, body := range content.Files {
 					files[path] = body
 				}
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Commit: head.SHA, Files: files}
+				var executable []string
+				for _, f := range content.Skill.Files {
+					if _, ok := files[f.Path]; ok && f.Executable {
+						executable = append(executable, f.Path)
+					}
+				}
+				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Commit: head.SHA, Files: files, Executable: executable}
 			}
 		}
 	}
