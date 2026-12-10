@@ -308,11 +308,11 @@ func TestService_DescribeFailedAndRemovedMarketplaces(t *testing.T) {
 	}
 }
 
-// Bundled skills are cached outside the browse budget, on a new commit and on
-// a browse of a bundled skill.
+// Bundled files are cached outside the browse budget when a crawl stores a
+// new commit, and a browse then reads them from the cache.
 func TestService_BundledFillsSkipTheBrowseBudget(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
-	svc, _, store := newTestService(t, sampleRepo(), m)
+	svc, crawler, store := newTestService(t, sampleRepo(), m)
 	svc.background = inPlace
 	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf", "skills/missing"}}
 	store.full = true
@@ -320,29 +320,20 @@ func TestService_BundledFillsSkipTheBrowseBudget(t *testing.T) {
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	want := cacheKey(m, "skill", testSHA, "skills/pdf")
+	want := cacheKey(m, "blob", blobSHA("forms"))
 	if keys := store.bundledKeys(); !slices.Equal(keys, []string{want}) {
 		t.Errorf("filled on the crawl = %v, want %v", keys, want)
 	}
-	if _, err := svc.GetSkill(context.Background(), "example", "team-skills", "skills/docx"); err != nil {
-		t.Fatal(err)
+	fetches := crawler.fileFetches
+	if file, err := svc.GetSkillFile(context.Background(), "example", "team-skills", "skills/pdf", "forms.md"); err != nil || file.Content != "forms" {
+		t.Fatalf("GetSkillFile = %+v, %v", file, err)
 	}
-	if keys := store.bundledKeys(); len(keys) != 1 {
-		t.Errorf("a browse of an unbundled skill over the budget cached %v", keys)
-	}
-
-	store.mu.Lock()
-	delete(store.skills, want)
-	store.mu.Unlock()
-	if _, err := svc.GetSkill(context.Background(), "example", "team-skills", "skills/pdf"); err != nil {
-		t.Fatal(err)
-	}
-	if keys := store.bundledKeys(); len(keys) != 2 || keys[1] != want {
-		t.Errorf("a browse of a bundled skill over the budget cached %v, want it filled again", keys)
+	if crawler.fileFetches != fetches {
+		t.Error("a browse of a bundled file read GitHub again")
 	}
 }
 
-// Bundled skills past the bundle budget are served and not cached.
+// Bundled files past the bundle budget are served and not cached.
 func TestService_BundleBudgetSpent(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
@@ -353,17 +344,18 @@ func TestService_BundleBudgetSpent(t *testing.T) {
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	skill, err := svc.GetSkill(context.Background(), "example", "team-skills", "skills/pdf")
-	if err != nil || skill.Content == "" {
-		t.Fatalf("GetSkill = %+v, %v, want it served", skill, err)
+	files, _, err := svc.bundledFiles(context.Background(), m, testSHA, "skills/pdf")
+	if err != nil || files["forms.md"] != "forms" {
+		t.Fatalf("bundledFiles = %v, %v, want them served", files, err)
 	}
 	if keys := store.bundledKeys(); len(keys) != 0 {
 		t.Errorf("cached past the bundle budget: %v", keys)
 	}
 }
 
-// A new commit shortens the previous commit's bundled skill keys.
-func TestService_NewCommitExpiresPreviousBundledSkills(t *testing.T) {
+// A new commit shortens the life of the bundled files only the previous
+// commit holds, and keeps the ones both hold.
+func TestService_NewCommitExpiresPreviousBundledFiles(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
 	svc.background = inPlace
@@ -375,11 +367,16 @@ func TestService_NewCommitExpiresPreviousBundledSkills(t *testing.T) {
 		t.Errorf("a first crawl expired %v", store.expired)
 	}
 	store.moveCommit(m, "old")
+	store.mu.Lock()
+	old := store.manifests[cacheKey(m, "skill", "old", "skills/pdf")]
+	old.Files = append(slices.Clone(old.Files), manifestFile{SkillFileInfo: SkillFileInfo{Path: "gone.md"}, SHA: "gone"})
+	store.manifests[cacheKey(m, "skill", "old", "skills/pdf")] = old
+	store.mu.Unlock()
 	store.expire(m, func(h *marketplaceHead) { h.RefETag = "" })
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"old skills/pdf"}; !slices.Equal(store.expired, want) {
+	if want := []string{"gone"}; !slices.Equal(store.expired, want) {
 		t.Errorf("expired = %v, want %v", store.expired, want)
 	}
 }
@@ -415,7 +412,7 @@ func TestService_FillBundled(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
 	svc.fillBundled(context.Background(), "example", []SkillRef{ref("skills/pdf"), ref("skills/none"), {Marketplace: "removed", Path: "x"}})
-	if keys := store.bundledKeys(); !slices.Equal(keys, []string{cacheKey(m, "skill", testSHA, "skills/pdf")}) {
+	if keys := store.bundledKeys(); !slices.Equal(keys, []string{cacheKey(m, "blob", blobSHA("forms"))}) {
 		t.Errorf("filled %v", keys)
 	}
 	svc.fillBundled(context.Background(), "example", []SkillRef{ref("skills/pdf")})

@@ -2,7 +2,7 @@ package skills
 
 import (
 	"context"
-	"maps"
+	"errors"
 	"net/http"
 	"slices"
 
@@ -151,45 +151,53 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 			continue
 		}
 		head := indexes[i].head
-		for _, indexed := range indexes[i].cat.index {
-			ref := SkillRef{Marketplace: m.Slug, Path: indexed.Path}
-			if !slices.Contains(byMarketplace[m.Slug], ref) {
+		for _, ref := range byMarketplace[m.Slug] {
+			summary, ok := indexes[i].cat.find(ref.Path)
+			if !ok {
 				continue
 			}
-			content, err := s.bundledContent(ctx, m, head, indexed)
+			files, executable, err := s.bundledFiles(ctx, m, head.SHA, ref.Path)
 			switch {
 			case err != nil && !isMarketplaceFailure(err):
 				return nil, err
 			case err != nil:
-				s.logBundleFailure(ctx, "failed to read a skill for a run", m, indexed.Path, err)
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Error: skillUnavailable}
+				s.logBundleFailure(ctx, "failed to read a skill for a run", m, ref.Path, err)
+				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Error: skillUnavailable}
 			default:
-				files := map[string]string{skillFileName: content.Content}
-				maps.Copy(files, content.Files)
-				var executable []string
-				for _, f := range content.Skill.Files {
-					if _, ok := files[f.Path]; ok && f.Executable {
-						executable = append(executable, f.Path)
-					}
-				}
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Commit: head.SHA, Files: files, Executable: executable}
+				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Commit: head.SHA, Files: files, Executable: executable}
 			}
 		}
 	}
 	return out, nil
 }
 
-// bundledContent is every file of a bundled skill at head, from the cache or a
-// shared fill against the bundle budget.
-func (s *Service) bundledContent(ctx context.Context, m *Marketplace, head marketplaceHead, skill indexedSkill) (skillContent, error) {
-	cached, ok, err := s.cache.GetSkill(ctx, m, head.SHA, skill.Path)
+// errManifestMissing is a skill whose manifest was evicted before its commit's summaries.
+var errManifestMissing = errors.New("skill manifest not cached")
+
+// bundledFiles is every file of a bundled skill at commit sha, SKILL.md
+// included, and the executable ones, from the cache or a shared fill against
+// the bundle budget.
+func (s *Service) bundledFiles(ctx context.Context, m *Marketplace, sha, path string) (map[string]string, []string, error) {
+	manifests, err := s.cache.GetManifests(ctx, m, sha, []string{path})
 	if err != nil {
-		return skillContent{}, err
+		return nil, nil, err
 	}
-	if ok && cached.Limits == head.Limits {
-		return cached, nil
+	man := manifests[0]
+	if man == nil {
+		return nil, nil, errManifestMissing
 	}
-	return s.fillShared(ctx, m, head, skill, true)
+	files, err := s.readFiles(ctx, m, sha, path, man.Files, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	files[skillFileName] = man.Content
+	var executable []string
+	for _, f := range man.Files {
+		if _, ok := files[f.Path]; ok && f.Executable {
+			executable = append(executable, f.Path)
+		}
+	}
+	return files, executable, nil
 }
 
 // runSkillResolver resolves a run's bundles. *BundleService implements it.
