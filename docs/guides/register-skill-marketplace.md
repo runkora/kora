@@ -85,7 +85,7 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 `kora-builder` and the roles above it hold `skills:bundles:write`. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
 
-A bundle holds up to 50 skills. kora caches the files of every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. A file that the new commit also holds is kept. The other bundled files of the commit served before are dropped 15 minutes after the new commit is read.
+A bundle holds up to 50 skills.
 
 ### Skills in runs
 
@@ -103,10 +103,11 @@ Platform teams can cap how much of each repository kora reads with `skillsServic
 | `filesPerSkill` | 500 | Files listed per skill |
 | `bytesPerFile` | 128 KiB | The size of one file |
 | `skillMdBytesPerMarketplace` | 8 MiB | Every `SKILL.md` in a marketplace together |
-| `fileCacheBytesPerMarketplace` | 32 MiB | Browsed files cached per marketplace commit. A file past it is still served, without caching |
-| `bundleCacheBytesPerMarketplace` | 128 MiB | Bundled files cached per marketplace commit. A file past it is still served, without caching |
+| `bytesPerTenant` | 512 MiB | Skill files of every marketplace of one tenant together. A new commit past it is not read, and the commit served before it stays served |
+| `archiveBytes` | 256 MiB | Skill files read from one commit's tarball. Files past it are read one by one |
+| `fallbackReads` | 500 | Files read one by one after a tarball past `archiveBytes`. A commit with more is not read, and the commit served before it stays served |
 
-kora caches each marketplace for 12 hours, then checks whether its branch has a new commit. It only reads the repository again when it does. For one more hour, a request is served the cached commit while the check runs. After that hour, a request waits for the check. A file that several commits hold is cached and counted once.
+kora checks each marketplace's branch for a new commit every 10 minutes. On a new commit it reads only the files the tenant does not already hold, and caches every file of every skill. A request is served the cached commit while a check runs. When no check has succeeded for an hour past the interval, a request waits for the check. A file that several commits or marketplaces of one tenant hold is cached once for that tenant. The interval is `marketplace.checkIntervalSecs` (600), set under `skillsService.configOverrides` with the module `cmd/skills-service`.
 
 ## Reference
 
