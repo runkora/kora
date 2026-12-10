@@ -212,21 +212,28 @@ func (c *Cache) GetManifests(ctx context.Context, m *Marketplace, sha string, pa
 	return out, nil
 }
 
-// HasBlobs reports which of shas the tenant holds, in one round trip.
+// existsBatch is the most EXISTS one pipeline sends, so a large commit does
+// not hold every command in memory at once.
+const existsBatch = 1000
+
+// HasBlobs reports which of shas the tenant holds, in pipelines of existsBatch.
 func (c *Cache) HasBlobs(ctx context.Context, tenantID string, shas []string) ([]bool, error) {
-	cmds := make([]*redis.IntCmd, len(shas))
-	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		for i, sha := range shas {
-			cmds[i] = p.Exists(ctx, tenantKey(tenantID, "blob", sha))
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("cache check %d blobs: %w: %w", len(shas), storage.ErrRedisUnavailable, err)
-	}
 	out := make([]bool, len(shas))
-	for i, cmd := range cmds {
-		out[i] = cmd.Val() > 0
+	for start := 0; start < len(shas); start += existsBatch {
+		batch := shas[start:min(start+existsBatch, len(shas))]
+		cmds := make([]*redis.IntCmd, len(batch))
+		_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
+			for i, sha := range batch {
+				cmds[i] = p.Exists(ctx, tenantKey(tenantID, "blob", sha))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("cache check %d blobs: %w: %w", len(shas), storage.ErrRedisUnavailable, err)
+		}
+		for i, cmd := range cmds {
+			out[start+i] = cmd.Val() > 0
+		}
 	}
 	return out, nil
 }

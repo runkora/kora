@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/semaphore"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -90,11 +91,23 @@ type Crawler struct {
 	github githubReader
 	limits Limits
 	logger logging.Logger
+	// reads bounds the blob reads in flight across the process.
+	reads *semaphore.Weighted
+	// ingests bounds the crawls in flight across the process, so a Redis
+	// that lost every tenant does not start one crawl per Marketplace at once.
+	ingests *semaphore.Weighted
 }
+
+const (
+	// globalReads bounds the blob reads in flight on one replica.
+	globalReads = 50
+	// globalIngests bounds the crawls in flight on one replica.
+	globalIngests = 4
+)
 
 // NewCrawler returns a Crawler bounded by limits.
 func NewCrawler(github githubReader, limits Limits, logger logging.Logger) *Crawler {
-	return &Crawler{github: github, limits: limits, logger: logger}
+	return &Crawler{github: github, limits: limits, logger: logger, reads: semaphore.NewWeighted(globalReads), ingests: semaphore.NewWeighted(globalIngests)}
 }
 
 const (
@@ -104,8 +117,11 @@ const (
 	// maxArchiveEntries bounds the tar entries one crawl reads. A crawl whose
 	// archive passes it reads the rest of its files one by one.
 	maxArchiveEntries = 100_000
-	// archiveCeiling times ArchiveBytes bounds the whole decompressed tarball.
+	// archiveCeiling times ArchiveBytes bounds the whole decompressed tarball,
+	// and times maxArchiveEntries every entry of it.
 	archiveCeiling = 8
+	// maxArchiveStream bounds the whole decompressed tarball whatever ArchiveBytes is.
+	maxArchiveStream = 8 << 30
 	// blobBatchBytes is how much content a crawl holds before it stores it.
 	blobBatchBytes = 4 << 20
 )
@@ -120,6 +136,10 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 	if err != nil {
 		return skillList{}, err
 	}
+	if err = c.ingests.Acquire(ctx, 1); err != nil {
+		return skillList{}, err
+	}
+	defer c.ingests.Release(1)
 	tree, _, err := c.github.GetTree(ctx, token, m.Owner, m.Repo, sha, "")
 	if err != nil {
 		return skillList{}, fmt.Errorf("read tree of %s/%s@%s: %w", m.Owner, m.Repo, sha, err)
@@ -323,12 +343,9 @@ func (c *Crawler) readBlobs(ctx context.Context, token string, m *Marketplace, t
 	g.SetLimit(perCrawlFetches)
 	for _, f := range todo {
 		g.Go(func() error {
-			data, err := c.github.GetBlob(gctx, token, m.Owner, m.Repo, f.SHA, f.Size)
+			data, err := c.readBlob(gctx, token, m, f)
 			if err != nil {
 				return err
-			}
-			if gitBlobSHA(data) != f.SHA {
-				return fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 			}
 			return store(f, data)
 		})
@@ -346,13 +363,16 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 		if err != nil {
 			return err
 		}
-		// The bounds count the entries a crawl wants, so files outside the skill
-		// folders cannot trip them. The whole stream has a ceiling of
-		// archiveCeiling times ArchiveBytes, which bounds the work padding costs.
-		tr := tar.NewReader(&boundedReader{r: zr, limit: archiveCeiling * c.limits.ArchiveBytes})
-		var entries int
+		// The wanted bounds count the skill files a crawl wants, so padding
+		// outside the skill folders cannot trip them; the stream and entry
+		// ceilings bound the work padding costs.
+		tr := tar.NewReader(&boundedReader{r: zr, limit: streamCeiling(c.limits.ArchiveBytes)})
+		var all, entries int
 		var bytes int64
 		for {
+			if all++; all > maxArchiveEntries*archiveCeiling {
+				return fmt.Errorf("%w: over %d entries", errArchiveTooLarge, maxArchiveEntries*archiveCeiling)
+			}
 			h, err := tr.Next()
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -360,16 +380,15 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			if err != nil {
 				return err
 			}
-			// Links, devices and anything else not a regular file are skipped
-			// before their body is read.
-			_, rel, ok := strings.Cut(h.Name, "/")
-			f, wanted := want[rel]
-			if !ok || !wanted || h.Typeflag != tar.TypeReg {
+			rel, f, ok := wantedEntry(h, want)
+			if !ok {
 				continue
 			}
-			if entries, bytes = entries+1, bytes+h.Size; entries > maxArchiveEntries || over(bytes, c.limits.ArchiveBytes) {
+			entries++
+			if entries > maxArchiveEntries || (c.limits.ArchiveBytes > 0 && h.Size > c.limits.ArchiveBytes-bytes) {
 				return fmt.Errorf("%w: over %d entries or %d bytes of skill files", errArchiveTooLarge, maxArchiveEntries, c.limits.ArchiveBytes)
 			}
+			bytes += h.Size
 			if h.Size != f.Size {
 				continue
 			}
@@ -385,6 +404,24 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			}
 		}
 	})
+}
+
+// wantedEntry returns the path below the archive's top folder and the file of
+// want an entry holds. Links, devices and anything else not a regular file
+// are never wanted, so their body is skipped unread.
+func wantedEntry(h *tar.Header, want map[string]manifestFile) (string, manifestFile, bool) {
+	_, rel, ok := strings.Cut(h.Name, "/")
+	f, wanted := want[rel]
+	return rel, f, ok && wanted && h.Typeflag == tar.TypeReg
+}
+
+// streamCeiling is the most decompressed tarball a crawl reads: archiveCeiling
+// times archiveBytes, never more than maxArchiveStream.
+func streamCeiling(archiveBytes int64) int64 {
+	if archiveBytes <= 0 || archiveBytes > maxArchiveStream/archiveCeiling {
+		return maxArchiveStream
+	}
+	return archiveCeiling * archiveBytes
 }
 
 // boundedReader fails with errArchiveTooLarge once more than limit bytes are
@@ -575,6 +612,16 @@ func (c *Crawler) FetchBlob(ctx context.Context, m *Marketplace, f manifestFile)
 	if err != nil {
 		return nil, err
 	}
+	return c.readBlob(ctx, token, m, f)
+}
+
+// readBlob reads one file by its blob SHA, within the process's read bound,
+// and checks it hashes to the SHA.
+func (c *Crawler) readBlob(ctx context.Context, token string, m *Marketplace, f manifestFile) ([]byte, error) {
+	if err := c.reads.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	defer c.reads.Release(1)
 	data, err := c.github.GetBlob(ctx, token, m.Owner, m.Repo, f.SHA, f.Size)
 	if err != nil {
 		return nil, fmt.Errorf("read blob %s of %s/%s: %w", f.SHA, m.Owner, m.Repo, err)

@@ -259,6 +259,14 @@ func TestCrawl_ArchiveBounds(t *testing.T) {
 		}
 		return tarball(valid, extra)
 	}
+	// Empty entries outside the skill folders, past the cap on every entry.
+	flood := func() io.Reader {
+		extra := make([]*tar.Header, maxArchiveEntries*archiveCeiling+1)
+		for i := range extra {
+			extra[i] = &tar.Header{Name: "top/pad", Typeflag: tar.TypeReg}
+		}
+		return tarball(valid, extra)
+	}
 	for _, tc := range []struct {
 		name          string
 		archive       func() io.Reader
@@ -268,6 +276,7 @@ func TestCrawl_ArchiveBounds(t *testing.T) {
 		wantErr       error
 	}{
 		{name: "padding past the entry bound", archive: padding, archiveBytes: 64 << 20, fallbackReads: 100},
+		{name: "entry flood with no byte bound", archive: flood, fallbackReads: 100, reads: maxBlobReads + 1},
 		{name: "decompression bomb", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 100, reads: maxBlobReads + 1},
 		{name: "skill files past ArchiveBytes", archive: func() io.Reader { return tarball(valid, nil) }, archiveBytes: 1, fallbackReads: 100, reads: maxBlobReads + 1},
 		{name: "fallback past FallbackReads", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 10, wantErr: errArchiveLimit},
@@ -289,6 +298,15 @@ func TestCrawl_ArchiveBounds(t *testing.T) {
 				t.Errorf("Crawl = %v, %v, want every file", list.Skills, err)
 			}
 		})
+	}
+}
+
+// The stream ceiling holds with no archiveBytes and never overflows.
+func TestStreamCeiling(t *testing.T) {
+	for in, want := range map[int64]int64{0: maxArchiveStream, 1 << 20: archiveCeiling << 20, 1 << 62: maxArchiveStream} {
+		if got := streamCeiling(in); got != want {
+			t.Errorf("streamCeiling(%d) = %d, want %d", in, got, want)
+		}
 	}
 }
 

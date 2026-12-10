@@ -275,7 +275,8 @@
                 "integer",
                 "null"
               ],
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 1073741824
             },
             "fallbackReads": {
               "type": [
@@ -289,7 +290,8 @@
                 "integer",
                 "null"
               ],
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 17179869184
             }
           }
         }
