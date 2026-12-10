@@ -207,8 +207,7 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	m := testMarketplace(t, "tenant-a", "team-skills")
 
 	head := marketplaceHead{Source: m.source(), SHA: testSHA, SkillCount: 1, RefETag: `"r"`}
-	search := map[string][]string{"skills/pdf": {"pdf", "pdf", "", "use pypdf"}}
-	if err := cache.SetCrawl(ctx, m, head, testIndex, search); err != nil {
+	if err := cache.SetCrawl(ctx, m, head, testIndex, []string{"use pypdf"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.SetFailure(ctx, m, crawlFailure{Source: m.source(), Transient: true}); err != nil {
@@ -222,7 +221,7 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	want := map[string]time.Duration{
 		"skills:tenant-a:team-skills:head":                             commitRetention * time.Hour,
 		"skills:tenant-a:team-skills:index:" + testSHA:                 commitRetention * time.Hour,
-		"skills:tenant-a:team-skills:search:" + testSHA:                commitRetention * time.Hour,
+		"skills:tenant-a:team-skills:bodies:" + testSHA:                commitRetention * time.Hour,
 		"skills:tenant-a:team-skills:skill:" + testSHA + ":skills/pdf": commitRetention * time.Hour,
 		"skills:tenant-a:team-skills:failure":                          time.Minute,
 	}
@@ -243,11 +242,11 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	if got, ok, err := cache.GetHead(ctx, m); err != nil || !ok || got != head {
 		t.Errorf("GetHead = %+v, %v, %v", got, ok, err)
 	}
-	if got, ok, err := cache.GetIndex(ctx, m, testSHA); err != nil || !ok || len(got) != 1 || got[0].Size != 4 || len(got[0].Files) != 1 {
-		t.Errorf("GetIndex = %+v, %v, %v", got, ok, err)
+	if got, ok, err := cache.GetCatalog(ctx, m, testSHA); err != nil || !ok || len(got.index) != 1 || got.index[0].Size != 4 || len(got.index[0].Files) != 1 {
+		t.Errorf("GetCatalog = %+v, %v, %v", got, ok, err)
 	}
-	if got, ok, err := cache.GetSearch(ctx, m, testSHA); err != nil || !ok || got["skills/pdf"][3] != "use pypdf" {
-		t.Errorf("GetSearch = %+v, %v, %v", got, ok, err)
+	if got, ok, err := cache.GetBodies(ctx, m, testSHA); err != nil || !ok || !slices.Equal(got, []string{"use pypdf"}) {
+		t.Errorf("GetBodies = %+v, %v, %v", got, ok, err)
 	}
 	if got, ok, err := cache.GetSkill(ctx, m, testSHA, "skills/pdf"); err != nil || !ok || got.Content != "body" || got.Files["forms.md"] != "forms" {
 		t.Errorf("GetSkill = %+v, %v, %v", got, ok, err)
@@ -269,7 +268,7 @@ func TestCache_CorruptEntryIsAMiss(t *testing.T) {
 	fake.vals["skills:tenant-a:team-skills:index:sha"] = "{not json"
 	fake.vals["skills:tenant-a:team-skills:skill:sha:p"] = "not gzip"
 	fake.mu.Unlock()
-	if _, ok, err := cache.GetIndex(context.Background(), m, "sha"); ok || err != nil {
+	if _, ok, err := cache.GetCatalog(context.Background(), m, "sha"); ok || err != nil {
 		t.Errorf("corrupt index = %v, %v, want a miss", ok, err)
 	}
 	if _, ok, err := cache.GetSkill(context.Background(), m, "sha", "p"); ok || err != nil {
@@ -366,14 +365,14 @@ func TestCache_KeepCommitResetsRetention(t *testing.T) {
 	c, fake := newTestCache(t, time.Hour, time.Minute, 1<<20)
 	m := testMarketplace(t, "example", "team-skills")
 	head := marketplaceHead{Source: m.source(), SHA: testSHA}
-	if err := c.SetCrawl(ctx, m, head, testIndex, map[string][]string{}); err != nil {
+	if err := c.SetCrawl(ctx, m, head, testIndex, []string{""}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.SetSkill(ctx, m, testSHA, "skills/pdf", skillContent{Content: "body"}); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
-	keys := []string{cacheKey(m, "head"), cacheKey(m, "index", testSHA), cacheKey(m, "search", testSHA), cacheKey(m, "skill", testSHA, "skills/pdf")}
+	keys := []string{cacheKey(m, "head"), cacheKey(m, "index", testSHA), cacheKey(m, "bodies", testSHA), cacheKey(m, "skill", testSHA, "skills/pdf")}
 	for _, key := range keys {
 		fake.ttls[key] = time.Minute
 	}
@@ -398,7 +397,7 @@ func TestCache_KeepCommitResetsRetention(t *testing.T) {
 	fake.mu.Unlock()
 
 	// A crawl of the same commit keeps its skills as long as their counter.
-	if err := c.SetCrawl(ctx, m, head, testIndex, map[string][]string{}); err != nil {
+	if err := c.SetCrawl(ctx, m, head, testIndex, []string{""}); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()

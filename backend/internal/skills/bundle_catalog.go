@@ -37,7 +37,7 @@ func (s *Service) describe(ctx context.Context, tenantID string, refs []SkillRef
 			}
 			continue
 		}
-		for _, indexed := range indexes[i].index {
+		for _, indexed := range indexes[i].cat.index {
 			ref := SkillRef{Marketplace: m.Slug, Path: indexed.Path}
 			if !slices.Contains(byMarketplace[m.Slug], ref) {
 				continue
@@ -74,7 +74,7 @@ func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []Skill
 	for _, m := range ms {
 		sv, err := s.head(ctx, m)
 		if err == nil {
-			sv, err = s.withIndex(ctx, m, sv, false)
+			sv, err = s.withCatalog(ctx, m, sv)
 		}
 		if err != nil {
 			s.logBundleFailure(ctx, "failed to read a marketplace for a bundle fill", m, "", err)
@@ -111,7 +111,7 @@ func (s *Service) fillCommit(ctx context.Context, m *Marketplace, sv served, pre
 // fillPaths fills each path of sv's index that is not cached at its commit. A
 // skill past the commit's bundle budget is left to be read on each use.
 func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, paths []string) {
-	for _, skill := range sv.index {
+	for _, skill := range sv.cat.index {
 		if !slices.Contains(paths, skill.Path) {
 			continue
 		}
