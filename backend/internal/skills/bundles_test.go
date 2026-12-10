@@ -575,7 +575,7 @@ func TestBundleAPI_ScopeDenied(t *testing.T) {
 
 func TestInternalBundles_OnlyKoraAgents(t *testing.T) {
 	f := newBundleFixture(t, true, Bundle{TenantID: "example", Slug: "b", Source: declarative.SourceAPI}, Bundle{TenantID: "example", Slug: "a", Source: declarative.SourceAPI})
-	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
+	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: agentsComponent}
 	var got BundleSlugsResponse
 	if code := f.do(http.MethodGet, "/internal/v1/bundles?tenant=example", agents, nil, &got); code != http.StatusOK || !slices.Equal(got.Bundles, []string{"a", "b"}) {
 		t.Errorf("kora-agents = %d %+v", code, got)

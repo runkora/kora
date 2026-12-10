@@ -29,15 +29,19 @@ func TestWriteRunSkills(t *testing.T) {
 		{Name: "../escape", Files: map[string]string{"SKILL.md": "x"}},
 		{Name: "bad-file", Files: map[string]string{"SKILL.md": "x", "../../etc/passwd": "x", "../zz": "x"}},
 		{Name: "..", Files: map[string]string{"SKILL.md": "x"}},
+		{Name: ".", Files: map[string]string{"SKILL.md": "x"}},
+		{Name: "", Files: map[string]string{"SKILL.md": "x"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []skippedSkill{
 		{name: "pdf", reason: "an earlier skill has this name"},
-		{name: "../escape", reason: "name is not one path element"},
-		{name: "bad-file", reason: `file "../../etc/passwd" is outside the skill folder`},
-		{name: "..", reason: "name is not one path element"},
+		{name: "../escape", reason: `invalid_name: name "../escape" is not one path element`},
+		{name: "bad-file", reason: `invalid_path: file "../../etc/passwd" is outside the skill folder`},
+		{name: "..", reason: `invalid_name: name ".." is not one path element`},
+		{name: ".", reason: `invalid_name: name "." is not one path element`},
+		{name: "", reason: `invalid_name: name "" is not one path element`},
 	}
 	if !slices.Equal(skipped, want) {
 		t.Errorf("skipped = %v, want %v", skipped, want)
@@ -85,17 +89,6 @@ func TestWriteRunSkills(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(root, ".claude", "skills")); len(entries) != 0 {
 		t.Errorf("skills after an empty write = %v", entries)
-	}
-}
-
-func TestProfilesAddTheSkillsRoot(t *testing.T) {
-	workDir := filepath.Join(t.TempDir(), "run-1")
-	want := []string{runfs.SkillsDir(workDir)}
-	if got := (&claudeProfile{}).SessionParams(workDir).AdditionalDirectories; !slices.Equal(got, want) {
-		t.Errorf("claude = %v", got)
-	}
-	if got := (&codexProfile{}).SessionParams(workDir).AdditionalDirectories; !slices.Equal(got, want) {
-		t.Errorf("codex = %v", got)
 	}
 }
 

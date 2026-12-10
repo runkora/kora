@@ -10,11 +10,13 @@ import (
 
 // The run resolution API (docs/adr/2026-11-26-skill-bundles.md, Decision 5).
 
-// SkillUnavailable marks a skill whose Marketplace could not be read for a run.
-const SkillUnavailable = "marketplace_unavailable"
-
-// SkillTooLarge marks a skill that would take a run's skills past the run's byte cap.
-const SkillTooLarge = "too_large"
+// Why a skill is not delivered to a run: its Marketplace could not be read, its
+// own files could not be read, or it would take the run past runSkillBytes.
+const (
+	skillMarketplaceUnavailable = codeMarketplaceUnavailable
+	skillUnavailable            = "skill_unavailable"
+	skillTooLarge               = "too_large"
+)
 
 // RunSkillsRequest is the body of POST /internal/v1/runs/skills.
 type RunSkillsRequest struct {
@@ -107,7 +109,7 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 	return out, nil
 }
 
-// capRunSkills marks SkillTooLarge each skill, in refs order, that would take the run past runSkillBytes.
+// capRunSkills marks too_large each skill, in refs order, that would take the run past runSkillBytes.
 func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunSkill) {
 	var total int64
 	for _, ref := range refs {
@@ -116,7 +118,7 @@ func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunS
 			continue
 		}
 		if size := skill.size(); over(total+size, s.runSkillBytes) {
-			skill.Files, skill.Executable, skill.Error = nil, nil, SkillTooLarge
+			skill.Files, skill.Executable, skill.Error = nil, nil, skillTooLarge
 			resolved[ref] = skill
 		} else {
 			total += size
@@ -125,8 +127,8 @@ func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunS
 }
 
 // resolveRun reads every file of each ref at its Marketplace's served commit,
-// from the cache or else from GitHub. A ref whose Marketplace or skill read
-// fails is marked SkillUnavailable. Redis failing fails the call.
+// from the cache or else from GitHub. A ref whose Marketplace or own read fails
+// is marked marketplace_unavailable or skill_unavailable. Redis failing fails the call.
 func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]RunSkill, error) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
 	indexes, errs := s.readIndexes(ctx, ms, false)
@@ -137,7 +139,7 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 				return nil, err
 			}
 			for _, ref := range byMarketplace[m.Slug] {
-				out[ref] = RunSkill{Marketplace: ref.Marketplace, Path: ref.Path, Error: SkillUnavailable}
+				out[ref] = RunSkill{Marketplace: ref.Marketplace, Path: ref.Path, Error: skillMarketplaceUnavailable}
 			}
 			continue
 		}
@@ -153,7 +155,7 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 				return nil, err
 			case err != nil:
 				s.logBundleFailure(ctx, "failed to read a skill for a run", m, indexed.Path, err)
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Error: SkillUnavailable}
+				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Error: skillUnavailable}
 			default:
 				files := map[string]string{skillFileName: content.Content}
 				for path, body := range content.Files {

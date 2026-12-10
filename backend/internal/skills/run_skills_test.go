@@ -51,8 +51,26 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Skills) != 2 || got.Skills[0].Error != SkillUnavailable || got.Skills[0].Files != nil {
+	if len(got.Skills) != 2 || got.Skills[0].Error != skillMarketplaceUnavailable || got.Skills[0].Files != nil {
 		t.Errorf("skills = %+v, want both marked unavailable", got.Skills)
+	}
+}
+
+// A skill whose own files cannot be read, while its Marketplace index can, is skill_unavailable.
+func TestResolveRun_UnavailableSkill(t *testing.T) {
+	g := sampleRepo()
+	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
+	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 25); err != nil {
+		t.Fatal(err)
+	}
+	g.fetchErr = ghclient.ErrUnavailable
+	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Skills) != 2 || got.Skills[0].Error != skillUnavailable || got.Skills[0].Name != "pdf" {
+		t.Errorf("skills = %+v, want each skill_unavailable", got.Skills)
 	}
 }
 
@@ -76,7 +94,7 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 	for _, s := range got.Skills {
 		errs = append(errs, s.Error)
 	}
-	if !slices.Equal(errs, []string{"", SkillTooLarge, ""}) || got.Skills[1].Files != nil || len(got.Bundles[0].Skills) != 3 {
+	if !slices.Equal(errs, []string{"", skillTooLarge, ""}) || got.Skills[1].Files != nil || len(got.Bundles[0].Skills) != 3 {
 		t.Errorf("skills = %+v, want docx too_large", got.Skills)
 	}
 }
@@ -101,7 +119,7 @@ func TestResolveRun_Executable(t *testing.T) {
 
 func TestInternalRunSkills(t *testing.T) {
 	f := newBundleFixture(t, true, runBundles()...)
-	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
+	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: agentsComponent}
 	var got RunSkillsResponse
 	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{TenantID: "example", Bundles: []string{"a"}}, &got); code != http.StatusOK || len(got.Skills) != 2 {
 		t.Errorf("kora-agents = %d %+v", code, got)

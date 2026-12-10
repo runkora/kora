@@ -3,8 +3,8 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
-	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
@@ -30,50 +30,64 @@ type runSkills struct {
 	keys    []string
 }
 
-// resolveTimeout bounds resolution within a start attempt, so the session still has time to be created.
-const resolveTimeout = 10 * time.Second
+// Why kora-agents records a run's skills as not delivered: skills-service did
+// not answer, or a skill holds a name an earlier skill holds.
+const (
+	skillsUnavailable  = "skills_unavailable"
+	skillDuplicateName = "duplicate_name"
+)
 
 // resolveRunSkills resolves at's bundles. A failed call starts the run with no
-// skills. A skill session-manager would not write, for its name or a file path,
-// or for a name an earlier skill holds, is left out like an unserved one.
+// skills and records skills_unavailable. A skill session-manager would not
+// write, for its name or a file path, or for a name an earlier skill holds, is
+// recorded as not delivered with why.
 func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID string) runSkills {
 	out := runSkills{keys: []string{}}
 	if s.skills == nil || len(at.Bundles) == 0 {
 		return out
 	}
-	resolveCtx, cancel := context.WithTimeout(ctx, resolveTimeout)
-	defer cancel()
-	resolved, err := s.skills.ResolveRunSkills(resolveCtx, at.TenantID, at.Bundles)
+	resolved, err := s.skills.ResolveRunSkills(ctx, at.TenantID, at.Bundles)
 	if err != nil {
 		s.logger.Warn(ctx, "skill resolution failed, the run starts without skills",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
-		return out
+		resolved = skillsclient.RunSkills{Bundles: []skillsclient.RunBundle{}, Skills: []skillsclient.RunSkill{}, Error: skillsUnavailable}
+		for _, slug := range at.Bundles {
+			resolved.Bundles = append(resolved.Bundles, skillsclient.RunBundle{Slug: slug, Skills: []skillsclient.SkillRef{}})
+		}
+		out.keys = []string{skillsUnavailable}
 	}
-	kept := resolved.Skills[:0]
 	names := map[string]bool{}
-	for _, skill := range resolved.Skills {
+	for i, skill := range resolved.Skills {
 		if skill.Error == "" {
 			deliver := sessionmanager.SessionSkill{Name: skill.Name, Files: skill.Files, Executable: skill.Executable}
-			if !deliver.Writable() || names[skill.Name] {
+			if skill.Error = skillRejection(deliver, names); skill.Error == "" {
+				names[skill.Name] = true
+				out.deliver = append(out.deliver, deliver)
+				out.keys = append(out.keys, skill.Marketplace+":"+skill.Path+"@"+skill.Commit)
+			} else {
 				s.logger.Warn(ctx, "bundle skill left out of the run", logging.Field{Key: "run_id", Value: runID},
-					logging.Field{Key: "marketplace", Value: skill.Marketplace}, logging.Field{Key: "path", Value: skill.Path})
-				continue
+					logging.Field{Key: "marketplace", Value: skill.Marketplace}, logging.Field{Key: "path", Value: skill.Path},
+					logging.Field{Key: "reason", Value: skill.Error})
 			}
-			names[skill.Name] = true
-			out.deliver = append(out.deliver, deliver)
-			out.keys = append(out.keys, skill.Marketplace+":"+skill.Path+"@"+skill.Commit)
 		}
 		skill.Files, skill.Executable = nil, nil
-		kept = append(kept, skill)
-	}
-	resolved.Skills = kept
-	for i, b := range resolved.Bundles {
-		resolved.Bundles[i].Skills = slices.DeleteFunc(b.Skills, func(ref skillsclient.SkillRef) bool {
-			return !slices.ContainsFunc(kept, func(s skillsclient.RunSkill) bool { return s.Marketplace == ref.Marketplace && s.Path == ref.Path })
-		})
+		resolved.Skills[i] = skill
 	}
 	slices.Sort(out.keys)
 	// Marshal cannot fail: the record holds only strings and slices of them.
 	out.record, _ = json.Marshal(resolved)
 	return out
+}
+
+// skillRejection is the reason code session-manager would not write s for, or "".
+func skillRejection(s sessionmanager.SessionSkill, names map[string]bool) string {
+	switch err := s.Check(); {
+	case errors.Is(err, sessionmanager.ErrSkillName):
+		return sessionmanager.ErrSkillName.Error()
+	case errors.Is(err, sessionmanager.ErrSkillPath):
+		return sessionmanager.ErrSkillPath.Error()
+	case names[s.Name]:
+		return skillDuplicateName
+	}
+	return ""
 }

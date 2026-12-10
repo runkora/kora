@@ -76,10 +76,10 @@ func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, erro
 }
 
 // skillRejection is why s cannot be written, or "". It applies the client's
-// SessionSkill.Rejection rule, which kora-agents also applies before it records a run's skills.
+// SessionSkill.Check rule, which kora-agents also applies before it records a run's skills.
 func skillRejection(s SessionSkill, written map[string]bool) string {
-	if reason := (smclient.SessionSkill{Name: s.Name, Files: s.Files}).Rejection(); reason != "" {
-		return reason
+	if err := (smclient.SessionSkill{Name: s.Name, Files: s.Files}).Check(); err != nil {
+		return err.Error()
 	}
 	if written[s.Name] {
 		return "an earlier skill has this name"
