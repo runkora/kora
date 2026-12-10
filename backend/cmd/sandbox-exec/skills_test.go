@@ -251,3 +251,44 @@ func TestSendHeld_KeepsAnnouncementWhenSendFails(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExecute_HeldAnnouncementNotCountedInNextOutput(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	workspace := t.TempDir()
+	sandbox := filepath.Join(workspace, sandboxfolder.Dir)
+	writeSkill(t, filepath.Join(sandbox, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	srv := &execServer{skills: newSkillAnnouncer(workspace)}
+
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "head -c 20000 /dev/zero"}, &recordingExecStream{}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	// The command's own output stays under 16 KiB, and only with the held text is it over.
+	writeSkill(t, filepath.Join(sandbox, "repo", ".claude", "skills", "lint", "SKILL.md"), "---\nname: lint\ndescription: Lint it.\n---\n")
+	next := &recordingExecStream{}
+	if err := srv.Execute(&execpb.ExecuteRequest{Command: "head -c 16300 /dev/zero"}, next); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	out, _ := next.result(t)
+	if !strings.HasPrefix(out, "Skills found in repo:\n- deploy:") || !strings.HasSuffix(out, "SKILL.md)\n") || !strings.Contains(out, "- lint: Lint it.") {
+		t.Errorf("next command starts %q and ends %q, want deploy first and lint after the output", out[:40], out[len(out)-60:])
+	}
+}
+
+func TestAnnounce_BoundedText(t *testing.T) {
+	workspace := t.TempDir()
+	const skills = 12
+	for i := range skills {
+		name := fmt.Sprintf("s%02d", i)
+		writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", name, "SKILL.md"), "---\nname: "+name+"\ndescription: "+strings.Repeat("d", 1000)+"\n---\n")
+	}
+	a := newSkillAnnouncer(workspace)
+	first := a.announce(0)
+	listed := strings.Count(first, "\n- s")
+	if len(first) > maxAnnouncementBytes+100 || !strings.HasSuffix(first, fmt.Sprintf("- and %d more skills, listed after the next command\n", skills-listed)) {
+		t.Errorf("first announce is %d bytes and ends %q, want at most %d and the count of the rest", len(first), first[len(first)-60:], maxAnnouncementBytes)
+	}
+	second := a.announce(0)
+	if got := strings.Count(second, "\n- s"); listed+got != skills || strings.Contains(second, "more skills") {
+		t.Errorf("announces listed %d then %d skills, want %d in all", listed, got, skills)
+	}
+}
