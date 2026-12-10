@@ -61,8 +61,8 @@ type Config struct {
 		SourcesPath string `yaml:"sourcesPath"`
 		// KeysDir is the mounted kora-skill-marketplace-secrets Secret.
 		KeysDir string `yaml:"keysDir"`
-		// CacheTTLSecs is how often a Marketplace's commit is checked. Cached entries are kept for twice as long.
-		CacheTTLSecs int `yaml:"cacheTTLSecs"`
+		// CheckIntervalSecs is how often a Marketplace's commit is checked, with 20% jitter.
+		CheckIntervalSecs int `yaml:"checkIntervalSecs"`
 		// FailureTTLSecs is how long a failed crawl stays cached.
 		FailureTTLSecs int `yaml:"failureTTLSecs"`
 		// Limits cap the crawl of one Marketplace. Zero is no cap.
@@ -71,10 +71,6 @@ type Config struct {
 			FilesPerSkill              int   `yaml:"filesPerSkill"`
 			BytesPerFile               int64 `yaml:"bytesPerFile"`
 			SkillMdBytesPerMarketplace int64 `yaml:"skillMdBytesPerMarketplace"`
-			// FileCacheBytesPerMarketplace caps the browsed files cached per Marketplace and commit.
-			FileCacheBytesPerMarketplace int64 `yaml:"fileCacheBytesPerMarketplace"`
-			// BundleCacheBytesPerMarketplace caps the bundled files cached per Marketplace and commit.
-			BundleCacheBytesPerMarketplace int64 `yaml:"bundleCacheBytesPerMarketplace"`
 		} `yaml:"limits"`
 	} `yaml:"marketplace"`
 
@@ -96,9 +92,9 @@ func (c *Config) ShutdownTimeout() time.Duration {
 	return time.Duration(c.Server.ShutdownTimeoutSecs) * time.Second
 }
 
-// CacheTTL returns how often a Marketplace's commit is checked.
-func (c *Config) CacheTTL() time.Duration {
-	return time.Duration(c.Marketplace.CacheTTLSecs) * time.Second
+// CheckInterval returns how often a Marketplace's commit is checked.
+func (c *Config) CheckInterval() time.Duration {
+	return time.Duration(c.Marketplace.CheckIntervalSecs) * time.Second
 }
 
 // FailureTTL returns how long a failed crawl stays cached.
@@ -108,8 +104,8 @@ func (c *Config) FailureTTL() time.Duration {
 
 // Validate rejects settings the service cannot run with.
 func (c *Config) Validate() error {
-	if c.Marketplace.CacheTTLSecs <= 0 {
-		return fmt.Errorf("marketplace.cacheTTLSecs must be positive, got %d", c.Marketplace.CacheTTLSecs)
+	if c.Marketplace.CheckIntervalSecs <= 0 {
+		return fmt.Errorf("marketplace.checkIntervalSecs must be positive, got %d", c.Marketplace.CheckIntervalSecs)
 	}
 	if c.Marketplace.FailureTTLSecs <= 0 {
 		return fmt.Errorf("marketplace.failureTTLSecs must be positive, got %d", c.Marketplace.FailureTTLSecs)

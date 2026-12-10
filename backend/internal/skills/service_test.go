@@ -33,18 +33,18 @@ func (c *countingCrawler) ResolveCommit(ctx context.Context, m *Marketplace, eta
 	return c.inner.ResolveCommit(ctx, m, etag)
 }
 
-func (c *countingCrawler) Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error) {
+func (c *countingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
 	c.mu.Lock()
 	c.crawls++
 	c.mu.Unlock()
-	return c.inner.Crawl(ctx, m, sha, treeETag)
+	return c.inner.Crawl(ctx, m, sha, blobs)
 }
 
-func (c *countingCrawler) FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error) {
+func (c *countingCrawler) FetchBlob(ctx context.Context, m *Marketplace, f manifestFile) ([]byte, error) {
 	c.mu.Lock()
 	c.fileFetches++
 	c.mu.Unlock()
-	return c.inner.FetchFile(ctx, m, sha, path, size)
+	return c.inner.FetchBlob(ctx, m, f)
 }
 
 func newTestService(t *testing.T, g *fakeGitHub, ms ...*Marketplace) (*Service, *countingCrawler, *memStore) {
@@ -58,7 +58,7 @@ func newServiceFor(g *fakeGitHub, freshFor time.Duration, ms ...*Marketplace) (*
 	}
 	crawler := &countingCrawler{inner: NewCrawler(g, testLimits, discard())}
 	store := newMemStore()
-	svc := NewService(reg, store, crawler, fakeBundles{}, freshFor, discard())
+	svc := NewService(reg, store, crawler, freshFor, discard())
 	// A check behind a request runs before the request returns, so each test sees its effect.
 	svc.background = inPlace
 	return svc, crawler, store
@@ -239,11 +239,8 @@ func TestGetSkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	if skill.Content != skillMD("pdf", "Read and write PDF files.", "Use pypdf for forms.") || skill.Repository != "example-org/skills" || skill.Commit != testSHA ||
-		!slices.Equal(skill.Files, []SkillFileInfo{{Path: "blank.json", Size: 2}, {Path: "forms.md", Size: 5}}) {
-		t.Errorf("skill = %+v", skill)
-	}
-	if crawler.fileFetches != 0 {
-		t.Errorf("file fetches = %d, want the crawl's manifest alone", crawler.fileFetches)
+		!slices.Equal(skill.Files, []SkillFileInfo{{Path: "forms.md", Size: 5}}) {
+		t.Errorf("skill = %+v, want the binary file left out", skill)
 	}
 
 	indexReads := store.indexReads
@@ -253,12 +250,12 @@ func TestGetSkill(t *testing.T) {
 			t.Errorf("GetSkillFile = %+v, %v", file, err)
 		}
 	}
-	if crawler.crawls != 1 || crawler.fileFetches != 1 || store.indexReads != indexReads {
-		t.Errorf("crawls %d, file fetches %d, summaries reads +%d, want one crawl, one fetch and no summaries read",
+	if crawler.crawls != 1 || crawler.fileFetches != 0 || store.indexReads != indexReads {
+		t.Errorf("crawls %d, file fetches %d, summaries reads +%d, want one crawl, files from the crawl and no summaries read",
 			crawler.crawls, crawler.fileFetches, store.indexReads-indexReads)
 	}
-	if store.blobs[cacheKey(m, "blob", blobSHA("forms"))] != "forms" {
-		t.Error("the file was not cached under its blob")
+	if store.blobs[tenantKey("example", "blob", blobSHA("forms"))] != "forms" {
+		t.Error("the file was not cached under the tenant's blob")
 	}
 
 	for _, tc := range []struct {
@@ -285,53 +282,24 @@ func TestGetSkill(t *testing.T) {
 	}
 }
 
-// A listed file that turns out not to be text is read from GitHub once and
-// then known to be absent, for file views and run starts alike.
-func TestReadFiles_NonTextFileIsReadOnce(t *testing.T) {
+// A blob Redis evicted is read again from GitHub by its SHA, once, and stored
+// for the tenant.
+func TestGetSkillFile_EvictedBlobIsReadBySHA(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
-	g := sampleRepo()
-	g.files["skills/pdf/blank.json"] = "\x00\x01"
-	g.tree = append(g.tree, blob("skills/pdf/blank.json", "\x00\x01"))
-	svc, crawler, _ := newTestService(t, g, m)
-	ctx := context.Background()
-	for range 2 {
-		if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "blank.json"); !errors.Is(err, ErrFileNotFound) {
-			t.Errorf("GetSkillFile = %v, want ErrFileNotFound", err)
-		}
-		got, err := svc.resolveRun(ctx, "example", []SkillRef{ref("skills/pdf")}, 0)
-		if _, ok := got[ref("skills/pdf")].Files["blank.json"]; err != nil || ok || got[ref("skills/pdf")].Error != "" {
-			t.Errorf("resolveRun = %+v, %v, want the skill delivered without the file", got, err)
-		}
-	}
-	if crawler.fileFetches != 2 {
-		t.Errorf("file fetches = %d, want blank.json and forms.md once each", crawler.fileFetches)
-	}
-}
-
-// Once the commit's budget is spent, a file view reads only that file each
-// time and caches nothing.
-func TestGetSkillFile_OverBudgetIsNotCached(t *testing.T) {
-	m := testMarketplace(t, "example", "team-skills")
-	g := sampleRepo()
-	svc, crawler, store := newTestService(t, g, m)
+	svc, crawler, store := newTestService(t, sampleRepo(), m)
 	ctx := context.Background()
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	store.full = true
-
-	fetches := len(g.fetchedPaths())
+	delete(store.blobs, tenantKey("example", "blob", blobSHA("forms")))
 	for range 2 {
 		file, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
 		if err != nil || file.Content != "forms" {
 			t.Errorf("GetSkillFile = %+v, %v", file, err)
 		}
 	}
-	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/forms.md", "skills/pdf/forms.md"}) {
-		t.Errorf("GetSkillFile fetched %v, want the file alone on each view", got)
-	}
-	if crawler.fileFetches != 2 || len(store.blobs) != 0 {
-		t.Errorf("file fetches %d, cached %d, want two and none", crawler.fileFetches, len(store.blobs))
+	if crawler.fileFetches != 1 || store.blobs[tenantKey("example", "blob", blobSHA("forms"))] != "forms" {
+		t.Errorf("file fetches %d, want one read stored for the tenant", crawler.fileFetches)
 	}
 }
 
@@ -360,6 +328,7 @@ func TestGetSkillFile_FillFailure(t *testing.T) {
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
+	clear(store.blobs)
 	g.fetchErr = ghclient.ErrUnavailable
 	if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md"); !errors.Is(err, ErrGitHubFailure) {
 		t.Errorf("GetSkillFile during an outage = %v, want ErrGitHubFailure", err)
@@ -377,12 +346,12 @@ type blockingFetcher struct {
 	fetches int
 }
 
-func (b *blockingFetcher) FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error) {
+func (b *blockingFetcher) FetchBlob(ctx context.Context, m *Marketplace, f manifestFile) ([]byte, error) {
 	b.mu.Lock()
 	b.fetches++
 	b.mu.Unlock()
 	<-b.release
-	return b.skillCrawler.FetchFile(ctx, m, sha, path, size)
+	return b.skillCrawler.FetchBlob(ctx, m, f)
 }
 
 // Concurrent reads of one cold file share one fill, and a caller that gives
@@ -391,10 +360,11 @@ func TestGetSkillFile_SharedDetachedFill(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingFetcher{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
+	clear(store.blobs)
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 3)
@@ -421,7 +391,7 @@ func TestGetSkillFile_SharedDetachedFill(t *testing.T) {
 	if crawler.fetches != 1 {
 		t.Errorf("file fetches = %d, want 1", crawler.fetches)
 	}
-	if _, found, _ := store.GetBlobs(context.Background(), m, []manifestFile{{SHA: blobSHA("forms")}}); !found[0] {
+	if _, found, _ := store.GetBlobs(context.Background(), m.TenantID, []manifestFile{{SHA: blobSHA("forms")}}); !found[0] {
 		t.Error("the shared fill did not reach the cache")
 	}
 }
@@ -451,12 +421,12 @@ type blockingCrawler struct {
 	crawls  int
 }
 
-func (b *blockingCrawler) Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error) {
+func (b *blockingCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs) (skillList, error) {
 	b.mu.Lock()
 	b.crawls++
 	b.mu.Unlock()
 	<-b.release
-	return b.skillCrawler.Crawl(ctx, m, sha, treeETag)
+	return b.skillCrawler.Crawl(ctx, m, sha, blobs)
 }
 
 // Concurrent callers share one crawl, and a caller that gives up does not
@@ -465,7 +435,7 @@ func TestListSkills_SharedDetachedCrawl(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingCrawler{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 3)
@@ -559,7 +529,7 @@ func (f failingCrawler) ResolveCommit(context.Context, *Marketplace, string) (st
 // Marketplace alone.
 func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 	m := testMarketplace(t, "example", "broken")
-	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, fakeBundles{}, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, time.Hour, discard())
 	page, failed, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10})
 	if err != nil || len(failed) != 1 || page.Total != 0 {
 		t.Errorf("ListSkills = %+v, %v, %v, want one failure", page, failed, err)
@@ -568,7 +538,7 @@ func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 		t.Errorf("message = %q", msg)
 	}
 
-	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, fakeBundles{}, time.Hour, discard())
+	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, time.Hour, discard())
 	if _, _, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10}); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("Redis error = %v, want it to fail the request", err)
 	}
@@ -594,41 +564,27 @@ func TestListMarketplaces(t *testing.T) {
 	}
 }
 
-// A crawl that finds skills and reads none is a failed crawl: cached as a
-// failure, a 502 for one Marketplace and listed in failures across them.
-func TestListSkills_NoReadableSkillIsAFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		setup func(*fakeGitHub)
-	}{
-		{"every fetch fails", func(g *fakeGitHub) { g.fetchErr = ghclient.ErrUnexpectedStatus }},
-		{"every skill is invalid", func(g *fakeGitHub) {
-			for p := range g.files {
-				g.files[p] = "no frontmatter"
-			}
-		}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			g := sampleRepo()
-			tc.setup(g)
-			m := testMarketplace(t, "example", "team-skills")
-			svc, crawler, store := newTestService(t, g, m)
-			ctx := context.Background()
+// A crawl whose file reads fail is a failed crawl: cached as a failure, a 502
+// for one Marketplace and listed in failures across them.
+func TestListSkills_FailedReadIsAFailure(t *testing.T) {
+	g := sampleRepo()
+	g.fetchErr = ghclient.ErrUnexpectedStatus
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newTestService(t, g, m)
+	ctx := context.Background()
 
-			if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) {
-				t.Fatalf("one Marketplace = %v, want ErrGitHubFailure", err)
-			}
-			if _, ok, _ := store.GetHead(ctx, m); ok {
-				t.Error("an unreadable crawl was cached")
-			}
-			page, failed, err := svc.ListSkills(ctx, "example", SkillQuery{Limit: 10})
-			if err != nil || len(failed) != 1 || page.Total != 0 {
-				t.Errorf("all Marketplaces = %+v, %v, %v, want one failure", page, failed, err)
-			}
-			if crawler.crawls != 1 {
-				t.Errorf("crawls = %d, want 1: the failure is cached", crawler.crawls)
-			}
-		})
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) {
+		t.Fatalf("one Marketplace = %v, want ErrGitHubFailure", err)
+	}
+	if _, ok, _ := store.GetHead(ctx, m); ok {
+		t.Error("an unreadable crawl was cached")
+	}
+	page, failed, err := svc.ListSkills(ctx, "example", SkillQuery{Limit: 10})
+	if err != nil || len(failed) != 1 || page.Total != 0 {
+		t.Errorf("all Marketplaces = %+v, %v, %v, want one failure", page, failed, err)
+	}
+	if crawler.crawls != 1 {
+		t.Errorf("crawls = %d, want 1: the failure is cached", crawler.crawls)
 	}
 }
 
@@ -674,8 +630,15 @@ func TestHead_RevalidatesAnExpiredHead(t *testing.T) {
 	if h := store.heads[cacheKey(m, "head")]; time.Since(h.SyncedAt) > time.Minute {
 		t.Error("the kept head was not marked synced")
 	}
-	if len(store.kept) != 1 || len(store.kept[0]) != 6 {
-		t.Errorf("kept = %v, want the retention of every skill of the commit reset once", store.kept)
+	if len(store.refreshed) != 0 {
+		t.Errorf("refreshed = %v, want no refresh within a day of the crawl", store.refreshed)
+	}
+	store.expire(m, func(h *marketplaceHead) { h.RefreshedAt = time.Now().Add(-refreshEvery) })
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	if h := store.heads[cacheKey(m, "head")]; len(store.refreshed) != 1 || len(store.refreshed[0]) != 6 || time.Since(h.RefreshedAt) > time.Minute {
+		t.Errorf("refreshed = %v, want the content TTL of every skill of the commit reset once a day", store.refreshed)
 	}
 
 	// Pinned to the cached commit: one call reads the commit, nothing else.
@@ -709,19 +672,19 @@ func TestHead_RevalidatesAnExpiredHead(t *testing.T) {
 	}
 }
 
-// The check sends the stored ETags. A 304 on the ref keeps the commit without
-// a tree read, and a new commit whose tree answers 304 keeps the cached index.
-func TestHead_ETagsKeepTheIndex(t *testing.T) {
+// The check sends the stored ref ETag. A 304 keeps the commit without a tree
+// read, and a new commit whose files the tenant holds reads only its tree.
+func TestHead_ETagKeepsTheIndex(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
-	g.refTag, g.treeTag = `"r1"`, `"t1"`
+	g.refTag = `"r1"`
 	svc, crawler, store := newServiceFor(g, time.Minute, m)
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	if h := store.heads[cacheKey(m, "head")]; h.RefETag != `"r1"` || h.TreeETag != `"t1"` {
-		t.Fatalf("head ETags = %q, %q, want the ref's and the tree's", h.RefETag, h.TreeETag)
+	if h := store.heads[cacheKey(m, "head")]; h.RefETag != `"r1"` {
+		t.Fatalf("head ETag = %q, want the ref's", h.RefETag)
 	}
 
 	store.expire(m, func(*marketplaceHead) {})
@@ -729,21 +692,20 @@ func TestHead_ETagsKeepTheIndex(t *testing.T) {
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
 		t.Fatalf("after a 304 = %d, %v", page.Total, err)
 	}
-	if crawler.crawls != 1 || g.trees != trees || len(store.kept) != 1 {
-		t.Errorf("ref 304: crawls %d, tree reads +%d, keeps %d, want the commit kept with no tree read", crawler.crawls, g.trees-trees, len(store.kept))
+	if crawler.crawls != 1 || g.trees != trees {
+		t.Errorf("ref 304: crawls %d, tree reads +%d, want the commit kept with no tree read", crawler.crawls, g.trees-trees)
 	}
 
-	// A new commit with the same tree keeps the cached commit and its index.
 	store.moveCommit(m, otherSHA)
 	store.expire(m, func(h *marketplaceHead) { h.RefETag = `"old"` })
 	fetches := len(g.fetchedPaths())
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
-		t.Fatalf("after a tree 304 = %d, %v", page.Total, err)
+		t.Fatalf("after a new commit = %d, %v", page.Total, err)
 	}
 	h := store.heads[cacheKey(m, "head")]
-	if h.SHA != otherSHA || h.RefETag != `"r1"` || len(g.fetchedPaths()) != fetches || len(store.kept) != 2 {
-		t.Errorf("tree 304: head %s ETag %q, fetches +%d, keeps %d, want the cached commit kept with the new ref ETag",
-			h.SHA, h.RefETag, len(g.fetchedPaths())-fetches, len(store.kept))
+	if h.SHA != testSHA || h.RefETag != `"r1"` || len(g.fetchedPaths()) != fetches || g.trees != trees+1 {
+		t.Errorf("new commit: head %s ETag %q, fetches +%d, trees +%d, want the commit read from its tree alone",
+			h.SHA, h.RefETag, len(g.fetchedPaths())-fetches, g.trees-trees)
 	}
 }
 
@@ -889,7 +851,7 @@ func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
 	a, _, store := newServiceFor(g, time.Minute, m)
-	b := NewService(a.registry, store, NewCrawler(g, testLimits, discard()), fakeBundles{}, time.Minute, discard())
+	b := NewService(a.registry, store, NewCrawler(g, testLimits, discard()), time.Minute, discard())
 	b.background = inPlace
 	for _, svc := range []*Service{a, b} {
 		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
@@ -947,14 +909,97 @@ func TestHead_KeptCommitKeepsOneCatalog(t *testing.T) {
 	}
 }
 
-// Warm crawls each Marketplace once, so the first request finds it cached.
-func TestService_Warm(t *testing.T) {
+// The check loop reads every Marketplace of a tenant whose epoch is new, a
+// first start included, so the first request finds it cached. With the epoch
+// set it checks each Marketplace once its jittered time comes.
+func TestService_CheckLoop(t *testing.T) {
 	ctx := context.Background()
 	a, b := testMarketplace(t, "example", "a"), testMarketplace(t, "other", "b")
 	svc, crawler, _ := newServiceFor(sampleRepo(), time.Hour, a, b)
-	svc.Warm(ctx, []*Marketplace{a, b})
+	svc.checkDue(ctx)
 	if _, err := listOne(ctx, svc, "example", "a", "", 0, 10); err != nil || crawler.crawls != 2 {
-		t.Errorf("list after Warm = %v after %d crawls, want one crawl per Marketplace and none on the request", err, crawler.crawls)
+		t.Errorf("list after the first loop = %v after %d crawls, want one crawl per Marketplace and none on the request", err, crawler.crawls)
+	}
+	resolves := crawler.resolves
+	svc.checkDue(ctx)
+	if crawler.resolves != resolves {
+		t.Errorf("a second loop read %d commits, want none before the interval", crawler.resolves-resolves)
+	}
+	for key := range svc.nextChecks {
+		if next := svc.nextChecks[key]; time.Until(next) < 47*time.Minute || time.Until(next) > 73*time.Minute {
+			t.Errorf("next check of %s in %v, want the interval with 20%% jitter", key, time.Until(next))
+		}
+		svc.nextChecks[key] = time.Now().Add(-time.Second)
+	}
+	svc.checkDue(ctx)
+	if crawler.resolves != resolves+2 || crawler.crawls != 2 {
+		t.Errorf("due checks read %d commits and crawled %d times, want one conditional read each and no crawl", crawler.resolves-resolves, crawler.crawls-2)
+	}
+}
+
+// A Redis that loses every key is noticed by the missing epoch: the loop
+// reads every Marketplace again while requests are served the heads in memory.
+func TestService_EpochRecovery(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newServiceFor(sampleRepo(), time.Hour, m)
+	var pending []func()
+	svc.background = func(f func()) { pending = append(pending, f) }
+	svc.checkDue(ctx)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+
+	store.wipe()
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
+		t.Fatalf("after the wipe = %d, %v, want the head in memory served", page.Total, err)
+	}
+	svc.checkDue(ctx)
+	if _, ok := store.heads[cacheKey(m, "head")]; !ok || crawler.crawls != 2 || len(store.blobs) == 0 {
+		t.Errorf("after the loop: head %v, crawls %d, blobs %d, want the Marketplace read into Redis again", ok, crawler.crawls, len(store.blobs))
+	}
+	if !store.epochs["example"] {
+		t.Error("the epoch was not set again")
+	}
+}
+
+// Replicas that find one new commit ingest it once: the one that takes the
+// lock reads it, another serves the commit it had, or without one waits for
+// the winner's head.
+func TestService_IngestLock(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newServiceFor(sampleRepo(), time.Minute, m)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	store.moveCommit(m, otherSHA)
+	store.expire(m, func(*marketplaceHead) {})
+	if _, err := store.Lock(ctx, m, testSHA, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 1 {
+		t.Errorf("with the lock held = %d, %v after %d crawls, want the previous commit served and no crawl", page.Total, err, crawler.crawls)
+	}
+	if h := store.heads[cacheKey(m, "head")]; h.SHA != otherSHA {
+		t.Errorf("head = %s, want the previous commit kept", h.SHA)
+	}
+
+	fresh, freshCrawler, _ := newServiceFor(sampleRepo(), time.Minute, m)
+	fresh.cache = store
+	store.mu.Lock()
+	delete(store.heads, cacheKey(m, "head"))
+	store.mu.Unlock()
+	go func() {
+		time.Sleep(2 * lockWait)
+		list := skillList{marketplaceHead: marketplaceHead{Source: m.source(), SHA: testSHA}}
+		_ = store.SetCommit(ctx, m, list.marketplaceHead, nil, nil, nil)
+	}()
+	if _, err := fresh.serve(ctx, m); err != nil && !errors.Is(err, ErrGitHubFailure) {
+		t.Fatalf("waiting replica = %v", err)
+	}
+	if freshCrawler.crawls != 0 {
+		t.Errorf("waiting replica crawled %d times, want it to take the winner's head", freshCrawler.crawls)
 	}
 }
 
@@ -1043,6 +1088,7 @@ func TestHead_ChangedCommitOutageAndSyncState(t *testing.T) {
 	}
 	store.moveCommit(m, otherSHA)
 	store.expire(m, func(*marketplaceHead) {})
+	clear(store.blobs)
 
 	g.fetchErr = ghclient.ErrUnavailable
 	for range 2 {
@@ -1066,40 +1112,22 @@ func TestHead_ChangedCommitOutageAndSyncState(t *testing.T) {
 	}
 }
 
-// On an unchanged commit a partial crawl, or one read with other limits, is
-// crawled again.
-func TestHead_PartialOrOtherLimitsCrawlAgain(t *testing.T) {
+// On an unchanged commit a crawl read with other limits is crawled again, and
+// one with the same limits is kept.
+func TestHead_OtherLimitsCrawlAgain(t *testing.T) {
 	ctx := context.Background()
-
-	// A SKILL.md whose download fails once makes the first crawl partial.
-	g := sampleRepo()
-	g.failOnce = map[string]error{"skills/pdf/SKILL.md": ghclient.ErrNotFound}
 	m := testMarketplace(t, "example", "team-skills")
-	svc, crawler, store := newServiceFor(g, time.Minute, m)
-	page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10)
-	if err != nil || page.Total != 5 || !store.heads[cacheKey(m, "head")].Partial {
-		t.Fatalf("first crawl = %d, %v, want a partial crawl of 5", page.Total, err)
-	}
-	// The request that finds the head stale is served it while the crawl runs; the next one sees the crawl.
-	store.expire(m, func(*marketplaceHead) {})
+	svc, crawler, store := newServiceFor(sampleRepo(), time.Minute, m)
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	page, err = listOne(ctx, svc, "example", "team-skills", "", 0, 10)
-	if err != nil || page.Total != 6 || crawler.crawls != 2 || store.heads[cacheKey(m, "head")].Partial {
-		t.Errorf("partial crawl on an unchanged commit = %d after %d crawls, %v, want a complete crawl", page.Total, crawler.crawls, err)
-	}
-
-	// A complete crawl read with other limits is crawled again.
 	store.expire(m, func(h *marketplaceHead) { h.Limits.FilesPerSkill = 1 })
-	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || crawler.crawls != 3 {
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || crawler.crawls != 2 {
 		t.Errorf("other limits = %d crawls, %v, want a new crawl", crawler.crawls, err)
 	}
-
-	// A complete crawl with the same limits is kept.
 	store.expire(m, func(*marketplaceHead) {})
-	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || crawler.crawls != 3 {
-		t.Errorf("complete crawl = %d crawls, %v, want it kept", crawler.crawls, err)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || crawler.crawls != 2 {
+		t.Errorf("same limits = %d crawls, %v, want it kept", crawler.crawls, err)
 	}
 }
 
@@ -1112,10 +1140,10 @@ func TestHead_LimitSkippedCrawlIsKept(t *testing.T) {
 	limits.SkillsPerMarketplace = 2
 	crawler := &countingCrawler{inner: NewCrawler(sampleRepo(), limits, discard())}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Minute, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Minute, discard())
 	svc.background = inPlace
-	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 2 || store.heads[cacheKey(m, "head")].Partial {
-		t.Fatalf("first crawl = %d, %v, partial %v, want 2 skills and a complete crawl", page.Total, err, store.heads[cacheKey(m, "head")].Partial)
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 2 {
+		t.Fatalf("first crawl = %d, %v, want 2 skills", page.Total, err)
 	}
 	store.expire(m, func(*marketplaceHead) {})
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {

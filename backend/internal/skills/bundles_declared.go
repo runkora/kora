@@ -19,28 +19,19 @@ type declaredBundleStore interface {
 	ListDeclaredBundles(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 }
 
-// bundleFiller fills the skills a bundle adds. *Service implements it.
-type bundleFiller interface {
-	fillBundled(ctx context.Context, tenantID string, refs []SkillRef)
-}
-
 // BundleApplier projects SkillBundle resources into skill_bundles
 // (docs/adr/2026-10-24-declarative-resources.md).
 type BundleApplier struct {
 	store    declaredBundleStore
 	registry marketplaceFinder
-	filler   bundleFiller
-	// background runs the fill after the apply. Tests run it in place.
-	background func(func())
 }
 
 // NewBundleApplier returns the declarative.Applier for KindSkillBundles.
-func NewBundleApplier(store declaredBundleStore, registry marketplaceFinder, filler bundleFiller) *BundleApplier {
-	return &BundleApplier{store: store, registry: registry, filler: filler, background: func(f func()) { go f() }}
+func NewBundleApplier(store declaredBundleStore, registry marketplaceFinder) *BundleApplier {
+	return &BundleApplier{store: store, registry: registry}
 }
 
-// Apply creates or updates the bundle named item.Name and fills the skills it
-// adds. A Marketplace skills-service does not serve yet leaves it Pending.
+// Apply creates or updates the bundle named item.Name. A Marketplace skills-service does not serve yet leaves it Pending.
 func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (declarative.Result, error) {
 	var spec v1alpha1.SkillBundleSpec
 	if err := json.Unmarshal(item.Spec, &spec); err != nil {
@@ -77,14 +68,6 @@ func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (decla
 	}
 	if put == nil {
 		return nameConflict(b.Slug), nil
-	}
-	var before []SkillRef
-	if row != nil {
-		before = row.Skills
-	}
-	if added := addedRefs(before, put.Skills); len(added) > 0 {
-		fillCtx := context.WithoutCancel(ctx)
-		a.background(func() { a.filler.fillBundled(fillCtx, b.TenantID, added) })
 	}
 	return projected(put.ID), nil
 }

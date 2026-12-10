@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
@@ -133,45 +132,20 @@ func (m *memBundles) BundleSlugs(ctx context.Context, tenantID string) ([]string
 	return out, nil
 }
 
-// recordingFiller records the refs each fill asks for.
-type recordingFiller struct {
-	mu    sync.Mutex
-	fills [][]SkillRef
-}
-
-func (f *recordingFiller) fillBundled(_ context.Context, _ string, refs []SkillRef) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.fills = append(f.fills, refs)
-}
-
-// bundleCatalogFor describes refs from svc and records fills.
-type bundleCatalogFor struct {
-	*Service
-	recordingFiller
-}
-
-func (c *bundleCatalogFor) fillBundled(ctx context.Context, tenantID string, refs []SkillRef) {
-	c.recordingFiller.fillBundled(ctx, tenantID, refs)
-}
-
 func inPlace(f func()) { f() }
 
 func ref(path string) SkillRef { return SkillRef{Marketplace: "team-skills", Path: path} }
 
 // newBundleService serves team-skills from sampleRepo for tenant example.
-func newBundleService(t *testing.T, rows ...Bundle) (*BundleService, *memBundles, *bundleCatalogFor) {
+func newBundleService(t *testing.T, rows ...Bundle) (*BundleService, *memBundles) {
 	t.Helper()
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
 	store := newMemBundles(rows...)
-	catalog := &bundleCatalogFor{Service: svc}
-	bs := NewBundleService(store, svc.registry, catalog, RunLimits{}, discard())
-	bs.background = inPlace
-	return bs, store, catalog
+	return NewBundleService(store, svc.registry, svc, RunLimits{}, discard()), store
 }
 
 func TestBundleService_CreateValidates(t *testing.T) {
-	bs, _, _ := newBundleService(t)
+	bs, _ := newBundleService(t)
 	cases := []struct {
 		name string
 		req  CreateBundleRequest
@@ -196,8 +170,8 @@ func TestBundleService_CreateValidates(t *testing.T) {
 }
 
 // A skill the Marketplace does not serve is accepted and left out of reads.
-func TestBundleService_CreateDescribesAndFills(t *testing.T) {
-	bs, store, catalog := newBundleService(t)
+func TestBundleService_CreateDescribes(t *testing.T) {
+	bs, store := newBundleService(t)
 	got, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{
 		Slug: "review", Name: "Review", Skills: []SkillRef{ref("skills/pdf"), ref("skills/gone"), ref("skills/docx")},
 	})
@@ -214,13 +188,10 @@ func TestBundleService_CreateDescribesAndFills(t *testing.T) {
 	if row, _ := store.GetBundle(context.Background(), "example", "review"); len(row.Skills) != 3 {
 		t.Errorf("stored %v, want the unserved skill kept", row.Skills)
 	}
-	if len(catalog.fills) != 1 || len(catalog.fills[0]) != 3 {
-		t.Errorf("fills = %v, want every skill once", catalog.fills)
-	}
 }
 
-func TestBundleService_UpdateFillsAddedSkills(t *testing.T) {
-	bs, _, catalog := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Skills: []SkillRef{ref("skills/pdf")}, Source: declarative.SourceAPI})
+func TestBundleService_Update(t *testing.T) {
+	bs, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Skills: []SkillRef{ref("skills/pdf")}, Source: declarative.SourceAPI})
 	skills := []SkillRef{ref("skills/pdf"), ref("skills/xlsx")}
 	name := "Reviews"
 	got, err := bs.UpdateBundle(context.Background(), "example", "review", UpdateBundleRequest{Name: &name, Skills: &skills})
@@ -230,16 +201,13 @@ func TestBundleService_UpdateFillsAddedSkills(t *testing.T) {
 	if got.Name != "Reviews" || !slices.Equal(bundlePaths(got), []string{"skills/pdf", "skills/xlsx"}) {
 		t.Errorf("bundle = %+v", got)
 	}
-	if len(catalog.fills) != 1 || !slices.Equal(catalog.fills[0], []SkillRef{ref("skills/xlsx")}) {
-		t.Errorf("fills = %v, want only the added skill", catalog.fills)
-	}
 }
 
 // A PATCH checks only the Marketplaces of the skills it adds, so a bundle that
 // holds a removed Marketplace's skill can still be renamed.
 func TestBundleService_UpdateChecksAddedMarketplacesOnly(t *testing.T) {
 	removed := SkillRef{Marketplace: "removed", Path: "skills/a"}
-	bs, store, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Skills: []SkillRef{removed}, Source: declarative.SourceAPI})
+	bs, store := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Skills: []SkillRef{removed}, Source: declarative.SourceAPI})
 	name := "Renamed"
 	if _, err := bs.UpdateBundle(context.Background(), "example", "review", UpdateBundleRequest{Name: &name}); err != nil {
 		t.Errorf("rename = %v", err)
@@ -254,7 +222,7 @@ func TestBundleService_UpdateChecksAddedMarketplacesOnly(t *testing.T) {
 }
 
 // failingCatalog fails every describe, as with Redis down.
-type failingCatalog struct{ recordingFiller }
+type failingCatalog struct{}
 
 func (*failingCatalog) describe(context.Context, string, []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error) {
 	return nil, nil, errors.New("redis down")
@@ -268,7 +236,6 @@ func (*failingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (m
 func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
 	bs := NewBundleService(newMemBundles(), svc.registry, &failingCatalog{}, RunLimits{}, discard())
-	bs.background = inPlace
 	got, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/pdf")}})
 	if err != nil || len(got.Skills) != 1 || got.Skills[0].Path != "skills/pdf" || got.Skills[0].Skill != nil || got.Skills[0].Repository != "example-org/skills" {
 		t.Errorf("create = %+v, %v, want the stored skill with its repository and no catalog fields", got, err)
@@ -276,7 +243,7 @@ func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
 }
 
 func TestBundleService_DeclaredBundleRefusesWrites(t *testing.T) {
-	bs, _, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "gitops", Name: "G", Skills: []SkillRef{}, Source: declarative.SourceCRD})
+	bs, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "gitops", Name: "G", Skills: []SkillRef{}, Source: declarative.SourceCRD})
 	name := "X"
 	if _, err := bs.UpdateBundle(context.Background(), "example", "gitops", UpdateBundleRequest{Name: &name}); !errors.Is(err, declarative.ErrManagedByResource) {
 		t.Errorf("update err = %v", err)
@@ -308,85 +275,12 @@ func TestService_DescribeFailedAndRemovedMarketplaces(t *testing.T) {
 	}
 }
 
-// Bundled files are cached outside the browse budget when a crawl stores a
-// new commit, and a browse then reads them from the cache.
-func TestService_BundledFillsSkipTheBrowseBudget(t *testing.T) {
-	m := testMarketplace(t, "example", "team-skills")
-	svc, crawler, store := newTestService(t, sampleRepo(), m)
-	svc.background = inPlace
-	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf", "skills/missing"}}
-	store.full = true
-
-	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
-		t.Fatal(err)
-	}
-	want := cacheKey(m, "blob", blobSHA("forms"))
-	if keys := store.bundledKeys(); !slices.Equal(keys, []string{want}) {
-		t.Errorf("filled on the crawl = %v, want %v", keys, want)
-	}
-	fetches := crawler.fileFetches
-	if file, err := svc.GetSkillFile(context.Background(), "example", "team-skills", "skills/pdf", "forms.md"); err != nil || file.Content != "forms" {
-		t.Fatalf("GetSkillFile = %+v, %v", file, err)
-	}
-	if crawler.fileFetches != fetches {
-		t.Error("a browse of a bundled file read GitHub again")
-	}
-}
-
-// Bundled files past the bundle budget are served and not cached.
-func TestService_BundleBudgetSpent(t *testing.T) {
-	m := testMarketplace(t, "example", "team-skills")
-	svc, _, store := newTestService(t, sampleRepo(), m)
-	svc.background = inPlace
-	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf"}}
-	store.bundleFull = true
-
-	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
-		t.Fatal(err)
-	}
-	got, err := svc.resolveRun(context.Background(), "example", []SkillRef{ref("skills/pdf")}, 0)
-	if err != nil || got[ref("skills/pdf")].Files["forms.md"] != "forms" {
-		t.Fatalf("resolveRun = %v, %v, want the files served", got, err)
-	}
-	if keys := store.bundledKeys(); len(keys) != 0 {
-		t.Errorf("cached past the bundle budget: %v", keys)
-	}
-}
-
-// A new commit shortens the life of the bundled files only the previous
-// commit holds, and keeps the ones both hold.
-func TestService_NewCommitExpiresPreviousBundledFiles(t *testing.T) {
-	m := testMarketplace(t, "example", "team-skills")
-	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
-	svc.background = inPlace
-	svc.bundles = fakeBundles{"example/team-skills": {"skills/pdf"}}
-	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
-		t.Fatal(err)
-	}
-	if len(store.expired) != 0 {
-		t.Errorf("a first crawl expired %v", store.expired)
-	}
-	store.moveCommit(m, "old")
-	store.mu.Lock()
-	old := store.manifests[cacheKey(m, "skill", "old", "skills/pdf")]
-	old.Files = append(slices.Clone(old.Files), manifestFile{SkillFileInfo: SkillFileInfo{Path: "gone.md"}, SHA: "gone"})
-	store.manifests[cacheKey(m, "skill", "old", "skills/pdf")] = old
-	store.mu.Unlock()
-	store.expire(m, func(h *marketplaceHead) { h.RefETag = "" })
-	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"gone"}; !slices.Equal(store.expired, want) {
-		t.Errorf("expired = %v, want %v", store.expired, want)
-	}
-}
-
 func TestBundleSkillCap(t *testing.T) {
 	skills := make([]SkillRef, maxBundleSkills+1)
 	for i := range skills {
 		skills[i] = ref(fmt.Sprintf("skills/s%d", i))
 	}
-	bs, _, _ := newBundleService(t)
+	bs, _ := newBundleService(t)
 	if _, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: skills}); !errors.Is(err, ErrInvalidBundle) {
 		t.Errorf("API create of %d skills = %v, want ErrInvalidBundle", len(skills), err)
 	}
@@ -401,23 +295,10 @@ func TestBundleSkillCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := NewBundleApplier(newMemBundles(), bs.registry, &recordingFiller{})
+	a := NewBundleApplier(newMemBundles(), bs.registry)
 	res, err := a.Apply(context.Background(), declarative.Item{TenantID: "example", Name: "b", UID: "u", Spec: raw})
 	if err != nil || res.Outcome != declarative.OutcomeInvalid {
 		t.Errorf("declared bundle of %d skills = %+v, %v, want Invalid", len(skills), res, err)
-	}
-}
-
-func TestService_FillBundled(t *testing.T) {
-	m := testMarketplace(t, "example", "team-skills")
-	svc, _, store := newTestService(t, sampleRepo(), m)
-	svc.fillBundled(context.Background(), "example", []SkillRef{ref("skills/pdf"), ref("skills/none"), {Marketplace: "removed", Path: "x"}})
-	if keys := store.bundledKeys(); !slices.Equal(keys, []string{cacheKey(m, "blob", blobSHA("forms"))}) {
-		t.Errorf("filled %v", keys)
-	}
-	svc.fillBundled(context.Background(), "example", []SkillRef{ref("skills/pdf")})
-	if keys := store.bundledKeys(); len(keys) != 1 {
-		t.Errorf("a cached skill was filled again: %v", keys)
 	}
 }
 
@@ -427,21 +308,19 @@ func TestBundleApplier(t *testing.T) {
 		Spec: spec(`{"name":"Review","skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`)}
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
 
-	newApplier := func(rows ...Bundle) (*BundleApplier, *memBundles, *recordingFiller) {
-		store, filler := newMemBundles(rows...), &recordingFiller{}
-		a := NewBundleApplier(store, svc.registry, filler)
-		a.background = inPlace
-		return a, store, filler
+	newApplier := func(rows ...Bundle) (*BundleApplier, *memBundles) {
+		store := newMemBundles(rows...)
+		return NewBundleApplier(store, svc.registry), store
 	}
 
-	a, store, filler := newApplier()
+	a, store := newApplier()
 	res, err := a.Apply(context.Background(), item)
 	if err != nil || res.Outcome != declarative.OutcomeProjected || !res.Ready || res.ID != "id-review" {
 		t.Fatalf("apply = %+v, %v", res, err)
 	}
 	row, _ := store.GetBundle(context.Background(), "example", "review")
-	if row.Source != declarative.SourceCRD || row.ResourceUID != "u1" || row.Name != "Review" || len(filler.fills) != 1 {
-		t.Errorf("row = %+v, fills %v", row, filler.fills)
+	if row.Source != declarative.SourceCRD || row.ResourceUID != "u1" || row.Name != "Review" {
+		t.Errorf("row = %+v", row)
 	}
 	if res, _ = a.Apply(context.Background(), item); res.Outcome != declarative.OutcomeProjected || store.puts != 1 {
 		t.Errorf("unchanged apply = %+v, puts %d, want no write", res, store.puts)
@@ -463,7 +342,7 @@ func TestBundleApplier(t *testing.T) {
 		t.Errorf("unserved marketplace = %+v, want Pending", res)
 	}
 
-	a, _, _ = newApplier(Bundle{TenantID: "example", Slug: "review", Name: "API", Source: declarative.SourceAPI})
+	a, _ = newApplier(Bundle{TenantID: "example", Slug: "review", Name: "API", Source: declarative.SourceAPI})
 	if res, _ := a.Apply(context.Background(), item); res.Outcome != declarative.OutcomeNameConflict {
 		t.Errorf("api row = %+v, want NameConflict", res)
 	}
@@ -486,7 +365,7 @@ type bundleFixture struct {
 
 func newBundleFixture(t *testing.T, allow bool, rows ...Bundle) *bundleFixture {
 	t.Helper()
-	bs, store, _ := newBundleService(t, rows...)
+	bs, store := newBundleService(t, rows...)
 	signer := newTestSigner(t)
 	eval := &fakeEvaluator{allow: allow}
 	server := api.NewAPI(context.Background(), discard()).Server(context.Background(), 0, "/", nil,

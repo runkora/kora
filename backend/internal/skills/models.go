@@ -78,16 +78,14 @@ type marketplaceHead struct {
 	// CrawledAt when it was last read, which names the crawl in memory.
 	SyncedAt  time.Time `json:"syncedAt"`
 	CrawledAt time.Time `json:"crawledAt"`
-	// Limits are the crawl limits the commit was read with. Partial marks a
-	// SKILL.md whose download failed; a limit skip is not partial, since other
-	// limits already force a crawl.
+	// Limits are the crawl limits the commit was read with.
 	Limits     Limits `json:"limits"`
-	Partial    bool   `json:"partial,omitempty"`
 	SkillCount int    `json:"skillCount"`
-	// RefETag and TreeETag make the next check conditional, so an unchanged
-	// Marketplace costs a 304.
-	RefETag  string `json:"refETag,omitempty"`
-	TreeETag string `json:"treeETag,omitempty"`
+	// RefETag makes the next check conditional, so an unchanged Marketplace
+	// costs a 304.
+	RefETag string `json:"refETag,omitempty"`
+	// RefreshedAt is when the commit's content keys were last given a full TTL.
+	RefreshedAt time.Time `json:"refreshedAt"`
 }
 
 // skillList is one crawl of a Marketplace, before it is split into the
@@ -97,23 +95,22 @@ type skillList struct {
 	Skills []skillRecord
 }
 
-// skillManifest is one skill at one commit as cached in Redis: its SKILL.md
-// and its supporting files, each stored under its Git blob.
+// skillManifest is one skill at one commit as cached in Redis: its files,
+// SKILL.md first, each stored under its Git blob.
 type skillManifest struct {
-	Content string         `json:"content"`
-	Files   []manifestFile `json:"files,omitempty"`
+	Files []manifestFile `json:"files"`
 }
 
 // size is the bytes of the skill's files, SKILL.md included.
 func (m skillManifest) size() int64 {
-	n := int64(len(m.Content))
+	var n int64
 	for _, f := range m.Files {
 		n += f.Size
 	}
 	return n
 }
 
-// manifestFile is one supporting file and the Git blob that holds its content.
+// manifestFile is one file of a skill and the Git blob that holds its content.
 type manifestFile struct {
 	SkillFileInfo
 	SHA string `json:"sha"`

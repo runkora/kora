@@ -1099,10 +1099,6 @@ skillsService:
     bytesPerFile: 131072
     # -- Bytes of all SKILL.md files of one Marketplace.
     skillMdBytesPerMarketplace: 8388608
-    # -- Bytes of browsed files cached for one Marketplace commit. A file over it is served uncached.
-    fileCacheBytesPerMarketplace: 33554432
-    # -- Bytes of bundled files cached for one Marketplace commit. A file over it is served uncached.
-    bundleCacheBytesPerMarketplace: 134217728
 
 triggers:
   image:

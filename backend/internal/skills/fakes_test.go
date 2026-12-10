@@ -1,11 +1,12 @@
 package skills
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
-	"crypto/sha1"
-	"encoding/hex"
 	"io"
-	"strconv"
+	"slices"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -52,9 +53,22 @@ func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
 	return nil, false
 }
 
+func (f fakeRegistry) All() []*Marketplace {
+	var tenants []string
+	for t := range f {
+		tenants = append(tenants, t)
+	}
+	sort.Strings(tenants)
+	var out []*Marketplace
+	for _, t := range tenants {
+		out = append(out, f[t]...)
+	}
+	return out
+}
+
 // memStore is an in-memory skillStore keyed like the Redis cache. It counts
-// summaries and bodies reads, kept records the skill paths of each
-// KeepCommit, and blobs are keyed by blob SHA as in Redis.
+// summaries and blob reads, and refreshed records the skill paths of each
+// Refresh.
 type memStore struct {
 	mu         sync.Mutex
 	heads      map[string]marketplaceHead
@@ -64,36 +78,31 @@ type memStore struct {
 	blobs      map[string]string
 	failures   map[string]crawlFailure
 	dropped    map[string]bool
-	kept       [][]string
+	locks      map[string]bool
+	epochs     map[string]bool
+	refreshed  [][]string
 	indexReads int
 	blobReads  int
-	// full and bundleFull make every commit's browsed or bundled budget spent.
-	full       bool
-	bundleFull bool
-	// bundled holds the blob keys written against the bundle budget.
-	bundled []string
-	// expired holds the blob SHAs of each ExpireBlobs call.
-	expired []string
 }
 
 func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
 		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{}, dropped: map[string]bool{},
+		locks: map[string]bool{}, epochs: map[string]bool{},
 	}
 }
 
-func (s *memStore) bundledKeys() []string {
+// wipe drops every key, as a Redis restart without persistence does.
+func (s *memStore) wipe() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string(nil), s.bundled...)
-}
-
-// fakeBundles serves the bundled paths of each "<tenant>/<marketplace>".
-type fakeBundles map[string][]string
-
-func (f fakeBundles) BundledPaths(_ context.Context, tenantID, marketplace string) ([]string, error) {
-	return f[tenantID+"/"+marketplace], nil
+	clear(s.heads)
+	clear(s.summaries)
+	clear(s.bodies)
+	clear(s.manifests)
+	clear(s.blobs)
+	clear(s.epochs)
 }
 
 func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, bool, error) {
@@ -101,6 +110,14 @@ func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, 
 	defer s.mu.Unlock()
 	h, ok := s.heads[cacheKey(m, "head")]
 	return h, ok, nil
+}
+
+func (s *memStore) SetHead(_ context.Context, m *Marketplace, head marketplaceHead) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.heads[cacheKey(m, "head")] = head
+	delete(s.dropped, cacheKey(m, "dropped"))
+	return nil
 }
 
 func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*catalog, bool, error) {
@@ -114,25 +131,21 @@ func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*c
 	return newCatalog(summaries, s.bodies[cacheKey(m, "bodies", sha)]), true, nil
 }
 
-func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
+func (s *memStore) SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.summaries[cacheKey(m, "summaries", head.SHA)] = summaries
 	s.bodies[cacheKey(m, "bodies", head.SHA)] = bodies
 	for i, man := range manifests {
 		s.manifests[cacheKey(m, "skill", head.SHA, summaries[i].Path)] = man
 	}
-	s.heads[cacheKey(m, "head")] = head
-	delete(s.dropped, cacheKey(m, "dropped"))
-	return nil
+	s.mu.Unlock()
+	return s.SetHead(ctx, m, head)
 }
 
-func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
+func (s *memStore) Refresh(_ context.Context, _ *Marketplace, _ string, paths []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.heads[cacheKey(m, "head")] = head
-	delete(s.dropped, cacheKey(m, "dropped"))
-	s.kept = append(s.kept, paths)
+	s.refreshed = append(s.refreshed, paths)
 	return nil
 }
 
@@ -148,37 +161,63 @@ func (s *memStore) GetManifests(_ context.Context, m *Marketplace, sha string, p
 	return out, nil
 }
 
-func (s *memStore) GetBlobs(_ context.Context, m *Marketplace, files []manifestFile) ([]string, []bool, error) {
+func (s *memStore) HasBlobs(_ context.Context, tenantID string, shas []string) ([]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]bool, len(shas))
+	for i, sha := range shas {
+		_, out[i] = s.blobs[tenantKey(tenantID, "blob", sha)]
+	}
+	return out, nil
+}
+
+func (s *memStore) GetBlobs(_ context.Context, tenantID string, files []manifestFile) ([]string, []bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.blobReads++
 	contents := make([]string, len(files))
 	found := make([]bool, len(files))
 	for i, f := range files {
-		contents[i], found[i] = s.blobs[cacheKey(m, "blob", f.SHA)]
+		contents[i], found[i] = s.blobs[tenantKey(tenantID, "blob", f.SHA)]
 	}
 	return contents, found, nil
 }
 
-func (s *memStore) SetBlob(_ context.Context, m *Marketplace, _ string, f manifestFile, content string, bundled bool) error {
+func (s *memStore) SetBlobs(_ context.Context, tenantID string, blobs map[string][]byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := cacheKey(m, "blob", f.SHA)
-	if _, ok := s.blobs[key]; ok || (bundled && s.bundleFull) || (!bundled && s.full) {
-		return nil
-	}
-	s.blobs[key] = content
-	if bundled {
-		s.bundled = append(s.bundled, key)
+	for sha, data := range blobs {
+		s.blobs[tenantKey(tenantID, "blob", sha)] = string(data)
 	}
 	return nil
 }
 
-func (s *memStore) ExpireBlobs(_ context.Context, _ *Marketplace, shas []string, _ time.Duration) error {
+func (s *memStore) Lock(_ context.Context, m *Marketplace, sha string, _ time.Duration) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.expired = append(s.expired, shas...)
+	key := cacheKey(m, "lock", sha)
+	if s.locks[key] {
+		return false, nil
+	}
+	s.locks[key] = true
+	return true, nil
+}
+
+func (s *memStore) Unlock(_ context.Context, m *Marketplace, sha string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.locks, cacheKey(m, "lock", sha))
 	return nil
+}
+
+func (s *memStore) MarkEpoch(_ context.Context, tenantID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.epochs[tenantID] {
+		return false, nil
+	}
+	s.epochs[tenantID] = true
+	return true, nil
 }
 
 // expire ages m's head past freshness and lets edit change it.
@@ -235,21 +274,22 @@ func (s *memStore) SetFailure(_ context.Context, m *Marketplace, f crawlFailure)
 	return nil
 }
 
-// fakeGitHub serves one repository at testSHA. refTag and treeTag are the
-// ETags it answers with; a read that sends the current one gets a 304.
+// fakeGitHub serves one repository at testSHA. refTag is the ETag it answers
+// the ref with; a read that sends it gets a 304.
 type fakeGitHub struct {
 	mu       sync.Mutex
 	tree     []ghclient.TreeEntry
 	files    map[string]string
 	refErr   error
 	fetchErr error
-	// failOnce fails the first fetch of a path with its error.
+	// failOnce fails the first blob read of a path with its error.
 	failOnce map[string]error
 	refTag   string
-	treeTag  string
 	refs     []string
 	trees    int
-	fetched  []string
+	tarballs int
+	// fetched holds the path of each blob read.
+	fetched []string
 }
 
 func (g *fakeGitHub) ResolveRef(_ context.Context, _, _, _, ref, etag string) (string, string, error) {
@@ -265,47 +305,87 @@ func (g *fakeGitHub) ResolveRef(_ context.Context, _, _, _, ref, etag string) (s
 	return testSHA, g.refTag, nil
 }
 
-func (g *fakeGitHub) GetTree(_ context.Context, _, _, _, sha, etag string) ([]ghclient.TreeEntry, string, error) {
+func (g *fakeGitHub) GetTree(_ context.Context, _, _, _, sha, _ string) ([]ghclient.TreeEntry, string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.trees++
 	if sha != testSHA {
 		return nil, "", ghclient.ErrNotFound
 	}
-	if etag != "" && etag == g.treeTag {
-		return nil, "", ghclient.ErrNotModified
-	}
-	return g.tree, g.treeTag, nil
+	return g.tree, "", nil
 }
 
-func (g *fakeGitHub) GetRawContent(_ context.Context, _, _, _, ref, path string, maxBytes int64) ([]byte, error) {
+func (g *fakeGitHub) GetBlob(_ context.Context, _, _, _, sha string, maxBytes int64) ([]byte, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.fetched = append(g.fetched, path)
-	if ref != testSHA {
-		return nil, ghclient.ErrNotFound
-	}
 	if g.fetchErr != nil {
 		return nil, g.fetchErr
 	}
-	if err, ok := g.failOnce[path]; ok {
-		delete(g.failOnce, path)
-		return nil, err
+	for p, content := range g.files {
+		if blobSHA(content) != sha {
+			continue
+		}
+		g.fetched = append(g.fetched, p)
+		if err, ok := g.failOnce[p]; ok {
+			delete(g.failOnce, p)
+			return nil, err
+		}
+		if int64(len(content)) > maxBytes {
+			return nil, ghclient.ErrTooLarge
+		}
+		return []byte(content), nil
 	}
-	content, ok := g.files[path]
-	if !ok {
-		return nil, ghclient.ErrNotFound
+	return nil, ghclient.ErrNotFound
+}
+
+func (g *fakeGitHub) GetTarball(_ context.Context, _, _, _, ref string, read func(io.Reader) error) error {
+	g.mu.Lock()
+	g.tarballs++
+	if ref != testSHA {
+		g.mu.Unlock()
+		return ghclient.ErrNotFound
 	}
-	if int64(len(content)) > maxBytes {
-		return nil, ghclient.ErrTooLarge
+	if g.fetchErr != nil {
+		g.mu.Unlock()
+		return g.fetchErr
 	}
-	return []byte(content), nil
+	entries := map[string]string{}
+	for p, c := range g.files {
+		entries["example-org-skills-0123456/"+p] = c
+	}
+	g.mu.Unlock()
+	return read(tarball(entries, nil))
 }
 
 func (g *fakeGitHub) fetchedPaths() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]string(nil), g.fetched...)
+}
+
+// tarball is a gzipped tar of regular files by name, after the extra headers.
+func tarball(files map[string]string, extra []*tar.Header) io.Reader {
+	pr, pw := io.Pipe()
+	go func() {
+		zw := gzip.NewWriter(pw)
+		tw := tar.NewWriter(zw)
+		names := make([]string, 0, len(files))
+		for n := range files {
+			names = append(names, n)
+		}
+		slices.Sort(names)
+		for _, h := range extra {
+			_ = tw.WriteHeader(h)
+		}
+		for _, n := range names {
+			_ = tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(files[n])), Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte(files[n]))
+		}
+		_ = tw.Close()
+		_ = zw.Close()
+		_ = pw.Close()
+	}()
+	return pr
 }
 
 // blob is a tree entry for a file with content.
@@ -315,8 +395,7 @@ func blob(path, content string) ghclient.TreeEntry {
 
 // blobSHA is the Git object ID of content.
 func blobSHA(content string) string {
-	sum := sha1.Sum([]byte("blob " + strconv.Itoa(len(content)) + "\x00" + content))
-	return hex.EncodeToString(sum[:])
+	return gitBlobSHA([]byte(content))
 }
 
 func skillMD(name, description, body string) string {

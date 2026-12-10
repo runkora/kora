@@ -163,7 +163,7 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 	s.capRun(ctx, tenantID, refs, manifests, limit, out)
 	for i, m := range ms {
 		if errs[i] == nil {
-			if err := s.loadRunFiles(ctx, m, indexes[i].head.SHA, byMarketplace[m.Slug], manifests, out); err != nil {
+			if err := s.loadRunFiles(ctx, m, byMarketplace[m.Slug], manifests, out); err != nil {
 				return nil, err
 			}
 		}
@@ -198,30 +198,30 @@ func (s *Service) capRun(ctx context.Context, tenantID string, refs []SkillRef, 
 
 // loadRunFiles reads the files of each delivered skill of refs, all of m's in
 // one read, into out. A skill one of whose files cannot be read is marked
-// skill_unavailable; a file that is gone or not text is left out.
-func (s *Service) loadRunFiles(ctx context.Context, m *Marketplace, sha string, refs []SkillRef, manifests map[SkillRef]*skillManifest, out map[SkillRef]RunSkill) error {
-	var files []skillFile
+// skill_unavailable.
+func (s *Service) loadRunFiles(ctx context.Context, m *Marketplace, refs []SkillRef, manifests map[SkillRef]*skillManifest, out map[SkillRef]RunSkill) error {
+	var files []manifestFile
 	var owners []SkillRef
 	for _, ref := range refs {
 		if skill, ok := out[ref]; ok && skill.Error == "" {
 			for _, f := range manifests[ref].Files {
-				files = append(files, skillFile{skill: ref.Path, manifestFile: f})
+				files = append(files, f)
 				owners = append(owners, ref)
 			}
-			skill.Files = map[string]string{skillFileName: manifests[ref].Content}
+			skill.Files = map[string]string{}
 			out[ref] = skill
 		}
 	}
-	contents, errs, err := s.readFiles(ctx, m, sha, files, true)
+	contents, errs, err := s.readFiles(ctx, m, files)
 	if err != nil {
 		return err
 	}
 	for i, f := range files {
 		skill := out[owners[i]]
 		switch {
-		case skill.Error != "", errors.Is(errs[i], ErrFileNotFound):
+		case skill.Error != "":
 		case errs[i] != nil:
-			s.logBundleFailure(ctx, "failed to read a skill for a run", m, f.skill, errs[i])
+			s.logBundleFailure(ctx, "failed to read a skill for a run", m, owners[i].Path, errs[i])
 			skill.Commit, skill.Files, skill.Executable, skill.Error = "", nil, nil, skillUnavailable
 		default:
 			skill.Files[f.Path] = contents[i]

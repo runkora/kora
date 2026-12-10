@@ -23,7 +23,7 @@ func runBundles() []Bundle {
 // Each skill appears once with every bundle that holds it. A missing bundle, a
 // removed Marketplace and an unserved skill are left out.
 func TestResolveRun(t *testing.T) {
-	bs, _, _ := newBundleService(t, runBundles()...)
+	bs, _ := newBundleService(t, runBundles()...)
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"b", "missing", "a", "b"})
 	if err != nil {
 		t.Fatal(err)
@@ -58,14 +58,16 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	}
 }
 
-// A skill whose own files cannot be read, while its Marketplace index can, is skill_unavailable.
+// A skill whose own files Redis lost and GitHub cannot serve, while its
+// Marketplace index can be read, is skill_unavailable.
 func TestResolveRun_UnavailableSkill(t *testing.T) {
 	g := sampleRepo()
-	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
+	svc, _, store := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
 	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 25); err != nil {
 		t.Fatal(err)
 	}
+	clear(store.blobs)
 	g.fetchErr = ghclient.ErrUnavailable
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
@@ -78,7 +80,7 @@ func TestResolveRun_UnavailableSkill(t *testing.T) {
 
 // A skill that would pass the run cap is too_large; a later skill that fits is still delivered.
 func TestResolveRun_RunSkillBytes(t *testing.T) {
-	bs, _, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "a", Name: "A", Skills: []SkillRef{ref("skills/pdf"), ref("skills/docx"), ref("skills/xlsx")}, Source: declarative.SourceAPI})
+	bs, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "a", Name: "A", Skills: []SkillRef{ref("skills/pdf"), ref("skills/docx"), ref("skills/xlsx")}, Source: declarative.SourceAPI})
 	uncapped, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
