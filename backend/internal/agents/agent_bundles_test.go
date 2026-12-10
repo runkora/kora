@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -28,6 +29,7 @@ func newBundleTestService(t *testing.T, src *fakeBundleSource) (*AgentTypeServic
 	t.Helper()
 	svc, repo := newModeTestService(t, "agents:types:write", "agents:types:read")
 	svc.SetBundleSource(src)
+	svc.SetBundleAgents(repo)
 	return svc, repo
 }
 
@@ -133,9 +135,10 @@ func TestAgentTypeReads_LiveBundles(t *testing.T) {
 // The handlers answer an unknown bundle with 400, unreachable bundles with 503,
 // ids alongside bundle with 400, and list a bundle's agents.
 func TestHandleAgentTypes_Bundles(t *testing.T) {
-	c, _, _, _ := newTestController(t)
+	c, repo, _, _ := newTestController(t)
 	src := &fakeBundleSource{slugs: []string{"review"}}
 	c.agentTypes.SetBundleSource(src)
+	c.agentTypes.SetBundleAgents(repo)
 	create := func(slug string, bundles ...string) int {
 		return postJSON(t, c.handleCreateAgentType, map[string]any{
 			"name": "Bot", "slug": slug, "model_id": "anthropic/claude-sonnet-5", "bundles": bundles,
@@ -161,5 +164,21 @@ func TestHandleAgentTypes_Bundles(t *testing.T) {
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK || len(body.AgentTypes) != 1 || body.AgentTypes[0].Slug != "bot-a" {
 		t.Errorf("bundle filter = %d %s", w.Code, w.Body.String())
+	}
+}
+
+// An API write holds an agent to 50 bundles, the Agent resource's limit.
+func TestAgentTypeBundles_Cap(t *testing.T) {
+	slugs := make([]string, maxAgentBundles+1)
+	for i := range slugs {
+		slugs[i] = fmt.Sprintf("b%02d", i)
+	}
+	svc, _ := newBundleTestService(t, &fakeBundleSource{slugs: slugs})
+	ctx := withTenantCtx(context.Background(), "t-1")
+	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot", Bundles: slugs}); !errors.Is(err, ErrTooManyBundles) {
+		t.Errorf("%d bundles = %v, want ErrTooManyBundles", len(slugs), err)
+	}
+	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot", Bundles: slugs[:maxAgentBundles]}); err != nil {
+		t.Errorf("%d bundles = %v", maxAgentBundles, err)
 	}
 }

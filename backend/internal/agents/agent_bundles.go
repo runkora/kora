@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/observability"
 )
 
 // Agent skill bundle assignment (docs/adr/2026-11-26-skill-bundles.md, Decision 3).
@@ -17,7 +18,12 @@ var (
 	ErrUnknownBundle = errors.New("the tenant has no skill bundle")
 	// ErrBundlesUnavailable means skills-service could not list the tenant's bundles (503).
 	ErrBundlesUnavailable = errors.New("skill bundles are unavailable")
+	// ErrTooManyBundles refuses a write that assigns more bundles than an agent holds (400).
+	ErrTooManyBundles = errors.New("too many skill bundles")
 )
+
+// maxAgentBundles is the bundles one agent holds, the Agent resource's limit too.
+const maxAgentBundles = 50
 
 // bundleSlugSource lists the slugs of a tenant's skill bundles. The skills-service client implements it.
 type bundleSlugSource interface {
@@ -28,6 +34,37 @@ type bundleSlugSource interface {
 // deleted bundles on reads.
 func (s *AgentTypeService) SetBundleSource(src bundleSlugSource) { s.bundles = src }
 
+// agentsByBundle lists the live agent types in a tenant assigned a bundle slug.
+// The Postgres repository implements it.
+type agentsByBundle interface {
+	ListAgentTypesByBundle(ctx context.Context, tenantID, slug string) ([]AgentType, error)
+}
+
+// SetBundleAgents serves the agent list's bundle filter from store.
+func (s *AgentTypeService) SetBundleAgents(store agentsByBundle) { s.bundleAgents = store }
+
+// ListAgentTypesByBundle returns the agent types the principal in ctx may read
+// that are assigned the skill bundle slug. A deleted bundle has no agents.
+func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug string) ([]AgentType, error) {
+	tenantID := tenantFromContext(ctx)
+	ctx, span := agentsTracer.Start(ctx, "agents.ListAgentTypesByBundle")
+	defer span.End()
+	if s.bundleAgents == nil {
+		return []AgentType{}, nil
+	}
+	types, err := s.bundleAgents.ListAgentTypesByBundle(ctx, tenantID, slug)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanListAgentTypes)
+		return nil, err
+	}
+	if types, err = s.authz.filterAgentTypes(ctx, types); err != nil {
+		return nil, err
+	}
+	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
+	return slices.DeleteFunc(types, func(at AgentType) bool { return !slices.Contains(at.Bundles, slug) }), nil
+}
+
 // checkBundles returns slugs sorted and deduplicated. An API write fails with
 // ErrUnknownBundle on a slug the tenant does not have, unless the agent already
 // holds it in kept. A declared write is not checked: its bundles may be applied after it.
@@ -35,6 +72,9 @@ func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, sl
 	out := slices.Compact(slices.Sorted(slices.Values(slugs)))
 	if out == nil {
 		out = []string{}
+	}
+	if len(out) > maxAgentBundles {
+		return nil, fmt.Errorf("%w: %d bundles, at most %d", ErrTooManyBundles, len(out), maxAgentBundles)
 	}
 	added := slices.DeleteFunc(slices.Clone(out), func(slug string) bool { return slices.Contains(kept, slug) })
 	if _, declared := declaredFromContext(ctx); declared || s.bundles == nil || len(added) == 0 {

@@ -86,6 +86,8 @@ type AgentTypeService struct {
 	authoring authoringSwitch
 	// bundles lists the tenant's skill bundles; nil skips the bundle checks.
 	bundles bundleSlugSource
+	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
+	bundleAgents agentsByBundle
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -657,25 +659,6 @@ func (s *AgentTypeService) ListAgentTypes(ctx context.Context) ([]AgentType, err
 	s.setCallerAccess(ctx, types)
 	s.liveBundles(ctx, tenantID, types)
 	return types, nil
-}
-
-// ListAgentTypesByBundle returns the agent types the principal in ctx may read
-// that are assigned the skill bundle slug. A deleted bundle has no agents.
-func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug string) ([]AgentType, error) {
-	tenantID := tenantFromContext(ctx)
-	ctx, span := agentsTracer.Start(ctx, "agents.ListAgentTypesByBundle")
-	defer span.End()
-	types, err := s.repo.ListAgentTypesByBundle(ctx, tenantID, slug)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanListAgentTypes)
-		return nil, err
-	}
-	if types, err = s.authz.filterAgentTypes(ctx, types); err != nil {
-		return nil, err
-	}
-	s.setCallerAccess(ctx, types)
-	s.liveBundles(ctx, tenantID, types)
-	return slices.DeleteFunc(types, func(at AgentType) bool { return !slices.Contains(at.Bundles, slug) }), nil
 }
 
 // ListAgentTypesByIDs returns the listed agent types the principal in ctx may read, in listing order.
