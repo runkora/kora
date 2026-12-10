@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // The run resolution API (docs/adr/2026-11-26-skill-bundles.md, Decision 5).
@@ -53,15 +54,6 @@ type RunSkill struct {
 	Error       string            `json:"error,omitempty"`
 }
 
-// size is the uncompressed bytes of the skill's files.
-func (s RunSkill) size() int64 {
-	var n int64
-	for _, body := range s.Files {
-		n += int64(len(body))
-	}
-	return n
-}
-
 // ResolveRun resolves the bundles of a run to their skills. A missing bundle,
 // a removed Marketplace and a skill the Marketplace no longer serves are left out.
 // Skills count against runSkillBytes in bundle then skill order.
@@ -92,12 +84,11 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 			holders[ref] = append(holders[ref], b.Slug)
 		}
 	}
-	resolved, err := s.catalog.resolveRun(ctx, tenantID, refs)
+	resolved, err := s.catalog.resolveRun(ctx, tenantID, refs, s.runs.SkillBytes)
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
-	s.capRunSkills(refs, resolved)
-	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
+	out :=RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
 	for _, ref := range refs {
 		if skill, ok := resolved[ref]; ok {
 			skill.Bundles = holders[ref]
@@ -116,30 +107,19 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 	return out, nil
 }
 
-// capRunSkills marks too_large each skill, in refs order, that would take the run past runSkillBytes.
-func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunSkill) {
-	var total int64
-	for _, ref := range refs {
-		skill, ok := resolved[ref]
-		if !ok || skill.Error != "" {
-			continue
-		}
-		if size := skill.size(); over(total+size, s.runs.SkillBytes) {
-			skill.Files, skill.Executable, skill.Error = nil, nil, skillTooLarge
-			resolved[ref] = skill
-		} else {
-			total += size
-		}
-	}
-}
+// errManifestMissing is a skill whose manifest was evicted before its commit's summaries.
+var errManifestMissing = errors.New("skill manifest not cached")
 
 // resolveRun reads every file of each ref at its Marketplace's served commit,
-// from the cache or else from GitHub. A ref whose Marketplace or own read fails
-// is marked marketplace_unavailable or skill_unavailable. Redis failing fails the call.
-func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]RunSkill, error) {
+// from the cache or else from GitHub. A ref whose Marketplace or own read
+// fails is marked marketplace_unavailable or skill_unavailable. Sizes come from
+// the manifests, so a ref that would take the run past limit bytes, in refs
+// order, is too_large before any file is read. Redis failing fails the call.
+func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef, limit int64) (map[SkillRef]RunSkill, error) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
 	indexes, errs := s.readIndexes(ctx, ms, false)
 	out := make(map[SkillRef]RunSkill, len(refs))
+	manifests := make(map[SkillRef]*skillManifest, len(refs))
 	for i, m := range ms {
 		if err := errs[i]; err != nil {
 			if !isMarketplaceFailure(err) {
@@ -150,54 +130,89 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 			}
 			continue
 		}
-		head := indexes[i].head
+		var paths []string
 		for _, ref := range byMarketplace[m.Slug] {
-			summary, ok := indexes[i].cat.find(ref.Path)
-			if !ok {
-				continue
+			if summary, ok := indexes[i].cat.find(ref.Path); ok {
+				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Commit: indexes[i].head.SHA}
+				paths = append(paths, ref.Path)
 			}
-			files, executable, err := s.bundledFiles(ctx, m, head.SHA, ref.Path)
-			switch {
-			case err != nil && !isMarketplaceFailure(err):
+		}
+		got, err := s.cache.GetManifests(ctx, m, indexes[i].head.SHA, paths)
+		if err != nil {
+			return nil, err
+		}
+		for j, p := range paths {
+			manifests[SkillRef{Marketplace: m.Slug, Path: p}] = got[j]
+		}
+	}
+
+	var total int64
+	for _, ref := range refs {
+		skill, ok := out[ref]
+		if !ok || skill.Error != "" {
+			continue
+		}
+		switch man := manifests[ref]; {
+		case man == nil:
+			s.logger.Warn(ctx, "failed to read a skill for a run", logging.Field{Key: "tenant", Value: tenantID},
+				logging.Field{Key: "marketplace", Value: ref.Marketplace}, logging.Field{Key: "path", Value: ref.Path},
+				logging.Field{Key: "error", Value: errManifestMissing.Error()})
+			skill.Commit, skill.Error = "", skillUnavailable
+		case over(total+man.size(), limit):
+			skill.Commit, skill.Error = "", skillTooLarge
+		default:
+			total += man.size()
+			continue
+		}
+		out[ref] = skill
+	}
+
+	for i, m := range ms {
+		if errs[i] == nil {
+			if err := s.loadRunFiles(ctx, m, indexes[i].head.SHA, byMarketplace[m.Slug], manifests, out); err != nil {
 				return nil, err
-			case err != nil:
-				s.logBundleFailure(ctx, "failed to read a skill for a run", m, ref.Path, err)
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Error: skillUnavailable}
-			default:
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: ref.Path, Name: summary.Name, Commit: head.SHA, Files: files, Executable: executable}
 			}
 		}
 	}
 	return out, nil
 }
 
-// errManifestMissing is a skill whose manifest was evicted before its commit's summaries.
-var errManifestMissing = errors.New("skill manifest not cached")
-
-// bundledFiles is every file of a bundled skill at commit sha, SKILL.md
-// included, and the executable ones, from the cache or a shared fill against
-// the bundle budget.
-func (s *Service) bundledFiles(ctx context.Context, m *Marketplace, sha, path string) (map[string]string, []string, error) {
-	manifests, err := s.cache.GetManifests(ctx, m, sha, []string{path})
-	if err != nil {
-		return nil, nil, err
-	}
-	man := manifests[0]
-	if man == nil {
-		return nil, nil, errManifestMissing
-	}
-	files, err := s.readFiles(ctx, m, sha, path, man.Files, true)
-	if err != nil {
-		return nil, nil, err
-	}
-	files[skillFileName] = man.Content
-	var executable []string
-	for _, f := range man.Files {
-		if _, ok := files[f.Path]; ok && f.Executable {
-			executable = append(executable, f.Path)
+// loadRunFiles reads the files of each delivered skill of refs, all of m's in
+// one read, into out. A skill one of whose files cannot be read is marked
+// skill_unavailable; a file that is gone or not text is left out.
+func (s *Service) loadRunFiles(ctx context.Context, m *Marketplace, sha string, refs []SkillRef, manifests map[SkillRef]*skillManifest, out map[SkillRef]RunSkill) error {
+	var files []skillFile
+	var owners []SkillRef
+	for _, ref := range refs {
+		if skill, ok := out[ref]; ok && skill.Error == "" {
+			for _, f := range manifests[ref].Files {
+				files = append(files, skillFile{skill: ref.Path, manifestFile: f})
+				owners = append(owners, ref)
+			}
+			skill.Files = map[string]string{skillFileName: manifests[ref].Content}
+			out[ref] = skill
 		}
 	}
-	return files, executable, nil
+	contents, errs, err := s.readFiles(ctx, m, sha, files, true)
+	if err != nil {
+		return err
+	}
+	for i, f := range files {
+		skill := out[owners[i]]
+		switch {
+		case skill.Error != "", errors.Is(errs[i], ErrFileNotFound):
+		case errs[i] != nil:
+			s.logBundleFailure(ctx, "failed to read a skill for a run", m, f.skill, errs[i])
+			skill.Commit, skill.Files, skill.Executable, skill.Error = "", nil, nil, skillUnavailable
+		default:
+			skill.Files[f.Path] = contents[i]
+			if f.Executable {
+				skill.Executable = append(skill.Executable, f.Path)
+			}
+		}
+		out[owners[i]] = skill
+	}
+	return nil
 }
 
 // runSkillResolver resolves a run's bundles. *BundleService implements it.

@@ -305,15 +305,14 @@ func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file s
 	if i < 0 {
 		return SkillFileContent{}, ErrFileNotFound
 	}
-	contents, err := s.readFiles(ctx, m, sv.head.SHA, path, man.Files[i:i+1], false)
+	contents, errs, err := s.readFiles(ctx, m, sv.head.SHA, []skillFile{{skill: path, manifestFile: man.Files[i]}}, false)
+	if err == nil {
+		err = errs[0]
+	}
 	if err != nil {
 		return SkillFileContent{}, err
 	}
-	content, ok := contents[file]
-	if !ok {
-		return SkillFileContent{}, ErrFileNotFound
-	}
-	return SkillFileContent{Path: file, Content: content}, nil
+	return SkillFileContent{Path: file, Content: contents[0]}, nil
 }
 
 // skill returns the tenant's Marketplace, its served commit, and the summary
@@ -350,53 +349,55 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 	return m, sv, summary, *manifests[0], nil
 }
 
-// readFiles returns the content of files of the skill at skillPath and commit
-// sha by path, from the cache or else GitHub. Each missing blob is read once
-// for every concurrent caller and cached against the commit's browsed or
-// bundled budget. A file that is gone or not text is left out.
-func (s *Service) readFiles(ctx context.Context, m *Marketplace, sha, skillPath string, files []manifestFile, bundled bool) (map[string]string, error) {
-	contents, found, err := s.cache.GetBlobs(ctx, m, files)
-	if err != nil {
-		return nil, err
+// skillFile is one supporting file of the skill at folder path skill.
+type skillFile struct {
+	skill string
+	manifestFile
+}
+
+// readFiles returns the content of each file at commit sha, all cached ones
+// in one read and the rest from GitHub. Each missing blob is read once for
+// every concurrent caller and cached against the commit's browsed or bundled
+// budget. errs holds each file's read failure, ErrFileNotFound for one that is
+// gone or not text; a Redis failure fails the call.
+func (s *Service) readFiles(ctx context.Context, m *Marketplace, sha string, files []skillFile, bundled bool) ([]string, []error, error) {
+	blobs := make([]manifestFile, len(files))
+	for i, f := range files {
+		blobs[i] = f.manifestFile
 	}
-	out := make(map[string]string, len(files))
-	var mu sync.Mutex
-	g, gctx := errgroup.WithContext(ctx)
+	contents, found, err := s.cache.GetBlobs(ctx, m, blobs)
+	if err != nil {
+		return nil, nil, err
+	}
+	errs := make([]error, len(files))
+	var g errgroup.Group
 	g.SetLimit(perCrawlFetches)
 	for i, f := range files {
 		if found[i] {
-			out[f.Path] = contents[i]
 			continue
 		}
 		g.Go(func() error {
-			res, err := s.detached(gctx, "blob/"+m.TenantID+"/"+m.Slug+"/"+f.SHA, func(ctx context.Context) (any, error) {
-				return s.fillBlob(ctx, m, sha, skillPath, f, bundled)
+			res, err := s.detached(ctx, "blob/"+m.TenantID+"/"+m.Slug+"/"+f.SHA, func(ctx context.Context) (any, error) {
+				return s.fillBlob(ctx, m, sha, f, bundled)
 			})
-			switch {
-			case errors.Is(err, ErrFileNotFound):
-				return nil
-			case err != nil:
-				return err
+			if err == nil {
+				contents[i] = res.(string)
 			}
-			mu.Lock()
-			out[f.Path] = res.(string)
-			mu.Unlock()
+			errs[i] = err
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return nil, err
-	}
-	return out, nil
+	_ = g.Wait()
+	return contents, errs, nil
 }
 
 // fillBlob reads one file from GitHub at commit sha and caches it.
-func (s *Service) fillBlob(ctx context.Context, m *Marketplace, sha, skillPath string, f manifestFile, bundled bool) (string, error) {
+func (s *Service) fillBlob(ctx context.Context, m *Marketplace, sha string, f skillFile, bundled bool) (string, error) {
 	// A caller that missed the cache while another fill was finishing finds its result here.
-	if contents, found, err := s.cache.GetBlobs(ctx, m, []manifestFile{f}); err == nil && found[0] {
+	if contents, found, err := s.cache.GetBlobs(ctx, m, []manifestFile{f.manifestFile}); err == nil && found[0] {
 		return contents[0], nil
 	}
-	content, err := s.crawler.FetchFile(ctx, m, sha, skillPath+"/"+f.Path, f.Size)
+	content, err := s.crawler.FetchFile(ctx, m, sha, f.skill+"/"+f.Path, f.Size)
 	if errors.Is(err, ghclient.ErrNotFound) {
 		return "", fmt.Errorf("%w: %w", ErrFileNotFound, err)
 	}
@@ -406,7 +407,7 @@ func (s *Service) fillBlob(ctx context.Context, m *Marketplace, sha, skillPath s
 		}
 		return "", err
 	}
-	if err := s.cache.SetBlob(ctx, m, sha, f, content, bundled); err != nil {
+	if err := s.cache.SetBlob(ctx, m, sha, f.manifestFile, content, bundled); err != nil {
 		s.logger.Warn(ctx, "failed to cache skill file", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 	}
 	return content, nil

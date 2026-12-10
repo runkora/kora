@@ -81,7 +81,14 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pdf, docx, xlsx := uncapped.Skills[0].size(), uncapped.Skills[1].size(), uncapped.Skills[2].size()
+	size := func(s RunSkill) int64 {
+		var n int64
+		for _, body := range s.Files {
+			n += int64(len(body))
+		}
+		return n
+	}
+	pdf, docx, xlsx := size(uncapped.Skills[0]), size(uncapped.Skills[1]), size(uncapped.Skills[2])
 	if docx <= xlsx {
 		t.Fatalf("fixture: docx (%d) must be larger than xlsx (%d)", docx, xlsx)
 	}
