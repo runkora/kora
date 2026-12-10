@@ -401,7 +401,7 @@ export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
   if (!skills) return [];
   const byKey = new Map(skills.skills.map((s) => [`${s.marketplace}:${s.path}`, s]));
   return skills.bundles.map((b) => ({
-    name: b.name,
+    name: b.name || b.slug,
     slug: b.slug,
     skills: b.skills.map((ref) => {
       const s = byKey.get(`${ref.marketplace}:${ref.path}`);
@@ -466,6 +466,7 @@ export function toRunView(s: UseRunReturn): RunView {
               actions: c.actions,
             })),
             bundles: runBundles(run.skills),
+            skillsUnavailable: run.skills?.error === 'skills_unavailable',
           },
         }
       : {}),

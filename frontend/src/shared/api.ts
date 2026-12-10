@@ -1714,16 +1714,19 @@ export interface SkillFile {
 
 /** What a run started with: its bundles, and each distinct skill with its commit or why it was not delivered. */
 export interface RunSkills {
-  bundles: { slug: string; name: string; skills: BundleSkillRef[] }[];
+  /** A bundle's name is empty when the skills could not be loaded at all. */
+  bundles: { slug: string; name?: string; skills: BundleSkillRef[] }[];
   skills: {
     marketplace: string;
     path: string;
     name?: string;
     commit?: string;
     bundles: string[];
-    /** Set for a skill not delivered, such as `marketplace_unavailable`. */
+    /** Set for a skill not delivered, such as `marketplace_unavailable` or `duplicate_name`. */
     error?: string;
   }[];
+  /** `skills_unavailable` when the run's skills could not be loaded; it then started with none. */
+  error?: string;
 }
 
 /** A skill in a bundle, by its Marketplace slug and folder path. */

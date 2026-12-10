@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import { Grid, Heading, Stack, TooltipProvider } from '@runkora/hades';
-import type { RunSender } from '@runkora/shared/api';
+import type { RunSender, RunSkills } from '@runkora/shared/api';
 import {
   doneRun,
   joinedByPersonRun,
@@ -120,13 +120,13 @@ const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 
 /**
  * The run record's skills: each bundle's skills, and each skill once. A skill whose Marketplace is
- * `down` is not delivered as unavailable, and the skills in `tooLarge` as past the size limit.
+ * `down` is not delivered as unavailable, and a skill named in `reasons` by path for that reason.
  */
 function runSkills(
   bundles: { slug: string; name: string; paths: string[] }[],
   down?: string,
-  tooLarge: string[] = [],
-) {
+  reasons: Record<string, string> = {},
+): RunSkills {
   const refs = (paths: string[]) =>
     paths.map((p) => ({ marketplace: p.split(':')[0]!, path: p.split(':')[1]! }));
   const all = [...new Set(bundles.flatMap((b) => b.paths))];
@@ -140,8 +140,8 @@ function runSkills(
         .map((b) => b.slug),
       ...(r.marketplace === down
         ? { error: 'marketplace_unavailable' }
-        : tooLarge.includes(r.path)
-          ? { error: 'too_large' }
+        : reasons[r.path]
+          ? { error: reasons[r.path] }
           : { commit: COMMIT }),
     })),
   };
@@ -168,7 +168,7 @@ const HANDBOOK = {
 };
 
 /** A finished run with its own id that started with `skills`. */
-const withSkills = (id: string, skills: ReturnType<typeof runSkills>): MockRun => {
+const withSkills = (id: string, skills: RunSkills): MockRun => {
   const run = doneRun();
   run.body.data.id = id;
   run.body.data.skills = skills;
@@ -186,8 +186,28 @@ const SKILL_STATES = [
     label: 'Past the size limit',
     run: withSkills(
       'skills-too-large',
-      runSkills([OFFICE], undefined, ['skills/pdf', 'skills/docx']),
+      runSkills([OFFICE], undefined, { 'skills/pdf': 'too_large', 'skills/docx': 'too_large' }),
     ),
+  },
+  {
+    label: 'Each skill reason',
+    run: withSkills(
+      'skills-reasons',
+      runSkills([REVIEW, OFFICE], undefined, {
+        'skills/code-review': 'skill_unavailable',
+        'skills/systematic-debugging': 'invalid_name',
+        'skills/test-driven-development': 'invalid_path',
+        'skills/pdf': 'duplicate_name',
+      }),
+    ),
+  },
+  {
+    label: 'Skills could not be loaded',
+    run: withSkills('skills-unavailable', {
+      bundles: [REVIEW, OFFICE].map((b) => ({ slug: b.slug, skills: [] })),
+      skills: [],
+      error: 'skills_unavailable',
+    }),
   },
 ];
 
@@ -199,7 +219,7 @@ export const Skills: StoryObj = {
       <Grid
         gapX="spacious"
         gapY="loose"
-        style={{ gridTemplateColumns: 'repeat(4, 320px)', alignItems: 'start' }}
+        style={{ gridTemplateColumns: 'repeat(3, 320px)', alignItems: 'start' }}
       >
         {SKILL_STATES.map((s) => (
           <Stack key={s.label} gap="snug">
