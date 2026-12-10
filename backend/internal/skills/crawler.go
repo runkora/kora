@@ -35,9 +35,12 @@ type Limits struct {
 	FilesPerSkill              int
 	BytesPerFile               int64
 	SkillMdBytesPerMarketplace int64
-	// ArchiveBytes bounds the decompressed tarball one crawl reads. A crawl
-	// whose archive passes it reads the rest of its files one by one.
+	// ArchiveBytes bounds the skill files one crawl reads from a tarball. A
+	// crawl whose archive passes it reads the rest of its files one by one.
 	ArchiveBytes int64
+	// FallbackReads bounds the files a crawl reads one by one after it
+	// abandons an archive. A crawl with more left fails.
+	FallbackReads int
 }
 
 // over reports whether n passes limit. A zero limit is no cap.
@@ -101,6 +104,8 @@ const (
 	// maxArchiveEntries bounds the tar entries one crawl reads. A crawl whose
 	// archive passes it reads the rest of its files one by one.
 	maxArchiveEntries = 100_000
+	// archiveCeiling times ArchiveBytes bounds the whole decompressed tarball.
+	archiveCeiling = 8
 	// blobBatchBytes is how much content a crawl holds before it stores it.
 	blobBatchBytes = 4 << 20
 )
@@ -305,6 +310,9 @@ func (c *Crawler) readTodo(ctx context.Context, token string, m *Marketplace, sh
 			return err
 		}
 		maps.DeleteFunc(todo, func(sha string, _ manifestFile) bool { return !missing(sha) })
+		if over(len(todo), c.limits.FallbackReads) {
+			return fmt.Errorf("%w: %d files left, over fallbackReads (%d)", errArchiveLimit, len(todo), c.limits.FallbackReads)
+		}
 	}
 	return c.readBlobs(ctx, token, m, todo, store)
 }
@@ -338,11 +346,13 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 		if err != nil {
 			return err
 		}
-		tr := tar.NewReader(&boundedReader{r: zr, limit: c.limits.ArchiveBytes})
-		for entries := 0; ; entries++ {
-			if entries == maxArchiveEntries {
-				return fmt.Errorf("%w: over %d entries", errArchiveTooLarge, maxArchiveEntries)
-			}
+		// The bounds count the entries a crawl wants, so files outside the skill
+		// folders cannot trip them. The whole stream has a ceiling of
+		// archiveCeiling times ArchiveBytes, which bounds the work padding costs.
+		tr := tar.NewReader(&boundedReader{r: zr, limit: archiveCeiling * c.limits.ArchiveBytes})
+		var entries int
+		var bytes int64
+		for {
 			h, err := tr.Next()
 			if errors.Is(err, io.EOF) {
 				return nil
@@ -354,7 +364,13 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			// before their body is read.
 			_, rel, ok := strings.Cut(h.Name, "/")
 			f, wanted := want[rel]
-			if !ok || !wanted || h.Typeflag != tar.TypeReg || h.Size != f.Size {
+			if !ok || !wanted || h.Typeflag != tar.TypeReg {
+				continue
+			}
+			if entries, bytes = entries+1, bytes+h.Size; entries > maxArchiveEntries || over(bytes, c.limits.ArchiveBytes) {
+				return fmt.Errorf("%w: over %d entries or %d bytes of skill files", errArchiveTooLarge, maxArchiveEntries, c.limits.ArchiveBytes)
+			}
+			if h.Size != f.Size {
 				continue
 			}
 			data, err := io.ReadAll(io.LimitReader(tr, f.Size))
@@ -399,8 +415,10 @@ var (
 	errFilesMissing = errors.New("files of the tree were not read")
 	// errBlobMismatch is a file whose content does not hash to its tree SHA.
 	errBlobMismatch = errors.New("file content does not match its blob SHA")
-	// errArchiveTooLarge is a tarball past ArchiveBytes or maxArchiveEntries.
+	// errArchiveTooLarge is a tarball past its bounds.
 	errArchiveTooLarge = errors.New("archive is too large")
+	// errArchiveLimit is an abandoned tarball that left more than FallbackReads files.
+	errArchiveLimit = errors.New("too many files left after the archive was abandoned")
 	// errTenantBudget is a commit that would take its tenant past bytesPerTenant.
 	errTenantBudget = errors.New("tenant skill storage budget exceeded")
 )

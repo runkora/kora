@@ -34,6 +34,7 @@ marketplace:
     bytesPerFile: 131072 # 128 KiB
     skillMdBytesPerMarketplace: 8388608 # 8 MiB
     archiveBytes: 268435456 # 256 MiB
+    fallbackReads: 500
     bytesPerTenant: 536870912 # 512 MiB
 
 skills:

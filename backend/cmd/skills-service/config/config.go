@@ -71,8 +71,10 @@ type Config struct {
 			FilesPerSkill              int   `yaml:"filesPerSkill"`
 			BytesPerFile               int64 `yaml:"bytesPerFile"`
 			SkillMdBytesPerMarketplace int64 `yaml:"skillMdBytesPerMarketplace"`
-			// ArchiveBytes bounds the decompressed tarball one crawl reads.
+			// ArchiveBytes bounds the skill files one crawl reads from a tarball.
 			ArchiveBytes int64 `yaml:"archiveBytes"`
+			// FallbackReads bounds the files read one by one after an abandoned tarball.
+			FallbackReads int `yaml:"fallbackReads"`
 			// BytesPerTenant caps the skill files a tenant's served commits hold together.
 			BytesPerTenant int64 `yaml:"bytesPerTenant"`
 		} `yaml:"limits"`

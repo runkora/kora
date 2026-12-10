@@ -17,6 +17,7 @@ cmd/skills-service:
       bytesPerFile: {{ $limits.bytesPerFile | default 0 | int64 }}
       skillMdBytesPerMarketplace: {{ $limits.skillMdBytesPerMarketplace | default 0 | int64 }}
       archiveBytes: {{ $limits.archiveBytes | default 0 | int64 }}
+      fallbackReads: {{ $limits.fallbackReads | default 0 | int64 }}
       bytesPerTenant: {{ $limits.bytesPerTenant | default 0 | int64 }}
   skills:
     runResolutions: {{ .Values.skillsService.runResolutions | int64 }}

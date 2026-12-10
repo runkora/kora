@@ -277,6 +277,13 @@
               ],
               "minimum": 0
             },
+            "fallbackReads": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
             "bytesPerTenant": {
               "type": [
                 "integer",

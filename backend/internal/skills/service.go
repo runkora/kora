@@ -74,10 +74,10 @@ type Service struct {
 	// serve together. Zero is no cap.
 	tenantBytes int64
 	registry    marketplaceFinder
-	cache    skillStore
-	crawler  skillCrawler
-	logger   logging.Logger
-	flights  singleflight.Group
+	cache       skillStore
+	crawler     skillCrawler
+	logger      logging.Logger
+	flights     singleflight.Group
 	// catalogs holds recent crawls decoded, so a list does not decode the index again.
 	catalogs *catalogCache
 	// lastHeads holds the head each Marketplace last served, by head key, so
@@ -902,8 +902,9 @@ func classify(m *Marketplace, err error) (crawlFailure, bool) {
 		f.Credential = true
 	case errors.Is(err, ghclient.ErrNotFound):
 		f.NotFound = true
-	// A commit over the tenant's budget leaves the commit served before it served.
-	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, ghclient.ErrArchive), errors.Is(err, errTenantBudget):
+	// A commit past the tenant's budget or the archive bounds leaves the commit
+	// served before it served.
+	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, ghclient.ErrArchive), errors.Is(err, errTenantBudget), errors.Is(err, errArchiveLimit):
 		f.Transient = true
 	case errors.Is(err, ghclient.ErrUnexpectedStatus),
 		errors.Is(err, ghclient.ErrTreeTruncated), errors.Is(err, ghclient.ErrBadCommit),
