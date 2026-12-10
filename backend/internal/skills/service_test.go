@@ -795,6 +795,68 @@ func TestHead_ServesKnownCommitWhileChecking(t *testing.T) {
 	}
 }
 
+// Past the grace a request waits for the check, so a revoked credential fails
+// it at once. A refused credential or a removed repository drops the commit
+// from Redis and memory, so it is not served again when the failure record
+// expires. An outage keeps serving the commit past the grace.
+func TestHead_GraceAndRevocation(t *testing.T) {
+	ctx := context.Background()
+	beyondGrace := func(h *marketplaceHead) { h.SyncedAt = time.Now().Add(-3 * time.Hour) }
+	for name, refErr := range map[string]error{
+		"revoked credential": fmt.Errorf("%w: status 401", ghclient.ErrUnauthorized),
+		"removed repository": ghclient.ErrNotFound,
+	} {
+		m := testMarketplace(t, "example", "team-skills")
+		g := sampleRepo()
+		svc, _, store := newServiceFor(g, time.Minute, m)
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		store.expire(m, beyondGrace)
+		g.refErr = refErr
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err == nil {
+			t.Errorf("%s past the grace was served, want the check's failure", name)
+		}
+		if _, ok := store.heads[cacheKey(m, "head")]; ok {
+			t.Errorf("%s left the served commit in Redis", name)
+		}
+		delete(store.failures, cacheKey(m, "failure"))
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err == nil {
+			t.Errorf("%s served the commit again once the failure record expired", name)
+		}
+
+		// Within the grace the request that finds it is served while the check
+		// runs; the check drops the commit, so the next one fails even with no
+		// failure record left.
+		g.refErr = nil
+		delete(store.failures, cacheKey(m, "failure"))
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		store.expire(m, func(*marketplaceHead) {})
+		g.refErr = refErr
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Errorf("%s within the grace = %v, want the commit served while it is checked", name, err)
+		}
+		delete(store.failures, cacheKey(m, "failure"))
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err == nil {
+			t.Errorf("%s within the grace served the commit again after the check", name)
+		}
+	}
+
+	m := testMarketplace(t, "example", "team-skills")
+	g := sampleRepo()
+	svc, _, store := newServiceFor(g, time.Minute, m)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	store.expire(m, beyondGrace)
+	g.refErr = ghclient.ErrUnavailable
+	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
+		t.Errorf("outage past the grace = %d, %v, want the commit kept", page.Total, err)
+	}
+}
+
 // Warm crawls each Marketplace once, so the first request finds it cached.
 func TestService_Warm(t *testing.T) {
 	ctx := context.Background()
