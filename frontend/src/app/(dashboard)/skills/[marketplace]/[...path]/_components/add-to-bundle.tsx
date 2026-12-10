@@ -34,19 +34,10 @@ interface Props {
   onAdd: (bundle: BundleRow) => void;
   onNew: () => void;
   disabled?: boolean;
-  /** The trigger's look: the filled primary action in the header, ghost as the Bundles card's text action. */
-  variant: 'default' | 'ghost';
-  label?: string;
 }
 
-export function AddToBundle({
-  candidates,
-  onAdd,
-  onNew,
-  disabled,
-  variant,
-  label = 'Add to bundle',
-}: Props) {
+/** The Bundles card's Add action. */
+export function AddToBundle({ candidates, onAdd, onNew, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const close = () => {
@@ -57,9 +48,9 @@ export function AddToBundle({
   return (
     <Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <PopoverTrigger asChild>
-        <Button variant={variant} size="sm" disabled={disabled}>
+        <Button variant="ghost" size="sm" disabled={disabled} aria-label="Add to bundle">
           <Icon name="plus" size="xs" />
-          {label}
+          Add
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end">

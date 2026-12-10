@@ -1,7 +1,6 @@
 'use client';
 
-/** @tier 3 — skills/[marketplace]/[...path]-scoped. SKILL.md as the agent Instructions card: Rendered and Raw, copy,
- * and a clamp with Expand. */
+/** @tier 2 — kora-domain-aware: renders kora instructions markdown. Used by: agents (Instructions), skills (SKILL.md). */
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,29 +13,41 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
-import { CODE_LINE_HEIGHT, InstructionsMarkdown } from '@runkora/components';
-import { formatBytes } from '../../../_components/skill-format';
-import { SKILL_MD } from '../../../_hooks/use-skill-files';
+import { CODE_LINE_HEIGHT, InstructionsMarkdown } from './instructions-markdown';
 
 type MarkdownView = 'rendered' | 'raw';
 
-/** The SKILL.md body without the frontmatter and first heading the header already shows. */
-export function bodyWithoutTitle(content: string): string {
-  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
-  const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
-  return body.replace(/^# .+\r?\n/, '').trimStart();
-}
-
-/** The agent Instructions card's fade over a clamped body. */
 const FADE = 'linear-gradient(to bottom, black calc(100% - 4rem), transparent)';
 
-export function SkillMdCard({ content }: { content: string }) {
+export interface ClampedMarkdownCardProps {
+  title: string;
+  description?: string;
+  /** The text Raw shows and Copy copies. */
+  content: string;
+  /** What Rendered shows, when it differs from `content`, such as a body without its frontmatter. */
+  rendered?: string;
+  /** Names the copy button and, capitalised, the view control, such as "instructions". */
+  label: string;
+  /** More header actions after Copy, such as Edit. */
+  actions?: React.ReactNode;
+  /** Grows to fill the column's remaining height. */
+  fill?: boolean;
+}
+
+/** Markdown in a card with Rendered and Raw views, Copy, and a fading clamp that Expand opens. */
+export function ClampedMarkdownCard({
+  title,
+  description,
+  content,
+  rendered = content,
+  label,
+  actions,
+  fill,
+}: ClampedMarkdownCardProps) {
   const [view, setView] = useState<MarkdownView>('rendered');
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const lines = content.replace(/\n$/, '').split('\n').length;
-  const bytes = new TextEncoder().encode(content).length;
 
   // The clamp only offers Expand when the text is taller than the clamp, at any width.
   useEffect(() => {
@@ -52,25 +63,26 @@ export function SkillMdCard({ content }: { content: string }) {
 
   const clamped = overflows && !expanded;
   return (
-    <Stack asChild grow>
+    <Stack asChild grow={fill}>
       <Card column>
         <CardHeader
           compact
-          title={SKILL_MD}
-          description={`${formatBytes(bytes)}, ${lines} lines`}
+          title={title}
+          description={description}
           divider
           action={
             <Stack direction="horizontal" align="center" gap="snug">
               <SegmentedControl
-                aria-label="SKILL.md view"
+                aria-label={`${label.charAt(0).toUpperCase()}${label.slice(1)} view`}
                 value={view}
-                onChange={(v) => setView(v as MarkdownView)}
+                onChange={(v) => setView(v === 'raw' ? 'raw' : 'rendered')}
                 options={[
                   { value: 'rendered', label: 'Rendered' },
                   { value: 'raw', label: 'Raw' },
                 ]}
               />
-              <CopyButton value={content} label="Copy SKILL.md" />
+              <CopyButton value={content} label={`Copy ${label}`} />
+              {actions}
             </Stack>
           }
         />
@@ -84,17 +96,9 @@ export function SkillMdCard({ content }: { content: string }) {
               style={clamped ? { maskImage: FADE, WebkitMaskImage: FADE } : undefined}
             >
               {view === 'rendered' ? (
-                <InstructionsMarkdown content={bodyWithoutTitle(content)} />
+                <InstructionsMarkdown content={rendered} />
               ) : (
-                <Text
-                  mono
-                  size="caption"
-                  color="muted"
-                  preserveWhitespace
-                  style={{ lineHeight: CODE_LINE_HEIGHT }}
-                >
-                  {content}
-                </Text>
+                <RawMarkdown content={content} />
               )}
             </Stack>
             {(overflows || expanded) && (
@@ -102,7 +106,7 @@ export function SkillMdCard({ content }: { content: string }) {
                 variant="ghost"
                 size="sm"
                 aria-expanded={expanded}
-                onClick={() => setExpanded((o) => !o)}
+                onClick={() => setExpanded((open) => !open)}
               >
                 {expanded ? 'Collapse' : 'Expand'}
               </Button>
@@ -111,5 +115,20 @@ export function SkillMdCard({ content }: { content: string }) {
         </CardContent>
       </Card>
     </Stack>
+  );
+}
+
+/** Markdown as written, in the code line height. */
+export function RawMarkdown({ content }: { content: string }) {
+  return (
+    <Text
+      mono
+      size="caption"
+      color="muted"
+      preserveWhitespace
+      style={{ lineHeight: CODE_LINE_HEIGHT }}
+    >
+      {content}
+    </Text>
   );
 }

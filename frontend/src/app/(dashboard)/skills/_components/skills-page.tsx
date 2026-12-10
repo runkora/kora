@@ -4,7 +4,7 @@
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Button,
   EmptyState,
@@ -51,17 +51,13 @@ const subscribeDesktop = (onChange: () => void) => {
 const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
 const getServerDesktop = () => false;
 
-export function SkillsPage({ initialTab }: { initialTab: SkillsTab }) {
+export function SkillsPage() {
   const { marketplaces, browse } = useSkillsContext();
   const { bundles } = useBundlesContext();
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
   const router = useRouter();
-  // Back restores the first render's props while the address holds a later tab; the address wins.
-  const [tab, setTab] = useState(() =>
-    typeof window === 'undefined' || window.location.pathname !== APP_ROUTES.skills.root
-      ? initialTab
-      : toTab(new URLSearchParams(window.location.search).get('tab')),
-  );
+  // The URL holds the tab; Next syncs replaceState into useSearchParams without a server request.
+  const tab = toTab(useSearchParams()?.get('tab'));
   const [creating, setCreating] = useState(false);
   const known = !browse.marketplace || marketplaces.some((m) => m.slug === browse.marketplace);
   const counts = marketplaces.map((m) => m.skillCount);
@@ -72,7 +68,6 @@ export function SkillsPage({ initialTab }: { initialTab: SkillsTab }) {
 
   // The address keeps the tab, and the Catalog's browse values, so a reload or Back returns here.
   const selectTab = (next: SkillsTab) => {
-    setTab(next);
     window.history.replaceState(
       null,
       '',
@@ -94,7 +89,7 @@ export function SkillsPage({ initialTab }: { initialTab: SkillsTab }) {
         title="Skills"
         action={tab === 'bundles' && canWrite && bundles.length > 0 ? newBundle : undefined}
       />
-      <Tabs value={tab} onValueChange={(v) => selectTab(v as SkillsTab)}>
+      <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
         <TabsList>
           <TabsTrigger value="catalog">Catalog</TabsTrigger>
           <TabsTrigger value="bundles">Bundles</TabsTrigger>

@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardHeader,
+  DataTable,
   FormField,
   Grid,
   Input,
@@ -26,7 +27,7 @@ import {
   slugText,
   toBundleSkill,
 } from '../_types';
-import { BundleSkillLines } from './bundle-skill-row';
+import { BundleSkillLines, SkillCountTitle, bundleSkillColumns } from './bundle-skill-row';
 import { SkillPicker } from './skill-picker';
 
 /** skills-service's limits on a bundle. */
@@ -170,14 +171,17 @@ export function BundleWizard({
         {step === 1 && (
           <SectionHeading icon="scroll-text" title="Skills">
             {skills.length > 0 && (
-              <Card>
-                <CardContent flush>
-                  <BundleSkillLines
-                    skills={skills}
-                    onRemove={(s) => setSkills(skills.filter((x) => skillKey(x) !== skillKey(s)))}
-                  />
-                </CardContent>
-              </Card>
+              <DataTable
+                data={skills}
+                columns={bundleSkillColumns((s) =>
+                  setSkills(skills.filter((x) => skillKey(x) !== skillKey(s))),
+                )}
+                getRowKey={skillKey}
+                toolbarTitle={<SkillCountTitle count={skills.length} />}
+                hideHeader
+                columnToggle={false}
+                noun="skills"
+              />
             )}
             <SkillPicker marketplaces={marketplaces} taken={skills.map(skillKey)} onAdd={add} />
           </SectionHeading>
@@ -210,7 +214,7 @@ export function BundleWizard({
                   }
                 />
                 <CardContent flush>
-                  <BundleSkillLines skills={skills} inset="cozy" />
+                  <BundleSkillLines skills={skills} />
                 </CardContent>
               </Card>
             </Wizard.ReviewStep>

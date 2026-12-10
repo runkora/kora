@@ -1,8 +1,9 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The Marketplace pill, and the skills of a bundle as dense lines. */
+/** @tier 3 — skills-scoped. The Marketplace pill, and a bundle's skills as table columns or dense lines. */
 
 import { Badge, Button, Icon, Separator, Stack, Text } from '@runkora/hades';
+import type { DataTableColumn } from '@runkora/hades';
 import type { BundleSkill } from '@runkora/shared/api';
 import { bundleSkillTitle, skillKey } from '../_types';
 
@@ -46,46 +47,77 @@ export function SkillNameCell({
 export const bundleSkillDescription = (s: BundleSkill) =>
   s.skill ? s.skill.description : 'Its Marketplace cannot be read right now.';
 
-/** The lines' inline padding, matching the rows beside them: the picker table's, or a review card's. */
-type LineInset = 'comfortable' | 'cozy';
+/** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list. */
+export function bundleSkillColumns(
+  onRemove?: (s: BundleSkill) => void,
+): DataTableColumn<BundleSkill>[] {
+  const cols: DataTableColumn<BundleSkill>[] = [
+    {
+      id: 'skill',
+      header: 'Skill',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '14rem',
+      locked: true,
+      cell: (s) => (
+        <SkillNameCell
+          title={bundleSkillTitle(s)}
+          description={bundleSkillDescription(s)}
+          repository={s.repository}
+        />
+      ),
+    },
+  ];
+  if (onRemove) {
+    cols.push({
+      id: 'remove',
+      header: '',
+      gridWidth: '3rem',
+      align: 'right',
+      locked: true,
+      pinEnd: true,
+      cell: (s) => (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${bundleSkillTitle(s)}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove(s);
+          }}
+        >
+          <Icon name="close" size="xs" color="muted" groupReveal />
+        </Button>
+      ),
+    });
+  }
+  return cols;
+}
 
-/** Skills as dense lines with full-width rules between them, for the wizard's chosen list and review. */
-export function BundleSkillLines({
-  skills,
-  inset = 'comfortable',
-  onRemove,
-}: {
-  skills: BundleSkill[];
-  inset?: LineInset;
-  onRemove?: (skill: BundleSkill) => void;
-}) {
+/** "Skills 4", the bundle skill table's title. */
+export function SkillCountTitle({ count }: { count: number }) {
+  return (
+    <Stack direction="horizontal" align="baseline" gap="snug">
+      <Text size="supporting" weight="emphasis">
+        Skills
+      </Text>
+      <Text size="caption" color="subtle" tabular>
+        {count}
+      </Text>
+    </Stack>
+  );
+}
+
+/** Skills as dense lines with full-width rules between them, for the wizard's review card. */
+export function BundleSkillLines({ skills }: { skills: BundleSkill[] }) {
   return skills.map((s, i) => (
     <Stack key={skillKey(s)} gap="none">
       {i > 0 && <Separator />}
-      <Stack
-        direction="horizontal"
-        align="center"
-        gap="cozy"
-        paddingInline={inset}
-        paddingBlock="cozy"
-      >
-        <Stack grow minWidth="none">
-          <SkillNameCell
-            title={bundleSkillTitle(s)}
-            description={bundleSkillDescription(s)}
-            repository={s.repository}
-          />
-        </Stack>
-        {onRemove && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => onRemove(s)}
-            aria-label={`Remove ${bundleSkillTitle(s)}`}
-          >
-            <Icon name="close" size="xs" color="muted" />
-          </Button>
-        )}
+      <Stack paddingInline="cozy" paddingBlock="cozy" minWidth="none">
+        <SkillNameCell
+          title={bundleSkillTitle(s)}
+          description={bundleSkillDescription(s)}
+          repository={s.repository}
+        />
       </Stack>
     </Stack>
   ));

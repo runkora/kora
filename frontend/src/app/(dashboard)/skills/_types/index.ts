@@ -25,8 +25,8 @@ export interface BundleAgent {
   lastRunAt?: string | null;
 }
 
-/** The agents the bundle page lists before "+N more". */
-export const SHOWN_BUNDLE_AGENTS = 8;
+/** The items a list of bundles or agents shows before "+N more". */
+export const SHOWN_FIRST = 8;
 
 /** Creating, changing and deleting bundles needs this scope; reading them needs only skills:read. */
 export const BUNDLES_WRITE_SCOPE = 'skills:bundles:write';

@@ -29,6 +29,17 @@ export type {
   Connector,
 };
 
+/** An agent's state as a status badge: its colour, and a label where the colour alone is not enough. */
+export const AGENT_STATE_STATUS: Record<AgentTypeState, 'healthy' | 'degraded' | 'error'> = {
+  active: 'healthy',
+  provisioning: 'degraded',
+  deleting: 'error',
+};
+export const AGENT_STATE_LABEL: Partial<Record<AgentTypeState, string>> = {
+  provisioning: 'Provisioning',
+  deleting: 'Deleting',
+};
+
 /** The states of a run in flight. An idle run waits for a message and is not live. */
 export const LIVE_RUN_STATES: readonly RunState[] = ['pending', 'starting', 'active', 'completing'];
 

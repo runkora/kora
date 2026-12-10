@@ -129,11 +129,13 @@ const matches = (b: BundleRow, query: string) => {
 
 /** `newBundle` is the New bundle button, left out for a caller who cannot create bundles. */
 export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
-  const { bundles, error, retry } = useBundlesContext();
+  const { bundles, status, error, retry } = useBundlesContext();
   const router = useRouter();
   const open = (b: BundleRow) => router.push(APP_ROUTES.skills.bundle(b.slug));
 
-  if (error) return <LoadErrorAlert error={error} onRetry={retry} />;
+  if (error) {
+    return <LoadErrorAlert error={error} onRetry={retry} retrying={status === 'loading'} />;
+  }
   if (!bundles.length) {
     return (
       <EmptyState

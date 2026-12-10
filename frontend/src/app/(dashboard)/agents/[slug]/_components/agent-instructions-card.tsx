@@ -2,20 +2,8 @@
 
 /** @tier 3 · agents/[slug]-scoped. Instructions card: rendered markdown, clamped with a fade, with a Rendered | Raw toggle. */
 
-import { useEffect, useRef, useState } from 'react';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CopyButton,
-  SegmentedControl,
-  Stack,
-  Text,
-} from '@runkora/hades';
-import { CODE_LINE_HEIGHT, InstructionsMarkdown } from '@runkora/components';
-
-type PromptView = 'rendered' | 'raw';
+import { Button, Card, CardContent, CardHeader, Stack, Text } from '@runkora/hades';
+import { ClampedMarkdownCard } from '@runkora/components';
 
 interface AgentInstructionsCardProps {
   prompt: string;
@@ -26,8 +14,6 @@ interface AgentInstructionsCardProps {
   /** Grows to fill the column's remaining height, so its bottom lines up with the neighbouring column. */
   fill?: boolean;
 }
-
-const FADE = 'linear-gradient(to bottom, black calc(100% - 4rem), transparent)';
 
 function EditButton({
   onEdit,
@@ -52,23 +38,6 @@ export function AgentInstructionsCard({
   editDisabled,
   fill,
 }: AgentInstructionsCardProps) {
-  const [view, setView] = useState<PromptView>('rendered');
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-
-  // The clamp only offers Expand when the text is taller than the clamp, at any width.
-  useEffect(() => {
-    const el = box.current;
-    if (!el || expanded) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [prompt, view, expanded]);
-
   if (!prompt) {
     return (
       <Stack asChild grow={fill}>
@@ -87,67 +56,14 @@ export function AgentInstructionsCard({
     );
   }
 
-  const clamped = overflows && !expanded;
   return (
-    <Stack asChild grow={fill}>
-      <Card column>
-        <CardHeader
-          compact
-          title="Instructions"
-          description={`${prompt.trim().split(/\s+/).length} words`}
-          divider
-          action={
-            <Stack direction="horizontal" align="center" gap="snug">
-              <SegmentedControl
-                aria-label="Instructions view"
-                value={view}
-                onChange={(v) => setView(v as PromptView)}
-                options={[
-                  { value: 'rendered', label: 'Rendered' },
-                  { value: 'raw', label: 'Raw' },
-                ]}
-              />
-              <CopyButton value={prompt} label="Copy instructions" />
-              <EditButton onEdit={onEdit} editDisabled={editDisabled} />
-            </Stack>
-          }
-        />
-        <CardContent padded>
-          <Stack gap="snug" align="start">
-            <Stack
-              ref={box}
-              align="stretch"
-              overflow="hidden"
-              maxHeight={expanded ? undefined : 'scroll-lg'}
-              style={clamped ? { maskImage: FADE, WebkitMaskImage: FADE } : undefined}
-            >
-              {view === 'rendered' ? (
-                <InstructionsMarkdown content={prompt} />
-              ) : (
-                <Text
-                  mono
-                  size="caption"
-                  color="muted"
-                  preserveWhitespace
-                  style={{ lineHeight: CODE_LINE_HEIGHT }}
-                >
-                  {prompt}
-                </Text>
-              )}
-            </Stack>
-            {(overflows || expanded) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={expanded}
-                onClick={() => setExpanded((open) => !open)}
-              >
-                {expanded ? 'Collapse' : 'Expand'}
-              </Button>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-    </Stack>
+    <ClampedMarkdownCard
+      title="Instructions"
+      description={`${prompt.trim().split(/\s+/).length} words`}
+      content={prompt}
+      label="instructions"
+      actions={<EditButton onEdit={onEdit} editDisabled={editDisabled} />}
+      fill={fill}
+    />
   );
 }

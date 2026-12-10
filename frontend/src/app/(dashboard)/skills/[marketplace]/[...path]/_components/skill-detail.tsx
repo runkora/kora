@@ -24,7 +24,7 @@ import {
   TabsTrigger,
   Text,
 } from '@runkora/hades';
-import { CODE_LINE_HEIGHT, InstructionsMarkdown } from '@runkora/components';
+import { ClampedMarkdownCard, InstructionsMarkdown, RawMarkdown } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { BundleSkill, Marketplace, Skill } from '@runkora/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
@@ -39,9 +39,19 @@ import { SkillBundlesCard } from './skill-bundles-card';
 import { SkillDetailsCard } from './skill-details-card';
 import { SkillFilesCard } from './skill-files-card';
 import { SkillHeader } from './skill-header';
-import { SkillMdCard, bodyWithoutTitle } from './skill-md-card';
 
 type MarkdownView = 'rendered' | 'raw';
+
+/** The SKILL.md body without the frontmatter and first heading the header already shows. */
+export function bodyWithoutTitle(content: string): string {
+  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
+  const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
+  return body.replace(/^# .+\r?\n/, '').trimStart();
+}
+
+/** "1.8 KB, 55 lines". */
+const sizeLine = (bytes: number, text: string) =>
+  `${formatBytes(bytes)}, ${text.replace(/\n$/, '').split('\n').length} lines`;
 
 interface SkillDetailProps {
   skill: Skill;
@@ -73,22 +83,11 @@ export function SkillDetail({
   const { holding, candidates, add, pending, error } = useSkillBundles(bundled, bundles);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE) && !bundlesError;
   const [creating, setCreating] = useState(false);
-  const picker = (variant: 'default' | 'ghost', label?: string) =>
-    canWrite ? (
-      <AddToBundle
-        candidates={candidates}
-        onAdd={(b) => void add(b)}
-        onNew={() => setCreating(true)}
-        disabled={pending}
-        variant={variant}
-        label={label}
-      />
-    ) : undefined;
   const filesCard = <SkillFilesCard files={files} selectedPath={selected.path} onSelect={open} />;
 
   return (
     <Stack gap="comfortable">
-      <SkillHeader skill={skill} addToBundle={picker('default')} />
+      <SkillHeader skill={skill} />
       {error && (
         <Alert variant="error">
           <Text size="caption" color="status-error">
@@ -111,7 +110,17 @@ export function SkillDetail({
           {/* The agent overview's columns: full width stacked, side by side from xl. */}
           <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="comfortable">
             <Stack gap="comfortable" grow minWidth="none">
-              <SkillMdCard content={skill.content} />
+              <ClampedMarkdownCard
+                title={SKILL_MD}
+                description={sizeLine(
+                  new TextEncoder().encode(skill.content).length,
+                  skill.content,
+                )}
+                content={skill.content}
+                rendered={bodyWithoutTitle(skill.content)}
+                label={SKILL_MD}
+                fill
+              />
             </Stack>
             <Stack
               gap="comfortable"
@@ -121,7 +130,16 @@ export function SkillDetail({
             >
               <SkillBundlesCard
                 bundles={holding}
-                addTo={picker('ghost', 'Add')}
+                addTo={
+                  canWrite ? (
+                    <AddToBundle
+                      candidates={candidates}
+                      onAdd={(b) => void add(b)}
+                      onNew={() => setCreating(true)}
+                      disabled={pending}
+                    />
+                  ) : undefined
+                }
                 error={bundlesError}
               />
               <SkillDetailsCard skill={skill} marketplace={marketplace} />
@@ -181,7 +199,6 @@ function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFilePro
   const [view, setView] = useState<MarkdownView>('rendered');
   const isSkillMd = path === SKILL_MD;
   const isMarkdown = path.toLowerCase().endsWith('.md');
-  const lines = content === undefined ? null : content.replace(/\n$/, '').split('\n').length;
 
   const actions = (
     <Stack direction="horizontal" align="center" gap="snug">
@@ -189,7 +206,7 @@ function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFilePro
         <SegmentedControl
           aria-label="File view"
           value={view}
-          onChange={(value) => setView(value as MarkdownView)}
+          onChange={(value) => setView(value === 'raw' ? 'raw' : 'rendered')}
           options={[
             { value: 'rendered', label: 'Rendered' },
             { value: 'raw', label: 'Raw' },
@@ -212,7 +229,7 @@ function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFilePro
         compact
         leadingIcon={isMarkdown ? 'file' : 'file-code'}
         title={path}
-        description={lines === null ? formatBytes(size) : `${formatBytes(size)}, ${lines} lines`}
+        description={content === undefined ? formatBytes(size) : sizeLine(size, content)}
         divider
         action={actions}
       />
@@ -228,15 +245,7 @@ function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFilePro
         ) : isMarkdown && view === 'rendered' ? (
           <InstructionsMarkdown content={isSkillMd ? bodyWithoutTitle(content) : content} />
         ) : isMarkdown ? (
-          <Text
-            mono
-            size="caption"
-            color="muted"
-            preserveWhitespace
-            style={{ lineHeight: CODE_LINE_HEIGHT }}
-          >
-            {content}
-          </Text>
+          <RawMarkdown content={content} />
         ) : (
           <CodeBlock key={path} text={content} />
         )}

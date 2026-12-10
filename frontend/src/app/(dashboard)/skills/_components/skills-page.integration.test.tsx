@@ -14,7 +14,11 @@ import {
 } from '../_types';
 
 const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+// The page reads its tab from the address, as Next's useSearchParams would after replaceState.
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push, refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 /** The address matches the browse values, as after a server render, so nothing is restored. */
 function renderPage(overview: SkillsOverview, error: SkillsLoadError | null = null) {
@@ -25,7 +29,6 @@ function renderPage(overview: SkillsOverview, error: SkillsLoadError | null = nu
       initialError={error}
       initialBundles={BUNDLE_FIXTURES}
       initialBundlesError={null}
-      initialTab="catalog"
     />,
   );
 }
@@ -38,7 +41,6 @@ function renderBundles(scopes: string[], bundles = BUNDLE_FIXTURES) {
       initialError={null}
       initialBundles={bundles}
       initialBundlesError={null}
-      initialTab="bundles"
     />,
     { scopes },
   );
@@ -68,10 +70,12 @@ describe('Bundles tab', () => {
   });
 
   it('keeps the tab in the address', async () => {
-    renderBundles(ALL_TEST_SCOPES);
-
+    const { unmount } = renderBundles(ALL_TEST_SCOPES);
     await userEvent.click(screen.getByRole('tab', { name: 'Catalog' }));
     expect(window.location.search).toBe('');
+    unmount();
+
+    renderPage(storyOverview());
     await userEvent.click(screen.getByRole('tab', { name: 'Bundles' }));
     expect(window.location.search).toBe('?tab=bundles');
   });

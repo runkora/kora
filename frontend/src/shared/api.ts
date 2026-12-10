@@ -1736,14 +1736,14 @@ export interface SkillBundle {
   repository?: string;
   createdAt: string;
   updatedAt: string;
-  /** Marketplaces whose skills could not be described. */
-  failures?: { marketplace: string; message: string }[];
 }
 
-/** GET /v1/bundles, in slug order. */
+/**
+ * GET /v1/bundles, in slug order. The API's `failures` are left out: a skill whose Marketplace
+ * cannot be read says so on its own row.
+ */
 export interface SkillBundleList {
   bundles: SkillBundle[];
-  failures?: { marketplace: string; message: string }[];
 }
 
 /** POST /v1/bundles. */

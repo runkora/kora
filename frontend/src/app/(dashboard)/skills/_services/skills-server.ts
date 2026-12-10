@@ -22,7 +22,7 @@ import {
 } from '@runkora/server/skills-client';
 import {
   PAGE_SIZE,
-  SHOWN_BUNDLE_AGENTS,
+  SHOWN_FIRST,
   type BundleAgent,
   type BundleRow,
   type SkillsBrowse,
@@ -80,7 +80,7 @@ export async function loadBundleAgents(
   // The newest run is a nicety, read only for the agents the page shows before "+N more".
   const lastRuns = await Promise.allSettled(
     agents
-      .slice(0, SHOWN_BUNDLE_AGENTS)
+      .slice(0, SHOWN_FIRST)
       .map((a) =>
         client.get<RunsPage>(
           `/api/v1/runs?${new URLSearchParams({ agent_type_id: a.id, limit: '1' })}`,

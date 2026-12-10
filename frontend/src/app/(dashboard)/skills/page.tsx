@@ -5,7 +5,7 @@ import { getSession, isSessionValid } from '@runkora/server/session';
 import { getPreferences } from '../_preferences/preferences-server';
 import { loadBundles, loadMarketplaces, loadSkills } from './_services/skills-server';
 import { SkillsShell } from './_components/skills-shell';
-import { toBrowse, toTab } from './_types';
+import { toBrowse } from './_types';
 
 interface SkillsPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -14,7 +14,6 @@ interface SkillsPageProps {
 export default async function SkillsIndexPage({ searchParams }: SkillsPageProps) {
   const query = await searchParams;
   const browse = toBrowse(query);
-  const initialTab = toTab(query.tab);
   const empty = { marketplaces: [], browse, skills: [], total: 0, failures: [] };
   const session = await getSession();
 
@@ -26,7 +25,6 @@ export default async function SkillsIndexPage({ searchParams }: SkillsPageProps)
         initialError={expired}
         initialBundles={[]}
         initialBundlesError={expired}
-        initialTab={initialTab}
       />
     );
   }
@@ -53,7 +51,6 @@ export default async function SkillsIndexPage({ searchParams }: SkillsPageProps)
       initialError={failed && { status: failed.status, message: failed.message }}
       initialBundles={bundles.ok ? bundles.data : []}
       initialBundlesError={bundles.ok ? null : { status: bundles.status, message: bundles.message }}
-      initialTab={initialTab}
     />
   );
 }

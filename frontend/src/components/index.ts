@@ -91,6 +91,10 @@ export { AuthCardShell } from './auth-card-shell';
 /** Markdown instructions in Hades text, and the line height its code blocks share with a Raw view. */
 export { CODE_LINE_HEIGHT, InstructionsMarkdown } from './instructions-markdown';
 
+/** Markdown in a card with Rendered and Raw views, Copy and a fading clamp. */
+export { ClampedMarkdownCard, RawMarkdown } from './clamped-markdown-card';
+export type { ClampedMarkdownCardProps } from './clamped-markdown-card';
+
 /** Chips linking to what started a run: one per delivery, the rest behind "+N". */
 export {
   PROVIDER_ICON,

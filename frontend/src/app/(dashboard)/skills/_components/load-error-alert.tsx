@@ -11,9 +11,11 @@ interface LoadErrorAlertProps {
   error: SkillsLoadError;
   /** Defaults to re-rendering the page on the server. */
   onRetry?: () => void;
+  /** A retry from `onRetry` is in flight. */
+  retrying?: boolean;
 }
 
-export function LoadErrorAlert({ error, onRetry }: LoadErrorAlertProps) {
+export function LoadErrorAlert({ error, onRetry, retrying }: LoadErrorAlertProps) {
   const router = useRouter();
   const [pending, startRetry] = useTransition();
 
@@ -33,10 +35,10 @@ export function LoadErrorAlert({ error, onRetry }: LoadErrorAlertProps) {
       <Button
         variant="outline"
         size="xs"
-        disabled={pending}
+        disabled={pending || retrying}
         onClick={onRetry ?? (() => startRetry(() => router.refresh()))}
       >
-        Try again
+        {pending || retrying ? 'Trying again…' : 'Try again'}
       </Button>
     </Alert>
   );
