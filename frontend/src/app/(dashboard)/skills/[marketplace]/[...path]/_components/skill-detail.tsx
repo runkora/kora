@@ -43,7 +43,7 @@ import { SkillHeader } from './skill-header';
 type MarkdownView = 'rendered' | 'raw';
 
 /** The SKILL.md body without the frontmatter and first heading the header already shows. */
-export function bodyWithoutTitle(content: string): string {
+function bodyWithoutTitle(content: string): string {
   const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
   const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
   return body.replace(/^# .+\r?\n/, '').trimStart();

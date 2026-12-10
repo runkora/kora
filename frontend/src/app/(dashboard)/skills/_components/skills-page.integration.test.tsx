@@ -69,13 +69,16 @@ describe('Bundles tab', () => {
     expect(screen.getByRole('button', { name: 'New bundle' })).toBeVisible();
   });
 
-  it('keeps the tab in the address', async () => {
+  it('reads the tab from the address and writes it back', async () => {
     const { unmount } = renderBundles(ALL_TEST_SCOPES);
+    expect(screen.getByRole('tab', { name: 'Bundles' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Open Code review kit' })).toBeVisible();
     await userEvent.click(screen.getByRole('tab', { name: 'Catalog' }));
     expect(window.location.search).toBe('');
     unmount();
 
     renderPage(storyOverview());
+    expect(screen.getByRole('tab', { name: 'Catalog' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(screen.getByRole('tab', { name: 'Bundles' }));
     expect(window.location.search).toBe('?tab=bundles');
   });
