@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -158,9 +159,7 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Error: skillUnavailable}
 			default:
 				files := map[string]string{skillFileName: content.Content}
-				for path, body := range content.Files {
-					files[path] = body
-				}
+				maps.Copy(files, content.Files)
 				var executable []string
 				for _, f := range content.Skill.Files {
 					if _, ok := files[f.Path]; ok && f.Executable {
