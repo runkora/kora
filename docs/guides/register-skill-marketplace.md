@@ -44,6 +44,7 @@ spec:
         key: private-key.pem
 ```
 
+- `metadata.name`: the marketplace's slug in kora. The name `bundles` is reserved, and a marketplace with that name is not served.
 - `origin`: whether the skills are your organisation's own (`internal`) or a third party's (`external`). The Skills page shows this as a badge on every skill.
 - `github.owner` and `github.repo`: the repository holding the skills. A namespace can register a repository once.
 - `github.ref`: the branch to track, or a commit SHA to pin. kora tracks the default branch when this is left out.
