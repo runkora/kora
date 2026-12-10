@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -80,7 +81,9 @@ func (st *skillStore) prepare(ctx context.Context, agentID string, skills []Sess
 	if len(skills) == 0 {
 		return nil, nil, nil
 	}
-	if err := st.fillMissing(ctx, skills); err != nil {
+	// A skill the runner would not write needs no files.
+	valid := slices.DeleteFunc(slices.Clone(skills), func(s SessionSkill) bool { return s.Check() != nil })
+	if err := st.fillMissing(ctx, valid); err != nil {
 		return nil, nil, err
 	}
 	if err := st.saveLast(agentID, skills); err != nil {
@@ -89,8 +92,15 @@ func (st *skillStore) prepare(ctx context.Context, agentID string, skills []Sess
 	return skills, nil, nil
 }
 
-// blobPath is where the store keeps f.
+// blobID is a Git blob SHA-1 in lowercase hex, the only name a stored file has.
+var blobID = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// blobPath is where the store keeps f, or "" for a SHA that is not a blob ID,
+// which no read or write can then use.
 func (st *skillStore) blobPath(f SkillFile) string {
+	if !blobID.MatchString(f.SHA) {
+		return ""
+	}
 	return filepath.Join(st.dir, f.SHA)
 }
 

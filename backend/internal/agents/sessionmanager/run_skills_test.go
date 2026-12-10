@@ -216,6 +216,13 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	if _, err := os.Stat(store.blobPath(bad.Files[0])); !os.IsNotExist(err) {
 		t.Error("forged content was stored")
 	}
+
+	// A file named by a path rather than a blob SHA is never fetched or read.
+	asked := len(blobs.askedFor())
+	traversal := SessionSkill{Name: "t", Files: []SkillFile{{Path: "SKILL.md", SHA: "../../etc/passwd"}}}
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{traversal}, false); err != nil || len(blobs.askedFor()) != asked || store.blobPath(traversal.Files[0]) != "" {
+		t.Errorf("a path as a SHA = %v after %d fetches, want none", err, len(blobs.askedFor())-asked)
+	}
 }
 
 // A run that changes its copy of a skill file changes neither the store nor
