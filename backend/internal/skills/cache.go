@@ -1,17 +1,15 @@
 package skills
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/runkora/kora/backend/internal/platform/storage"
@@ -22,8 +20,8 @@ import (
 //	skills:{tenant}:{slug}:head                     hash: state (marketplaceHead), skillBytes:{sha} and bundleBytes:{sha} (fill budgets)
 //	skills:{tenant}:{slug}:summaries:{sha}          []SkillSummary in path order
 //	skills:{tenant}:{slug}:bodies:{sha}             lowercased SKILL.md bodies in summaries order, NUL-separated
-//	skills:{tenant}:{slug}:skill:{sha}:{path}       gzip-compressed skillManifest
-//	skills:{tenant}:{slug}:blob:{blob sha}          one gzip-compressed file, shared by every commit that holds it
+//	skills:{tenant}:{slug}:skill:{sha}:{path}       zstd-compressed skillManifest
+//	skills:{tenant}:{slug}:blob:{blob sha}          one zstd-compressed file, shared by every commit that holds it
 //	skills:{tenant}:{slug}:failure                  crawlFailure (failure TTL)
 //	skills:{tenant}:{slug}:dropped                  set while a refused credential or missing repository keeps the last commit unserved
 type Cache struct {
@@ -116,7 +114,7 @@ func (c *Cache) SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHe
 	}
 	encoded := make([][]byte, len(manifests))
 	for i, man := range manifests {
-		if encoded[i], err = gzipJSON(man); err != nil {
+		if encoded[i], err = compressJSON(man); err != nil {
 			return fmt.Errorf("cache encode manifest: %w", err)
 		}
 	}
@@ -211,7 +209,7 @@ func (c *Cache) GetManifests(ctx context.Context, m *Marketplace, sha string, pa
 			continue
 		}
 		var man skillManifest
-		if raw, err := gunzip(v, 0); err == nil && json.Unmarshal(raw, &man) == nil {
+		if raw, err := decompress(v, 0); err == nil && json.Unmarshal(raw, &man) == nil {
 			out[i] = &man
 		}
 	}
@@ -231,7 +229,7 @@ func (c *Cache) GetBlobs(ctx context.Context, m *Marketplace, files []manifestFi
 	}
 	found := make([]bool, len(files))
 	for i, v := range values {
-		raw, err := gunzip(v, files[i].Size)
+		raw, err := decompress(v, files[i].Size)
 		values[i], found[i] = string(raw), v != "" && err == nil
 	}
 	return values, found, nil
@@ -243,10 +241,7 @@ func (c *Cache) GetBlobs(ctx context.Context, m *Marketplace, files []manifestFi
 // cached, so one Marketplace cannot fill the shared Redis.
 func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manifestFile, content string, bundled bool) error {
 	key := cacheKey(m, "blob", f.SHA)
-	data, err := gzipBytes([]byte(content))
-	if err != nil {
-		return fmt.Errorf("cache encode %q: %w", key, err)
-	}
+	data := compress([]byte(content))
 	rc := c.redis.Client()
 	head := cacheKey(m, "head")
 	// No blob outlives the head that holds its counter.
@@ -398,52 +393,30 @@ func decode(key string, data []byte, err error, dest any) (bool, error) {
 	return true, nil
 }
 
-func gzipJSON(value any) ([]byte, error) {
+func compressJSON(value any) ([]byte, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
-	return gzipBytes(data)
+	return compress(data), nil
 }
 
-// gzipWriters and gzipReaders reuse compressor and decompressor state, about
-// 800 KiB and 40 KiB each, across fills and reads.
+// zstdEncoder and zstdDecoder are shared by every fill and read; both are safe
+// for concurrent use.
 var (
-	gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
-	gzipReaders sync.Pool
+	zstdEncoder, _ = zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	zstdDecoder, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(0), zstd.WithDecoderMaxMemory(maxBlobBytes))
 )
 
-func gzipBytes(data []byte) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := gzipWriters.Get().(*gzip.Writer)
-	defer gzipWriters.Put(zw)
-	zw.Reset(&buf)
-	if _, err := zw.Write(data); err != nil {
-		return nil, err
-	}
-	if err := zw.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+// maxBlobBytes bounds what one cached entry decompresses to.
+const maxBlobBytes = 64 << 20
+
+func compress(data []byte) []byte {
+	return zstdEncoder.EncodeAll(data, nil)
 }
 
-// gunzip decompresses data into a buffer sized for size bytes, the file's
-// size in the tree, so a read does not grow it.
-func gunzip(data string, size int64) ([]byte, error) {
-	zr, ok := gzipReaders.Get().(*gzip.Reader)
-	var err error
-	if ok {
-		err = zr.Reset(strings.NewReader(data))
-	} else {
-		zr, err = gzip.NewReader(strings.NewReader(data))
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer gzipReaders.Put(zr)
-	buf := bytes.NewBuffer(make([]byte, 0, size+bytes.MinRead))
-	if _, err := buf.ReadFrom(zr); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+// decompress decodes data into a buffer sized for size bytes, the file's size
+// in the tree, so a read does not grow it.
+func decompress(data string, size int64) ([]byte, error) {
+	return zstdDecoder.DecodeAll([]byte(data), make([]byte, 0, size))
 }
