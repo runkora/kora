@@ -459,6 +459,21 @@ func TestCache_BlobNeverOutlivesItsCounter(t *testing.T) {
 	}
 }
 
+// An empty blob, the mark of a file that is gone, reads back as cached.
+func TestCache_EmptyBlobIsCached(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newTestCache(t, time.Hour, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	gone := manifestFile{SkillFileInfo: SkillFileInfo{Path: "bin.json", Size: 2}, SHA: "gone"}
+	if err := c.SetBlob(ctx, m, "sha", gone, "", false); err != nil {
+		t.Fatal(err)
+	}
+	contents, found, err := c.GetBlobs(ctx, m, []manifestFile{gone})
+	if err != nil || !found[0] || contents[0] != "" {
+		t.Errorf("GetBlobs = %q, %v, %v, want an empty cached blob", contents, found, err)
+	}
+}
+
 // A dropped head stays marked for its TTL until a crawl stores a head again.
 func TestCache_DropHead(t *testing.T) {
 	ctx := context.Background()

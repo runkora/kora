@@ -20,7 +20,7 @@ import (
 
 const (
 	skillFileName = "SKILL.md"
-	// perCrawlFetches bounds concurrent SKILL.md fetches of one crawl.
+	// perCrawlFetches bounds the concurrent file fetches of one crawl or one read of files.
 	perCrawlFetches = 10
 	// globalFetches bounds concurrent file fetches across the process.
 	globalFetches = 50
@@ -105,7 +105,7 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha, treeETag strin
 	}
 	return skillList{
 		marketplaceHead: marketplaceHead{
-			Source: m.source(), SHA: sha, SyncedAt: time.Now().UTC().Truncate(time.Second),
+			Source: m.source(), SHA: sha, SyncedAt: time.Now().UTC().Truncate(time.Second), CrawledAt: time.Now().UTC(),
 			Limits: c.limits, Partial: unread, SkillCount: len(skills), TreeETag: etag,
 		},
 		Skills: skills,

@@ -70,10 +70,7 @@ func (s *Service) bundleMarketplaces(tenantID string, refs []SkillRef) ([]*Marke
 func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []SkillRef) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
 	for _, m := range ms {
-		sv, err := s.head(ctx, m)
-		if err == nil {
-			sv, err = s.withCatalog(ctx, m, sv)
-		}
+		sv, err := s.serve(ctx, m)
 		if err != nil {
 			s.logBundleFailure(ctx, "failed to read a marketplace for a bundle fill", m, "", err)
 			continue

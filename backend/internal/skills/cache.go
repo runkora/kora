@@ -229,8 +229,11 @@ func (c *Cache) GetBlobs(ctx context.Context, m *Marketplace, files []manifestFi
 	}
 	found := make([]bool, len(files))
 	for i, v := range values {
+		if v == "" {
+			continue
+		}
 		raw, err := decompress(v, files[i].Size)
-		values[i], found[i] = string(raw), v != "" && err == nil
+		values[i], found[i] = string(raw), err == nil
 	}
 	return values, found, nil
 }

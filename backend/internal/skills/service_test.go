@@ -224,8 +224,8 @@ func TestListSkills_EditedMarketplaceCrawlsAgain(t *testing.T) {
 	}
 }
 
-// The skill page reads the whole skill once into one key, and its files are
-// served from that key.
+// The skill page reads the manifest the crawl wrote, and each file is read
+// from GitHub once into its blob.
 func TestGetSkill(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
@@ -910,6 +910,22 @@ func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
 	}
 }
 
+// A check that keeps a commit reuses its catalog in memory.
+func TestHead_KeptCommitKeepsOneCatalog(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
+	for range 3 {
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+		store.expire(m, func(*marketplaceHead) {})
+	}
+	if n := len(svc.catalogs.entries); n != 1 {
+		t.Errorf("catalogs in memory = %d, want 1", n)
+	}
+}
+
 // Warm crawls each Marketplace once, so the first request finds it cached.
 func TestService_Warm(t *testing.T) {
 	ctx := context.Background()
@@ -1043,7 +1059,11 @@ func TestHead_PartialOrOtherLimitsCrawlAgain(t *testing.T) {
 	if err != nil || page.Total != 5 || !store.heads[cacheKey(m, "head")].Partial {
 		t.Fatalf("first crawl = %d, %v, want a partial crawl of 5", page.Total, err)
 	}
+	// The request that finds the head stale is served it while the crawl runs; the next one sees the crawl.
 	store.expire(m, func(*marketplaceHead) {})
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
 	page, err = listOne(ctx, svc, "example", "team-skills", "", 0, 10)
 	if err != nil || page.Total != 6 || crawler.crawls != 2 || store.heads[cacheKey(m, "head")].Partial {
 		t.Errorf("partial crawl on an unchanged commit = %d after %d crawls, %v, want a complete crawl", page.Total, crawler.crawls, err)
