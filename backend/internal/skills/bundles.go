@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -114,16 +116,30 @@ type BundleService struct {
 	registry marketplaceFinder
 	catalog  bundleCatalog
 	logger   logging.Logger
-	// runSkillBytes caps the file bytes of the skills one run starts with. Zero is no cap.
-	runSkillBytes int64
+	runs   RunLimits
+	// runSlots bounds concurrent run resolutions; nil is no bound.
+	runSlots *semaphore.Weighted
 	// background runs the fill after a write. Tests run it in place.
 	background func(func())
 }
 
+// RunLimits bound the run resolution API. Zero is no cap.
+type RunLimits struct {
+	// SkillBytes caps the file bytes of the skills one run starts with.
+	SkillBytes int64
+	// Resolutions caps concurrent resolutions, so a burst of run starts queues
+	// instead of holding every response in memory at once.
+	Resolutions int64
+}
+
 // NewBundleService returns a BundleService that checks Marketplaces against
-// registry, reads skills through catalog and caps a run's skills at runSkillBytes.
-func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, runSkillBytes int64, logger logging.Logger) *BundleService {
-	return &BundleService{store: store, registry: registry, catalog: catalog, runSkillBytes: runSkillBytes, logger: logger, background: func(f func()) { go f() }}
+// registry, reads skills through catalog and resolves runs within runs.
+func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, runs RunLimits, logger logging.Logger) *BundleService {
+	s := &BundleService{store: store, registry: registry, catalog: catalog, runs: runs, logger: logger, background: func(f func()) { go f() }}
+	if runs.Resolutions > 0 {
+		s.runSlots = semaphore.NewWeighted(runs.Resolutions)
+	}
+	return s
 }
 
 // ListBundles returns the tenant's bundles in slug order with their skills.

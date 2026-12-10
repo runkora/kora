@@ -177,7 +177,10 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry, svc),
 	}).WithEvents(pool)
 
-	bundleSvc := skills.NewBundleService(bundles, registry, svc, sc.Current.Skills.RunSkillBytes, logger)
+	bundleSvc := skills.NewBundleService(bundles, registry, svc, skills.RunLimits{
+		SkillBytes:  sc.Current.Skills.RunSkillBytes,
+		Resolutions: sc.Current.Skills.RunResolutions,
+	}, logger)
 	return []api.Controller{
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
