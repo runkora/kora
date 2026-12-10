@@ -326,6 +326,15 @@ func (c *Cache) ExpireBlobs(ctx context.Context, m *Marketplace, shas []string, 
 	return nil
 }
 
+// DeleteHead drops the commit m serves, so nothing serves it until a crawl
+// stores one again.
+func (c *Cache) DeleteHead(ctx context.Context, m *Marketplace) error {
+	if err := c.redis.Delete(ctx, cacheKey(m, "head")); err != nil {
+		return fmt.Errorf("cache delete head: %w: %w", storage.ErrRedisUnavailable, err)
+	}
+	return nil
+}
+
 // GetFailure returns the cached failed crawl of m, if any.
 func (c *Cache) GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error) {
 	var f crawlFailure

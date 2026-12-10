@@ -49,6 +49,7 @@ type skillStore interface {
 	GetBlobs(ctx context.Context, m *Marketplace, files []manifestFile) ([]string, []bool, error)
 	SetBlob(ctx context.Context, m *Marketplace, sha string, f manifestFile, content string, bundled bool) error
 	ExpireBlobs(ctx context.Context, m *Marketplace, shas []string, ttl time.Duration) error
+	DeleteHead(ctx context.Context, m *Marketplace) error
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
 }
@@ -79,6 +80,10 @@ type Service struct {
 	// background runs the bundle fill after a crawl. Tests run it in place.
 	background func(func())
 }
+
+// staleGrace is how long past freshFor a commit is served while its check
+// runs behind the request; after it the request waits for the check.
+const staleGrace = time.Hour
 
 // catalogCacheBytes bounds the decoded crawls held in memory.
 const catalogCacheBytes = 16 << 20
@@ -436,16 +441,11 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		return served{}, err
 	}
 	cached = cached && head.Source == m.source()
-	lost := false
 	if cached {
 		s.lastHeads.Store(cacheKey(m, "head"), head)
-	} else if last, ok := s.lastHeads.Load(cacheKey(m, "head")); ok && last.(marketplaceHead).Source == m.source() {
-		// Redis lost the head this replica last served, so it is served again
-		// while a check stores it anew.
-		head, cached, lost = last.(marketplaceHead), true, true
-	}
-	if cached && !lost && time.Since(head.SyncedAt) < s.freshFor {
-		return served{head: head}, nil
+		if time.Since(head.SyncedAt) < s.freshFor {
+			return served{head: head}, nil
+		}
 	}
 	f, failed, err := s.failure(ctx, m)
 	if err != nil {
@@ -459,8 +459,15 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		}
 		return served{}, f.err()
 	}
-	if !cached {
-		return s.check(ctx, m, head, false)
+	// Redis lost the head this replica last served: with no failure recorded,
+	// it is served again within the grace while a check stores it anew.
+	if last, ok := s.lastHeads.Load(cacheKey(m, "head")); !cached && ok && last.(marketplaceHead).Source == m.source() {
+		head, cached = last.(marketplaceHead), true
+	}
+	// Past the grace, or never read, the request waits for the check, so a
+	// revoked credential or repository stops being served within the grace.
+	if !cached || time.Since(head.SyncedAt) >= s.freshFor+staleGrace {
+		return s.check(ctx, m, head, cached)
 	}
 	// A person is served the commit they had while it is checked behind them.
 	checkCtx := context.WithoutCancel(ctx)
@@ -698,6 +705,14 @@ func (s *Service) crawlFailed(ctx context.Context, m *Marketplace, err error) er
 	}
 	if cacheErr := s.cache.SetFailure(ctx, m, f); cacheErr != nil {
 		s.logger.Warn(ctx, "failed to cache crawl failure", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
+	}
+	// A refused credential or a missing repository drops the served commit at
+	// once, so nothing serves it again once the failure record expires.
+	if f.Credential || f.NotFound {
+		s.lastHeads.Delete(cacheKey(m, "head"))
+		if cacheErr := s.cache.DeleteHead(ctx, m); cacheErr != nil {
+			s.logger.Warn(ctx, "failed to drop the served commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
+		}
 	}
 	return fmt.Errorf("%w: %w", f.err(), err)
 }

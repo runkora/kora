@@ -213,6 +213,13 @@ func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	s.heads[cacheKey(m, "head")] = h
 }
 
+func (s *memStore) DeleteHead(_ context.Context, m *Marketplace) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.heads, cacheKey(m, "head"))
+	return nil
+}
+
 func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
