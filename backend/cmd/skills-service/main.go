@@ -166,7 +166,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(registry, cache, crawler, sc.Current.CacheTTL(), logger).WithBundles(bundles)
+	svc := skills.NewService(registry, cache, crawler, bundles, sc.Current.CacheTTL(), logger)
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and
 	// revoked delegation tokens before natural expiry.

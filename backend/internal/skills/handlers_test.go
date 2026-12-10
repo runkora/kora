@@ -290,7 +290,6 @@ func TestAPI_DeniedScope(t *testing.T) {
 }
 
 func TestRespondError(t *testing.T) {
-	c := &Controller{logger: discard()}
 	for _, tc := range []struct {
 		err  error
 		code int
@@ -304,7 +303,7 @@ func TestRespondError(t *testing.T) {
 		{ErrFileNotFound, http.StatusNotFound, codeNotFound},
 	} {
 		rr := httptest.NewRecorder()
-		c.respondError(rr, httptest.NewRequest(http.MethodGet, "/", nil), tc.err)
+		respondError(rr, httptest.NewRequest(http.MethodGet, "/", nil), discard(), tc.err)
 		var body api.APIError
 		_ = json.Unmarshal(rr.Body.Bytes(), &body)
 		if rr.Code != tc.code || body.Code != tc.body {
@@ -316,12 +315,12 @@ func TestRespondError(t *testing.T) {
 	}
 }
 
-// A caller that went away gets no response.
+// A caller that went away gets no response, on the bundle routes too.
 func TestRespondError_CancelledWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rr := httptest.NewRecorder()
-	(&Controller{logger: discard()}).respondError(rr, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), context.Canceled)
+	respondError(rr, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), discard(), context.Canceled)
 	if rr.Body.Len() != 0 || rr.Result().Header.Get("Content-Type") != "" {
 		t.Errorf("cancelled request wrote %d %q", rr.Code, rr.Body.String())
 	}
