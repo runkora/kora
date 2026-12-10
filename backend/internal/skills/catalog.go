@@ -85,10 +85,12 @@ func (c *catalogCache) get(key string) (*catalog, bool) {
 	return cat, ok
 }
 
+// put holds cat under key. A catalog read without its bodies is not held, so
+// the next request reads them again.
 func (c *catalogCache) put(key string, cat *catalog) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.entries[key]; ok || cat.size > c.maxBytes {
+	if _, ok := c.entries[key]; ok || cat.size > c.maxBytes || (cat.bodies == nil && len(cat.skills) > 0) {
 		return
 	}
 	for c.bytes+cat.size > c.maxBytes {

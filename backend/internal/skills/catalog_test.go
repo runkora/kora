@@ -10,7 +10,7 @@ func TestCatalogCache_Bound(t *testing.T) {
 		for i := range skills {
 			skills[i] = SkillSummary{Path: string(rune('a' + i))}
 		}
-		return newCatalog(skills, nil)
+		return newCatalog(skills, make([]string, n))
 	}
 	one := cat(1)
 	c := newCatalogCache(2*one.size + 1)
@@ -28,5 +28,9 @@ func TestCatalogCache_Bound(t *testing.T) {
 	c.put("big", cat(10))
 	if _, ok := c.get("big"); ok {
 		t.Error("a crawl larger than the bound was cached")
+	}
+	c.put("bodiless", newCatalog([]SkillSummary{{Path: "a"}}, nil))
+	if _, ok := c.get("bodiless"); ok {
+		t.Error("a crawl read without its bodies was cached")
 	}
 }
