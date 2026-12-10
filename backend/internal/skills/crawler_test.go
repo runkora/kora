@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -298,6 +299,52 @@ func TestCrawl_ArchiveBounds(t *testing.T) {
 				t.Errorf("Crawl = %v, %v, want every file", list.Skills, err)
 			}
 		})
+	}
+}
+
+// slowTreeGitHub holds every tree read of the repository "slow" until release.
+type slowTreeGitHub struct {
+	*fakeGitHub
+	entered, release chan struct{}
+}
+
+func (g slowTreeGitHub) GetTree(ctx context.Context, token, owner, repo, sha, etag string) ([]ghclient.TreeEntry, string, error) {
+	if repo == "slow" {
+		g.entered <- struct{}{}
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
+	}
+	return g.fakeGitHub.GetTree(ctx, token, owner, repo, sha, etag)
+}
+
+// A tenant whose crawl holds its slot makes its own next crawl wait, while
+// another tenant's crawl runs.
+func TestCrawl_TenantIngestSlots(t *testing.T) {
+	g := slowTreeGitHub{fakeGitHub: repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	c := NewCrawler(g, testLimits, discard())
+	slow := testMarketplace(t, "tenant-a", "slow")
+	slow.Repo = "slow"
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Crawl(context.Background(), slow, testSHA, newMemStore(), 0)
+		done <- err
+	}()
+	<-g.entered
+
+	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.Crawl(waiting, testMarketplace(t, "tenant-a", "m"), testSHA, newMemStore(), 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("tenant-a's second crawl = %v, want it to wait for the slot", err)
+	}
+	if _, err := c.Crawl(context.Background(), testMarketplace(t, "tenant-b", "m"), testSHA, newMemStore(), 0); err != nil {
+		t.Errorf("tenant-b's crawl = %v, want it to run while tenant-a waits", err)
+	}
+	close(g.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
