@@ -230,6 +230,10 @@ type Agent struct {
 	Status Status `json:"status,omitzero"`
 }
 
+// MaxAgentBundles is the bundles an agent holds, through the API and in an
+// Agent resource, whose bundles marker repeats it.
+const MaxAgentBundles = 50
+
 // AgentSpec mirrors the agent create request. Scopes is the API's
 // grant_scopes. Framework, IdentityMode and Connectivity.Mode have CRD
 // defaults.

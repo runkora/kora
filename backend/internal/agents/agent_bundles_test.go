@@ -1,12 +1,15 @@
 package agents
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
@@ -180,5 +183,38 @@ func TestAgentTypeBundles_Cap(t *testing.T) {
 	}
 	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot", Bundles: slugs[:maxAgentBundles]}); err != nil {
 		t.Errorf("%d bundles = %v", maxAgentBundles, err)
+	}
+}
+
+// An update past the cap is refused, and the handler answers it with 400.
+func TestUpdateAgentType_BundleCap(t *testing.T) {
+	c, repo, _, _ := newTestController(t)
+	slugs := make([]string, maxAgentBundles+1)
+	for i := range slugs {
+		slugs[i] = fmt.Sprintf("b%02d", i)
+	}
+	c.agentTypes.SetBundleSource(&fakeBundleSource{slugs: slugs})
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: defaultTestTenant, Slug: "bot"})
+	raw, err := json.Marshal(map[string]any{"bundles": slugs})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	req := withTenantRequest(httptest.NewRequest(http.MethodPatch, "/api/v1/agent-types/at-1", bytes.NewReader(raw)), defaultTestTenant)
+	req.SetPathValue("id", "at-1")
+	w := httptest.NewRecorder()
+	c.handleUpdateAgentType(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), ErrTooManyBundles.Error()) {
+		t.Errorf("%d bundles = %d %s, want 400", len(slugs), w.Code, w.Body.String())
+	}
+	if stored, _ := repo.GetAgentType(context.Background(), "at-1"); len(stored.Bundles) != 0 {
+		t.Errorf("a refused update stored %d bundles", len(stored.Bundles))
+	}
+}
+
+// The bundle filter fails when kora-agents never wired its store.
+func TestListAgentTypesByBundle_Unwired(t *testing.T) {
+	svc, _ := newModeTestService(t, "agents:types:read")
+	if _, err := svc.ListAgentTypesByBundle(withTenantCtx(context.Background(), "t-1"), "review"); !errors.Is(err, errBundleFilterUnwired) {
+		t.Errorf("unwired filter = %v, want errBundleFilterUnwired", err)
 	}
 }

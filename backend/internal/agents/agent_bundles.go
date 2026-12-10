@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 )
@@ -20,10 +21,12 @@ var (
 	ErrBundlesUnavailable = errors.New("skill bundles are unavailable")
 	// ErrTooManyBundles refuses a write that assigns more bundles than an agent holds (400).
 	ErrTooManyBundles = errors.New("too many skill bundles")
+	// errBundleFilterUnwired is a kora-agents setup fault: SetBundleAgents was never called (500).
+	errBundleFilterUnwired = errors.New("the agent list's bundle filter has no store")
 )
 
 // maxAgentBundles is the bundles one agent holds, the Agent resource's limit too.
-const maxAgentBundles = 50
+const maxAgentBundles = v1alpha1.MaxAgentBundles
 
 // bundleSlugSource lists the slugs of a tenant's skill bundles. The skills-service client implements it.
 type bundleSlugSource interface {
@@ -50,7 +53,8 @@ func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug stri
 	ctx, span := agentsTracer.Start(ctx, "agents.ListAgentTypesByBundle")
 	defer span.End()
 	if s.bundleAgents == nil {
-		return []AgentType{}, nil
+		observability.RecordFailure(span, errBundleFilterUnwired, errBundleFilterUnwired)
+		return nil, errBundleFilterUnwired
 	}
 	types, err := s.bundleAgents.ListAgentTypesByBundle(ctx, tenantID, slug)
 	if err != nil {
