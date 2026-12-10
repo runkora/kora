@@ -27,6 +27,8 @@ const (
 	// maxOutputForAnnouncement is the output size past which the announcement waits for the next command.
 	// Claude Code moves larger output to a file and shows only its start.
 	maxOutputForAnnouncement = 16 << 10
+	// maxAnnouncementBytes bounds one announcement, so a held one stays well inside the next command's start.
+	maxAnnouncementBytes = 8 << 10
 )
 
 // skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
@@ -86,9 +88,14 @@ func (a *skillAnnouncer) announce(output int) string {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	hold := output > maxOutputForAnnouncement
+	budget := maxAnnouncementBytes
+	if hold {
+		budget -= len(a.held)
+	}
 	var b strings.Builder
-	repo, read := "", 0
-	for _, path := range paths {
+	repo, read, more := "", 0, 0
+	for i, path := range paths {
 		if a.announced[path] {
 			continue
 		}
@@ -96,27 +103,50 @@ func (a *skillAnnouncer) announce(output int) string {
 			break
 		}
 		read++
-		a.announced[path] = true
 		// A control character in the path, such as a newline in a folder name, could forge announcement lines.
 		if strings.ContainsFunc(path, unicode.IsControl) {
+			a.announced[path] = true
 			continue
 		}
 		name, description, ok := readSkillFrontmatter(path)
 		if !ok {
+			a.announced[path] = true
 			continue
 		}
+		entry := fmt.Sprintf("- %s: %s (file: %s)\n", name, description, path)
 		rel, _ := filepath.Rel(a.dir, path)
-		if r, _, _ := strings.Cut(rel, string(filepath.Separator)); r != repo {
-			repo = r
-			fmt.Fprintf(&b, "\nSkills found in %s:\n", repo)
+		r, _, _ := strings.Cut(rel, string(filepath.Separator))
+		if r != repo {
+			entry = fmt.Sprintf("\nSkills found in %s:\n", r) + entry
 		}
-		fmt.Fprintf(&b, "- %s: %s (file: %s)\n", name, description, path)
+		// Past the budget this skill and the rest wait for a later command.
+		if b.Len()+len(entry) > budget {
+			more = a.unannounced(paths[i:])
+			break
+		}
+		repo = r
+		a.announced[path] = true
+		b.WriteString(entry)
 	}
-	if output > maxOutputForAnnouncement {
+	if more > 0 && b.Len() > 0 {
+		fmt.Fprintf(&b, "- and %d more skills, listed after the next command\n", more)
+	}
+	if hold {
 		a.held += b.String()
 		return ""
 	}
 	return b.String()
+}
+
+// unannounced counts the paths not announced yet. The caller holds a.mu.
+func (a *skillAnnouncer) unannounced(paths []string) int {
+	n := 0
+	for _, p := range paths {
+		if !a.announced[p] {
+			n++
+		}
+	}
+	return n
 }
 
 // readSkillFrontmatter reads name and description from a SKILL.md's YAML frontmatter.

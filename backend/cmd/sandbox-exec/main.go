@@ -145,6 +145,8 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	if err := s.skills.sendHeld(out.sendText); err != nil {
 		return err
 	}
+	// Only the command's own output counts toward the size that holds the next announcement.
+	out.written = 0
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
