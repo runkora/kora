@@ -114,7 +114,7 @@ An [`Integration`](../guides/integrations.md) references its secrets as `{name, 
 - **Atlassian:** the service account API key (`atlassian.apiKeyRef`) and webhook secret (`atlassian.webhookSecretRef`).
 - **Account linking:** the OAuth client secret (`accountLinking.clientSecretRef`).
 
-The operator copies each sign-in client secret and bot token into the `kora-integration-secrets` Secret in `kora-system`, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. The bot token is the Slack bot token, the Plane workspace API token, the GitLab service account token or the Atlassian service account key. Only identity mounts it.
+The operator copies each sign-in client secret and bot token into the `kora-integration-secrets` Secret in `kora-system`, under the keys `<namespace>.<name>.client-secret` and `<namespace>.<name>.bot-token`. The bot token is the Slack bot token, or with account linking, the Plane workspace API token, the GitLab service account token or the Atlassian service account key. Only identity mounts it.
 
 ### Dex (Local Dev Only)
 
