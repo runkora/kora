@@ -119,7 +119,7 @@ func TestResolveRun_Executable(t *testing.T) {
 
 func TestInternalRunSkills(t *testing.T) {
 	f := newBundleFixture(t, true, runBundles()...)
-	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: agentsComponent}
+	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
 	var got RunSkillsResponse
 	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{TenantID: "example", Bundles: []string{"a"}}, &got); code != http.StatusOK || len(got.Skills) != 2 {
 		t.Errorf("kora-agents = %d %+v", code, got)
