@@ -397,9 +397,14 @@ function NotDeliveredMark() {
 
 /** Why a skill was not delivered, from the reason the run recorded. */
 export function notDeliveredReason(s: RunSkillView): string {
-  return s.reason === 'too_large'
-    ? "Not delivered: the run's skills passed the size limit"
-    : `Not delivered: ${s.marketplace} unreachable`;
+  switch (s.reason) {
+    case 'marketplace_unavailable':
+      return `Not delivered: ${s.marketplace} unreachable`;
+    case 'too_large':
+      return "Not delivered: the run's skills passed the size limit";
+    default:
+      return 'Not delivered';
+  }
 }
 
 /** A skill: its name, then its Marketplace and commit, or why it was not delivered. */
