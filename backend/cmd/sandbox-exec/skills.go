@@ -119,8 +119,8 @@ func (a *skillAnnouncer) announce(output int) string {
 		if r != repo {
 			entry = fmt.Sprintf("\nSkills found in %s:\n", r) + entry
 		}
-		// Past the budget this skill and the rest wait for a later command.
-		if b.Len()+len(entry) > budget {
+		// Past the budget this skill and the rest wait for a later command. The first one always fits.
+		if b.Len() > 0 && b.Len()+len(entry) > budget {
 			more = a.unannounced(paths[i:])
 			break
 		}
