@@ -85,18 +85,21 @@ func (c *Cache) GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, b
 // GetCatalog returns the summaries and SKILL.md bodies of m at sha prepared
 // for listing and search, in one read, if the summaries are cached.
 func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error) {
-	values, err := c.mget(ctx, []string{cacheKey(m, "summaries", sha), cacheKey(m, "bodies", sha)})
+	keys := []string{cacheKey(m, "summaries", sha), cacheKey(m, "bodies", sha)}
+	values, err := c.redis.Client().MGet(ctx, keys...).Result()
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("cache get %q: %w: %w", keys[0], storage.ErrRedisUnavailable, err)
 	}
+	list, _ := values[0].(string)
 	var summaries []SkillSummary
-	if values[0] == "" || json.Unmarshal([]byte(values[0]), &summaries) != nil {
+	if list == "" || json.Unmarshal([]byte(list), &summaries) != nil {
 		return nil, false, nil
 	}
-	// Without its bodies a catalog searches the title, name and description only.
+	// Without its bodies a catalog searches the title, name and description
+	// only. A present key holds one body per skill, empty ones included.
 	var bodies []string
-	if values[1] != "" {
-		bodies = strings.Split(values[1], bodySeparator)
+	if joined, ok := values[1].(string); ok {
+		bodies = strings.Split(joined, bodySeparator)
 	}
 	return newCatalog(summaries, bodies), true, nil
 }

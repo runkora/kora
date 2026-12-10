@@ -459,6 +459,27 @@ func TestCache_BlobNeverOutlivesItsCounter(t *testing.T) {
 	}
 }
 
+// A one-skill commit with an empty body reads back with its bodies, and one
+// whose bodies key is gone reads back without.
+func TestCache_CatalogBodies(t *testing.T) {
+	ctx := context.Background()
+	c, fake := newTestCache(t, time.Hour, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	head := marketplaceHead{Source: m.source(), SHA: testSHA}
+	if err := c.SetCrawl(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := c.GetCatalog(ctx, m, testSHA); err != nil || !ok || got.bodies == nil {
+		t.Errorf("GetCatalog with an empty body = %+v, %v, %v, want its bodies", got, ok, err)
+	}
+	fake.mu.Lock()
+	delete(fake.vals, cacheKey(m, "bodies", testSHA))
+	fake.mu.Unlock()
+	if got, ok, err := c.GetCatalog(ctx, m, testSHA); err != nil || !ok || got.bodies != nil {
+		t.Errorf("GetCatalog without bodies = %+v, %v, %v, want none", got, ok, err)
+	}
+}
+
 // An empty blob, the mark of a file that is gone, reads back as cached.
 func TestCache_EmptyBlobIsCached(t *testing.T) {
 	ctx := context.Background()

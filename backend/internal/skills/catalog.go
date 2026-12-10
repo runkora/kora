@@ -20,7 +20,8 @@ type catalog struct {
 }
 
 // newCatalog prepares skills and their bodies once for every request that
-// lists or searches them.
+// lists or searches them. Bodies that do not match the skills one to one are
+// treated as missing.
 func newCatalog(skills []SkillSummary, bodies []string) *catalog {
 	c := &catalog{skills: skills, byPath: make(map[string]int, len(skills)), titles: make([]string, len(skills)), fields: make([]string, len(skills))}
 	if len(bodies) == len(skills) {

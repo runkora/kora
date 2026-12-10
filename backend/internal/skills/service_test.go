@@ -910,6 +910,27 @@ func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
 	}
 }
 
+// A catalog read without its bodies is read again on the next request.
+func TestListSkills_BodilessCatalogIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	svc, _, store := newTestService(t, sampleRepo(), m)
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	delete(store.bodies, cacheKey(m, "bodies", testSHA))
+	svc.catalogs = newCatalogCache(catalogCacheBytes)
+	reads := store.indexReads
+	for range 2 {
+		if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.indexReads-reads != 2 {
+		t.Errorf("catalog reads = %d, want one per request while the bodies are missing", store.indexReads-reads)
+	}
+}
+
 // A check that keeps a commit reuses its catalog in memory.
 func TestHead_KeptCommitKeepsOneCatalog(t *testing.T) {
 	ctx := context.Background()
