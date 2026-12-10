@@ -159,7 +159,7 @@ The Skills page gets Catalog and Bundles tabs. The Catalog tab is today's Skills
 **Must Have (P0):**
 
 *   [ ] Identify each skill in a bundle by its Marketplace and folder path.
-*   [ ] Resolve each skill at its Marketplace's current commit when a run starts, and record that commit on the run.
+*   [ ] Resolve each skill at its Marketplace's current commit when a run starts, and record that commit on the run. When the catalog cannot be read, start the run with the skills its agent last received and record them as stale.
 *   [ ] Deliver a skill that appears in more than one assigned bundle to a run once.
 *   [ ] Make the skills in a repository the agent clones during a run available to the agent from the moment of the clone.
 *   [ ] Drop a skill from every bundle without notice when its Marketplace no longer serves it or the Marketplace is removed.
