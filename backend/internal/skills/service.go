@@ -383,7 +383,7 @@ func (s *Service) readPart(ctx context.Context, m *Marketplace, sha string, skil
 }
 
 // fill reads one skill from GitHub at the head's commit and caches it. A
-// bundled skill is cached outside the commit's budget.
+// bundled skill counts against the commit's bundle budget, others against its browse budget.
 func (s *Service) fill(ctx context.Context, m *Marketplace, head marketplaceHead, skill indexedSkill, bundled bool) (skillContent, error) {
 	content, err := s.crawler.FetchSkill(ctx, m, head.SHA, skill)
 	if err != nil {
