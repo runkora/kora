@@ -410,6 +410,7 @@ export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
         marketplace: ref.marketplace,
         path: ref.path,
         commit: s && !s.error && s.commit ? s.commit : null,
+        ...(s?.error ? { reason: s.error } : {}),
       };
     }),
   }));
