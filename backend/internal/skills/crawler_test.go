@@ -158,8 +158,9 @@ func (g tarGitHub) GetTarball(_ context.Context, _, _, _, _ string, read func(io
 
 // The tarball parser reads only regular entries at a wanted path below the
 // top folder, with the tree's size and blob SHA. A traversal path, a link or
-// an entry at the top level is never read; a wanted file it lacks, or one
-// whose content does not match, fails the crawl.
+// an entry at the top level is never read. A wanted file the archive lacks,
+// or holds with other content, as export-ignore, eol and export-subst
+// attributes make it, is read by its SHA instead.
 func TestCrawl_TarballParserLimits(t *testing.T) {
 	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}
 	for i := range maxBlobReads {
@@ -175,6 +176,7 @@ func TestCrawl_TarballParserLimits(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		archive func() io.Reader
+		reads   int
 		wantErr error
 	}{
 		"valid with hostile extras": {archive: func() io.Reader {
@@ -191,13 +193,13 @@ func TestCrawl_TarballParserLimits(t *testing.T) {
 		}},
 		"missing file": {archive: func() io.Reader {
 			return tarball(entries(func(e map[string]string) { delete(e, "top/a/f03.md") }), nil)
-		}, wantErr: errFilesMissing},
+		}, reads: 1},
 		"oversized entry": {archive: func() io.Reader {
 			return tarball(entries(func(e map[string]string) { e["top/a/f03.md"] = "far longer than the tree says" }), nil)
-		}, wantErr: errFilesMissing},
+		}, reads: 1},
 		"content mismatch": {archive: func() io.Reader {
 			return tarball(entries(func(e map[string]string) { e["top/a/f03.md"] = "x" }), nil)
-		}, wantErr: errBlobMismatch},
+		}, reads: 1},
 		"not gzip": {archive: func() io.Reader { return strings.NewReader("plain") }, wantErr: io.ErrUnexpectedEOF},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -205,8 +207,8 @@ func TestCrawl_TarballParserLimits(t *testing.T) {
 			store := newMemStore()
 			list, err := NewCrawler(g, Limits{FilesPerSkill: 100}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
 			if tc.wantErr == nil {
-				if err != nil || len(list.Skills) != 1 || store.blobs[tenantKey("example", "blob", blobSHA("0"))] != "0" {
-					t.Fatalf("Crawl = %v, %v, want every file read from the valid entries", list.Skills, err)
+				if err != nil || len(list.Skills) != 1 || store.blobs[tenantKey("example", "blob", blobSHA("3"))] != "3" || len(g.fetchedPaths()) != tc.reads {
+					t.Fatalf("Crawl = %v, %v after %d blob reads, want every file, %d read by SHA", list.Skills, err, len(g.fetchedPaths()), tc.reads)
 				}
 				for key, v := range store.blobs {
 					if v == "evil" || v == "no top folder" || v == "not in the tree" {

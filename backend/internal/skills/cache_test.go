@@ -182,14 +182,17 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	cache, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")
 
+	// A crawl stores its blobs for pendingTTL; storing the commit gives the
+	// blobs its manifests list the content TTL, and leaves any other pending.
+	stray := blobSHA("stray")
+	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), stray: []byte("stray")}, pendingTTL); err != nil {
+		t.Fatal(err)
+	}
 	head := marketplaceHead{Source: m.source(), SHA: testSHA, SkillCount: 1, RefETag: `"r"`}
 	if err := cache.SetCommit(ctx, m, head, testSummaries, []string{"use pypdf"}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.SetFailure(ctx, m, crawlFailure{Source: m.source(), Transient: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms")}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.MarkEpoch(ctx, m.TenantID); err != nil {
@@ -199,6 +202,7 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	want := map[string]time.Duration{
 		"skills:tenant-a:epoch":                                        0,
 		"skills:tenant-a:blob:" + testForms.SHA:                        contentTTL,
+		"skills:tenant-a:blob:" + stray:                                pendingTTL,
 		"skills:tenant-a:team-skills:head":                             0,
 		"skills:tenant-a:team-skills:summaries:" + testSHA:             contentTTL,
 		"skills:tenant-a:team-skills:bodies:" + testSHA:                contentTTL,
@@ -252,7 +256,7 @@ func TestCache_TenantIsolation(t *testing.T) {
 	if err := cache.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms")}); err != nil {
+	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms")}, contentTTL); err != nil {
 		t.Fatal(err)
 	}
 	other := testMarketplace(t, "tenant-b", "team-skills")
@@ -306,7 +310,7 @@ func TestCache_Refresh(t *testing.T) {
 	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}); err != nil {
+	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
@@ -340,7 +344,7 @@ func TestCache_Supersede(t *testing.T) {
 	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}); err != nil {
+	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Supersede(ctx, m, testSHA, []string{"skills/pdf"}, map[string]bool{testForms.SHA: true}); err != nil {

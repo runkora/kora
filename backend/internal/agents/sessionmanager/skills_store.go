@@ -99,11 +99,18 @@ func (st *skillStore) blobPath(f SkillFile) string {
 	return filepath.Join(st.dir, f.SHA)
 }
 
-// holds reports whether the store has every file of skills.
+// holds reports whether the store has every file of skills intact. Each file
+// is hashed again, since a run linked to it could have rewritten it; one
+// that no longer matches is fetched again.
 func (st *skillStore) holds(skills []SessionSkill) bool {
 	for _, s := range skills {
 		for _, f := range s.Files {
-			if fi, err := os.Stat(st.blobPath(f)); err != nil || fi.Size() != f.Size {
+			fi, err := os.Stat(st.blobPath(f))
+			if err != nil || fi.Mode().Perm()&0o222 != 0 {
+				return false
+			}
+			data, err := os.ReadFile(st.blobPath(f))
+			if err != nil || gitBlobSHA(data) != f.SHA {
 				return false
 			}
 		}

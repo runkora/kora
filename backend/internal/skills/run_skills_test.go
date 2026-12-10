@@ -3,8 +3,10 @@ package skills
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,6 +178,17 @@ func TestBlobs(t *testing.T) {
 	if _, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 4); !errors.Is(err, ErrBlobsTooLarge) {
 		t.Errorf("past the limit = %v, want ErrBlobsTooLarge", err)
 	}
+	twice := blobsFor("skills/pdf")
+	twice.Skills = append(twice.Skills, twice.Skills[0])
+	many := BlobsRequest{}
+	for i := range maxBlobSkills + 1 {
+		many.Skills = append(many.Skills, BlobSkill{Marketplace: "team-skills", Commit: testSHA, Path: fmt.Sprint(i)})
+	}
+	for name, req := range map[string]BlobsRequest{"a skill named twice": twice, "too many skills": many} {
+		if _, err := svc.blobs(ctx, "tenant-a", req, 0); !errors.Is(err, ErrBlobsTooLarge) {
+			t.Errorf("%s = %v, want ErrBlobsTooLarge", name, err)
+		}
+	}
 	delete(store.blobs, tenantKey("tenant-a", "blob", forms))
 	if got, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 0); err != nil || got[forms] != "forms" || crawler.fileFetches != 1 {
 		t.Errorf("evicted blob = %v, %v after %d reads, want it read again by SHA", got, err, crawler.fileFetches)
@@ -191,6 +204,10 @@ func TestBlobRoute(t *testing.T) {
 	var got BlobsResponse
 	if code := f.do(http.MethodPost, "/internal/v1/blobs", agent, blobsFor("skills/pdf", forms), &got); code != http.StatusOK || got.Blobs[forms] != "forms" {
 		t.Errorf("agent = %d %+v", code, got)
+	}
+	huge := BlobsRequest{Skills: []BlobSkill{{Marketplace: strings.Repeat("x", maxBlobsBody)}}}
+	if code := f.do(http.MethodPost, "/internal/v1/blobs", agent, huge, nil); code < 400 || code >= 500 {
+		t.Errorf("a body past maxBlobsBody = %d, want a 4xx", code)
 	}
 	other := agent
 	other.TenantID = "other"

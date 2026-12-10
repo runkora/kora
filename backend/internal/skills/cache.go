@@ -102,8 +102,9 @@ func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*ca
 const bodySeparator = "\x00"
 
 // SetCommit stores a crawl of m: its summaries, the lowercased SKILL.md
-// bodies and the manifest of each skill, all in path order, then its head. A
-// reader that finds the head finds the rest.
+// bodies and the manifest of each skill, all in path order, gives the blobs
+// the manifests list the content TTL, then stores its head. A reader that
+// finds the head finds the rest.
 func (c *Cache) SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	list, err := json.Marshal(summaries)
 	if err != nil {
@@ -120,6 +121,9 @@ func (c *Cache) SetCommit(ctx context.Context, m *Marketplace, head marketplaceH
 		p.Set(ctx, cacheKey(m, "bodies", head.SHA), strings.Join(bodies, bodySeparator), contentTTL)
 		for i, data := range encoded {
 			p.Set(ctx, cacheKey(m, "skill", head.SHA, summaries[i].Path), data, contentTTL)
+			for _, f := range manifests[i].Files {
+				p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), contentTTL)
+			}
 		}
 		return nil
 	})
@@ -260,14 +264,19 @@ func (c *Cache) GetBlobs(ctx context.Context, tenantID string, files []manifestF
 	return values, found, nil
 }
 
-// SetBlobs stores files of the tenant by Git blob SHA, in one round trip.
-func (c *Cache) SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte) error {
+// pendingTTL is how long the blobs of a crawl that has not stored its head
+// are kept: long enough for a retry to reuse them, short enough that a crawl
+// that keeps failing cannot hold Redis past the tenant's budget.
+const pendingTTL = time.Hour
+
+// SetBlobs stores files of the tenant by Git blob SHA for ttl, in one round trip.
+func (c *Cache) SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte, ttl time.Duration) error {
 	if len(blobs) == 0 {
 		return nil
 	}
 	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
 		for sha, data := range blobs {
-			p.Set(ctx, tenantKey(tenantID, "blob", sha), compress(data), contentTTL)
+			p.Set(ctx, tenantKey(tenantID, "blob", sha), compress(data), ttl)
 		}
 		return nil
 	})
