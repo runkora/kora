@@ -25,11 +25,11 @@ type skippedSkill struct {
 var errSkillsRootLink = errors.New("skills root is a symlink")
 
 // writeRunSkills replaces the run's skills root with skills, each in its own
-// folder, every file linked from the store, which holds them read-only with
-// their Marketplace mode. Folders are 0700, since the agent and sandbox pods
-// run as the same user. A skill whose name is not one path element, or with a
-// file path outside its folder, is not written; of two skills with one name
-// the first is.
+// folder, every file copied from the store with its Marketplace mode, 0755 for
+// an executable and 0644 otherwise. Folders are 0700, since the agent and
+// sandbox pods run as the same user. A skill whose name is not one path
+// element, or with a file path outside its folder, is not written; of two
+// skills with one name the first is.
 func writeRunSkills(workDir string, skills []SessionSkill, store *skillStore) ([]skippedSkill, error) {
 	dir := runfs.SkillsDir(workDir)
 	for _, p := range []string{runfs.ConfigDir(workDir), dir} {
@@ -64,7 +64,7 @@ func writeRunSkills(workDir string, skills []SessionSkill, store *skillStore) ([
 	for _, s := range skills {
 		reason := skillRejection(s, written)
 		if reason == "" {
-			reason = linkSkill(root, dir, s, store)
+			reason = copySkill(root, s, store)
 		}
 		if reason != "" {
 			skipped = append(skipped, skippedSkill{name: s.Name, reason: reason})
@@ -87,9 +87,10 @@ func skillRejection(s SessionSkill, written map[string]bool) string {
 	return ""
 }
 
-// linkSkill links every file of s from the store under its folder, copying a
-// file the store cannot link, or returns why it could not.
-func linkSkill(root *os.Root, dir string, s SessionSkill, store *skillStore) string {
+// copySkill copies every file of s from the store under its folder, through
+// root so no path leaves it, or returns why it could not. Each run gets its
+// own copy, so a run that changes a file changes only its own.
+func copySkill(root *os.Root, s SessionSkill, store *skillStore) string {
 	folder := filepath.Join(skillsClaudeDir, s.Name)
 	now := time.Now()
 	for _, f := range s.Files {
@@ -97,30 +98,29 @@ func linkSkill(root *os.Root, dir string, s SessionSkill, store *skillStore) str
 		if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return errorReason(root.RemoveAll(folder), fmt.Errorf("create folder for %q: %w", f.Path, err))
 		}
-		// The folders were just created under root, so the link lands inside it.
 		src := store.blobPath(f)
-		if err := os.Link(src, filepath.Join(dir, target)); err != nil {
-			if err := copyFile(root, src, target, f.Executable); err != nil {
-				return errorReason(root.RemoveAll(folder), fmt.Errorf("link %q: %w", f.Path, err))
-			}
+		data, err := os.ReadFile(src)
+		if err == nil && gitBlobSHA(data) != f.SHA {
+			err = fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 		}
-		// The time of the last link keeps the file from the store's sweep.
+		if err == nil {
+			err = root.WriteFile(target, data, fileMode(f))
+		}
+		if err != nil {
+			return errorReason(root.RemoveAll(folder), fmt.Errorf("copy %q: %w", f.Path, err))
+		}
+		// The time of the last copy keeps the file from the store's sweep.
 		_ = os.Chtimes(src, now, now)
 	}
 	return ""
 }
 
-// copyFile writes the store's file src to target under root.
-func copyFile(root *os.Root, src, target string, executable bool) error {
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
+// fileMode is the mode of a skill file in a run folder: its Marketplace mode.
+func fileMode(f SkillFile) os.FileMode {
+	if f.Executable {
+		return 0o755
 	}
-	mode := os.FileMode(0o444)
-	if executable {
-		mode = 0o555
-	}
-	return root.WriteFile(target, data, mode)
+	return 0o644
 }
 
 // errorReason joins a write failure with any failure to remove the partial folder.

@@ -300,7 +300,7 @@ type CreateSessionRequest struct {
 	// output fails such a run, until a person messages it.
 	Triggered bool `json:"triggered"`
 	// Skills are the bundle skills the run starts with, in bundle order, by
-	// manifest. The runner links them from the store where every harness reads
+	// manifest. The runner copies them from the store where every harness reads
 	// them as a skills root.
 	Skills []SessionSkill `json:"skills"`
 	// SkillsUnavailable marks a run whose skills skills-service could not

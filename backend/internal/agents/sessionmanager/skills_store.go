@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
-	"syscall"
 	"time"
 
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
@@ -25,7 +24,7 @@ import (
 const storeDir = ".skills-store"
 
 const (
-	// storeKeep is how long a file no run links and no last manifest lists stays.
+	// storeKeep is how long a file no run copies and no last manifest lists stays.
 	storeKeep = 7 * 24 * time.Hour
 	// sweepEvery is how often a run start sweeps the store.
 	sweepEvery = time.Hour
@@ -90,25 +89,16 @@ func (st *skillStore) prepare(ctx context.Context, agentID string, skills []Sess
 	return skills, nil, nil
 }
 
-// blobPath is where the store keeps f. An executable file is kept apart, since
-// its links share its mode.
+// blobPath is where the store keeps f.
 func (st *skillStore) blobPath(f SkillFile) string {
-	if f.Executable {
-		return filepath.Join(st.dir, f.SHA+".x")
-	}
 	return filepath.Join(st.dir, f.SHA)
 }
 
-// holds reports whether the store has every file of skills intact. Each file
-// is hashed again, since a run linked to it could have rewritten it; one
-// that no longer matches is fetched again.
+// holds reports whether the store has every file of skills intact. A file
+// that no longer hashes to its SHA is fetched again.
 func (st *skillStore) holds(skills []SessionSkill) bool {
 	for _, s := range skills {
 		for _, f := range s.Files {
-			fi, err := os.Stat(st.blobPath(f))
-			if err != nil || fi.Mode().Perm()&0o222 != 0 {
-				return false
-			}
 			data, err := os.ReadFile(st.blobPath(f))
 			if err != nil || gitBlobSHA(data) != f.SHA {
 				return false
@@ -168,10 +158,6 @@ func (st *skillStore) fillMissing(ctx context.Context, skills []SessionSkill) er
 // write stores one verified file read-only, through a rename so no reader
 // sees it half written.
 func (st *skillStore) write(f SkillFile, data []byte) error {
-	mode := os.FileMode(0o444)
-	if f.Executable {
-		mode = 0o555
-	}
 	tmp, err := os.CreateTemp(st.dir, ".tmp-*")
 	if err != nil {
 		return fmt.Errorf("store %s: %w", f.SHA, err)
@@ -181,7 +167,7 @@ func (st *skillStore) write(f SkillFile, data []byte) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = os.Chmod(tmp.Name(), mode)
+		err = os.Chmod(tmp.Name(), 0o444)
 	}
 	if err == nil {
 		err = os.Rename(tmp.Name(), st.blobPath(f))
@@ -239,8 +225,8 @@ func (st *skillStore) saveLast(agentID string, skills []SessionSkill) error {
 	return os.Rename(tmp, p)
 }
 
-// sweep removes, at most once a sweepEvery, the files no run folder links and
-// no last manifest lists that were last linked storeKeep ago.
+// sweep removes, at most once a sweepEvery, the files no last manifest lists
+// that a run last copied storeKeep ago.
 func (st *skillStore) sweep(ctx context.Context) {
 	st.fill.Lock()
 	defer st.fill.Unlock()
@@ -257,9 +243,6 @@ func (st *skillStore) sweep(ctx context.Context) {
 		p := filepath.Join(st.dir, e.Name())
 		fi, err := e.Info()
 		if err != nil || !fi.Mode().IsRegular() || listed[p] || time.Since(fi.ModTime()) < storeKeep {
-			continue
-		}
-		if stat, ok := fi.Sys().(*syscall.Stat_t); ok && stat.Nlink > 1 {
 			continue
 		}
 		if err := os.Remove(p); err != nil {

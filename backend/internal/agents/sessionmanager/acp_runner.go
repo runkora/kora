@@ -101,7 +101,7 @@ type acpRunnerConfig struct {
 	Logger      logging.Logger
 	// ResumeSessionID makes Start resume or load that session instead of creating one.
 	ResumeSessionID string
-	// Skills are linked from SkillStore into the run's skills root before the
+	// Skills are copied from SkillStore into the run's skills root before the
 	// harness starts.
 	Skills     []SessionSkill
 	SkillStore *skillStore
