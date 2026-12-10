@@ -57,13 +57,14 @@ func TestWriteRunSkills(t *testing.T) {
 	if got := read(".agents/skills/pdf/scripts/fill.py"); got != "print()" {
 		t.Errorf("through .agents/skills = %q", got)
 	}
-	for rel, want := range map[string]os.FileMode{".claude/skills/pdf/scripts/fill.py": 0o755, ".claude/skills/pdf/SKILL.md": 0o644} {
+	// Only the owner execute bit is checked: the other bits follow the test runner's umask.
+	for rel, exec := range map[string]bool{".claude/skills/pdf/scripts/fill.py": true, ".claude/skills/pdf/SKILL.md": false} {
 		fi, err := os.Stat(filepath.Join(root, rel))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fi.Mode().Perm() != want {
-			t.Errorf("%s mode = %v, want %v", rel, fi.Mode().Perm(), want)
+		if got := fi.Mode()&0o100 != 0; got != exec {
+			t.Errorf("%s mode = %v, want executable %v", rel, fi.Mode().Perm(), exec)
 		}
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {

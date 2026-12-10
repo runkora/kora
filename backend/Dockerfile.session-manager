@@ -131,8 +131,8 @@ RUN apk add --no-cache ca-certificates bash git curl ripgrep libgcc libstdc++ ti
 ENV SHELL=/opt/kora/shell/bash
 ENV CLAUDE_CODE_SHELL=/opt/kora/shell/bash
 # Managed settings outrank the project settings an agent can write in its workspace.
-# They pin the shell to kora-shell, drop hooks from those files and refuse every
-# plugin marketplace.
+# They pin the shell to kora-shell, turn off every hook, skill hooks included, and
+# refuse every plugin marketplace.
 COPY cmd/session-manager/agent-clis/claude-managed-settings.json /etc/claude-code/managed-settings.json
 
 # kora-session-runner lets a run execute only its harness binary, kora-shell,

@@ -27,6 +27,9 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 		}
 	}
 	features := got[strings.Index(got, "[features]"):]
+	if end := strings.Index(features[1:], "\n["); end >= 0 {
+		features = features[:end+1]
+	}
 	for _, key := range []string{"unified_exec = false", "shell_snapshot = false", "skill_mcp_dependency_install = false", "hooks = false"} {
 		if !strings.Contains(features, key) {
 			t.Errorf("[features] lacks %q", key)
