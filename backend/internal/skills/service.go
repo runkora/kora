@@ -71,6 +71,9 @@ type Service struct {
 	flights  singleflight.Group
 	// catalogs holds recent crawls decoded, so a list does not decode the index again.
 	catalogs *catalogCache
+	// lastHeads holds the head each Marketplace last served, by head key, so
+	// a Redis that lost it still answers while it is read again.
+	lastHeads sync.Map
 	// bundles lists the skills a tenant's bundles reference, which each new commit fills.
 	bundles bundledSkills
 	// background runs the bundle fill after a crawl. Tests run it in place.
@@ -433,7 +436,15 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		return served{}, err
 	}
 	cached = cached && head.Source == m.source()
-	if cached && time.Since(head.SyncedAt) < s.freshFor {
+	lost := false
+	if cached {
+		s.lastHeads.Store(cacheKey(m, "head"), head)
+	} else if last, ok := s.lastHeads.Load(cacheKey(m, "head")); ok && last.(marketplaceHead).Source == m.source() {
+		// Redis lost the head this replica last served, so it is served again
+		// while a check stores it anew.
+		head, cached, lost = last.(marketplaceHead), true, true
+	}
+	if cached && !lost && time.Since(head.SyncedAt) < s.freshFor {
 		return served{head: head}, nil
 	}
 	f, failed, err := s.failure(ctx, m)
@@ -448,7 +459,32 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		}
 		return served{}, f.err()
 	}
-	return s.check(ctx, m, head, cached)
+	if !cached {
+		return s.check(ctx, m, head, false)
+	}
+	// A person is served the commit they had while it is checked behind them.
+	checkCtx := context.WithoutCancel(ctx)
+	s.background(func() {
+		if _, err := s.check(checkCtx, m, head, true); err != nil {
+			s.logger.Debug(checkCtx, "skill marketplace check failed", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	})
+	return served{head: head}, nil
+}
+
+// Warm reads every Marketplace into the cache ahead of the first request,
+// crawling the ones Redis does not hold.
+func (s *Service) Warm(ctx context.Context, ms []*Marketplace) {
+	for _, m := range ms {
+		sv, err := s.head(ctx, m)
+		if err == nil {
+			_, err = s.withCatalog(ctx, m, sv)
+		}
+		if err != nil {
+			s.logger.Warn(ctx, "failed to warm skill marketplace", logging.Field{Key: "tenant", Value: m.TenantID},
+				logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
 }
 
 // failure returns the cached failed crawl of m's current source, if any.
