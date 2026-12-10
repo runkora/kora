@@ -6,7 +6,7 @@ import { triggerEventOf } from '../_components/trigger-event';
 import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
 import { stateLabel } from '../_components/run-header';
 import { acpCallOf, earlierRunsOf, entriesOf, runBundles, toRunView } from './to-run-view';
-import { deliveredLabel } from '../_components/run-rail';
+import { deliveredLabel, notDeliveredReason } from '../_components/run-rail';
 
 describe('runBundles', () => {
   const skills = {
@@ -30,9 +30,25 @@ describe('runBundles', () => {
   it('gives each skill its commit, or none when it was not delivered', () => {
     expect(runBundles(skills)[0]!.skills).toEqual([
       { name: 'pdf', marketplace: 'team', path: 'skills/pdf', commit: 'abc1234def' },
-      { name: 'tdd', marketplace: 'partner', path: 'skills/tdd', commit: null },
+      {
+        name: 'tdd',
+        marketplace: 'partner',
+        path: 'skills/tdd',
+        commit: null,
+        reason: 'marketplace_unavailable',
+      },
     ]);
     expect(runBundles(undefined)).toEqual([]);
+  });
+
+  it('says why each skill was not delivered', () => {
+    const skill = { name: 'tdd', marketplace: 'partner', path: 'skills/tdd', commit: null };
+    expect(notDeliveredReason({ ...skill, reason: 'marketplace_unavailable' })).toBe(
+      'Not delivered: partner unreachable',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'too_large' })).toBe(
+      "Not delivered: the run's skills passed the size limit",
+    );
   });
 
   it('counts a skill in two bundles once', () => {

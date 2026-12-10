@@ -118,8 +118,15 @@ export const Grades: StoryObj = {
 
 const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 
-/** The run record's skills: each bundle's skills, and each skill once, unavailable when its Marketplace is `down`. */
-function runSkills(bundles: { slug: string; name: string; paths: string[] }[], down?: string) {
+/**
+ * The run record's skills: each bundle's skills, and each skill once. A skill whose Marketplace is
+ * `down` is not delivered as unavailable, and the skills in `tooLarge` as past the size limit.
+ */
+function runSkills(
+  bundles: { slug: string; name: string; paths: string[] }[],
+  down?: string,
+  tooLarge: string[] = [],
+) {
   const refs = (paths: string[]) =>
     paths.map((p) => ({ marketplace: p.split(':')[0]!, path: p.split(':')[1]! }));
   const all = [...new Set(bundles.flatMap((b) => b.paths))];
@@ -131,7 +138,11 @@ function runSkills(bundles: { slug: string; name: string; paths: string[] }[], d
       bundles: bundles
         .filter((b) => b.paths.includes(`${r.marketplace}:${r.path}`))
         .map((b) => b.slug),
-      ...(r.marketplace === down ? { error: 'marketplace_unavailable' } : { commit: COMMIT }),
+      ...(r.marketplace === down
+        ? { error: 'marketplace_unavailable' }
+        : tooLarge.includes(r.path)
+          ? { error: 'too_large' }
+          : { commit: COMMIT }),
     })),
   };
 }
@@ -171,6 +182,13 @@ const SKILL_STATES = [
     run: withSkills('skills-some', runSkills([REVIEW, OFFICE], 'partner-skills')),
   },
   { label: 'One bundle, many skills', run: withSkills('skills-many', runSkills([HANDBOOK])) },
+  {
+    label: 'Past the size limit',
+    run: withSkills(
+      'skills-too-large',
+      runSkills([OFFICE], undefined, ['skills/pdf', 'skills/docx']),
+    ),
+  },
 ];
 
 /** The Skills section: bundles collapsed, a bundle with a skill not delivered open on its own. */
@@ -181,7 +199,7 @@ export const Skills: StoryObj = {
       <Grid
         gapX="spacious"
         gapY="loose"
-        style={{ gridTemplateColumns: 'repeat(3, 320px)', alignItems: 'start' }}
+        style={{ gridTemplateColumns: 'repeat(4, 320px)', alignItems: 'start' }}
       >
         {SKILL_STATES.map((s) => (
           <Stack key={s.label} gap="snug">

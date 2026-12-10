@@ -394,6 +394,13 @@ function NotDeliveredMark() {
   );
 }
 
+/** Why a skill was not delivered, from the reason the run recorded. */
+export function notDeliveredReason(s: RunSkillView): string {
+  return s.reason === 'too_large'
+    ? "Not delivered: the run's skills passed the size limit"
+    : `Not delivered: ${s.marketplace} unreachable`;
+}
+
 /** A skill: its name, then its Marketplace and commit, or why it was not delivered. */
 function SkillRow({ s }: { s: RunSkillView }) {
   return (
@@ -407,16 +414,17 @@ function SkillRow({ s }: { s: RunSkillView }) {
           <Stack shrink={false}>
             <MarketplaceBadge name={s.marketplace} />
           </Stack>
-          {s.commit ? (
+          {s.commit && (
             <Text as="span" size="caption" color="subtle" mono>
               {s.commit.slice(0, 7)}
             </Text>
-          ) : (
-            <Text as="span" size="caption" color="muted">
-              Marketplace unreachable
-            </Text>
           )}
         </Stack>
+        {!s.commit && (
+          <Text size="caption" color="muted">
+            {notDeliveredReason(s)}
+          </Text>
+        )}
       </Stack>
     </Stack>
   );

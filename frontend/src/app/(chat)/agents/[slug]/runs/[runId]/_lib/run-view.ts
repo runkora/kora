@@ -237,6 +237,8 @@ export interface RunSkillView {
   path: string;
   /** Null when the skill was not delivered. */
   commit: string | null;
+  /** Why the skill was not delivered: `marketplace_unavailable` or `too_large`. */
+  reason?: string;
 }
 
 export interface RunBundleView {
