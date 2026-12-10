@@ -83,7 +83,6 @@ export type {
 
 /** The Marketplace a skill comes from, as a pill. */
 export { MarketplaceBadge } from './marketplace-badge';
-export type { MarketplaceBadgeProps } from './marketplace-badge';
 
 /** The person's tenants as a pickable list, and the hook that tracks a switch starting. */
 export { NO_TENANTS_MATCH, TenantList, useTenantSearch, useTenantSwitch } from './tenant-list';

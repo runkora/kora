@@ -20,7 +20,9 @@ import {
   Skeleton,
   Stack,
   Text,
+  TruncatingBadge,
 } from '@runkora/hades';
+import { ClampedList } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { BundleSkill, SkillBundle } from '@runkora/shared/api';
 import { plural } from '@runkora/utils';
@@ -162,9 +164,21 @@ function BundleCard({
               <Text as="span" size="supporting" weight="heavy">
                 {bundle.name}
               </Text>
-              <Text as="span" size="micro" color="muted" truncate>
-                {bundle.skills.map(bundleSkillTitle).join(', ')}
-              </Text>
+              {bundle.skills.length > 0 && (
+                <ClampedList
+                  items={bundle.skills}
+                  getKey={skillKey}
+                  renderItem={(s) => (
+                    <TruncatingBadge
+                      label={bundleSkillTitle(s)}
+                      variant="outline"
+                      textColor="foreground"
+                    />
+                  )}
+                  noun="skills"
+                  maxRows={1}
+                />
+              )}
             </Stack>
             <Text as="span" size="micro" weight="heavy" color={on ? 'accent' : 'muted'} tabular>
               {plural(bundle.skills.length, 'skill', 'skills')}
