@@ -265,7 +265,8 @@ func filterEnv(env []string) []string {
 type lockedSender struct {
 	mu   sync.Mutex
 	send func(*execpb.ExecuteResponse) error
-	// written counts the stdout and stderr bytes sent. Read it once the pipes are done.
+	// written counts the stdout and stderr bytes sent. Execute resets it after the held
+	// announcement and reads it once the pipes are done.
 	written int
 }
 

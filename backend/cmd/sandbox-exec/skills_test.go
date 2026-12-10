@@ -292,3 +292,14 @@ func TestAnnounce_BoundedText(t *testing.T) {
 		t.Errorf("announces listed %d then %d skills, want %d in all", listed, got, skills)
 	}
 }
+
+func TestAnnounce_FirstSkillPastBudgetStillListed(t *testing.T) {
+	workspace := t.TempDir()
+	writeSkill(t, filepath.Join(workspace, sandboxfolder.Dir, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	a := newSkillAnnouncer(workspace)
+	a.held = strings.Repeat("x", maxAnnouncementBytes)
+	a.announce(maxOutputForAnnouncement + 1)
+	if !strings.Contains(a.held, "- deploy: Deploy it.") {
+		t.Error("a skill past a full held budget was not held")
+	}
+}
