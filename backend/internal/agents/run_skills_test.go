@@ -69,13 +69,17 @@ func TestStartClaimed_DeliversSkills(t *testing.T) {
 	}
 }
 
-// A failed resolution starts the run with no skills and no record.
+// A failed resolution starts the run with no skills, and records each bundle and skills_unavailable.
 func TestResolveRunSkills_FailureStartsWithout(t *testing.T) {
 	f, _, _, _ := schedulerService(t)
 	f.run.SetSkillResolver(&fakeSkillResolver{err: errors.New("down")})
 	got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Bundles: []string{"b"}}, "run-1")
-	if got.deliver != nil || got.record != nil || len(got.keys) != 0 {
+	if len(got.deliver) != 0 || !slices.Equal(got.keys, []string{"skills_unavailable"}) {
 		t.Errorf("resolution after a failure = %+v", got)
+	}
+	var failed skillsclient.RunSkills
+	if err := json.Unmarshal(got.record, &failed); err != nil || failed.Error != "skills_unavailable" || len(failed.Bundles) != 1 || failed.Bundles[0].Slug != "b" {
+		t.Errorf("record after a failure = %s, %v", got.record, err)
 	}
 	ok := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t"}, "run-1")
 	if ok.record != nil {
@@ -89,15 +93,16 @@ func TestResolveRunSkills_FailureStartsWithout(t *testing.T) {
 }
 
 // A skill session-manager would not write, or a second skill of one name, is
-// left out of the delivery, the digest keys and the record.
+// left out of the delivery and the digest keys, and recorded with why.
 func TestResolveRunSkills_LeavesOutUnwritable(t *testing.T) {
 	f, _, _, _ := schedulerService(t)
 	res := skillsclient.RunSkills{
-		Bundles: []skillsclient.RunBundle{{Slug: "b", Skills: []skillsclient.SkillRef{{Marketplace: "a", Path: "pdf"}, {Marketplace: "b", Path: "pdf"}, {Marketplace: "a", Path: "bad"}}}},
+		Bundles: []skillsclient.RunBundle{{Slug: "b", Skills: []skillsclient.SkillRef{{Marketplace: "a", Path: "pdf"}, {Marketplace: "b", Path: "pdf"}, {Marketplace: "a", Path: "bad"}, {Marketplace: "a", Path: "file"}}}},
 		Skills: []skillsclient.RunSkill{
 			{Marketplace: "a", Path: "pdf", Name: "pdf", Commit: "c", Files: map[string]string{"SKILL.md": "a"}},
 			{Marketplace: "b", Path: "pdf", Name: "pdf", Commit: "c", Files: map[string]string{"SKILL.md": "b"}},
 			{Marketplace: "a", Path: "bad", Name: "../x", Commit: "c", Files: map[string]string{"SKILL.md": "x"}},
+			{Marketplace: "a", Path: "file", Name: "file", Commit: "c", Files: map[string]string{"../x": "x"}},
 		},
 	}
 	f.run.SetSkillResolver(&fakeSkillResolver{res: res})
@@ -106,7 +111,14 @@ func TestResolveRunSkills_LeavesOutUnwritable(t *testing.T) {
 		t.Errorf("deliver = %+v, keys %v, want only the first pdf", got.deliver, got.keys)
 	}
 	var record skillsclient.RunSkills
-	if err := json.Unmarshal(got.record, &record); err != nil || len(record.Skills) != 1 || len(record.Bundles[0].Skills) != 1 {
-		t.Errorf("record = %+v, %v, want only the delivered skill", record, err)
+	if err := json.Unmarshal(got.record, &record); err != nil || len(record.Bundles[0].Skills) != 4 {
+		t.Fatalf("record = %+v, %v, want every skill", record, err)
+	}
+	var reasons []string
+	for _, s := range record.Skills {
+		reasons = append(reasons, s.Error)
+	}
+	if want := []string{"", "duplicate_name", "invalid_name", "invalid_path"}; !slices.Equal(reasons, want) {
+		t.Errorf("reasons = %v, want %v", reasons, want)
 	}
 }

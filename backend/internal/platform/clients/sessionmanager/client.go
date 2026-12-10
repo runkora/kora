@@ -157,21 +157,25 @@ type SessionSkill struct {
 	Executable []string          `json:"executable,omitempty"`
 }
 
-// Writable reports whether session-manager writes s.
-func (s SessionSkill) Writable() bool { return s.Rejection() == "" }
+// Why session-manager does not write a skill. Each message is the reason code
+// kora-agents records on the run.
+var (
+	ErrSkillName = errors.New("invalid_name")
+	ErrSkillPath = errors.New("invalid_path")
+)
 
-// Rejection is why session-manager would not write s, or "": its name must be
-// one path element and each file path must stay inside the skill folder.
-func (s SessionSkill) Rejection() string {
-	if s.Name == "" || s.Name == "." || s.Name == ".." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
-		return "name is not one path element"
+// Check is why session-manager would not write s, or nil: its name must be one
+// path element and each file path must stay inside the skill folder.
+func (s SessionSkill) Check() error {
+	if s.Name == "." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
+		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
 	}
 	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
 		if !filepath.IsLocal(path) {
-			return fmt.Sprintf("file %q is outside the skill folder", path)
+			return fmt.Errorf("%w: file %q is outside the skill folder", ErrSkillPath, path)
 		}
 	}
-	return ""
+	return nil
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's

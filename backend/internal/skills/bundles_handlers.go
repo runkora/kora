@@ -120,8 +120,8 @@ func (c *BundleController) handleDelete(w http.ResponseWriter, r *http.Request) 
 	api.NoBody(w, http.StatusNoContent)
 }
 
-// AgentsComponent is the SYSTEM principal name kora-agents' platform token carries.
-const AgentsComponent = "kora-agents"
+// agentsComponent is the SYSTEM principal name kora-agents' platform token carries.
+const agentsComponent = "kora-agents"
 
 // bundleSlugs lists the slugs of a tenant's bundles.
 type bundleSlugs interface {
@@ -147,7 +147,7 @@ func (c *InternalController) GroupedBy() string { return "" }
 
 // Middleware verifies the platform token and admits only kora-agents.
 func (c *InternalController) Middleware() mw.MiddlewareHandler {
-	return mw.MiddlewareChain(c.auth, mw.RequireSystemCaller(c.logger, AgentsComponent))
+	return mw.MiddlewareChain(c.auth, mw.RequireSystemCaller(c.logger, agentsComponent))
 }
 
 // Boot registers the internal routes.

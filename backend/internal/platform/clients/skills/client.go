@@ -31,21 +31,20 @@ type Client struct {
 	token   func(context.Context) (string, error)
 }
 
-// Timeouts of the two calls. Resolving a run may read skills from GitHub.
-const (
-	slugsTimeout   = 10 * time.Second
-	resolveTimeout = 60 * time.Second
-)
+// requestTimeout bounds each call. It leaves a run's start attempt time to create the session after resolving.
+const requestTimeout = 10 * time.Second
 
 // NewClient calls baseURL with the platform token token returns.
 func NewClient(baseURL string, token func(context.Context) (string, error), logger logging.Logger) *Client {
-	return &Client{Base: httpclient.New(tracerName, logger, resolveTimeout), baseURL: baseURL, token: token}
+	return &Client{Base: httpclient.New(tracerName, logger, requestTimeout), baseURL: baseURL, token: token}
 }
 
-// RunSkills is the skills a run starts with, by bundle and by skill.
+// RunSkills is the skills a run starts with, by bundle and by skill. Error is
+// set on a run's record when skills-service did not answer.
 type RunSkills struct {
 	Bundles []RunBundle `json:"bundles"`
 	Skills  []RunSkill  `json:"skills"`
+	Error   string      `json:"error,omitempty"`
 }
 
 // RunBundle is one bundle of a run and the skills of it that resolved.
@@ -106,8 +105,6 @@ func (c *Client) ResolveRunSkills(ctx context.Context, tenantID string, bundles 
 
 // BundleSlugs returns the slugs of the tenant's skill bundles.
 func (c *Client) BundleSlugs(ctx context.Context, tenantID string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, slugsTimeout)
-	defer cancel()
 	tok, err := c.token(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errToken, err)
