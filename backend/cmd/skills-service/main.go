@@ -182,6 +182,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
 		ArchiveBytes:               limits.ArchiveBytes,
+		FallbackReads:              limits.FallbackReads,
 	}, logger)
 	cache := skills.NewCache(redis, sc.Current.FailureTTL())
 

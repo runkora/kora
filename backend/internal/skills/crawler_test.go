@@ -221,10 +221,12 @@ func TestCrawl_TarballParserLimits(t *testing.T) {
 	}
 }
 
-// An archive that decompresses past ArchiveBytes, or holds more than
-// maxArchiveEntries entries, is abandoned, and the files it did not yield are
-// read one by one.
-func TestCrawl_ArchiveBombsFallBackToBlobReads(t *testing.T) {
+// The archive bounds count only the skill files a crawl wants: entries outside
+// the skill folders never trip them, a stream past archiveCeiling times
+// ArchiveBytes is abandoned, and wanted files past ArchiveBytes are too. The
+// files an abandoned archive did not yield are read one by one, up to
+// FallbackReads; past it the crawl fails without reading them.
+func TestCrawl_ArchiveBounds(t *testing.T) {
 	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}
 	for i := range maxBlobReads {
 		files[fmt.Sprintf("a/f%02d.md", i)] = fmt.Sprint(i)
@@ -233,41 +235,58 @@ func TestCrawl_ArchiveBombsFallBackToBlobReads(t *testing.T) {
 	for p, c := range files {
 		valid["top/"+p] = c
 	}
-	for name, archive := range map[string]func() io.Reader{
-		// 1 GiB of zeros gzips to about 1 MiB.
-		"decompression bomb": func() io.Reader {
-			pr, pw := io.Pipe()
-			go func() {
-				zw := gzip.NewWriter(pw)
-				tw := tar.NewWriter(zw)
-				_ = tw.WriteHeader(&tar.Header{Name: "top/zeros", Typeflag: tar.TypeReg, Size: 1 << 30})
-				zero := make([]byte, 1<<20)
-				for range 1 << 10 {
-					if _, err := tw.Write(zero); err != nil {
-						break
-					}
+	// 1 GiB of zeros outside the skill folders gzips to about 1 MiB.
+	bomb := func() io.Reader {
+		pr, pw := io.Pipe()
+		go func() {
+			zw := gzip.NewWriter(pw)
+			tw := tar.NewWriter(zw)
+			_ = tw.WriteHeader(&tar.Header{Name: "top/zeros", Typeflag: tar.TypeReg, Size: 1 << 30})
+			zero := make([]byte, 1<<20)
+			for range 1 << 10 {
+				if _, err := tw.Write(zero); err != nil {
+					break
 				}
-				_ = pw.CloseWithError(errors.New("abandoned"))
-			}()
-			return pr
-		},
-		"entry-count bomb": func() io.Reader {
-			extra := make([]*tar.Header, maxArchiveEntries)
-			for i := range extra {
-				extra[i] = &tar.Header{Name: fmt.Sprintf("top/d%d/", i), Typeflag: tar.TypeDir}
 			}
-			return tarball(valid, extra)
-		},
+			_ = pw.CloseWithError(errors.New("abandoned"))
+		}()
+		return pr
+	}
+	padding := func() io.Reader {
+		extra := make([]*tar.Header, maxArchiveEntries+1)
+		for i := range extra {
+			extra[i] = &tar.Header{Name: fmt.Sprintf("top/pad/%d", i), Typeflag: tar.TypeReg}
+		}
+		return tarball(valid, extra)
+	}
+	for _, tc := range []struct {
+		name          string
+		archive       func() io.Reader
+		archiveBytes  int64
+		fallbackReads int
+		reads         int
+		wantErr       error
+	}{
+		{name: "padding past the entry bound", archive: padding, archiveBytes: 64 << 20, fallbackReads: 100},
+		{name: "decompression bomb", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 100, reads: maxBlobReads + 1},
+		{name: "skill files past ArchiveBytes", archive: func() io.Reader { return tarball(valid, nil) }, archiveBytes: 1, fallbackReads: 100, reads: maxBlobReads + 1},
+		{name: "fallback past FallbackReads", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 10, wantErr: errArchiveLimit},
 	} {
-		t.Run(name, func(t *testing.T) {
-			g := tarGitHub{fakeGitHub: repo(files), archive: archive}
-			store := newMemStore()
-			list, err := NewCrawler(g, Limits{FilesPerSkill: 100, ArchiveBytes: 64 << 20}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
-			if err != nil || len(list.Skills) != 1 || len(list.Skills[0].Files) != maxBlobReads+1 {
-				t.Fatalf("Crawl = %v, %v, want every file", list.Skills, err)
+		t.Run(tc.name, func(t *testing.T) {
+			g := tarGitHub{fakeGitHub: repo(files), archive: tc.archive}
+			limits := Limits{FilesPerSkill: 100, ArchiveBytes: tc.archiveBytes, FallbackReads: tc.fallbackReads}
+			list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, newMemStore(), 0)
+			if got := len(g.fetchedPaths()); got != tc.reads {
+				t.Errorf("blob reads = %d, want %d", got, tc.reads)
 			}
-			if got := len(g.fetchedPaths()); got != maxBlobReads+1 {
-				t.Errorf("blob reads = %d, want every file read one by one", got)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("Crawl = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || len(list.Skills) != 1 || len(list.Skills[0].Files) != maxBlobReads+1 {
+				t.Errorf("Crawl = %v, %v, want every file", list.Skills, err)
 			}
 		})
 	}

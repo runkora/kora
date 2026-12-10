@@ -541,9 +541,10 @@ Kubernetes: `>=1.34.0-0`
 | skillsService.image.registry | string | `""` |  |
 | skillsService.image.repository | string | `"kora-skills-service"` |  |
 | skillsService.image.tag | string | `""` |  |
-| skillsService.limits.archiveBytes | int | `268435456` | Decompressed bytes of the tarball one read of a Marketplace commit takes. Files past it are read one by one. |
+| skillsService.limits.archiveBytes | int | `268435456` | Bytes of skill files one read of a Marketplace commit takes from its tarball. Files past it are read one by one. |
 | skillsService.limits.bytesPerFile | int | `131072` | Bytes of one file. |
 | skillsService.limits.bytesPerTenant | int | `536870912` | Bytes of skill files the commits of one tenant's Marketplaces hold together. A commit past it is not read, and the commit served before it stays served. |
+| skillsService.limits.fallbackReads | int | `500` | Files read one by one after a tarball past archiveBytes. A commit with more left is not read, and the commit served before it stays served. |
 | skillsService.limits.filesPerSkill | int | `500` | Supporting files listed for one skill. |
 | skillsService.limits.skillMdBytesPerMarketplace | int | `8388608` | Bytes of all SKILL.md files of one Marketplace. |
 | skillsService.limits.skillsPerMarketplace | int | `500` | Skills read from one Marketplace. |
