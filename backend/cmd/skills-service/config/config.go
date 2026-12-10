@@ -81,6 +81,8 @@ type Config struct {
 	Skills struct {
 		// RunSkillBytes caps the uncompressed file bytes of the skills one run starts with. Zero is no cap.
 		RunSkillBytes int64 `yaml:"runSkillBytes"`
+		// RunResolutions caps concurrent run resolutions; more wait their turn. Zero is no cap.
+		RunResolutions int64 `yaml:"runResolutions"`
 	} `yaml:"skills"`
 
 	GitHub struct {

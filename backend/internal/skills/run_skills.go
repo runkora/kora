@@ -66,6 +66,12 @@ func (s RunSkill) size() int64 {
 // a removed Marketplace and a skill the Marketplace no longer serves are left out.
 // Skills count against runSkillBytes in bundle then skill order.
 func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error) {
+	if s.runSlots != nil {
+		if err := s.runSlots.Acquire(ctx, 1); err != nil {
+			return RunSkillsResponse{}, err
+		}
+		defer s.runSlots.Release(1)
+	}
 	all, err := s.store.ListBundles(ctx, tenantID)
 	if err != nil {
 		return RunSkillsResponse{}, err
@@ -118,7 +124,7 @@ func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunS
 		if !ok || skill.Error != "" {
 			continue
 		}
-		if size := skill.size(); over(total+size, s.runSkillBytes) {
+		if size := skill.size(); over(total+size, s.runs.SkillBytes) {
 			skill.Files, skill.Executable, skill.Error = nil, nil, skillTooLarge
 			resolved[ref] = skill
 		} else {

@@ -46,7 +46,7 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	g := sampleRepo()
 	g.refErr = ghclient.ErrUnavailable
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 func TestResolveRun_UnavailableSkill(t *testing.T) {
 	g := sampleRepo()
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 25); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 	if docx <= xlsx {
 		t.Fatalf("fixture: docx (%d) must be larger than xlsx (%d)", docx, xlsx)
 	}
-	bs.runSkillBytes = pdf + xlsx
+	bs.runs.SkillBytes = pdf + xlsx
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestResolveRun_Executable(t *testing.T) {
 	script.Mode = ghclient.ExecutableMode
 	g.tree = append(g.tree, script)
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, 0, discard())
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
 	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
 	if err != nil {
 		t.Fatal(err)

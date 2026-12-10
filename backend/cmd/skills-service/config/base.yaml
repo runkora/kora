@@ -39,6 +39,8 @@ marketplace:
 skills:
   # A skill that would take a run's skills past it is not delivered, as too_large.
   runSkillBytes: 8388608 # 8 MiB
+  # Run resolutions served at once; the rest wait. Each holds up to about runSkillBytes in memory.
+  runResolutions: 4
 
 github:
   apiBaseURL: https://api.github.com
