@@ -197,7 +197,7 @@ func (s *memStore) GetBlobs(_ context.Context, tenantID string, files []manifest
 	return contents, found, nil
 }
 
-func (s *memStore) SetBlobs(_ context.Context, tenantID string, blobs map[string][]byte) error {
+func (s *memStore) SetBlobs(_ context.Context, tenantID string, blobs map[string][]byte, _ time.Duration) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for sha, data := range blobs {

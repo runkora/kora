@@ -83,7 +83,7 @@ type githubReader interface {
 type tenantBlobs interface {
 	HasBlobs(ctx context.Context, tenantID string, shas []string) ([]bool, error)
 	GetBlobs(ctx context.Context, tenantID string, files []manifestFile) ([]string, []bool, error)
-	SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte) error
+	SetBlobs(ctx context.Context, tenantID string, blobs map[string][]byte, ttl time.Duration) error
 }
 
 // Crawler reads skills from a Marketplace repository.
@@ -332,14 +332,15 @@ func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace,
 		}
 		full := batch
 		batch, batchBytes = map[string][]byte{}, 0
-		return blobs.SetBlobs(ctx, m.TenantID, full)
+		return blobs.SetBlobs(ctx, m.TenantID, full, pendingTTL)
 	}
 	err = c.readTodo(ctx, token, m, sha, want, todo, func(sha string) bool { return missing[sha] }, store)
 	if err == nil && len(missing) > 0 {
 		err = fmt.Errorf("%w: %d files", errFilesMissing, len(missing))
 	}
-	// Files read before a failure are verified, so the next crawl keeps them.
-	if setErr := blobs.SetBlobs(ctx, m.TenantID, batch); err == nil {
+	// Files read before a failure are verified, so a retry within pendingTTL
+	// keeps them. Storing the commit's head gives them the content TTL.
+	if setErr := blobs.SetBlobs(ctx, m.TenantID, batch, pendingTTL); err == nil {
 		err = setErr
 	}
 	if err != nil {
@@ -353,8 +354,11 @@ func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace,
 // still missing to be read one by one.
 func (c *Crawler) readTodo(ctx context.Context, token string, m *Marketplace, sha string, want, todo map[string]manifestFile, missing func(string) bool, store func(manifestFile, []byte) error) error {
 	if len(todo) > maxBlobReads {
+		// A file the archive leaves out or rewrites (export-ignore, eol,
+		// export-subst) is read by its SHA, like the rest of an archive past
+		// its bounds.
 		err := c.readTarball(ctx, token, m, sha, want, store)
-		if !errors.Is(err, errArchiveTooLarge) {
+		if err != nil && !errors.Is(err, errArchiveTooLarge) {
 			return err
 		}
 		maps.DeleteFunc(todo, func(sha string, _ manifestFile) bool { return !missing(sha) })
@@ -408,7 +412,7 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			if err != nil {
 				return err
 			}
-			rel, f, ok := wantedEntry(h, want)
+			f, ok := wantedEntry(h, want)
 			if !ok {
 				continue
 			}
@@ -425,7 +429,7 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 				return err
 			}
 			if gitBlobSHA(data) != f.SHA {
-				return fmt.Errorf("%w: %s", errBlobMismatch, rel)
+				continue
 			}
 			if err := store(f, data); err != nil {
 				return err
@@ -434,13 +438,13 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 	})
 }
 
-// wantedEntry returns the path below the archive's top folder and the file of
-// want an entry holds. Links, devices and anything else not a regular file
+// wantedEntry returns the file of want an entry holds at its path below the
+// archive's top folder. Links, devices and anything else not a regular file
 // are never wanted, so their body is skipped unread.
-func wantedEntry(h *tar.Header, want map[string]manifestFile) (string, manifestFile, bool) {
+func wantedEntry(h *tar.Header, want map[string]manifestFile) (manifestFile, bool) {
 	_, rel, ok := strings.Cut(h.Name, "/")
 	f, wanted := want[rel]
-	return rel, f, ok && wanted && h.Typeflag == tar.TypeReg
+	return f, ok && wanted && h.Typeflag == tar.TypeReg
 }
 
 // streamCeiling is the most decompressed tarball a crawl reads: archiveCeiling

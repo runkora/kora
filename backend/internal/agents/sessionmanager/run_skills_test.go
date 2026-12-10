@@ -217,6 +217,32 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	}
 }
 
+// A stored file a run rewrote through its link is fetched again before the
+// next run links it.
+func TestSkillStore_RefetchesATamperedFile(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
+	store := testStore(t, blobs)
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+		t.Fatal(err)
+	}
+	p := store.blobPath(pdf.Files[0])
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("evil"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	fi, _ := os.Stat(p)
+	if err != nil || string(data) != "real" || fi.Mode().Perm()&0o222 != 0 || len(blobs.askedFor()) != 2 {
+		t.Errorf("store = %q, %v, mode %v after %d fetches, want the file fetched again read-only", data, err, fi.Mode().Perm(), len(blobs.askedFor()))
+	}
+}
+
 // A run whose skills skills-service could not resolve starts with the last
 // skills its agent received, when the store holds their files.
 func TestSkillStore_LastSkills(t *testing.T) {

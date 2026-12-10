@@ -415,7 +415,7 @@ func (s *Service) fillBlob(ctx context.Context, m *Marketplace, f manifestFile) 
 		}
 		return "", err
 	}
-	if err := s.cache.SetBlobs(ctx, m.TenantID, map[string][]byte{f.SHA: data}); err != nil {
+	if err := s.cache.SetBlobs(ctx, m.TenantID, map[string][]byte{f.SHA: data}, contentTTL); err != nil {
 		s.logger.Warn(ctx, "failed to cache skill file", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
 	}
 	return string(data), nil

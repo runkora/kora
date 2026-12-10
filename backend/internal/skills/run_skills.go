@@ -216,23 +216,56 @@ type BlobsResponse struct {
 	Blobs map[string]string `json:"blobs"`
 }
 
-// ErrBlobsTooLarge is a blob request past runSkillBytes.
-var ErrBlobsTooLarge = errors.New("the requested files pass skills.runSkillBytes")
+// ErrBlobsTooLarge is a blob request past runSkillBytes, maxBlobSkills or
+// maxBlobsBody, or one that names a skill twice.
+var ErrBlobsTooLarge = errors.New("the request names more files or skills than one run holds")
+
+const (
+	// maxBlobSkills is the most skills one blob request names: a run's bundles
+	// hold at most this many.
+	maxBlobSkills = 500
+	// maxBlobsBody bounds the body of a blob request.
+	maxBlobsBody = 1 << 20
+)
+
+// checkBlobsRequest refuses a request past maxBlobSkills, or that names one
+// skill at one commit twice.
+func checkBlobsRequest(req BlobsRequest) error {
+	if len(req.Skills) > maxBlobSkills {
+		return fmt.Errorf("%w: %d skills", ErrBlobsTooLarge, len(req.Skills))
+	}
+	seen := map[[3]string]bool{}
+	for _, want := range req.Skills {
+		key := [3]string{want.Marketplace, want.Commit, want.Path}
+		if seen[key] {
+			return fmt.Errorf("%w: %s named twice", ErrBlobsTooLarge, want.Path)
+		}
+		seen[key] = true
+	}
+	return nil
+}
 
 // blobs returns the content of each SHA req names for the tenant. A SHA is
 // served only when the tenant's manifest of that skill at that commit lists
 // it; any other, another tenant's included, is ErrFileNotFound. A Marketplace
 // that fails closed fails the request. The files together stay within limit.
 func (s *Service) blobs(ctx context.Context, tenantID string, req BlobsRequest, limit int64) (map[string]string, error) {
+	if err := checkBlobsRequest(req); err != nil {
+		return nil, err
+	}
 	out := map[string]string{}
+	checked := map[string]bool{}
 	var total int64
 	for _, want := range req.Skills {
 		m, ok := s.registry.Find(tenantID, want.Marketplace)
 		if !ok {
 			return nil, ErrFileNotFound
 		}
-		if _, err := s.head(ctx, m); err != nil {
-			return nil, err
+		if !checked[m.Slug] {
+			if _, err := s.head(ctx, m); err != nil {
+				return nil, err
+			}
+			checked[m.Slug] = true
 		}
 		manifests, err := s.cache.GetManifests(ctx, m, want.Commit, []string{want.Path})
 		if err != nil {
@@ -349,6 +382,7 @@ func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req BlobsRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxBlobsBody)
 	if !api.DecodeJSON(r.Context(), r, w, c.logger, &req) {
 		return
 	}
