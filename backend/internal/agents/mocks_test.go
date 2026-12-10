@@ -1109,8 +1109,10 @@ func (m *mockK8s) EnsureAgentGrant(_ context.Context, _ AgentType, _ string) err
 // ── mockSMClient ──────────────────────────────────────────────────────────────
 
 type mockSMClient struct {
-	mu               sync.Mutex
-	sessions         []sessionmanager.CreateSessionRequest
+	mu       sync.Mutex
+	sessions []sessionmanager.CreateSessionRequest
+	// staleSkills answer a run created with SkillsUnavailable.
+	staleSkills      []sessionmanager.SessionSkill
 	sentMessages     []string
 	sentIdleTimeouts []int
 	sentFromPerson   []bool
@@ -1131,14 +1133,18 @@ type mockSMClient struct {
 	unboundChecks, boundChecks int
 }
 
-func (m *mockSMClient) CreateSession(_ context.Context, _ sessionmanager.Pod, req sessionmanager.CreateSessionRequest) error {
+func (m *mockSMClient) CreateSession(_ context.Context, _ sessionmanager.Pod, req sessionmanager.CreateSessionRequest) (sessionmanager.CreateSessionResponse, error) {
 	if m.createSessionErr != nil {
-		return m.createSessionErr
+		return sessionmanager.CreateSessionResponse{}, m.createSessionErr
 	}
 	m.mu.Lock()
 	m.sessions = append(m.sessions, req)
 	m.mu.Unlock()
-	return nil
+	out := sessionmanager.CreateSessionResponse{RunID: req.RunID}
+	if req.SkillsUnavailable {
+		out.StaleSkills = m.staleSkills
+	}
+	return out, nil
 }
 
 func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Pod, _, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error {

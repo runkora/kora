@@ -43,6 +43,7 @@ var agentPlatformServices = []agentPlatformService{
 	{app: "kora-inference-gateway", port: 8081}, // model calls
 	{app: "kora-tool-gateway", port: 8096},      // governed MCP servers
 	{app: "kora-policy-service", port: 8083},    // OPA bundles
+	{app: "kora-skills-service", port: 8098},    // the files of a run's skills
 }
 
 // AgentCollector is the OTLP collector agent pods export to: in the cluster

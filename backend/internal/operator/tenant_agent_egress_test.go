@@ -80,6 +80,7 @@ func TestAgentEgressPolicy(t *testing.T) {
 				systemNamespace + "/app=kora-inference-gateway:8081/TCP",
 				systemNamespace + "/app=kora-tool-gateway:8096/TCP",
 				systemNamespace + "/app=kora-policy-service:8083/TCP",
+				systemNamespace + "/app=kora-skills-service:8098/TCP",
 				"/runkora.io/role=sandbox:" + strconv.Itoa(ports.SandboxExecGRPC) + "/TCP",
 			}, tc.extra...)
 			slices.Sort(want)
@@ -110,6 +111,7 @@ func TestAgentEgressSidecar(t *testing.T) {
 		systemNamespace + "/kora-inference-gateway." + systemNamespace + ".svc.cluster.local",
 		systemNamespace + "/kora-tool-gateway." + systemNamespace + ".svc.cluster.local",
 		systemNamespace + "/kora-policy-service." + systemNamespace + ".svc.cluster.local",
+		systemNamespace + "/kora-skills-service." + systemNamespace + ".svc.cluster.local",
 		"kube-system/kube-dns.kube-system.svc.cluster.local",
 		"observability/*",
 	}

@@ -217,6 +217,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
+		skills.NewBlobController(bundleSvc, verifier, logger),
 		declared,
 	}
 }

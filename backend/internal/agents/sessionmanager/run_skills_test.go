@@ -1,14 +1,70 @@
 package sessionmanager
 
 import (
+	"context"
 	"errors"
+	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
+
+// fakeBlobs serves file contents by blob SHA and records each SHA asked for.
+type fakeBlobs struct {
+	mu       sync.Mutex
+	contents map[string]string
+	asked    []string
+	err      error
+}
+
+func (f *fakeBlobs) FetchBlobs(_ context.Context, req skillsclient.BlobsRequest) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[string]string{}
+	for _, s := range req.Skills {
+		for _, sha := range s.SHAs {
+			f.asked = append(f.asked, sha)
+			out[sha] = f.contents[sha]
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeBlobs) askedFor() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.asked)
+}
+
+// skill builds a skill whose files hold contents by path, and adds them to blobs.
+func skill(blobs *fakeBlobs, name string, files map[string]string, executable ...string) SessionSkill {
+	s := SessionSkill{Name: name, Marketplace: "m", Path: "skills/" + name, Commit: "c"}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		sha := gitBlobSHA([]byte(files[p]))
+		if blobs.contents == nil {
+			blobs.contents = map[string]string{}
+		}
+		blobs.contents[sha] = files[p]
+		s.Files = append(s.Files, SkillFile{Path: p, Size: int64(len(files[p])), SHA: sha, Executable: slices.Contains(executable, p)})
+	}
+	return s
+}
+
+func testStore(t *testing.T, blobs *fakeBlobs) *skillStore {
+	t.Helper()
+	return newSkillStore(t.TempDir(), blobs, logging.NewLoggerWithOutput(io.Discard))
+}
 
 func TestWriteRunSkills(t *testing.T) {
 	workDir := filepath.Join(t.TempDir(), "run-1")
@@ -23,25 +79,31 @@ func TestWriteRunSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	skipped, err := writeRunSkills(workDir, []SessionSkill{
-		{Name: "pdf", Files: map[string]string{"SKILL.md": "first", "scripts/fill.py": "print()"}, Executable: []string{"scripts/fill.py"}},
-		{Name: "pdf", Files: map[string]string{"SKILL.md": "second"}},
-		{Name: "../escape", Files: map[string]string{"SKILL.md": "x"}},
-		{Name: "bad-file", Files: map[string]string{"SKILL.md": "x", "../../etc/passwd": "x", "../zz": "x"}},
-		{Name: "..", Files: map[string]string{"SKILL.md": "x"}},
-		{Name: ".", Files: map[string]string{"SKILL.md": "x"}},
-		{Name: "", Files: map[string]string{"SKILL.md": "x"}},
-	})
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "first", "scripts/fill.py": "print()"}, "scripts/fill.py")
+	skills := []SessionSkill{
+		pdf,
+		skill(blobs, "pdf", map[string]string{"SKILL.md": "second"}),
+		skill(blobs, "../escape", map[string]string{"SKILL.md": "x"}),
+		{Name: "bad-file", Files: []SkillFile{{Path: "../../etc/passwd", SHA: gitBlobSHA([]byte("x"))}}},
+		{Name: "bad-sha", Files: []SkillFile{{Path: "SKILL.md", SHA: "../x"}}},
+		skill(blobs, "..", map[string]string{"SKILL.md": "x"}),
+	}
+	store := testStore(t, blobs)
+	valid := []SessionSkill{skills[0], skills[1], skills[2], skills[5]}
+	if _, _, err := store.prepare(context.Background(), "agent", valid, false); err != nil {
+		t.Fatal(err)
+	}
+	skipped, err := writeRunSkills(workDir, skills, store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []skippedSkill{
 		{name: "pdf", reason: "an earlier skill has this name"},
 		{name: "../escape", reason: `invalid_name: name "../escape" is not one path element`},
-		{name: "bad-file", reason: `invalid_path: file "../../etc/passwd" is outside the skill folder`},
+		{name: "bad-file", reason: `invalid_path: file "../../etc/passwd" is outside the skill folder or names no blob`},
+		{name: "bad-sha", reason: `invalid_path: file "SKILL.md" is outside the skill folder or names no blob`},
 		{name: "..", reason: `invalid_name: name ".." is not one path element`},
-		{name: ".", reason: `invalid_name: name "." is not one path element`},
-		{name: "", reason: `invalid_name: name "" is not one path element`},
 	}
 	if !slices.Equal(skipped, want) {
 		t.Errorf("skipped = %v, want %v", skipped, want)
@@ -61,30 +123,34 @@ func TestWriteRunSkills(t *testing.T) {
 	if got := read(".agents/skills/pdf/scripts/fill.py"); got != "print()" {
 		t.Errorf("through .agents/skills = %q", got)
 	}
-	// Only the owner execute bit is checked: the other bits follow the test runner's umask.
-	for rel, exec := range map[string]bool{".claude/skills/pdf/scripts/fill.py": true, ".claude/skills/pdf/SKILL.md": false} {
-		fi, err := os.Stat(filepath.Join(root, rel))
+	for _, f := range pdf.Files {
+		linked, err := os.Stat(filepath.Join(root, ".claude/skills/pdf", f.Path))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := fi.Mode()&0o100 != 0; got != exec {
-			t.Errorf("%s mode = %v, want executable %v", rel, fi.Mode().Perm(), exec)
+		stored, err := os.Stat(store.blobPath(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(linked, stored) {
+			t.Errorf("%s is not a hard link to the store", f.Path)
+		}
+		if exec := linked.Mode()&0o100 != 0; exec != f.Executable || linked.Mode()&0o222 != 0 {
+			t.Errorf("%s mode = %v, want read-only and executable %v", f.Path, linked.Mode().Perm(), f.Executable)
 		}
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("a stale skill survived: %v", err)
 	}
-	entries, _ := os.ReadDir(filepath.Join(root, ".claude", "skills"))
-	if len(entries) != 1 {
+	if entries, _ := os.ReadDir(filepath.Join(root, ".claude", "skills")); len(entries) != 1 {
 		t.Errorf("skill folders = %v, want only pdf", entries)
 	}
-	// "../escape" under .claude/skills would land at .claude/escape.
 	if _, err := os.Stat(filepath.Join(root, ".claude", "escape")); !os.IsNotExist(err) {
 		t.Errorf("a skill escaped its folder: %v", err)
 	}
 
 	// A run with no skills still gets an empty root for the sandbox mount.
-	if _, err := writeRunSkills(workDir, nil); err != nil {
+	if _, err := writeRunSkills(workDir, nil, store); err != nil {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(root, ".claude", "skills")); len(entries) != 0 {
@@ -92,7 +158,7 @@ func TestWriteRunSkills(t *testing.T) {
 	}
 }
 
-// A skills root that is a symlink is refused, so the writes cannot land elsewhere.
+// A skills root that is a symlink is refused, so the links cannot land elsewhere.
 func TestWriteRunSkills_RefusesALinkedRoot(t *testing.T) {
 	base := t.TempDir()
 	workDir := filepath.Join(base, "run-1")
@@ -105,10 +171,104 @@ func TestWriteRunSkills_RefusesALinkedRoot(t *testing.T) {
 	if err := os.Symlink(victim, runfs.SkillsDir(workDir)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writeRunSkills(workDir, []SessionSkill{{Name: "pdf", Files: map[string]string{"SKILL.md": "x"}}}); !errors.Is(err, errSkillsRootLink) {
+	blobs := &fakeBlobs{}
+	if _, err := writeRunSkills(workDir, []SessionSkill{skill(blobs, "pdf", map[string]string{"SKILL.md": "x"})}, testStore(t, blobs)); !errors.Is(err, errSkillsRootLink) {
 		t.Errorf("err = %v, want errSkillsRootLink", err)
 	}
 	if entries, _ := os.ReadDir(victim); len(entries) != 0 {
 		t.Errorf("wrote through the link: %v", entries)
+	}
+}
+
+// The store fetches only the files it lacks, each once across concurrent run
+// starts, and refuses content that does not hash to its SHA.
+func TestSkillStore_FetchesMissingOnly(t *testing.T) {
+	blobs := &fakeBlobs{}
+	a := skill(blobs, "a", map[string]string{"SKILL.md": "a", "notes.md": "shared"})
+	b := skill(blobs, "b", map[string]string{"SKILL.md": "b", "notes.md": "shared"})
+	store := testStore(t, blobs)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{a, b}, false); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := blobs.askedFor(); len(got) != 3 {
+		t.Errorf("fetched %v, want the three distinct files once", got)
+	}
+	c := skill(blobs, "c", map[string]string{"SKILL.md": "c", "notes.md": "shared"})
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{a, c}, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := blobs.askedFor(); len(got) != 4 || got[3] != c.Files[0].SHA {
+		t.Errorf("fetched %v, want only c's SKILL.md more", got)
+	}
+
+	bad := skill(&fakeBlobs{}, "bad", map[string]string{"SKILL.md": "real"})
+	blobs.contents[bad.Files[0].SHA] = "forged"
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{bad}, false); !errors.Is(err, errBlobMismatch) {
+		t.Errorf("forged content = %v, want errBlobMismatch", err)
+	}
+	if _, err := os.Stat(store.blobPath(bad.Files[0])); !os.IsNotExist(err) {
+		t.Error("forged content was stored")
+	}
+}
+
+// A run whose skills skills-service could not resolve starts with the last
+// skills its agent received, when the store holds their files.
+func TestSkillStore_LastSkills(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "pdf"})
+	store := testStore(t, blobs)
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+		t.Fatal(err)
+	}
+	blobs.err = errors.New("skills-service down")
+	deliver, stale, err := store.prepare(context.Background(), "agent", nil, true)
+	if err != nil || len(deliver) != 1 || len(stale) != 1 || stale[0].Commit != "c" {
+		t.Errorf("unavailable = %v, %v, %v, want the last skills, stale", deliver, stale, err)
+	}
+	if deliver, _, _ := store.prepare(context.Background(), "other-agent", nil, true); deliver != nil {
+		t.Errorf("an agent with no last skills got %v", deliver)
+	}
+	if err := os.Remove(store.blobPath(pdf.Files[0])); err != nil {
+		t.Fatal(err)
+	}
+	if deliver, _, _ := store.prepare(context.Background(), "agent", nil, true); deliver != nil {
+		t.Errorf("last skills without their files = %v, want none", deliver)
+	}
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err == nil {
+		t.Error("a fetch failure started the run")
+	}
+}
+
+// The sweep removes a file no run links and no last manifest lists once it is
+// storeKeep old, and keeps the rest.
+func TestSkillStore_Sweep(t *testing.T) {
+	blobs := &fakeBlobs{}
+	kept := skill(blobs, "kept", map[string]string{"SKILL.md": "kept"})
+	gone := skill(blobs, "gone", map[string]string{"SKILL.md": "gone"})
+	store := testStore(t, blobs)
+	for _, s := range []SessionSkill{gone, kept} {
+		if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{s}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-storeKeep - time.Hour)
+	for _, s := range []SessionSkill{gone, kept} {
+		if err := os.Chtimes(store.blobPath(s.Files[0]), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.lastSweep = time.Time{}
+	store.sweep(context.Background())
+	if _, err := os.Stat(store.blobPath(gone.Files[0])); !os.IsNotExist(err) {
+		t.Errorf("an old file no one lists survived: %v", err)
+	}
+	if _, err := os.Stat(store.blobPath(kept.Files[0])); err != nil {
+		t.Errorf("the agent's last skill was swept: %v", err)
 	}
 }

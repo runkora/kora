@@ -100,13 +100,15 @@ spec:
 ---
 # mTLS traffic from tenant namespaces, one rule per destination: identity-proxy
 # exchanging tokens with identity on 8080, session-manager pushing events to
-# kora-agents on 8080 and calling inference-gateway on 8081 and tool-gateway
-# on 8096, OPA polling bundles from policy-service on 8083.
+# kora-agents on 8080 and calling inference-gateway on 8081, tool-gateway
+# on 8096 and skills-service on 8098 for skill files, OPA polling bundles from
+# policy-service on 8083.
 {{- range $rule := list
   (dict "name" "identity" "apps" (list "kora-identity" "kora-agents") "port" 8080)
   (dict "name" "inference-gateway" "apps" (list "kora-inference-gateway") "port" 8081)
   (dict "name" "policy-service" "apps" (list "kora-policy-service") "port" 8083)
-  (dict "name" "tool-gateway" "apps" (list "kora-tool-gateway") "port" 8096) }}
+  (dict "name" "tool-gateway" "apps" (list "kora-tool-gateway") "port" 8096)
+  (dict "name" "skills-service" "apps" (list "kora-skills-service") "port" 8098) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

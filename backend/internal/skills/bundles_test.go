@@ -232,6 +232,10 @@ func (*failingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (m
 	return nil, errors.New("redis down")
 }
 
+func (*failingCatalog) blobs(context.Context, string, BlobsRequest, int64) (map[string]string, error) {
+	return nil, errors.New("redis down")
+}
+
 // A write that commits answers with its skills even when they cannot be described.
 func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
@@ -370,7 +374,8 @@ func newBundleFixture(t *testing.T, allow bool, rows ...Bundle) *bundleFixture {
 	eval := &fakeEvaluator{allow: allow}
 	server := api.NewAPI(context.Background(), discard()).Server(context.Background(), 0, "/", nil,
 		NewBundleController(discard(), bs, signer.verifier, eval, noBlocklist{}),
-		NewInternalController(store, bs, signer.verifier, discard()))
+		NewInternalController(store, bs, signer.verifier, discard()),
+		NewBlobController(bs, signer.verifier, discard()))
 	return &bundleFixture{t: t, handler: server.Handler, eval: eval, signer: signer}
 }
 

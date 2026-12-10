@@ -245,7 +245,7 @@ func apiError(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
-	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace):
+	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge):
 		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrBundleNotFound):
 		return api.NotFoundError(codeNotFound, "Bundle not found.", nil)
