@@ -151,6 +151,26 @@ func writeAgentBundles(ctx context.Context, tx pgx.Tx, agentTypeID string, slugs
 	return nil
 }
 
+// ListAgentTypesByBundle returns the live agents in a tenant assigned the skill bundle slug.
+func (r *PostgresRepository) ListAgentTypesByBundle(ctx context.Context, tenantID, slug string) ([]AgentType, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+agentTypeColumns+`
+		FROM agent_types
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		  AND id IN (SELECT agent_type_id FROM agent_bundles WHERE bundle_slug = $2)
+		ORDER BY created_at DESC`, tenantID, slug)
+	if err != nil {
+		return nil, fmt.Errorf("query agent_types by bundle: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AgentType, error) {
+		at, err := scanAgentType(row)
+		if err != nil {
+			return AgentType{}, err
+		}
+		return *at, nil
+	})
+}
+
 func (r *PostgresRepository) GetAgentType(ctx context.Context, id string) (*AgentType, error) {
 	row := r.pool.QueryRow(ctx, `
 		SELECT `+agentTypeColumns+`

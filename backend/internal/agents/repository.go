@@ -22,8 +22,6 @@ type AgentTypeRepository interface {
 	// ListAgentTypesByEnvironment returns the agent types in a tenant that an
 	// environment is attached to. An edit to the environment recompiles their grants.
 	ListAgentTypesByEnvironment(ctx context.Context, tenantID, environmentID string) ([]AgentType, error)
-	// ListAgentTypesByBundle returns the live agent types in a tenant assigned the skill bundle slug.
-	ListAgentTypesByBundle(ctx context.Context, tenantID, slug string) ([]AgentType, error)
 	UpdateAgentType(ctx context.Context, at AgentType) error
 	// SetAgentTypeState does a compare-and-swap: only updates if current state matches from.
 	SetAgentTypeState(ctx context.Context, id string, from, to AgentTypeState) error
