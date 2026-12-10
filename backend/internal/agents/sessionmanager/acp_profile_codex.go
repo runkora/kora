@@ -500,6 +500,10 @@ unified_exec = false
 shell_snapshot = false
 # The curated plugin sync clones github.com/openai/plugins at start.
 plugins = false
+# A skill cannot install the MCP servers it declares, and no hook runs: either
+# would execute on this pod instead of the sandbox.
+skill_mcp_dependency_install = false
+hooks = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
