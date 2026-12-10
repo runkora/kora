@@ -254,7 +254,7 @@ func (c *Cache) SetBlob(ctx context.Context, m *Marketplace, sha string, f manif
 		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	if !stored {
-		if err := rc.PExpire(ctx, key, ttl).Err(); err != nil {
+		if err = rc.PExpire(ctx, key, ttl).Err(); err != nil {
 			return fmt.Errorf("cache keep %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 		}
 		return nil
