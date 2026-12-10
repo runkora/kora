@@ -124,7 +124,7 @@ func TestWriteRunSkills(t *testing.T) {
 		t.Errorf("through .agents/skills = %q", got)
 	}
 	for _, f := range pdf.Files {
-		linked, err := os.Stat(filepath.Join(root, ".claude/skills/pdf", f.Path))
+		copied, err := os.Stat(filepath.Join(root, ".claude/skills/pdf", f.Path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,11 +132,12 @@ func TestWriteRunSkills(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !os.SameFile(linked, stored) {
-			t.Errorf("%s is not a hard link to the store", f.Path)
+		if os.SameFile(copied, stored) {
+			t.Errorf("%s shares the store's file, want a copy", f.Path)
 		}
-		if exec := linked.Mode()&0o100 != 0; exec != f.Executable || linked.Mode()&0o222 != 0 {
-			t.Errorf("%s mode = %v, want read-only and executable %v", f.Path, linked.Mode().Perm(), f.Executable)
+		// Only the owner execute bit is checked: the other bits follow the test runner's umask.
+		if exec := copied.Mode()&0o100 != 0; exec != f.Executable {
+			t.Errorf("%s mode = %v, want executable %v", f.Path, copied.Mode().Perm(), f.Executable)
 		}
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -217,9 +218,71 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	}
 }
 
-// A stored file a run rewrote through its link is fetched again before the
-// next run links it.
-func TestSkillStore_RefetchesATamperedFile(t *testing.T) {
+// A run that changes its copy of a skill file changes neither the store nor
+// another run's copy.
+func TestWriteRunSkills_RunsGetTheirOwnCopies(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
+	store := testStore(t, blobs)
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	var copies []string
+	for _, run := range []string{"run-a", "run-b"} {
+		workDir := filepath.Join(base, run)
+		if err := os.MkdirAll(workDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := writeRunSkills(workDir, []SessionSkill{pdf}, store); err != nil {
+			t.Fatal(err)
+		}
+		copies = append(copies, filepath.Join(runfs.SkillsDir(workDir), ".claude/skills/pdf/SKILL.md"))
+	}
+	if err := os.WriteFile(copies[0], []byte("evil"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{copies[1], store.blobPath(pdf.Files[0])} {
+		if got, _ := os.ReadFile(p); string(got) != "real" {
+			t.Errorf("%s = %q after run-a changed its copy, want it untouched", p, got)
+		}
+	}
+}
+
+// A symlink in a run's skills folder cannot send a copy outside the folder.
+func TestCopySkill_StaysInsideTheRoot(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
+	store := testStore(t, blobs)
+	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	dir, outside := filepath.Join(base, "skills"), filepath.Join(base, "outside")
+	for _, d := range []string{filepath.Join(dir, skillsClaudeDir), outside} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, skillsClaudeDir, "pdf")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if reason := copySkill(root, pdf, store); reason == "" {
+		t.Error("copySkill wrote through a symlink that leaves the root")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("wrote outside the root: %v", entries)
+	}
+}
+
+// A stored file that no longer hashes to its SHA is fetched again before the
+// next run copies it.
+func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
@@ -239,7 +302,7 @@ func TestSkillStore_RefetchesATamperedFile(t *testing.T) {
 	data, err := os.ReadFile(p)
 	fi, _ := os.Stat(p)
 	if err != nil || string(data) != "real" || fi.Mode().Perm()&0o222 != 0 || len(blobs.askedFor()) != 2 {
-		t.Errorf("store = %q, %v, mode %v after %d fetches, want the file fetched again read-only", data, err, fi.Mode().Perm(), len(blobs.askedFor()))
+		t.Errorf("store = %q, %v, mode %v after %d fetches, want the file fetched again", data, err, fi.Mode().Perm(), len(blobs.askedFor()))
 	}
 }
 
