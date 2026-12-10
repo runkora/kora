@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -129,15 +130,21 @@ func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, path
 		s.logBundleFailure(ctx, "failed to read bundled skills", m, "", err)
 		return blobs
 	}
+	var files []skillFile
 	for i, man := range manifests {
 		for _, f := range manifestFiles(man) {
 			blobs[f.SHA] = true
+			files = append(files, skillFile{skill: paths[i], manifestFile: f})
 		}
-		if man == nil {
-			continue
-		}
-		if _, err := s.readFiles(ctx, m, sv.head.SHA, paths[i], man.Files, true); err != nil {
-			s.logBundleFailure(ctx, "failed to fill bundled skill", m, paths[i], err)
+	}
+	_, errs, err := s.readFiles(ctx, m, sv.head.SHA, files, true)
+	if err != nil {
+		s.logBundleFailure(ctx, "failed to fill bundled skills", m, "", err)
+		return blobs
+	}
+	for i, err := range errs {
+		if err != nil && !errors.Is(err, ErrFileNotFound) {
+			s.logBundleFailure(ctx, "failed to fill a bundled file", m, files[i].skill+"/"+files[i].Path, err)
 		}
 	}
 	return blobs

@@ -260,7 +260,7 @@ func (*failingCatalog) describe(context.Context, string, []SkillRef) (map[SkillR
 	return nil, nil, errors.New("redis down")
 }
 
-func (*failingCatalog) resolveRun(context.Context, string, []SkillRef) (map[SkillRef]RunSkill, error) {
+func (*failingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (map[SkillRef]RunSkill, error) {
 	return nil, errors.New("redis down")
 }
 
@@ -344,9 +344,9 @@ func TestService_BundleBudgetSpent(t *testing.T) {
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-	files, _, err := svc.bundledFiles(context.Background(), m, testSHA, "skills/pdf")
-	if err != nil || files["forms.md"] != "forms" {
-		t.Fatalf("bundledFiles = %v, %v, want them served", files, err)
+	got, err := svc.resolveRun(context.Background(), "example", []SkillRef{ref("skills/pdf")}, 0)
+	if err != nil || got[ref("skills/pdf")].Files["forms.md"] != "forms" {
+		t.Fatalf("resolveRun = %v, %v, want the files served", got, err)
 	}
 	if keys := store.bundledKeys(); len(keys) != 0 {
 		t.Errorf("cached past the bundle budget: %v", keys)
