@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"strconv"
 	"syscall"
 
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -28,9 +30,15 @@ import (
 	"github.com/runkora/kora/backend/internal/skills"
 )
 
+// memoryLimitShare is the part of the container's memory limit the Go heap
+// may use before the runtime collects garbage harder; the rest is left for
+// stacks and buffers outside the heap.
+const memoryLimitShare = 0.85
+
 func main() {
 	ctx := context.Background()
 	logger := initLogger()
+	setMemoryLimit()
 
 	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
@@ -115,6 +123,16 @@ func initObservability(ctx context.Context, logger logging.Logger) (func(), *res
 			)
 		}
 	}, res, nil
+}
+
+// setMemoryLimit sets the Go memory limit from MEMORY_LIMIT_BYTES, the
+// container's limit the chart passes in. A GOMEMLIMIT set by hand wins.
+func setMemoryLimit() {
+	limit, err := strconv.ParseInt(os.Getenv("MEMORY_LIMIT_BYTES"), 10, 64)
+	if err != nil || limit <= 0 || os.Getenv("GOMEMLIMIT") != "" {
+		return
+	}
+	debug.SetMemoryLimit(int64(float64(limit) * memoryLimitShare))
 }
 
 func initLogger() logging.Logger {

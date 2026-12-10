@@ -85,13 +85,13 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 `kora-builder` and the roles above it hold `skills:bundles:write`. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
 
-A bundle holds up to 50 skills. kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. The bundled skills of the commit served before are dropped 15 minutes after the new commit is read.
+A bundle holds up to 50 skills. kora caches the files of every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. A file that the new commit also holds is kept. The other bundled files of the commit served before are dropped 15 minutes after the new commit is read.
 
 ### Skills in runs
 
 Assign bundles to an agent (see [Create an agent](create-an-agent.md)). Every run of the agent starts with the skills of its bundles at the commit each marketplace serves when the run starts. A skill held by two bundles is delivered once. Claude Code, Codex and OpenCode list the skills from the first turn. The sandbox sees them read-only at the same path, so a skill's scripts run there like any command.
 
-A skill whose marketplace or files cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. A skill whose name is not a plain folder name, with a file outside its folder, or whose name an earlier skill already holds, is not delivered. A run starts with up to `skills.runSkillBytes` of skill files, 8 MiB by default and no cap at `0`. Set it in the chart under `skillsService.configOverrides` with the module `cmd/skills-service` (see [Service configuration](install-on-kubernetes.md#service-configuration)). Files are counted in bundle order and then skill order, and a skill that would pass the cap is not delivered. A file committed as executable (mode `100755`) is written executable, so a script runs as `./scripts/check.sh`. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or an `error` for one not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`, `invalid_name`, `invalid_path` or `duplicate_name`. When skills-service could not answer, `skills` lists the bundles with no skills and carries `"error": "skills_unavailable"`.
+A skill whose marketplace or files cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. A skill whose name is not a plain folder name, with a file outside its folder, or whose name an earlier skill already holds, is not delivered. A run starts with up to `skills.runSkillBytes` of skill files, 8 MiB by default and no cap at `0`. Set it in the chart under `skillsService.configOverrides` with the module `cmd/skills-service` (see [Service configuration](install-on-kubernetes.md#service-configuration)). Files are counted in bundle order and then skill order, and a skill that would pass the cap is not delivered. One skills-service replica resolves up to `skillsService.runResolutions` run starts at once, 2 by default, and the rest wait their turn. A file committed as executable (mode `100755`) is written executable, so a script runs as `./scripts/check.sh`. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or an `error` for one not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`, `invalid_name`, `invalid_path` or `duplicate_name`. When skills-service could not answer, `skills` lists the bundles with no skills and carries `"error": "skills_unavailable"`.
 
 ## Limits
 
@@ -103,10 +103,10 @@ Platform teams can cap how much of each repository kora reads with `skillsServic
 | `filesPerSkill` | 500 | Files listed per skill |
 | `bytesPerFile` | 128 KiB | The size of one file |
 | `skillMdBytesPerMarketplace` | 8 MiB | Every `SKILL.md` in a marketplace together |
-| `fileCacheBytesPerMarketplace` | 32 MiB | Browsed skills cached per marketplace commit. A skill past it is still served, without caching |
-| `bundleCacheBytesPerMarketplace` | 128 MiB | Bundled skills cached per marketplace commit. A skill past it is still served, without caching |
+| `fileCacheBytesPerMarketplace` | 32 MiB | Browsed files cached per marketplace commit. A file past it is still served, without caching |
+| `bundleCacheBytesPerMarketplace` | 128 MiB | Bundled files cached per marketplace commit. A file past it is still served, without caching |
 
-kora caches each marketplace for 12 hours, then checks whether its branch has a new commit. It only reads the repository again when it does.
+kora caches each marketplace for 12 hours, then checks whether its branch has a new commit. It only reads the repository again when it does. For one more hour, a request is served the cached commit while the check runs. After that hour, a request waits for the check. A file that several commits hold is cached and counted once.
 
 ## Reference
 

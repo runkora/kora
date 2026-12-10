@@ -234,6 +234,10 @@
     "skillsService": {
       "type": "object",
       "properties": {
+        "runResolutions": {
+          "type": "integer",
+          "minimum": 0
+        },
         "limits": {
           "type": "object",
           "additionalProperties": false,
