@@ -26,8 +26,8 @@ type skippedSkill struct {
 var errSkillsRootLink = errors.New("skills root is a symlink")
 
 // writeRunSkills replaces the run's skills root with skills, each in its own
-// folder, owner-only: the agent and sandbox pods run as the same user. Files
-// keep their Marketplace mode, 0755 for an executable and 0644 otherwise. A skill
+// folder. Folders are 0700, since the agent and sandbox pods run as the same user;
+// files keep their Marketplace mode, 0755 for an executable and 0644 otherwise. A skill
 // whose name is not one path element, or with a file path outside its folder,
 // is not written; of two skills with one name the first is.
 func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, error) {
