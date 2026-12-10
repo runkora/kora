@@ -271,11 +271,8 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	if got, ok, err := cache.GetHead(ctx, m); err != nil || !ok || got != head {
 		t.Errorf("GetHead = %+v, %v, %v", got, ok, err)
 	}
-	if got, ok, err := cache.GetCatalog(ctx, m, testSHA); err != nil || !ok || len(got.skills) != 1 || got.skills[0].Name != "pdf" {
+	if got, ok, err := cache.GetCatalog(ctx, m, testSHA); err != nil || !ok || len(got.skills) != 1 || got.skills[0].Name != "pdf" || !slices.Equal(got.bodies, []string{"use pypdf"}) {
 		t.Errorf("GetCatalog = %+v, %v, %v", got, ok, err)
-	}
-	if got, ok, err := cache.GetBodies(ctx, m, testSHA); err != nil || !ok || !slices.Equal(got, []string{"use pypdf"}) {
-		t.Errorf("GetBodies = %+v, %v, %v", got, ok, err)
 	}
 	got, err := cache.GetManifests(ctx, m, testSHA, []string{"skills/pdf", "skills/missing"})
 	if err != nil || len(got) != 2 || got[0] == nil || got[0].Content != "body" || len(got[0].Files) != 1 || got[0].Files[0] != testForms || got[1] != nil {

@@ -129,8 +129,9 @@ func TestListSkills_SearchAndPaging(t *testing.T) {
 	}
 }
 
-// Browsing reads the index into memory once and reads the bodies only for a query.
-func TestListSkills_ReadsSearchOnlyForAQuery(t *testing.T) {
+// Each replica reads a commit's summaries and bodies into memory once, for
+// every later list and search.
+func TestListSkills_ReadsTheCatalogOnce(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, _, store := newTestService(t, sampleRepo(), m)
 	ctx := context.Background()
@@ -144,11 +145,11 @@ func TestListSkills_ReadsSearchOnlyForAQuery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if store.indexReads != 1 || store.searchReads != 0 {
-		t.Errorf("index reads %d, search reads %d, want 1 and 0", store.indexReads, store.searchReads)
+	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 25); err != nil || page.Total != 1 {
+		t.Errorf("body search = %d, %v, want 1 skill", page.Total, err)
 	}
-	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 25); err != nil || page.Total != 1 || store.searchReads != 1 {
-		t.Errorf("search = %d, %v after %d search reads, want 1 skill from one read", page.Total, err, store.searchReads)
+	if store.indexReads != 1 {
+		t.Errorf("catalog reads %d, want 1", store.indexReads)
 	}
 }
 
@@ -742,6 +743,7 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	}
 	// Without the bodies a search matches the title, name and description only.
 	delete(store.bodies, cacheKey(m, "bodies", testSHA))
+	svc.catalogs = newCatalogCache(catalogCacheBytes)
 	if page, err := listOne(ctx, svc, "example", "team-skills", "pypdf", 0, 10); err != nil || page.Total != 0 || crawler.crawls != 2 {
 		t.Errorf("evicted bodies = %d, %v after %d crawls, want no body match and no crawl", page.Total, err, crawler.crawls)
 	}

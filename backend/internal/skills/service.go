@@ -42,7 +42,6 @@ type marketplaceFinder interface {
 type skillStore interface {
 	GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error)
 	GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error)
-	GetBodies(ctx context.Context, m *Marketplace, sha string) ([]string, bool, error)
 	SetCrawl(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error
 	KeepCommit(ctx context.Context, m *Marketplace, head marketplaceHead, paths []string) error
 	GetManifests(ctx context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error)
@@ -151,7 +150,7 @@ func (s *Service) ListSkills(ctx context.Context, tenantID string, q SkillQuery)
 	}
 	query := strings.ToLower(strings.TrimSpace(q.Search))
 	searching := utf8.RuneCountInString(query) >= minSearchLength
-	indexes, errs := s.readIndexes(ctx, ms, searching)
+	indexes, errs := s.readIndexes(ctx, ms)
 
 	var failed []failedMarketplace
 	var matches []match
@@ -163,9 +162,9 @@ func (s *Service) ListSkills(ctx context.Context, tenantID string, q SkillQuery)
 			failed = append(failed, failedMarketplace{slug: m.Slug, err: err})
 			continue
 		}
-		cat, bodies := indexes[i].cat, indexes[i].bodies
+		cat := indexes[i].cat
 		for j, skill := range cat.skills {
-			if (q.Keys == nil || keys[m.Slug][skill.Path]) && (!searching || cat.matches(j, bodies, query)) {
+			if (q.Keys == nil || keys[m.Slug][skill.Path]) && (!searching || cat.matches(j, query)) {
 				matches = append(matches, match{skill: skill, title: cat.titles[j]})
 			}
 		}
@@ -218,9 +217,8 @@ func (s *Service) selectMarketplaces(tenantID string, q SkillQuery, keys map[str
 	return ms, nil
 }
 
-// readIndexes reads every Marketplace's catalog, and its SKILL.md bodies when
-// searching, concurrently.
-func (s *Service) readIndexes(ctx context.Context, ms []*Marketplace, search bool) ([]served, []error) {
+// readIndexes reads every Marketplace's catalog concurrently.
+func (s *Service) readIndexes(ctx context.Context, ms []*Marketplace) ([]served, []error) {
 	out := make([]served, len(ms))
 	errs := make([]error, len(ms))
 	var wg sync.WaitGroup
@@ -229,9 +227,6 @@ func (s *Service) readIndexes(ctx context.Context, ms []*Marketplace, search boo
 			sv, err := s.head(ctx, m)
 			if err == nil {
 				sv, err = s.withCatalog(ctx, m, sv)
-			}
-			if err == nil && search {
-				sv.bodies, _, err = s.cache.GetBodies(ctx, m, sv.head.SHA)
 			}
 			out[i], errs[i] = sv, err
 		})
@@ -421,12 +416,10 @@ func (s *Service) fillBlob(ctx context.Context, m *Marketplace, sha string, f sk
 	return content, nil
 }
 
-// served is the commit a Marketplace serves, with its catalog once read and
-// its lowercased SKILL.md bodies for a search.
+// served is the commit a Marketplace serves, with its catalog once read.
 type served struct {
-	head   marketplaceHead
-	cat    *catalog
-	bodies []string
+	head marketplaceHead
+	cat  *catalog
 }
 
 // head returns the commit m serves: the cached one, the cached one checked
@@ -658,7 +651,7 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList) ser
 		bodies[i] = searchBody(r)
 		manifests[i] = skillManifest{Content: r.Content, Files: r.Files}
 	}
-	sv := served{head: list.marketplaceHead, cat: newCatalog(summaries), bodies: bodies}
+	sv := served{head: list.marketplaceHead, cat: newCatalog(summaries, bodies)}
 	s.catalogs.put(catalogKey(m, sv.head), sv.cat)
 	// The commit served before this crawl, whose bundled skills are dropped soon after.
 	var previous string

@@ -20,7 +20,7 @@ type bundledSkills interface {
 // as failed.
 func (s *Service) describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
-	indexes, errs := s.readIndexes(ctx, ms, false)
+	indexes, errs := s.readIndexes(ctx, ms)
 	out := make(map[SkillRef]BundleSkill, len(refs))
 	var failed []failedMarketplace
 	for i, m := range ms {
