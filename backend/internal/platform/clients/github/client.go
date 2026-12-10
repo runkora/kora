@@ -122,12 +122,13 @@ type InstallationToken struct {
 
 // TreeEntry is one node of a recursive Git Trees API response. Type is "blob"
 // for a file or symbolic link and "tree" for a directory. Size is set for
-// blobs.
+// blobs. SHA is the Git object ID, the same for the same content at any commit.
 type TreeEntry struct {
 	Path string `json:"path"`
 	Mode string `json:"mode"`
 	Type string `json:"type"`
 	Size int64  `json:"size"`
+	SHA  string `json:"sha"`
 }
 
 // SymlinkMode is the tree mode of a symbolic link. Its size is the length of

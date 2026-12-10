@@ -7,7 +7,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -196,7 +195,7 @@ func (c *Crawler) ResolveCommit(ctx context.Context, m *Marketplace, etag string
 type skillFolder struct {
 	path  string
 	size  int64
-	files []SkillFileInfo
+	files []manifestFile
 }
 
 // skillFolders finds every folder with a SKILL.md and assigns each other text
@@ -226,13 +225,14 @@ func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghcli
 		case over(e.Size, c.limits.BytesPerFile):
 			c.skip(ctx, m, e.Path, fmt.Sprintf("over bytesPerFile (%d)", c.limits.BytesPerFile))
 		default:
-			owner.files = append(owner.files, SkillFileInfo{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Size: e.Size, Executable: e.Mode == ghclient.ExecutableMode})
+			info := SkillFileInfo{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Size: e.Size, Executable: e.Mode == ghclient.ExecutableMode}
+			owner.files = append(owner.files, manifestFile{SkillFileInfo: info, SHA: e.SHA})
 		}
 	}
 
 	out := make([]skillFolder, len(folders))
 	for i, f := range folders {
-		slices.SortFunc(f.files, func(a, b SkillFileInfo) int { return strings.Compare(a.Path, b.Path) })
+		slices.SortFunc(f.files, func(a, b manifestFile) int { return strings.Compare(a.Path, b.Path) })
 		if over(len(f.files), c.limits.FilesPerSkill) {
 			for _, file := range f.files[c.limits.FilesPerSkill:] {
 				c.skip(ctx, m, path.Join(f.path, file.Path), fmt.Sprintf("over filesPerSkill (%d)", c.limits.FilesPerSkill))
@@ -329,44 +329,6 @@ func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha, p string, 
 		return "", fmt.Errorf("%s: %w", p, ErrFileNotFound)
 	}
 	return content, err
-}
-
-// FetchSkill reads every file of skill at sha. A supporting file that is
-// missing, not text, or longer than its tree size is left out. Any other
-// failure fails the read, so a skill missing files that may yet load is never
-// cached.
-func (c *Crawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error) {
-	token, err := m.Token(ctx)
-	if err != nil {
-		return skillContent{}, err
-	}
-	content, err := c.fetch(ctx, token, m, sha, path.Join(skill.Path, skillFileName), skill.Size)
-	if err != nil {
-		return skillContent{}, err
-	}
-	out := skillContent{Skill: skill, Content: content, Files: make(map[string]string, len(skill.Files))}
-	var mu sync.Mutex
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(perCrawlFetches)
-	for _, f := range skill.Files {
-		g.Go(func() error {
-			text, err := c.fetch(gctx, token, m, sha, path.Join(skill.Path, f.Path), f.Size)
-			if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) || errors.Is(err, ghclient.ErrNotFound) {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			mu.Lock()
-			out.Files[f.Path] = text
-			mu.Unlock()
-			return nil
-		})
-	}
-	if err := g.Wait(); err != nil {
-		return skillContent{}, err
-	}
-	return out, nil
 }
 
 // retryDelay is the pause before the one retry of a file fetch.

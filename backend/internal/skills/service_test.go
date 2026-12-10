@@ -17,11 +17,11 @@ import (
 const otherSHA = "0000000000000000000000000000000000000000"
 
 type countingCrawler struct {
-	inner        skillCrawler
-	mu           sync.Mutex
-	crawls       int
-	resolves     int
-	skillFetches int
+	inner       skillCrawler
+	mu          sync.Mutex
+	crawls      int
+	resolves    int
+	fileFetches int
 }
 
 func (c *countingCrawler) Reusable(head marketplaceHead) bool { return c.inner.Reusable(head) }
@@ -40,14 +40,10 @@ func (c *countingCrawler) Crawl(ctx context.Context, m *Marketplace, sha, treeET
 	return c.inner.Crawl(ctx, m, sha, treeETag)
 }
 
-func (c *countingCrawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, s indexedSkill) (skillContent, error) {
-	c.mu.Lock()
-	c.skillFetches++
-	c.mu.Unlock()
-	return c.inner.FetchSkill(ctx, m, sha, s)
-}
-
 func (c *countingCrawler) FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error) {
+	c.mu.Lock()
+	c.fileFetches++
+	c.mu.Unlock()
 	return c.inner.FetchFile(ctx, m, sha, path, size)
 }
 
@@ -242,8 +238,8 @@ func TestGetSkill(t *testing.T) {
 		!slices.Equal(skill.Files, []SkillFileInfo{{Path: "blank.json", Size: 2}, {Path: "forms.md", Size: 5}}) {
 		t.Errorf("skill = %+v", skill)
 	}
-	if _, ok := store.skills[cacheKey(m, "skill", testSHA, "skills/pdf")]; !ok {
-		t.Error("the skill was not cached under its commit")
+	if crawler.fileFetches != 0 {
+		t.Errorf("file fetches = %d, want the crawl's manifest alone", crawler.fileFetches)
 	}
 
 	indexReads := store.indexReads
@@ -253,9 +249,12 @@ func TestGetSkill(t *testing.T) {
 			t.Errorf("GetSkillFile = %+v, %v", file, err)
 		}
 	}
-	if crawler.crawls != 1 || crawler.skillFetches != 1 || store.indexReads != indexReads {
-		t.Errorf("crawls %d, skill fetches %d, index reads +%d, want one crawl, one fetch and the skill key alone",
-			crawler.crawls, crawler.skillFetches, store.indexReads-indexReads)
+	if crawler.crawls != 1 || crawler.fileFetches != 1 || store.indexReads != indexReads {
+		t.Errorf("crawls %d, file fetches %d, summaries reads +%d, want one crawl, one fetch and no summaries read",
+			crawler.crawls, crawler.fileFetches, store.indexReads-indexReads)
+	}
+	if store.blobs[cacheKey(m, "blob", blobSHA("forms"))] != "forms" {
+		t.Error("the file was not cached under its blob")
 	}
 
 	for _, tc := range []struct {
@@ -282,9 +281,9 @@ func TestGetSkill(t *testing.T) {
 	}
 }
 
-// Once the commit's budget is spent, a skill view reads only SKILL.md and a
-// file view only that file, and nothing is cached.
-func TestGetSkill_OverBudgetReadsOnlyWhatItShows(t *testing.T) {
+// Once the commit's budget is spent, a file view reads only that file each
+// time and caches nothing.
+func TestGetSkillFile_OverBudgetIsNotCached(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
 	svc, crawler, store := newTestService(t, g, m)
@@ -295,52 +294,38 @@ func TestGetSkill_OverBudgetReadsOnlyWhatItShows(t *testing.T) {
 	store.full = true
 
 	fetches := len(g.fetchedPaths())
-	skill, err := svc.GetSkill(ctx, "example", "team-skills", "skills/pdf")
-	if err != nil || skill.Content != skillMD("pdf", "Read and write PDF files.", "Use pypdf for forms.") || len(skill.Files) != 1 {
-		t.Errorf("GetSkill = %+v, %v", skill, err)
+	for range 2 {
+		file, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
+		if err != nil || file.Content != "forms" {
+			t.Errorf("GetSkillFile = %+v, %v", file, err)
+		}
 	}
-	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/SKILL.md"}) {
-		t.Errorf("GetSkill fetched %v, want SKILL.md alone", got)
+	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/forms.md", "skills/pdf/forms.md"}) {
+		t.Errorf("GetSkillFile fetched %v, want the file alone on each view", got)
 	}
-
-	fetches = len(g.fetchedPaths())
-	file, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
-	if err != nil || file.Content != "forms" {
-		t.Errorf("GetSkillFile = %+v, %v", file, err)
-	}
-	if got := g.fetchedPaths()[fetches:]; !slices.Equal(got, []string{"skills/pdf/forms.md"}) {
-		t.Errorf("GetSkillFile fetched %v, want the file alone", got)
-	}
-	if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "other.md"); !errors.Is(err, ErrFileNotFound) {
-		t.Errorf("unlisted file = %v, want ErrFileNotFound", err)
-	}
-	if crawler.skillFetches != 0 || len(store.skills) != 0 {
-		t.Errorf("whole-skill reads %d, cached %d, want none", crawler.skillFetches, len(store.skills))
+	if crawler.fileFetches != 2 || len(store.blobs) != 0 {
+		t.Errorf("file fetches %d, cached %d, want two and none", crawler.fileFetches, len(store.blobs))
 	}
 }
 
-// A skill cached under other crawl limits is read again at the same commit.
-func TestGetSkill_OtherLimitsReadAgain(t *testing.T) {
+// A manifest evicted before its commit's summaries is read again with a crawl.
+func TestGetSkill_EvictedManifestCrawlsAgain(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	svc, crawler, store := newTestService(t, sampleRepo(), m)
 	ctx := context.Background()
 	if _, err := svc.GetSkill(ctx, "example", "team-skills", "skills/pdf"); err != nil {
 		t.Fatal(err)
 	}
-	key := cacheKey(m, "skill", testSHA, "skills/pdf")
-	stale := store.skills[key]
-	stale.Limits.FilesPerSkill = 1
-	stale.Content = "stale"
-	store.skills[key] = stale
+	delete(store.manifests, cacheKey(m, "skill", testSHA, "skills/pdf"))
 	skill, err := svc.GetSkill(ctx, "example", "team-skills", "skills/pdf")
-	if err != nil || skill.Content == "stale" || crawler.skillFetches != 2 {
-		t.Errorf("GetSkill = %q, %v after %d fetches, want the skill read again", skill.Content, err, crawler.skillFetches)
+	if err != nil || skill.Content == "" || crawler.crawls != 2 {
+		t.Errorf("GetSkill = %q, %v after %d crawls, want the commit crawled again", skill.Content, err, crawler.crawls)
 	}
 }
 
-// A skill read that fails on GitHub maps to the API's GitHub failure and is
+// A file read that fails on GitHub maps to the API's GitHub failure and is
 // not cached.
-func TestGetSkill_FillFailure(t *testing.T) {
+func TestGetSkillFile_FillFailure(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	g := sampleRepo()
 	svc, _, store := newTestService(t, g, m)
@@ -349,15 +334,15 @@ func TestGetSkill_FillFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.fetchErr = ghclient.ErrUnavailable
-	if _, err := svc.GetSkill(ctx, "example", "team-skills", "skills/pdf"); !errors.Is(err, ErrGitHubFailure) {
-		t.Errorf("GetSkill during an outage = %v, want ErrGitHubFailure", err)
+	if _, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md"); !errors.Is(err, ErrGitHubFailure) {
+		t.Errorf("GetSkillFile during an outage = %v, want ErrGitHubFailure", err)
 	}
-	if len(store.skills) != 0 {
-		t.Error("a failed skill read was cached")
+	if len(store.blobs) != 0 {
+		t.Error("a failed file read was cached")
 	}
 }
 
-// blockingFetcher holds every skill read until release is closed.
+// blockingFetcher holds every file read until release is closed.
 type blockingFetcher struct {
 	skillCrawler
 	release chan struct{}
@@ -365,17 +350,17 @@ type blockingFetcher struct {
 	fetches int
 }
 
-func (b *blockingFetcher) FetchSkill(ctx context.Context, m *Marketplace, sha string, s indexedSkill) (skillContent, error) {
+func (b *blockingFetcher) FetchFile(ctx context.Context, m *Marketplace, sha, path string, size int64) (string, error) {
 	b.mu.Lock()
 	b.fetches++
 	b.mu.Unlock()
 	<-b.release
-	return b.skillCrawler.FetchSkill(ctx, m, sha, s)
+	return b.skillCrawler.FetchFile(ctx, m, sha, path, size)
 }
 
-// Concurrent reads of one cold skill share one fill, and a caller that gives
+// Concurrent reads of one cold file share one fill, and a caller that gives
 // up does not stop it.
-func TestGetSkill_SharedDetachedFill(t *testing.T) {
+func TestGetSkillFile_SharedDetachedFill(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingFetcher{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
@@ -387,7 +372,7 @@ func TestGetSkill_SharedDetachedFill(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 3)
 	go func() {
-		_, err := svc.GetSkill(cancelled, "example", "team-skills", "skills/pdf")
+		_, err := svc.GetSkillFile(cancelled, "example", "team-skills", "skills/pdf", "forms.md")
 		errs <- err
 	}()
 	for range 2 {
@@ -407,9 +392,9 @@ func TestGetSkill_SharedDetachedFill(t *testing.T) {
 		}
 	}
 	if crawler.fetches != 1 {
-		t.Errorf("skill fetches = %d, want 1", crawler.fetches)
+		t.Errorf("file fetches = %d, want 1", crawler.fetches)
 	}
-	if _, ok, _ := store.GetSkill(context.Background(), m, testSHA, "skills/pdf"); !ok {
+	if _, found, _ := store.GetBlobs(context.Background(), m, []manifestFile{{SHA: blobSHA("forms")}}); !found[0] {
 		t.Error("the shared fill did not reach the cache")
 	}
 }
@@ -744,7 +729,7 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The decoded index in memory answers while Redis lost it.
-	delete(store.indexes, cacheKey(m, "index", testSHA))
+	delete(store.summaries, cacheKey(m, "summaries", testSHA))
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 1 {
 		t.Errorf("evicted index with a decoded copy = %d, %v after %d crawls, want no crawl", page.Total, err, crawler.crawls)
 	}
@@ -760,7 +745,7 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 
 	// While a failure is cached, an evicted index returns it without calling GitHub.
 	store.failures[cacheKey(m, "failure")] = crawlFailure{Source: m.source(), Transient: true}
-	delete(store.indexes, cacheKey(m, "index", testSHA))
+	delete(store.summaries, cacheKey(m, "summaries", testSHA))
 	svc.catalogs = newCatalogCache(catalogCacheBytes)
 	resolves := crawler.resolves
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); !errors.Is(err, ErrGitHubFailure) || crawler.resolves != resolves {

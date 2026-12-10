@@ -89,40 +89,32 @@ type marketplaceHead struct {
 }
 
 // skillList is one crawl of a Marketplace, before it is split into the
-// cache's head, index and search entries.
+// cache's head, summaries, bodies and manifests.
 type skillList struct {
 	marketplaceHead
 	Skills []skillRecord
 }
 
-// indexedSkill is one skill in a Marketplace's index: its list fields, the
-// size of its SKILL.md and its supporting files, without content.
-type indexedSkill struct {
-	SkillSummary
-	Size  int64           `json:"size"`
-	Files []SkillFileInfo `json:"files,omitempty"`
+// skillManifest is one skill at one commit as cached in Redis: its SKILL.md
+// and its supporting files, each stored under its Git blob.
+type skillManifest struct {
+	Content string         `json:"content"`
+	Files   []manifestFile `json:"files,omitempty"`
 }
 
-// bytes is the size of every file of the skill, an estimate of its cached size.
-func (s indexedSkill) bytes() int64 {
-	n := s.Size
-	for _, f := range s.Files {
+// size is the bytes of the skill's files, SKILL.md included.
+func (m skillManifest) size() int64 {
+	n := int64(len(m.Content))
+	for _, f := range m.Files {
 		n += f.Size
 	}
 	return n
 }
 
-// skillContent is every file of one skill at one commit, as cached in Redis.
-// Files holds each supporting file by path; one that is not text or is over
-// its size is absent. Limits are the crawl limits of the index it was read
-// from, so a crawl of the same commit under other limits reads it again.
-type skillContent struct {
-	Limits  Limits            `json:"limits"`
-	Skill   indexedSkill      `json:"skill"`
-	Content string            `json:"content"`
-	Files   map[string]string `json:"files,omitempty"`
-	// Bundled marks an entry charged to the bundle budget rather than the browse budget.
-	Bundled bool `json:"bundled,omitempty"`
+// manifestFile is one supporting file and the Git blob that holds its content.
+type manifestFile struct {
+	SkillFileInfo
+	SHA string `json:"sha"`
 }
 
 // SkillFileInfo is one supporting file of a skill, its path relative to the
@@ -135,8 +127,7 @@ type SkillFileInfo struct {
 }
 
 // skillRecord is one crawled skill. Content is the full SKILL.md, used for the
-// index and search. Files are the supporting files, fetched with the skill on
-// first request.
+// manifest and search. Files are the supporting files, fetched on first use.
 type skillRecord struct {
 	Path        string   `json:"path"`
 	Name        string   `json:"name"`
@@ -148,8 +139,8 @@ type skillRecord struct {
 	ManualOnly  bool     `json:"manualOnly,omitempty"`
 	Content     string   `json:"content"`
 	// BodyStart is where the text after the frontmatter starts in Content.
-	BodyStart int             `json:"bodyStart"`
-	Files     []SkillFileInfo `json:"files,omitempty"`
+	BodyStart int            `json:"bodyStart"`
+	Files     []manifestFile `json:"files,omitempty"`
 }
 
 // crawlFailure is a failed crawl as cached in Redis.

@@ -2,7 +2,6 @@ package skills
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -37,14 +36,12 @@ func (s *Service) describe(ctx context.Context, tenantID string, refs []SkillRef
 			}
 			continue
 		}
-		for _, indexed := range indexes[i].cat.index {
-			ref := SkillRef{Marketplace: m.Slug, Path: indexed.Path}
-			if !slices.Contains(byMarketplace[m.Slug], ref) {
-				continue
+		for _, ref := range byMarketplace[m.Slug] {
+			if summary, ok := indexes[i].cat.find(ref.Path); ok {
+				skill := base
+				skill.Path, skill.Skill, skill.Commit = ref.Path, &summary, indexes[i].head.SHA
+				out[ref] = skill
 			}
-			skill := base
-			skill.Path, skill.Skill, skill.Commit = indexed.Path, &indexed.SkillSummary, indexes[i].head.SHA
-			out[ref] = skill
 		}
 	}
 	return out, failed, nil
@@ -88,59 +85,70 @@ func (s *Service) fillBundled(ctx context.Context, tenantID string, refs []Skill
 	}
 }
 
-// staleCommitTTL is how long the bundled skills of a commit a Marketplace no
+// staleCommitTTL is how long the bundled files of a commit a Marketplace no
 // longer serves are kept, for run starts that resolved the commit just before.
 const staleCommitTTL = 15 * time.Minute
 
-// fillCommit caches every skill the tenant's bundles reference in m at the
-// commit a crawl just stored, and expires those skills at previous soon.
+// fillCommit caches every file of the skills the tenant's bundles reference in
+// m at the commit a crawl just stored, and expires soon the bundled files only
+// previous holds.
 func (s *Service) fillCommit(ctx context.Context, m *Marketplace, sv served, previous string) {
 	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
 	if err != nil {
 		s.logBundleFailure(ctx, "failed to list bundled skills", m, "", err)
 		return
 	}
-	if previous != "" && len(paths) > 0 {
-		if err := s.cache.ExpireSkills(ctx, m, previous, paths, staleCommitTTL); err != nil {
-			s.logBundleFailure(ctx, "failed to expire the previous commit's bundled skills", m, "", err)
-		}
+	current := s.fillPaths(ctx, m, sv, paths)
+	if previous == "" || len(paths) == 0 {
+		return
 	}
-	s.fillPaths(ctx, m, sv, paths)
-}
-
-// fillPaths fills each path of sv's index that is not cached at its commit. A
-// skill past the commit's bundle budget is left to be read on each use.
-func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, paths []string) {
-	for _, skill := range sv.cat.index {
-		if !slices.Contains(paths, skill.Path) {
-			continue
-		}
-		cached, ok, err := s.cache.GetSkill(ctx, m, sv.head.SHA, skill.Path)
-		if err == nil && ok && cached.Limits == sv.head.Limits {
-			continue
-		}
-		fits, err := s.cache.Fits(ctx, m, sv.head.SHA, skill.bytes(), true)
-		if err != nil || !fits {
-			if err != nil {
-				s.logBundleFailure(ctx, "failed to read the bundle budget", m, skill.Path, err)
-			}
-			continue
-		}
-		if _, err := s.fillShared(ctx, m, sv.head, skill, true); err != nil {
-			s.logBundleFailure(ctx, "failed to fill bundled skill", m, skill.Path, err)
-		}
-	}
-}
-
-// isBundled reports whether a bundle of m's tenant references path. A failed
-// lookup counts the skill as browsed, so the budget still applies.
-func (s *Service) isBundled(ctx context.Context, m *Marketplace, path string) bool {
-	paths, err := s.bundles.BundledPaths(ctx, m.TenantID, m.Slug)
+	old, err := s.cache.GetManifests(ctx, m, previous, paths)
 	if err != nil {
-		s.logBundleFailure(ctx, "failed to list bundled skills", m, path, err)
-		return false
+		s.logBundleFailure(ctx, "failed to read the previous commit's bundled skills", m, "", err)
+		return
 	}
-	return slices.Contains(paths, path)
+	var stale []string
+	for _, man := range old {
+		for _, f := range manifestFiles(man) {
+			if !current[f.SHA] {
+				stale = append(stale, f.SHA)
+			}
+		}
+	}
+	if err := s.cache.ExpireBlobs(ctx, m, stale, staleCommitTTL); err != nil {
+		s.logBundleFailure(ctx, "failed to expire the previous commit's bundled files", m, "", err)
+	}
+}
+
+// fillPaths fills the files of each skill of sv at paths that are not cached,
+// against the commit's bundle budget, and returns the blobs the skills hold.
+func (s *Service) fillPaths(ctx context.Context, m *Marketplace, sv served, paths []string) map[string]bool {
+	blobs := map[string]bool{}
+	manifests, err := s.cache.GetManifests(ctx, m, sv.head.SHA, paths)
+	if err != nil {
+		s.logBundleFailure(ctx, "failed to read bundled skills", m, "", err)
+		return blobs
+	}
+	for i, man := range manifests {
+		for _, f := range manifestFiles(man) {
+			blobs[f.SHA] = true
+		}
+		if man == nil {
+			continue
+		}
+		if _, err := s.readFiles(ctx, m, sv.head.SHA, paths[i], man.Files, true); err != nil {
+			s.logBundleFailure(ctx, "failed to fill bundled skill", m, paths[i], err)
+		}
+	}
+	return blobs
+}
+
+// manifestFiles returns the files of man, none when it is nil.
+func manifestFiles(man *skillManifest) []manifestFile {
+	if man == nil {
+		return nil
+	}
+	return man.Files
 }
 
 func (s *Service) logBundleFailure(ctx context.Context, msg string, m *Marketplace, path string, err error) {

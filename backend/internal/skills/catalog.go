@@ -8,7 +8,7 @@ import (
 // catalog is one crawl of a Marketplace decoded for listing: its skills in
 // path order and the lowercased fields a search matches.
 type catalog struct {
-	index  []indexedSkill
+	skills []SkillSummary
 	byPath map[string]int
 	// titles and fields hold each skill's lowercased title, and its title,
 	// name and description, the sort key and the search fields.
@@ -17,15 +17,15 @@ type catalog struct {
 	size   int64
 }
 
-// newCatalog prepares index once for every request that lists it.
-func newCatalog(index []indexedSkill) *catalog {
-	c := &catalog{index: index, byPath: make(map[string]int, len(index)), titles: make([]string, len(index)), fields: make([]string, len(index))}
-	for i, s := range index {
+// newCatalog prepares skills once for every request that lists them.
+func newCatalog(skills []SkillSummary) *catalog {
+	c := &catalog{skills: skills, byPath: make(map[string]int, len(skills)), titles: make([]string, len(skills)), fields: make([]string, len(skills))}
+	for i, s := range skills {
 		c.byPath[s.Path] = i
 		c.titles[i] = strings.ToLower(s.Title)
 		c.fields[i] = c.titles[i] + bodySeparator + strings.ToLower(s.Name+bodySeparator+s.Description)
 		// Every string is held twice, as read and lowercased, beside the slice and map entries.
-		c.size += int64(2*(len(s.Path)+len(s.Name)+len(s.Title)+len(s.Description)) + 64*len(s.Files) + 256)
+		c.size += int64(2*(len(s.Path)+len(s.Name)+len(s.Title)+len(s.Description)) + 256)
 	}
 	return c
 }
@@ -36,13 +36,22 @@ func (c *catalog) matches(i int, bodies []string, query string) bool {
 	return strings.Contains(c.fields[i], query) || (i < len(bodies) && strings.Contains(bodies[i], query))
 }
 
+// paths lists the skills' folder paths in path order.
+func (c *catalog) paths() []string {
+	out := make([]string, len(c.skills))
+	for i, s := range c.skills {
+		out[i] = s.Path
+	}
+	return out
+}
+
 // find returns the skill at path.
-func (c *catalog) find(path string) (indexedSkill, bool) {
+func (c *catalog) find(path string) (SkillSummary, bool) {
 	i, ok := c.byPath[path]
 	if !ok {
-		return indexedSkill{}, false
+		return SkillSummary{}, false
 	}
-	return c.index[i], true
+	return c.skills[i], true
 }
 
 // catalogCache holds the catalogs of recent crawls in memory. A crawl never

@@ -2,8 +2,10 @@ package skills
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"io"
-	"strings"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -51,41 +53,34 @@ func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
 }
 
 // memStore is an in-memory skillStore keyed like the Redis cache. It counts
-// index and search reads, and kept records the skill paths of each
-// KeepCommit.
+// summaries and bodies reads, kept records the skill paths of each
+// KeepCommit, and blobs are keyed by blob SHA as in Redis.
 type memStore struct {
 	mu          sync.Mutex
 	heads       map[string]marketplaceHead
-	indexes     map[string][]indexedSkill
+	summaries   map[string][]SkillSummary
 	bodies      map[string][]string
-	skills      map[string]skillContent
+	manifests   map[string]skillManifest
+	blobs       map[string]string
 	failures    map[string]crawlFailure
 	kept        [][]string
 	indexReads  int
 	searchReads int
+	blobReads   int
 	// full and bundleFull make every commit's browsed or bundled budget spent.
 	full       bool
 	bundleFull bool
-	// bundled holds the keys written against the bundle budget.
+	// bundled holds the blob keys written against the bundle budget.
 	bundled []string
-	// expired holds each ExpireSkills call as "<sha> <paths>".
+	// expired holds the blob SHAs of each ExpireBlobs call.
 	expired []string
 }
 
-func (s *memStore) ExpireSkills(_ context.Context, _ *Marketplace, sha string, paths []string, _ time.Duration) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expired = append(s.expired, sha+" "+strings.Join(paths, ","))
-	return nil
-}
-
-func (s *memStore) SetBundledSkill(_ context.Context, m *Marketplace, sha, path string, skill skillContent) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := cacheKey(m, "skill", sha, path)
-	s.skills[key] = skill
-	s.bundled = append(s.bundled, key)
-	return nil
+func newMemStore() *memStore {
+	return &memStore{
+		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
+		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{},
+	}
 }
 
 func (s *memStore) bundledKeys() []string {
@@ -101,22 +96,6 @@ func (f fakeBundles) BundledPaths(_ context.Context, tenantID, marketplace strin
 	return f[tenantID+"/"+marketplace], nil
 }
 
-func (s *memStore) Fits(_ context.Context, _ *Marketplace, _ string, _ int64, bundled bool) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if bundled {
-		return !s.bundleFull, nil
-	}
-	return !s.full, nil
-}
-
-func newMemStore() *memStore {
-	return &memStore{
-		heads: map[string]marketplaceHead{}, indexes: map[string][]indexedSkill{}, bodies: map[string][]string{},
-		skills: map[string]skillContent{}, failures: map[string]crawlFailure{},
-	}
-}
-
 func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,11 +107,11 @@ func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*c
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.indexReads++
-	index, ok := s.indexes[cacheKey(m, "index", sha)]
+	summaries, ok := s.summaries[cacheKey(m, "summaries", sha)]
 	if !ok {
 		return nil, false, nil
 	}
-	return newCatalog(index), true, nil
+	return newCatalog(summaries), true, nil
 }
 
 func (s *memStore) GetBodies(_ context.Context, m *Marketplace, sha string) ([]string, bool, error) {
@@ -143,38 +122,68 @@ func (s *memStore) GetBodies(_ context.Context, m *Marketplace, sha string) ([]s
 	return bodies, ok, nil
 }
 
-func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill, bodies []string) error {
+func (s *memStore) SetCrawl(_ context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.indexes[cacheKey(m, "index", head.SHA)] = index
+	s.summaries[cacheKey(m, "summaries", head.SHA)] = summaries
 	s.bodies[cacheKey(m, "bodies", head.SHA)] = bodies
+	for i, man := range manifests {
+		s.manifests[cacheKey(m, "skill", head.SHA, summaries[i].Path)] = man
+	}
 	s.heads[cacheKey(m, "head")] = head
 	return nil
 }
 
-func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, index []indexedSkill) error {
+func (s *memStore) KeepCommit(_ context.Context, m *Marketplace, head marketplaceHead, paths []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heads[cacheKey(m, "head")] = head
-	paths := make([]string, len(index))
-	for i, skill := range index {
-		paths[i] = skill.Path
-	}
 	s.kept = append(s.kept, paths)
 	return nil
 }
 
-func (s *memStore) GetSkill(_ context.Context, m *Marketplace, sha, path string) (skillContent, bool, error) {
+func (s *memStore) GetManifests(_ context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	skill, ok := s.skills[cacheKey(m, "skill", sha, path)]
-	return skill, ok, nil
+	out := make([]*skillManifest, len(paths))
+	for i, p := range paths {
+		if man, ok := s.manifests[cacheKey(m, "skill", sha, p)]; ok {
+			out[i] = &man
+		}
+	}
+	return out, nil
 }
 
-func (s *memStore) SetSkill(_ context.Context, m *Marketplace, sha, path string, skill skillContent) error {
+func (s *memStore) GetBlobs(_ context.Context, m *Marketplace, files []manifestFile) ([]string, []bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.skills[cacheKey(m, "skill", sha, path)] = skill
+	s.blobReads++
+	contents := make([]string, len(files))
+	found := make([]bool, len(files))
+	for i, f := range files {
+		contents[i], found[i] = s.blobs[cacheKey(m, "blob", f.SHA)]
+	}
+	return contents, found, nil
+}
+
+func (s *memStore) SetBlob(_ context.Context, m *Marketplace, _ string, f manifestFile, content string, bundled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := cacheKey(m, "blob", f.SHA)
+	if _, ok := s.blobs[key]; ok || (bundled && s.bundleFull) || (!bundled && s.full) {
+		return nil
+	}
+	s.blobs[key] = content
+	if bundled {
+		s.bundled = append(s.bundled, key)
+	}
+	return nil
+}
+
+func (s *memStore) ExpireBlobs(_ context.Context, _ *Marketplace, shas []string, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expired = append(s.expired, shas...)
 	return nil
 }
 
@@ -188,13 +197,18 @@ func (s *memStore) expire(m *Marketplace, edit func(*marketplaceHead)) {
 	s.heads[cacheKey(m, "head")] = h
 }
 
-// moveCommit makes the cached head and index of m those of commit sha.
+// moveCommit makes the cached head, summaries and manifests of m those of commit sha.
 func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := s.heads[cacheKey(m, "head")]
-	s.indexes[cacheKey(m, "index", sha)] = s.indexes[cacheKey(m, "index", h.SHA)]
+	s.summaries[cacheKey(m, "summaries", sha)] = s.summaries[cacheKey(m, "summaries", h.SHA)]
 	s.bodies[cacheKey(m, "bodies", sha)] = s.bodies[cacheKey(m, "bodies", h.SHA)]
+	for _, skill := range s.summaries[cacheKey(m, "summaries", h.SHA)] {
+		if man, ok := s.manifests[cacheKey(m, "skill", h.SHA, skill.Path)]; ok {
+			s.manifests[cacheKey(m, "skill", sha, skill.Path)] = man
+		}
+	}
 	h.SHA = sha
 	s.heads[cacheKey(m, "head")] = h
 }
@@ -288,7 +302,13 @@ func (g *fakeGitHub) fetchedPaths() []string {
 
 // blob is a tree entry for a file with content.
 func blob(path, content string) ghclient.TreeEntry {
-	return ghclient.TreeEntry{Path: path, Type: "blob", Size: int64(len(content))}
+	return ghclient.TreeEntry{Path: path, Type: "blob", Size: int64(len(content)), SHA: blobSHA(content)}
+}
+
+// blobSHA is the Git object ID of content.
+func blobSHA(content string) string {
+	sum := sha1.Sum([]byte("blob " + strconv.Itoa(len(content)) + "\x00" + content))
+	return hex.EncodeToString(sum[:])
 }
 
 func skillMD(name, description, body string) string {

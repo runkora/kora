@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -53,8 +52,11 @@ func TestCrawl(t *testing.T) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
 	pdf := list.Skills[slices.IndexFunc(list.Skills, func(s skillRecord) bool { return s.Path == "skills/pdf" })]
-	if want := []SkillFileInfo{{Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}; !slices.Equal(pdf.Files, want) {
+	if want := []SkillFileInfo{{Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}; !slices.Equal(infos(pdf.Files), want) {
 		t.Errorf("pdf files = %v, want text files relative to the folder, nested skill's files excluded", pdf.Files)
+	}
+	if pdf.Files[0].SHA != blobSHA("ref") || pdf.Files[1].SHA != blobSHA("print()") {
+		t.Errorf("pdf files = %v, want each file's blob SHA from the tree", pdf.Files)
 	}
 	if !strings.Contains(pdf.Content, "Use pypdf.") {
 		t.Errorf("content = %q, want the full SKILL.md", pdf.Content)
@@ -107,7 +109,7 @@ func TestCrawl_Limits(t *testing.T) {
 	if want := []string{"a=a", "b=b"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want the first two folders; big skipped for size", crawlNames(list))
 	}
-	if want := []SkillFileInfo{{Path: "one.md", Size: 1}, {Path: "three.md", Size: 1}}; !slices.Equal(list.Skills[0].Files, want) {
+	if want := []SkillFileInfo{{Path: "one.md", Size: 1}, {Path: "three.md", Size: 1}}; !slices.Equal(infos(list.Skills[0].Files), want) {
 		t.Errorf("files = %v, want two, huge.md skipped for size", list.Skills[0].Files)
 	}
 	if slices.Contains(g.fetchedPaths(), "big/SKILL.md") {
@@ -162,7 +164,7 @@ func TestCrawl_SkipsSymlinks(t *testing.T) {
 	if want := []string{"real=real"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
-	if want := []SkillFileInfo{{Path: "notes.md", Size: 5}}; !slices.Equal(list.Skills[0].Files, want) {
+	if want := []SkillFileInfo{{Path: "notes.md", Size: 5}}; !slices.Equal(infos(list.Skills[0].Files), want) {
 		t.Errorf("files = %v, want the symlinked file left out", list.Skills[0].Files)
 	}
 	if slices.Contains(g.fetchedPaths(), "link/SKILL.md") || !strings.Contains(logs.String(), "SKILL.md is a symbolic link") {
@@ -219,7 +221,7 @@ func TestCrawl_SkippedNestedSkillKeepsItsFiles(t *testing.T) {
 	if want := []string{"skills/a=a"}; !slices.Equal(crawlNames(list), want) {
 		t.Fatalf("skills = %v, want %v", crawlNames(list), want)
 	}
-	if want := []SkillFileInfo{{Path: "notes.md", Size: 7}}; !slices.Equal(list.Skills[0].Files, want) {
+	if want := []SkillFileInfo{{Path: "notes.md", Size: 7}}; !slices.Equal(infos(list.Skills[0].Files), want) {
 		t.Errorf("files = %v, want %v: b's file must not reach a", list.Skills[0].Files, want)
 	}
 }
@@ -263,27 +265,35 @@ func TestCrawl_Errors(t *testing.T) {
 	}
 }
 
-// A skill is read whole at the commit. A file that is missing, not text, or
-// longer than its tree size is left out; an outage fails the read.
-func TestFetchSkill(t *testing.T) {
+// A file is read at the commit. One that is not text or longer than its tree
+// size is not found; an outage fails the read.
+func TestFetchFile(t *testing.T) {
 	g := repo(map[string]string{
-		"skills/pdf/SKILL.md": "body", "skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01",
-		"skills/pdf/long.md": "longer than the tree says",
+		"skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01", "skills/pdf/long.md": "longer than the tree says",
 	})
 	c := NewCrawler(g, testLimits, discard())
 	m := testMarketplace(t, "example", "m")
-	skill := indexedSkill{SkillSummary: SkillSummary{Path: "skills/pdf"}, Size: 4, Files: []SkillFileInfo{
-		{Path: "a.md", Size: 1}, {Path: "bin.json", Size: 2}, {Path: "long.md", Size: 4}, {Path: "gone.md", Size: 1},
-	}}
-
-	got, err := c.FetchSkill(context.Background(), m, testSHA, skill)
-	if err != nil || got.Content != "body" || !maps.Equal(got.Files, map[string]string{"a.md": "a"}) || got.Skill.Path != "skills/pdf" {
-		t.Errorf("FetchSkill = %+v, %v, want SKILL.md and a.md only", got, err)
+	if got, err := c.FetchFile(context.Background(), m, testSHA, "skills/pdf/a.md", 1); err != nil || got != "a" {
+		t.Errorf("FetchFile = %q, %v", got, err)
+	}
+	for p, size := range map[string]int64{"skills/pdf/bin.json": 2, "skills/pdf/long.md": 4} {
+		if _, err := c.FetchFile(context.Background(), m, testSHA, p, size); !errors.Is(err, ErrFileNotFound) {
+			t.Errorf("FetchFile %s = %v, want ErrFileNotFound", p, err)
+		}
 	}
 	g.fetchErr = ghclient.ErrUnavailable
-	if _, err := c.FetchSkill(context.Background(), m, testSHA, skill); !errors.Is(err, ghclient.ErrUnavailable) {
-		t.Errorf("FetchSkill during an outage = %v, want ErrUnavailable", err)
+	if _, err := c.FetchFile(context.Background(), m, testSHA, "skills/pdf/a.md", 1); !errors.Is(err, ghclient.ErrUnavailable) {
+		t.Errorf("FetchFile during an outage = %v, want ErrUnavailable", err)
 	}
+}
+
+// infos drops the blob SHAs of files.
+func infos(files []manifestFile) []SkillFileInfo {
+	out := make([]SkillFileInfo, len(files))
+	for i, f := range files {
+		out[i] = f.SkillFileInfo
+	}
+	return out
 }
 
 func TestIsTextPath(t *testing.T) {
