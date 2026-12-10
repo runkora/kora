@@ -96,11 +96,15 @@ test('a skill page renders SKILL.md, loads another file on click and names its s
 
   await expect(page.getByRole('heading', { name: 'PDF Processing Guide' })).toBeVisible();
   await expect(page.getByText('Use pdf when the job needs it.')).toBeVisible();
+  // The Details card names the source: repository, commit and folder.
+  await expect(page.getByRole('link', { name: TEAM.repository })).toBeVisible();
+  await expect(page.getByText(TEAM.commit!.slice(0, 7), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'skills/pdf' })).toHaveAttribute(
     'href',
     `https://github.com/${TEAM.repository}/tree/${TEAM.commit}/skills/pdf`,
   );
 
+  await page.getByRole('tab', { name: 'Files' }).click();
   await page.getByRole('button', { name: 'reference folder' }).click();
   await page.getByRole('button', { name: /notes\.md/ }).click();
   await expect(page.getByText('Notes for pdf.')).toBeVisible();
