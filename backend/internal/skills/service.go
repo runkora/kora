@@ -577,11 +577,7 @@ func (s *Service) withCatalog(ctx context.Context, m *Marketplace, sv served) (s
 		return served{}, err
 	}
 	if ok {
-		// A catalog Redis lost the bodies of serves this request only, so the
-		// next one reads them again.
-		if cat.bodies != nil || len(cat.skills) == 0 {
-			s.catalogs.put(key, cat)
-		}
+		s.catalogs.put(key, cat)
 		sv.cat = cat
 		return sv, nil
 	}
