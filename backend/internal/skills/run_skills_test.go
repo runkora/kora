@@ -156,45 +156,32 @@ func TestInternalRunSkills(t *testing.T) {
 	}
 }
 
-// blockingCatalog holds every run resolution until release is closed.
-type blockingCatalog struct {
-	recordingFiller
-	started chan struct{}
-	release chan struct{}
-}
-
-func (*blockingCatalog) describe(context.Context, string, []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error) {
-	return nil, nil, nil
-}
-
-func (b *blockingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (map[SkillRef]RunSkill, error) {
-	b.started <- struct{}{}
-	<-b.release
-	return map[SkillRef]RunSkill{}, nil
-}
-
-// Resolutions past runResolutions wait for a slot, and one whose caller gives
-// up leaves without taking it.
-func TestResolveRun_Resolutions(t *testing.T) {
-	catalog := &blockingCatalog{started: make(chan struct{}, 2), release: make(chan struct{})}
-	bs := NewBundleService(newMemBundles(runBundles()...), fakeRegistry{}, catalog, RunLimits{Resolutions: 1}, discard())
+// A run holds one of runResolutions slots until its response is written.
+// Runs past the slots wait, and one whose caller gives up leaves without one.
+func TestServeRun_Resolutions(t *testing.T) {
+	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
+	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{Resolutions: 1}, discard())
+	writing, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		_, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
-		first <- err
+		first <- bs.ServeRun(context.Background(), "example", []string{"a"}, func(RunSkillsResponse) {
+			close(writing)
+			<-release
+		})
 	}()
-	<-catalog.started
+	<-writing
 
 	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := bs.ResolveRun(waiting, "example", []string{"a"}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("second resolution while the slot is held = %v, want it to wait until its deadline", err)
+	if err := bs.ServeRun(waiting, "example", []string{"a"}, func(RunSkillsResponse) {}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("second run while the first writes = %v, want it to wait until its deadline", err)
 	}
-	close(catalog.release)
+	close(release)
 	if err := <-first; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bs.ResolveRun(context.Background(), "example", []string{"a"}); err != nil {
-		t.Errorf("resolution after the slot is free = %v", err)
+	var got RunSkillsResponse
+	if err := bs.ServeRun(context.Background(), "example", []string{"a"}, func(out RunSkillsResponse) { got = out }); err != nil || len(got.Skills) != 2 {
+		t.Errorf("run after the slot is free = %d skills, %v", len(got.Skills), err)
 	}
 }
