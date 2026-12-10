@@ -46,15 +46,35 @@ func TestResolveRunSkills(t *testing.T) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&gotBody)
 		_, _ = io.WriteString(w, `{"bundles":[{"slug":"a","name":"A","skills":[{"marketplace":"m","path":"p"}]}],
-			"skills":[{"marketplace":"m","path":"p","name":"pdf","commit":"c","bundles":["a"],"files":{"SKILL.md":"x"}}]}`)
+			"skills":[{"marketplace":"m","path":"p","name":"pdf","commit":"c","bundles":["a"],"files":[{"path":"SKILL.md","size":1,"sha":"s"}]}]}`)
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
 	got, err := c.ResolveRunSkills(context.Background(), "example", []string{"a"})
-	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files["SKILL.md"] != "x" || got.Bundles[0].Skills[0].Path != "p" {
+	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files[0].SHA != "s" || got.Bundles[0].Skills[0].Path != "p" {
 		t.Fatalf("ResolveRunSkills = %+v, %v", got, err)
 	}
 	if gotBody["tenant_id"] != "example" {
 		t.Errorf("body = %v", gotBody)
+	}
+}
+
+// FetchBlobs sends no credential without a token source: on an agent pod the
+// identity-proxy adds it.
+func TestFetchBlobs(t *testing.T) {
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/v1/blobs" {
+			http.NotFound(w, r)
+			return
+		}
+		auth = r.Header.Get("Authorization")
+		_, _ = io.WriteString(w, `{"blobs":{"s":"x"}}`)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, nil, logging.NewLoggerWithOutput(io.Discard))
+	got, err := c.FetchBlobs(context.Background(), BlobsRequest{Skills: []BlobSkill{{Marketplace: "m", Commit: "c", Path: "p", SHAs: []string{"s"}}}})
+	if err != nil || got["s"] != "x" || auth != "" {
+		t.Errorf("FetchBlobs = %v, %v, Authorization %q", got, err, auth)
 	}
 }

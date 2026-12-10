@@ -107,6 +107,7 @@ type bundleStore interface {
 type bundleCatalog interface {
 	describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error)
 	resolveRun(ctx context.Context, tenantID string, refs []SkillRef, limit int64) (map[SkillRef]RunSkill, error)
+	blobs(ctx context.Context, tenantID string, req BlobsRequest, limit int64) (map[string]string, error)
 }
 
 // BundleService serves a tenant's skill bundles.

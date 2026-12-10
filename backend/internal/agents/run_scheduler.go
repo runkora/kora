@@ -184,11 +184,11 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
-	req.Skills = skills.deliver
-	err = s.sm.CreateSession(ctx, target, req)
+	req.Skills, req.SkillsUnavailable = skills.deliver, skills.unavailable
+	created, err := s.sm.CreateSession(ctx, target, req)
 	switch {
 	case err == nil:
-		s.recordAgentConfig(ctx, run.ID, digest, skills.record)
+		s.recordAgentConfig(ctx, run.ID, digest, skills.record(created.StaleSkills))
 	case errors.Is(err, sessionmanager.ErrSessionConflict):
 		// Sessions are keyed by run ID, so a conflict means an earlier attempt landed. Its digest stays.
 	case isRetryableSessionError(err) || ctx.Err() != nil:

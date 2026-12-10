@@ -101,8 +101,10 @@ type acpRunnerConfig struct {
 	Logger      logging.Logger
 	// ResumeSessionID makes Start resume or load that session instead of creating one.
 	ResumeSessionID string
-	// Skills are written to the run's skills root before the harness starts.
-	Skills []SessionSkill
+	// Skills are linked from SkillStore into the run's skills root before the
+	// harness starts.
+	Skills     []SessionSkill
+	SkillStore *skillStore
 
 	// Test seams; zero values are the production defaults.
 	Spawn      acpSpawner
@@ -211,7 +213,7 @@ func (r *acpRunner) warn(msg string, err error) {
 // Start spawns the adapter, initializes, and opens the session.
 func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 	r.ctx = ctx
-	skipped, err := writeRunSkills(workDir, r.cfg.Skills)
+	skipped, err := writeRunSkills(workDir, r.cfg.Skills, r.cfg.SkillStore)
 	if err != nil {
 		r.out.close() // no process, so nothing else ends the event stream
 		return fmt.Errorf("write skills: %w", err)

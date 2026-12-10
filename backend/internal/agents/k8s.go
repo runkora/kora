@@ -1845,6 +1845,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 								// Codex, OpenCode and MCP URLs follow the install's system namespace.
 								{Name: "KORA_INFERENCE_GATEWAY_URL", Value: inferenceURL},
 								{Name: "KORA_TOOL_GATEWAY_URL", Value: fmt.Sprintf("http://kora-tool-gateway.%s.svc.cluster.local", p.cfg.SystemNamespace)},
+								{Name: "KORA_SKILLS_SERVICE_URL", Value: fmt.Sprintf("http://kora-skills-service.%s.svc.cluster.local:8098", p.cfg.SystemNamespace)},
 								// Placeholder key; actual auth is the identity-proxy-issued JWT
 								// injected on every outbound request by the Envoy ext_proc filter.
 								// Claude Code requires a non-empty value to start in --bare mode.

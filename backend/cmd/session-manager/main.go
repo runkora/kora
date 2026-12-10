@@ -18,6 +18,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	identityproxyclient "github.com/runkora/kora/backend/internal/platform/clients/identityproxy"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
@@ -135,6 +136,8 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		Brand:               b,
 		Memory:              memory,
 		Token:               identityproxyclient.NewClient(logger, identityproxyclient.LocalURL),
+		// No token source: the identity-proxy sidecar adds the agent's platform token.
+		SkillFiles: skillsclient.NewClient(cfg.SkillsService.URL, nil, logger),
 	}, registry, verifier)
 
 	// Per-route, not in the global chain below: it must run after RoutePattern

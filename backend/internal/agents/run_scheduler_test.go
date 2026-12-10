@@ -75,13 +75,13 @@ type scriptedSM struct {
 	onCreate func()
 }
 
-func (s *scriptedSM) CreateSession(ctx context.Context, pod sessionmanager.Pod, req sessionmanager.CreateSessionRequest) error {
+func (s *scriptedSM) CreateSession(ctx context.Context, pod sessionmanager.Pod, req sessionmanager.CreateSessionRequest) (sessionmanager.CreateSessionResponse, error) {
 	s.calls++
 	if s.onCreate != nil {
 		s.onCreate()
 	}
 	if s.calls <= len(s.errs) && s.errs[s.calls-1] != nil {
-		return s.errs[s.calls-1]
+		return sessionmanager.CreateSessionResponse{}, s.errs[s.calls-1]
 	}
 	return s.mockSMClient.CreateSession(ctx, pod, req)
 }

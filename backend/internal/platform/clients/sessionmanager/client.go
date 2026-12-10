@@ -8,7 +8,7 @@
 //
 //	c := sessionmanager.NewClient(logger, identityClient.SelfTokenSource())
 //	pod := sessionmanager.PodAt(podIP, at.Slug, namespace)
-//	if err := c.CreateSession(ctx, pod, sessionmanager.CreateSessionRequest{...}); err != nil {
+//	if _, err := c.CreateSession(ctx, pod, sessionmanager.CreateSessionRequest{...}); err != nil {
 //	    return fmt.Errorf("create session: %w", err)
 //	}
 package sessionmanager
@@ -17,11 +17,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -145,16 +144,38 @@ type CreateSessionRequest struct {
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Triggered marks a run a trigger started.
 	Triggered bool `json:"triggered,omitempty"`
-	// Skills are the bundle skills the run starts with, in bundle order.
+	// Skills are the bundle skills the run starts with, in bundle order, each
+	// by its manifest. session-manager fetches the files it lacks.
 	Skills []SessionSkill `json:"skills,omitempty"`
+	// SkillsUnavailable marks a run whose skills skills-service could not
+	// resolve. session-manager starts it with the last skills its agent received.
+	SkillsUnavailable bool `json:"skills_unavailable,omitempty"`
 }
 
-// SessionSkill is one skill a run starts with. Files maps each path in the
-// skill folder to its content; the paths in Executable are written executable.
+// CreateSessionResponse is what session-manager answers a created session with.
+type CreateSessionResponse struct {
+	RunID string `json:"run_id"`
+	// StaleSkills are the skills a run marked SkillsUnavailable started with.
+	StaleSkills []SessionSkill `json:"stale_skills,omitempty"`
+}
+
+// SessionSkill is one skill a run starts with: its folder name, where it was
+// resolved, and its manifest.
 type SessionSkill struct {
-	Name       string            `json:"name"`
-	Files      map[string]string `json:"files"`
-	Executable []string          `json:"executable,omitempty"`
+	Name        string      `json:"name"`
+	Marketplace string      `json:"marketplace"`
+	Path        string      `json:"path"`
+	Commit      string      `json:"commit"`
+	Files       []SkillFile `json:"files"`
+}
+
+// SkillFile is one file of a skill: its path in the skill folder, size, mode
+// and Git blob SHA.
+type SkillFile struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	SHA        string `json:"sha"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
 // Why session-manager does not write a skill. Each message is the reason code
@@ -164,15 +185,19 @@ var (
 	ErrSkillPath = errors.New("invalid_path")
 )
 
+// blobSHA is a Git blob SHA-1 in lowercase hex.
+var blobSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
 // Check is why session-manager would not write s, or nil: its name must be one
-// path element and each file path must stay inside the skill folder.
+// path element, each file path must stay inside the skill folder, and each
+// file must name a Git blob SHA.
 func (s SessionSkill) Check() error {
 	if s.Name == "." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
 		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
 	}
-	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
-		if !filepath.IsLocal(path) {
-			return fmt.Errorf("%w: file %q is outside the skill folder", ErrSkillPath, path)
+	for _, f := range s.Files {
+		if !filepath.IsLocal(f.Path) || !blobSHA.MatchString(f.SHA) {
+			return fmt.Errorf("%w: file %q is outside the skill folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}
 	return nil
@@ -192,15 +217,15 @@ type RunGuardrails struct {
 
 // CreateSession starts a new agent subprocess on the target pod.
 // Returns ErrSessionConflict if a session for the same run ID already exists.
-func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRequest) error {
+func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRequest) (CreateSessionResponse, error) {
 	body, err := c.EncodeJSON(req)
 	if err != nil {
-		return fmt.Errorf("encode create session: %w", err)
+		return CreateSessionResponse{}, fmt.Errorf("encode create session: %w", err)
 	}
 
 	header, err := c.authorize(ctx, http.Header{"Content-Type": {"application/json"}})
 	if err != nil {
-		return err
+		return CreateSessionResponse{}, err
 	}
 
 	_, span, resp, err := c.Do(observability.WithTenant(observability.WithRun(ctx, req.RunID), req.TenantID), httpclient.Request{
@@ -208,17 +233,21 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 	})
 	defer span.End()
 	if err != nil {
-		return err
+		return CreateSessionResponse{}, err
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
 	switch resp.StatusCode {
 	case http.StatusCreated:
-		return nil
+		var out CreateSessionResponse
+		if err := c.DecodeJSON(span, resp, &out); err != nil {
+			return CreateSessionResponse{}, err
+		}
+		return out, nil
 	case http.StatusConflict:
-		return c.HandleErrorResponse(span, resp, ErrSessionConflict)
+		return CreateSessionResponse{}, c.HandleErrorResponse(span, resp, ErrSessionConflict)
 	default:
-		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
+		return CreateSessionResponse{}, &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
 	}
 }
 

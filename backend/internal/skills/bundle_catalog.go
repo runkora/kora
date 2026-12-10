@@ -2,8 +2,6 @@ package skills
 
 import (
 	"context"
-
-	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // describe returns the catalog entry of each ref its Marketplace serves. A ref
@@ -55,13 +53,4 @@ func (s *Service) bundleMarketplaces(tenantID string, refs []SkillRef) ([]*Marke
 		byMarketplace[ref.Marketplace] = append(byMarketplace[ref.Marketplace], ref)
 	}
 	return ms, byMarketplace
-}
-
-func (s *Service) logBundleFailure(ctx context.Context, msg string, m *Marketplace, path string, err error) {
-	s.logger.Warn(ctx, msg,
-		logging.Field{Key: "tenant", Value: m.TenantID},
-		logging.Field{Key: "marketplace", Value: m.Slug},
-		logging.Field{Key: "path", Value: path},
-		logging.Field{Key: "error", Value: err.Error()},
-	)
 }

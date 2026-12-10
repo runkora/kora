@@ -35,8 +35,8 @@ func TestResolveRun(t *testing.T) {
 	if pdf.Path != "skills/pdf" || !slices.Equal(pdf.Bundles, []string{"b", "a"}) || pdf.Commit != testSHA || pdf.Name != "pdf" || pdf.Error != "" {
 		t.Errorf("pdf = %+v", pdf)
 	}
-	if pdf.Files["SKILL.md"] == "" || pdf.Files["forms.md"] != "forms" {
-		t.Errorf("pdf files = %v, want SKILL.md and forms.md", pdf.Files)
+	if !slices.Equal(paths(pdf.Files), []string{skillFileName, "forms.md"}) || pdf.Files[1].SHA != blobSHA("forms") {
+		t.Errorf("pdf files = %v, want the manifest of SKILL.md and forms.md", pdf.Files)
 	}
 	if len(got.Bundles) != 2 || got.Bundles[0].Slug != "b" || !slices.Equal(got.Bundles[0].Skills, []SkillRef{ref("skills/pdf")}) || got.Bundles[1].Slug != "a" {
 		t.Errorf("bundles = %+v", got.Bundles)
@@ -58,26 +58,6 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	}
 }
 
-// A skill whose own files Redis lost and GitHub cannot serve, while its
-// Marketplace index can be read, is skill_unavailable.
-func TestResolveRun_UnavailableSkill(t *testing.T) {
-	g := sampleRepo()
-	svc, _, store := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
-	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 25); err != nil {
-		t.Fatal(err)
-	}
-	clear(store.blobs)
-	g.fetchErr = ghclient.ErrUnavailable
-	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Skills) != 2 || got.Skills[0].Error != skillUnavailable || got.Skills[0].Name != "pdf" {
-		t.Errorf("skills = %+v, want each skill_unavailable", got.Skills)
-	}
-}
-
 // A skill that would pass the run cap is too_large; a later skill that fits is still delivered.
 func TestResolveRun_RunSkillBytes(t *testing.T) {
 	bs, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "a", Name: "A", Skills: []SkillRef{ref("skills/pdf"), ref("skills/docx"), ref("skills/xlsx")}, Source: declarative.SourceAPI})
@@ -85,13 +65,7 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	size := func(s RunSkill) int64 {
-		var n int64
-		for _, body := range s.Files {
-			n += int64(len(body))
-		}
-		return n
-	}
+	size := func(s RunSkill) int64 { return skillManifest{Files: s.Files}.size() }
 	pdf, docx, xlsx := size(uncapped.Skills[0]), size(uncapped.Skills[1]), size(uncapped.Skills[2])
 	if docx <= xlsx {
 		t.Fatalf("fixture: docx (%d) must be larger than xlsx (%d)", docx, xlsx)
@@ -120,7 +94,7 @@ func TestResolveRun_EvictedManifestCrawlsAgain(t *testing.T) {
 	}
 	delete(store.manifests, cacheKey(m, "skill", testSHA, "skills/pdf"))
 	got, err := svc.resolveRun(context.Background(), "example", []SkillRef{ref("skills/pdf"), ref("skills/docx")}, 0)
-	if err != nil || got[ref("skills/pdf")].Error != "" || got[ref("skills/pdf")].Files["forms.md"] != "forms" || crawler.crawls != 2 {
+	if err != nil || got[ref("skills/pdf")].Error != "" || len(got[ref("skills/pdf")].Files) != 2 || crawler.crawls != 2 {
 		t.Errorf("resolveRun = %+v, %v after %d crawls, want pdf delivered after one more crawl", got, err, crawler.crawls)
 	}
 }
@@ -138,7 +112,8 @@ func TestResolveRun_Executable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pdf := got.Skills[0]; pdf.Files["scripts/fill.sh"] == "" || !slices.Equal(pdf.Executable, []string{"scripts/fill.sh"}) {
+	pdf := got.Skills[0]
+	if i := slices.IndexFunc(pdf.Files, func(f manifestFile) bool { return f.Path == "scripts/fill.sh" }); i < 0 || !pdf.Files[i].Executable {
 		t.Errorf("pdf = %+v, want scripts/fill.sh executable", pdf)
 	}
 }
@@ -155,6 +130,78 @@ func TestInternalRunSkills(t *testing.T) {
 	}
 	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", human, RunSkillsRequest{TenantID: "example"}, nil); code != http.StatusForbidden {
 		t.Errorf("a person = %d, want 403", code)
+	}
+}
+
+// blobsFor is a request for the files of one skill at testSHA.
+func blobsFor(path string, shas ...string) BlobsRequest {
+	return BlobsRequest{Skills: []BlobSkill{{Marketplace: "team-skills", Commit: testSHA, Path: path, SHAs: shas}}}
+}
+
+// A blob is served only when the caller tenant's manifest of that skill lists
+// it. Another tenant's blob, a SHA another skill lists and a skill with no
+// manifest are not found, and the files together stay within the limit. A
+// blob Redis evicted is read again from GitHub by its SHA.
+func TestBlobs(t *testing.T) {
+	ctx := context.Background()
+	a, b := testMarketplace(t, "tenant-a", "team-skills"), testMarketplace(t, "tenant-b", "team-skills")
+	svc, crawler, store := newTestService(t, sampleRepo(), a, b)
+	if _, err := listOne(ctx, svc, "tenant-a", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	forms := blobSHA("forms")
+	got, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 0)
+	if err != nil || got[forms] != "forms" {
+		t.Fatalf("own blob = %v, %v", got, err)
+	}
+	// tenant-b serves the same commit with a pdf skill that holds no forms.md.
+	pdfMD := manifestFile{SkillFileInfo: SkillFileInfo{Path: skillFileName, Size: 4}, SHA: blobSHA("body")}
+	head := marketplaceHead{Source: b.source(), SHA: testSHA, SyncedAt: time.Now(), Limits: testLimits}
+	if err := store.SetCommit(ctx, b, head, []SkillSummary{{Path: "skills/pdf"}}, []string{""}, []skillManifest{{Files: []manifestFile{pdfMD}}}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		tenant string
+		req    BlobsRequest
+	}{
+		"another tenant's blob":  {"tenant-b", blobsFor("skills/pdf", forms)},
+		"a SHA the skill lacks":  {"tenant-a", blobsFor("skills/docx", forms)},
+		"an unknown commit":      {"tenant-a", BlobsRequest{Skills: []BlobSkill{{Marketplace: "team-skills", Commit: otherSHA, Path: "skills/pdf", SHAs: []string{forms}}}}},
+		"an unknown Marketplace": {"tenant-a", BlobsRequest{Skills: []BlobSkill{{Marketplace: "other", Commit: testSHA, Path: "skills/pdf", SHAs: []string{forms}}}}},
+	} {
+		if _, err := svc.blobs(ctx, tc.tenant, tc.req, 0); !errors.Is(err, ErrFileNotFound) {
+			t.Errorf("%s = %v, want ErrFileNotFound", name, err)
+		}
+	}
+	if _, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 4); !errors.Is(err, ErrBlobsTooLarge) {
+		t.Errorf("past the limit = %v, want ErrBlobsTooLarge", err)
+	}
+	delete(store.blobs, tenantKey("tenant-a", "blob", forms))
+	if got, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 0); err != nil || got[forms] != "forms" || crawler.fileFetches != 1 {
+		t.Errorf("evicted blob = %v, %v after %d reads, want it read again by SHA", got, err, crawler.fileFetches)
+	}
+}
+
+// POST /internal/v1/blobs admits an agent and takes the tenant from its token:
+// another tenant's agent gets 404, a person or kora-agents gets 403.
+func TestBlobRoute(t *testing.T) {
+	f := newBundleFixture(t, true)
+	agent := token.KoraClaims{TenantID: "example", PrincipalType: token.PrincipalTypeAgent}
+	forms := blobSHA("forms")
+	var got BlobsResponse
+	if code := f.do(http.MethodPost, "/internal/v1/blobs", agent, blobsFor("skills/pdf", forms), &got); code != http.StatusOK || got.Blobs[forms] != "forms" {
+		t.Errorf("agent = %d %+v", code, got)
+	}
+	other := agent
+	other.TenantID = "other"
+	if code := f.do(http.MethodPost, "/internal/v1/blobs", other, blobsFor("skills/pdf", forms), nil); code != http.StatusNotFound {
+		t.Errorf("another tenant's agent = %d, want 404", code)
+	}
+	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
+	for name, claims := range map[string]token.KoraClaims{"a person": human, "kora-agents": agents} {
+		if code := f.do(http.MethodPost, "/internal/v1/blobs", claims, blobsFor("skills/pdf", forms), nil); code != http.StatusForbidden {
+			t.Errorf("%s = %d, want 403", name, code)
+		}
 	}
 }
 

@@ -87,6 +87,12 @@ type Config struct {
 		URL string `yaml:"url"`
 	} `yaml:"toolGateway"`
 
+	SkillsService struct {
+		// URL is the in-mesh base URL of skills-service, which serves the
+		// files of a run's skills by blob SHA; the identity-proxy sidecar adds the token.
+		URL string `yaml:"url"`
+	} `yaml:"skillsService"`
+
 	Session struct {
 		// IdleTimeoutSecs is how long a session may be idle (no message_stop
 		// followed by a new message) before it is automatically closed.
@@ -165,6 +171,9 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	}
 	if v := getenv("KORA_TOOL_GATEWAY_URL"); v != "" {
 		cfg.ToolGateway.URL = v
+	}
+	if v := getenv("KORA_SKILLS_SERVICE_URL"); v != "" {
+		cfg.SkillsService.URL = v
 	}
 	if v := getenv("KORA_TERMINATION_GRACE_PERIOD_SECS"); v != "" {
 		secs, err := strconv.Atoi(v)

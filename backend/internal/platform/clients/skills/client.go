@@ -60,21 +60,82 @@ type SkillRef struct {
 	Path        string `json:"path"`
 }
 
-// RunSkill is one skill of a run. Files maps each path in the skill folder to
-// its content, and Executable lists the paths with mode 100755. Error is set,
-// and Files empty, for a skill not delivered.
+// RunSkill is one skill of a run. Files is its manifest. Error is set, and
+// Files empty, for a skill not delivered. On a run's record Files is dropped,
+// Digest names the manifest, and Stale marks a skill the run started with
+// from its agent's last skills while skills-service could not answer.
 type RunSkill struct {
-	Marketplace string            `json:"marketplace"`
-	Path        string            `json:"path"`
-	Name        string            `json:"name,omitempty"`
-	Commit      string            `json:"commit,omitempty"`
-	Bundles     []string          `json:"bundles"`
-	Files       map[string]string `json:"files,omitempty"`
-	Executable  []string          `json:"executable,omitempty"`
-	Error       string            `json:"error,omitempty"`
+	Marketplace string      `json:"marketplace"`
+	Path        string      `json:"path"`
+	Name        string      `json:"name,omitempty"`
+	Commit      string      `json:"commit,omitempty"`
+	Bundles     []string    `json:"bundles"`
+	Files       []SkillFile `json:"files,omitempty"`
+	Digest      string      `json:"digest,omitempty"`
+	Stale       bool        `json:"stale,omitempty"`
+	Error       string      `json:"error,omitempty"`
 }
 
-// ResolveRunSkills resolves a run's bundles to their skills with content.
+// SkillFile is one file of a skill's manifest: its path in the skill folder,
+// size, mode and Git blob SHA.
+type SkillFile struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	SHA        string `json:"sha"`
+	Executable bool   `json:"executable,omitempty"`
+}
+
+// BlobsRequest names the files wanted of each skill of a run by blob SHA, at
+// the commit and folder its manifest was resolved at.
+type BlobsRequest struct {
+	Skills []BlobSkill `json:"skills"`
+}
+
+// BlobSkill names the files wanted of one skill.
+type BlobSkill struct {
+	Marketplace string   `json:"marketplace"`
+	Commit      string   `json:"commit"`
+	Path        string   `json:"path"`
+	SHAs        []string `json:"shas"`
+}
+
+// FetchBlobs returns the content of each blob req names, by SHA. A client
+// without a token sends no credential: on an agent pod the identity-proxy
+// adds the agent's.
+func (c *Client) FetchBlobs(ctx context.Context, req BlobsRequest) (map[string]string, error) {
+	header := http.Header{"Content-Type": {"application/json"}}
+	if c.token != nil {
+		tok, err := c.token(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errToken, err)
+		}
+		header.Set("Authorization", "Bearer "+tok)
+	}
+	body, err := c.EncodeJSON(req)
+	if err != nil {
+		return nil, fmt.Errorf("encode blobs request: %w", err)
+	}
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
+		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/internal/v1/blobs", Body: body, Header: header,
+	})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	var out struct {
+		Blobs map[string]string `json:"blobs"`
+	}
+	if err := c.DecodeJSON(span, resp, &out); err != nil {
+		return nil, err
+	}
+	return out.Blobs, nil
+}
+
+// ResolveRunSkills resolves a run's bundles to their skills and manifests.
 func (c *Client) ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (RunSkills, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
