@@ -25,6 +25,7 @@ import {
 import { isSafeUrl } from '@runkora/lib/safe-url';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { MarketplaceBadge, sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
+import { plural as countOf } from '@runkora/utils';
 import {
   ENDED,
   harnessLabel,
@@ -437,25 +438,8 @@ function BundleGroup({ b }: { b: RunBundleView }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>
-        {/* Hades has no full-width, flush-left ghost button; the People row sets the same. */}
-        <Button
-          variant="ghost"
-          size="sm"
-          style={{
-            width: '100%',
-            height: 24,
-            paddingInline: 0,
-            justifyContent: 'flex-start',
-            textAlign: 'left',
-          }}
-        >
-          <Stack
-            direction="horizontal"
-            align="center"
-            gap="snug"
-            minWidth="none"
-            style={{ width: '100%' }}
-          >
+        <Button variant="ghost" size="tile" fullWidth>
+          <Stack direction="horizontal" align="center" gap="snug" grow minWidth="none">
             <Stack shrink align="center" style={{ width: 14 }}>
               <Icon
                 name="chevron-right"
@@ -466,7 +450,7 @@ function BundleGroup({ b }: { b: RunBundleView }) {
               />
             </Stack>
             <Stack grow minWidth="none">
-              <Text as="span" size="supporting" truncate>
+              <Text as="span" size="supporting" align="start" truncate>
                 {b.name}
               </Text>
             </Stack>
@@ -491,7 +475,7 @@ function BundleGroup({ b }: { b: RunBundleView }) {
 /** "7 skills" when every skill arrived, "5 of 7 skills" when some did not. */
 export function deliveredLabel(bundles: RunBundleView[]): string {
   const { total, delivered } = skillCounts(bundles);
-  const all = `${total} ${total === 1 ? 'skill' : 'skills'}`;
+  const all = countOf(total, 'skill', 'skills');
   return delivered === total ? all : `${delivered} of ${all}`;
 }
 

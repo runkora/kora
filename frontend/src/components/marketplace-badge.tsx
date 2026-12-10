@@ -1,7 +1,7 @@
 /** @tier 2 — kora-domain-aware: names a skill Marketplace. Used by: skills, run page. */
 import { Badge } from '@runkora/hades';
 
-export interface MarketplaceBadgeProps {
+interface MarketplaceBadgeProps {
   /** The Marketplace's `owner/repo` where the page knows it, or its slug. */
   name: string;
 }
