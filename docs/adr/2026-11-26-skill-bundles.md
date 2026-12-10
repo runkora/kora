@@ -140,7 +140,7 @@ Deleting a bundle leaves its slug on agents. Agent reads and run resolution skip
 *   `skills:{tenant}:{slug}:skill:{sha}:{path}` holds every file of one skill as gzip-compressed JSON.
 *   `skills:{tenant}:{slug}:failure` is unchanged.
 
-The `list`, `file` and `filebytes` keys are removed. `ListMarketplaces` reads only `head`. `ListSkills` reads `index` and reads `search` only for a query. `GetSkill` and `GetSkillFile` read one `skill` key. The `index`, `search` and `skill` keys are kept for two `cacheTTL` periods. A check that finds the commit unchanged resets the retention of the commit's `index`, `search` and bundled `skill` keys.
+The `list`, `file` and `filebytes` keys are removed. `ListMarketplaces` reads only `head`. `ListSkills` reads `index` and reads `search` only for a query. `GetSkill` and `GetSkillFile` read one `skill` key. The `index`, `search` and `skill` keys have the retention the `list` key had (Context). A check that finds the commit unchanged resets the retention of the commit's `index`, `search` and bundled `skill` keys.
 
 A skill miss fills the key through `detached` with the flight key `skill/{tenant}/{slug}/{sha}/{path}`. The fill reads each file with `GetRawContent` at the commit SHA under the existing fetch limits. A crawl that finds a new commit fills every skill that a bundle of the tenant references in that Marketplace after it writes the index. Browse-only fills count against `fileCacheBytesPerMarketplace` per commit. Fills of bundle-referenced skills count against `bundleCacheBytesPerMarketplace` (128 MiB) per commit instead. A bundle holds at most 50 skills. When a new commit is stored, the previous commit's bundled skill keys expire after 15 minutes. A browse-only skill over the budget is served and not cached.
 
