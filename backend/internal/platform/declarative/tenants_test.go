@@ -6,6 +6,10 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/runkora/kora/backend/internal/platform/crdtest"
 )
 
 const registryYAML = `version: v1
@@ -256,5 +260,38 @@ tenants:
 	}
 	if got, ok := r.TenantForNamespace("dup-ns"); ok {
 		t.Errorf("other duplicates must still fail closed, got %q", got)
+	}
+}
+
+// TestKoraTenantCRDSandboxSizeQuantities holds the pattern on the sandbox size
+// cap to the quantities the Kubernetes parser accepts, so a value the cap
+// reads at sizing time is never refused at apply time and a value such as 4GB
+// is refused at apply time and not at sizing time.
+func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
+	schema := crdtest.Schema(t, "generated/runkora.io_koratenants.yaml")
+	size := crdtest.Prop(crdtest.Prop(crdtest.Prop(schema, "spec"), "limits"), "sandboxSize")
+	if size == nil {
+		t.Fatal("the KoraTenant CRD has no spec.limits.sandboxSize")
+	}
+
+	for _, v := range []string{"2", "500m", "4Gi", "10Gi", "1.5", "0.5Gi", "1e3", "128974848", "129e6", "100M"} {
+		if _, err := resource.ParseQuantity(v); err != nil {
+			t.Fatalf("%q is not a Kubernetes quantity: %v", v, err)
+		}
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err != nil {
+				t.Errorf("%s %q refused: %v", field, v, err)
+			}
+		}
+	}
+	for _, v := range []string{"4GB", "4 Gi", "abc", "1.5.2", "4gi", "0x10"} {
+		if _, err := resource.ParseQuantity(v); err == nil {
+			t.Fatalf("%q parses as a Kubernetes quantity, so it does not belong in the refused list", v)
+		}
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
+				t.Errorf("%s %q admitted", field, v)
+			}
+		}
 	}
 }

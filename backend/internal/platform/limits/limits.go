@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -56,13 +57,7 @@ func (e *ExceededError) Is(target error) bool {
 
 // display is the limit name as prose: concurrent_runs reads "concurrent runs".
 func (e *ExceededError) display() string {
-	out := []byte(e.Limit)
-	for i, c := range out {
-		if c == '_' {
-			out[i] = ' '
-		}
-	}
-	return string(out)
+	return strings.ReplaceAll(e.Limit, "_", " ")
 }
 
 // Write answers a request with a refusal for err and the code LIMIT_EXCEEDED,
