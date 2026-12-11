@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -93,10 +94,12 @@ func emailDomainConflict(tenant *KoraTenant, tenants []KoraTenant) string {
 }
 
 // placementRefusal says why a tenant's placement cannot be applied, or returns
-// "". A node selector key or value that is not a valid label would make the
-// API server refuse every pool Deployment and sandbox pod of the tenant, so
-// the registry leaves the placement out and the tenant keeps the install-wide
-// one. The CRD bounds sizes; only the label syntax needs a check here.
+// "". A node selector key or value that is not a valid label, or a toleration
+// the API server would not accept, would make it refuse every pool Deployment
+// and sandbox pod of the tenant. The registry then leaves the whole placement
+// out, tolerations, pool size and warming included, and the tenant keeps the
+// install-wide one. The CRD bounds sizes and requires a toleration key; the
+// label syntax and the toleration enums need a check here.
 func placementRefusal(p *declarative.Placement) string {
 	if p == nil {
 		return ""
@@ -108,6 +111,43 @@ func placementRefusal(p *declarative.Placement) string {
 		if errs := validation.IsValidLabelValue(p.NodeSelector[k]); len(errs) > 0 {
 			return fmt.Sprintf("nodeSelector value %q of key %q is not a valid label value: %s", p.NodeSelector[k], k, errs[0])
 		}
+	}
+	for i := range p.Tolerations {
+		if msg := tolerationRefusal(&p.Tolerations[i]); msg != "" {
+			return fmt.Sprintf("toleration %d: %s", i, msg)
+		}
+	}
+	return ""
+}
+
+// tolerationRefusal applies the pod validation rules to one toleration: the
+// operator and effect come from fixed sets, an empty key needs Exists, Exists
+// takes no value, and tolerationSeconds only goes with NoExecute.
+func tolerationRefusal(t *corev1.Toleration) string {
+	switch t.Operator {
+	case "", corev1.TolerationOpEqual:
+		if t.Key == "" {
+			return "an empty key needs operator Exists"
+		}
+	case corev1.TolerationOpExists:
+		if t.Value != "" {
+			return "operator Exists takes no value"
+		}
+	default:
+		return fmt.Sprintf("operator %q is not Equal or Exists", t.Operator)
+	}
+	switch t.Effect {
+	case "", corev1.TaintEffectNoSchedule, corev1.TaintEffectPreferNoSchedule, corev1.TaintEffectNoExecute:
+	default:
+		return fmt.Sprintf("effect %q is not NoSchedule, PreferNoSchedule or NoExecute", t.Effect)
+	}
+	if t.Key != "" {
+		if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
+			return fmt.Sprintf("key %q is not a valid label key: %s", t.Key, errs[0])
+		}
+	}
+	if t.TolerationSeconds != nil && t.Effect != corev1.TaintEffectNoExecute {
+		return "tolerationSeconds needs effect NoExecute"
 	}
 	return ""
 }

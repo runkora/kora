@@ -118,7 +118,8 @@ type Placement struct {
 	// NodeSelector selects the nodes the tenant's pods may run on. The CRD
 	// bounds the size of each key and value; the operator checks that they
 	// are valid label keys and values and reports a refusal in the tenant's
-	// PlacementValid condition.
+	// PlacementValid condition. A refusal covers the whole placement, and the
+	// operator checks the tolerations the same way.
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) > 0 && size(k) <= 317 && size(self[k]) <= 63)",message="nodeSelector keys must be 1 to 317 characters and values at most 63."
 	// +optional
@@ -126,7 +127,8 @@ type Placement struct {
 
 	// Tolerations let the tenant's pods run on tainted nodes. Each one names
 	// a key: a toleration with no key would tolerate every taint, including
-	// the taints that reserve nodes for other tenants.
+	// the taints that reserve nodes for other tenants. A key narrows a
+	// toleration to the taints with that key and nothing more.
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:XValidation:rule="self.all(t, has(t.key) && size(t.key) > 0)",message="every toleration must set a key."
 	// +optional
