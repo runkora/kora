@@ -371,8 +371,8 @@ func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 // source's. Grants are removed if the create fails. A non-nil replaced is a stored trigger the new one
 // takes the place of: the repository deletes it and inserts the new row in one transaction under the
 // triggers lock, so the replacement adds no trigger, takes no admission and records no threshold, and a
-// failure leaves the stored trigger and its grants untouched. Its waiting fires are cancelled before the swap
-// and its grants revoked once the swap has committed.
+// failure leaves the stored trigger, its waiting fires and its grants untouched. Once the swap has committed,
+// its waiting fires are cancelled by trigger id, which needs no row, and its grants revoked.
 func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string, replaced *Trigger) (_ *Trigger, err error) {
 	t.ID = uuid.NewString()
 	limit := s.triggersLimit(t.TenantID)
@@ -404,9 +404,6 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 	grants = append(grants, grantID)
 	t.GrantID = &grantID
 	if replaced != nil {
-		// The stored trigger's waiting fires are cancelled while its row exists, so each is recorded as
-		// cancelled and none is left for a worker to claim after the swap has deleted the row.
-		s.cancelWaitingFires(ctx, replaced)
 		err = s.repo.ReplaceTrigger(ctx, t.TenantID, replaced.ID, t, limit)
 	} else {
 		err = s.repo.CreateTrigger(ctx, t, limit)
@@ -416,7 +413,7 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		return nil, err
 	}
 	if replaced != nil {
-		s.revokeTriggerGrants(ctx, replaced)
+		s.retireTrigger(ctx, replaced)
 	}
 	s.logger.Info(ctx, "trigger created",
 		logging.Field{Key: "trigger_id", Value: t.ID},
