@@ -1,33 +1,43 @@
 {{- if .Values.platform.spiffe.enabled }}
 {{- /*
-policy-service serves the tenant's role count at /api/v1/internal/usage/roles
-for kora-agents, which writes it into the usage status of the tenant's
-KoraTenant (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md,
-Decision 10). The service refuses every other principal, and the mesh refuses
-them first. kora-triggers has its own rule for the same caller and path in
-its caller allow-list (templates/triggers/authorizationpolicy.yaml), which
-admits kora-agents to the usage count endpoints only.
+policy-service and kora-triggers serve the tenant's role and trigger counts
+at /api/v1/internal/usage/{name} for kora-agents, which writes them into the
+usage status of the tenant's KoraTenant
+(docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10). The
+services refuse every other principal, and the mesh refuses them first.
+
+The services strip a /run/{run_id} prefix before routing, and kora-mcp is
+admitted to a prefixed path (authorizationpolicy-run-prefix.yaml), so each
+path is listed with a suffix form as well, the way
+authorizationpolicy-policy-service.yaml does. Istio takes one wildcard at the
+start or the end of a path, which is why the suffix form names the endpoint.
+A DENY holds for kora-triggers beside its caller allow-list
+(templates/triggers/authorizationpolicy.yaml): the allow-list admits
+kora-mcp to every route, so it cannot refuse the prefixed usage path.
 
 Principals are written without "spiffe://": Istio adds it.
 */}}
+{{- range $app, $name := dict "kora-policy-service" "roles" "kora-triggers" "triggers" }}
+---
 apiVersion: security.istio.io/v1beta1
 kind: AuthorizationPolicy
 metadata:
-  name: kora-policy-service-usage-counts
-  namespace: {{ include "kora.systemNamespace" . }}
+  name: {{ $app }}-usage-counts
+  namespace: {{ include "kora.systemNamespace" $ }}
   labels:
-    {{- include "kora.labels" . | nindent 4 }}
+    {{- include "kora.labels" $ | nindent 4 }}
 spec:
   selector:
     matchLabels:
-      app: kora-policy-service
+      app: {{ $app }}
   action: DENY
   rules:
     - to:
         - operation:
-            paths: ["/api/v1/internal/usage/*"]
+            paths: ["/api/v1/internal/usage/*", "*/api/v1/internal/usage/{{ $name }}"]
       from:
         - source:
             notPrincipals:
-              - "{{ include "kora.trustDomain" . }}/system/kora-agents"
+              - "{{ include "kora.trustDomain" $ }}/system/kora-agents"
+{{- end }}
 {{- end }}

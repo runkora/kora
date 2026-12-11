@@ -354,7 +354,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		limits.Triggers: usageclient.NewClient(cfg.Platform.TriggersURL, limits.Triggers, selfToken, logger).Count,
 		limits.Roles:    usageclient.NewClient(cfg.Platform.PolicyServiceURL, limits.Roles, selfToken, logger).Count,
 	}
-	go agents.NewUsageReporter(tenants, usageCounters, k8s, logger).Start(ctx)
+	go agents.NewUsageReporter(tenants, usageCounters, k8s, storage.NewSessionLocker(db.Pool()), logger).Start(ctx)
 	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
