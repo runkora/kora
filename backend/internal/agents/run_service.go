@@ -333,11 +333,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		}
 	}
 
-	inserted, err := s.repo.CreateRun(ctx, run)
+	inserted, linkErr, err := s.repo.CreateRun(ctx, run)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanCreateRun)
 		return nil, fmt.Errorf("create run: %w", err)
 	}
+	s.recordLinkFailure(ctx, span, run.ID, linkErr)
 	if !inserted {
 		return s.existingRunForDelivery(ctx, span, startedBy)
 	}
@@ -831,12 +832,15 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 
 	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)
-	if err = s.repo.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth, Triggers: chain.triggers, Sender: sender}); err != nil {
+	linkErr, err := s.repo.AppendRunMessage(ctx, RunMessage{
+		RunID: runID, TenantID: run.TenantID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth,
+		Triggers: chain.triggers, Sender: sender, Sources: sources,
+	})
+	if err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)
 		return fmt.Errorf("append run message: %w", err)
 	}
-
-	s.appendJoinedSources(ctx, span, runID, sources)
+	s.recordLinkFailure(ctx, span, runID, linkErr)
 
 	// When sending to an idle run (resumed after interrupt), proactively transition
 	// idle → active so the frontend sees isBusy=true and shows the stop button
@@ -924,18 +928,13 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 	return sources, nil
 }
 
-// appendJoinedSources adds a joined delivery's links to the run. It is best-effort: the message is already stored, so a failure is logged, not returned.
-func (s *RunService) appendJoinedSources(ctx context.Context, span trace.Span, runID string, sources []RunSource) {
-	if len(sources) == 0 {
+// recordLinkFailure logs a link that failed while its start or join committed (docs/adr/2026-12-07-run-linking.md).
+func (s *RunService) recordLinkFailure(ctx context.Context, span trace.Span, runID string, err error) {
+	if err == nil {
 		return
 	}
-	if err := s.repo.AppendRunSources(ctx, runID, sources); err != nil {
-		observability.RecordFailure(span, err, errSpanAppendRunSources)
-		s.logger.Warn(ctx, "failed to append run sources",
-			logging.Field{Key: "run_id", Value: runID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-	}
+	observability.RecordFailure(span, err, errSpanLinkRun)
+	s.logger.Warn(ctx, "failed to link run", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 }
 
 // tryInitialMessage sends the initial message to the session-manager. StartRun

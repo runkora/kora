@@ -55,6 +55,7 @@ type mockRepository struct {
 	setAgentTypeStateErr error
 	deleteAgentTypeErr   error
 	createRunErr         error
+	linkErr              error // returned as the link error of a start or join that still succeeds
 	getRunErr            error
 	listRunsErr          error
 	// lastRunList is the query ListRuns last received. The SQL filters are tested against Postgres.
@@ -302,16 +303,16 @@ func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID
 	return nil, ErrNotFound
 }
 
-func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error) {
+func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error) {
 	if m.createRunErr != nil {
-		return false, m.createRunErr
+		return false, nil, m.createRunErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r.StartedBy != nil && r.StartedBy.TriggerID != "" && r.StartedBy.DeliveryID != "" {
 		for _, e := range m.runs {
 			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID {
-				return false, nil
+				return false, nil, nil
 			}
 		}
 	}
@@ -320,18 +321,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error) {
 		cp.CreatedAt = time.Now()
 	}
 	m.runs[r.ID] = &cp
-	return true, nil
-}
-
-func (m *mockRepository) AppendRunSources(_ context.Context, runID string, sources []RunSource) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r, ok := m.runs[runID]
-	if !ok {
-		return ErrNotFound
-	}
-	r.Sources = mergeRunSources(r.Sources, sources)
-	return nil
+	return true, m.linkErr, nil
 }
 
 func (m *mockRepository) GetRun(_ context.Context, id string) (*Run, error) {
@@ -815,14 +805,17 @@ func (m *mockRepository) ListRunEvents(_ context.Context, runID string, afterSeq
 	return out, nil
 }
 
-func (m *mockRepository) AppendRunMessage(_ context.Context, msg RunMessage) error {
+func (m *mockRepository) AppendRunMessage(_ context.Context, msg RunMessage) (error, error) {
 	if m.appendRunMessageErr != nil {
-		return m.appendRunMessageErr
+		return nil, m.appendRunMessageErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.messages = append(m.messages, msg)
-	return nil
+	if r, ok := m.runs[msg.RunID]; ok {
+		r.Sources = mergeRunSources(r.Sources, msg.Sources)
+	}
+	return m.linkErr, nil
 }
 
 // SetRunSummary mirrors the real postgres set-once semantics: the first summary

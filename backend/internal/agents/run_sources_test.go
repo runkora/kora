@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -49,6 +50,14 @@ func TestAuthorizeRunSources(t *testing.T) {
 		{"atlassian provider accepted", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "KORA-12", Provider: RunSourceProviderAtlassian}}, nil, 1},
 		{"unknown provider refused", serviceCtx(), []RunSource{{Kind: RunSourcePullRequest, URL: srcPR.URL, Label: "PR #12", Provider: "bitbucket"}}, ErrRunSourcesInvalid, 0},
 		{"too many refused", serviceCtx(), tooMany, ErrRunSourcesInvalid, 0},
+		{"new kinds accepted", serviceCtx(), []RunSource{{Kind: RunSourceIssue, URL: srcPR.URL, Label: "KORA-12"}, {Kind: RunSourceThread, URL: srcSlack.URL, Label: "t"}}, nil, 2},
+		{"object accepted", serviceCtx(), []RunSource{withObject(srcPR, "github:github.com/o/r#12", true)}, nil, 1},
+		{"origin refused", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "x", Origin: RunSourceInherited}}, ErrRunSourcesInvalid, 0},
+		{"from_run refused", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "x", FromRun: "run-1"}}, ErrRunSourcesInvalid, 0},
+		{"object without a path refused", serviceCtx(), []RunSource{withObject(srcPR, "github:github.com", true)}, ErrRunSourcesInvalid, 0},
+		{"object of an unknown provider refused", serviceCtx(), []RunSource{withObject(srcPR, "bitbucket:b.org/o/r#1", true)}, ErrRunSourcesInvalid, 0},
+		{"object of kind trigger refused", serviceCtx(), []RunSource{{Kind: RunSourceTrigger, URL: srcPR.URL, Label: "x", Object: &RunObject{Key: "github:github.com/o/r#1", Kind: RunSourceTrigger}}}, ErrRunSourcesInvalid, 0},
+		{"same object collapses", serviceCtx(), []RunSource{withObject(srcPR, "github:github.com/o/r#12", true), withObject(srcSlack, "github:github.com/o/r#12", true)}, nil, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,5 +117,59 @@ func TestSendMessage_Sources(t *testing.T) {
 	bad := []RunSource{{Kind: RunSourcePullRequest, URL: "http://x.example/1", Label: "PR"}}
 	if err := f.run.SendMessage(svc, "run-1", SendMessageRequest{Content: "x", Sources: bad}); !errors.Is(err, ErrRunSourcesInvalid) {
 		t.Errorf("non-https join: err = %v, want ErrRunSourcesInvalid", err)
+	}
+}
+
+// withObject is s about the object key, of the source's kind or pull_request for a trigger.
+func withObject(s RunSource, key string, linkable bool) RunSource {
+	kind := s.Kind
+	if kind == RunSourceTrigger {
+		kind = RunSourcePullRequest
+	}
+	s.Object = &RunObject{Key: key, Kind: kind, Linkable: linkable}
+	return s
+}
+
+func TestMergeRunSources_Origins(t *testing.T) {
+	pr := withObject(srcPR, "github:github.com/o/r#12", true)
+	inherited := pr
+	inherited.Origin, inherited.FromRun, inherited.Label = RunSourceInherited, "run-a", "old label"
+	observed := pr
+	observed.Origin = RunSourceObserved
+
+	got := mergeRunSources([]RunSource{srcSlack, inherited}, []RunSource{observed})
+	if len(got) != 2 || got[1].Origin != RunSourceObserved || got[1].FromRun != "" {
+		t.Errorf("observed over inherited = %+v, want it replaced in place", got)
+	}
+	got = mergeRunSources(got, []RunSource{pr})
+	if got[1].Origin != "" || got[1].Label != "PR #12" {
+		t.Errorf("direct over observed = %+v, want the direct source", got[1])
+	}
+	got = mergeRunSources(got, []RunSource{inherited})
+	if got[1].Origin != "" {
+		t.Errorf("inherited over direct = %+v, want the direct source kept", got[1])
+	}
+}
+
+func TestMergeRunSources_Cap(t *testing.T) {
+	many := func(n int, origin RunSourceOrigin, prefix string) []RunSource {
+		out := make([]RunSource, n)
+		for i := range out {
+			out[i] = RunSource{Kind: RunSourceLink, URL: fmt.Sprintf("https://x.example/%s/%d", prefix, i), Label: "x", Origin: origin}
+		}
+		return out
+	}
+	got := mergeRunSources(many(35, "", "own"), many(20, RunSourceInherited, "inh"))
+	if len(got) != maxInheritedFill {
+		t.Fatalf("inherited fill = %d, want %d", len(got), maxInheritedFill)
+	}
+	got = mergeRunSources(got, many(20, "", "late"))
+	if len(got) != maxRunSourcesPerRun {
+		t.Errorf("own sources past the fill = %d, want %d", len(got), maxRunSourcesPerRun)
+	}
+	// A stored list is kept whole even past the fill.
+	stored := many(45, RunSourceInherited, "a")
+	if got := mergeRunSources(stored, nil); len(got) != 45 {
+		t.Errorf("stored list = %d, want 45", len(got))
 	}
 }

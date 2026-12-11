@@ -82,6 +82,9 @@ func runSources(linked []integrations.LinkedSource) []agentsclient.RunSource {
 	out := make([]agentsclient.RunSource, len(linked))
 	for i, l := range linked {
 		out[i] = agentsclient.RunSource{Kind: l.Kind, URL: l.URL, Label: l.Label, Provider: l.Provider}
+		if o := l.Object; o != nil {
+			out[i].Object = &agentsclient.RunObject{Key: o.Key(), Kind: string(o.Kind), Ref: o.Ref, Linkable: o.Linkable, ExternalID: o.ExternalID}
+		}
 	}
 	return out
 }

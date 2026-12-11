@@ -70,7 +70,8 @@ func TestIngest_SlackStartCarriesSourceLink(t *testing.T) {
 	if !ok {
 		t.Fatal("no run was started")
 	}
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://app.slack.com/client/T1/C1/thread/C1-1700000000.000100", Label: "Slack thread", Provider: "slack"}}
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://app.slack.com/client/T1/C1/thread/C1-1700000000.000100", Label: "Slack thread", Provider: "slack",
+		Object: &agentsclient.RunObject{Key: "slack:T1/C1/1700000000.000100", Kind: "thread", Linkable: true}}}
 	if !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v, want %+v", call.sources, want)
 	}

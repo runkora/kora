@@ -10,7 +10,7 @@ var (
 	errSpanAuthorizeTriggerAttribution    = errors.New("authorize trigger attribution")
 	errSpanAuthorizeRunSources            = errors.New("authorize run sources")
 	errSpanAuthorizeRunEvent              = errors.New("authorize run event")
-	errSpanAppendRunSources               = errors.New("append run sources")
+	errSpanLinkRun                        = errors.New("link run")
 	errSpanBindRefused                    = errors.New("bind refused")
 	errSpanBindPoolPod                    = errors.New("bind pool pod")
 	errSpanCheckPoolProvenance            = errors.New("check pool provenance")
