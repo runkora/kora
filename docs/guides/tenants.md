@@ -100,7 +100,7 @@ spec:
 
 `limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. A limit of `0` refuses every create. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
 
-`placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`.
+`placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`. `poolSize` is at most `1000`, each toleration needs a `key`, and a node selector holds at most 32 entries. The operator ignores a node selector with an invalid label key or value and reports it in the `PlacementValid` condition. The tenant then keeps the install-wide placement.
 
 `scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
 

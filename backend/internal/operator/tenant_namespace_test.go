@@ -234,3 +234,45 @@ func TestRegistryMarksRefusedTenantAndOwnerResolves(t *testing.T) {
 		t.Errorf("TenantForNamespace(shared) = %q, %v; want acme", got, ok)
 	}
 }
+
+func TestRegistryLeavesOutAnInvalidPlacement(t *testing.T) {
+	t0 := time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	bad := tenantAt("acme", "", t0)
+	bad.Spec.Placement = &declarative.Placement{NodeSelector: map[string]string{"bad key": "a"}}
+	good := tenantAt("beta", "", t0.Add(time.Hour))
+	good.Spec.Placement = &declarative.Placement{NodeSelector: map[string]string{"topology.kubernetes.io/zone": "a"}}
+
+	out, err := (&TenantRegistry{}).buildRegistryYAML([]KoraTenant{bad, good})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg registryFile
+	if err := sigsyaml.Unmarshal([]byte(out), &reg); err != nil {
+		t.Fatal(err)
+	}
+	if reg.Tenants[0].Placement != nil {
+		t.Errorf("invalid placement kept: %+v", reg.Tenants[0].Placement)
+	}
+	if reg.Tenants[1].Placement == nil {
+		t.Error("valid placement dropped")
+	}
+}
+
+func TestPlacementRefusal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		p    *declarative.Placement
+		want bool
+	}{
+		"unset":                {nil, false},
+		"valid":                {&declarative.Placement{NodeSelector: map[string]string{"kora.io/pool": "dedicated-1", "disk": ""}}, false},
+		"key with space":       {&declarative.Placement{NodeSelector: map[string]string{"bad key": "a"}}, true},
+		"key with two slashes": {&declarative.Placement{NodeSelector: map[string]string{"a/b/c": "a"}}, true},
+		"value with space":     {&declarative.Placement{NodeSelector: map[string]string{"pool": "a b"}}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := placementRefusal(tc.p) != ""; got != tc.want {
+				t.Errorf("refused = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

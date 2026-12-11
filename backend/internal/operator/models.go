@@ -203,6 +203,7 @@ const (
 	ConditionRegistryUpdated        = "RegistryUpdated"
 	ConditionPrerequisitesSatisfied = "PrerequisitesSatisfied"
 	ConditionEmailDomainsValid      = "EmailDomainsValid"
+	ConditionPlacementValid         = "PlacementValid"
 )
 
 // Tenant phase values.

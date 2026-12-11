@@ -115,16 +115,26 @@ type SandboxSizeCap struct {
 //
 // +kubebuilder:object:generate=true
 type Placement struct {
-	// NodeSelector selects the nodes the tenant's pods may run on.
+	// NodeSelector selects the nodes the tenant's pods may run on. The CRD
+	// bounds the size of each key and value; the operator checks that they
+	// are valid label keys and values and reports a refusal in the tenant's
+	// PlacementValid condition.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) > 0 && size(k) <= 317 && size(self[k]) <= 63)",message="nodeSelector keys must be 1 to 317 characters and values at most 63."
 	// +optional
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
 
-	// Tolerations let the tenant's pods run on tainted nodes.
+	// Tolerations let the tenant's pods run on tainted nodes. Each one names
+	// a key: a toleration with no key would tolerate every taint, including
+	// the taints that reserve nodes for other tenants.
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:XValidation:rule="self.all(t, has(t.key) && size(t.key) > 0)",message="every toleration must set a key."
 	// +optional
 	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 
 	// PoolSize is the number of pool pods kept for the tenant's agents.
 	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000
 	// +optional
 	PoolSize *int32 `json:"poolSize,omitempty"`
 
