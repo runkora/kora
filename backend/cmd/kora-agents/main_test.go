@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,28 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 )
+
+func TestRequirePlatformURLs(t *testing.T) {
+	if err := requirePlatformURLs("http://policy", "http://events", "http://triggers"); err != nil {
+		t.Fatalf("all set: %v", err)
+	}
+	for _, tc := range []struct {
+		name                     string
+		policy, events, triggers string
+		key                      string
+	}{
+		{"policy", "", "http://events", "http://triggers", "platform.policyServiceURL"},
+		{"events", "http://policy", "", "http://triggers", "platform.eventsURL"},
+		{"triggers", "http://policy", "http://events", "", "platform.triggersURL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := requirePlatformURLs(tc.policy, tc.events, tc.triggers)
+			if !errors.Is(err, errPlatformURLRequired) || !strings.Contains(err.Error(), tc.key) {
+				t.Errorf("err = %v, want %s required", err, tc.key)
+			}
+		})
+	}
+}
 
 // stubSlugLister is the whole repository surface scope registration uses.
 type stubSlugLister struct {

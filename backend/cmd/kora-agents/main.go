@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -204,19 +205,39 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *stor
 	return db, rc, nil
 }
 
+// errPlatformURLRequired reports a service URL the platform section must set.
+var errPlatformURLRequired = errors.New("platform url is required")
+
+// requirePlatformURLs refuses to start without the URLs of the services
+// kora-agents depends on. The policy service URL is required for the same
+// reason as in the identity service: an empty value used to mean "skip grant
+// management", so agent types provisioned with no grants written and this
+// service never published its routes. Under fail-closed Layer 1 enforcement an
+// unregistered route denies every request, so a blank string took out both
+// grant management and the entire agents API, silently. The events URL feeds
+// the run streams, and the triggers URL feeds the triggers count in the usage
+// status, where an empty value would fail that count on every pass with only a
+// warning. The chart sets all three.
+func requirePlatformURLs(policyServiceURL, eventsURL, triggersURL string) error {
+	for _, u := range []struct{ key, value string }{
+		{"platform.policyServiceURL", policyServiceURL},
+		{"platform.eventsURL", eventsURL},
+		{"platform.triggersURL", triggersURL},
+	} {
+		if u.value == "" {
+			return fmt.Errorf("%s is required: %w", u.key, errPlatformURLRequired)
+		}
+	}
+	return nil
+}
+
 func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, blocklist mw.JTIBlocklist, eval policy.Evaluator, idClient *identityclient.Client, selfToken func(context.Context) (string, error), metrics *platformmetrics.Bootstrap, b brand.Brand) (*http.Server, *agents.PostgresRepository, *agents.AgentTypeService, *agents.RunService, *agents.DraftService, *agents.Scaler, error) {
 	apiServer := api.NewAPI(ctx, logger)
 
 	cfg := agentsConfig.Current
 
-	// Required for the same reason as the identity service. An empty value used
-	// to mean "skip grant management", so agent types would provision with no
-	// grants written, and initScopeRegistration returned nil, so this service
-	// never published its routes. Under fail-closed Layer 1 enforcement an
-	// unregistered route denies every request, so a blank string took out both
-	// grant management and the entire agents API, silently.
-	if cfg.Platform.PolicyServiceURL == "" {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("platform.policyServiceURL is required")
+	if err := requirePlatformURLs(cfg.Platform.PolicyServiceURL, cfg.Platform.EventsURL, cfg.Platform.TriggersURL); err != nil {
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	pc := policyclient.NewClient(cfg.Platform.PolicyServiceURL, selfToken, logger)
 
@@ -316,9 +337,6 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	}, logger)
 
 	// Each replica reads the run changes of every tenant for the run streams open on it.
-	if cfg.Platform.EventsURL == "" {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("platform.eventsURL is required")
-	}
 	feed := agents.NewRunFeed(eventsclient.NewClient(cfg.Platform.EventsURL, selfToken, logger), repo, logger)
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)

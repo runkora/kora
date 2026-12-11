@@ -18,30 +18,32 @@ type Usage struct {
 	Used int64 `json:"used"`
 	// Limit is the ceiling Used was measured against.
 	Limit int64 `json:"limit"`
-	// Level is the highest of 0, 50, 80 and 100 that Used has reached of Limit.
+	// Level is the highest of 0 and the Levels that Used has reached of Limit.
 	Level int32 `json:"level"`
 	// UpdatedAt is when kora-agents last wrote the entry.
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Level returns the highest threshold, from 0, 50, 80 and 100, that used has
-// reached of max. A limit of 0 or less refuses every create, so it is always at
-// 100. The arithmetic is integer, as in Crossed.
+// Level returns the highest of 0 and the Levels that used has reached of max,
+// so the level in the usage status is the one the limit events fire at. A limit
+// of 0 or less refuses every create, so it is always at the highest level. The
+// arithmetic is integer, as in Crossed.
 func Level(used, max int64) int32 {
 	if max <= 0 {
-		return 100
+		return percent(Levels[len(Levels)-1])
 	}
-	// Integer arithmetic keeps the test exact: use*100 >= level*max.
-	switch {
-	case used*100 >= 100*max:
-		return 100
-	case used*100 >= 80*max:
-		return 80
-	case used*100 >= 50*max:
-		return 50
+	for i := len(Levels) - 1; i >= 0; i-- {
+		// Integer arithmetic keeps the test exact: use*100 >= level*max.
+		if used*100 >= int64(Levels[i])*max {
+			return percent(Levels[i])
+		}
 	}
 	return 0
 }
+
+// percent narrows a level to the int32 of the usage status. A level is a
+// percentage, so the clamp changes nothing for a valid one.
+func percent(level int) int32 { return int32(min(max(level, 0), 100)) }
 
 // UsageComponent is the SYSTEM principal that reads the count endpoints, from
 // its SPIFFE ID /system/kora-agents.
