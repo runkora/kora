@@ -258,39 +258,12 @@ func marshalMessage(msg *anthropic.Message) (json.RawMessage, error) {
 //
 //	{"type":"error","error":{"type":"<errType>","message":"<message>"}}
 //
-// It mirrors api.ErrorResponse for span attributes and logging so error signals
-// are consistent across observability tooling. Using the Anthropic wire format
-// (rather than the platform's generic format) ensures clients that speak the
-// Messages API can parse the error without special-casing the proxy layer.
+// It records the span attributes and the log line through api.RecordError, as
+// api.ErrorResponse does, so error signals are consistent across observability
+// tooling. Clients that speak the Messages API parse the Anthropic wire format
+// without special-casing the proxy layer.
 func (c *Controller) writeAnthropicError(ctx context.Context, w http.ResponseWriter, apiErr *api.APIError, underlying error) {
-	span := trace.SpanFromContext(ctx)
-	span.SetAttributes(
-		observability.ErrorCodeKey.String(apiErr.Code),
-		observability.ErrorMessageKey.String(apiErr.Message),
-		semconv.HTTPResponseStatusCode(apiErr.StatusCode),
-	)
-	if apiErr.StatusCode >= 500 {
-		span.SetAttributes(semconv.ErrorTypeKey.String(apiErr.Code))
-	}
-	if underlying != nil {
-		span.RecordError(underlying)
-	}
-
-	fields := []logging.Field{
-		{Key: "status", Value: apiErr.StatusCode},
-		{Key: "code", Value: apiErr.Code},
-		{Key: "message", Value: apiErr.Message},
-	}
-	if underlying != nil {
-		fields = append(fields, logging.Field{Key: "error", Value: underlying.Error()})
-	}
-	switch {
-	case api.IsQuiet(underlying):
-	case apiErr.StatusCode >= 500:
-		c.logger.Error(ctx, "anthropic dialect error", fields...)
-	default:
-		c.logger.Warn(ctx, "anthropic dialect error", fields...)
-	}
+	api.RecordError(ctx, c.logger, apiErr, underlying)
 
 	body := map[string]any{
 		"type": "error",
