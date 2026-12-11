@@ -41,6 +41,7 @@ type agentWriter interface {
 	CreateAgentType(ctx context.Context, req CreateAgentTypeRequest) (*AgentType, error)
 	UpdateAgentType(ctx context.Context, req UpdateAgentTypeRequest) (*AgentType, error)
 	DeleteAgentType(ctx context.Context, id string) error
+	ReconcileGrant(ctx context.Context, at AgentType) error
 }
 
 // ── Environment ─────────────────────────────────────────────────────────────
@@ -173,7 +174,7 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 		return nameConflictResult("agent", item.Name), nil
 	}
 	if row != nil && row.ResourceGeneration == item.Generation && row.Repository == item.Repository && slices.Equal(row.Environments, envs) {
-		return agentResult(row), nil
+		return a.reconcileGrant(ctx, item.Name, row)
 	}
 
 	create := agentCreateRequest(item.Name, spec, envs)
@@ -184,6 +185,22 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 		at, err = a.writer.UpdateAgentType(ctx, agentUpdateRequest(row.ID, create))
 	}
 	return agentWriteResult(item.Name, at, err)
+}
+
+// reconcileGrant re-applies the grant of an unchanged declared agent, so a scope that returned
+// to the vocabulary is restored without an Agent change. A scope still missing leaves the agent
+// Pending with a message that names it. Only an active row has a grant.
+func (a *AgentApplier) reconcileGrant(ctx context.Context, name string, row *AgentType) (declarative.Result, error) {
+	if row.State != AgentTypeStateActive {
+		return agentResult(row), nil
+	}
+	if err := a.writer.ReconcileGrant(ctx, *row); err != nil {
+		if errors.Is(err, policyclient.ErrScopeNotInVocabulary) {
+			return declarative.Result{Outcome: declarative.OutcomePending, ID: row.ID, Message: err.Error()}, nil
+		}
+		return declarative.Result{}, fmt.Errorf("apply agent %q: %w", name, err)
+	}
+	return agentResult(row), nil
 }
 
 // agentWriteResult maps the outcome of an agent create or update to the apply result.
