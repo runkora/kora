@@ -3,6 +3,7 @@ package sessionmanager
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -124,7 +125,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			status = acp.ToolCallStatusPending // the spec's default for a new call
 		}
 		kind := c.Kind
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: &c.Title, Kind: &kind, Status: &status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
+		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: acp.PatchSet(c.Title), Kind: acp.PatchSet(kind), Status: acp.PatchSet(status), RawInput: acpPatchIfSet(c.RawInput), RawOutput: acpPatchIfSet(c.RawOutput), Content: acpPatchIfSet(c.Content), Meta: acpPatchIfSet(c.Meta)}, parent)
 	case u.ToolCallUpdate != nil:
 		c := u.ToolCallUpdate
 		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
@@ -165,8 +166,8 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 	c.carry(u)
 	view := t.view(c, u)
 	var status acp.ToolCallStatus
-	if u.Status != nil {
-		status = *u.Status
+	if v, ok := u.Status.Value(); ok {
+		status = v
 	}
 	if c.done || status == acp.ToolCallStatusPending {
 		return
@@ -197,21 +198,21 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 // input of a call. The first title names the tool; OpenCode retitles a shell
 // call with its command once the input arrives.
 func (c *acpToolCall) carry(u acp.ToolCallUpdate) {
-	if u.Title != nil && c.title == "" {
-		c.title = *u.Title
+	if v, ok := u.Title.Value(); ok && c.title == "" {
+		c.title = v
 	}
-	if u.Kind != nil && c.kind == "" {
-		c.kind = *u.Kind
+	if v, ok := u.Kind.Value(); ok && c.kind == "" {
+		c.kind = v
 	}
-	claude, _ := u.Meta["claudeCode"].(map[string]any)
+	claude, _ := acpMeta(u)["claudeCode"].(map[string]any)
 	if n, _ := claude["toolName"].(string); n != "" {
 		c.name = n
 	}
 	if p, _ := claude["parentToolUseId"].(string); p != "" {
 		c.parent = p
 	}
-	if hasACPInput(u.RawInput) {
-		c.input = u.RawInput
+	if in := acpRaw(u.RawInput); hasACPInput(in) {
+		c.input = in
 	}
 }
 
@@ -397,4 +398,63 @@ func toolResultText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// acpPatchIfSet is a set Patch for a non-nil value and an unset one otherwise,
+// so a missing field stays distinguishable from a present one.
+func acpPatchIfSet[T any](v T) acp.Patch[T] {
+	if any(v) == nil || reflect.ValueOf(v).IsNil() {
+		return acp.Patch[T]{}
+	}
+	return acp.PatchSet(v)
+}
+
+// acpRaw decodes a raw JSON patch to the generic value, nil when it is unset,
+// null or not valid JSON.
+func acpRaw(p acp.Patch[json.RawMessage]) any {
+	b, ok := p.Value()
+	if !ok || len(b) == 0 {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(b, &v); err != nil {
+		return nil
+	}
+	return v
+}
+
+// acpMeta is the _meta map of an update with each value decoded, nil when it has none.
+func acpMeta(u acp.ToolCallUpdate) map[string]any {
+	m, _ := u.Meta.Value()
+	return acpMetaValues(m)
+}
+
+// acpMetaValues decodes each value of a _meta map, skipping any that is not valid JSON.
+func acpMetaValues(m acp.Meta) map[string]any {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, raw := range m {
+		var v any
+		if json.Unmarshal(raw, &v) == nil {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// acpNewMeta encodes values as a _meta map, nil when there are none or one does not encode.
+func acpNewMeta(values map[string]any) acp.Meta {
+	m, err := acp.NewMeta(values)
+	if err != nil {
+		return nil
+	}
+	return m
+}
+
+// acpContent is the content blocks of an update, nil when it has none.
+func acpContent(u acp.ToolCallUpdate) []acp.ToolCallContent {
+	c, _ := u.Content.Value()
+	return c
 }
