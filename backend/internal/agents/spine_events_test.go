@@ -97,24 +97,24 @@ func TestActivityEvent_Entities(t *testing.T) {
 
 func TestMessageEvent(t *testing.T) {
 	run := Run{ID: uuid.NewString(), TenantID: "t1"}
-	if e := messageEvent(run, nil).Entity.(events.RunPayload); e.SenderTriggerID != "" {
+	if e := messageEvent(run, nil, nil).Entity.(events.RunPayload); e.SenderTriggerID != "" {
 		t.Errorf("sender_trigger_id = %q, want empty", e.SenderTriggerID)
 	}
-	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}).Entity.(events.RunPayload); e.SenderTriggerID != "trg" {
+	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}, nil).Entity.(events.RunPayload); e.SenderTriggerID != "trg" {
 		t.Errorf("sender_trigger_id = %q, want trg", e.SenderTriggerID)
 	}
 
 	// The joining delivery's sender has its own fields. The started_by fields keep the run's starter.
 	run.StartedBy = &StartedByTrigger{TriggerID: "trg-0", Sender: &RunSender{ExternalID: "1", UserID: "usr-0", Match: "link"}}
 	joined := &StartedByTrigger{TriggerID: "trg", Sender: &RunSender{ExternalID: "U2", UserID: "usr-2", Match: "email", Provider: "slack"}}
-	e := messageEvent(run, joined).Entity.(events.RunPayload)
+	e := messageEvent(run, joined, nil).Entity.(events.RunPayload)
 	if e.StartedByUserID != "usr-0" || e.SenderExternalID != "1" || e.SenderMatch != "link" {
 		t.Errorf("starter fields = %q %q %q, want the run's starter", e.StartedByUserID, e.SenderExternalID, e.SenderMatch)
 	}
 	if e.MessageSenderExternalID != "U2" || e.MessageSenderUserID != "usr-2" || e.MessageSenderMatch != "email" || e.MessageSenderProvider != "slack" {
 		t.Errorf("message sender fields = %+v, want the joining delivery's sender", e)
 	}
-	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}).Entity.(events.RunPayload); e.MessageSenderExternalID != "" || e.MessageSenderMatch != "" {
+	if e := messageEvent(run, &StartedByTrigger{TriggerID: "trg"}, nil).Entity.(events.RunPayload); e.MessageSenderExternalID != "" || e.MessageSenderMatch != "" {
 		t.Errorf("a message with no sender has message sender fields: %+v", e)
 	}
 }
@@ -288,6 +288,11 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	env := Environment{ID: "env-1", Slug: "go", Name: "Go", SandboxImage: "img", Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "5Gi"}}
 	grader := Grader{ID: "g1", TenantID: "t1", Name: "reviews", AgentTypeID: "a1", AgentSlug: "reviewer", Description: "d", MinPassRate: new(90), CurrentVersion: "v1"}
 	failed, _ := stateEvent(RunStateActive, run, events.RunErrorSandboxLost)
+	linked := run
+	linked.LinkChainID = uuid.NewString()
+	inherited := withObject(srcRepo, "github:github.com/o/r", false)
+	inherited.Origin, inherited.FromRun = RunSourceInherited, uuid.NewString()
+	linked.Sources = []RunSource{withObject(srcPR, "github:github.com/o/r#12", true), inherited, srcSlack}
 	warned, _ := activityEvent(Run{ID: run.ID, TenantID: "t1", State: RunStateActive},
 		RunEvent{EventType: "guardrail_warning", Payload: []byte(`{"kind":"repeated_call","count":5,"tool":"Bash"}`)})
 	errored, _ := activityEvent(Run{ID: run.ID, TenantID: "t1", State: RunStateActive},
@@ -295,7 +300,8 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	ready, _ := activityEvent(run, RunEvent{EventType: "sandbox_status", Payload: []byte(`{"phase":"egress_ready"}`)})
 	skipped, _ := activityEvent(run, RunEvent{EventType: "sandbox_status", Payload: []byte(`{"phase":"egress_skipped"}`)})
 	for _, ev := range []events.Event{
-		failed, warned, errored, ready, skipped, sandboxDeletedEvent(run), messageEvent(run, &StartedByTrigger{TriggerID: "trg"}),
+		failed, warned, errored, ready, skipped, sandboxDeletedEvent(run), messageEvent(run, &StartedByTrigger{TriggerID: "trg"}, []RunSource{srcPR}),
+		createdEvent(linked), linkedEvent(linked, runLink{chainID: linked.LinkChainID, merged: []string{uuid.NewString()}, objects: linked.Sources[:1]}),
 		agentEvent(events.AgentUpdated, at, nil), environmentEvent(events.EnvironmentUpdated, env, nil),
 		graderEvent(events.GraderUpdated, grader, nil),
 	} {

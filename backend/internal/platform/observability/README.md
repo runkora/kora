@@ -17,12 +17,14 @@ import "github.com/runkora/kora/backend/internal/platform/observability"
 
 func main() {
     ctx := context.Background()
-    
+    logger := logging.NewLogger()
+
     // Service name and version are the binary's; the rest comes from config.
-    shutdown, err := observability.Setup(ctx, observability.Config{
+    shutdown, _, err := observability.Setup(ctx, observability.Config{
         ServiceName:    "my-service",
         ServiceVersion: version,
         Environment:    config.Environment(),
+        Logger:         logger,
     })
     if err != nil {
         log.Fatalf("Failed to setup observability: %v", err)
@@ -42,13 +44,17 @@ func main() {
 
 The package loads the `internal/platform/observability` config module: `config/base.yaml`, the `{APP_ENV}.yaml` overlay and the file the chart renders at `/etc/kora/config/internal/platform/observability.yaml`. `APP_ENV` defaults to `production` and also sets the `deployment.environment.name` attribute.
 
-*   **`otlpEndpoint`:** The OTLP collector URL (e.g., `http://localhost:4317`). The scheme sets plaintext or TLS.
 *   **`samplingRate`:** The fraction of root spans sampled (0.0 to 1.0).
 *   **`logFormat`:** `console` or `json`.
+*   **`tenantOtlpEndpoint`:** The collector tenant pods export to. Without it a process uses its own `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
-`KORA_OTLP_ENDPOINT` and `KORA_SAMPLING_RATE` override the first two for the session-manager and identity-proxy containers that kora-agents and the operator build.
+`KORA_SAMPLING_RATE` overrides the sampling rate for the session-manager and identity-proxy containers that kora-agents and the operator build.
 
-Service name and version are not environment variables: each binary passes them in its `Config`.
+OTLP export follows the OpenTelemetry SDK environment variables. `OTEL_EXPORTER_OTLP_ENDPOINT` sets the collector, and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` override it per signal. `OTEL_EXPORTER_OTLP_PROTOCOL` and its per-signal forms select `grpc` or `http/protobuf`. The default is `http/protobuf`. An unsupported protocol is logged and ignored. The OTLP exporters read the endpoint, headers and TLS settings themselves. A signal exports over OTLP only when an endpoint is set.
+
+`OTEL_METRICS_EXPORTER` selects the metric exporters: `otlp`, `prometheus`, `console`, `none`, or a comma-separated list. Names are case-insensitive. The default is `otlp`. An unknown name is logged and ignored. A value with no known name means `otlp`. `none` alone selects no exporter, and in a list it is ignored.
+
+Each binary passes its service name and version in its `Config`. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` override them as the OpenTelemetry SDK specification defines. `service.instance.id` is a random UUID unless `OTEL_RESOURCE_ATTRIBUTES` sets it. `Setup` returns the resource and `SetupMetrics` takes it. Traces and metrics share one resource.
 
 ## Behavior by Environment
 
@@ -59,7 +65,7 @@ Service name and version are not environment variables: each binary passes them 
 - Best for local development and debugging
 
 ### Production Mode (`APP_ENV=production`)
-- **With OTLP endpoint**: Exports traces to collector via gRPC
+- **With OTLP endpoint**: Exports traces to the collector over OTLP, with `grpc` or `http/protobuf`
 - **Without OTLP endpoint**: No-op mode (logs work, traces not exported)
 - Allows deployment without observability backend
 - Add OTLP endpoint when ready for centralized tracing
@@ -79,8 +85,9 @@ go run ./cmd/identity/main.go
 ## Example: Production with OTLP Collector
 
 ```bash
-# Export to a local OTEL collector: set otlpEndpoint: http://localhost:4317
-# in /etc/kora/config/internal/platform/observability.yaml
+# Export to a local OTEL collector
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 export APP_ENV=production
 go run ./cmd/identity/main.go
 
@@ -112,10 +119,9 @@ The observability package works seamlessly with `internal/platform/logging`:
 ```go
 func main() {
     ctx := context.Background()
-    shutdown, _ := observability.SetupFromEnv(ctx)
-    defer shutdown(ctx)
-    
     logger := logging.NewLogger()
+    shutdown, _, _ := observability.Setup(ctx, observability.Config{ServiceName: "my-service", Logger: logger})
+    defer shutdown(ctx)
     
     // Create span
     tracer := otel.Tracer("github.com/runkora/kora/backend/internal/myfeature")

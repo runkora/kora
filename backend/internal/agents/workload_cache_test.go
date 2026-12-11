@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -26,13 +28,24 @@ func cacheProvisioner(client *fake.Clientset) *K8sProvisioner {
 		workloads: newWorkloadCache(client, agentTypeLabel), pool: newWorkloadCache(client, poolLabel)}
 }
 
-// cachedProvisioner is a provisioner over client whose caches have synced.
+// cacheInformers is how many informers SyncWorkloadCache starts: bound pods, pool pods and pool Deployments.
+const cacheInformers = 3
+
+// cachedProvisioner is a provisioner over client whose caches have synced and are watching.
+// A cache reports synced after its List, and the fake drops a write made before the informer's Watch,
+// so it also waits for every informer's Watch. The fake registers the watcher in the same locked call.
 func cachedProvisioner(t *testing.T, client *fake.Clientset) *K8sProvisioner {
 	t.Helper()
+	var watches atomic.Int32
+	client.PrependWatchReactor("*", func(k8stesting.Action) (bool, watch.Interface, error) {
+		watches.Add(1)
+		return false, nil, nil
+	})
 	p := cacheProvisioner(client)
 	if err := p.SyncWorkloadCache(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	waitCached(t, func() bool { return watches.Load() >= cacheInformers })
 	return p
 }
 

@@ -39,12 +39,11 @@ type RunRepository interface {
 	// CreateRun inserts a pending run. When the run carries a trigger and delivery id
 	// and a run with the same (tenant, trigger, delivery) exists, it inserts nothing
 	// and reports inserted=false.
-	CreateRun(ctx context.Context, r Run) (inserted bool, err error)
+	// A run with sources is linked, and a failed link is returned as linkErr with the run still created.
+	CreateRun(ctx context.Context, r Run) (inserted bool, linkErr error, err error)
 	// GetRunByDelivery returns the run started for a trigger delivery, or ErrNotFound.
 	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID string) (*Run, error)
 	GetRun(ctx context.Context, id string) (*Run, error)
-	// AppendRunSources adds sources to the run, skipping any whose URL it already has.
-	AppendRunSources(ctx context.Context, runID string, sources []RunSource) error
 	// ListRuns returns up to q.Limit runs in q.Scope, newest first, after q.After.
 	ListRuns(ctx context.Context, tenantID string, q RunListQuery) ([]Run, error)
 	// RunUsageTotals returns the inference totals of the given runs in one
@@ -109,7 +108,12 @@ type RunRepository interface {
 
 	// ── Messages ──────────────────────────────────────────────────────────────
 
-	AppendRunMessage(ctx context.Context, m RunMessage) error
+	// AppendRunMessage records the message and links the run with the message's sources.
+	// A failed link is returned as linkErr with the message still recorded.
+	AppendRunMessage(ctx context.Context, m RunMessage) (linkErr error, err error)
+	// LinkRunSources adds sources to a run of the tenant and links it. A failed
+	// link is returned as linkErr with the sources still recorded.
+	LinkRunSources(ctx context.Context, tenantID, runID string, sources []RunSource) (linkErr error, err error)
 }
 
 // DraftRepository is the persistence interface for agent type draft operations.

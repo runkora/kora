@@ -80,12 +80,13 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
-            {{- include "kora.platformEnv" (dict "root" $ "name" "agents" "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
+            {{- include "kora.telemetryEnv" (dict "root" $ "name" "agents") | nindent 12 }}
+            {{- include "kora.platformEnv" (dict "root" $ "name" "agents" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: http
               containerPort: 8080
               protocol: TCP
-            {{- if .Values.global.metrics.enabled }}
+            {{- if include "kora.metricsPrometheus" $ }}
             - name: http-metrics
               containerPort: {{ .Values.global.metrics.port | default 9464 }}
               protocol: TCP

@@ -94,4 +94,8 @@ spec:
 
 Other keys under `config` are rejected. The connection grants `connection:<name>:read` for `GET` and `HEAD` and `connection:<name>:write` for `POST`, `PUT`, `PATCH` and `DELETE`. On a connection with `gitBasicUser`, a git fetch or clone needs `read`, and a git push needs `write`. To rotate the token, update the Secret.
 
+### slack_bot
+
+Holds the bot token of a Slack [integration](integrations.md) that sets `slack.botTokenRef`, for kora's own components. The cluster refuses a `slack_bot` connection declared on its own. It serves no host and has no actions, and an agent connector on it grants nothing: agents reach Slack through the Slack MCP server.
+
 See [connectivity](../architecture/connectivity.md) and [egress gateway](../architecture/egress-gateway.md) for how credentials are brokered.

@@ -81,11 +81,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Restores the module cache the backend Lint job saves. setup-go's own cache stored a second copy of it.
       - if: matrix.language == 'go'
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+        uses: ./.github/actions/go-toolchain
 
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:

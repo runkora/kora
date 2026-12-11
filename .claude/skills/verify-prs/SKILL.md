@@ -93,8 +93,8 @@ with the user first; ~20-40 min):
 ```bash
 make dev-cluster-down && make dev-cluster && make cluster-platform && make cluster-deploy
 ```
-Infra (Postgres/Redis/Dex) runs in docker-compose; k3d services reach it over the shared
-network. `make cluster-restore` only re-pushes images after a restart — it won't fix DNS/SPIRE.
+Infra (Postgres/Redis/Dex and the image registry) runs in docker-compose; k3d services reach it over the shared
+network, and images survive a cluster rebuild.
 
 ### 3b. Authenticate
 ```bash
@@ -149,12 +149,10 @@ Sound feature, mechanical blocker → fix on the branch and push:
 - **Missing tests** — extract inline logic into a pure helper and unit-test it (vitest /
   Go table tests) rather than a fragile full-render test. Tests are mandated for new code.
 - **Flaky CI** — `gh run rerun <run-id> --failed`.
-- **Commit discipline — the `make check` pre-commit hook reformats AFTER staging.** A
-  committed file can be unformatted while your local tree is clean, so CI's `prettier --check`
-  / `gofmt -l` fails (`Frontend / Frontend Check`). **Format-then-stage:**
-  `cd frontend && pnpm exec prettier --write .` and `cd backend && make fmt`, *then* `git add`.
-  After committing, `git status`; if a just-committed file shows modified again, that's the
-  post-hook reformat — commit it too. (`go fix` similarly modernises, e.g. `Split`→`SplitSeq`.)
+- **Commit discipline: the `make check` pre-commit hook does not reformat files.**
+  It fails on unformatted Go or frontend files and an untidy `go.mod`. CI fails on pending `go fix` changes.
+  It checks the working tree, not the index. Stage whole files.
+  **Format-then-stage:** `make fmt`, `make frontend-fmt`, `make tidy` and `make fix`, *then* `git add`.
 - Push to the **PR's branch** (`git push origin <headRefName>`), then **watch CI to green**
   — `gh pr checks N`; confirm the run's `headSha` matches HEAD (don't trust a stale run).
 - No Claude attribution in commit messages.
@@ -198,14 +196,14 @@ ones** (cite exact lines), then re-run CI to green.
 | Postgres | `docker exec kora-postgres psql -U kora -d kora -c "…"` |
 | Frontend URL | `https://local.runkora.io` |
 | CI failure log / re-run | `gh run view <run-id> --log-failed` · `gh run rerun <run-id> --failed` |
-| Quality gate | `make check` (backend) · `cd frontend && pnpm lint && pnpm tsc --noEmit` |
+| Quality gate | `make check` before each commit: fast and partial · green CI is the full gate · `make check-all` runs every check locally |
 
 ## Hard-won gotchas (do not relearn these)
 
 1. **CI green ≠ working** — verify real behaviour before calling an agent PR done.
 2. **`make redeploy-*` uses the default kube context** — switch to `k3d-kora-local` first.
 3. **Stale k3d after restart → rebuild, don't debug** (CrashLoop + DNS/SPIRE errors).
-4. **Pre-commit hook reformats after staging** → format-then-stage, or commit the reformat.
+4. **Pre-commit hook verifies formatting and does not fix it** → format-then-stage.
 5. **The static/CI lint count is incomplete** — run the full `golangci-lint` / `tsc` yourself.
 6. **Bot review "blockers" are often false positives** — verify each against the code.
 7. **Tokens expire (~15 min)** — `make auth-refresh-k3d`; re-establish port-forwards after pod restarts.

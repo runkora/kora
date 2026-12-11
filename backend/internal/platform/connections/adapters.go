@@ -31,6 +31,9 @@ const (
 	AdapterGitHubApp        = "github_app"
 	AdapterKubernetesBearer = "kubernetes"
 	AdapterAPIKey           = "apikey"
+	// AdapterSlackBot holds a Slack integration's bot token for kora's own
+	// components. It serves the mint endpoint only and classifies no agent request.
+	AdapterSlackBot = "slack_bot"
 )
 
 // Action vocabulary, shared by the gateway adapters (which classify requests
@@ -215,6 +218,8 @@ var registry = map[string]adapterMeta{
 		// kubernetes. See ErrBaseHostMustBeHostname.
 		requiresHostname: true,
 	},
+	// A slack_bot connection has no grantable action and serves no egress host.
+	AdapterSlackBot: {actions: []ActionMeta{}},
 }
 
 // githubEgressHosts returns the hosts a GitHub App connection must reach. For

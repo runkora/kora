@@ -34,7 +34,7 @@ type Mux struct {
 
 	// metricsMiddleware is applied per-route, inside RoutePattern, so it can
 	// actually read the route the request matched. See HandleWithMiddleware.
-	// Nil when the binary has no meter wired (metrics disabled).
+	// Nil when the binary does not call metrics.Setup.
 	metricsMiddleware mw.MiddlewareHandler
 
 	// health is the handler a controller registered for "GET /health", if any.

@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/sdk/resource"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -14,27 +16,37 @@ import (
 
 // Bootstrap owns one service's full metrics pipeline: the OTel meter
 // instruments are built on, the per-route HTTP metrics middleware, and (when
-// cfg.Enabled) the dedicated Prometheus-scrape *http.Server. Every
-// cmd/{service}/main.go wires these through Setup, Middleware, Start and
+// OTEL_METRICS_EXPORTER names prometheus) the dedicated Prometheus-scrape
+// *http.Server. Every cmd/{service}/main.go wires these through Setup, Middleware, Start and
 // Shutdown instead of each re-deriving the OTel/Prometheus plumbing. See
 // docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
 type Bootstrap struct {
 	meter      metric.Meter
 	middleware mw.MiddlewareHandler
-	srv        *http.Server // nil when cfg.Enabled is false
+	srv        *http.Server // nil without the Prometheus exporter
 	shutdown   func(context.Context) error
 }
 
-// Setup builds the OTel metrics pipeline (OTLP when a collector is
-// configured per obsCfg, Prometheus when cfg.Enabled) and the per-route HTTP
-// metrics middleware for serviceName.
-func Setup(ctx context.Context, cfg Config, obsCfg observability.Config, serviceName string, logger logging.Logger) (*Bootstrap, error) {
-	exp, err := New(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("create prometheus exporter: %w", err)
+// Setup builds the OTel metrics pipeline on res, the resource observability.Setup
+// returned, with the exporters OTEL_METRICS_EXPORTER names, and the per-route
+// HTTP metrics middleware for serviceName.
+func Setup(ctx context.Context, cfg Config, res *resource.Resource, serviceName string, logger logging.Logger) (*Bootstrap, error) {
+	exporters, ignored := observability.MetricExportersFromEnv()
+	if len(ignored) > 0 {
+		logger.Warn(ctx, "Ignoring unsupported metric exporters in OTEL_METRICS_EXPORTER",
+			logging.Field{Key: "value", Value: os.Getenv("OTEL_METRICS_EXPORTER")},
+			logging.Field{Key: "ignored", Value: ignored},
+		)
+	}
+	var exp *Exporter
+	if exporters.Prometheus {
+		var err error
+		if exp, err = New(cfg); err != nil {
+			return nil, fmt.Errorf("create prometheus exporter: %w", err)
+		}
 	}
 
-	meter, shutdownOtel, err := observability.SetupMetrics(ctx, obsCfg, exp.Reader())
+	meter, shutdownOtel, err := observability.SetupMetrics(ctx, res, serviceName, exporters, logger, exp.Reader())
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +79,7 @@ func (b *Bootstrap) Middleware() mw.MiddlewareHandler {
 }
 
 // Start launches the dedicated Prometheus-scrape server in the background.
-// No-op when metrics are disabled.
+// No-op without the Prometheus exporter.
 func (b *Bootstrap) Start(ctx context.Context, logger logging.Logger) {
 	if b.srv == nil {
 		return
@@ -82,7 +94,7 @@ func (b *Bootstrap) Start(ctx context.Context, logger logging.Logger) {
 
 // StopServer gracefully shuts down the Prometheus-scrape server within ctx's
 // deadline. Call it alongside the main API server's own Shutdown, under the
-// same shutdown context. No-op when metrics are disabled.
+// same shutdown context. No-op without the Prometheus exporter.
 func (b *Bootstrap) StopServer(ctx context.Context, logger logging.Logger) {
 	if b.srv == nil {
 		return

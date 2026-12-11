@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	eventsclient "github.com/runkora/kora/backend/internal/platform/clients/events"
@@ -38,6 +39,14 @@ type EventConsumer struct {
 	// retry is how long a replica waits to try the lock again, or to reopen a failed stream.
 	retry   time.Duration
 	stopped chan struct{}
+	// whileHeld runs beside the stream only while this replica holds the lock.
+	whileHeld []func(ctx context.Context)
+}
+
+// WhileHeld runs fn beside the stream while this replica holds the lock. fn
+// returns when its context ends. Call it before Start.
+func (c *EventConsumer) WhileHeld(fn func(ctx context.Context)) {
+	c.whileHeld = append(c.whileHeld, fn)
 }
 
 // NewEventConsumer returns a consumer that has not started.
@@ -81,6 +90,12 @@ func (c *EventConsumer) consumeWhileHeld(ctx context.Context) {
 		return
 	}
 	defer release()
+	var running sync.WaitGroup
+	for _, fn := range c.whileHeld {
+		running.Go(func() { fn(held) })
+	}
+	// The lock is released only after every whileHeld function has returned.
+	defer running.Wait()
 	c.logger.Info(ctx, "event consumer started")
 	for held.Err() == nil {
 		// A stream that ended at token expiry reopens after a second. A failed one waits for retry.

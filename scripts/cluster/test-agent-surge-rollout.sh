@@ -17,7 +17,7 @@
 # anthropic/claude-haiku-4-5 and MODEL2 to anthropic/claude-sonnet-5. It restarts the kora-agents pods.
 set -euo pipefail
 
-API=${KORA_API:-https://api.local.runkora.io}
+API=${KORA_API:-https://api.${KORA_LOCAL_DOMAIN:-local.runkora.io}}
 NS=${TENANT_NAMESPACE:-kora-tenant-example}
 SYSTEM_NS=${SYSTEM_NAMESPACE:-kora-system}
 CONTEXT=${KORA_KUBE_CONTEXT:-k3d-kora-local}

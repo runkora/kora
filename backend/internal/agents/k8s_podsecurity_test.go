@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,8 @@ func podSecurityProvisioner() *K8sProvisioner {
 			TrustDomain:         "example.com",
 			SystemNamespace:     "kora-prod",
 			OTLPEndpoint:        "http://otel-collector.observability.svc:4317",
+			OTLPProtocol:        "grpc",
+			MetricsExporter:     "prometheus,otlp",
 			SamplingRate:        "1.0",
 			ProductName:         "Acme",
 		},
@@ -201,13 +204,24 @@ func TestSessionManagerStatefulSet_UsesConfiguredSystemNamespace(t *testing.T) {
 	}
 	// Without this a provisioned agent traces nothing, and the only symptom is
 	// an absence of spans.
-	if got, want := env["KORA_OTLP_ENDPOINT"], "http://otel-collector.observability.svc:4317"; got != want {
-		t.Errorf("KORA_OTLP_ENDPOINT = %q, want %q", got, want)
+	if got, want := env["OTEL_EXPORTER_OTLP_ENDPOINT"], "http://otel-collector.observability.svc:4317"; got != want {
+		t.Errorf("OTEL_EXPORTER_OTLP_ENDPOINT = %q, want %q", got, want)
+	}
+	if got := env["OTEL_EXPORTER_OTLP_PROTOCOL"]; got != "grpc" {
+		t.Errorf("OTEL_EXPORTER_OTLP_PROTOCOL = %q, want grpc", got)
+	}
+	// The session-manager runs the metric exporters the chart selects.
+	if got := env["OTEL_METRICS_EXPORTER"]; got != "prometheus,otlp" {
+		t.Errorf("OTEL_METRICS_EXPORTER = %q, want prometheus,otlp", got)
 	}
 	// Without this a provisioned agent samples at its image default, so its
 	// traces are dropped at a different rate than the platform's.
 	if got, want := env["KORA_SAMPLING_RATE"], "1.0"; got != want {
 		t.Errorf("KORA_SAMPLING_RATE = %q, want %q", got, want)
+	}
+	// Each session-manager pod exports metrics and traces as its own instance.
+	if got := env["OTEL_RESOURCE_ATTRIBUTES"]; !strings.Contains(got, "service.instance.id=$(POD_UID)") {
+		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want service.instance.id from the pod UID", got)
 	}
 	// The env var is the only way the product name reaches a session pod.
 	if got, want := env[brand.EnvProductName], "Acme"; got != want {

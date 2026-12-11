@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	psc "github.com/runkora/kora/backend/cmd/policy-service/config"
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
@@ -43,20 +45,16 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Policy service starting", logging.Field{Key: "version", Value: psc.Current.App.Version})
 
-	metrics, err := platformmetrics.Setup(ctx, psc.Current.Metrics, observability.Config{
-		ServiceName:    psc.Current.Observability.ServiceName,
-		ServiceVersion: psc.Current.App.Version,
-		Environment:    config.Environment(),
-	}, psc.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, psc.Current.Metrics, res, psc.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
@@ -230,15 +228,16 @@ func policyServiceRoutes() []routescopes.RouteScope {
 	}
 }
 
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     psc.Current.Observability.ServiceName,
 		ServiceVersion:  psc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: psc.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), psc.Current.ShutdownTimeout())
@@ -246,7 +245,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			fmt.Fprintf(os.Stderr, "Error shutting down observability: %v\n", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 func initLogger() logging.Logger {

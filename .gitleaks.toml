@@ -6,25 +6,29 @@ title = "kora Gitleaks Configuration"
 useDefault = true
 
 # ---------------------------------------------------------------------------
-# Global allowlist
+# Global allowlists
 #
 # Entries here suppress false-positives that are intentional or are already
 # covered by other controls (e.g. test fixtures, example config files).
-#
-# Rules:
-#   paths   – regex matched against the file path relative to the repo root
-#   regexes – regex matched against the secret value itself
-#   commits – specific commit SHAs to ignore (use sparingly; prefer path rules)
+# Each path regex is anchored at both ends: gitleaks matches it anywhere in the
+# path relative to the repo root. Findings pinned to past commits are ignored
+# by fingerprint in .gitleaksignore instead.
 # ---------------------------------------------------------------------------
-[allowlist]
-description = "Project-wide false-positive suppressions"
-
+[[allowlists]]
+description = "Test, example and mock files that hold dummy credentials"
 paths = [
     # Unit/integration test files routinely contain dummy credentials
-    '''.*_test\.go''',
+    '''(^|/)[^/]*_test\.go$''',
     # Example and template config files contain placeholder values
-    '''.*\.example\.ya?ml''',
-    '''(^|.*/)\\.env\\.example$''',
-    # The gitleaks config itself may reference patterns that look like secrets
-    '''\.gitleaks\.toml''',
+    '''(^|/)[^/]*\.example\.ya?ml$''',
+    '''(^|/)\.env\.example$''',
+    # Storybook stories and their mock data hold fake keys for the UI to render
+    '''^frontend/src/.*\.stories\.tsx$''',
+    '''^frontend/src/app/\(dashboard\)/triggers/_components/triggers-story-routes\.ts$''',
 ]
+
+[[allowlists]]
+description = "Bedrock message IDs in recorded harness streams are identifiers, not keys"
+condition = "AND"
+paths = ['''^backend/internal/agents/sessionmanager/testdata/acp/[^/]+/[^/]+\.jsonl$''']
+regexes = ['''^msg_bdrk_[a-z0-9]+$''']

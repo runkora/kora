@@ -27,6 +27,7 @@ const (
 	AdapterGitHubApp        AdapterType = "github_app"
 	AdapterKubernetesBearer AdapterType = "kubernetes"
 	AdapterAPIKey           AdapterType = "apikey"
+	AdapterSlackBot         AdapterType = "slack_bot"
 
 	// AdapterPassthrough injects no credential. It is not registrable: the
 	// broker holds the passthrough adapter directly and uses it for hosts with
@@ -60,6 +61,8 @@ type Connection struct {
 	// Integration names the Integration that projects this connection. It is
 	// empty for a standalone connection.
 	Integration string `json:"integration,omitempty"`
+	// Provider is that Integration's provider, such as github or gitlab, or "".
+	Provider string `json:"provider,omitempty"`
 	// Namespace is the Kubernetes namespace the connection is declared in.
 	Namespace string `json:"namespace,omitempty"`
 	// EndpointPins maps each in-namespace Service host the connection's
@@ -117,6 +120,10 @@ var (
 	// installation, say) does not itself hold that access. The broker maps this
 	// to a client-facing forbidden, distinct from an internal mint failure.
 	ErrCredentialScopeRejected = errors.New("upstream refused to issue a credential for the requested scope")
+
+	// ErrPermissionAboveCeiling is returned by MintStandalone for a requested
+	// permission the connection's declared ceiling does not hold.
+	ErrPermissionAboveCeiling = errors.New("requested permission is above the connection's ceiling")
 )
 
 // UnclassifiedError is an ErrUnsupportedAction that names what in the request

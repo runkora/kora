@@ -19,6 +19,12 @@ GOLINT=golangci-lint
 BACKEND_DIR=./backend
 FRONTEND_DIR=./frontend
 
+# Gitignored frontend files that tsc or ESLint read, the installed packages and the Node version, hashed for
+# scripts/check-cache.sh: tsconfig includes next-env.d.ts and .next types, and ESLint lints the test report folders.
+FRONTEND_IGNORED_INPUTS = $$(node --version) $$(cd $(FRONTEND_DIR) && find next-env.d.ts .next/types .next/dev/types \
+  coverage test-results playwright-report node_modules/.pnpm/lock.yaml -type f 2>/dev/null | sort | tr '\n' '\0' \
+  | xargs -0 shasum 2>/dev/null | shasum)
+
 # Binary output
 BINARY_DIR=.bin
 
@@ -37,6 +43,10 @@ DB_PASSWORD ?= kora
 REDIS_HOST ?= localhost
 REDIS_PORT ?= 6379
 REDIS_PASSWORD ?= kora
+
+# The local development domain: the dashboard at <domain>, the API at api.<domain>, Dex at dex.<domain>:5556.
+# Distinct domains let one browser reach several dev clusters. override applies the default to an empty command-line value too.
+override KORA_LOCAL_DOMAIN := $(or $(KORA_LOCAL_DOMAIN),local.runkora.io)
 
 # Database connection string
 DB_URL=postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
@@ -134,10 +144,6 @@ env: ## Generate .env with machine-local secrets (existing .env keeps its values
 setup: env install-tools install-tools-cluster tidy frontend-install hooks setup-dns setup-tls ## Once per machine: generate .env, install tools, git hooks, local DNS and TLS
 	@echo "$(COLOR_GREEN)✓ Setup complete$(COLOR_RESET)"
 	@echo "$(COLOR_BLUE)Next: 'make up'$(COLOR_RESET)"
-	@if [ ! -f secrets/tls.crt ]; then \
-		echo "$(COLOR_YELLOW)Note: TLS certs were not generated (non-macOS without mkcert).$(COLOR_RESET)"; \
-		echo "$(COLOR_YELLOW)      'make dev-up' will generate a self-signed fallback automatically.$(COLOR_RESET)"; \
-	fi
 
 .PHONY: setup-dns
 setup-dns: ## Verify *.local.runkora.io resolves (public wildcard record; no local DNS config needed)
@@ -227,6 +233,7 @@ worktree-list: ## List all active worktrees
 .PHONY: install-tools
 install-tools: ## Install development tools (golangci-lint, gitleaks, buf, protoc-gen-go)
 	@echo "$(COLOR_YELLOW)Installing development tools...$(COLOR_RESET)"
+	@mkdir -p "$$(go env GOPATH)/bin"
 	@echo "  Installing protoc-gen-go $(PROTOC_GEN_GO_VERSION)..."
 	@$(GOCMD) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	@echo "  Installing protoc-gen-go-grpc $(PROTOC_GEN_GO_GRPC_VERSION)..."
@@ -243,7 +250,7 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 	@LINT_INSTALLED=$$(golangci-lint --version 2>&1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1); \
 	if [ "$$LINT_INSTALLED" != "$(GOLANGCI_LINT_VERSION)" ]; then \
 		echo "  Installing golangci-lint $(GOLANGCI_LINT_VERSION) (installed: $${LINT_INSTALLED:-none})..."; \
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_LINT_VERSION); \
+		bash scripts/install-golangci-lint.sh $(GOLANGCI_LINT_VERSION) "$$(go env GOPATH)/bin"; \
 	else \
 		echo "  golangci-lint $(GOLANGCI_LINT_VERSION) already installed"; \
 	fi
@@ -260,6 +267,8 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 		echo "  gitleaks $(GITLEAKS_VERSION) already installed"; \
 	fi
 	@echo "$(COLOR_GREEN)✓ Tools installed$(COLOR_RESET)"
+	@case ":$$PATH:" in *":$$(go env GOPATH)/bin:"*) ;; \
+		*) echo "$(COLOR_YELLOW)! $$(go env GOPATH)/bin is not on PATH. Add it: export PATH=\"$$(go env GOPATH)/bin:\$$PATH\"$(COLOR_RESET)" ;; esac
 
 .PHONY: proto-gen
 proto-gen: ## Generate Go code from proto files (requires buf — run make install-tools first)
@@ -307,6 +316,12 @@ tidy: ## Tidy and verify go.mod dependencies
 	@cd $(BACKEND_DIR) && $(GOMOD) verify
 	@echo "$(COLOR_GREEN)✓ Dependencies tidied$(COLOR_RESET)"
 
+.PHONY: tidy-check
+tidy-check: ## Fail when go.mod or go.sum is not tidy or a module does not verify (make tidy fixes it)
+	@cd $(BACKEND_DIR) && $(GOMOD) tidy -diff && $(GOMOD) verify \
+	  || { echo "$(COLOR_RED)✗ go.mod is not tidy or a module does not verify, run: make tidy$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Dependencies tidy$(COLOR_RESET)"
+
 # ===========================================
 # Database Management
 # ===========================================
@@ -320,13 +335,14 @@ db-up: ## Start the PostgreSQL database (docker-compose)
 .PHONY: db-down
 db-down: ## Stop the PostgreSQL database
 	@echo "$(COLOR_YELLOW)Stopping database...$(COLOR_RESET)"
-	@docker compose down
+	@docker compose stop postgres
 	@echo "$(COLOR_GREEN)✓ Database stopped$(COLOR_RESET)"
 
 .PHONY: db-reset
 db-reset: ## DESTRUCTIVE: destroy the Postgres volume and recreate it. Every local database row is lost.
 	@echo "$(COLOR_YELLOW)Resetting database...$(COLOR_RESET)"
-	@docker compose down -v
+	@docker compose rm -sf postgres
+	@docker volume rm -f kora_postgres_18_data > /dev/null
 	@docker compose up -d --wait postgres
 	@$(MAKE) --no-print-directory schema-reset-marker
 	@echo "$(COLOR_GREEN)✓ Database reset complete$(COLOR_RESET)"
@@ -401,29 +417,38 @@ redeploy-migrate: ## Rebuild the migrate image and re-apply the kora release so 
 # ===========================================
 
 .PHONY: dev-up
-dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily Go development
+dev-up: ## Start Postgres, Redis, glauth, Dex (local OIDC provider), the image registry and the registry caches
 	@if [ ! -f secrets/signing.key ]; then \
 		echo "$(COLOR_YELLOW)→ secrets/signing.key not found — generating RSA signing key...$(COLOR_RESET)"; \
 		$(MAKE) --no-print-directory gen-signing-key; \
 	fi
-	@$(MAKE) --no-print-directory setup-tls
-	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
-	@docker compose up -d --wait postgres redis glauth dex port-proxy
-	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
-	@echo "  Dex OIDC issuer:  https://dex.local.runkora.io:5556/dex"
+	@# A running Dex keeps the certificate it started with, so remove it when setup-tls replaced the files.
+	@crt_before="$$(cat secrets/tls.crt 2>/dev/null | cksum)"; \
+		$(MAKE) --no-print-directory setup-tls || exit $$?; \
+		if [ "$$crt_before" != "$$(cat secrets/tls.crt 2>/dev/null | cksum)" ]; then docker compose rm -sf dex >/dev/null 2>&1 || true; fi
+	@[ -f secrets/mkcert-ca.pem ] || \
+		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
+	@# Clusters created before the Compose registry hold a k3d registry of the same name.
+	@old=$$(docker ps -aq --filter label=app=k3d --filter name='^kora-registry$$'); \
+		if [ -n "$$old" ]; then docker rm -f $$old > /dev/null; fi
+	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy + image registry and caches)...$(COLOR_RESET)"
+	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
+		docker compose up -d --wait postgres redis glauth dex port-proxy registry mirror-docker mirror-ghcr mirror-k8s mirror-cgr
+	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy + image registry and caches ready$(COLOR_RESET)"
+	@echo "  Dex OIDC issuer:  https://dex.$(KORA_LOCAL_DOMAIN):5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
 	@echo "  Client ID:        kora-local  (no secret — public client)"
 	@echo ""
 	@echo "  Authenticate:     make auth"
 
 .PHONY: dev-down
-dev-down: ## Stop Postgres + Redis
+dev-down: ## Stop the Docker Compose services (keeps their data and images)
 	@echo "$(COLOR_YELLOW)Stopping local services...$(COLOR_RESET)"
 	@docker compose down
 	@echo "$(COLOR_GREEN)✓ Local services stopped$(COLOR_RESET)"
 
 .PHONY: dev-down-clean
-dev-down-clean: ## DESTRUCTIVE: stop Postgres + Redis and delete their volumes. Every local database row is lost.
+dev-down-clean: ## DESTRUCTIVE: stop the Docker Compose services and delete their volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Stopping local services and removing volumes...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker
@@ -450,19 +475,19 @@ install-tools-cluster: ## Install cluster tooling (k3d, kubectl, helm, helmfile,
 up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring up everything: backing services, k3d cluster, LGTM, SPIRE + Istio + kora (schema applied by the chart's migrate hook), tenants. Idempotent.
 	@echo ""
 	@echo "$(COLOR_GREEN)✓ kora is up$(COLOR_RESET)"
-	@echo "  Dashboard:   https://local.runkora.io"
-	@echo "  Backend API: https://api.local.runkora.io"
+	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
+	@echo "  Backend API: https://api.$(KORA_LOCAL_DOMAIN)"
 	@echo ""
 	@echo "$(COLOR_BLUE)Next: 'make auth' for a token, 'make redeploy SERVICE=<name>' to iterate$(COLOR_RESET)"
 
 .PHONY: down
-down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres and Redis data)
+down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres, Redis and registry data)
 
-# k3d owns the image registry, so deleting the cluster deletes every built image
-# and the next `up` rebuilds them all. Postgres and Redis are Docker Compose
-# volumes and are never touched. `make dev-down-clean` is the one that drops data.
+# The image registry, Postgres and Redis are Docker Compose volumes and are never
+# touched, so the next `up` builds only images missing for the current commit.
+# `make dev-down-clean` is the one that drops data and images.
 .PHONY: reset
-reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres and Redis data; rebuilds every image.
+reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres, Redis and registry data; builds only images missing for HEAD.
 
 .PHONY: auth
 auth: auth-device-k3d ## Authenticate against the cluster (Device Authorization Grant)
@@ -566,19 +591,15 @@ else
 	@docker image prune -f > /dev/null
 endif
 
-# Builds only what the registry is missing. `make up` is re-run constantly, and
-# rebuilding every image each time fills the k3d node's ephemeral storage, which
-# puts the kubelet into DiskPressure and evicts the platform. Use `make redeploy`
-# to force a rebuild.
+# Builds only what the registry is missing for HEAD. redeploy.sh tags each push
+# with the commit, so a new commit rebuilds and an unchanged one rebuilds nothing.
+# A tree with uncommitted changes always builds: its -dirty tag does not track edits.
+# `make up` is re-run constantly, and rebuilding every image each time fills the
+# k3d node's ephemeral storage, which puts the kubelet into DiskPressure and evicts the platform.
 .PHONY: redeploy-platform-missing
-redeploy-platform-missing: ## Build + push only the platform images absent from the local registry
+redeploy-platform-missing: ## Build + push only the platform images absent from the local registry (identity also when its CA file changed)
 	@for svc in $(REDEPLOY_PLATFORM_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -592,12 +613,7 @@ redeploy-tenant: ## Build + push every tenant service to the local registry (no 
 .PHONY: redeploy-tenant-missing
 redeploy-tenant-missing: ## Build + push only the tenant images absent from the local registry
 	@for svc in $(REDEPLOY_TENANT_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -642,7 +658,11 @@ redeploy-platform-bake: ## Build + push every platform service in one parallel d
 		docker push --quiet "localhost:5001/$$img:latest" > /dev/null && \
 		docker push --quiet "localhost:5001/$$img:$$GIT_SHA" > /dev/null && \
 		echo "  ✓ $$img" || exit $$?; \
-	done
+	done; \
+	if [ -f secrets/mkcert-ca.pem ]; then \
+		ca_tag="localhost:5001/kora-identity:ca-$$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"; \
+		docker tag localhost:5001/kora-identity:latest "$$ca_tag" && docker push --quiet "$$ca_tag" > /dev/null || exit $$?; \
+	fi
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Platform images built and pushed via bake$(COLOR_RESET)"
 
@@ -683,28 +703,6 @@ redeploy-tenant-bake: ## (Experimental) Build + push every tenant service via do
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Tenant images built and pushed via bake$(COLOR_RESET)"
 
-# Re-push every locally-built image to the registry (no build). Recover from a
-# Colima/k3d restart without rebuilding anything.
-.PHONY: cluster-restore
-cluster-restore: ## Re-push locally-built images to the registry after a Colima/k3d restart
-	@echo "$(COLOR_YELLOW)Syncing locally-built images to local registry...$(COLOR_RESET)"
-	@for svc in $(REDEPLOY_PLATFORM_SERVICES) $(REDEPLOY_TENANT_SERVICES); do \
-		if docker image inspect kora-$$svc:latest > /dev/null 2>&1; then \
-			echo "  pushing kora-$$svc:latest"; \
-			docker tag kora-$$svc:latest localhost:5001/kora-$$svc:latest || exit $$?; \
-			docker push localhost:5001/kora-$$svc:latest > /dev/null || exit $$?; \
-		fi; \
-	done
-	@for img in $(THIRD_PARTY_IMAGES); do \
-		if docker image inspect $$img > /dev/null 2>&1; then \
-			echo "  pushing $$img"; \
-			docker tag $$img localhost:5001/$$img || exit $$?; \
-			docker push localhost:5001/$$img > /dev/null || exit $$?; \
-		fi; \
-	done
-	@docker image prune -f > /dev/null
-	@echo "$(COLOR_GREEN)✓ Registry synced$(COLOR_RESET)"
-
 .PHONY: cluster-platform
 cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install SPIRE, Istio and kora from deploy/reference/helmfile.yaml.gotmpl
 	@EXPECTED="$${KORA_KUBE_CONTEXT:-k3d-kora-local}"; \
@@ -723,11 +721,12 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@echo "$(COLOR_YELLOW)Resolving Docker container IPs...$(COLOR_RESET)"
 	@bash scripts/cluster/resolve-docker-ips.sh
 	@echo "$(COLOR_YELLOW)Applying the reference Helmfile (SPIRE, Istio, kora)...$(COLOR_RESET)"
-	@cd deploy/reference && helmfile -e local apply
+	@# A first install has nothing to diff against, and diffing it took about 90 s.
+	@cd deploy/reference && helmfile -e local apply --skip-diff-on-install
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
 	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
-	@echo "  Dashboard:   https://local.runkora.io"
-	@echo "  Backend API: https://api.local.runkora.io"
+	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
+	@echo "  Backend API: https://api.$(KORA_LOCAL_DOMAIN)"
 	@echo "  (HTTP on :8880 redirects to HTTPS)"
 	@echo "$(COLOR_YELLOW)Next: 'make cluster-deploy' to register tenants and deploy workloads$(COLOR_RESET)"
 
@@ -745,7 +744,10 @@ grafana: ## Open the local Grafana on http://localhost:3000 (port-forward; Ctrl-
 cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads (builds tenant images only if absent)
 	@echo "$(COLOR_YELLOW)Deploying tenant workloads...$(COLOR_RESET)"
 	@echo "$(COLOR_YELLOW)Registering tenants (applying KoraTenant CRs)...$(COLOR_RESET)"
-	@kubectl apply -f deploy/local/tenants/
+	@# The tenant manifests name the default Dex host. A custom KORA_LOCAL_DOMAIN swaps it in.
+	@for f in deploy/local/tenants/*.yaml; do \
+		sed 's|//dex\.local\.runkora\.io:|//dex.$(KORA_LOCAL_DOMAIN):|' "$$f" | kubectl apply -f - || exit 1; \
+	done
 	@echo "  Waiting for tenant namespaces (operator provisioning)..."
 	@until kubectl get namespace kora-tenant-example &>/dev/null; do sleep 3; done
 	@echo "  Waiting for the operator to write the tenant registry ConfigMap..."
@@ -754,8 +756,16 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@# builds its OIDC providers at startup. It watches the ConfigMap, but the fsnotify
 	@# watcher dies with "too many open files" when the host's inotify limits are low,
 	@# leaving federated auth disabled and `make auth` failing with oidc_not_configured.
+	@# The kubelet syncs the ConfigMap volume within about 10 s (k3d-config.yaml), so
+	@# give the watcher 30 s before falling back to a restart. A hot reload logs "reloaded".
+	@# A dead watcher logs "hot-reload disabled" and goes straight to the restart.
+	@echo "  Waiting up to 30 s for kora-identity to load the tenant OIDC config..."
+	@for i in $$(seq 1 30); do \
+		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)|hot-reload disabled" && break; \
+		sleep 1; \
+	done
 	@# Restart it unless it has already initialised a provider.
-	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -q "OIDC provider initialized"; then \
+	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)"; then \
 		echo "  kora-identity has the tenant OIDC config"; \
 	else \
 		echo "$(COLOR_YELLOW)  kora-identity booted before the tenant existed; restarting it$(COLOR_RESET)"; \
@@ -786,10 +796,11 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
-	@echo "$(COLOR_YELLOW)Waiting for example workload to be ready...$(COLOR_RESET)"
-	@until kubectl get deployment kora-example -n kora-tenant-example &>/dev/null; do sleep 3; done
-	@kubectl rollout status deployment/kora-example -n kora-tenant-example --timeout=180s
-	@echo "$(COLOR_GREEN)✓ Tenant workloads deployed$(COLOR_RESET)"
+	@# The edge refuses the tenant until its OPA gateway polls a bundle that holds it.
+	@echo "$(COLOR_YELLOW)Waiting for the edge OPA gateway to load the tenant's policy...$(COLOR_RESET)"
+	@bash scripts/cluster/wait-edge-policy.sh example
+	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
+	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
 
 .PHONY: cluster-update
 cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image and restart deployments
@@ -994,10 +1005,20 @@ test-postgres: ## Postgres-backed repository tests against the kora_test databas
 .PHONY: test
 test: ## Run unit tests with coverage (no cluster required)
 	@echo "$(COLOR_YELLOW)Running tests...$(COLOR_RESET)"
-	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic ./...
+	@cd $(BACKEND_DIR) && $(GOTEST) -race -timeout=5m -coverprofile=coverage.out -covermode=atomic $(GOTEST_FLAGS) ./...
 	@echo ""
 	@echo "$(COLOR_BOLD)Total coverage:$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) tool cover -func=coverage.out | tail -n 1
+
+# The packages test-fast runs. make check passes the packages that hold a changed file.
+GOTEST_PKGS ?= ./...
+
+.PHONY: test-fast
+test-fast: ## Run the unit tests of GOTEST_PKGS (default ./...) without -race or coverage (make check)
+	@# go list drops a deleted folder and a folder whose files the build tags exclude.
+	@cd $(BACKEND_DIR) && pkgs=$$($(GOCMD) list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' $(GOTEST_PKGS)) && \
+	if [ -z "$(GOTEST_PKGS)" ] || [ -z "$$pkgs" ]; then echo "No changed Go packages to test"; \
+	else $(GOTEST) -timeout=5m $(GOTEST_FLAGS) $$pkgs; fi
 
 .PHONY: test-verbose
 test-verbose: ## Run tests with verbose output
@@ -1022,8 +1043,10 @@ test-coverage: test ## Run tests and generate HTML coverage report
 
 .PHONY: docs-check
 docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, stale binary table, hardcoded counts)
-	@bash scripts/docs/check-docs.sh
-	@node tools/diagrams/check.mjs
+	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams, the name of every file (link targets)
+	@# and the backend/cmd folders, which may hold only ignored files.
+	@scripts/check-cache.sh docs-check "$$(node --version) $$(ls -d backend/cmd/*/ backend/cmd/*/migrations 2>/dev/null)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
+	  sh -c 'bash scripts/docs/check-docs.sh && node tools/diagrams/check.mjs'
 
 .PHONY: diagrams
 diagrams: ## Render architecture diagrams from Excalidraw sources (docs/diagrams/*.excalidraw -> *.svg)
@@ -1032,8 +1055,10 @@ diagrams: ## Render architecture diagrams from Excalidraw sources (docs/diagrams
 .PHONY: secrets
 secrets: ## Scan for secrets and leaked credentials (gitleaks)
 	@echo "$(COLOR_YELLOW)Scanning for secrets...$(COLOR_RESET)"
+	@# Inputs: every commit on every ref (gitleaks scans git log --all), .gitleaks.toml, .gitleaksignore and the gitleaks version.
 	@if command -v gitleaks > /dev/null; then \
-		gitleaks detect --source . --config .gitleaks.toml --redact; \
+		scripts/check-cache.sh secrets "$$(gitleaks version) $$(git rev-parse HEAD) $$(git show-ref -s | shasum)" '.gitleaks.toml .gitleaksignore' '' -- \
+		  gitleaks detect --source . --config .gitleaks.toml --redact || exit 1; \
 		echo "$(COLOR_GREEN)✓ No secrets detected$(COLOR_RESET)"; \
 	else \
 		echo "$(COLOR_YELLOW)gitleaks not installed. Run 'make install-tools'$(COLOR_RESET)"; \
@@ -1043,8 +1068,11 @@ secrets: ## Scan for secrets and leaked credentials (gitleaks)
 .PHONY: lint
 lint: ## Run golangci-lint
 	@echo "$(COLOR_YELLOW)Running linters...$(COLOR_RESET)"
+	@# Concurrent agents otherwise fail on golangci-lint's machine-wide lock.
+	@# The analysis cache ignores edits to the ruleguard rules. Each version of the rules gets its own cache.
 	@if command -v golangci-lint > /dev/null; then \
-		if cd $(BACKEND_DIR) && $(GOLINT) run ./...; then \
+		cache=$${GOLANGCI_LINT_CACHE:-$$(dirname "$$($(GOCMD) env GOCACHE)")/golangci-lint}/rules-$$(cat rules/*.go | shasum | cut -c1-12); \
+		if cd $(BACKEND_DIR) && GOLANGCI_LINT_CACHE=$$cache $(GOLINT) run --allow-parallel-runners ./...; then \
 			echo "$(COLOR_GREEN)✓ Linting passed$(COLOR_RESET)"; \
 		else \
 			echo "$(COLOR_RESET)"; \
@@ -1062,19 +1090,33 @@ fmt: ## Format code with gofmt
 	@cd $(BACKEND_DIR) && $(GOCMD) fmt ./...
 	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
 
+.PHONY: fmt-check
+fmt-check: ## Fail when a Go file is not gofmt -s formatted (make fmt fixes it)
+	@files=$$($(GOFMT) -s -l $(BACKEND_DIR)) && [ -z "$$files" ] \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make fmt$(COLOR_RESET)"; echo "$$files"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Code formatted$(COLOR_RESET)"
+
 .PHONY: vet
 vet: ## Run go vet
 	@echo "$(COLOR_YELLOW)Running go vet...$(COLOR_RESET)"
 	@cd $(BACKEND_DIR) && $(GOCMD) vet ./...
 	@echo "$(COLOR_GREEN)✓ Vet passed$(COLOR_RESET)"
 
+# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
+# embedded-struct literals), slicesbackward and errorsastype.
+GOFIX_FLAGS := -embedlit=false -slicesbackward=false -errorsastype=false
+
 .PHONY: fix
 fix: ## Run go fix
 	@echo "$(COLOR_YELLOW)Running go fix...$(COLOR_RESET)"
-	@# Style-only rewrites kept off so the Go 1.27 bump stays small: embedlit (flattens
-	@# embedded-struct literals), slicesbackward and errorsastype.
-	@cd $(BACKEND_DIR) && $(GOCMD) fix -embedlit=false -slicesbackward=false -errorsastype=false ./...
+	@cd $(BACKEND_DIR) && $(GOCMD) fix $(GOFIX_FLAGS) ./...
 	@echo "$(COLOR_GREEN)✓ Fixes applied$(COLOR_RESET)"
+
+.PHONY: fix-check
+fix-check: ## Fail when go fix would change a file (make fix applies it)
+	@cd $(BACKEND_DIR) && $(GOCMD) fix -diff $(GOFIX_FLAGS) ./... \
+	  || { echo "$(COLOR_RED)✗ go fix has changes or the code does not build, run: make fix$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ No go fix changes$(COLOR_RESET)"
 
 # ===========================================
 # Frontend
@@ -1137,14 +1179,21 @@ frontend-build: ## Build the frontend for production
 .PHONY: frontend-lint
 frontend-lint: ## Lint the frontend (eslint)
 	@echo "$(COLOR_YELLOW)Linting frontend...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm lint
+	@# Inputs: every file in frontend/ that git sees, and FRONTEND_IGNORED_INPUTS.
+	@# ESLint's own cache keys on absolute paths and stays per clone. Its key hashes the local rules, which it misses.
+	@scripts/check-cache.sh frontend-lint "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	  key=$$(cat eslint.config.mjs eslint/*.mjs eslint/rules/*.mjs pnpm-lock.yaml | shasum | cut -c1-12) && \
+	  pnpm lint --cache --cache-location node_modules/.cache/eslint/$$key/'
 	@echo "$(COLOR_GREEN)✓ Frontend lint passed$(COLOR_RESET)"
 
 .PHONY: frontend-type-check
 frontend-type-check: ## Type-check the frontend and, under its own strict flags, the Hades package (tsc --noEmit)
 	@echo "$(COLOR_YELLOW)Type-checking frontend...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm type-check
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run type-check
+	@# Inputs: every file in frontend/ and FRONTEND_IGNORED_INPUTS. tsbuildinfo stores relative paths and stays per clone.
+	@# The app tsconfig is already incremental. Hades opts in here; its published tsconfig stays unchanged.
+	@scripts/check-cache.sh frontend-type-check "$(FRONTEND_IGNORED_INPUTS)" $(FRONTEND_DIR) '' -- sh -c 'cd $(FRONTEND_DIR) && \
+	  pnpm type-check && \
+	  pnpm --filter @runkora/hades run type-check --incremental --tsBuildInfoFile node_modules/.cache/tsc/hades.tsbuildinfo'
 	@echo "$(COLOR_GREEN)✓ Frontend type-check passed$(COLOR_RESET)"
 
 .PHONY: frontend-fmt
@@ -1153,17 +1202,23 @@ frontend-fmt: ## Format frontend code (prettier --write locally, --check in CI)
 	@cd $(FRONTEND_DIR) && pnpm exec prettier $(if $(CI),--check,--write) .
 	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
 
+.PHONY: frontend-fmt-check
+frontend-fmt-check: ## Fail when a frontend file is not Prettier formatted (make frontend-fmt fixes it)
+	@cd $(FRONTEND_DIR) && pnpm exec prettier --check --cache --log-level warn . \
+	  || { echo "$(COLOR_RED)✗ not formatted, run: make frontend-fmt$(COLOR_RESET)"; exit 1; }
+	@echo "$(COLOR_GREEN)✓ Frontend formatting OK$(COLOR_RESET)"
+
 .PHONY: frontend-test-unit
 frontend-test-unit: ## Run frontend unit tests (Hades first, then app)
 	@echo "$(COLOR_YELLOW)Running frontend unit tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit
-	@cd $(FRONTEND_DIR) && pnpm run test:unit
+	@cd $(FRONTEND_DIR) && pnpm --filter @runkora/hades run test:unit $(VITEST_FLAGS)
+	@cd $(FRONTEND_DIR) && pnpm run test:unit $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend unit tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-integration
 frontend-test-integration: ## Run frontend integration tests (MSW + jsdom)
 	@echo "$(COLOR_YELLOW)Running frontend integration tests...$(COLOR_RESET)"
-	@cd $(FRONTEND_DIR) && pnpm run test:integration
+	@cd $(FRONTEND_DIR) && pnpm run test:integration $(VITEST_FLAGS)
 	@echo "$(COLOR_GREEN)✓ Frontend integration tests passed$(COLOR_RESET)"
 
 .PHONY: frontend-test-hades
@@ -1199,7 +1254,7 @@ hades-manifest-check: ## Verify manifest.json and theme.schema.json are what tok
 	@cd $(HADES_DIR) && $(HADES_NODE) scripts/manifest.ts --check
 
 .PHONY: hades-check
-hades-check: hades-manifest-check hades-chart-rules-check ## Hades manifest sync and the chart's product-name rule (part of make check)
+hades-check: hades-manifest-check hades-chart-rules-check ## Hades manifest sync and the chart's product-name rule (part of make check for frontend changes)
 
 .PHONY: hades-smoke
 hades-smoke: ## Pack Hades and build a throwaway Vite consumer from the tarball: the release workflow's smoke build, run locally (needs network)
@@ -1220,7 +1275,7 @@ frontend-test-e2e: ## Run frontend E2E tests (Playwright + Chromium, spins up Ne
 frontend-test: frontend-test-unit frontend-test-integration ## Run all frontend tests (unit + integration; use frontend-test-e2e for Playwright)
 
 .PHONY: frontend-check
-frontend-check: frontend-lint frontend-type-check frontend-fmt frontend-test ## Run all frontend checks (eslint + tsc + prettier + tests)
+frontend-check: frontend-lint frontend-type-check frontend-fmt-check frontend-test ## Run all frontend checks (eslint + tsc + prettier --check + tests)
 
 .PHONY: frontend-clean
 frontend-clean: ## Remove frontend build artifacts and installed dependencies
@@ -1257,7 +1312,7 @@ clean: ## Clean build artifacts and temporary files
 	@echo "$(COLOR_GREEN)✓ Clean complete$(COLOR_RESET)"
 
 .PHONY: clean-all
-clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Postgres and Redis volumes. Every local database row is lost.
+clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Docker Compose volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Cleaning all artifacts and stopping services...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker
@@ -1295,7 +1350,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for *.local.runkora.io (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (mkcert, or an openssl CA on Linux without it). Restart Dex after regenerating: docker compose restart dex
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 
@@ -1343,7 +1398,10 @@ gen-signing-key: ## Write a 4096-bit RSA signing key to secrets/signing.key
 
 .PHONY: deadcode
 deadcode: ## Report Go functions no main package can reach
-	@DEADCODE_VERSION=$(DEADCODE_VERSION) ./scripts/check-deadcode.sh
+	@# Inputs: backend Go files, go.mod, go.sum, the script, DEADCODE_VERSION and the Go toolchain version.
+	@scripts/check-cache.sh deadcode "$(DEADCODE_VERSION) $$(cd $(BACKEND_DIR) && $(GOCMD) version)" \
+	  'backend/*.go backend/go.mod backend/go.sum scripts/check-deadcode.sh' '' -- \
+	  env DEADCODE_VERSION=$(DEADCODE_VERSION) ./scripts/check-deadcode.sh
 
 HELM_DOCS_VERSION := v1.14.2
 CONTROLLER_GEN_VERSION := v0.23.0
@@ -1389,9 +1447,47 @@ chart-check: chart-lint chart-docs-check ## Lint the charts and verify their gen
 chart-deps: ## Update charts/kora/Chart.lock from its Chart.yaml dependencies
 	@helm dependency update charts/kora
 
+# The check groups. scripts/check-scope.sh decides which groups a change needs.
+# make check runs the commit tier: CHECK_BACKEND tests only the changed packages, without -race.
+# fix-check, deadcode and the -race test of every package run in CI and make check-all.
+CHECK_BACKEND := tidy-check generate-check fmt-check vet lint brand-tags-check migrate-lint test-fast
+CHECK_BACKEND_ALL := tidy-check generate-check fmt-check vet fix-check lint brand-tags-check migrate-lint test deadcode
+CHECK_DOCS := docs-check
+CHECK_FRONTEND := hades-check frontend-check
+
+# GOMAXPROCS for the checks. Concurrent checks must not starve the machine.
+# Above about six, golangci-lint and go vet get no faster and use several times the CPU.
+CHECK_CPUS ?= 6
+CHECK_RUN = GOMAXPROCS=$(CHECK_CPUS) $(MAKE) --no-print-directory -j2 check-lanes
+
 .PHONY: check
-check: check-versions tidy generate-check fmt vet fix lint brand-tags-check deadcode secrets docs-check hades-check migrate-lint test frontend-check ## Run all checks (check-versions, tidy, generate-check, fmt, vet, lint, brand-tags-check, deadcode, secrets, docs-check, hades-check, migrate-lint, test, frontend-check)
+check: ## Run the commit-tier checks for the groups the change touches (backend, docs, frontend); CI runs the full set
+	@groups=$$(bash scripts/check-scope.sh) && targets="check-versions secrets" && fe="" && testflags="" && vitest="" && \
+	pkgs=./... && for g in $$groups; do case $$g in \
+	  backend) targets="$$targets $(CHECK_BACKEND)" ;; \
+	  docs) targets="$$targets $(CHECK_DOCS)" ;; \
+	  frontend) fe="$(CHECK_FRONTEND)" ;; \
+	  uncached) testflags=-count=1 ;; \
+	  gotest=*) pkgs=$$(echo "$${g#gotest=}" | tr , ' ') ;; \
+	  vitest-changed=*) vitest="--changed=$${g#vitest-changed=}" ;; \
+	esac; done && \
+	$(CHECK_RUN) GOTEST_FLAGS=$$testflags GOTEST_PKGS="$$pkgs" VITEST_FLAGS=$$vitest LANE_MAIN="$$targets" LANE_FRONTEND="$$fe" && \
+	shown=$${groups%% gotest=*} && echo "$(COLOR_GREEN)✓ Checks passed:$${shown%% vitest-changed=*}$(COLOR_RESET)"
+
+.PHONY: check-all
+check-all: ## Run every check, whatever the change touches, with no cached results
+	@CHECK_CACHE=off $(CHECK_RUN) GOTEST_FLAGS=-count=1 LANE_MAIN="check-versions secrets $(CHECK_BACKEND_ALL) $(CHECK_DOCS)" LANE_FRONTEND="$(CHECK_FRONTEND)"
 	@echo "$(COLOR_GREEN)✓ All checks passed$(COLOR_RESET)"
+
+# The frontend group uses other tools than the rest and runs beside them: about 30% faster for no extra CPU.
+# Each lane runs its targets in order. The frontend lane prints its output when it ends; the lanes never interleave.
+.PHONY: check-lanes check-lane-main check-lane-frontend
+check-lanes: check-lane-main check-lane-frontend
+check-lane-main:
+	@$(MAKE) --no-print-directory -j1 $(LANE_MAIN)
+check-lane-frontend:
+	@[ -z "$(LANE_FRONTEND)" ] || { log=$$(mktemp); $(MAKE) --no-print-directory -j1 $(LANE_FRONTEND) > $$log 2>&1; \
+	  rc=$$?; cat $$log; rm -f $$log; exit $$rc; }
 
 .PHONY: brand-tags-check
 brand-tags-check: ## Fail when a struct tag in a speaking package names the product (ruleguard cannot match tags)

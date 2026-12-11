@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-06-06-jit-credential-brokering-egress-gateway.md -->
 
-**Status:** Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5's "Resolve repository IDs for paginated links" rejection superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amendment 4's `repo:*` classification of GraphQL superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amended 2026-12-01 by [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md))
+**Status:** Proposed (Amended 2026-10-27: Amendment 6 Accepted; Amendment 5's "Resolve repository IDs for paginated links" rejection superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amendment 4's `repo:*` classification of GraphQL superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md); Amended 2026-12-01 by [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md); Amended 2026-12-07 by [Run Linking](2026-12-07-run-linking.md))
 **Date:** 2026-06-06
 **Deciders:** Platform Engineering
 **Technical Story:** How a kora agent running in a sandbox makes governed, audited, credential-isolated calls to external services (GitHub, AWS, Kubernetes, OAuth2/OIDC apps, API-key SaaS) without any credential entering the agent. Implements the [credential-broker-and-outbound-connections PRD](../prd/credential-broker-and-outbound-connections.md).
@@ -13,7 +13,7 @@
 
 > **Amended 2026-10-27**: TLS that carries an SNI on a port without a dedicated sandbox listener tunnels as `CONNECT <sni>:<dialled port>` under hostname posture, so a hostname grant covers every port of that host. See [Amendment 6 (2026-10-27)](#amendment-6-2026-10-27-tls-on-non-443-ports-tunnels-by-sni-and-dialled-port).
 
-> **Amended 2026-12-01.** A `github_app` connection exists only as the child of a GitHub `Integration`, and the connection aggregator leaves a standalone one out of `connections.json`. The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway alone, to mint the token for the MCP server an `Integration` projects. A connection's `api_base_url` comes only from its `Integration`. See [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 to 10.
+> **Amended 2026-12-01.** A `github_app` connection exists only as the child of a GitHub `Integration`, and the connection aggregator leaves a standalone one out of `connections.json`. The admin listener serves `POST /api/v1/internal/connections/{name}/token` to the tool-gateway, to mint the token for the MCP server an `Integration` projects, and to `kora-triggers`, to mint the token for integration feedback writes ([Integration Feedback](2026-12-05-integration-feedback.md), section 7). A connection's `api_base_url` comes only from its `Integration`. See [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 to 10.
 
 ---
 
@@ -673,6 +673,12 @@ Amendment 2 listed SNI on the catch-all as proven on a sandbox but not in the ch
 
 ---
 
+## Amendment 7 (2026-12-07): Created-object observation
+
+**Status:** Accepted
+
+[Run Linking](2026-12-07-run-linking.md) has the gateway parse the branches, pull requests and merge requests a run creates from the upstream responses it proxies. The gateway reports them to `kora-agents` asynchronously. It never alters a request or a response, and a report never delays or fails the agent's request.
+
 ## Related Decisions
 
 - [credential-aware-outbound-gateway](2026-03-05-credential-aware-outbound-gateway.md) — **Superseded by this ADR.** Replaces the `/proxy/{service}` reverse-proxy model with transparent egress + JIT minting.
@@ -694,4 +700,4 @@ Amendment 2 listed SNI on the catch-all as proven on a sandbox but not in the ch
 
 The credential broker completes kora's traffic topology: inbound (edge OPA), east-west (sidecar mTLS + OPA), and now **outbound** (per-tenant egress gateway with credential injection). v1 lands GitHub bot authority; the design's load-bearing bet — TLS termination + platform-token auth + JIT mint at a per-tenant gateway — is provable in the milestone-0 spike before the rest is built. Delegated authority is the first follow-on and was deliberately scoped out without compromising the architecture: it arrives as an additional header on the same channel.
 
-**Last Updated:** 2026-10-27
+**Last Updated:** 2026-12-07 (Amendment 7: created-object observation)

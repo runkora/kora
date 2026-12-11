@@ -15,7 +15,7 @@
 # MODEL to anthropic/claude-haiku-4-5, and FLOOR to the chart's agents minReplicas of 1.
 set -euo pipefail
 
-API=${KORA_API:-https://api.local.runkora.io}
+API=${KORA_API:-https://api.${KORA_LOCAL_DOMAIN:-local.runkora.io}}
 NS=${TENANT_NAMESPACE:-kora-tenant-example}
 CONTEXT=${KORA_KUBE_CONTEXT:-k3d-kora-local}
 MODEL=${MODEL:-anthropic/claude-haiku-4-5}

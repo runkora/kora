@@ -22,14 +22,13 @@ func main() {
 	ctx := context.Background()
 
 	// Initialize observability with deferred cleanup.
-	shutdownObservability, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, err := initObservability(ctx, logger)
 	if err != nil {
 		log.Fatalf("Failed to setup observability: %v", err)
 	}
 	defer shutdownObservability()
 
-	// Create logger.
-	logger := initLogger()
 	logger.Info(ctx, "Example service starting", logging.Field{Key: "version", Value: ec.Current.App.Version})
 
 	// Initialize the Postgres connection pool. The example service does not use
@@ -50,12 +49,13 @@ func main() {
 }
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), error) {
+	shutdown, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ec.Current.Observability.ServiceName,
 		ServiceVersion:  ec.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ec.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
 		return nil, err

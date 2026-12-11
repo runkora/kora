@@ -26,6 +26,10 @@ type Definition struct {
 	Credentials Credentials
 	Tools       Tools
 	Accounts    Accounts
+	Feedback    Feedback
+	// Referencer finds references to the integration's objects in text, such
+	// as a Jira key in a branch name (docs/adr/2026-12-07-run-linking.md).
+	Referencer Referencer
 }
 
 // Spec is the part of an Integration resource a Definition reads.
@@ -169,7 +173,8 @@ type SourceConfigurer interface {
 // Credentials is the connection an integration projects.
 type Credentials interface {
 	// Connection returns the adapter type, the adapter config and the
-	// Secret key the projected Connection carries.
+	// Secret key the projected Connection carries. A zero Adapter means the
+	// spec projects no Connection.
 	Connection(spec Spec) ConnectionSpec
 }
 

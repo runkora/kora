@@ -54,11 +54,13 @@ func mainRun() int {
 
 	// Observability (tracing + metrics). Failure is non-fatal for a sidecar —
 	// we log the error and continue without telemetry rather than refusing to start.
-	shutdownObs, err := observability.Setup(ctx, observability.Config{
+	logger := initLogger()
+	shutdownObs, _, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     cfg.Observability.ServiceName,
 		ServiceVersion:  cfg.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: cfg.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
 		log.Printf("observability setup failed (continuing without telemetry): %v", err)
@@ -72,7 +74,6 @@ func mainRun() int {
 		}
 	}()
 
-	logger := initLogger()
 	logger.Info(ctx, "identity-proxy starting",
 		logging.Field{Key: "service", Value: cfg.Observability.ServiceName},
 		logging.Field{Key: "version", Value: cfg.App.Version},

@@ -18,7 +18,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `inference-gateway` | OpenAI/Anthropic-compatible LLM gateway: chat/completions, embeddings, responses, model catalog, usage logs, analytics | `8081` (`/v1`); metrics `9464` | ✅ |
 | `policy-service` | Authorization data plane (PDP/PAP): grants, roles, vocabulary, route-scope store; compiles & serves OPA bundles | `8083` (`/api/v1`); metrics `9464` | ✅ |
 | `policy-gateway` | In-app authorization API (PEP): `/policy/check`, `/query`, `/scopes`, `/explain`, `/simulate` | `8084` (`/v1`); metrics `9464` | none |
-| `egress-gateway` | JIT credential broker: intercepts agent outbound calls and injects scoped external credentials (GitHub App, Kubernetes bearer, static API key); mints the token for an integration's MCP server at `POST /api/v1/internal/connections/{name}/token`, for the tool-gateway only; backed by `internal/egressgw` and `internal/credentials` | `8085` (CONNECT), `8086` (admin `/api/v1`); metrics `9464` | none |
+| `egress-gateway` | JIT credential broker: intercepts agent outbound calls and injects scoped external credentials (GitHub App, Kubernetes bearer, static API key); mints a token from an integration's connection at `POST /api/v1/internal/connections/{name}/token`, for the tool-gateway and kora-triggers only; backed by `internal/egressgw` and `internal/credentials` | `8085` (CONNECT), `8086` (admin `/api/v1`); metrics `9464` | none |
 | `kora-mcp` | Platform-management MCP server: exposes kora's own APIs as governed MCP tools | `8095`; metrics `9464` | none |
 | `kora-slack-mcp` | Slack MCP server for Slack integrations: six Slack tools on the Slack Web API with the Slack token of each request, stores no token; the operator runs it only while a Slack integration uses it; backed by `internal/slackmcp` | `8100`; metrics `9464` | none |
 | `tool-gateway` | Governed MCP/tool gateway: server catalog, per-tool scope enforcement, OAuth + consent, introspection, credentials for an integration's MCP server minted by `egress-gateway`; backed by `internal/toolgateway` (a `tool-gateway-publisher` deployment runs the same image in `publisher` mode) | `8096` (`/v1`); metrics `9464` | ✅ |
@@ -37,6 +37,8 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `migrate` | Schema migrations: embeds every service's `migrations/` and runs them as the chart's pre-install/pre-upgrade hook Job | none | none |
 | `example` | Reference implementation demonstrating the patterns (not production) | `8081` | ✅ |
 
+A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheus`. The chart sets it from `global.metrics.exporter`.
+
 > The sandbox, shell, MCP and session-runner binaries form the agent execution stack. `session-manager` runs Claude Code through `kora-session-runner`, and Claude calls `kora-runtime-mcp` to `list_environments`, `provision_sandbox` and `replace_environment`. The sandbox pod runs `sandbox-exec`, and Claude's `Bash` goes through `kora-shell` to that pod. With `sandboxMount.enabled`, `sandbox-mount` shares the sandbox's local folder with the session-manager pod ([sandbox-workspace-mount](adr/2026-10-08-sandbox-workspace-mount.md)). See [sandbox-provisioning-and-shell-proxy](adr/2026-05-11-sandbox-provisioning-and-shell-proxy.md).
 
 ### Feature packages (`backend/internal/`)
@@ -51,8 +53,8 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `operator` | K8s reconciliation: tenant/platform controllers, Helm render, Istio templates, pod webhook, projection of declared resources, the `Integration` reconciler and the `kora-integrations` registry |
 | `identityproxy` | `ext_proc` server, token cache, refresh loop |
 | `example` | Reference implementation, not production. Full feature layout (`models`, `repository`, `postgres`, `service`, `handlers`) with tests, demonstrating the pattern |
-| `egressgw` | The `egress-gateway` service: CONNECT proxy, connection selection, the connections catalog and the mint endpoint for an integration's MCP server |
-| `credentials` | JIT credential broker behind `egress-gateway`; `adapters/` (`githubapp`, `k8sbearer`, `apikey`, and the non-registrable `passthrough`) + `resolvers/` ([jit-credential-brokering-egress-gateway](adr/2026-06-06-jit-credential-brokering-egress-gateway.md)) |
+| `egressgw` | The `egress-gateway` service: CONNECT proxy, connection selection, the connections catalog and the mint endpoint for an integration's connection |
+| `credentials` | JIT credential broker behind `egress-gateway`; `adapters/` (`githubapp`, `k8sbearer`, `apikey`, `slackbot`, and the non-registrable `passthrough`) + `resolvers/` ([jit-credential-brokering-egress-gateway](adr/2026-06-06-jit-credential-brokering-egress-gateway.md)) |
 | `toolgateway` | Governed MCP/tool gateway behind `tool-gateway`: server catalog, MCP controller, OAuth controller, introspector ([MCP / Tool Gateway ADRs](adr/README.md#mcp--tool-gateway)) |
 | `koraevents` | The event log behind `kora-events`: outbox relay, read API, public and internal streams, retention sweep ([event spine ADR](adr/2026-11-06-event-spine.md)) |
 | `skills` | Agent Skills behind `skills-service`: Marketplace registry, per-Marketplace GitHub App tokens, crawler, Redis cache, in-memory search and the Marketplace API ([agent skills ADR](adr/2026-08-17-agent-skills.md)) |

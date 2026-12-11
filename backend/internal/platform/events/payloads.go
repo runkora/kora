@@ -36,7 +36,9 @@ const (
 
 // enums are the value sets an enum tag names.
 var enums = map[string][]string{
-	"run_state": {"pending", "starting", "active", "idle", "completing", "completed", "failed", "budget_exhausted", "terminated"},
+	"run_state":         {"pending", "starting", "active", "idle", "completing", "completed", "failed", "budget_exhausted", "terminated"},
+	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
+	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
 		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
@@ -49,6 +51,7 @@ var enums = map[string][]string{
 	"resource_source":       {"api", "crd"},
 	"delivery_status":       {"failed", "denied"},
 	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "agents_unavailable", "timeout", "dispatch_failed"},
+	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
@@ -87,10 +90,43 @@ type RunPayload struct {
 	SenderExternalID string            `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
 	SenderMatch      string            `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
 	// The message_sender fields are set only on agents.run.message_received, for the account the message is from.
-	MessageSenderExternalID string `json:"message_sender_external_id,omitempty" doc:"The provider's id for the account the message is from."`
-	MessageSenderUserID     string `json:"message_sender_user_id,omitempty" doc:"The person the message is from, linked to that account."`
-	MessageSenderMatch      string `json:"message_sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
-	MessageSenderProvider   string `json:"message_sender_provider,omitempty" doc:"The provider of the integration the delivery arrived through."`
+	MessageSenderExternalID string             `json:"message_sender_external_id,omitempty" doc:"The provider's id for the account the message is from."`
+	MessageSenderUserID     string             `json:"message_sender_user_id,omitempty" doc:"The person the message is from, linked to that account."`
+	MessageSenderMatch      string             `json:"message_sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
+	MessageSenderProvider   string             `json:"message_sender_provider,omitempty" doc:"The provider of the integration the delivery arrived through."`
+	Sources                 []RunSourcePayload `json:"sources,omitempty" doc:"The run's sources, on agents.run.created and agents.run.linked: links to what started or joined it, and to what other runs in its link chain hold."`
+	LinkChainID             string             `json:"link_chain_id,omitempty" doc:"The link chain the run belongs to. A merged chain id stays valid on older events."`
+	// MessageSources is set only on agents.run.message_received.
+	MessageSources []RunSourcePayload `json:"message_sources,omitempty" doc:"The sources the message's delivery named."`
+	// Link is set only on agents.run.linked.
+	Link *RunLinkPayload `json:"link,omitempty" doc:"The link that changed the run's chain or objects."`
+}
+
+// RunSourcePayload is one source of a run.
+type RunSourcePayload struct {
+	Kind       string `json:"kind" doc:"What the source points at." enum:"run_source_kind"`
+	Provider   string `json:"provider,omitempty" doc:"The system the source points into."`
+	URL        string `json:"url" doc:"The source's link."`
+	Label      string `json:"label" doc:"The source's label, a snapshot."`
+	ObjectKey  string `json:"object_key,omitempty" doc:"The tenant-wide key of the outside object, <provider>:<instance>/<path>."`
+	ObjectKind string `json:"object_kind,omitempty" doc:"The kind of the outside object." enum:"run_source_kind"`
+	Ref        string `json:"ref,omitempty" doc:"The object's short reference, such as a Jira key."`
+	Origin     string `json:"origin" doc:"How kora obtained the source." enum:"run_source_origin"`
+	FromRun    string `json:"from_run,omitempty" doc:"The run an inherited source was copied from."`
+}
+
+// RunLinkPayload is one link operation.
+type RunLinkPayload struct {
+	ChainID        string            `json:"chain_id" doc:"The link chain the run belongs to after the link."`
+	MergedChainIDs []string          `json:"merged_chain_ids,omitempty" doc:"The link chains that merged into chain_id."`
+	Objects        []RunLinkedObject `json:"objects,omitempty" doc:"The objects the run holds for the first time."`
+}
+
+// RunLinkedObject is an object a run gained.
+type RunLinkedObject struct {
+	Key    string `json:"key" doc:"The tenant-wide key of the object."`
+	Kind   string `json:"kind" doc:"The kind of the object." enum:"run_source_kind"`
+	Origin string `json:"origin" doc:"How kora obtained the object." enum:"run_source_origin"`
 }
 
 // GuardrailFinding is a loop guard warning.
@@ -206,6 +242,14 @@ type DeliveryPayload struct {
 	StartedByUserID  string `json:"started_by_user_id,omitempty" doc:"The person the delivery is from, linked to the account that caused it."`
 	SenderExternalID string `json:"sender_external_id,omitempty" doc:"The provider's id for that account."`
 	SenderMatch      string `json:"sender_match,omitempty" doc:"How that account was linked to the person." enum:"sender_match"`
+}
+
+// FeedbackWritePayload is a failed write of a delivery's run state to the item it came from.
+type FeedbackWritePayload struct {
+	Integration string `json:"integration" doc:"The Integration the write went through."`
+	Provider    string `json:"provider" doc:"The Integration's provider."`
+	DeliveryID  string `json:"delivery_id" doc:"The delivery the item came with."`
+	Reason      string `json:"reason" doc:"Why the write failed." enum:"feedback_reason"`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.

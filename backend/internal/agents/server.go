@@ -155,6 +155,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
+	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
 
 	// Internal — session-manager callbacks (Istio AuthorizationPolicy restricts these)
 	mux.Handle("POST /internal/runs/{id}/state", c.handleRunStateCallback)
@@ -164,6 +165,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /internal/runs/{id}/sandbox", c.handleGetRunSandbox)
 	mux.Handle("GET /internal/runs/{id}/trace-parent", c.handleGetRunTraceParent)
 	mux.Handle("GET /internal/runs/{id}/chain", c.handleGetRunChain)
+	mux.Handle("POST /internal/runs/{id}/objects", c.handleRecordRunObjects)
 	mux.Handle("GET /internal/runs/{id}/environments", c.handleListRunEnvironments)
 }
 
@@ -1080,6 +1082,37 @@ func (c *Controller) handleGetRunTraceParent(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]string{"trace_parent": traceParent})
+}
+
+// runObjectsCaller is the SYSTEM principal allowed to report what a run created.
+const runObjectsCaller = "egress-gateway"
+
+// handleRecordRunObjects records the objects the egress gateway saw a run create.
+func (c *Controller) handleRecordRunObjects(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !mw.IsSystemCaller(ctx, runObjectsCaller) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "caller is not authorized to record run objects", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+	var req struct {
+		Tenant  string      `json:"tenant"`
+		Objects []RunSource `json:"objects"`
+	}
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	err := c.runs.RecordRunObjects(ctx, r.PathValue("id"), req.Tenant, req.Objects)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		api.ErrorResponse(ctx, w, c.logger, api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil), nil)
+	case errors.Is(err, ErrRunObjectsInvalid):
+		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError(api.ErrCodeInvalidField, err.Error(), nil), nil)
+	case err != nil:
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to record run objects", nil), err)
+	default:
+		api.JSON(ctx, w, c.logger, http.StatusAccepted, map[string]string{"status": "recorded"})
+	}
 }
 
 // runChainCaller is the SYSTEM principal allowed to read a run's chain: the

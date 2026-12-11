@@ -184,7 +184,7 @@ func (s *Server) ServeGatewayHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeBundle(w, cached)
+	writeBundle(w, r, cached)
 }
 
 // Bootstrap pre-compiles bundles for all tenants that have at least one grant.
@@ -335,5 +335,5 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeBundle(w, cached)
+	writeBundle(w, r, cached)
 }

@@ -201,4 +201,4 @@ KORA_TEST_DB_URL='postgres://kora:kora@localhost:5432/kora_test?sslmode=disable'
 make check
 ```
 
-`gofmt`, `go vet`, `golangci-lint` (the kora AST + import-ban rules in [AGENTS.md](../../AGENTS.md)), `gitleaks`, `docs-check`, and tests. Do not add `//nolint`; exceptions are managed centrally in `.golangci.yml`.
+`gofmt`, `go vet`, `golangci-lint` (the kora AST + import-ban rules in [AGENTS.md](../../AGENTS.md)), `gitleaks`, `docs-check`, and the tests of the packages you changed, without `-race`. CI is the full gate. It runs the `-race` tests of every package. `make check-all` runs every check locally. Do not add `//nolint`; exceptions are managed centrally in `.golangci.yml`.

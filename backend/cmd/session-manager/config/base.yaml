@@ -57,6 +57,5 @@ memory:
   checkIntervalMs: 250
 
 metrics:
-  enabled: false
   port: 9464
   shutdownTimeoutSecs: 5

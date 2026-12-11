@@ -12,7 +12,6 @@ observability:
   serviceName: kora-agents
 
 metrics:
-  enabled: true
   port: 9464
   shutdownTimeoutSecs: 5
 

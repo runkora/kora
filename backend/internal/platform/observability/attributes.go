@@ -77,6 +77,14 @@ const (
 	RelayBytesSentKey          attribute.Key = "kora.relay.bytes_sent"
 	RelayBytesReceivedKey      attribute.Key = "kora.relay.bytes_received"
 	DBRowsAffectedKey          attribute.Key = "kora.db.rows_affected"
+
+	// Run linking keys (docs/adr/2026-12-07-run-linking.md). Their values are
+	// unbounded and stay on spans. They must never become metric dimensions.
+	LinkChainIDKey     attribute.Key = "kora.run.link_chain.id"
+	SourceKeysKey      attribute.Key = "kora.source.keys"
+	SourceProvidersKey attribute.Key = "kora.source.providers"
+	SourceOriginKey    attribute.Key = "kora.source.origin"
+	IssueKeyKey        attribute.Key = "kora.issue.key"
 )
 
 // Semantic convention keys with development status, which the Go semconv

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"go.opentelemetry.io/otel/sdk/resource"
 	"k8s.io/klog/v2"
 
 	agentsConfig "github.com/runkora/kora/backend/cmd/kora-agents/config"
@@ -71,24 +72,20 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObs, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObs, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObs()
 
-	logger := initLogger()
 	// The scaler's informers report a refused list or watch through klog. Route it through the injected logger.
 	klog.SetLogger(logr.New(logging.NewLogrSink(logger)))
 	logger.Info(ctx, "kora-agents starting",
 		logging.Field{Key: "version", Value: agentsConfig.Current.App.Version},
 	)
 
-	metrics, err := platformmetrics.Setup(ctx, agentsConfig.Current.Metrics, observability.Config{
-		ServiceName:    agentsConfig.Current.Observability.ServiceName,
-		ServiceVersion: agentsConfig.Current.App.Version,
-		Environment:    config.Environment(),
-	}, agentsConfig.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, agentsConfig.Current.Metrics, res, agentsConfig.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
@@ -158,15 +155,16 @@ func initPolicyEvaluator(ctx context.Context, logger logging.Logger) policy.Eval
 	return eval
 }
 
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     agentsConfig.Current.Observability.ServiceName,
 		ServiceVersion:  agentsConfig.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: agentsConfig.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), agentsConfig.Current.ShutdownTimeout())
@@ -174,7 +172,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			fmt.Fprintf(os.Stderr, "Error shutting down observability: %v\n", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 func initLogger() logging.Logger {
@@ -292,6 +290,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// Set with the warm tier off too, so pods left warm when it was turned off still grow before a run.
 	runSvc.SetPodWaker(k8s)
 	runSvc.SetGradeReader(repo)
+	runSvc.SetLinkChainReader(repo)
 
 	envSvc := agents.NewEnvironmentService(repo, repo, k8s, k8s, atSvc, tenants, agents.EnvironmentServiceConfig{
 		TenantNamespaceFn: cfg.TenantNamespace,

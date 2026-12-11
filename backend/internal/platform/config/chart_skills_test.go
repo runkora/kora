@@ -158,11 +158,12 @@ func TestChartGitHubServiceEntry(t *testing.T) {
 	}
 }
 
-// skills-service exposes its metrics port on the pod and the Service, and the
-// ServiceMonitor list scrapes it.
+// With the prometheus exporter, skills-service exposes its metrics port on the
+// pod and the Service, and the ServiceMonitor list scrapes it.
 func TestChartSkillsServiceMetrics(t *testing.T) {
+	const prometheus = "global:\n  metrics:\n    exporter: prometheus\n"
 	var deploy appsv1.Deployment
-	if err := yaml.Unmarshal([]byte(renderChart(t, "{}\n", "--show-only", "templates/skills-service/deployment.yaml")), &deploy); err != nil {
+	if err := yaml.Unmarshal([]byte(renderChart(t, prometheus, "--show-only", "templates/skills-service/deployment.yaml")), &deploy); err != nil {
 		t.Fatal(err)
 	}
 	var podPort int32
@@ -172,7 +173,7 @@ func TestChartSkillsServiceMetrics(t *testing.T) {
 		}
 	}
 	var service corev1.Service
-	if err := yaml.Unmarshal([]byte(renderChart(t, "{}\n", "--show-only", "templates/skills-service/service.yaml")), &service); err != nil {
+	if err := yaml.Unmarshal([]byte(renderChart(t, prometheus, "--show-only", "templates/skills-service/service.yaml")), &service); err != nil {
 		t.Fatal(err)
 	}
 	var servicePort int32
@@ -185,7 +186,7 @@ func TestChartSkillsServiceMetrics(t *testing.T) {
 		t.Errorf("metrics ports pod %d service %d, labels %v, want 9464 and the ServiceMonitor label", podPort, servicePort, service.Labels)
 	}
 
-	monitors := renderChart(t, "global:\n  metrics:\n    serviceMonitor:\n      enabled: true\n",
+	monitors := renderChart(t, "global:\n  metrics:\n    exporter: prometheus\n    serviceMonitor:\n      enabled: true\n",
 		"--show-only", "templates/platform/servicemonitors.yaml", "--api-versions", "monitoring.coreos.com/v1")
 	if !strings.Contains(monitors, "name: kora-skills-service") || !strings.Contains(monitors, "app.kubernetes.io/name: kora-skills-service") {
 		t.Errorf("no skills-service ServiceMonitor:\n%s", monitors)

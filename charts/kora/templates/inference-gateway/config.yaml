@@ -6,7 +6,6 @@ cmd/inference-gateway:
   server:
     shutdownTimeoutSecs: {{ .Values.inferenceGateway.shutdownTimeoutSecs }}
   metrics:
-    enabled: {{ .Values.global.metrics.enabled }}
     port: {{ .Values.global.metrics.port | default 9464 }}
   identity:
     internalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}

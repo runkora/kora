@@ -150,7 +150,7 @@ func (r *IntegrationReconciler) project(ctx context.Context, integ *Integration)
 	return r.writeChildren(ctx, integ, want)
 }
 
-// writeChildren creates or patches each child, removes an MCPServer the
+// writeChildren creates or patches each child, removes an owned child the
 // Integration no longer projects, and reports the first child that is not ready.
 func (r *IntegrationReconciler) writeChildren(ctx context.Context, integ *Integration, want integrationChildren) (*integrationProblem, error) {
 	key := metav1.ObjectMeta{Namespace: integ.Namespace, Name: integ.Name}
@@ -170,6 +170,9 @@ func (r *IntegrationReconciler) writeChildren(ctx context.Context, integ *Integr
 	}
 	for _, s := range steps {
 		if !s.wanted {
+			if err := r.removeOwned(ctx, integ, s.obj); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		problem, err := r.apply(ctx, integ, s.kind, s.obj, s.setSpec)
@@ -188,11 +191,6 @@ func (r *IntegrationReconciler) writeChildren(ctx context.Context, integ *Integr
 			return problem, nil
 		}
 		*s.next = integ.Name
-	}
-	if want.mcpServer == nil {
-		if err := r.removeOwned(ctx, integ, srv); err != nil {
-			return nil, err
-		}
 	}
 	status.Children, status.WebhookPath = written, ts.Status.WebhookPath
 
@@ -397,8 +395,7 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 	if def.Events != nil {
 		out.triggerSource = triggerSourceSpec(def.Events, spec)
 	}
-	if def.Credentials != nil {
-		c := def.Credentials.Connection(spec)
+	if c := connectionOf(def, spec); c.Adapter != "" {
 		// The config holds strings, numbers and string maps only.
 		config, _ := json.Marshal(c.Config)
 		out.connection = &ConnectionSpec{
@@ -429,6 +426,14 @@ func (i *Integration) children(def integrations.Definition, spec integrations.Sp
 		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 	}
 	return out
+}
+
+// connectionOf is the definition's connection, zero when it projects none.
+func connectionOf(def integrations.Definition, spec integrations.Spec) integrations.ConnectionSpec {
+	if def.Credentials == nil {
+		return integrations.ConnectionSpec{}
+	}
+	return def.Credentials.Connection(spec)
 }
 
 // triggerSourceSpec is the projected TriggerSource, with the config of an
@@ -484,12 +489,12 @@ func (i *Integration) secretRefs(def integrations.Definition, spec integrations.
 		ref := def.Events.SigningSecret(spec)
 		refs = append(refs, integrationSecretRef{what: "Signing secret", name: ref.Name, key: ref.Key})
 	}
-	if def.Credentials != nil {
-		ref := def.Credentials.Connection(spec).Secret
-		refs = append(refs, integrationSecretRef{what: "Connection credential", name: ref.Name, key: ref.Key})
-	}
+	// A missing bot token is reported as the bot token, ahead of the connection that carries it.
 	if sl := i.Spec.Slack; sl != nil && sl.BotTokenRef != nil {
 		refs = append(refs, integrationSecretRef{what: "Bot token", name: sl.BotTokenRef.Name, key: sl.BotTokenRef.Key})
+	}
+	if c := connectionOf(def, spec); c.Adapter != "" {
+		refs = append(refs, integrationSecretRef{what: "Connection credential", name: c.Secret.Name, key: c.Secret.Key})
 	}
 	if al := i.Spec.AccountLinking; al != nil {
 		refs = append(refs, integrationSecretRef{what: "Client secret", name: al.ClientSecretRef.Name, key: al.ClientSecretRef.Key})

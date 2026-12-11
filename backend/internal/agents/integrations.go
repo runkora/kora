@@ -2,12 +2,12 @@ package agents
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -81,10 +81,9 @@ type integrationUsageReader interface {
 	IntegrationUsage(ctx context.Context, tenantID, triggerSource, connection, mcpServer string, staleAfter time.Duration) (integrationUsage, error)
 }
 
-// IntegrationService serves the tenant's integrations from the mounted
-// registry file. It reads the file on every call, as the connection catalog does.
+// IntegrationService serves the tenant's integrations from the mounted registry file.
 type IntegrationService struct {
-	path   string
+	file   *integrations.Registry[integrationRegistryEntry]
 	usage  integrationUsageReader
 	logger logging.Logger
 	now    func() time.Time
@@ -92,7 +91,7 @@ type IntegrationService struct {
 
 // NewIntegrationService reads the registry at path. An empty path or a missing file yields no integrations.
 func NewIntegrationService(path string, usage integrationUsageReader, logger logging.Logger) *IntegrationService {
-	return &IntegrationService{path: path, usage: usage, logger: logger, now: time.Now}
+	return &IntegrationService{file: integrations.NewRegistry[integrationRegistryEntry](path, nil), usage: usage, logger: logger, now: time.Now}
 }
 
 // List returns the tenant's integrations in the registry's order, by name.
@@ -155,23 +154,13 @@ func (s *IntegrationService) integration(ctx context.Context, e integrationRegis
 }
 
 func (s *IntegrationService) load(ctx context.Context) ([]integrationRegistryEntry, error) {
-	if s.path == "" {
+	entries, err := s.file.Entries()
+	if errors.Is(err, os.ErrNotExist) {
+		s.logger.Warn(ctx, "integration registry file does not exist", logging.Field{Key: "error", Value: err.Error()})
 		return nil, nil
 	}
-	data, err := os.ReadFile(s.path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			s.logger.Warn(ctx, "integration registry file does not exist", logging.Field{Key: "path", Value: s.path})
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read integration registry %q: %w", s.path, err)
-	}
-	if len(data) == 0 {
-		return nil, nil
-	}
-	var entries []integrationRegistryEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, fmt.Errorf("parse integration registry %q: %w", s.path, err)
+		return nil, err
 	}
 	return entries, nil
 }

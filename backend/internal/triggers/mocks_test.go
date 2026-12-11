@@ -36,6 +36,8 @@ func silentLogger() logging.Logger { return logging.NewLoggerWithOutput(io.Disca
 // ── mockRepository ──────────────────────────────────────────────────────────
 
 type mockRepository struct {
+	fakeFeedbackStore
+
 	// derived counts DeriveDeliveryStatus calls per delivery.
 	derived map[string]int
 
@@ -904,6 +906,8 @@ type startCall struct {
 	// The event chain the run was started with.
 	causedBy   string
 	chainDepth int
+	linkRunID  string
+	linkAgent  string
 	sources    []agentsclient.RunSource
 	event      *agentsclient.RunEventSummary
 	sender     *agentsclient.RunSender
@@ -963,9 +967,10 @@ type agentsStub struct {
 
 type messageCall struct {
 	bearer, runID, content, triggerID, deliveryID string
-	causedBy                                      string
+	causedBy, linkRunID, linkAgent                string
 	chainDepth                                    int
 	sources                                       []agentsclient.RunSource
+	references                                    []agentsclient.RunReference
 	event                                         *agentsclient.RunEventSummary
 	sender                                        *agentsclient.RunSender
 }
@@ -1076,8 +1081,11 @@ func newAgentsStub() *agentsStub {
 			TriggerID  string                        `json:"trigger_id"`
 			DeliveryID string                        `json:"delivery_id"`
 			CausedBy   string                        `json:"caused_by"`
+			LinkRunID  string                        `json:"link_run_id"`
+			LinkAgent  string                        `json:"link_run_agent"`
 			ChainDepth int                           `json:"chain_depth"`
 			Sources    []agentsclient.RunSource      `json:"sources"`
+			References []agentsclient.RunReference   `json:"references"`
 			Event      *agentsclient.RunEventSummary `json:"event"`
 			Sender     *agentsclient.RunSender       `json:"sender"`
 		}
@@ -1086,7 +1094,7 @@ func newAgentsStub() *agentsStub {
 		as.messages = append(as.messages, messageCall{
 			bearer: r.Header.Get("Authorization"), runID: r.PathValue("id"),
 			content: req.Content, triggerID: req.TriggerID, deliveryID: req.DeliveryID,
-			causedBy: req.CausedBy, chainDepth: req.ChainDepth, sources: req.Sources, event: req.Event, sender: req.Sender,
+			causedBy: req.CausedBy, linkRunID: req.LinkRunID, linkAgent: req.LinkAgent, chainDepth: req.ChainDepth, sources: req.Sources, references: req.References, event: req.Event, sender: req.Sender,
 		})
 		status := as.messageStatus[r.PathValue("id")]
 		starting := as.startingRuns[r.PathValue("id")]
@@ -1113,14 +1121,19 @@ func newAgentsStub() *agentsStub {
 			TriggerKind    string                        `json:"trigger_kind"`
 			DeliveryID     string                        `json:"delivery_id"`
 			CausedBy       string                        `json:"caused_by"`
+			LinkRunID      string                        `json:"link_run_id"`
+			LinkAgent      string                        `json:"link_run_agent"`
 			ChainDepth     int                           `json:"chain_depth"`
 			Sources        []agentsclient.RunSource      `json:"sources"`
+			References     []agentsclient.RunReference   `json:"references"`
 			Event          *agentsclient.RunEventSummary `json:"event"`
 			Sender         *agentsclient.RunSender       `json:"sender"`
 		}
 		_ = json.Unmarshal(body, &req)
 		as.mu.Lock()
 		as.calls = append(as.calls, startCall{
+			linkRunID:      req.LinkRunID,
+			linkAgent:      req.LinkAgent,
 			sender:         req.Sender,
 			bearer:         r.Header.Get("Authorization"),
 			agentTypeID:    req.AgentTypeID,

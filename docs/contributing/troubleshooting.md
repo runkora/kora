@@ -58,7 +58,7 @@ First, re-run the idempotent setup and check the identity logs:
 ```bash
 make up
 kubectl logs deployment/kora-identity -n kora-system -c kora-identity \
-  | grep -E 'OIDC provider initialized|hot-reload disabled|no tenants in registry'
+  | grep -E 'OIDC provider (initialized|reloaded)|hot-reload disabled|no tenants in registry'
 ```
 
 If the logs contain `too many open files`, the Docker VM has exhausted its inotify instances. kora uses file watchers to reload operator-managed configuration, including the tenant registry. `make up` raises the VM limit to 1024, but the setting is lost when the Docker VM restarts.
@@ -141,7 +141,7 @@ The local cluster relies on Docker networking and a CoreDNS route to the Compose
 make reset
 ```
 
-`make reset` deletes and recreates the k3d cluster but preserves the Postgres and Redis volumes. Do not use `make dev-down-clean` unless you intend to delete local data.
+`make reset` deletes and recreates the k3d cluster but preserves the Postgres, Redis and image registry volumes. Do not use `make dev-down-clean` unless you intend to delete local data.
 
 ## Identity fails to parse the signing key
 

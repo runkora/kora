@@ -21,10 +21,10 @@
 //	                              treats it like any service port (no CONNECT
 //	                              filter chains), unlike the CONNECT port.
 //
-//	tool-gateway
+//	tool-gateway, kora-triggers
 //	  POST /api/v1/internal/connections/{name}/token → egress-gateway :8086
-//	                              mints the token an integration's MCP server
-//	                              takes. Only the tool-gateway may call it.
+//	                              mints a token from an integration's
+//	                              connection. No other caller may call it.
 //
 // Connections are GitOps CRs (Amendment 3): the operator aggregates each
 // tenant's Connection CRs into the kora-tenant-connections ConfigMap, which
@@ -43,6 +43,8 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	egc "github.com/runkora/kora/backend/cmd/egress-gateway/config"
 	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
@@ -60,6 +62,7 @@ import (
 	"github.com/runkora/kora/backend/internal/credentials/adapters/githubapp"
 	"github.com/runkora/kora/backend/internal/credentials/adapters/k8sbearer"
 	"github.com/runkora/kora/backend/internal/credentials/adapters/passthrough"
+	"github.com/runkora/kora/backend/internal/credentials/adapters/slackbot"
 	"github.com/runkora/kora/backend/internal/credentials/resolvers/k8sfile"
 	"github.com/runkora/kora/backend/internal/egressgw"
 	"github.com/runkora/kora/backend/internal/egressgw/cabundle"
@@ -80,20 +83,16 @@ func realMain() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	shutdownObservability, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	logger := initLogger()
 	logger.Info(ctx, "Egress gateway starting", logging.Field{Key: "version", Value: egc.Current.App.Version})
 
-	metrics, err := platformmetrics.Setup(ctx, egc.Current.Metrics, observability.Config{
-		ServiceName:    egc.Current.Observability.ServiceName,
-		ServiceVersion: egc.Current.App.Version,
-		Environment:    config.Environment(),
-	}, egc.Current.Observability.ServiceName, logger)
+	metrics, err := platformmetrics.Setup(ctx, egc.Current.Metrics, res, egc.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
@@ -146,11 +145,12 @@ func realMain() error {
 	if err != nil {
 		return fmt.Errorf("load brand: %w", err)
 	}
-	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, logger)
-	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
 	selfToken := identityclient.NewClient(egc.Current.Identity.InternalURL, logger).SelfTokenSource()
-	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(
-		agentsclient.NewClient(egc.Current.Agents.InternalURL, logger), selfToken, logger))
+	agents := agentsclient.NewClient(egc.Current.Agents.InternalURL, logger)
+	objectReporter := egressgw.NewObjectReporter(agents, selfToken, logger)
+	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, objectReporter, logger)
+	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
+	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(agents, selfToken, logger))
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 
@@ -192,7 +192,7 @@ func realMain() error {
 			mw.LoggingMiddleware(logger),
 		),
 		connectionsReadController,
-		// The tool-gateway's mint endpoint. Its own middleware admits no other caller.
+		// The mint endpoint. Its own middleware admits only the tool-gateway and kora-triggers.
 		egressgw.NewMintController(connRegistry, registry, verifier, logger),
 	)
 
@@ -237,6 +237,7 @@ func realMain() error {
 		republish()
 	})
 	go connRegistry.Watch(ctx)
+	go objectReporter.Run(ctx)
 	go caBundle.Watch(ctx)
 	go routescopes.KeepRegistered(ctx, logger, egressgw.ServiceName, registerScopes)
 
@@ -306,15 +307,16 @@ func upstreamTransport() (*http.Transport, error) {
 	return t, nil
 }
 
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     egc.Current.Observability.ServiceName,
 		ServiceVersion:  egc.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: egc.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), egc.Current.ShutdownTimeout())
@@ -322,7 +324,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			fmt.Fprintf(os.Stderr, "Error shutting down observability: %v\n", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 func initLogger() logging.Logger {
@@ -366,5 +368,7 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 	// configurable headers. Serves only the host a Connection declares; other
 	// hosts stay passthrough.
 	registry.Register(apikey.New(secretResolver, logger))
+	// A Slack integration's bot token, for the mint endpoint only.
+	registry.Register(slackbot.New(secretResolver))
 	return registry
 }

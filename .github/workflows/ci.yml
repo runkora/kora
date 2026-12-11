@@ -54,13 +54,24 @@ jobs:
               - '.golangci.yml'
               - 'Makefile'
               - 'versions.hcl'
+              - 'scripts/check-deadcode.sh'
+              - 'scripts/check-brand-tags.go'
+              # Backend tests read these files.
+              - 'charts/kora-crds/generated/**'
+              - 'deploy/local/declarative/**'
+              - 'docs/guides/declarative-resources.md'
+              - '.github/actions/go-toolchain/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/backend-ci.yml'
+              - '.github/scripts/prune-main-caches.sh'
             frontend:
               - 'frontend/**'
+              # hades-check compares the Hades manifest with this chart file.
+              - 'charts/kora/files/hades-product-name.json'
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/frontend-ci.yml'
+              - '.github/actions/pnpm-install/**'
             charts:
               - 'charts/**'
               - 'deploy/reference/**'
@@ -68,8 +79,14 @@ jobs:
               - 'backend/internal/agents/k8s*.go'
               - 'backend/internal/platform/config/**'
               - 'backend/internal/platform/declarative/v1alpha1/**'
+              # Sources and outputs of make generate, which generate-check diffs.
+              - 'backend/internal/platform/inferenceproviders/v1alpha1/**'
+              - 'backend/internal/platform/sandboximages/v1alpha1/**'
+              - 'backend/internal/credentials/adapters/githubapp/**'
               - 'Makefile'
               - '.github/actions/**'
+              # Pins the chart tools. A bump on main saves the new k8s-toolchain cache.
+              - 'scripts/cluster/versions.env'
               - '.github/workflows/ci.yml'
               - '.github/workflows/charts-ci.yml'
             docs:
@@ -79,6 +96,8 @@ jobs:
               - 'tools/diagrams/**'
               - 'scripts/docs/**'
               - 'backend/cmd/**'
+              # docs-check fails on a make target the docs name and the Makefile dropped.
+              - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/docs-ci.yml'
             imageworkflow:
@@ -105,6 +124,10 @@ jobs:
     name: Backend CI
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+    # A ceiling for the called jobs. Only its cache prune job, which runs on a push to main, takes actions: write.
+    permissions:
+      contents: read
+      actions: write
     uses: ./.github/workflows/backend-ci.yml
 
   frontend:

@@ -120,11 +120,11 @@ config:
 
 ## Decision 4: Rendering Links and the Summary
 
-`SourceLinks` and `EventSummary` on the generic adapter return nil for a config without an `attribution` block.
+`Objects` (formerly `SourceLinks`, renamed by [Run Linking](2026-12-07-run-linking.md)) and `EventSummary` on the generic adapter return nil for a config without an `attribution` block.
 
 ### Links
 
-`SourceLinks` renders each link and keeps it when all of these hold:
+`Objects` renders each link and keeps it when all of these hold:
 
 *   The rendered URL parses as an absolute `https` URL with a host and is at most 2,048 bytes.
 *   The rendered label is non-empty after `cleanText`.

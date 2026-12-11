@@ -315,6 +315,7 @@ func (s *Service) fanOut(
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
+	origin := s.feedback.originOf(src, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload kora cannot read must never start or join a run.
@@ -398,7 +399,9 @@ func (s *Service) fanOut(
 	if queued == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
+		return
 	}
+	s.feedback.capture(ctx, src.TenantID, deliveryID, origin)
 }
 
 // addMatchedContext puts the sender and the source links of a delivery a
@@ -411,9 +414,14 @@ func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deli
 			addSenderFields(f, src.Provider, *who)
 		}
 	}
-	if links := encodeSourceLinks(s.deliveryLinks(ctx, src, adapter, eventType, doc)); links != "" {
+	if links := encodeJSON(s.deliveryLinks(ctx, src, adapter, eventType, doc)); links != "" {
 		for _, f := range fields {
 			f[metaSourceLinks] = links
+		}
+	}
+	if refs := encodeJSON(deliveryReferences(adapter, eventType, doc)); refs != "" {
+		for _, f := range fields {
+			f[metaSourceRefs] = refs
 		}
 	}
 }
@@ -552,7 +560,7 @@ func (s *Service) startRunForTriggerWithFields(ctx context.Context, t Trigger, d
 	if err != nil {
 		return "", err
 	}
-	return s.startRunAs(ctx, t, tok, t.AgentTypeID, renderPrompt(t, fields), deliveryID, chainOf(fields), sourcesFromFields(fields), eventFromFields(fields), senderFromFields(fields))
+	return s.startRunAs(ctx, t, tok, t.AgentTypeID, renderPrompt(t, fields), deliveryID, chainOf(fields), linksFromFields(fields), eventFromFields(fields), senderFromFields(fields))
 }
 
 // triggerToken mints the SERVICE token a trigger's runs, messages and decision
@@ -599,7 +607,7 @@ func (s *Service) triggerToken(ctx context.Context, t Trigger) (string, error) {
 // startRunAs starts a run of agentTypeID under tok, attributed to the trigger,
 // the delivery and the event chain. sender is recorded on the run and changes
 // nothing about tok.
-func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, prompt, deliveryID string, chain eventChain, sources []agentsclient.RunSource, event *agentsclient.RunEventSummary, sender *agentsclient.RunSender) (string, error) {
+func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, prompt, deliveryID string, chain eventChain, links runLinks, event *agentsclient.RunEventSummary, sender *agentsclient.RunSender) (string, error) {
 	req := agentsclient.StartRunRequest{
 		AgentTypeID:    agentTypeID,
 		InitialMessage: prompt,
@@ -614,7 +622,10 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		TriggerIdleTimeoutSecs: t.IdleTimeoutSecs(),
 		CausedBy:               chain.causedBy,
 		ChainDepth:             chain.depth,
-		Sources:                sources,
+		LinkRunID:              chain.linkRun,
+		LinkRunAgent:           chain.linkAgent,
+		Sources:                links.sources,
+		References:             links.references,
 		Event:                  event,
 		Sender:                 sender,
 	}

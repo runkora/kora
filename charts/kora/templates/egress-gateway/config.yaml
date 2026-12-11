@@ -4,7 +4,6 @@ egress-gateway config files (docs/adr/2026-10-06-rendered-service-config-files.m
 {{- define "kora.egressGateway.configModules" -}}
 cmd/egress-gateway:
   metrics:
-    enabled: {{ .Values.global.metrics.enabled }}
     port: {{ .Values.global.metrics.port | default 9464 }}
   identity:
     internalURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}

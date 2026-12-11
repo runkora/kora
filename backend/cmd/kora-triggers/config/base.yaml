@@ -10,7 +10,8 @@ server:
   basePath: /api/v1
   shutdownTimeoutSecs: 30
 
-# The chart renders the identity, agents, inference gateway, kora-events and policy service URLs.
+# The chart renders the identity, agents, inference gateway, kora-events,
+# egress gateway and policy service URLs, and the console URL.
 policy:
   # Short: a trigger's run grant is created moments before its first delivery,
   # so a long poll interval shows up as a spurious first-fire denial.
@@ -20,10 +21,11 @@ observability:
   serviceName: kora-triggers
 
 metrics:
-  enabled: true
   port: 9464
   shutdownTimeoutSecs: 5
 
 kubernetes:
   # Where the chart mounts the kora-tenants ConfigMap.
   tenantsPath: /etc/kora/tenants.yaml
+  # Where the chart mounts the kora-integrations ConfigMap.
+  integrationRegistryPath: /var/run/kora/integrations/integrations.json

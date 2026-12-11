@@ -42,6 +42,7 @@ type eventHead struct {
 	Tenant        string   `json:"koratenant"`
 	PrincipalType string   `json:"koraprincipaltype"`
 	PrincipalName string   `json:"koraprincipalname"`
+	Run           string   `json:"korarun"`
 	ActingRun     string   `json:"koraactingrun"`
 	ChainDepth    int      `json:"korachaindepth"`
 	Triggers      []string `json:"koratriggers"`
@@ -113,20 +114,33 @@ func stampChain(envelope []byte, chain agentsclient.RunChain) ([]byte, error) {
 	return out, nil
 }
 
-// eventChain is the cause and depth a fire reports to kora-agents.
+// eventChain is the cause and depth a fire reports to kora-agents, and the run
+// that emitted the event, whose link chain the run joins (docs/adr/2026-12-07-run-linking.md).
+// linkAgent is the agent kora-agents must find on linkRun, "" for the run the event is about.
 type eventChain struct {
-	causedBy string
-	depth    int
+	causedBy  string
+	depth     int
+	linkRun   string
+	linkAgent string
 }
 
-// chainOfEnvelope is the chain of a fire on the event: its id, and its depth plus one.
-// It is empty for no envelope.
+// chainOfEnvelope is the chain of a fire on the event: its id, its depth plus
+// one, and the emitting run. The emitting run is the run the event is about.
+// For an event with none, it is the run an agent acted from, checked against
+// that agent, since the agent caller names that run itself. It is empty for no envelope.
 func chainOfEnvelope(envelope []byte) eventChain {
 	var head eventHead
 	if len(envelope) == 0 || json.Unmarshal(envelope, &head) != nil || head.ID == "" {
 		return eventChain{}
 	}
-	return eventChain{causedBy: head.ID, depth: head.ChainDepth + 1}
+	chain := eventChain{causedBy: head.ID, depth: head.ChainDepth + 1}
+	switch {
+	case head.Run != "":
+		chain.linkRun = head.Run
+	case head.ActingRun != "" && head.PrincipalType == events.PrincipalAgent && head.PrincipalName != "":
+		chain.linkRun, chain.linkAgent = head.ActingRun, head.PrincipalName
+	}
+	return chain
 }
 
 // chainOf is the chain of a queued fire. Fires of other kinds carry none.
@@ -154,13 +168,17 @@ func eventFilter(t Trigger, head eventHead, fields map[string]string) string {
 
 // HandleEvent records one delivery for an event that a trigger of its tenant
 // matches, and fans it out. An event no trigger's filters match, and an event
-// already delivered, record nothing. An error means the event must be read again.
+// already delivered, record nothing. A run event also marks the run's feedback
+// origins due. An error means the event must be read again.
 func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	var head eventHead
 	if err := json.Unmarshal(envelope, &head); err != nil || head.ID == "" || head.Tenant == "" || head.Type == "" {
 		s.logger.Warn(ctx, "skipping an event the consumer cannot read",
 			logging.Field{Key: "event_id", Value: head.ID})
 		return nil
+	}
+	if err := s.feedback.HandleRunEvent(ctx, head, envelope); err != nil {
+		return fmt.Errorf("mark run feedback due: %w", err)
 	}
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, head.Tenant, head.Type)
 	if err != nil {

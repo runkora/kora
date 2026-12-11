@@ -1,6 +1,13 @@
 # A fixed project name keeps container and volume names the same in any checkout.
 name: kora
 
+# Shared settings for the image registry and the pull-through caches below.
+x-registry: &registry
+  image: registry:2
+  restart: unless-stopped
+  networks:
+    - kora-network
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -63,8 +70,8 @@ services:
     environment:
       - GLAUTH_DEV_PASSWORD_HASH=${GLAUTH_DEV_PASSWORD_HASH:-5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8}
     volumes:
-      - ./config/glauth/config.cfg:/etc/glauth/config.cfg.in:ro
-      - ./config/glauth/entrypoint.sh:/etc/glauth/entrypoint.sh:ro
+      - ./config/glauth/config.cfg:/etc/glauth/config.cfg.in:ro,z
+      - ./config/glauth/entrypoint.sh:/etc/glauth/entrypoint.sh:ro,z
     healthcheck:
       test: ["CMD-SHELL", "while IFS= read -r l; do case $$l in *:0F35*) exit 0;; esac; done </proc/net/tcp6; exit 1"]
       interval: 10s
@@ -81,11 +88,11 @@ services:
   # Authorization Grant (RFC 8628) protocol executes without any cloud accounts.
   # Backed by glauth (LDAP) for user authentication and group membership.
   #
-  # Issuer:   https://dex.local.runkora.io:5556/dex
+  # Issuer:   https://dex.<KORA_LOCAL_DOMAIN>:5556/dex
   # Test user: dev@local.runkora.io / password
   # Client ID: kora-local  (public client — no secret)
   #
-  # Enabled by: make dev-up  (or docker compose up -d dex)
+  # Enabled by: make dev-up
   # ---------------------------------------------------------------------------
   dex:
     image: ghcr.io/dexidp/dex:v2.45.1
@@ -95,12 +102,19 @@ services:
       glauth:
         condition: service_healthy
     command: ["dex", "serve", "/etc/dex/config.yaml"]
+    # On Linux a bind-mounted file keeps its host owner, so `make dev-up` sets
+    # KORA_DEX_USER to the host user and the private key can stay mode 600.
+    # Start Dex through `make dev-up`; a bare `docker compose up` runs it as `dex`.
+    user: "${KORA_DEX_USER:-dex}"
+    # The Dex image renders config.yaml with gomplate, which reads the domain from here.
+    environment:
+      KORA_LOCAL_DOMAIN: ${KORA_LOCAL_DOMAIN:-local.runkora.io}
     ports:
       - "5556:5556"
     volumes:
-      - ./config/dex/config.yaml:/etc/dex/config.yaml:ro
-      - ./secrets/tls.crt:/etc/dex/tls.crt:ro
-      - ./secrets/tls.key:/etc/dex/tls.key:ro
+      - ./config/dex/config.yaml:/etc/dex/config.yaml:ro,z
+      - ./secrets/tls.crt:/etc/dex/tls.crt:ro,z
+      - ./secrets/tls.key:/etc/dex/tls.key:ro,z
     healthcheck:
       test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://localhost:5556/dex/healthz || exit 1"]
       interval: 10s
@@ -125,7 +139,7 @@ services:
       - "443:443"
       - "80:80"
     volumes:
-      - ./config/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./config/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro,z
     healthcheck:
       test: ["CMD-SHELL", "haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg"]
       interval: 30s
@@ -134,11 +148,61 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # Image registry for the k3d cluster. It lives here rather than in k3d so a
+  # cluster rebuild keeps every image and make up rebuilds only what changed.
+  # The port binds to loopback: the registry has no authentication, and only
+  # this machine pushes to it.
+  registry:
+    <<: *registry
+    container_name: kora-registry
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - registry_data:/var/lib/registry
+
+  # Pull-through caches for the upstream registries the cluster pulls from.
+  # k3d-config.yaml points the nodes at them, so a rebuilt cluster pulls third
+  # party images from here. A node falls back to the upstream if one is down.
+  mirror-docker:
+    <<: *registry
+    container_name: kora-mirror-docker
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry-1.docker.io
+    volumes:
+      - mirror_docker:/var/lib/registry
+  mirror-ghcr:
+    <<: *registry
+    container_name: kora-mirror-ghcr
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://ghcr.io
+    volumes:
+      - mirror_ghcr:/var/lib/registry
+  mirror-k8s:
+    <<: *registry
+    container_name: kora-mirror-k8s
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry.k8s.io
+    volumes:
+      - mirror_k8s:/var/lib/registry
+  mirror-cgr:
+    <<: *registry
+    container_name: kora-mirror-cgr
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://cgr.dev
+    volumes:
+      - mirror_cgr:/var/lib/registry
+
 volumes:
   postgres_18_data:
     driver: local
   redis_data:
     driver: local
+  registry_data:
+    driver: local
+  mirror_docker:
+  mirror_ghcr:
+  mirror_k8s:
+  mirror_cgr:
 
 networks:
   kora-network:
