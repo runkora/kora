@@ -128,6 +128,31 @@ func TestSandboxLimit_CommitFailureAfterCreateStillReportsGrowth(t *testing.T) {
 	}
 }
 
+// The same holds for the second lock hold after a dead pod is replaced: a commit that fails after the
+// create still reports the growth, so the caller records the crossing and the retry reuses the pod.
+func TestSandboxLimit_SecondHoldCommitFailureStillReportsGrowth(t *testing.T) {
+	errCommit := errors.New("commit failed")
+	holds := 0
+	limit := &SandboxLimit{Max: 3, Guard: func(ctx context.Context, fn func(ctx context.Context) error) error {
+		holds++
+		if err := fn(ctx); err != nil {
+			return err
+		}
+		if holds == 2 {
+			return errCommit
+		}
+		return nil
+	}}
+	p, client := provisionerWith(limitPod("sandbox-run-1", corev1.PodFailed), limitPod("sandbox-a", corev1.PodRunning))
+	created, grew, before, err := createGrowing(t, p, limit)
+	if !errors.Is(err, errCommit) || !created || !grew || before != 1 {
+		t.Fatalf("created %v grew %v before %d err %v, want the create, growth over one other sandbox and the commit error", created, grew, before, err)
+	}
+	if !podExists(t, client, "sandbox-run-1") {
+		t.Fatal("the pod was created before the commit failed, so it must exist")
+	}
+}
+
 func podExists(t *testing.T, c *fake.Clientset, name string) bool {
 	t.Helper()
 	_, err := c.CoreV1().Pods(limitNamespace).Get(t.Context(), name, metav1.GetOptions{})
