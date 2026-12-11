@@ -100,6 +100,12 @@ func (s *RunService) pollQueue(ctx context.Context, slots chan struct{}) {
 	now := time.Now()
 	// A claim that commits must be read, or its runs wait out the stale window.
 	runs, err := s.queue.ClaimPendingRuns(context.WithoutCancel(ctx), free, now, s.claimConfigs())
+	if errors.Is(err, errClaimLockBusy) {
+		// A held lock is expected for a moment. A queue that stays stalled shows as a steady count.
+		s.metrics.recordClaimSkipped(ctx)
+		s.logger.Warn(ctx, "claim skipped: the claim lock stayed busy")
+		return
+	}
 	if err != nil {
 		s.logger.Error(ctx, "claim pending runs failed", logging.Field{Key: "error", Value: err.Error()})
 		return
@@ -756,26 +762,26 @@ func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark f
 	return float64(m.WorkingSetBytes+int64(starting+1)*allowance) < watermark*float64(m.LimitBytes)
 }
 
-// releaseStart returns a claimed run to the queue after a transient failure.
+// releaseStart returns a claimed run to the queue after a transient failure. The tenant gets the claim
+// charge back.
 func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
-	observability.RecordFailure(span, cause, errStartReleased)
-	ctx = context.WithoutCancel(ctx)
-	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
-		s.logger.Warn(ctx, "release run claim failed",
-			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
-		return
-	}
-	s.logger.Debug(ctx, "run start will retry",
-		logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: cause.Error()})
+	s.releaseClaim(ctx, span, runID, claimedAt, cause, s.queue.ReleaseRunClaim)
 }
 
 // releaseUnplaced returns a claimed run to the queue after no pod, agent total or tenant limit could take it.
 // The tenant keeps the claim charge, so a tenant that cannot be placed does not re-claim its backlog on every
 // poll ahead of the tenants that can.
 func (s *RunService) releaseUnplaced(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
+	s.releaseClaim(ctx, span, runID, claimedAt, cause, s.queue.ReleaseUnplacedRunClaim)
+}
+
+// releaseClaim records the failed attempt on its span and hands the run back through release, which decides
+// whether the claim charge is refunded.
+func (s *RunService) releaseClaim(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error,
+	release func(ctx context.Context, id string, claimedAt, notBefore time.Time) error) {
 	observability.RecordFailure(span, cause, errStartReleased)
 	ctx = context.WithoutCancel(ctx)
-	if err := s.queue.ReleaseUnplacedRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
+	if err := release(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 		return

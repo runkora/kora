@@ -303,6 +303,35 @@ func TestPostgres_ReapLeavesRunHeldByTenantLimit(t *testing.T) {
 	}
 }
 
+// A tenant at its limit has a gap between a run ending and the claim that refills the slot. A sweep in
+// the gap leaves the backlog alone when a run of the tenant ended within the grace, and fails it as before
+// when the last run ended earlier.
+func TestPostgres_ReapLeavesBacklogWhileFreedSlotIsRefilled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endedAgo time.Duration
+		want     RunState
+	}{
+		"a run ended within the grace": {time.Second, RunStatePending},
+		"the last run ended long ago":  {time.Hour, RunStateFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, tenant := testRunRepo(t)
+			at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+			ended := queueRun(t, r, tenant, at.ID, time.Now().Add(-3*time.Hour), nil)
+			if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = 'completed', completed_at = now() - make_interval(secs => $2) WHERE id = $1`, ended, tc.endedAgo.Seconds()); err != nil {
+				t.Fatal(err)
+			}
+			waiting := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+			ageRun(t, r, waiting, "pending", 2*time.Hour)
+
+			got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(int32(1))}}, waiting)
+			if got[waiting] != tc.want {
+				t.Errorf("waiting run is %s, want %s", got[waiting], tc.want)
+			}
+		})
+	}
+}
+
 // A run that waits behind its agent's own max_concurrent_runs is reaped after the stale window, with a
 // tenant limit that it is below and with none, and a claimed run of a tenant at its limit is reaped too.
 func TestPostgres_ReapKeepsMainBehaviorOutsideTenantLimit(t *testing.T) {

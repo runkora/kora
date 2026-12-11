@@ -5,6 +5,9 @@ import (
 	"slices"
 	"testing"
 
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
@@ -102,6 +105,9 @@ func TestStartClaimed_TenantAtRunLimitStaysQueued(t *testing.T) {
 	if repo.released != 1 || len(sm.sessions) != 0 || len(repo.runCrossed) != 0 {
 		t.Errorf("released=%d sessions=%d crossed=%v, want 1 0 none", repo.released, len(sm.sessions), repo.runCrossed)
 	}
+	if repo.keptCharge != 1 {
+		t.Errorf("releases that kept the claim charge = %d, want the capacity wait to keep it", repo.keptCharge)
+	}
 	if !slices.Equal(repo.tenantLocks, []string{"t1"}) {
 		t.Errorf("tenant locks = %v, want one for t1", repo.tenantLocks)
 	}
@@ -139,5 +145,31 @@ func TestStartClaimed_NoRunLimitTakesNoTenantLock(t *testing.T) {
 	f.run.startClaimed(context.Background(), claimed, claimedAt)
 	if len(repo.tenantLocks) != 0 || len(repo.runCrossed) != 0 {
 		t.Errorf("locks = %v, crossed = %v, want none", repo.tenantLocks, repo.runCrossed)
+	}
+}
+
+// A claim that finds the claim lock busy is counted and logged, and the poll starts nothing.
+func TestPollQueue_ClaimLockBusyStartsNothing(t *testing.T) {
+	f, repo, _, sm := schedulerService(t)
+	if _, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"}); err != nil {
+		t.Fatal(err)
+	}
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	m, err := NewMetrics(provider.Meter("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.run.SetMetrics(m)
+	repo.claimErr = errClaimLockBusy
+	f.run.pollQueue(context.Background(), make(chan struct{}, 2))
+	f.run.attempts.Wait()
+	if len(sm.sessions) != 0 {
+		t.Errorf("a busy claim lock started %d sessions, want 0", len(sm.sessions))
+	}
+	skipped, ok := collectRunMetrics(t, reader)["kora.agents.claim.skipped"].Data.(metricdata.Sum[int64])
+	if !ok || len(skipped.DataPoints) != 1 || skipped.DataPoints[0].Value != 1 {
+		t.Errorf("claim skipped = %#v, want one point of 1", skipped)
 	}
 }

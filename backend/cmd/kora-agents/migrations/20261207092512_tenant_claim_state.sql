@@ -13,7 +13,8 @@ CREATE TABLE tenant_claim_state (
 -- Serves the per-tenant count of live runs that the concurrent run limit reads at claim and at placement.
 -- idx_runs_tenant_id leads with the tenant but carries no state, so a count by state would visit the heap
 -- row of every run the tenant ever created. This index holds only the runs that hold a pod, which is the
--- set liveRunSQLList builds, and stays small.
+-- set liveRunSQLList builds, and stays small. The claim counts only match this index while the predicate
+-- below lists the same states, and TestLiveRunStatesMatchTenantLiveIndex fails when they differ.
 CREATE INDEX idx_runs_tenant_live ON runs (tenant_id) WHERE state IN ('starting', 'active', 'idle', 'completing');
 -- +goose StatementEnd
 

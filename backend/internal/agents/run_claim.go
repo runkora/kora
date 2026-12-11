@@ -25,6 +25,10 @@ type TenantClaimConfig struct {
 	ConcurrentRuns *int32
 }
 
+// errClaimLockBusy reports a claim that could not take the claim lock within claimLockWait. The tick claims
+// nothing and the next one retries, so the scheduler counts and logs it without treating it as a failure.
+var errClaimLockBusy = errors.New("claim lock busy")
+
 const (
 	// claimLockWait bounds the wait for the claim lock. A claim that cannot get it skips the tick.
 	claimLockWait = "2s"
@@ -66,7 +70,8 @@ func (r *PostgresRepository) SetTenantWeights(src TenantWeightSource) { r.weight
 //     queued run. The total is advisory here, as it always was: the hard check runs under the agent lock at
 //     placement.
 //   - flight counts a limited tenant's runs that hold a pod, and its claimed runs that are still pending,
-//     in two counts that each follow an index. exhausted lists the tenants whose room is used up, so ranking
+//     in two counts that each follow an index. ReapStaleRuns counts the same set in its held list, and the
+//     two must agree: a reaper that counts less fails runs the claim is holding back. exhausted lists the tenants whose room is used up, so ranking
 //     never reads the backlog of a tenant that cannot claim.
 //   - due ranks each tenant's runs in created_at order and keeps the first $1 of each. One claim never
 //     takes more than $1 runs from a tenant, so the rest of a deep backlog stays out of the ordering.
@@ -177,8 +182,8 @@ var claimQuery = `
 // Tenants take turns in proportion to their weight, runs inside a tenant go in created_at order, and a
 // tenant at its concurrent run limit is skipped (docs/adr/2026-12-07-weighted-fair-run-claiming.md).
 // A run of an agent at its total of live runs is left for a later claim. The claim time now is the token that
-// AssignPod and ReleaseRunClaim check. A claim that cannot get the claim lock in time returns no runs and
-// no error, and the next tick tries again.
+// AssignPod and ReleaseRunClaim check. A claim that cannot get the claim lock in time returns errClaimLockBusy
+// and claims nothing, and the next tick tries again.
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error) {
 	ids := make([]string, len(tenants))
 	weights := make([]int32, len(tenants))
@@ -211,7 +216,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		return rows.Err()
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == lockNotAvailable {
-		return nil, nil
+		return nil, errClaimLockBusy
 	}
 	if err != nil {
 		return nil, err
@@ -223,25 +228,8 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit)
 
 // DefaultUnplacedChargeCap is the default of agents.scheduling.unplacedChargeCap, the most strides above the
-// virtual clock V that the kept charges of unplaced claims can put a tenant.
-//
-// Virtual time is the counter each tenant carries that rises when it claims a run, and the claim serves the
-// lowest value first. A stride is how far it rises for one claimed run, 1/weight of strideUnit, so the cap is
-// counted in claims of the tenant's own weight.
-//
-// The cap protects a healthy tenant from an unplaceable one. An unplaceable tenant keeps the charge of every
-// claim it retries, and next to a healthy tenant that has few runs due, nothing pulls V up to it. Its charge
-// would grow with every poll and its runs would rank behind the healthy tenant for as long as the debt lasts,
-// including after the cause is fixed. The cap bounds that debt, and a tenant of equal weight that cannot be
-// placed does not take claims from a healthy one beyond an equal share.
-//
-// The value is the larger of two terms. One is the worker slots of all kora-agents replicas, the most claims
-// one tick can charge a tenant, so the cap never binds while every tenant has a deep backlog. The other is
-// the p90 time to a Ready pod divided by the poll interval, the number of retries one run makes during a
-// normal scale-up, so a run that waits that long keeps its place. With 16 worker slots on one replica, a
-// 33 second p90 and a 1 second poll interval, the terms are 16 and 33. The process does not see the replica
-// count, so an install with more than two replicas sets the value itself.
-// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4.)
+// virtual clock V that the kept charges of unplaced claims can put a tenant. The ADR derives the value
+// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4).
 const DefaultUnplacedChargeCap = 33
 
 // ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore, and gives the tenant back

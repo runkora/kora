@@ -71,6 +71,10 @@ type mockRepository struct {
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
+	// keptCharge counts the releases that kept the claim charge, a subset of released.
+	keptCharge int
+	// claimErr is returned by ClaimPendingRuns when set.
+	claimErr error
 	// claimTenants is the tenant configs of the latest claim.
 	claimTenants []TenantClaimConfig
 	// tenantLive, runCrossed and tenantLocks stand for the tenant run limit's store: the live count it returns,
@@ -543,9 +547,15 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
-// ReleaseUnplacedRunClaim is ReleaseRunClaim in the mock, which keeps no claim charge.
+// ReleaseUnplacedRunClaim is ReleaseRunClaim in the mock, and counts the release as one that kept the charge.
 func (m *mockRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	return m.ReleaseRunClaim(ctx, id, claimedAt, notBefore)
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keptCharge++
+	return nil
 }
 
 // ClaimPendingRuns returns the queued runs that are still pending. It keeps no
@@ -554,6 +564,9 @@ func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.T
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.claimTenants = tenants
+	if m.claimErr != nil {
+		return nil, m.claimErr
+	}
 	var out []Run
 	for _, id := range m.queued {
 		if r := m.runs[id]; r != nil && r.State == RunStatePending && len(out) < limit {

@@ -1235,6 +1235,11 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 	return locked, err
 }
 
+// limitHoldGrace is how long after a run of a limited tenant ended the reaper still treats the tenant as at its
+// limit. The scheduler fills a freed slot on its next tick, and the reaper must not fail the tenant's queued
+// backlog in the gap.
+const limitHoldGrace = time.Minute
+
 // ReapStaleRuns marks runs that have been stuck in transient states for longer
 // than staleDuration. A run is only reaped when neither runs.updated_at NOR its
 // most recent run_events row is newer than the cutoff — events act as a liveness
@@ -1245,8 +1250,10 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 //   - active / starting → failed (session-manager died mid-turn)
 //   - pending → failed (never queued, or no scheduler took it). The one exception is an
 //     unclaimed pending run of a tenant in tenants that has a concurrent run limit and is
-//     at it: the limit holds that run in the queue until a slot frees, so it is not stuck.
-//     A run queued behind an agent's own max_concurrent_runs, and every run of a tenant
+//     at it, or was at it until a run of the tenant ended within limitHoldGrace: the limit
+//     holds that run in the queue until a slot frees, and the claim that fills the freed slot
+//     comes on the next scheduler tick, so a sweep that lands between the two must not fail the
+//     backlog. A run queued behind an agent's own max_concurrent_runs, and every run of a tenant
 //     with no limit, is reaped after the stale window as it always was.
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
@@ -1266,8 +1273,9 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 	var reaped []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
-		// held lists the tenants at their concurrent run limit, counted as the claim counts: runs that hold
-		// a pod plus claimed runs that are still pending.
+		// held lists the tenants at their concurrent run limit, counted as the claim's flight count does (see
+		// claimQuery): runs that hold a pod plus claimed runs that are still pending. A tenant whose run ended within the grace was at
+		// its limit until that run left and is still waiting for the claim that refills the slot.
 		reaped, err = r.endRuns(ctx, `
 			WITH cfg AS (
 			    SELECT * FROM unnest($4::text[], $5::int[]) AS c(tenant_id, lim)
@@ -1277,6 +1285,7 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			    WHERE  c.lim <= (SELECT COUNT(*) FROM runs o
 			                     WHERE  o.tenant_id = c.tenant_id
 			                     AND    (o.state IN (`+liveRunSQLList()+`) OR (o.state = 'pending' AND o.claimed_at IS NOT NULL)))
+			    OR     EXISTS (SELECT 1 FROM runs o WHERE o.tenant_id = c.tenant_id AND o.completed_at >= $6)
 			)
 			UPDATE runs
 			SET state = CASE
@@ -1293,7 +1302,7 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			      WHERE e.run_id = runs.id
 			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration), now.Add(-activeSilence), limited, ceilings)
+			now, now.Add(-staleDuration), now.Add(-activeSilence), limited, ceilings, now.Add(-limitHoldGrace))
 		return err
 	})
 	if err != nil {
