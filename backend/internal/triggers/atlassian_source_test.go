@@ -59,7 +59,8 @@ func TestIngest_AtlassianSource(t *testing.T) {
 	}
 	drainPending(t, svc, deps.repo)
 	call, ok := deps.agents.lastCall()
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://example-org.atlassian.net/browse/KORA-12", Label: "KORA-12", Provider: "atlassian"}}
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://example-org.atlassian.net/browse/KORA-12", Label: "KORA-12", Provider: "atlassian",
+		Object: &agentsclient.RunObject{Key: "atlassian:example-org.atlassian.net/KORA-12", Kind: "issue", Ref: "KORA-12", Linkable: true, ExternalID: "10001"}}}
 	if !ok || !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v (started %v), want %+v", call.sources, ok, want)
 	}

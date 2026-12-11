@@ -93,8 +93,8 @@ with the user first; ~20-40 min):
 ```bash
 make dev-cluster-down && make dev-cluster && make cluster-platform && make cluster-deploy
 ```
-Infra (Postgres/Redis/Dex) runs in docker-compose; k3d services reach it over the shared
-network. `make cluster-restore` only re-pushes images after a restart — it won't fix DNS/SPIRE.
+Infra (Postgres/Redis/Dex and the image registry) runs in docker-compose; k3d services reach it over the shared
+network, and images survive a cluster rebuild.
 
 ### 3b. Authenticate
 ```bash

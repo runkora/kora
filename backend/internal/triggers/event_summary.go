@@ -247,6 +247,7 @@ var platformEventVerbs = map[string]string{
 	"run.guardrail_paused":     "was paused for a loop in run",
 	"run.message_received":     "sent a message to run",
 	"run.summarized":           "summarized run",
+	"run.linked":               "linked run",
 	"sandbox.created":          "created a sandbox for",
 	"sandbox.replaced":         "replaced the sandbox of",
 	"sandbox.ready":            "readied the sandbox of",

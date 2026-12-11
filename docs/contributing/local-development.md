@@ -10,9 +10,22 @@ Local development runs kora in a k3d cluster on your machine ([kubernetes-only-l
 - nvm
 - Homebrew, on macOS
 
-`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `mkcert`, `k3d`, `kubectl`, and `helm`.
+`make setup` installs Node (`>=24 <25`) and pnpm (`>=10 <11`) through nvm and Corepack, plus `golangci-lint`, `gitleaks`, `buf`, `k3d`, `kubectl`, and `helm`. On macOS it also installs `mkcert`.
 
-It also runs `mkcert -install`, which adds a local CA to your system trust store and prompts for your password once. The CA makes `https://local.runkora.io` trusted in your browser. On Linux without `mkcert`, certificates are skipped and `make up` generates a self-signed fallback.
+It also runs `mkcert -install`. That adds a local CA to your system trust store and prompts for your password once. Your browser then trusts `https://local.runkora.io`.
+
+### Linux
+
+On Linux, `make setup` runs `setup-tls` and writes `secrets/tls.crt`, `secrets/tls.key` and `secrets/mkcert-ca.pem`.
+
+- **With `mkcert` on `PATH`:** `setup-tls` uses it as on macOS. If `mkcert -install` cannot write to the trust store, the script continues and prints a warning. Run `mkcert -install` yourself, then `FORCE=1 make setup-tls` and `docker compose restart dex`.
+- **Without `mkcert`:** `setup-tls` creates a local CA with `openssl`, limited to the local domain (`KORA_LOCAL_DOMAIN`, default `local.runkora.io`) and its subdomains, and signs the server certificate with it. The CA key is deleted after signing. Browsers do not trust this CA.
+
+`mkcert-ca.pem` is the CA that the identity image trusts to verify Dex. `make up` stops when the file is missing, and rebuilds the identity image when the file changes.
+
+With SELinux enforcing, the bind mounts in `docker-compose.yml` use the `z` option to relabel the mounted files. `make dev-up` runs Dex as your user and the key stays mode 600.
+
+The sign-in page fetches Dex's discovery document from `https://dex.<domain>:5556`, where `<domain>` is `KORA_LOCAL_DOMAIN` (default `local.runkora.io`). Without a trusted CA it shows "Unable to reach the identity provider". Open `https://dex.<domain>:5556/dex/.well-known/openid-configuration` once and accept the certificate warning. Installing `mkcert` and trusting its CA removes the warning.
 
 ## Set up
 
@@ -27,7 +40,7 @@ make setup
 - `frontend-install`: Enforces Node 24 and pnpm 10, runs `pnpm install`.
 - `hooks`: Installs the git pre-commit hooks and configures commit signing with your SSH key.
 - `setup-dns`: Verifies `*.local.runkora.io` resolves. It is a public wildcard record. Nothing to configure.
-- `setup-tls`: Generates mkcert TLS certificates for the local domain.
+- `setup-tls`: Generates TLS certificates for the local domain with `mkcert`, or with an `openssl` CA on Linux without it.
 
 ## Start kora
 
@@ -37,11 +50,11 @@ make up
 
 `make up` is idempotent. Run it again whenever the cluster drifts. It runs the following steps:
 
-- `dev-up`: Starts Postgres, Redis, glauth, and Dex in Docker Compose. Generates `secrets/signing.key` on first run.
-- `dev-cluster`: Creates the k3d cluster `kora-local` with a registry at `kora-registry:5001`, and patches CoreDNS so pods resolve `dex.<domain>`.
+- `dev-up`: Starts Postgres, Redis, glauth, Dex, the image registry `kora-registry` and the pull-through registry caches in Docker Compose. Generates `secrets/signing.key` on first run.
+- `dev-cluster`: Creates the one-node k3d cluster `kora-local`. It pulls kora images from the Compose registry at `kora-registry:5001` and third-party images through the registry caches, and has CoreDNS host aliases so pods resolve `dex.<domain>`, `<domain>` and `api.<domain>`.
 - `cluster-observability`: Runs the `grafana/otel-lgtm` stack (Grafana, Tempo, Prometheus, Loki) as `lgtm` in the `observability` namespace. Platform services and agent runs export telemetry to it. The local values sample every trace.
-- `cluster-platform`: Builds any missing service images, creates the `kora-system` namespace, secrets and TLS, writes the Docker network values to `deploy/reference/environments/local.generated.yaml`, then runs `helmfile -e local apply` from `deploy/reference/`. That installs SPIRE, Istio and the two kora charts in dependency order, the same sequence on any cluster. The `kora` chart's pre-install hook applies the database schema before any service starts. Helmfile diffs before applying, so an unchanged environment is a no-op.
-- `cluster-deploy`: Runs `create-secrets.sh`, applies the `KoraTenant` resources, and deploys the workload fixtures. When `secrets/kora-github-app.pem` exists, it also declares the GitHub `Integration` `github-clear-route` from `deploy/local/integrations/github.yaml` with that key.
+- `cluster-platform`: Builds each service image the registry lacks for the current commit, creates the `kora-system` namespace, secrets and TLS, writes the Docker network values to `deploy/reference/environments/local.generated.yaml`, then runs `helmfile -e local apply` from `deploy/reference/`. That installs SPIRE, Istio and the two kora charts in dependency order, the same sequence on any cluster. The `kora` chart's pre-install hook applies the database schema before any service starts. Helmfile diffs before applying, so an unchanged environment is a no-op. A release that is not installed yet installs without a diff.
+- `cluster-deploy`: Runs `create-secrets.sh`, applies the `KoraTenant` resources, and applies the workload fixtures without waiting for the example workload to start. When `secrets/kora-github-app.pem` exists, it also declares the GitHub `Integration` `github-clear-route` from `deploy/local/integrations/github.yaml` with that key. It returns once the edge OPA gateway enforces the tenant's policy, so the first authenticated call does not get 403, and fails if that takes more than 120 s.
 
 Endpoints once it finishes:
 
@@ -57,8 +70,8 @@ Tearing down:
 
 ```bash
 make down            # cluster and backing services preserving data
-make reset           # deletes the cluster and builds it again preserving data
-make dev-down-clean  # DESTRUCTIVE: stops Postgres and Redis and deletes their volumes
+make reset           # deletes the cluster and builds it again, keeping data and images
+make dev-down-clean  # DESTRUCTIVE: stops the Compose services and deletes their volumes, images included
 ```
 
 ## Sign in
@@ -84,7 +97,7 @@ Access tokens last four hours locally, set by `identity.config.accessTokenTtlMin
 
 `$KORA_TOKEN` is not exported into subprocess shells. Read it from the file.
 
-The local certificates come from a private CA. `curl` needs `-k`, and any other client needs the mkcert root or TLS verification off.
+The local certificates come from a private CA. `curl` needs `-k`, and any other client needs `secrets/mkcert-ca.pem` or TLS verification off.
 
 A `403` on a route you expected to reach means your principal lacks its scope. [Policy and roles](../guides/policy-and-roles.md) covers grants, roles, and the `platform-admin` bootstrap.
 

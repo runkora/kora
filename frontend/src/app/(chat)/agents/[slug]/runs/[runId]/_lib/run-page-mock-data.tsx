@@ -8,6 +8,7 @@ import type {
   AgentType,
   RunEventSummary,
   RunGrade,
+  RunLinkChainResponse,
   RunSender,
   RunSource,
   RunWithAttribution,
@@ -32,6 +33,8 @@ export interface MockRun {
   events: MockStreamEvent[];
   /** The body of GET /api/agents/runs/{id}/grades; none by default. */
   grades?: RunGrade[];
+  /** The body of GET /api/agents/runs/{id}/chain, or the status it fails with. */
+  chain?: RunLinkChainResponse | { status: number };
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -441,6 +444,69 @@ export const slackRun = (sender?: RunSender): MockRun => {
   };
 };
 
+/** One run of the open run's chain: an agent, how many minutes before the open run it started, and its state. */
+const chainRun = (
+  slug: string,
+  name: string,
+  minutesBefore: number,
+  state: RunWithAttribution['state'],
+  i: number,
+): RunWithAttribution => ({
+  ...reviewerRun({}),
+  id: `chain-${i}`,
+  agent_slug: slug,
+  agent_name: name,
+  state,
+  created_at: new Date(Date.parse(START) - minutesBefore * 60_000).toISOString(),
+  summary: 'Upgrade constellation-template to Go 1.27',
+  link_chain_id: 'chain-con-355',
+});
+
+const FACTORY = [
+  chainRun('factory-classifier', 'Factory Classifier', 14, 'completed', 0),
+  chainRun('factory-watcher', 'Factory Watcher', 13, 'completed', 1),
+  chainRun('factory-builder-app', 'Factory Builder (App)', 12, 'idle', 2),
+];
+
+const AFTER = [
+  chainRun('factory-build-verifier', 'Factory Build Verifier', -2, 'completed', 3),
+  chainRun('code-reviewer', 'Code Reviewer', -6, 'completed', 4),
+  chainRun('factory-builder-app', 'Factory Builder (App)', -9, 'completed', 5),
+  chainRun('factory-qa', 'Factory QA', -15, 'active', 6),
+];
+
+/**
+ * The Code Reviewer on the pull request the Factory Builder opened for CON-355 in Plane. It
+ * inherits the issue from the run that started the chain. `long` adds the runs after it, and
+ * `failed` makes the chain's read fail.
+ */
+export function chainedRun(chain: 'short' | 'long' | { failed: number }): MockRun {
+  const run = runningRun();
+  const data: RunWithAttribution = {
+    ...run.body.data,
+    agent_name: 'Code Reviewer',
+    agent_slug: 'code-reviewer',
+    link_chain_id: 'chain-con-355',
+    sources: [
+      ...(run.body.data.sources ?? []),
+      {
+        kind: 'issue',
+        url: 'https://plane.example.com/acme/projects/con/issues/355/',
+        label: 'CON-355',
+        provider: 'plane',
+        origin: 'inherited',
+        from_run: 'chain-0',
+      },
+    ],
+  };
+  const runs = [...FACTORY, data, ...(chain === 'long' ? AFTER : [])];
+  return {
+    ...run,
+    body: { ...run.body, data },
+    chain: typeof chain === 'object' ? { status: chain.failed } : { runs, linked_by: 'CON-355' },
+  };
+}
+
 /** The Code Reviewer's other runs, for the sessions pane. */
 const EARLIER: RunWithAttribution[] = [
   ['Review pull request #11, which adds a bearing helper', '2026-10-13T08:00:00Z'],
@@ -472,6 +538,10 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
       'GET /api/agents/runs/:id/grades': ({ url }: MockRequest) => ({
         grades: byId(url.pathname)?.grades ?? [],
       }),
+      'GET /api/agents/runs/:id/chain': ({ url }: MockRequest) => {
+        const chain = byId(url.pathname)?.chain ?? { runs: [], linked_by: null };
+        return 'status' in chain ? new Response(null, { status: chain.status }) : chain;
+      },
       'GET /api/agents/types/:id/graders': { graders: RUN_GRADERS },
       'GET /api/agents/types/:slug/runs': { data: earlier, next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},

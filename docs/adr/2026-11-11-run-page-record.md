@@ -45,7 +45,7 @@ This touches **Who is this agent?** through attribution: the record states which
     *   `verb` and `object: {label, url?}`.
     *   `quote?`: text a person wrote, such as a comment or an issue body.
     *   `preview?: {title, facts[], added?, removed?, status?: {label, tone?}}`, where `tone` is `ok` or `bad`. A status with no tone, such as closed or draft, carries no color.
-3.  Each adapter in `internal/triggers` gains a summary function beside `SourceLinks`:
+3.  Each adapter in `internal/triggers` gains a summary function beside `SourceLinks` (`Objects` since [Run Linking](2026-12-07-run-linking.md)):
     *   GitHub summarizes `pull_request`, `issues`, `issue_comment`, `pull_request_review`, `pull_request_review_comment` and `workflow_run` deliveries.
     *   Slack summarizes a message and a thread reply. The Slack chat document has no display name for the sender, and the summary's actor is the Slack user ID.
     *   Alertmanager summarizes a firing and a resolved notification.

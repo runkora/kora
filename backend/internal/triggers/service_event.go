@@ -42,6 +42,7 @@ type eventHead struct {
 	Tenant        string   `json:"koratenant"`
 	PrincipalType string   `json:"koraprincipaltype"`
 	PrincipalName string   `json:"koraprincipalname"`
+	Run           string   `json:"korarun"`
 	ActingRun     string   `json:"koraactingrun"`
 	ChainDepth    int      `json:"korachaindepth"`
 	Triggers      []string `json:"koratriggers"`
@@ -113,20 +114,33 @@ func stampChain(envelope []byte, chain agentsclient.RunChain) ([]byte, error) {
 	return out, nil
 }
 
-// eventChain is the cause and depth a fire reports to kora-agents.
+// eventChain is the cause and depth a fire reports to kora-agents, and the run
+// that emitted the event, whose link chain the run joins (docs/adr/2026-12-07-run-linking.md).
+// linkAgent is the agent kora-agents must find on linkRun, "" for the run the event is about.
 type eventChain struct {
-	causedBy string
-	depth    int
+	causedBy  string
+	depth     int
+	linkRun   string
+	linkAgent string
 }
 
-// chainOfEnvelope is the chain of a fire on the event: its id, and its depth plus one.
-// It is empty for no envelope.
+// chainOfEnvelope is the chain of a fire on the event: its id, its depth plus
+// one, and the emitting run. The emitting run is the run the event is about.
+// For an event with none, it is the run an agent acted from, checked against
+// that agent, since the agent caller names that run itself. It is empty for no envelope.
 func chainOfEnvelope(envelope []byte) eventChain {
 	var head eventHead
 	if len(envelope) == 0 || json.Unmarshal(envelope, &head) != nil || head.ID == "" {
 		return eventChain{}
 	}
-	return eventChain{causedBy: head.ID, depth: head.ChainDepth + 1}
+	chain := eventChain{causedBy: head.ID, depth: head.ChainDepth + 1}
+	switch {
+	case head.Run != "":
+		chain.linkRun = head.Run
+	case head.ActingRun != "" && head.PrincipalType == events.PrincipalAgent && head.PrincipalName != "":
+		chain.linkRun, chain.linkAgent = head.ActingRun, head.PrincipalName
+	}
+	return chain
 }
 
 // chainOf is the chain of a queued fire. Fires of other kinds carry none.

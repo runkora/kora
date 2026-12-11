@@ -412,6 +412,8 @@ Kubernetes: `>=1.34.0-0`
 | networkPolicy.enabled | bool | `true` |  |
 | networkPolicy.externalServices | list | `[]` |  |
 | opaGateway.affinity | object | `{}` |  |
+| opaGateway.bundlePolling.maxDelaySeconds | int | `30` | Longest wait in seconds between polls of the gateway bundle. |
+| opaGateway.bundlePolling.minDelaySeconds | int | `15` | Shortest wait in seconds between polls of the gateway bundle. |
 | opaGateway.image.digest | string | `""` |  |
 | opaGateway.image.pullPolicy | string | `""` |  |
 | opaGateway.image.registry | string | `"docker.io"` |  |

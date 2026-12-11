@@ -24,7 +24,7 @@ spec:
     spec:
       containers:
         - name: lgtm
-          # Mirrored into the k3d registry by make docker-pull-third-party.
+          # Mirrored into the local registry by make docker-pull-third-party.
           image: kora-registry:5001/grafana/otel-lgtm:0.38.1
           ports:
             - name: grpc-otlp

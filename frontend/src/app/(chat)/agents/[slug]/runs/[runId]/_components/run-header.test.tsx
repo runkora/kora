@@ -33,3 +33,31 @@ describe('RunHeader state label', () => {
     expect(container.textContent).toContain('Starting');
   });
 });
+
+describe('RunHeader branch', () => {
+  it("shows the run's own branch and never one inherited from another run", () => {
+    const inherited = {
+      kind: 'branch' as const,
+      url: 'https://github.com/o/r/tree/other',
+      label: 'branch other',
+      origin: 'inherited' as const,
+      from_run: 'run-2',
+    };
+    const trigger = {
+      kind: 'trigger' as const,
+      url: 'https://github.com/o/r/pull/1',
+      label: 'PR #1',
+    };
+    const own = {
+      kind: 'branch' as const,
+      url: 'https://github.com/o/r/tree/mine',
+      label: 'branch mine',
+    };
+    const { container, rerender } = render(
+      <RunHeader run={view({ sources: [trigger, inherited] })} canRun={false} />,
+    );
+    expect(container.textContent).not.toContain('other');
+    rerender(<RunHeader run={view({ sources: [trigger, inherited, own] })} canRun={false} />);
+    expect(container.textContent).toContain('mine');
+  });
+});

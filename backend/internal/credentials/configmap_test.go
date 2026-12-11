@@ -32,7 +32,7 @@ func newTestRegistry(t *testing.T, body string) *ConfigMapRegistry {
 }
 
 const sampleRegistry = `[
-  {"tenant_id":"acme","name":"github","adapter":"github_app","base_host":"github.com","secret_ref":"acme.github.key","config":{"appId":"1"}},
+  {"tenant_id":"acme","name":"github","adapter":"github_app","base_host":"github.com","secret_ref":"acme.github.key","config":{"appId":"1"},"integration":"gh","provider":"github"},
   {"tenant_id":"acme","name":"api","adapter":"api_key","base_host":"api.acme.io","secret_ref":"acme.api.key"},
   {"tenant_id":"globex","name":"github","adapter":"github_app","base_host":"github.com","secret_ref":"globex.github.key"}
 ]`
@@ -52,6 +52,9 @@ func TestConfigMapRegistry_ListByHost(t *testing.T) {
 	// ID is derived tenant|name so the github adapter's cache key is stable.
 	if got[0].ID != "acme|github" {
 		t.Errorf("ID = %q, want acme|github", got[0].ID)
+	}
+	if got[0].Integration != "gh" || got[0].Provider != "github" {
+		t.Errorf("integration = %q, provider = %q, want gh and github", got[0].Integration, got[0].Provider)
 	}
 
 	// Host carrying a :port and mixed case still matches base_host.

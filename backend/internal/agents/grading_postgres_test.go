@@ -65,7 +65,7 @@ func (p *gradingPG) run(t *testing.T, state RunState) string {
 	t.Helper()
 	ctx := context.Background()
 	id := uuid.NewString()
-	if _, err := p.r.CreateRun(ctx, Run{ID: id, TenantID: p.tenant, AgentTypeID: p.agent.ID, CreatedBy: "user-1"}); err != nil {
+	if _, _, err := p.r.CreateRun(ctx, Run{ID: id, TenantID: p.tenant, AgentTypeID: p.agent.ID, CreatedBy: "user-1"}); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	if _, err := p.r.pool.Exec(ctx, `UPDATE runs SET state = $2, started_at = now() WHERE id = $1`, id, string(state)); err != nil {

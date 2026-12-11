@@ -147,7 +147,7 @@ func TestConnect_InterceptRefusesLocalTarget(t *testing.T) {
 		DialContext:     (&net.Dialer{Timeout: time.Second, Control: RefuseLocalTarget}).DialContext,
 	}
 	claims := claimsFor("acme", "spiffe://runkora.test/tenant/kora-tenant-acme/agent/coder", "run-1")
-	inner := authInjector(claims, NewProxyHandler(broker, forward, testBrand, logger))
+	inner := authInjector(claims, NewProxyHandler(broker, forward, testBrand, nil, logger))
 	connect := NewConnectHandler(&fixedCABundle{tenant: "acme", ca: ca}, inner, interceptAllConns{}, logger)
 	gw := httptest.NewServer(authInjector(claims, connect))
 	defer gw.Close()
