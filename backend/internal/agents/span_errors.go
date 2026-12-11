@@ -47,6 +47,7 @@ var (
 	errSpanProvisionK8sResources          = errors.New("provision k8s resources")
 	errSpanQueueRun                       = errors.New("queue run")
 	errSpanReadGrades                     = errors.New("read grades")
+	errSpanReadLinkChain                  = errors.New("read link chain")
 	errSpanReconcileAgentGrant            = errors.New("reconcile agent grant")
 	errSpanReplaceDeadSandboxPod          = errors.New("replace dead sandbox pod")
 	errSpanResolveEffectiveConnectors     = errors.New("resolve effective connectors")
