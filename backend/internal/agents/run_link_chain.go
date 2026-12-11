@@ -53,7 +53,12 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 	out := LinkChain{Runs: []Run{*run}}
 	if run.LinkChainID != "" {
 		span.SetAttributes(observability.LinkChainIDKey.String(run.LinkChainID))
-		if out, err = s.readLinkChain(ctx, run); err != nil {
+		scope, scopeErr := s.readableRunScope(ctx, run.TenantID)
+		if scopeErr != nil {
+			observability.RecordFailure(span, scopeErr, errSpanRunScope)
+			return LinkChain{}, scopeErr
+		}
+		if out, err = s.readLinkChain(ctx, run, scope); err != nil {
 			observability.RecordFailure(span, err, errSpanReadLinkChain)
 			return LinkChain{}, err
 		}
@@ -65,7 +70,7 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 	}
 	usage, err := s.repo.RunUsageTotals(ctx, run.TenantID, ids)
 	if err != nil {
-		observability.RecordFailure(span, err, errSpanReadLinkChain)
+		observability.RecordFailure(span, err, errSpanLinkChainUsage)
 		return LinkChain{}, fmt.Errorf("link chain usage: %w", err)
 	}
 	for i := range out.Runs {
@@ -75,11 +80,7 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 }
 
 // readLinkChain reads the chain of run under the caller's run list scope.
-func (s *RunService) readLinkChain(ctx context.Context, run *Run) (LinkChain, error) {
-	scope, err := s.readableRunScope(ctx, run.TenantID)
-	if err != nil {
-		return LinkChain{}, err
-	}
+func (s *RunService) readLinkChain(ctx context.Context, run *Run, scope RunScope) (LinkChain, error) {
 	runs, label, err := s.chains.linkChainRuns(ctx, run.TenantID, run.LinkChainID, scope, maxLinkChainRuns)
 	if err != nil {
 		return LinkChain{}, err

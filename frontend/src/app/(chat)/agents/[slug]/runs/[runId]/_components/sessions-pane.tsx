@@ -7,13 +7,14 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Icon, Stack, Text, type IconName } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { EarlierRun } from '../_lib/to-run-view';
 import type { ChainRuns } from '../_hooks/use-chain-runs';
+import { useRunsQuery } from '../_hooks/use-runs-query';
 import { commandParts, formatSpan, type Row, type RunView } from '../_lib/run-view';
 import { LINE, NOWRAP } from '../_lib/run-styles';
+import { RunMark } from './run-mark';
 
 export function SessionRow({
   label,
@@ -47,13 +48,11 @@ export function SessionRow({
         background: active ? 'var(--color-surface-elevated)' : 'transparent',
       }}
     >
-      <Icon
-        name={icon ?? (running ? 'loader' : failed ? 'circle-x' : 'circle-check')}
-        spin={running}
-        size="2xs"
-        color={running ? 'accent' : failed ? 'status-error' : 'subtle'}
-        label={icon ? '' : running ? 'Running' : failed ? 'Failed' : 'Done'}
-      />
+      {icon ? (
+        <Icon name={icon} size="2xs" color="subtle" label="" />
+      ) : (
+        <RunMark running={running} failed={failed} />
+      )}
       <Text
         size="supporting"
         color={active ? 'foreground' : 'muted'}
@@ -76,17 +75,6 @@ export function SessionRow({
   ) : (
     row
   );
-}
-
-/**
- * The Runs page's filters when the run was opened from it, undefined otherwise. Only `from=runs`
- * counts, and the back link's path is fixed, so the URL cannot send the reader elsewhere.
- */
-export function useRunsQuery(): string | undefined {
-  const params = useSearchParams();
-  return params?.get('from') === 'runs'
-    ? new URLSearchParams(params.get('runs') ?? '').toString()
-    : undefined;
 }
 
 /** The left pane's column: beside the thread, or filling the drawer it opens in. */

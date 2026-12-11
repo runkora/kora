@@ -36,7 +36,8 @@ import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
 import { SystemMark } from './trigger-event';
-import { useRunsQuery } from './sessions-pane';
+import { useRunsQuery } from '../_hooks/use-runs-query';
+import { RunMark } from './run-mark';
 
 function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
   return (
@@ -236,13 +237,7 @@ function LinkedRuns({ runs }: { runs: ChainRun[] }) {
       <Label aside={`${runs.length} in chain`}>Linked runs</Label>
       {shown.map((r) => (
         <Stack key={r.id} direction="horizontal" align="center" gap="snug">
-          <Icon
-            name={r.running ? 'loader' : r.failed ? 'circle-x' : 'circle-check'}
-            spin={r.running}
-            size="2xs"
-            color={r.running ? 'accent' : r.failed ? 'status-error' : 'subtle'}
-            label={r.running ? 'Running' : r.failed ? 'Failed' : 'Done'}
-          />
+          <RunMark running={r.running} failed={r.failed} />
           <Text size="supporting" truncate style={{ flex: 1, minWidth: 0 }}>
             <ChainRunLink run={r} />
           </Text>
