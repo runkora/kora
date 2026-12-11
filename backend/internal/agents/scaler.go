@@ -95,7 +95,8 @@ type Scaler struct {
 	// stalled counts, per agent ID, the passes in a row in which a roll changed no pod.
 	stalled sync.Map
 	// waits counts, per tenant namespace, the agents in this pass with a pending run and no bound pod.
-	// unsized holds the namespaces in which an agent's check failed this pass, whose pool is left as it is.
+	// unsized holds the namespaces whose pool is left as it is this pass: an agent's check failed, or an agent of
+	// a tenant that sets a pool size was skipped on the lock wait or ended its pass at a deferred-pod replacement.
 	waitsMu sync.Mutex
 	waits   map[string]int32
 	unsized map[string]bool
@@ -200,6 +201,15 @@ func (s *Scaler) noteUnsized(namespace string) {
 	}
 }
 
+// noteUncounted leaves the pool as it is when an agent's bind demand went uncounted. Only a tenant that sets a
+// pool size counts bind demand, so the pool of any other tenant is sized by cold waits as it is without a placement.
+func (s *Scaler) noteUncounted(at AgentType, namespace string) {
+	if s.cfg.TenantSetsPoolSize == nil || !s.cfg.TenantSetsPoolSize(at.TenantID) {
+		return
+	}
+	s.noteUnsized(namespace)
+}
+
 // scaleAgent reads pod memory with no lock held, then decides and scales under the agent lock.
 // A replica that waits past scalerLockTimeout for the lock skips the agent for this pass.
 func (s *Scaler) scaleAgent(ctx context.Context, at AgentType) {
@@ -267,7 +277,7 @@ func (s *Scaler) scale(ctx context.Context, at AgentType) error {
 	})
 	if err == nil && !ran {
 		// The skipped agent may be mid-roll or need a scale-up, demand this pass did not count.
-		s.noteUnsized(namespace)
+		s.noteUncounted(at, namespace)
 		s.logger.Debug(ctx, "scaler skipped agent for this pass",
 			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "reason", Value: "agent lock wait timed out"})
 	}
@@ -299,7 +309,7 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 	replaced, err := s.replaceDeferred(ctx, at, namespace, pods.Live, occupied)
 	if replaced || err != nil {
 		// The pass ends before it counts the agent's bind demand, so the pool is left as it is.
-		s.noteUnsized(namespace)
+		s.noteUncounted(at, namespace)
 		return err
 	}
 	floor, err := s.floor(ctx, at, counts)
