@@ -233,14 +233,15 @@ func inferModalities(id string) (input, output []inferencegw.Modality) {
 // computeDialects returns the gateway wire protocols supported for a model.
 // Rules:
 //   - No text in output -> no chat dialect (embedding, image-gen, reranker).
-//   - Text output + Anthropic model ID -> ["openai", "anthropic"].
-//   - Text output + non-Anthropic model ID -> ["openai"].
+//   - Text output + Anthropic model ID, or a model that the Messages bridge
+//     serves -> ["openai", "anthropic"].
+//   - Text output + other model ID -> ["openai"].
 func computeDialects(canonicalID string, outputMods []inferencegw.Modality) []inferencegw.APIDialect {
 	hasTextOutput := slices.Contains(outputMods, inferencegw.ModalityText)
 	if !hasTextOutput {
 		return nil
 	}
-	if isAnthropicModel(canonicalID) {
+	if isAnthropicModel(canonicalID) || isMessagesBridgeModel(canonicalID) {
 		return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}
 	}
 	return []inferencegw.APIDialect{inferencegw.DialectOpenAI}

@@ -1,0 +1,29 @@
+{
+  "model": "us.zai.glm-5.3",
+  "max_tokens": 200000,
+  "stream": true,
+  "thinking": {"type": "disabled"},
+  "system": [
+    {"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.140.abc; cc_entrypoint=cli; cch=00000;"},
+    {"type": "text", "text": "You are Claude Code.", "cache_control": {"type": "ephemeral"}}
+  ],
+  "metadata": {"user_id": "user_abc_account__session_123"},
+  "tools": [
+    {"name": "Bash", "description": "Run", "input_schema": {"type": "object"}},
+    {"type": "web_search_20250305", "name": "web_search", "max_uses": 3},
+    {"name": "mcp__server__a_very_long_tool_name_that_exceeds_the_sixty_four_character_wire_limit_x", "description": "long", "input_schema": {"type": "object"}}
+  ],
+  "messages": [
+    {"role": "user", "content": [{"type": "text", "text": "go", "cache_control": {"type": "ephemeral"}}]},
+    {"role": "assistant", "content": [
+      {"type": "thinking", "thinking": "plan", "signature": "c2ln"},
+      {"type": "tool_use", "id": "toolu_01A", "name": "Bash", "input": {"command": "ls"}},
+      {"type": "tool_use", "id": "toolu_01B", "name": "mcp__server__a_very_long_tool_name_that_exceeds_the_sixty_four_character_wire_limit_x", "input": {}}
+    ]},
+    {"role": "user", "content": [
+      {"type": "tool_result", "tool_use_id": "toolu_01A", "is_error": true, "content": "permission denied"},
+      {"type": "tool_result", "tool_use_id": "toolu_01B", "content": [{"type": "text", "text": "shot"}, {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}]},
+      {"type": "text", "text": "continue", "cache_control": {"type": "ephemeral"}}
+    ]}
+  ]
+}

@@ -79,6 +79,7 @@ type Connector struct {
 	region               string // AWS region; used to prefer regionally-matching inference profiles
 	logger               logging.Logger
 	modelRegistry        atomic.Pointer[map[string]backendID]
+	cacheKeySecret       []byte // keys prompt_cache_key; see newCacheKeySecret
 }
 
 // New constructs a Bedrock Connector from a validated Config.
@@ -157,6 +158,7 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 
 	bedrockClient := bedrockSDK.NewFromConfig(awsCfg)
 	runtimeClient := bedrockruntimeSDK.NewFromConfig(awsCfg)
+	installBridgeResolver()
 
 	return &Connector{
 		providerName:         providerName,
@@ -170,6 +172,7 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 		runtimeClient:        runtimeClient,
 		region:               cfg.Region,
 		logger:               logger,
+		cacheKeySecret:       newCacheKeySecret(),
 	}, nil
 }
 
