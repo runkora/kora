@@ -511,11 +511,14 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 	}
 
 	created, grew, before, err := p.createSandboxPod(ctx, span, run.ID, &podVal, namespace, spec.Limit)
-	if err != nil {
-		return Sandbox{}, err
-	}
+	// grew is set only once the pod exists, so it is honored on an error too: a lock transaction
+	// that fails to commit after the create leaves the pod in place, and the retry reuses it as the
+	// run's own pod and would not count it as growth.
 	if grew && spec.Limit != nil && spec.Limit.Crossed != nil {
 		spec.Limit.Crossed(ctx, before)
+	}
+	if err != nil {
+		return Sandbox{}, err
 	}
 
 	ready, err := p.waitForPodReady(ctx, podName, namespace)

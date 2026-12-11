@@ -108,6 +108,26 @@ func TestSandboxLimit_ReplaceDoesNotGrowTheTenant(t *testing.T) {
 	}
 }
 
+// A lock transaction that fails to commit after the create leaves the pod in place. The call still
+// reports the growth, so the caller records the crossing for a pod a retry will reuse.
+func TestSandboxLimit_CommitFailureAfterCreateStillReportsGrowth(t *testing.T) {
+	errCommit := errors.New("commit failed")
+	limit := &SandboxLimit{Max: 3, Guard: func(ctx context.Context, fn func(ctx context.Context) error) error {
+		if err := fn(ctx); err != nil {
+			return err
+		}
+		return errCommit
+	}}
+	p, client := provisionerWith(limitPod("sandbox-a", corev1.PodRunning))
+	_, grew, before, err := createGrowing(t, p, limit)
+	if !errors.Is(err, errCommit) || !grew || before != 1 {
+		t.Fatalf("grew %v before %d err %v, want growth over one other sandbox and the commit error", grew, before, err)
+	}
+	if !podExists(t, client, "sandbox-run-1") {
+		t.Fatal("the pod was created before the commit failed, so it must exist")
+	}
+}
+
 func podExists(t *testing.T, c *fake.Clientset, name string) bool {
 	t.Helper()
 	_, err := c.CoreV1().Pods(limitNamespace).Get(t.Context(), name, metav1.GetOptions{})
