@@ -18,7 +18,7 @@ import {
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
-import { sourceIcon } from '@runkora/components';
+import { sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
 import {
   ENDED,
   harnessLabel,
@@ -150,20 +150,35 @@ function Links({ run }: { run: RunView }) {
     <Stack gap="cozy">
       <Label>Links</Label>
       {run.sources.map((src) => (
-        <Stack key={src.url} direction="horizontal" align="center" gap="snug">
-          <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
-          <Text size="supporting" truncate>
-            {/* A source URL is recorded data; only an http(s) one becomes a link. */}
-            {isSafeUrl(src.url) ? (
-              <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
-                {branchName(src.label)}
-              </Anchor>
-            ) : (
-              branchName(src.label)
-            )}
-          </Text>
-        </Stack>
+        <LinkRow key={sourceKey(src)} src={src} />
       ))}
+    </Stack>
+  );
+}
+
+/** One link with its origin, and the full id of the run an inherited one came from. */
+function LinkRow({ src }: { src: RunView['sources'][number] }) {
+  const origin = sourceOrigin(src, true);
+  return (
+    <Stack direction="horizontal" align="start" gap="snug">
+      <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
+      <Stack gap="none" minWidth="none">
+        <Text size="supporting" truncate>
+          {/* A source URL is recorded data; only an http(s) one becomes a link. */}
+          {isSafeUrl(src.url) ? (
+            <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
+              {branchName(src.label)}
+            </Anchor>
+          ) : (
+            branchName(src.label)
+          )}
+        </Text>
+        {origin && (
+          <Text size="caption" color="subtle" truncate>
+            {origin}
+          </Text>
+        )}
+      </Stack>
     </Stack>
   );
 }
