@@ -210,13 +210,13 @@ func TestUsageReporterWritesOnlyOnChangeOrHeartbeat(t *testing.T) {
 		t.Fatalf("patches = %+v, want the new count written", f.status.patches)
 	}
 
-	// The same value is written again once the minute has passed.
-	f.now = f.now.Add(usageHeartbeat - time.Second)
+	// The same value is written again once the minute is up, and a pass that comes a second early writes it.
+	f.now = f.now.Add(usageHeartbeat - usageReportInterval)
 	f.pass()
 	if len(f.status.patches) != 2 {
 		t.Fatalf("patches = %d, want none before the minute", len(f.status.patches))
 	}
-	f.now = f.now.Add(time.Second)
+	f.now = f.now.Add(usageReportInterval - time.Second)
 	f.pass()
 	if len(f.status.patches) != 3 || !f.status.patches[2].set[limits.Agents].UpdatedAt.Equal(f.now) {
 		t.Fatalf("patches = %+v, want a heartbeat write with the new time", f.status.patches)
