@@ -121,13 +121,17 @@ func placementRefusal(p *declarative.Placement) string {
 }
 
 // tolerationRefusal applies the pod validation rules to one toleration: the
-// operator and effect come from fixed sets, an empty key needs Exists, Exists
-// takes no value, and tolerationSeconds only goes with NoExecute.
+// operator and effect come from fixed sets, an empty key needs Exists, an Equal
+// value is a valid label value, Exists takes no value, and tolerationSeconds
+// only goes with NoExecute.
 func tolerationRefusal(t *corev1.Toleration) string {
 	switch t.Operator {
 	case "", corev1.TolerationOpEqual:
 		if t.Key == "" {
 			return "an empty key needs operator Exists"
+		}
+		if errs := validation.IsValidLabelValue(t.Value); len(errs) > 0 {
+			return fmt.Sprintf("value %q is not a valid label value: %s", t.Value, errs[0])
 		}
 	case corev1.TolerationOpExists:
 		if t.Value != "" {

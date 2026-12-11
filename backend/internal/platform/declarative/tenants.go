@@ -127,8 +127,8 @@ type Placement struct {
 
 	// Tolerations let the tenant's pods run on tainted nodes. Each one names
 	// a key: a toleration with no key would tolerate every taint, including
-	// the taints that reserve nodes for other tenants. A key narrows a
-	// toleration to the taints with that key and nothing more.
+	// the taints that reserve nodes for other tenants. The key limits
+	// a toleration to taints with that key, and the tenant chooses it.
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:XValidation:rule="self.all(t, has(t.key) && size(t.key) > 0)",message="every toleration must set a key."
 	// +optional
