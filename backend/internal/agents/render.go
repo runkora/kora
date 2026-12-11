@@ -170,7 +170,7 @@ func checkSplitPoolWorkspace(pool appsv1.Deployment, pod corev1.Pod, tenantSelec
 // different selectors.
 //
 // Without a tenant node selector, any two different selectors count as a
-// split, as they always have. A tenant selector joins the selectors of the
+// split. A tenant selector joins the selectors of the
 // install on only one side when the sandbox runs over ReadWriteOnce storage,
 // so for a tenant that sets one, selectors that agree on every key they share
 // can still match one node, and only a key with two values is a split.
