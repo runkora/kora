@@ -16,14 +16,17 @@ export interface ChainRun {
 
 /** The chain's runs in the order they started, the open run marked current. */
 export function chainRunsOf(runs: RunWithAttribution[], currentId: string): ChainRun[] {
-  return [...runs]
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    .map((r) => ({
-      id: r.id,
-      slug: r.agent_slug ?? '',
-      label: r.agent_name || r.agent_slug || `Run ${r.id.slice(0, 8)}`,
-      meta: clockOf(r.created_at),
-      running: r.state === 'active' || r.state === 'starting',
-      current: r.id === currentId,
-    }));
+  return (
+    [...runs]
+      // Timestamps differ in fraction length, so they compare as times.
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+      .map((r) => ({
+        id: r.id,
+        slug: r.agent_slug ?? '',
+        label: r.agent_name || r.agent_slug || `Run ${r.id.slice(0, 8)}`,
+        meta: clockOf(r.created_at),
+        running: r.state === 'active' || r.state === 'starting',
+        current: r.id === currentId,
+      }))
+  );
 }

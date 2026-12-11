@@ -55,6 +55,7 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 	span.SetAttributes(observability.LinkChainIDKey.String(run.LinkChainID))
 	scope, err := s.readableRunScope(ctx, run.TenantID)
 	if err != nil {
+		observability.RecordFailure(span, err, errSpanRunScope)
 		return LinkChain{}, err
 	}
 	runs, label, err := s.chains.linkChainRuns(ctx, run.TenantID, run.LinkChainID, scope, maxLinkChainRuns)
@@ -74,8 +75,8 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 }
 
 // linkChainRuns reads the chain's runs as list rows under scope, and the label of the first
-// direct linkable source of the chain's earliest run. The label is read across the whole chain:
-// sources are tenant-wide (run linking PRD, PD6).
+// direct linkable source of the chain's earliest run that is not deleted. The label is read
+// across the whole chain: sources are tenant-wide (run linking PRD, PD6).
 func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error) {
 	query, args := appendScope(selectRunRow+` WHERE r.tenant_id=$1 AND r.link_chain_id=$2::uuid AND r.deleted_at IS NULL`,
 		[]any{tenantID, chainID}, scope)
@@ -96,7 +97,7 @@ func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainI
 		return nil, "", fmt.Errorf("read link chain runs: %w", err)
 	}
 	var raw []byte
-	err = r.pool.QueryRow(ctx, `SELECT sources FROM runs WHERE tenant_id=$1 AND link_chain_id=$2::uuid ORDER BY created_at, id LIMIT 1`,
+	err = r.pool.QueryRow(ctx, `SELECT sources FROM runs WHERE tenant_id=$1 AND link_chain_id=$2::uuid AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1`,
 		tenantID, chainID).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return runs, "", nil

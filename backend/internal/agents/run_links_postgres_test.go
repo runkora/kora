@@ -456,6 +456,9 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	chain := reread(t, r, b.ID).LinkChainID
+	if runs, _, err := r.linkChainRuns(ctx, other, chain, RunScope{AgentTypeIDs: []string{otherAt.ID}, Vis: RunVisibility{SeeAll: true}}, 100); err != nil || len(runs) != 0 {
+		t.Errorf("another tenant read the chain: %v, %v", ids(runs), err)
+	}
 
 	for _, tc := range []struct {
 		name  string
@@ -468,6 +471,7 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 		{"the caller started the delegated run", RunScope{AgentTypeIDs: []string{del.ID}, Vis: RunVisibility{Subject: "trigger:t"}}, 100, []string{c.ID}},
 		{"capped", RunScope{AgentTypeIDs: []string{at.ID, del.ID}, Vis: RunVisibility{SeeAll: true}}, 2, []string{a.ID, b.ID}},
 		{"no agent in scope", RunScope{Vis: RunVisibility{SeeAll: true}}, 100, nil},
+		{"the caller's own runs of any agent", RunScope{Vis: RunVisibility{Subject: "trigger:t"}, Own: true}, 100, []string{a.ID, b.ID, c.ID}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runs, label, err := r.linkChainRuns(ctx, tenant, chain, tc.scope, tc.limit)
@@ -486,5 +490,13 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 				}
 			}
 		})
+	}
+
+	// A deleted earliest run no longer labels the chain.
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET deleted_at = now() WHERE id = $1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, label, err := r.linkChainRuns(ctx, tenant, chain, RunScope{Vis: RunVisibility{SeeAll: true}}, 100); err != nil || label != pr.Label {
+		t.Errorf("label after deleting the earliest run = %q, %v; want %q", label, err, pr.Label)
 	}
 }
