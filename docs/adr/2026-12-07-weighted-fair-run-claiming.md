@@ -41,7 +41,7 @@ A run over the tenant limit waits in the queue. `StartRun` does not refuse it.
 
 ### Decision 1: Algorithm
 
-Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at V, the global virtual clock of Decision 2, share ties with an active tenant. A weight change applies on the next claim.
+Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by the tenant's effective virtual time plus `(rn - 1) * stride`, where the effective time is `GREATEST(vtime, V)` as Decision 2 defines it, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at V, the global virtual clock of Decision 2, share ties with an active tenant. A weight change applies on the next claim.
 
 ### Decision 2: State
 
@@ -103,7 +103,7 @@ The value follows from both: the larger of twice the worker slots (`workerConcur
 
 #### Stale-Run Reaper
 
-The stale-run reaper keeps its behavior and takes the tenant limits as an argument, passed from the registry the way the claim receives them. It skips one case: an unclaimed pending run of a tenant that has a concurrent run limit and is at it, counted as the claim counts, from the same SQL text, with one more leg for the claimed runs that ended within the grace. A tenant stays in that case for one minute after one of its runs ends. The limit holds the run in the queue until a place frees, and the reaper sets no age bound on that wait: a run of a tenant with `concurrentRuns: 0`, or of one whose limit is filled by live runs that do not end, stays queued until the limit is raised or a user terminates the run. A pending run held back by an agent's own `max_concurrent_runs`, a run of a tenant below its limit, and every run of a tenant with no limit are reaped after the stale window as before.
+The stale-run reaper keeps its behavior and takes the tenant limits as an argument, passed from the registry the way the claim receives them. It skips one case: an unclaimed pending run of a tenant that has a concurrent run limit and is at it, counted as the claim counts, from the same SQL text, with one more leg for the claimed runs that ended within the grace. A tenant stays in that case for one minute after one of its runs ends. The limit holds the run in the queue until a place frees, and the reaper sets no age bound on that wait: a run of a tenant with `concurrentRuns: 0`, or of one whose limit is filled by live runs that do not end, stays queued until the limit is raised or a user terminates the run. A pending run held back by an agent's own `max_concurrent_runs`, a run of a tenant below its limit, and every run of a tenant with no limit are reaped after the stale window as before. The registry keeps its last good contents when the file becomes unreadable. A registry that has never had a good read gives no limits, and until the first good read the reaper treats every tenant as unlimited.
 
 #### Placement
 

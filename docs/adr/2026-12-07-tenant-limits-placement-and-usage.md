@@ -21,7 +21,7 @@ Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patch
 
 ## Decision
 
-**Chosen Option:** Extend the `kora-tenants` registry with `limits`, `placement` and `scheduling`. Each service enforces its own limits in the transaction that creates the resource. Each service writes its slice of `KoraTenantStatus.usage`.
+**Chosen Option:** Extend the `kora-tenants` registry with `limits`, `placement` and `scheduling`. Each service enforces its own limits in the transaction that creates the resource. kora-agents alone writes `KoraTenantStatus.usage`.
 
 ### Decision 1: Spec Shape
 
@@ -65,7 +65,7 @@ type Scheduling struct {
 }
 ```
 
-The types live in `backend/internal/platform/declarative/tenants.go` beside `Budget` and `Events`, with kubebuilder minimum markers (`Minimum=0` for counts, `Minimum=1` for `requestsPerMinute`, and `Minimum=1` with `Maximum=1000` for `weight`). A limit of 0 refuses every create.
+The types live in `backend/internal/platform/declarative/tenants.go` beside `Budget` and `Events`, with kubebuilder minimum markers (`Minimum=0` for counts, `Minimum=1` for `requestsPerMinute`, and `Minimum=1` with `Maximum=1000` for `weight`). A limit of 0 refuses every create of a counted resource. Runs over `concurrentRuns` wait in the queue, as the claiming ADR describes.
 
 ### Decision 2: Channel to Services
 
@@ -85,7 +85,7 @@ Each create path takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/'||ki
 
 *   **Agents:** `AgentTypeService.CreateAgentType` (`backend/internal/agents/agent_type_service.go`) is the one path for API and declared creates, and the count is `tenant_id = $1 AND deleted_at IS NULL`. Drafts are payload rows and do not count.
 *   **Triggers:** `postgresRepository.CreateTrigger` (`backend/internal/triggers/postgres.go`) holds the check. `provisionTrigger` creates policy grants before the insert and already rolls them back when the insert fails. The count is every trigger row of the tenant. Trigger sources do not count.
-*   **Roles:** `roles.Upsert` and `roles.UpsertDeclared` (`backend/internal/policyservice/roles/repository.go:117, 163`) both check, and only when the row does not exist. Reserved roles are derived and do not count.
+*   **Roles:** `roles.Upsert` and `roles.UpsertDeclared` (`backend/internal/policyservice/roles/repository.go`) both check, and only when the row does not exist. Reserved roles are derived and do not count.
 *   **Concurrent runs:** the claiming ADR. A run holding a pod in `starting`, `active`, `idle` or `completing` counts.
 *   **Concurrent sandboxes:** Decision 5.
 
@@ -149,7 +149,7 @@ A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It
 
 The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go`). The `level` values are `50`, `80` and `100`. The `limit` enum holds `agents`, `triggers`, `roles`, `concurrent_runs` and `concurrent_sandboxes`. The sandbox size cap and the request rate are configured values with no running total. Their refusals return the 403 or 429 body of Decision 4 and publish no event.
 
-The threshold event publishes inside the create transaction under the tenant lock. The crossing test is `before < level <= after`, and the lock makes creates exact against each other. Deletes of agents, triggers and roles do not take the tenant lock. Crossings are computed on creates only, and a delete publishes none. A delete that commits between the count and the insert of a create can hide a crossing. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide one in the same way. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again. A tenant that already sits at or above a level when its limit is set gets no event for that level until its use falls below the level and rises again. The level in `status.usage` still reports it.
+The threshold event publishes inside the create transaction under the tenant lock. A level is a percent of the limit. A level is crossed when the count before the create is below it and the count after is at or above it, with the level taken as `level * max / 100`. A create adds one row and a limit small enough that the row passes several levels records one event per level, lowest first. The lock makes creates exact against each other. Deletes of agents, triggers and roles do not take the tenant lock. Crossings are computed on creates only, and a delete publishes none. A delete that commits between the count and the insert of a create can hide a crossing. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide one in the same way. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again. A tenant that already sits at or above a level when its limit is set gets no event for that level until its use falls below the level and rises again. The level in `status.usage` still reports it.
 
 A refusal aborts the create transaction. The `exceeded` event therefore publishes in a separate short transaction with `PublishOnce` and a key of tenant, limit and UTC minute. A tenant that retries a refused create records at most one event a minute.
 
