@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
@@ -144,7 +145,7 @@ func TestPostgres_AgentLimit(t *testing.T) {
 	ctx := context.Background()
 	max := new(int64(5))
 
-	// Five creates fill the limit and cross 50, 80 and 100. A draft is not an agent and counts for nothing.
+	// Five creates fill the limit and cross 50, 80 and 100.
 	for i := range 5 {
 		if err := r.CreateAgentType(ctx, testAgentType(tenant), max); err != nil {
 			t.Fatalf("create %d below the limit: %v", i+1, err)
@@ -222,5 +223,94 @@ func TestPostgres_AgentLimitConcurrentCreates(t *testing.T) {
 	_, payloads := limitEvents(t, r, tenant)
 	if len(payloads) != 3 {
 		t.Errorf("%d threshold events, want 3", len(payloads))
+	}
+}
+
+// A replacement at the limit succeeds and keeps exactly one agent in its place. No concurrent create
+// takes the place the delete frees: the delete and the insert commit together under the agents lock.
+func TestPostgres_AgentReplaceHoldsItsPlaceAtTheLimit(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	max := new(int64(2))
+	current := testAgentType(tenant)
+	if err := r.CreateAgentType(ctx, current, max); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateAgentType(ctx, testAgentType(tenant), max); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := limitEvents(t, r, tenant)
+
+	const rounds, creators = 10, 6
+	for round := range rounds {
+		next := testAgentType(tenant)
+		var (
+			wg      sync.WaitGroup
+			created atomic.Int32
+		)
+		for range creators {
+			wg.Go(func() {
+				if err := r.CreateAgentType(ctx, testAgentType(tenant), max); err == nil {
+					created.Add(1)
+				} else if !errors.Is(err, limits.ErrLimitExceeded) {
+					t.Errorf("create: %v", err)
+				}
+			})
+		}
+		if err := r.ReplaceAgentType(ctx, current.ID, next, max); err != nil {
+			t.Fatalf("replace at the limit, round %d: %v", round, err)
+		}
+		wg.Wait()
+		if created.Load() != 0 {
+			t.Fatalf("round %d: %d creates took a place at the limit", round, created.Load())
+		}
+		if list, _ := r.ListAgentTypes(ctx, tenant); len(list) != 2 {
+			t.Fatalf("round %d: %d agents, want 2", round, len(list))
+		}
+		current = next
+	}
+
+	// A replacement publishes no threshold crossing.
+	if after, _ := limitEvents(t, r, tenant); len(after) != len(before) {
+		t.Errorf("%d limit events after replacements, want the %d from before", len(after), len(before))
+	}
+
+	// A limit lowered below the count still lets the replacement through.
+	lowered := testAgentType(tenant)
+	if err := r.ReplaceAgentType(ctx, current.ID, lowered, new(int64(1))); err != nil {
+		t.Errorf("replace under a lowered limit: %v", err)
+	}
+	// A new create over that limit is still refused.
+	if err := r.CreateAgentType(ctx, testAgentType(tenant), new(int64(1))); !errors.Is(err, limits.ErrLimitExceeded) {
+		t.Errorf("create over the lowered limit = %v, want a refusal", err)
+	}
+}
+
+// A replacement whose insert fails leaves the stored agent in place.
+func TestPostgres_AgentReplaceKeepsTheOldAgentOnFailure(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	max := new(int64(2))
+	old, other := testAgentType(tenant), testAgentType(tenant)
+	for _, at := range []AgentType{old, other} {
+		if err := r.CreateAgentType(ctx, at, max); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	clash := testAgentType(tenant)
+	clash.Slug = other.Slug
+	if err := r.ReplaceAgentType(ctx, old.ID, clash, max); !errors.Is(err, ErrSlugTaken) {
+		t.Fatalf("replace with a taken slug = %v, want ErrSlugTaken", err)
+	}
+	if err := r.ReplaceAgentType(ctx, "missing", testAgentType(tenant), max); !errors.Is(err, ErrNotFound) {
+		t.Errorf("replace of a missing agent = %v, want ErrNotFound", err)
+	}
+	list, _ := r.ListAgentTypes(ctx, tenant)
+	if len(list) != 2 {
+		t.Fatalf("%d agents after failed replacements, want 2", len(list))
+	}
+	if kept, err := r.GetAgentType(ctx, old.ID); err != nil || kept.State == AgentTypeStateDeleted {
+		t.Errorf("old agent = %+v, %v, want it live", kept, err)
 	}
 }
