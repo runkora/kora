@@ -8,7 +8,7 @@ import type { UpdateBundleRequest } from '@runkora/shared/api';
 import { BUNDLE_AGENTS, bundleFixture } from '../../../_components/bundle-story-fixtures';
 import { MARKETPLACE_FIXTURES } from '../../../_components/skills-story-fixtures';
 import { BUNDLES_WRITE_SCOPE, type BundleAgent } from '../../../_types';
-import { BundleDetail, stopGetting } from './bundle-detail';
+import { BundleDetail, LAST_SKILL, stopGetting } from './bundle-detail';
 
 const push = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
@@ -77,6 +77,25 @@ describe('BundleDetail', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(sent).toHaveLength(1);
+  });
+
+  it('blocks removing the last skill and points to Delete', async () => {
+    const sent = acceptPatches();
+    const bundle = bundleFixture('code-review-kit');
+    renderWithProviders(
+      <BundleDetail
+        initialBundle={{ ...bundle, skills: bundle.skills.slice(0, 1) }}
+        agents={BUNDLE_AGENTS}
+        marketplaces={MARKETPLACE_FIXTURES}
+      />,
+      { scopes: WRITER },
+    );
+
+    const remove = screen.getByRole('button', { name: 'Remove Code review' });
+    expect(remove).toBeDisabled();
+    await userEvent.hover(remove.parentElement!);
+    expect((await screen.findAllByText(LAST_SKILL)).length).toBeGreaterThan(0);
+    expect(sent).toHaveLength(0);
   });
 
   it('deletes the bundle after the confirm and returns to the Bundles tab', async () => {
