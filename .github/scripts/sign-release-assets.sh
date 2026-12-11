@@ -5,8 +5,9 @@
 set -euo pipefail
 # shellcheck source=.github/scripts/cosign-retry.sh
 source "$(dirname "$0")/cosign-retry.sh"
+signing_config="$(cosign_signing_config)"
 cd "${1:?asset directory}"
 
 for f in *; do
-  cosign_retry sign-blob --yes --bundle "${f}.sigstore.json" "${f}" > /dev/null
+  cosign_retry sign-blob --yes --signing-config "${signing_config}" --bundle "${f}.sigstore.json" "${f}" > /dev/null
 done
