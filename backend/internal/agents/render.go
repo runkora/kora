@@ -2,6 +2,7 @@ package agents
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -58,7 +59,7 @@ func RenderResourcesFor(cfg K8sProvisionerConfig, placements tenantPlacements, a
 		if err != nil {
 			return nil, err
 		}
-		if err := checkSplitPoolWorkspace(pool, pod); err != nil {
+		if err := checkSplitPoolWorkspace(pool, pod, p.tenantPlacement(at.TenantID).selectsNodes()); err != nil {
 			return nil, err
 		}
 		out = append(out, &pod)
@@ -123,7 +124,7 @@ func (p *K8sProvisioner) checkSandboxPlacement(at AgentType, namespace string) e
 	if err != nil {
 		return err
 	}
-	return checkSplitPoolWorkspace(pool, pod)
+	return checkSplitPoolWorkspace(pool, pod, p.tenantPlacement(at.TenantID).selectsNodes())
 }
 
 // checkSplitPoolWorkspace rejects patches that pin a sandbox and its
@@ -137,8 +138,8 @@ func (p *K8sProvisioner) checkSandboxPlacement(at AgentType, namespace string) e
 // PersistentVolumeClaim one included, before calling. Checking the built
 // objects instead would miss the placement and storage class the patches set,
 // which is the whole subject of the check.
-func checkSplitPoolWorkspace(pool appsv1.Deployment, pod corev1.Pod) error {
-	split, reason := splitAcrossNodes(pool.Spec.Template.Spec, pod.Spec)
+func checkSplitPoolWorkspace(pool appsv1.Deployment, pod corev1.Pod, tenantSelects bool) error {
+	split, reason := splitAcrossNodes(pool.Spec.Template.Spec, pod.Spec, tenantSelects)
 	if !split {
 		return nil
 	}
@@ -166,29 +167,43 @@ func checkSplitPoolWorkspace(pool appsv1.Deployment, pod corev1.Pod) error {
 // unconstrained the scheduler may still place both pods on one node. Pinning
 // is read across both forms together, because a nodeSelector on one side and
 // required node affinity on the other separates the pods just as surely as two
-// different selectors. Identical pinning on both sides is the same pool, and so are selectors that
-// agree on every key they share, because one node can carry the labels of both.
+// different selectors.
+//
+// Without a tenant node selector, any two different selectors count as a
+// split, as they always have. A tenant selector joins the selectors of the
+// install on only one side when the sandbox runs over ReadWriteOnce storage,
+// so for a tenant that sets one, selectors that agree on every key they share
+// can still match one node, and only a key with two values is a split.
 //
 // Preferred affinity is advisory and pod anti-affinity separates pods without
 // naming a pool, so neither is inspected.
-func splitAcrossNodes(agent, sandbox corev1.PodSpec) (bool, string) {
+func splitAcrossNodes(agent, sandbox corev1.PodSpec, tenantSelects bool) (bool, string) {
 	agentNodes, sandboxNodes := requiredNodeAffinity(agent), requiredNodeAffinity(sandbox)
 	agentPinned := len(agent.NodeSelector) > 0 || agentNodes != nil
 	sandboxPinned := len(sandbox.NodeSelector) > 0 || sandboxNodes != nil
 	if !agentPinned || !sandboxPinned {
 		return false, ""
 	}
-	// Selectors that share no key, or agree on every shared key, can match the same node, as when a tenant
-	// selector joins an install selector on only one side. Only a key with two values rules that out.
-	for key, value := range agent.NodeSelector {
-		if other, ok := sandbox.NodeSelector[key]; ok && other != value {
-			return true, fmt.Sprintf("sandbox nodeSelector %v, session-manager nodeSelector %v", sandbox.NodeSelector, agent.NodeSelector)
-		}
+	if selectorsSplit(agent.NodeSelector, sandbox.NodeSelector, tenantSelects) {
+		return true, fmt.Sprintf("sandbox nodeSelector %v, session-manager nodeSelector %v", sandbox.NodeSelector, agent.NodeSelector)
 	}
 	if !reflect.DeepEqual(agentNodes, sandboxNodes) {
 		return true, "their required node affinities select different nodes"
 	}
 	return false, ""
+}
+
+// selectorsSplit reports whether two node selectors rule out a shared node.
+func selectorsSplit(agent, sandbox map[string]string, tenantSelects bool) bool {
+	if !tenantSelects {
+		return !maps.Equal(agent, sandbox)
+	}
+	for key, value := range agent {
+		if other, ok := sandbox[key]; ok && other != value {
+			return true
+		}
+	}
+	return false
 }
 
 func requiredNodeAffinity(spec corev1.PodSpec) *corev1.NodeSelector {

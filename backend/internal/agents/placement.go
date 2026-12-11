@@ -36,6 +36,9 @@ func (p *K8sProvisioner) tenantPlacement(tenantID string) placementOverlay {
 	return placementOverlay{placement}
 }
 
+// selectsNodes reports whether the tenant declares a node selector.
+func (o placementOverlay) selectsNodes() bool { return len(o.NodeSelector) > 0 }
+
 // applyToPodSpec lays the tenant's node selector and tolerations over the pod
 // spec. It runs after the agents.workloads values and before the manifest
 // patches, so the tenant wins on a selector key both set and a patch still

@@ -44,12 +44,15 @@ type PlacementWatcher struct {
 	interval    time.Duration
 	// seen holds the encoded placement last applied for each tenant.
 	seen map[string]string
+	// started is set once the first pass has run.
+	started bool
 }
 
 // NewPlacementWatcher returns a watcher over registry. Its first pass applies
-// every tenant of the registry. ApplyAll only logs a failure and does not retry,
-// so a placement that changed while the service was down would otherwise
-// stay unapplied.
+// every tenant that declares a placement. ApplyAll only logs a failure and does
+// not retry, so a placement that changed while the service was down would
+// otherwise stay unapplied. A tenant with no placement is left to ApplyAll,
+// which renders every agent at startup.
 func NewPlacementWatcher(registry placementRegistry, lister activeAgentTypeLister, applier placementApplier, namespaceFn func(string) string, logger logging.Logger) *PlacementWatcher {
 	return &PlacementWatcher{
 		registry: registry, lister: lister, applier: applier, namespaceFn: namespaceFn,
@@ -73,9 +76,9 @@ func (w *PlacementWatcher) Start(ctx context.Context) {
 
 // Sync compares each tenant's placement with the one last seen and re-renders
 // the agents of every tenant that changed. A tenant seen for the first time is
-// re-rendered too: that covers the registry at startup, and a tenant that was
-// suspended and is active again may have changed its placement while it was
-// gone. A tenant whose re-render fails is forgotten, so the next
+// re-rendered too: that covers the registry at startup, where only a tenant
+// that declares a placement needs it, and a tenant that was suspended and is
+// active again may have changed its placement while it was gone. A tenant whose re-render fails is forgotten, so the next
 // pass tries again. A tenant with no active agent still has a pool, so its pool
 // is reconciled directly.
 func (w *PlacementWatcher) Sync(ctx context.Context) {
@@ -83,7 +86,7 @@ func (w *PlacementWatcher) Sync(ctx context.Context) {
 	current := make(map[string]string, len(ids))
 	var changed []string
 	for _, id := range ids {
-		placement, _ := w.registry.TenantPlacement(id)
+		placement, declared := w.registry.TenantPlacement(id)
 		encoded, err := json.Marshal(placement)
 		if err != nil {
 			w.logger.Warn(ctx, "encode tenant placement failed",
@@ -92,10 +95,11 @@ func (w *PlacementWatcher) Sync(ctx context.Context) {
 		}
 		current[id] = string(encoded)
 		prev, known := w.seen[id]
-		if !known || prev != current[id] {
+		if known && prev != current[id] || !known && (w.started || declared) {
 			changed = append(changed, id)
 		}
 	}
+	w.started = true
 	// A tenant gone from the registry is forgotten, so one that returns is recorded afresh.
 	w.seen = current
 	if len(changed) == 0 {
