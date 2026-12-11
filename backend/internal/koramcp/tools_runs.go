@@ -48,12 +48,22 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 
 	addTool(srv, "runs.start",
-		"Start a new run of an agent type. Provide agent_type_id (call agents.list to find ids) and an optional initial_message. The run returns as pending. It becomes active once a pod takes it, or failed if it cannot start. Poll runs.get before sending messages: a message to a pending or starting run fails with \"run is starting\".",
+		"Start a new run of an agent type. Provide agent_slug (preferred: the agent's slug, as agents.list shows) or agent_type_id, exactly one of them, and an optional initial_message. The run returns as pending. It becomes active once a pod takes it, or failed if it cannot start. Poll runs.get before sending messages: a message to a pending or starting run fails with \"run is starting\".",
 		func(ctx context.Context, a startRunArgs) (*sdk.CallToolResult, error) {
-			if a.AgentTypeID == "" {
-				return toolError(errors.New("agent_type_id is required")), nil
+			if a.AgentTypeID != "" && a.AgentSlug != "" {
+				return toolError(errors.New("pass agent_slug or agent_type_id, not both")), nil
 			}
-			return jsonResult(jc.Post(ctx, caller(ctx), base, "", a))
+			if a.AgentTypeID == "" && a.AgentSlug == "" {
+				return toolError(errors.New("agent_slug or agent_type_id is required")), nil
+			}
+			id := a.AgentTypeID
+			if id == "" {
+				var err error
+				if id, err = resolveActiveAgentSlug(ctx, jc, caller(ctx), b.Agents+"/api/v1/agent-types", a.AgentSlug); err != nil {
+					return jsonResult(nil, err)
+				}
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage}))
 		})
 
 	addTool(srv, "runs.send_message",
@@ -204,8 +214,15 @@ func listRunsQuery(a listRunsArgs) url.Values {
 }
 
 type startRunArgs struct {
-	AgentTypeID    string `json:"agent_type_id" jsonschema:"the agent type to run — call the agents.list tool for ids"`
+	AgentSlug      string `json:"agent_slug,omitempty" jsonschema:"the agent's slug (exact match among active agents) — preferred; pass this or agent_type_id, not both"`
+	AgentTypeID    string `json:"agent_type_id,omitempty" jsonschema:"the agent type id, as an alternative to agent_slug — call the agents.list tool for ids"`
 	InitialMessage string `json:"initial_message,omitempty" jsonschema:"the first user message to send to the agent"`
+}
+
+// startRunBody is what kora-agents receives: the resolved id, never the slug.
+type startRunBody struct {
+	AgentTypeID    string `json:"agent_type_id"`
+	InitialMessage string `json:"initial_message,omitempty"`
 }
 
 type sendMessageArgs struct {
