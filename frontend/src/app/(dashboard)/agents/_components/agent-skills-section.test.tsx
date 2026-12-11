@@ -49,6 +49,29 @@ describe('AgentSkillsSection', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
+  it('shows a skeleton while the bundles load', () => {
+    renderWithProviders(
+      <AgentSkillsSection bundles={null} assigned={[]} readOnly={false} onChange={vi.fn()} />,
+    );
+    expect(screen.getByRole('status', { name: 'Loading bundles' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the assigned slugs listed when the bundles fail to load', () => {
+    renderWithProviders(
+      <AgentSkillsSection
+        bundles={null}
+        error="Bundles could not be loaded."
+        assigned={[REVIEW!.slug, DESIGN!.slug]}
+        readOnly={false}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Bundles could not be loaded.')).toBeVisible();
+    expect(screen.getByText(`Assigned: ${REVIEW!.slug}, ${DESIGN!.slug}`)).toBeVisible();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
   it('says when nothing is assigned or no bundle exists', () => {
     const { rerender } = renderWithProviders(
       <AgentSkillsSection bundles={BUNDLE_FIXTURES} assigned={[]} readOnly onChange={vi.fn()} />,

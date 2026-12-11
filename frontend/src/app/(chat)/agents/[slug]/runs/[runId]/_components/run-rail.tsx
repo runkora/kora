@@ -20,6 +20,7 @@ import {
   PopoverTrigger,
   Stack,
   Text,
+  type IconColor,
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
@@ -315,10 +316,18 @@ function Access({ actions }: { actions: string[] }) {
 }
 
 /** An icon centred on the first line of the text beside it, whatever that text's size. */
-function LeadIcon({ name }: { name: IconName }) {
+function LeadIcon({
+  name,
+  color = 'subtle',
+  label = '',
+}: {
+  name: IconName;
+  color?: IconColor;
+  label?: string;
+}) {
   return (
     <Stack align="center" justify="center" shrink style={{ height: 20, width: 14 }}>
-      <Icon name={name} size="2xs" color="subtle" label="" />
+      <Icon name={name} size="2xs" color={color} label={label} />
     </Stack>
   );
 }
@@ -388,11 +397,7 @@ function skillCounts(bundles: RunBundleView[]) {
 
 /** The warning mark, in a box the width of the rail's lead icons so titles beside it align. */
 function NotDeliveredMark() {
-  return (
-    <Stack align="center" justify="center" shrink style={{ height: 20, width: 14 }}>
-      <Icon name="triangle-alert" size="2xs" color="status-degraded" label="Not delivered" />
-    </Stack>
-  );
+  return <LeadIcon name="triangle-alert" color="status-degraded" label="Not delivered" />;
 }
 
 /** Why a skill was not delivered, from the reason the run recorded. */

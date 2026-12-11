@@ -28,7 +28,7 @@ import type { BundleSkill, SkillBundle } from '@runkora/shared/api';
 import { plural } from '@runkora/utils';
 import { bundleSkillTitle, skillKey } from '../../skills/_types';
 
-/** Assigned bundles first, in the order they were assigned when the section opened. */
+/** The bundles assigned when the section opened come first, each group in list order, so a toggle does not move a card. */
 function useAssignedFirst(bundles: SkillBundle[], assigned: string[]) {
   const [initial] = useState(assigned);
   const rank = (b: SkillBundle) => (initial.includes(b.slug) ? 0 : 1);

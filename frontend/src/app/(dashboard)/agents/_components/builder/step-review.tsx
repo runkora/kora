@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { Alert, SectionHeading, Stack, Wizard } from '@runkora/hades';
 import { useBrand } from '@runkora/theme/brand-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
+import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
 import { FRAMEWORK_LABELS } from '../motif/framework-cards';
 import { IDENTITY_MODE_LABELS } from '../motif/identity-mode-cards';
 import { plural } from '@runkora/utils';
@@ -14,6 +15,9 @@ import { distinctSkillCount } from '../agent-skills-section';
 export function StepReview() {
   const { fields, catalogues, goTo, createBlockers, submitError } = useAgentBuilderContext();
   const { productName } = useBrand();
+  // Each card edits the step that owns its fields, found by key so a new step needs no change here.
+  const edit = (key: (typeof BUILDER_STEPS)[number]['key']) => () =>
+    goTo(BUILDER_STEPS.findIndex((s) => s.key === key));
 
   const model = catalogues.models.find((m) => m.id === fields.modelId);
   const environmentsSummary = useMemo(() => {
@@ -67,7 +71,7 @@ export function StepReview() {
         <Wizard.ReviewCard
           icon="user"
           title="Identity"
-          onEdit={() => goTo(0)}
+          onEdit={edit('identity')}
           rows={[
             { label: 'Name', value: fields.name || 'Not set' },
             { label: 'Slug', value: fields.slug || 'Not set', mono: fields.slug.length > 0 },
@@ -77,7 +81,7 @@ export function StepReview() {
         <Wizard.ReviewCard
           icon="bot"
           title="Behaviour"
-          onEdit={() => goTo(1)}
+          onEdit={edit('behaviour')}
           rows={[
             {
               label: 'Model',
@@ -95,13 +99,13 @@ export function StepReview() {
         <Wizard.ReviewCard
           icon="library"
           title="Skills"
-          onEdit={() => goTo(2)}
+          onEdit={edit('skills')}
           rows={[{ label: 'Bundles', value: bundlesSummary }]}
         />
         <Wizard.ReviewCard
           icon="wrench"
           title="Tools & access"
-          onEdit={() => goTo(3)}
+          onEdit={edit('tools')}
           rows={[
             { label: 'MCP servers', value: String(grantedServers) },
             { label: 'MCP tools granted', value: String(fields.mcpTools.length), mono: true },
@@ -113,7 +117,7 @@ export function StepReview() {
         <Wizard.ReviewCard
           icon="shield"
           title="Guardrails"
-          onEdit={() => goTo(4)}
+          onEdit={edit('guardrails')}
           rows={[
             {
               label: 'Agent budget',
