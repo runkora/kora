@@ -31,7 +31,7 @@ codex_acp_tag=$(latest_tag agentclientprotocol/codex-acp)
 codex_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
   "repos/agentclientprotocol/codex-acp/contents/package-lock.json?ref=${codex_acp_tag}" |
   jq -er '.packages["node_modules/@openai/codex"].version')
-for v in claude_acp_pin codex_acp_pin codex_pin claude_acp_tag codex_acp_tag codex_locked; do
+for v in claude_acp_tag codex_acp_tag codex_locked; do
   need "$v" "${!v}"
 done
 
