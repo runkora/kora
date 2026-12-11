@@ -30,6 +30,7 @@ describe('LimitsPage', () => {
     expect(within(items[3]!).getByText('At limit')).toBeInTheDocument();
     expect(within(items[1]!).getByText('Below 50%')).toBeInTheDocument();
     expect(within(items[2]!).getByText('At least 50% used')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Updated /)).toHaveLength(5);
   });
 
   it('shows the request rate and the sandbox size cap as values with no bar, badge or update time', () => {
@@ -65,13 +66,6 @@ describe('LimitsPage', () => {
   it('leaves out the configured section when the tenant sets neither value', () => {
     renderWithProviders(<LimitsPage usage={MOCK_USAGE} configured={{}} error={null} />);
     expect(screen.queryByRole('list', { name: 'Configured limits' })).not.toBeInTheDocument();
-  });
-
-  it('shows the time of the last count', () => {
-    renderWithProviders(
-      <LimitsPage usage={MOCK_USAGE} configured={MOCK_CONFIGURED} error={null} />,
-    );
-    expect(screen.getAllByText(/^Updated /)).toHaveLength(5);
   });
 
   it('does not claim that no limit is set when no usage is reported', () => {
