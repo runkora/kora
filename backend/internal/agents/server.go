@@ -155,6 +155,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /api/v1/runs/{id}/interrupt", c.handleInterruptRun)
 	mux.Handle("GET /api/v1/runs/{id}/events", c.handleRunEvents)
 	mux.Handle("GET /api/v1/runs/{id}/grades", c.handleRunGrades)
+	mux.Handle("GET /api/v1/runs/{id}/link-chain", c.handleLinkChain)
 
 	// Internal — session-manager callbacks (Istio AuthorizationPolicy restricts these)
 	mux.Handle("POST /internal/runs/{id}/state", c.handleRunStateCallback)

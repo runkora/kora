@@ -100,6 +100,7 @@ type RunService struct {
 	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
 	selfToken  ServiceTokenSource
 	grades     gradeReader
+	chains     linkChainReader
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.

@@ -609,6 +609,8 @@ export interface Run {
   };
   /** Links to what started the run and what later deliveries joined to it; empty when none recorded. */
   sources?: RunSource[];
+  /** The link chain the run belongs to; absent when it shares no object with another run. */
+  link_chain_id?: string;
   /** The agent's identity model, slug and name, also set for a run whose agent was deleted. */
   identity_mode?: AgentIdentityMode;
   agent_slug?: string;
@@ -799,6 +801,14 @@ export interface RunGrade {
   cost_usd: number | null;
   graded_at: string;
   answers: GradeAnswer[];
+}
+
+/** GET /api/agents/runs/{runId}/chain: the run's link chain. Mirrors Go: agents.LinkChain. */
+export interface RunLinkChainResponse {
+  /** The chain's runs the caller may read, oldest first, the open run included. */
+  runs: RunWithAttribution[];
+  /** The label of the object the chain started from, such as "CON-355". Null when unknown. */
+  linked_by: string | null;
 }
 
 /** GET /api/agents/runs/{runId}/grades */

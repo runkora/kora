@@ -5,7 +5,7 @@ import type { HumanTurn, ToolCall, Turn } from '../_types';
 import { triggerEventOf } from '../_components/trigger-event';
 import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
 import { stateLabel } from '../_components/run-header';
-import { acpCallOf, entriesOf, toRunView } from './to-run-view';
+import { acpCallOf, earlierRunsOf, entriesOf, toRunView } from './to-run-view';
 
 const RUN = {
   id: 'run-1',
@@ -733,5 +733,18 @@ describe('title', () => {
 
   it('keeps the agent fallback until the run record loads', () => {
     expect(toRunView(hookState({ turns: [ask], run: null })).summary).toBe('Agent run');
+  });
+});
+
+describe('earlierRunsOf', () => {
+  it('marks a failed run and a working run', () => {
+    const run = (id: string, state: RunWithAttribution['state']) =>
+      ({ id, state, created_at: '2026-10-14T08:00:00Z', summary: id }) as RunWithAttribution;
+    const got = earlierRunsOf([run('a', 'failed'), run('b', 'active'), run('c', 'completed')]);
+    expect(got.map((r) => [r.id, r.failed, r.running])).toEqual([
+      ['a', true, false],
+      ['b', false, true],
+      ['c', false, false],
+    ]);
   });
 });

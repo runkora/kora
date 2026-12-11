@@ -42,7 +42,7 @@ The code the decision rests on:
 
 ### Non-Goals
 
-*   The PRD non-goals: agent context, a chain view, a source filter, cross-tenant links, removing an inferred link and provider API calls.
+*   The PRD non-goals: agent context, a chain view, a source filter, cross-tenant links, removing an inferred link and provider API calls. [Run Chain View](2026-12-11-run-chain-view.md) lifts the chain view non-goal.
 *   Observing objects that MCP tool calls create. A later change can report from the tool gateway once the route admits it.
 *   Linking a run that an agent starts directly from its acting run. Only a run started by an event trigger joins the emitting run's chain (PD8).
 

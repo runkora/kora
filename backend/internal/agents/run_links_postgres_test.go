@@ -428,3 +428,75 @@ func TestPostgres_RunLinkingObserved(t *testing.T) {
 		t.Errorf("objects for another tenant's run: err = %v, want ErrNotFound", err)
 	}
 }
+
+// The chain read lists the chain's runs in scope, oldest first and capped, leaves out deleted runs
+// and other tenants, and labels the chain from its earliest run whoever may read that run.
+func TestPostgres_LinkChainRuns(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	_, other := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	del := seedRunAgentType(t, r, tenant, IdentityModeDelegated)
+	otherAt := seedRunAgentType(t, r, other, IdentityModeAutonomous)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-12", true)
+	pr := linkSource(RunSourcePullRequest, "github:github.com/o/r#7", true)
+	repo := linkSource(RunSourceRepository, "github:github.com/o/r", false)
+
+	a := startLinked(t, r, tenant, at.ID, repo, jira)
+	b := startLinked(t, r, tenant, at.ID, pr, jira)
+	c := startLinked(t, r, tenant, del.ID, pr)
+	d := startLinked(t, r, tenant, at.ID, pr)
+	startLinked(t, r, other, otherAt.ID, jira)
+	for i, id := range []string{a.ID, b.ID, c.ID, d.ID} {
+		if _, err := r.pool.Exec(ctx, `UPDATE runs SET created_at = now() - make_interval(mins => $2) WHERE id = $1`, id, 10-i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET deleted_at = now() WHERE id = $1`, d.ID); err != nil {
+		t.Fatal(err)
+	}
+	chain := reread(t, r, b.ID).LinkChainID
+	if runs, _, err := r.linkChainRuns(ctx, other, chain, RunScope{AgentTypeIDs: []string{otherAt.ID}, Vis: RunVisibility{SeeAll: true}}, 100); err != nil || len(runs) != 0 {
+		t.Errorf("another tenant read the chain: %v, %v", runIDs(runs), err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		scope RunScope
+		limit int
+		want  []string
+	}{
+		{"a delegated run the caller did not start", RunScope{AgentTypeIDs: []string{at.ID, del.ID}, Vis: RunVisibility{Subject: "bob"}}, 100, []string{a.ID, b.ID}},
+		{"delegated read", RunScope{AgentTypeIDs: []string{at.ID, del.ID}, Vis: RunVisibility{SeeAll: true}}, 100, []string{a.ID, b.ID, c.ID}},
+		{"the caller started the delegated run", RunScope{AgentTypeIDs: []string{del.ID}, Vis: RunVisibility{Subject: "trigger:t"}}, 100, []string{c.ID}},
+		{"capped", RunScope{AgentTypeIDs: []string{at.ID, del.ID}, Vis: RunVisibility{SeeAll: true}}, 2, []string{a.ID, b.ID}},
+		{"no agent in scope", RunScope{Vis: RunVisibility{SeeAll: true}}, 100, nil},
+		{"the caller's own runs of any agent", RunScope{Vis: RunVisibility{Subject: "trigger:t"}, Own: true}, 100, []string{a.ID, b.ID, c.ID}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runs, label, err := r.linkChainRuns(ctx, tenant, chain, tc.scope, tc.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := runIDs(runs); !slices.Equal(got, tc.want) {
+				t.Errorf("runs = %v, want %v", got, tc.want)
+			}
+			if label != jira.Label {
+				t.Errorf("label = %q, want %q", label, jira.Label)
+			}
+			for _, run := range runs {
+				if run.AgentName == "" || run.LinkChainID != chain {
+					t.Errorf("run %s = %+v, want a list row of the chain", run.ID, run)
+				}
+			}
+		})
+	}
+
+	// A deleted earliest run no longer labels the chain.
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET deleted_at = now() WHERE id = $1`, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, label, err := r.linkChainRuns(ctx, tenant, chain, RunScope{Vis: RunVisibility{SeeAll: true}}, 100); err != nil || label != pr.Label {
+		t.Errorf("label after deleting the earliest run = %q, %v; want %q", label, err, pr.Label)
+	}
+}

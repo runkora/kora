@@ -159,6 +159,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-11-26)` · 2026-11-25
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-07)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
+- [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
 
 ### MCP / Tool Gateway
 
@@ -382,4 +383,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-03 | [Atlassian Integration](2026-12-03-atlassian-integration.md) | Accepted | — |
 | 2026-12-05 | [Integration Feedback](2026-12-05-integration-feedback.md) | Accepted (Amended 2026-12-07) | — |
 | 2026-12-07 | [Run Linking](2026-12-07-run-linking.md) | Accepted | — |
+| 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
