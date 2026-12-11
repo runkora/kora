@@ -33,7 +33,7 @@ Co-located schedules each sandbox onto the node of its agent runtime pod. Separa
 
 ### Tenant placement
 
-A `KoraTenant` can add a node selector and tolerations in `placement`. `kora-agents` applies them to the agent runtime pods and the sandboxes of that tenant, after `agents.workloads` and before manifest patches. Over `ReadWriteMany` storage a sandbox takes the node selector and the tolerations. Over `ReadWriteOnce` storage a sandbox is pinned to the node of its agent runtime pod. It skips the node selector and takes the tolerations only. A placement change reaches an existing sandbox only when its agent runtime pod rolls onto the new placement. See [Tenants](../guides/tenants.md#limits-placement-and-scheduling).
+A `KoraTenant` can add a node selector and tolerations in `placement`. `kora-agents` applies them to the agent runtime pods and the sandboxes of that tenant, after `agents.workloads` and before manifest patches. Over `ReadWriteMany` storage a sandbox takes the node selector and the tolerations. Over `ReadWriteOnce` storage a sandbox is pinned to the node of its agent runtime pod. It skips the node selector and takes the tolerations only, so a placement change reaches an existing sandbox only when its agent runtime pod rolls onto the new placement. Over `ReadWriteMany` storage, new sandboxes take the new placement. See [Tenants](../guides/tenants.md#limits-placement-and-scheduling).
 
 ### Co-located
 
