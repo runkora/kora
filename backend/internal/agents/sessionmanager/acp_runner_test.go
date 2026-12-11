@@ -565,9 +565,10 @@ func TestACPRunner_MidTurnSendQueuesWithoutSteering(t *testing.T) {
 
 // D3: steering is advertised at the top-level initialize _meta and sent as a
 // _session/steering request; a promptRequired or failed outcome queues the
-// message.
+// message. An outcome the runner does not know, such as startedNewTurn, sends
+// no prompt and logs a warning.
 func TestACPRunner_MidTurnSendSteers(t *testing.T) {
-	for _, outcome := range []string{"injected", "promptRequired", "failed"} {
+	for _, outcome := range []string{"injected", "promptRequired", "failed", "startedNewTurn"} {
 		t.Run(outcome, func(t *testing.T) {
 			a := newFakeACPAgent(t)
 			a.initMeta = map[string]any{"steering": map[string]any{"supported": true}}
@@ -583,7 +584,8 @@ func TestACPRunner_MidTurnSendSteers(t *testing.T) {
 				}
 				a.respond(id, map[string]any{"stopReason": "end_turn"})
 			}
-			r := startACP(t, a, &fakeACPProfile{}, nil)
+			var buf syncBuffer
+			r := startACP(t, a, &fakeACPProfile{}, func(c *acpRunnerConfig) { c.Logger = logging.NewLoggerWithOutput(&buf) })
 			prompt(t, r, "one")
 			a.waitMethod("session/prompt")
 			prompt(t, r, "redirect")
@@ -603,12 +605,16 @@ func TestACPRunner_MidTurnSendSteers(t *testing.T) {
 			close(release)
 			eventsUntilStop(t, r)
 			want := 1
-			if outcome != "injected" {
+			if outcome == "promptRequired" || outcome == "failed" {
 				eventsUntilStop(t, r)
 				want = 2
 			}
 			if a.count("session/prompt") != want {
 				t.Errorf("prompts = %d, want %d: %v", a.count("session/prompt"), want, a.methods())
+			}
+			warned := strings.Contains(buf.String(), "ACP steer outcome not understood")
+			if unknown := outcome == "startedNewTurn"; warned != unknown {
+				t.Errorf("warned = %v, want %v:\n%s", warned, unknown, buf.String())
 			}
 		})
 	}
