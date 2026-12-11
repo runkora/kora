@@ -75,7 +75,7 @@ func (w *PlacementWatcher) Start(ctx context.Context) {
 // the agents of every tenant that changed. A tenant seen for the first time is
 // re-rendered too: that covers the registry at startup, and a tenant that was
 // suspended and is active again may have changed its placement while it was
-// gone. A tenant whose re-render fails keeps an unapplied record, so the next
+// gone. A tenant whose re-render fails is forgotten, so the next
 // pass tries again. A tenant with no active agent still has a pool, so its pool
 // is reconciled directly.
 func (w *PlacementWatcher) Sync(ctx context.Context) {
@@ -143,14 +143,10 @@ func (w *PlacementWatcher) reapply(ctx context.Context, tenantID string, ats []A
 	return ok
 }
 
-// retryLater marks each tenant as not applied, so the next pass sees it as
-// changed again. Deleting the record would make the tenant read as first seen,
-// which skips the retry, so a marker no placement encodes stands in for it.
+// retryLater forgets each tenant, so the next pass reads it as seen for the first time and
+// re-renders it again.
 func (w *PlacementWatcher) retryLater(tenantIDs []string) {
 	for _, id := range tenantIDs {
-		w.seen[id] = unappliedPlacement
+		delete(w.seen, id)
 	}
 }
-
-// unappliedPlacement marks a tenant whose last re-render failed.
-const unappliedPlacement = "unapplied"
