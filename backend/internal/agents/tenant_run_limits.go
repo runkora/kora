@@ -16,7 +16,8 @@ var errTenantAtRunLimit = errors.New("tenant is at its concurrent run limit")
 // tenantRunSource reports the registry's per-tenant scheduling weight and limits.
 type tenantRunSource interface {
 	limitSource
-	TenantIDs() []string
+	// TenantScheduling lists every active tenant's weight and limits from one read.
+	TenantScheduling() []declarative.TenantScheduling
 	TenantWeight(tenantID string) int32
 }
 
@@ -44,15 +45,22 @@ func (s *RunService) claimConfigs() []TenantClaimConfig {
 		return nil
 	}
 	var out []TenantClaimConfig
-	for _, id := range s.tenantRuns.TenantIDs() {
-		weight := s.tenantRuns.TenantWeight(id)
-		l, _ := s.tenantRuns.TenantLimits(id)
-		if weight == declarative.DefaultTenantWeight && l.ConcurrentRuns == nil {
+	for _, t := range s.tenantRuns.TenantScheduling() {
+		if t.Weight == declarative.DefaultTenantWeight && t.Limits.ConcurrentRuns == nil {
 			continue
 		}
-		out = append(out, TenantClaimConfig{TenantID: id, Weight: weight, ConcurrentRuns: l.ConcurrentRuns})
+		out = append(out, TenantClaimConfig{TenantID: t.ID, Weight: t.Weight, ConcurrentRuns: t.Limits.ConcurrentRuns})
 	}
 	return out
+}
+
+// tenantWeight is the tenant's claim weight, the default when no registry is installed. The release of a
+// claim refunds the stride of this weight.
+func (s *RunService) tenantWeight(tenantID string) int32 {
+	if s.tenantRuns == nil {
+		return declarative.DefaultTenantWeight
+	}
+	return s.tenantRuns.TenantWeight(tenantID)
 }
 
 // runLimit is the tenant's concurrent run limit, or nil when it sets none or no run store is installed.

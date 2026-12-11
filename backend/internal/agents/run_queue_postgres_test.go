@@ -130,10 +130,10 @@ func TestPostgres_ReleaseRunClaim(t *testing.T) {
 	if err := r.AssignPod(ctx, id, claimedAt, "pool-b"); err != nil {
 		t.Fatalf("AssignPod: %v", err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt.Add(time.Second), past); !errors.Is(err, ErrConflict) {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt.Add(time.Second), past, 1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("release with another claim token: err = %v, want ErrConflict", err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt, time.Now().UTC().Add(time.Hour)); err != nil {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt, time.Now().UTC().Add(time.Hour), 1); err != nil {
 		t.Fatalf("ReleaseRunClaim: %v", err)
 	}
 	run, err := r.GetRun(ctx, id)
@@ -154,7 +154,7 @@ func TestPostgres_ReleaseRunClaim(t *testing.T) {
 	if err := r.SetRunState(ctx, id, RunStatePending, RunStateFailed); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt, past); !errors.Is(err, ErrConflict) {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt, past, 1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("release of a failed run: err = %v, want ErrConflict", err)
 	}
 }

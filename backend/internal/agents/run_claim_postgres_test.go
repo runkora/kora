@@ -286,7 +286,6 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 	r, tenants := claimFixture(t, 2)
 	ctx := context.Background()
 	seedQueue(t, r, tenants[0], 2, time.Now().UTC().Add(-time.Hour), time.Second)
-	r.SetTenantWeights(fakeTenantRuns{weights: map[string]int32{tenants[0].id: 4}})
 	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 4}}
 
 	// The second tenant's low row sits below the clock the claim sets, so it is not the clamp.
@@ -303,7 +302,7 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000+stride {
 		t.Fatalf("vtime after the claim = %d, want %d", got, 5_000_000_000+stride)
 	}
-	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 4); err != nil {
 		t.Fatalf("ReleaseRunClaim: %v", err)
 	}
 	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000 {
@@ -325,7 +324,7 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 	if got := claimVTime(t, r, tenants[0].id); got != 100+stride {
 		t.Fatalf("vtime after the second claim = %d, want %d", got, 100+stride)
 	}
-	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 4); err != nil {
 		t.Fatal(err)
 	}
 	if got := claimVTime(t, r, tenants[0].id); got != 100 {
@@ -524,7 +523,9 @@ func TestPostgres_UnplacedTenantDoesNotMonopolizeClaims(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, tenants := claimFixture(t, 2)
-			r.SetUnplacedChargeCap(tc.configured)
+			if tc.configured > 0 {
+				r.SetUnplacedChargeCap(tc.configured)
+			}
 			ctx := context.Background()
 			stuck, healthy := tenants[0], tenants[1]
 			seedQueue(t, r, stuck, 60, time.Now().UTC().Add(-2*time.Hour), time.Millisecond)
@@ -543,7 +544,7 @@ func TestPostgres_UnplacedTenantDoesNotMonopolizeClaims(t *testing.T) {
 					if run.TenantID != stuck.id {
 						continue
 					}
-					if err := r.ReleaseUnplacedRunClaim(ctx, run.ID, claimedAt, time.Now().UTC().Add(-time.Second)); err != nil {
+					if err := r.ReleaseUnplacedRunClaim(ctx, run.ID, claimedAt, time.Now().UTC().Add(-time.Second), 1); err != nil {
 						t.Fatalf("ReleaseUnplacedRunClaim: %v", err)
 					}
 				}
@@ -589,6 +590,7 @@ func TestPostgres_ClaimSkipsTenantWithLimitZero(t *testing.T) {
 // scheduler can count the skipped tick.
 func TestPostgres_ClaimReportsBusyLock(t *testing.T) {
 	r, tenants := claimFixture(t, 1)
+	r.lockWait = "100ms"
 	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), time.Second)
 	ctx := context.Background()
 	holder, err := r.pool.Begin(ctx)
@@ -596,11 +598,50 @@ func TestPostgres_ClaimReportsBusyLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = holder.Rollback(ctx) })
-	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('run-claim'))`); err != nil {
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, claimLockKey); err != nil {
 		t.Fatal(err)
 	}
 	runs, err := r.ClaimPendingRuns(ctx, 1, time.Now(), nil)
 	if !errors.Is(err, errClaimLockBusy) || len(runs) != 0 {
 		t.Fatalf("claim = %d runs, %v; want no runs and errClaimLockBusy", len(runs), err)
+	}
+}
+
+// Once the clock V reaches vtimeRebaseAt, the claim subtracts V from every stored vtime, so the column never
+// overflows. The order of the tenants stays the same: a row below V reads as V before and as 0 after.
+func TestPostgres_ClaimRebasesVirtualTimeAtTheBound(t *testing.T) {
+	r, tenants := claimFixture(t, 3)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM tenant_claim_state WHERE tenant_id = ''`) })
+	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), 0)
+	for tenant, v := range map[string]int64{"": vtimeRebaseAt, tenants[0].id: vtimeRebaseAt, tenants[1].id: vtimeRebaseAt + 7*strideUnit, tenants[2].id: 5} {
+		if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ($1, $2)`, tenant, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := claimOne(t, r, nil); got != tenants[0].id {
+		t.Fatalf("claimed tenant %q, want %q", got, tenants[0].id)
+	}
+	for tenant, want := range map[string]int64{
+		"":            0,
+		tenants[0].id: strideUnit,
+		tenants[1].id: 7 * strideUnit,
+		tenants[2].id: 0,
+	} {
+		if got := claimVTime(t, r, tenant); got != want {
+			t.Errorf("vtime of %q = %d after the rebase, want %d", tenant, got, want)
+		}
+	}
+}
+
+// A clock below the bound is left alone.
+func TestPostgres_ClaimLeavesVirtualTimeBelowTheBound(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), 0)
+	if claimOne(t, r, nil) != tenants[0].id {
+		t.Fatal("nothing claimed")
+	}
+	if got := claimVTime(t, r, tenants[0].id); got != strideUnit {
+		t.Fatalf("vtime = %d, want %d", got, strideUnit)
 	}
 }
