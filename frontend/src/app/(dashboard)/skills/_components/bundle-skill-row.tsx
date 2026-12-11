@@ -2,7 +2,17 @@
 
 /** @tier 3 — skills-scoped. The Marketplace pill, and a bundle's skills as table columns or dense lines. */
 
-import { Badge, Button, Icon, Separator, Stack, Text } from '@runkora/hades';
+import {
+  Badge,
+  Button,
+  Icon,
+  Separator,
+  Stack,
+  Text,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import type { BundleSkill } from '@runkora/shared/api';
 import { bundleSkillTitle, skillKey } from '../_types';
@@ -47,9 +57,11 @@ export function SkillNameCell({
 export const bundleSkillDescription = (s: BundleSkill) =>
   s.skill ? s.skill.description : 'Its Marketplace cannot be read right now.';
 
-/** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list. */
+/** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list.
+ * With `removeBlocked`, Remove is disabled and its tooltip gives the reason. */
 export function bundleSkillColumns(
   onRemove?: (s: BundleSkill) => void,
+  removeBlocked?: string,
 ): DataTableColumn<BundleSkill>[] {
   const cols: DataTableColumn<BundleSkill>[] = [
     {
@@ -75,19 +87,34 @@ export function bundleSkillColumns(
       align: 'right',
       locked: true,
       pinEnd: true,
-      cell: (s) => (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Remove ${bundleSkillTitle(s)}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onRemove(s);
-          }}
-        >
-          <Icon name="close" size="xs" color="muted" groupReveal />
-        </Button>
-      ),
+      cell: (s) => {
+        const button = (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Remove ${bundleSkillTitle(s)}`}
+            disabled={!!removeBlocked}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemove(s);
+            }}
+          >
+            <Icon name="close" size="xs" color="muted" groupReveal />
+          </Button>
+        );
+        if (!removeBlocked) return button;
+        // A disabled button takes no pointer events, so the span carries the hover.
+        return (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Text as="span" onClick={(event) => event.stopPropagation()}>
+                {button}
+              </Text>
+            </TooltipTrigger>
+            <TooltipContent>{removeBlocked}</TooltipContent>
+          </Tooltip>
+        );
+      },
     });
   }
   return cols;

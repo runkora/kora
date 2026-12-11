@@ -55,6 +55,17 @@ export const RemoveOnHover: Story = {
 
 export const RemoveConfirm: Story = { play: click(/^Remove /) };
 
+const codeReviewKit = bundleFixture('code-review-kit');
+
+/** One skill left: Remove is disabled, and its tooltip points to Delete. */
+export const LastSkill: Story = {
+  args: { initialBundle: { ...codeReviewKit, skills: codeReviewKit.skills.slice(0, 1) } },
+  play: async ({ canvasElement }) => {
+    const remove = await within(canvasElement).findByRole('button', { name: /^Remove / });
+    await userEvent.hover(remove.parentElement!);
+  },
+};
+
 export const DeleteConfirm: Story = { play: click('Delete') };
 
 /** Edit opens the bundle wizard with every step filled in. */

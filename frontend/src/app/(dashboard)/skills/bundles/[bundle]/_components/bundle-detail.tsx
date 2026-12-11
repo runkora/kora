@@ -45,6 +45,9 @@ interface Props {
   marketplaces: Marketplace[];
 }
 
+/** Why the last skill cannot be removed. */
+export const LAST_SKILL = 'A bundle holds at least one skill. Delete the bundle instead.';
+
 /** Agents named in a confirm before the rest are counted. */
 const NAMED_AGENTS = 3;
 
@@ -169,7 +172,10 @@ export function BundleDetail({ initialBundle, agents, marketplaces }: Props) {
         <Stack grow minWidth="none">
           <DataTable
             data={bundle.skills}
-            columns={bundleSkillColumns(editable && !pending ? askRemove : undefined)}
+            columns={bundleSkillColumns(
+              editable && !pending ? askRemove : undefined,
+              bundle.skills.length === 1 ? LAST_SKILL : undefined,
+            )}
             getRowKey={skillKey}
             onRowClick={(s) => router.push(APP_ROUTES.skills.skill(s.marketplace, s.path))}
             rowLabel={(s) => `Open ${bundleSkillTitle(s)}`}
