@@ -382,7 +382,11 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader).WithEvents(pool),
 	)
 	scaler := agents.NewScaler(repo, k8s, sm, agents.ScalerConfig{
-		TenantNamespaceFn:     cfg.TenantNamespace,
+		TenantNamespaceFn: cfg.TenantNamespace,
+		TenantSetsPoolSize: func(tenantID string) bool {
+			placement, ok := tenants.TenantPlacement(tenantID)
+			return ok && placement.PoolSize != nil
+		},
 		MinReplicas:           cfg.Agents.Scheduling.MinReplicas,
 		MaxReplicas:           cfg.Agents.Scheduling.MaxReplicas,
 		PlacementWatermark:    cfg.Agents.Scheduling.PlacementWatermark,

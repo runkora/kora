@@ -878,6 +878,7 @@ func TestScalerCountsResizingPodFull(t *testing.T) {
 func TestScalerCountsBindDemandTowardThePool(t *testing.T) {
 	f := &scalerFake{t: t, counts: AgentRunCounts{Pending: 20}, pods: scaleTestPods(readyPods(2)), memory: fullPod}
 	s := newTestScaler(f)
+	s.cfg.TenantSetsPoolSize = func(string) bool { return true }
 	s.waits = map[string]int32{scaleTestNS: 0}
 	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
 		t.Fatal(err)
@@ -892,11 +893,41 @@ func TestScalerCountsBindDemandTowardThePool(t *testing.T) {
 	}
 	f = &scalerFake{t: t, pods: scaleTestPods(old), counts: AgentRunCounts{}, memory: fullPod}
 	s = newTestScaler(f)
+	s.cfg.TenantSetsPoolSize = func(string) bool { return true }
 	s.waits = map[string]int32{scaleTestNS: 0}
 	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.waits[scaleTestNS]; got != 1 {
 		t.Errorf("roll step counted %d waits, want 1", got)
+	}
+}
+
+// A tenant whose placement sets no pool size is sized by cold wakes alone, as on an install with no placement:
+// a roll step or a scale-up adds no spare pool pod.
+func TestScalerCountsNoBindDemandWithoutAPoolSize(t *testing.T) {
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	for name, f := range map[string]*scalerFake{
+		"scale-up":  {t: t, counts: AgentRunCounts{Pending: 20}, pods: scaleTestPods(readyPods(2)), memory: fullPod},
+		"roll step": {t: t, pods: scaleTestPods(old), counts: AgentRunCounts{}, memory: fullPod},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestScaler(f)
+			s.waits = map[string]int32{scaleTestNS: 0}
+			if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.waits[scaleTestNS]; got != 0 {
+				t.Errorf("%s counted %d waits with no placement, want 0", name, got)
+			}
+			s.cfg.TenantSetsPoolSize = func(string) bool { return false }
+			s.noteBindDemand(scaleTestAgent, scaleTestNS, scaleInput{rolling: true})
+			if got := s.waits[scaleTestNS]; got != 0 {
+				t.Errorf("a tenant that sets no pool size counted %d waits, want 0", got)
+			}
+		})
 	}
 }

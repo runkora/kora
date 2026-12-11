@@ -361,6 +361,7 @@ func TestSplitAcrossNodes_MixedForms(t *testing.T) {
 	}
 	cases := map[string]struct {
 		agent, sandbox corev1.PodSpec
+		tenantSelects  bool
 		want           bool
 	}{
 		"selector against affinity": {
@@ -379,14 +380,26 @@ func TestSplitAcrossNodes_MixedForms(t *testing.T) {
 			want:    false,
 		},
 		"a tenant selector joined to one side overlaps": {
+			agent:         corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime", "zone": "a"}},
+			sandbox:       corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
+			tenantSelects: true,
+			want:          false,
+		},
+		"without a tenant selector the same joined selectors are split": {
 			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime", "zone": "a"}},
 			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
-			want:    false,
+			want:    true,
 		},
 		"disjoint keys can share a node": {
+			agent:         corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime"}},
+			sandbox:       corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
+			tenantSelects: true,
+			want:          false,
+		},
+		"without a tenant selector disjoint keys are split": {
 			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "runtime"}},
-			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"zone": "a"}},
-			want:    false,
+			sandbox: corev1.PodSpec{NodeSelector: map[string]string{"disk": "fast"}},
+			want:    true,
 		},
 		"one key with two values is split": {
 			agent:   corev1.PodSpec{NodeSelector: map[string]string{"pool": "a", "zone": "a"}},
@@ -401,7 +414,7 @@ func TestSplitAcrossNodes_MixedForms(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			got, _ := splitAcrossNodes(c.agent, c.sandbox)
+			got, _ := splitAcrossNodes(c.agent, c.sandbox, c.tenantSelects)
 			if got != c.want {
 				t.Errorf("splitAcrossNodes = %v, want %v", got, c.want)
 			}

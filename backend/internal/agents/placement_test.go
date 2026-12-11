@@ -22,7 +22,8 @@ type fakePlacements map[string]declarative.Placement
 
 func (f fakePlacements) TenantPlacement(id string) (declarative.Placement, bool) {
 	p, ok := f[id]
-	return p, ok
+	// The registry reports false for a tenant that declares no placement.
+	return p, ok && !reflect.DeepEqual(p, declarative.Placement{})
 }
 
 func (f fakePlacements) TenantIDs() []string {
@@ -239,9 +240,9 @@ func newTestWatcher(reg fakePlacements, applier *fakeApplier) *PlacementWatcher 
 	return NewPlacementWatcher(reg, ats, applier, func(id string) string { return "ns-" + id }, logging.NewLoggerWithOutput(io.Discard))
 }
 
-// The watcher applies every tenant on its first pass, because startup's ApplyAll does not retry. It
-// then re-renders only the agents of a tenant whose placement changes, and does nothing for an
-// unchanged entry.
+// The watcher applies every tenant that declares a placement on its first pass, because startup's
+// ApplyAll does not retry, and leaves a tenant with none to ApplyAll. It then re-renders only the
+// agents of a tenant whose placement changes, and does nothing for an unchanged entry.
 func TestPlacementWatcher_ReappliesChangedTenant(t *testing.T) {
 	reg := fakePlacements{"acme": teamAPlacement(1), "globex": {}}
 	applier := &fakeApplier{}
@@ -250,7 +251,7 @@ func TestPlacementWatcher_ReappliesChangedTenant(t *testing.T) {
 	w.Sync(t.Context())
 	w.Sync(t.Context())
 	slices.Sort(applier.applied)
-	if want := []string{"ns-acme/a", "ns-acme/b", "ns-globex/c"}; !reflect.DeepEqual(applier.applied, want) {
+	if want := []string{"ns-acme/a", "ns-acme/b"}; !reflect.DeepEqual(applier.applied, want) {
 		t.Fatalf("applied %v on the first pass and an unchanged registry, want %v", applier.applied, want)
 	}
 	applier.applied = nil

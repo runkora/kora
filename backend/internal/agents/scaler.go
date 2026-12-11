@@ -62,6 +62,9 @@ type scalerCluster interface {
 // ScalerConfig holds the scaler's settings.
 type ScalerConfig struct {
 	TenantNamespaceFn func(tenantID string) string
+	// TenantSetsPoolSize reports whether the tenant's placement sets poolSize. Only such a tenant's roll steps
+	// and scale-ups count toward its pool's size. Nil means no tenant does.
+	TenantSetsPoolSize func(tenantID string) bool
 	// MinReplicas is the floor of every agent's pods, and MaxReplicas their ceiling.
 	MinReplicas int32
 	MaxReplicas int32
@@ -299,7 +302,7 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 		counts: counts, rolling: pods.rolling(config), readings: readings, starting: starting, occupied: occupied,
 		memoryMax: memoryMax(pods.Live, readings, pods.MemoryLimitBytes), allowance: allowance, watermark: s.cfg.PlacementWatermark,
 	}
-	s.noteBindDemand(namespace, in)
+	s.noteBindDemand(at, namespace, in)
 	if !in.rolling && desiredPods(in) == len(in.pods) {
 		s.stalled.Delete(at.ID)
 		return s.settleResidency(ctx, at, namespace, pods.Live, counts, occupied)
@@ -323,7 +326,12 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 
 // noteBindDemand counts an agent whose roll step or scale-up binds a pool pod toward its tenant pool's size,
 // like a cold wake. A pool size of zero then keeps the replacements the agent needs and only drops the spare pods.
-func (s *Scaler) noteBindDemand(namespace string, in scaleInput) {
+// A tenant whose placement sets no pool size is not counted, so its pool is sized by cold wakes alone, as it
+// is when no placement exists.
+func (s *Scaler) noteBindDemand(at AgentType, namespace string, in scaleInput) {
+	if s.cfg.TenantSetsPoolSize == nil || !s.cfg.TenantSetsPoolSize(at.TenantID) {
+		return
+	}
 	if in.rolling || (len(in.pods) > 0 && desiredPods(in) > len(in.pods)) {
 		s.noteColdWait(namespace)
 	}
