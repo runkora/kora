@@ -21,6 +21,9 @@ const (
 	// usageCountTimeout bounds one count. A source that does not answer in time fails that limit of
 	// that tenant for the pass, and the entry keeps its last value.
 	usageCountTimeout = 5 * time.Second
+	// usageStatusTimeout bounds one read or one patch of a KoraTenant status. A hung API call fails that
+	// tenant for the pass and frees its worker.
+	usageStatusTimeout = 10 * time.Second
 	// usageWorkers is how many tenants a pass reports at once, so a slow source delays only the
 	// tenants that wait on it.
 	usageWorkers = 8
@@ -56,8 +59,8 @@ type UsageReporter struct {
 	status   usageStatus
 	logger   logging.Logger
 	now      func() time.Time
-	// countTimeout bounds one count.
-	countTimeout time.Duration
+	// countTimeout bounds one count, and statusTimeout bounds one status read or patch.
+	countTimeout, statusTimeout time.Duration
 	// empty holds when each tenant's status was last read with no usage while the tenant set no limit.
 	// A tenant that never sets one costs no read until usageHeartbeat has passed since, and then one
 	// read again, so an entry a hand edit or an older writer left in the status is still removed.
@@ -68,7 +71,7 @@ type UsageReporter struct {
 
 // NewUsageReporter builds a reporter. Start runs it.
 func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, logger logging.Logger) *UsageReporter {
-	return &UsageReporter{tenants: tenants, counters: counters, status: status, logger: logger, now: time.Now, countTimeout: usageCountTimeout, empty: map[string]time.Time{}}
+	return &UsageReporter{tenants: tenants, counters: counters, status: status, logger: logger, now: time.Now, countTimeout: usageCountTimeout, statusTimeout: usageStatusTimeout, empty: map[string]time.Time{}}
 }
 
 // Start reports every usageReportInterval until ctx ends. It runs a pass at once.
@@ -145,7 +148,9 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	if seenEmpty && len(wanted) == 0 && now.Sub(checked) < usageHeartbeat {
 		return nil
 	}
-	current, err := u.status.TenantUsage(ctx, tenantID)
+	readCtx, cancelRead := context.WithTimeout(ctx, u.statusTimeout)
+	current, err := u.status.TenantUsage(readCtx, tenantID)
+	cancelRead()
 	if err != nil {
 		return err
 	}
@@ -157,22 +162,7 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	}
 	u.emptyMu.Unlock()
 
-	next := map[string]limits.Usage{}
-	for name, ceiling := range wanted {
-		countCtx, cancel := context.WithTimeout(ctx, u.countTimeout)
-		used, err := u.count(countCtx, tenantID, name)
-		cancel()
-		if err != nil {
-			// The entry keeps its last value until the count answers again.
-			u.logger.Warn(ctx, "usage.count_failed",
-				logging.Field{Key: "tenant_id", Value: tenantID},
-				logging.Field{Key: "limit", Value: name},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			continue
-		}
-		next[name] = limits.Usage{Used: used, Limit: ceiling, Level: limits.Level(used, ceiling), UpdatedAt: now}
-	}
+	next := u.countAll(ctx, tenantID, wanted, now)
 
 	var remove []string
 	for name := range current {
@@ -185,7 +175,38 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	if len(remove) == 0 && !usageNeedsWrite(current, next, now) {
 		return nil
 	}
-	return u.status.PatchTenantUsage(ctx, tenantID, next, remove)
+	patchCtx, cancelPatch := context.WithTimeout(ctx, u.statusTimeout)
+	defer cancelPatch()
+	return u.status.PatchTenantUsage(patchCtx, tenantID, next, remove)
+}
+
+// countAll counts the tenant's limits at the same time, each under its own deadline, so several dead count
+// sources cost the tenant one timeout and not one each. A count that fails is logged and left out, and its
+// entry keeps its last value until the count answers again.
+func (u *UsageReporter) countAll(ctx context.Context, tenantID string, wanted map[string]int64, now time.Time) map[string]limits.Usage {
+	var mu sync.Mutex
+	next := map[string]limits.Usage{}
+	var wg sync.WaitGroup
+	for name, ceiling := range wanted {
+		wg.Go(func() {
+			countCtx, cancel := context.WithTimeout(ctx, u.countTimeout)
+			defer cancel()
+			used, err := u.count(countCtx, tenantID, name)
+			if err != nil {
+				u.logger.Warn(ctx, "usage.count_failed",
+					logging.Field{Key: "tenant_id", Value: tenantID},
+					logging.Field{Key: "limit", Value: name},
+					logging.Field{Key: "error", Value: err.Error()},
+				)
+				return
+			}
+			mu.Lock()
+			next[name] = limits.Usage{Used: used, Limit: ceiling, Level: limits.Level(used, ceiling), UpdatedAt: now}
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return next
 }
 
 // usageNeedsWrite reports whether next differs from current in a value, a limit or a

@@ -208,16 +208,8 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *stor
 // errPlatformURLRequired reports a service URL the platform section must set.
 var errPlatformURLRequired = errors.New("platform url is required")
 
-// requirePlatformURLs refuses to start without the URLs of the services
-// kora-agents depends on. The policy service URL is required for the same
-// reason as in the identity service: an empty value used to mean "skip grant
-// management", so agent types provisioned with no grants written and this
-// service never published its routes. Under fail-closed Layer 1 enforcement an
-// unregistered route denies every request, so a blank string took out both
-// grant management and the entire agents API, silently. The events URL feeds
-// the run streams, and the triggers URL feeds the triggers count in the usage
-// status, where an empty value would fail that count on every pass with only a
-// warning. The chart sets all three.
+// requirePlatformURLs refuses to start without the policy service, events and triggers URLs, because an
+// empty one silently disables grant management, the run streams or the triggers count of the usage status.
 func requirePlatformURLs(policyServiceURL, eventsURL, triggersURL string) error {
 	for _, u := range []struct{ key, value string }{
 		{"platform.policyServiceURL", policyServiceURL},

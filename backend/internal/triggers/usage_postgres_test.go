@@ -25,7 +25,7 @@ func TestPostgres_CountTriggersCountsEveryTriggerOfTheTenant(t *testing.T) {
 			t.Fatalf("CreateTrigger: %v", err)
 		}
 	}
-	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM triggers WHERE tenant_id = $1`, other) })
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM triggers WHERE tenant_id = $1`, tenant) })
 	if n, err := r.CountTriggers(ctx, tenant); err != nil || n != 2 {
 		t.Errorf("CountTriggers = %d, %v, want 2: a disabled trigger counts", n, err)
 	}
