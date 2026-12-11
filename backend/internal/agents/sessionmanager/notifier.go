@@ -224,7 +224,7 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// The body is read once. A 409 is a refused environment choice whose message the agent reads.
+		// The body is read once. The message of a 409 (a refused environment choice) and of a limit refusal is one the agent reads.
 		body := n.sandboxClient.ReadErrorBody(span, resp)
 		var apiErr api.APIError
 		if json.Unmarshal([]byte(body), &apiErr) == nil && apiErr.Message != "" {

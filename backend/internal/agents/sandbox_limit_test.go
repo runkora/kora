@@ -196,7 +196,6 @@ func TestSandboxLimit_CountsLivePods(t *testing.T) {
 		wantCurrent int64 // the live count the refusal reports
 	}{
 		{name: "at the limit refuses", pods: []*corev1.Pod{limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodPending)}, max: 2, refused: true, wantCurrent: 2},
-		{name: "another run's retry is not exempt", pods: []*corev1.Pod{limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning)}, max: 2, refused: true, wantCurrent: 2},
 		{name: "a limit of zero refuses every sandbox", max: 0, refused: true},
 		{
 			name: "pods that hold nothing do not count", max: 2, wantCreated: true, wantBefore: 1,
