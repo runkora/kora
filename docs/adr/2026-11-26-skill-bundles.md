@@ -86,7 +86,7 @@ CREATE TABLE skill_bundles (
 );
 ```
 
-`skills` is an ordered list of `{marketplace, path}` keys with no duplicates. The source columns match the declared columns on `agent_types`. A `crd` row refuses API writes.
+`skills` is an ordered list of `{marketplace, path}` keys with no duplicates. A bundle holds at least one skill. The source columns match the declared columns on `agent_types`, and a `crd` row refuses API writes.
 
 `SkillBundleSpec` has `name`, `description` and `skills` (`listType=map` keyed by `marketplace` and `path`). `metadata.name` is the slug. The operator registers a `skillbundles` kind with a prepare function that checks each `marketplace` against the tenant's `SkillMarketplace` resources. The declared-resources server in `backend/internal/platform/declarative/server.go` serves the bundle applier on `/internal/declared/skillbundles` in skills-service.
 
@@ -281,7 +281,7 @@ Bundles are a skills-service table and a `SkillBundle` resource. Agents referenc
 
 ### Rationale
 
-None at this time.
+Bundles live in skills-service beside the catalog they reference. One service owns the bundle API, its scope and the check that each Marketplace exists. Agents hold bundle slugs in a join table. The two databases cannot share a foreign key, and the bundle page reads agents by slug from that table. A run start resolves its skills in one internal call that returns manifests without files. A burst of run starts moves no file content through kora-agents. session-manager fills its store by blob SHA, and a pod that holds a skill's files starts runs with it while Redis and GitHub are down. skills-service reads a new Marketplace commit from one tarball or a tree diff. A Redis loss costs one download per Marketplace commit per tenant.
 
 ### Implementation
 
@@ -293,11 +293,17 @@ None at this time.
     *   The scan time per command on the workspaces volume is measured.
 2.  **Mirror:** Replace the crawl with the tarball and tree-diff ingest, the per-tenant key layout, the check loop, the ingest lock and the epoch refill.
 3.  **Bundles:** Add the skills-service database, the `skill_bundles` table, the API, the `skills:bundles:write` scope, the `SkillBundle` CRD and its applier, and the bundle fill on a new commit.
-4.  **Assignment:** Add `agent_bundles`, the API and `AgentSpec` fields, and the bundle filter on the agent list.
+4.  **Assignment:** Add `agent_bundles`, the API and `AgentSpec` fields, the bundle filter on the agent list, and `GET /internal/v1/bundles` on skills-service with the system-caller check.
 5.  **Delivery:** Add the resolution API, the skills client, `runs.skills`, the digest change, `SessionSkill`, the profile writers, `AdditionalDirectories` and the sandbox mount.
 6.  **Repository skills:** Add the announcement to `sandbox-exec`.
 7.  **Dashboard:** Build the Bundles tab, the bundle page, the skill page Bundles card, the agent Skills step and section, and the run page Skills section from the approved designs.
 8.  **Store:** Add the blob route, manifests in the resolution response and `CreateSessionRequest`, session-manager's store, copies and last manifests, and the `stale` mark on the run record.
+
+## Validation
+
+*   Claude Code, Codex and OpenCode each list a bundle skill from the first turn and run its script in the sandbox (Implementation step 1).
+*   A run's `skills` record lists the skills session-manager wrote to `ConfigDir/skills`, and the digest changes when a Marketplace commit changes a delivered skill.
+*   After a Redis flush, skills-service reads one tarball per tenant Marketplace, and runs keep starting with their agent's last manifests.
 
 ---
 
