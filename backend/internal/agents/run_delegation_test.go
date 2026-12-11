@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
@@ -403,5 +404,41 @@ func TestDeleteAgentType_RevokesDelegationsOfCancelledRuns(t *testing.T) {
 	}
 	if got := issuer.revokedJTIs(); len(got) != 1 || got[0] != jti {
 		t.Errorf("revoked = %v, want [%s]", got, jti)
+	}
+}
+
+// A replaced agent's row is already soft deleted, so a failed deprovision has no retry. Its runs
+// still end and its delegations are still revoked, and the failure is returned, not swallowed. A
+// delete keeps the agent deleting and stops at the failure, so its retry does the rest.
+func TestEndAgentType_DeprovisionFailureStillCancelsAndRevokes(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		moveToDeleting bool
+		wantRevoked    bool
+	}{
+		{name: "replace", moveToDeleting: false, wantRevoked: true},
+		{name: "delete", moveToDeleting: true, wantRevoked: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, repo, k8s, _ := newTestService(t)
+			issuer := &fakeDelegationIssuer{}
+			f.at.SetDelegationBroker(newDelegationTestBroker(issuer))
+			k8s.deprovisionAgentTypeErr = errors.New("api server unavailable")
+
+			at := seedDelegatedAgentType(t, repo, "at-del", "t1", "reviewer")
+			jti := "jti-run-del"
+			seedRun(t, repo, Run{ID: "run-del", TenantID: "t1", AgentTypeID: at.ID, State: RunStateActive, DelegationJTI: &jti})
+
+			err := f.at.endAgentType(context.Background(), trace.SpanFromContext(context.Background()), &at, tt.moveToDeleting)
+			if !errors.Is(err, k8s.deprovisionAgentTypeErr) {
+				t.Fatalf("endAgentType = %v, want the deprovision error", err)
+			}
+			if run, _ := repo.GetRun(context.Background(), "run-del"); (run.State == RunStateFailed) != tt.wantRevoked {
+				t.Errorf("run state = %s, cancelled want %v", run.State, tt.wantRevoked)
+			}
+			if got := issuer.revokedJTIs(); (len(got) == 1) != tt.wantRevoked {
+				t.Errorf("revoked = %v, want revoked %v", got, tt.wantRevoked)
+			}
+		})
 	}
 }
