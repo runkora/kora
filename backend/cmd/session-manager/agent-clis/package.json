@@ -4,6 +4,6 @@
   "description": "Agent CLIs installed into the session-manager image with npm ci.",
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.341",
-    "opencode-ai": "1.19.6"
+    "@opencode/cli": "2.5.1"
   }
 }

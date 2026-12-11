@@ -100,7 +100,7 @@ RUN cd /src && \
     npm ci --omit=dev && \
     mkdir /out && \
     cp node_modules/@anthropic-ai/claude-code/bin/claude.exe /out/claude && \
-    cp node_modules/opencode-ai/bin/opencode.exe /out/opencode
+    cp node_modules/@opencode/cli/bin/opencode.exe /out/opencode
 
 # ── Codex stage ───────────────────────────────────────────────────────────────
 # Codex (musl-only statically linked binary; runs on Alpine without glibc) from the
