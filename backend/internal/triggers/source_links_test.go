@@ -81,12 +81,12 @@ func TestIngest_SlackStartCarriesSourceLink(t *testing.T) {
 func TestJoinRun_SendsSources(t *testing.T) {
 	svc, deps := newTestService(t)
 	links := []agentsclient.RunSource{{Kind: "trigger", URL: "https://x.example/t", Label: "L"}}
-	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, links, nil, nil); err != nil {
+	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{linkRun: "r-0", linkAgent: "a"}, links, nil, nil); err != nil {
 		t.Fatalf("joinRun: %v", err)
 	}
 	deps.agents.mu.Lock()
 	defer deps.agents.mu.Unlock()
-	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) {
+	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) || deps.agents.messages[0].linkRunID != "r-0" || deps.agents.messages[0].linkAgent != "a" {
 		t.Errorf("messages = %+v, want one carrying %+v", deps.agents.messages, links)
 	}
 }

@@ -393,21 +393,12 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 			return nil
 		}
 		inserted = true
-		var link runLink
-		if len(run.Sources) > 0 {
-			link, linkErr, err = r.linkOwnSources(ctx, run.TenantID, run.ID, run.Sources, r.lockInSavepoint(ctx, run.TenantID))
-			if err != nil {
-				return err
-			}
+		var lockErr error
+		if hasLinks(run.Sources, run.LinkRunID) {
+			lockErr = r.lockInSavepoint(ctx, run.TenantID)
 		}
-		created, err := r.GetRun(ctx, run.ID)
-		if err != nil {
-			return err
-		}
-		if err := events.Publish(ctx, r.pool, createdEvent(*created)); err != nil {
-			return err
-		}
-		return r.publishLinked(ctx, *created, link)
+		linkErr, err = r.linkAndPublish(ctx, run.TenantID, run.ID, run.Sources, run.LinkRunID, lockErr, createdEvent)
+		return err
 	})
 	if txErr != nil {
 		return false, nil, txErr
@@ -415,10 +406,34 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 	return inserted, linkErr, nil
 }
 
-// linkOwnSources records the run's own sources and links it in a savepoint.
-// lockErr is the result of taking the tenant lock: without it the run is not
-// linked, and lockErr is the link's error. err fails the caller's transaction.
-func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID string, own []RunSource, lockErr error) (link runLink, linkErr, err error) {
+// hasLinks reports whether a start or join has anything to link.
+func hasLinks(own []RunSource, linkRunID string) bool { return len(own) > 0 || linkRunID != "" }
+
+// linkAndPublish links the run when it has anything to link, then records the
+// event the run's re-read row gives and the run's agents.run.linked event.
+func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID string, own []RunSource, linkRunID string, lockErr error,
+	event func(Run) events.Event) (linkErr, err error) {
+	var link runLink
+	if hasLinks(own, linkRunID) {
+		if link, linkErr, err = r.linkOwnSources(ctx, tenantID, runID, own, linkRunID, lockErr); err != nil {
+			return nil, err
+		}
+	}
+	run, err := r.GetRun(ctx, runID)
+	if err != nil {
+		return nil, err
+	}
+	if err := events.Publish(ctx, r.pool, event(*run)); err != nil {
+		return nil, err
+	}
+	return linkErr, r.publishLinked(ctx, *run, link)
+}
+
+// linkOwnSources records the run's own sources and links it in a savepoint,
+// with linkRunID's chain when it is set. lockErr is the result of taking the
+// tenant lock: without it the run is not linked, and lockErr is the link's
+// error. err fails the caller's transaction.
+func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID string, own []RunSource, linkRunID string, lockErr error) (link runLink, linkErr, err error) {
 	chain, added, err := r.recordOwnSources(ctx, tenantID, runID, own)
 	if err != nil {
 		return runLink{}, nil, err
@@ -426,7 +441,7 @@ func (r *PostgresRepository) linkOwnSources(ctx context.Context, tenantID, runID
 	if lockErr != nil {
 		return runLink{}, lockErr, nil
 	}
-	link, linkErr = r.linkInSavepoint(ctx, tenantID, runID, own, chain)
+	link, linkErr = r.linkInSavepoint(ctx, tenantID, runID, own, chain, linkRunID)
 	link.objects = added
 	return link, linkErr, nil
 }
@@ -1298,7 +1313,7 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		// The tenant lock comes before the run's row lock.
 		var lockErr error
-		if len(m.Sources) > 0 {
+		if hasLinks(m.Sources, m.LinkRunID) {
 			lockErr = r.lockInSavepoint(ctx, m.TenantID)
 		}
 		var senderID, senderType, senderName *string
@@ -1332,20 +1347,10 @@ func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage)
 				return fmt.Errorf("record message trigger: %w", err)
 			}
 		}
-		var link runLink
-		if len(m.Sources) > 0 {
-			if link, linkErr, err = r.linkOwnSources(ctx, m.TenantID, m.RunID, m.Sources, lockErr); err != nil {
-				return err
-			}
-		}
-		run, err := r.GetRun(ctx, m.RunID)
-		if err != nil {
-			return err
-		}
-		if err := events.Publish(ctx, r.pool, messageEvent(*run, m.From, m.Sources)); err != nil {
-			return err
-		}
-		return r.publishLinked(ctx, *run, link)
+		linkErr, err = r.linkAndPublish(ctx, m.TenantID, m.RunID, m.Sources, m.LinkRunID, lockErr, func(run Run) events.Event {
+			return messageEvent(run, m.From, m.Sources)
+		})
+		return err
 	})
 	if txErr != nil {
 		return nil, txErr

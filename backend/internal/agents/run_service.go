@@ -303,6 +303,10 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if err != nil {
 		return nil, err
 	}
+	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, req.LinkRunAgent, tenantID)
+	if err != nil {
+		return nil, err
+	}
 
 	run := Run{
 		ID:          uuid.NewString(),
@@ -322,6 +326,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
+		LinkRunID:      linkRunID,
 	}
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
@@ -829,12 +834,20 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		return err
 	}
 	s.nameMessageSender(ctx, run.TenantID, from)
+	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, req.LinkRunAgent, run.TenantID)
+	if err != nil {
+		return err
+	}
+	if linkRunID == runID {
+		// An event of the run itself, routed back to it, links nothing.
+		linkRunID = ""
+	}
 
 	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)
 	linkErr, err := s.repo.AppendRunMessage(ctx, RunMessage{
 		RunID: runID, TenantID: run.TenantID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth,
-		Triggers: chain.triggers, Sender: sender, Sources: sources,
+		Triggers: chain.triggers, Sender: sender, Sources: sources, LinkRunID: linkRunID,
 	})
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)
@@ -927,6 +940,32 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 	}
 	span.SetAttributes(sourceSpanAttributes(sources)...)
 	return sources, nil
+}
+
+// linkRunOf is the emitting run a trigger names for the run to join, "" for
+// none. Only a trigger that reports the event may name one. A run that is not
+// in the tenant, is not agent's when agent is set, or cannot be read, is left
+// out and the start or join goes on.
+func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *StartedByTrigger, causedBy, linkRunID, agent, tenantID string) (string, error) {
+	if linkRunID == "" {
+		return "", nil
+	}
+	if from == nil || causedBy == "" {
+		err := fmt.Errorf("%w: link_run_id needs a trigger and caused_by", ErrInvalidChain)
+		observability.RecordFailure(span, err, errSpanAuthorizeTriggerAttribution)
+		return "", err
+	}
+	run, err := s.repo.GetRun(ctx, linkRunID)
+	if err != nil || run.TenantID != tenantID || (agent != "" && run.AgentSlug != agent) {
+		reason := "the run is in another tenant or of another agent"
+		if err != nil {
+			reason = err.Error()
+		}
+		s.logger.Warn(ctx, "emitting run left out of the link",
+			logging.Field{Key: "link_run_id", Value: linkRunID}, logging.Field{Key: "reason", Value: reason})
+		return "", nil
+	}
+	return linkRunID, nil
 }
 
 // recordLinkFailure logs a link that failed while its start or join committed (docs/adr/2026-12-07-run-linking.md).

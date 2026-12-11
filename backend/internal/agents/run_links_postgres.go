@@ -56,13 +56,13 @@ func (r *PostgresRepository) recordOwnSources(ctx context.Context, tenantID, run
 // linkInSavepoint links the run in a savepoint. A failure rolls back the link
 // alone, and the caller still commits the start or join with the run's own
 // sources. The caller holds the tenant lock.
-func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runID string, own []RunSource, chain string) (runLink, error) {
+func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runID string, own []RunSource, chain, linkRunID string) (runLink, error) {
 	ctx, span := agentsTracer.Start(ctx, "agents.LinkRun", trace.WithAttributes(observability.RunIDKey.String(runID)))
 	defer span.End()
 	var link runLink
 	err := storage.WithSavepoint(ctx, func(ctx context.Context) error {
 		var err error
-		link, err = r.linkRun(ctx, tenantID, runID, own, chain)
+		link, err = r.linkRun(ctx, tenantID, runID, own, chain, linkRunID)
 		return err
 	})
 	if err != nil {
@@ -80,10 +80,11 @@ func (r *PostgresRepository) linkInSavepoint(ctx context.Context, tenantID, runI
 }
 
 // linkRun joins the run, whose chain is chain, with every run of the tenant
-// that holds one of its linkable objects, and propagates sources across the chain.
-func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string, own []RunSource, chain string) (runLink, error) {
+// that holds one of its linkable objects and with linkRunID, and propagates
+// sources across the chain.
+func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string, own []RunSource, chain, linkRunID string) (runLink, error) {
 	var link runLink
-	peers, peerChains, err := r.linkPeers(ctx, tenantID, runID, own)
+	peers, peerChains, err := r.linkPeers(ctx, tenantID, runID, own, linkRunID)
 	if err != nil {
 		return link, err
 	}
@@ -111,6 +112,9 @@ func (r *PostgresRepository) linkRun(ctx context.Context, tenantID, runID string
 	// A run that stays in its chain only adds its new sources to the others.
 	from := ""
 	if !link.joined && len(link.merged) == 0 {
+		if len(own) == 0 {
+			return link, nil
+		}
 		from = runID
 	}
 	return link, r.propagateSources(ctx, tenantID, link.chainID, from, own)
@@ -190,21 +194,24 @@ func (r *PostgresRepository) insertRunObjects(ctx context.Context, tenantID, run
 }
 
 // linkPeers returns the other runs of the tenant that hold one of the run's
-// linkable objects, and the link chains they belong to.
-func (r *PostgresRepository) linkPeers(ctx context.Context, tenantID, runID string, own []RunSource) (peers, chains []string, err error) {
+// linkable objects, linkRunID when it is a run of the tenant, and the link chains they belong to.
+func (r *PostgresRepository) linkPeers(ctx context.Context, tenantID, runID string, own []RunSource, linkRunID string) (peers, chains []string, err error) {
 	var keys []string
 	for _, s := range own {
 		if s.Object != nil && s.Object.Linkable {
 			keys = append(keys, s.Object.Key)
 		}
 	}
-	if len(keys) == 0 {
+	if len(keys) == 0 && linkRunID == "" {
 		return nil, nil, nil
 	}
 	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT o.run_id, COALESCE(r.link_chain_id::text, '')
+		SELECT o.run_id, COALESCE(r.link_chain_id::text, '')
 		FROM run_objects o JOIN runs r ON r.id = o.run_id AND r.tenant_id = o.tenant_id
-		WHERE o.tenant_id = $1 AND o.object_key = ANY($2) AND o.linkable AND o.run_id <> $3`, tenantID, keys, runID)
+		WHERE o.tenant_id = $1 AND o.object_key = ANY($2) AND o.linkable AND o.run_id <> $3
+		UNION
+		SELECT id, COALESCE(link_chain_id::text, '') FROM runs WHERE tenant_id = $1 AND id = $4 AND id <> $3`,
+		tenantID, keys, runID, linkRunID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("find linked runs: %w", err)
 	}

@@ -298,3 +298,43 @@ func TestPostgres_RunLinkingFailureKeepsTheJoin(t *testing.T) {
 		t.Errorf("objects = %d, %v, want the pull request recorded", n, err)
 	}
 }
+
+// A run an event trigger starts joins the chain of the run that emitted the event, a lone run included.
+func TestPostgres_RunLinkingEmittingRun(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	other, otherTenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	jira := linkSource(RunSourceIssue, "atlassian:acme.atlassian.net/KORA-5", true)
+	emitter := startLinked(t, r, tenant, at.ID, jira)
+
+	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "trigger:t", LinkRunID: emitter.ID}
+	if _, linkErr, err := r.CreateRun(ctx, run); err != nil || linkErr != nil {
+		t.Fatalf("CreateRun: %v, link %v", err, linkErr)
+	}
+	got := reread(t, r, run.ID)
+	if got.LinkChainID == "" || got.LinkChainID != reread(t, r, emitter.ID).LinkChainID {
+		t.Fatalf("chains = %q and %q, want one", got.LinkChainID, reread(t, r, emitter.ID).LinkChainID)
+	}
+	if s, ok := sourceByKey(got, jira.Object.Key); !ok || s.FromRun != emitter.ID {
+		t.Errorf("inherited issue = %+v, %v", s, ok)
+	}
+
+	// A join links its run to the emitting run too.
+	joined := startLinked(t, r, tenant, at.ID)
+	if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: joined.ID, TenantID: tenant, Content: "event", LinkRunID: emitter.ID}); err != nil || linkErr != nil {
+		t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
+	}
+	if reread(t, r, joined.ID).LinkChainID != got.LinkChainID {
+		t.Error("the joined run is not in the emitting run's chain")
+	}
+
+	// An emitting run of another tenant links nothing.
+	foreign := Run{ID: uuid.NewString(), TenantID: otherTenant, AgentTypeID: seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous).ID, CreatedBy: "trigger:t", LinkRunID: emitter.ID}
+	if _, linkErr, err := other.CreateRun(ctx, foreign); err != nil || linkErr != nil {
+		t.Fatalf("CreateRun across tenants: %v, link %v", err, linkErr)
+	}
+	if c := reread(t, other, foreign.ID); c.LinkChainID != "" || len(c.Sources) != 0 {
+		t.Errorf("run linked across tenants: %+v", c)
+	}
+}

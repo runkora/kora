@@ -233,6 +233,10 @@ type StartRunRequest struct {
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 
+	// LinkRunID is the run that emitted the event behind CausedBy. The run joins its link chain.
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to: the agent that acted from it.
+	LinkRunID    string `json:"link_run_id,omitempty"`
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources link to what started the run. kora-agents accepts them only from a SERVICE principal.
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the first message. kora-agents accepts it only from a SERVICE principal.
@@ -536,7 +540,11 @@ type SendRunMessageRequest struct {
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 
-	// Sources are appended to the run's sources, de-duplicated by URL.
+	// LinkRunID is the run that emitted the event behind CausedBy. The run joins its link chain.
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to: the agent that acted from it.
+	LinkRunID    string `json:"link_run_id,omitempty"`
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
+	// Sources are appended to the run's sources, de-duplicated by object key, then URL.
 	Sources []RunSource `json:"sources,omitempty"`
 	// Event summarizes the event behind the message.
 	Event *RunEventSummary `json:"event,omitempty"`
