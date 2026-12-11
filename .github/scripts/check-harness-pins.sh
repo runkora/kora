@@ -40,7 +40,7 @@ claude_sdk_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
   jq -er '.packages["node_modules/@anthropic-ai/claude-agent-sdk"].version')
 case "$claude_sdk_locked" in
   0.3.*) claude_code_want="2.1.${claude_sdk_locked#0.3.}" ;;
-  *) claude_code_want="the pair of claude-agent-sdk ${claude_sdk_locked}" ;;
+  *) echo "unsupported claude-agent-sdk ${claude_sdk_locked}: update the 0.3.N to 2.1.N mapping" >&2; exit 1 ;;
 esac
 for v in claude_acp_tag codex_acp_tag codex_locked claude_sdk_locked; do
   need "$v" "${!v}"
@@ -60,7 +60,8 @@ if [ "$codex_pin" != "$codex_locked" ]; then
   rows+="| codex | ${codex_pin} | [${codex_locked}](https://github.com/agentclientprotocol/codex-acp/blob/${codex_acp_tag}/package-lock.json) |"$'\n'
 fi
 
-existing=$(gh issue list --state open --author app/github-actions --search "\"${title}\" in:title" --json number,title \
+# A plain list, not a search: the search index can lag an issue created moments ago.
+existing=$(gh issue list --state open --author app/github-actions --limit 200 --json number,title \
   --jq ".[] | select(.title == \"${title}\") | .number" | head -n1)
 
 if [ -z "$rows" ]; then
@@ -71,7 +72,7 @@ if [ -z "$rows" ]; then
   exit 0
 fi
 
-body="The harness pins in \`${dockerfile}\` are behind upstream. Bump each pin with its commit or digests. Move codex-acp with codex, and claude-agent-acp with Claude Code.
+body="The harness pins in \`${dockerfile}\` and the Claude Code pin in \`${agent_clis}\` are behind upstream. Bump each ARG with its commit or digests, and Claude Code in the package.json and its lockfile. Move codex-acp with codex, and claude-agent-acp with Claude Code.
 
 | Component | Pinned | Upstream |
 | --- | --- | --- |
