@@ -139,18 +139,17 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 	return integrations.Writer{Token: "tok", APIURL: srv.URL, Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
 }
 
-// A status origin asks for statuses: write only. A reaction origin asks for
-// issues: write and pull_requests: write, since a comment on a pull request needs the latter.
+// Each origin asks for only what its writes need. An issue comment may be on a
+// pull request, so it asks for pull_requests: write as well as issues: write.
 func TestPermissions(t *testing.T) {
-	reaction := map[string]string{"issues": "write", "pull_requests": "write"}
 	for _, tc := range []struct {
 		fields map[string]string
 		want   map[string]string
 	}{
 		{map[string]string{"head_sha": "abc123"}, map[string]string{"statuses": "write"}},
-		{map[string]string{"on": ghclient.ReactionOnIssue}, reaction},
-		{map[string]string{"on": ghclient.ReactionOnIssueComment}, reaction},
-		{map[string]string{"on": ghclient.ReactionOnReviewComment}, reaction},
+		{map[string]string{"on": ghclient.ReactionOnIssue}, map[string]string{"issues": "write"}},
+		{map[string]string{"on": ghclient.ReactionOnIssueComment}, map[string]string{"issues": "write", "pull_requests": "write"}},
+		{map[string]string{"on": ghclient.ReactionOnReviewComment}, map[string]string{"pull_requests": "write"}},
 	} {
 		got := definition{}.Permissions(integrations.Origin{Fields: tc.fields})
 		if !maps.Equal(got, tc.want) {
