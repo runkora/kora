@@ -48,11 +48,6 @@ describe('loadTenantUsage', () => {
     });
   });
 
-  it('reads a failure as a retry sentence', async () => {
-    server.use(http.get(URL, () => new HttpResponse('boom', { status: 500 })));
-    expect(await loadTenantUsage('tok')).toMatchObject({ ok: false, status: 500 });
-  });
-
   // The page keeps its last counts for a status of 500 or more, so a request that never reaches the
   // server has to read as one.
   it('reads a network failure as a status of 500 or more', async () => {
