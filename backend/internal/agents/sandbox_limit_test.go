@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 	corev1 "k8s.io/api/core/v1"
@@ -459,6 +460,85 @@ func TestRunServiceSandboxSize_RecheckAtProvision(t *testing.T) {
 	svc, _, _, _ := limitedRunService(t, declarative.Limits{SandboxSize: &declarative.SandboxSizeCap{Memory: "8Gi", CPU: "4", Disk: "20Gi"}})
 	if _, err := svc.run.ProvisionSandbox(t.Context(), "run-1", "go", false); err != nil {
 		t.Errorf("a sandbox at the cap: %v", err)
+	}
+}
+
+// The built-in default environment of an agent with none attached takes the install's default size lowered to
+// the tenant's cap, so a cap below that default does not refuse every sandbox of such an agent. A tenant with no
+// cap keeps the install's size.
+func TestRunServiceBuiltInEnvironment_ClampedToTheCap(t *testing.T) {
+	at := AgentType{TenantID: "t-1"}
+	install := testSizes.Default
+
+	svc, _, _, _ := limitedRunService(t, declarative.Limits{SandboxSize: &declarative.SandboxSizeCap{Memory: "1Gi"}})
+	envs, err := svc.run.agentEnvironments(t.Context(), at)
+	if err != nil || len(envs) != 1 {
+		t.Fatalf("environments = %v, %v", envs, err)
+	}
+	if envs[0].Size.Memory != "1Gi" || envs[0].Size.CPU != install.CPU || envs[0].Size.Disk != install.Disk {
+		t.Errorf("size = %+v, want the install default with memory 1Gi", envs[0].Size)
+	}
+	if err := svc.run.sandboxSizeRefusal("t-1", envs[0].Size); err != nil {
+		t.Errorf("the built-in environment is refused under the cap: %v", err)
+	}
+
+	for name, l := range map[string]declarative.Limits{
+		"no limits":            {},
+		"limits without a cap": {Agents: new(int32(5))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, _, _, _ := limitedRunService(t, l)
+			envs, err := svc.run.agentEnvironments(t.Context(), at)
+			if err != nil || envs[0].Size != install {
+				t.Errorf("size = %+v, %v, want the install default %+v", envs[0].Size, err, install)
+			}
+		})
+	}
+}
+
+// Provisions of one tenant queue in the process, one at a time, before the database lock, so waiters hold no
+// pool connection. Another tenant is not held, and a waiter leaves when its context ends.
+func TestRunServiceSandboxLimit_QueuesProvisionsInProcess(t *testing.T) {
+	svc, _, _, store := limitedRunService(t, declarative.Limits{ConcurrentSandboxes: new(int32(3))})
+	svc.run.tenantLimits = fakeLimits{"t-1": {ConcurrentSandboxes: new(int32(3))}, "t-2": {ConcurrentSandboxes: new(int32(3))}}
+	first, second := svc.run.sandboxLimit("t-1"), svc.run.sandboxLimit("t-1")
+	other := svc.run.sandboxLimit("t-2")
+
+	inside, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- first.Guard(t.Context(), func(context.Context) error {
+			close(inside)
+			<-release
+			return nil
+		})
+	}()
+	<-inside
+
+	// A second provision of the tenant waits without reaching the database lock, and leaves with its context.
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	err := second.Guard(ctx, func(context.Context) error { t.Error("a queued provision ran"); return nil })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("queued provision = %v, want the context's deadline", err)
+	}
+	store.mu.Lock()
+	reached := len(store.locked)
+	store.mu.Unlock()
+	if reached != 1 {
+		t.Errorf("the database lock was taken %d times while one provision held the slot, want 1", reached)
+	}
+
+	// Another tenant is not held back.
+	if err := other.Guard(t.Context(), func(context.Context) error { return nil }); err != nil {
+		t.Errorf("provision of another tenant: %v", err)
+	}
+
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := second.Guard(t.Context(), func(context.Context) error { return nil }); err != nil {
+		t.Errorf("provision after the slot freed: %v", err)
 	}
 }
 
