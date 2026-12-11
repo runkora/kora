@@ -139,6 +139,23 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, 
 	})
 }
 
+// ReplaceAgentType soft deletes oldID and inserts the replacement in one transaction, taking the tenant's
+// agents lock first under a limit and holding it to the commit, as ReplaceTrigger does. The insert adds no
+// agent, so it takes no admission and publishes no threshold crossing.
+func (r *PostgresRepository) ReplaceAgentType(ctx context.Context, oldID string, at AgentType, limit *int64) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if limit != nil {
+			if err := limits.Lock(ctx, r.pool, at.TenantID, limits.Agents); err != nil {
+				return err
+			}
+		}
+		if err := r.SoftDeleteAgentType(ctx, oldID); err != nil {
+			return err
+		}
+		return r.CreateAgentType(ctx, at, nil)
+	})
+}
+
 // RecordLimitExceeded records that the agents limit refused a create. It runs outside the
 // refused transaction, which rolled back.
 func (r *PostgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {

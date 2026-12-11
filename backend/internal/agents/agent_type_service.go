@@ -415,6 +415,19 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 // modes are separately grantable tiers (delegated-agent-identity ADR,
 // Decision 1).
 func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentTypeRequest) (*AgentType, error) {
+	return s.createAgentType(ctx, req, "")
+}
+
+// ReplaceAgentType replaces the agent oldID with a new one for a recreated declared resource. The
+// request is validated before anything is touched. The old agent's k8s resources and runs then end,
+// and one transaction under the tenant's agents lock soft deletes its row and inserts the new one,
+// so a refusal or a failed insert keeps the stored agent and no concurrent create takes its place.
+func (s *AgentTypeService) ReplaceAgentType(ctx context.Context, oldID string, req CreateAgentTypeRequest) (*AgentType, error) {
+	return s.createAgentType(ctx, req, oldID)
+}
+
+// createAgentType is CreateAgentType, or ReplaceAgentType when replaceID names the agent to replace.
+func (s *AgentTypeService) createAgentType(ctx context.Context, req CreateAgentTypeRequest, replaceID string) (*AgentType, error) {
 	req.TenantID = tenantFromContext(ctx)
 	ctx, span := agentsTracer.Start(ctx, "agents.CreateAgentType",
 		trace.WithAttributes(
@@ -439,10 +452,10 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Mode-qualified authorization AFTER defaulting: an omitted mode defaults
 	// to autonomous, which must not slip past the higher-privilege check.
-	if err := s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
+	if err = s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
 		return nil, err
 	}
-	if err := refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
+	if err = refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
 		return nil, err
 	}
 
@@ -489,11 +502,16 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		CreatedBy:         creatorSubject(ctx),
 	}
 	at.Source, at.ResourceUID, at.ResourceGeneration, at.Repository = sourceFor(ctx)
-	if err := s.checkCeiling(ctx, at, s.scopeResolver()); err != nil {
+	if err = s.checkCeiling(ctx, at, s.scopeResolver()); err != nil {
 		return nil, err
 	}
 
-	if err := s.repo.CreateAgentType(ctx, at, s.agentsLimit(at.TenantID)); err != nil {
+	if replaceID == "" {
+		err = s.repo.CreateAgentType(ctx, at, s.agentsLimit(at.TenantID))
+	} else if err = s.teardownAgentType(ctx, span, replaceID); err == nil {
+		err = s.repo.ReplaceAgentType(ctx, replaceID, at, s.agentsLimit(at.TenantID))
+	}
+	if err != nil {
 		if errors.Is(err, ErrSlugTaken) {
 			return nil, ErrSlugTaken
 		}
@@ -936,6 +954,23 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	)
 	defer span.End()
 
+	if err := s.teardownAgentType(ctx, span, id); err != nil {
+		return err
+	}
+	if err := s.repo.SoftDeleteAgentType(ctx, id); err != nil {
+		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
+		return fmt.Errorf("soft delete agent type: %w", err)
+	}
+	if s.hook != nil {
+		s.hook()
+	}
+	return nil
+}
+
+// teardownAgentType checks the caller, moves the agent to deleting, removes its k8s resources and
+// ends its unfinished runs. It leaves the row for the caller to soft delete, alone for a delete or in
+// the transaction of a replacement.
+func (s *AgentTypeService) teardownAgentType(ctx context.Context, span trace.Span, id string) error {
 	at, err := s.repo.GetAgentType(ctx, id)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanGetAgentType)
@@ -993,13 +1028,6 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		s.cleanupCancelledRun(ctx, run, namespace)
 	}
 
-	if err = s.repo.SoftDeleteAgentType(ctx, id); err != nil {
-		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
-		return fmt.Errorf("soft delete agent type: %w", err)
-	}
-	if s.hook != nil {
-		s.hook()
-	}
 	return nil
 }
 

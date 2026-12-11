@@ -286,6 +286,17 @@ func (m *mockRepository) DeleteAgentType(_ context.Context, id string) error {
 	return nil
 }
 
+// ReplaceAgentType keeps the old agent when the insert fails, as the transaction does, and takes no admission.
+func (m *mockRepository) ReplaceAgentType(ctx context.Context, oldID string, at AgentType, _ *int64) error {
+	if m.createAgentTypeErr != nil {
+		return m.createAgentTypeErr
+	}
+	if err := m.SoftDeleteAgentType(ctx, oldID); err != nil {
+		return err
+	}
+	return m.CreateAgentType(ctx, at, nil)
+}
+
 func (m *mockRepository) SoftDeleteAgentType(_ context.Context, id string) error {
 	if m.deleteAgentTypeErr != nil {
 		return m.deleteAgentTypeErr

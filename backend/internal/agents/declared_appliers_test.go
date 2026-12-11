@@ -293,6 +293,35 @@ func TestAgentApplierRecreatedResourceIsANewAgent(t *testing.T) {
 	}
 }
 
+// A recreated resource replaces its agent without adding one, so a limit the tenant is already
+// at or over does not refuse it, and a failed replacement keeps the stored agent.
+func TestAgentApplierRecreatedResourceIsNotRefusedByTheLimit(t *testing.T) {
+	ctx := context.Background()
+	a, repo, writer := newAgentApplier()
+	old, err := a.Apply(ctx, item(t, "code-reviewer", "uid-old", 1, agentSpec(), agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitActive(t, repo, old.ID)
+	writer.SetTenantLimits(fakeLimits{applierTenant: {Agents: new(int32(0))}}, &fakeRefusals{})
+
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-new", 1, agentSpec(), agentRefs))
+	if err != nil || res.Outcome != declarative.OutcomeProjected || res.ID == "" || res.ID == old.ID {
+		t.Fatalf("apply = %+v, %v; want the replacement projected under a limit of 0", res, err)
+	}
+	if _, err := repo.GetAgentType(ctx, res.ID); err != nil {
+		t.Errorf("replacement agent = %v, want it stored", err)
+	}
+
+	repo.createAgentTypeErr = errors.New("insert failed")
+	if _, err := a.Apply(ctx, item(t, "code-reviewer", "uid-newer", 1, agentSpec(), agentRefs)); err == nil {
+		t.Fatal("apply with a failing insert = nil error")
+	}
+	if _, err := repo.GetAgentType(ctx, res.ID); err != nil {
+		t.Errorf("stored agent after a failed replacement = %v, want it kept", err)
+	}
+}
+
 func TestAgentApplierRefusals(t *testing.T) {
 	ctx := context.Background()
 	t.Run("name conflict", func(t *testing.T) {
