@@ -790,12 +790,12 @@ type SkillBundleSpec struct {
 	Description string `json:"description,omitempty"`
 	// Skills are keyed by Marketplace and path, so the API server rejects a
 	// repeated skill. Their order is the bundle's order.
+	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=50
 	// +listType=map
 	// +listMapKey=marketplace
 	// +listMapKey=path
-	// +optional
-	Skills []SkillBundleSkill `json:"skills,omitempty"`
+	Skills []SkillBundleSkill `json:"skills"`
 }
 
 // SkillBundleSkill names one skill by its SkillMarketplace and folder.

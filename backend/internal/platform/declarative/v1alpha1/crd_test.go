@@ -154,6 +154,8 @@ func TestSchemaRejections(t *testing.T) {
 			{name: c, type: choice, question: Q, options: [{name: x, description: X}], accept: [x]},
 			{name: s, type: scale, question: Q, levels: [{name: lo, description: Lo}, {name: hi, description: Hi}], accept: [hi], skipOn: [lo]}]}`, false},
 		{"generated/runkora.io_skillbundles.yaml", "no name", "{skills: [{marketplace: m, path: p}]}", true},
+		{"generated/runkora.io_skillbundles.yaml", "no skills", "{name: B}", true},
+		{"generated/runkora.io_skillbundles.yaml", "empty skills", "{name: B, skills: []}", true},
 		{"generated/runkora.io_skillbundles.yaml", "skill without path", "{name: B, skills: [{marketplace: m}]}", true},
 		{"generated/runkora.io_skillbundles.yaml", "every field", "{name: B, description: D, skills: [{marketplace: m, path: a}, {marketplace: m, path: b}, {marketplace: other, path: a}]}", false},
 	}

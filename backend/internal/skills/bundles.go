@@ -278,6 +278,8 @@ func validateBundle(b Bundle) error {
 		return fmt.Errorf("%w: name must be 1 to %d characters", ErrInvalidBundle, maxBundleName)
 	case utf8.RuneCountInString(b.Description) > maxBundleDescription:
 		return fmt.Errorf("%w: description must be at most %d characters", ErrInvalidBundle, maxBundleDescription)
+	case len(b.Skills) == 0:
+		return fmt.Errorf("%w: a bundle holds at least one skill", ErrInvalidBundle)
 	case len(b.Skills) > maxBundleSkills:
 		return fmt.Errorf("%w: a bundle holds at most %d skills", ErrInvalidBundle, maxBundleSkills)
 	}
