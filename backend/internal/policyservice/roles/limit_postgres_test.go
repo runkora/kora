@@ -5,14 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 )
 
 // limitEventLevels returns the level of each limit event of a type a tenant recorded, oldest first.
@@ -144,25 +143,9 @@ func TestPostgres_RoleLimitDeclared(t *testing.T) {
 func TestPostgres_RoleLimitConcurrentCreates(t *testing.T) {
 	repo, tenant := testRolesRepo(t)
 	const attempts, max = 16, 5
-	var admitted, refused atomic.Int32
-	var wg sync.WaitGroup
-	for i := range attempts {
-		wg.Go(func() {
-			err := repo.Upsert(context.Background(), newRole(tenant, fmt.Sprintf("role-%d", i)), &Limit{Max: max})
-			switch {
-			case err == nil:
-				admitted.Add(1)
-			case errors.Is(err, limits.ErrLimitExceeded):
-				refused.Add(1)
-			default:
-				t.Errorf("upsert: %v", err)
-			}
-		})
-	}
-	wg.Wait()
-	if admitted.Load() != max || refused.Load() != attempts-max {
-		t.Errorf("admitted %d and refused %d, want %d and %d", admitted.Load(), refused.Load(), max, attempts-max)
-	}
+	limitstest.RunConcurrentCreates(t, attempts, max, func(i int) error {
+		return repo.Upsert(context.Background(), newRole(tenant, fmt.Sprintf("role-%d", i)), &Limit{Max: max})
+	})
 	if n, _ := repo.CountByTenant(context.Background(), tenant, nil); n != max {
 		t.Errorf("%d roles stored, want %d", n, max)
 	}

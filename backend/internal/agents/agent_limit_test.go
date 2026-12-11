@@ -2,7 +2,6 @@ package agents
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,23 +10,17 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
-	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-// fakeLimits serves the limits of the tenants in it.
-type fakeLimits map[string]declarative.Limits
-
-func (f fakeLimits) TenantLimits(tenantID string) (declarative.Limits, bool) {
-	l, ok := f[tenantID]
-	return l, ok
-}
+// fakeLimits is the registry fake the limit tests share.
+type fakeLimits = limitstest.Limits
 
 // fakeRefusals records the refusals the service reports.
 type fakeRefusals struct {
@@ -106,32 +99,19 @@ func TestAgentsLimitRefusesAtTheLimit(t *testing.T) {
 	}
 }
 
-// A failure to record the refusal event never changes the refusal.
-func TestAgentsLimitRefusalSurvivesAnEventFailure(t *testing.T) {
-	svc, _ := limitedAgentService(fakeLimits{"acme": {Agents: new(int32(0))}}, &fakeRefusals{err: errors.New("outbox down")})
-	if err := createDeclared(t, svc, "a"); !errors.Is(err, limits.ErrLimitExceeded) {
-		t.Fatalf("create = %v, want a limit refusal", err)
-	}
-}
-
+// A limit of 0 refuses every create, and a failure to record the refusal event never changes the refusal.
 func TestAgentsLimitOfZeroRefusesEveryCreate(t *testing.T) {
-	svc, _ := limitedAgentService(fakeLimits{"acme": {Agents: new(int32(0))}}, &fakeRefusals{})
-	if err := createDeclared(t, svc, "a"); !errors.Is(err, limits.ErrLimitExceeded) {
-		t.Fatalf("create = %v, want a limit refusal", err)
+	for name, recordErr := range map[string]error{"event recorded": nil, "event failed": errors.New("outbox down")} {
+		t.Run(name, func(t *testing.T) {
+			svc, _ := limitedAgentService(fakeLimits{"acme": {Agents: new(int32(0))}}, &fakeRefusals{err: recordErr})
+			if err := createDeclared(t, svc, "a"); !errors.Is(err, limits.ErrLimitExceeded) {
+				t.Fatalf("create = %v, want a limit refusal", err)
+			}
+		})
 	}
 }
 
 // The applier reports a refusal as invalid, with the message that names the limit.
-func TestAgentApplierMapsALimitRefusalToInvalid(t *testing.T) {
-	res, err := agentWriteResult("reviewer", nil, &limits.ExceededError{Limit: limits.Agents, Max: 20, Current: 20})
-	if err != nil {
-		t.Fatalf("err = %v, want a result", err)
-	}
-	if res.Outcome != declarative.OutcomeInvalid || res.Message != "the tenant limit of 20 agents is reached" {
-		t.Errorf("result = %+v", res)
-	}
-}
-
 func TestAgentApplierRefusedByTheLimit(t *testing.T) {
 	applier, _, writer := newAgentApplier()
 	writer.SetTenantLimits(fakeLimits{applierTenant: {Agents: new(int32(0))}}, &fakeRefusals{})
@@ -150,57 +130,13 @@ func TestCreateAgentTypeHandlerWritesALimitRefusal(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c.handleCreateAgentType(rec, req)
 
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d body %s, want 403", rec.Code, rec.Body.String())
-	}
-	var out api.APIError
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Code != api.ErrCodeLimitExceeded || out.Message != "the tenant limit of 0 agents is reached" || out.Details["limit"] != "agents" {
-		t.Errorf("body = %+v", out)
-	}
+	limitstest.AssertRefusalBody(t, rec, "agents", "the tenant limit of 0 agents is reached")
 }
 
 // limitEvents returns the limit events a tenant recorded, as type and payload.
-func limitEvents(t *testing.T, r *PostgresRepository, tenant string) (types []events.Type, payloads []events.LimitPayload) {
-	var found []limitEvent
+func limitEvents(t *testing.T, r *PostgresRepository, tenant string) ([]events.Type, []events.LimitPayload) {
 	t.Helper()
-	for _, env := range recorded(t, r, tenant) {
-		if env.Type != events.LimitThresholdCrossed && env.Type != events.LimitExceeded {
-			continue
-		}
-		raw, err := json.Marshal(env.Data.Entity)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var p events.LimitPayload
-		if err := json.Unmarshal(raw, &p); err != nil {
-			t.Fatal(err)
-		}
-		found = append(found, limitEvent{env.Type, p})
-	}
-	// Event ids are UUIDv7 for a threshold and a hash for a refusal, so the store order says nothing about
-	// which came first. Thresholds come first by level, then refusals, which is the order the tests assert.
-	slices.SortStableFunc(found, func(a, b limitEvent) int {
-		if ra, rb := a.typ == events.LimitExceeded, b.typ == events.LimitExceeded; ra != rb {
-			if ra {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Compare(a.payload.Used, b.payload.Used)
-	})
-	for _, e := range found {
-		types, payloads = append(types, e.typ), append(payloads, e.payload)
-	}
-	return types, payloads
-}
-
-// limitEvent is one recorded limit event.
-type limitEvent struct {
-	typ     events.Type
-	payload events.LimitPayload
+	return limitstest.Events(t, r.pool, tenant)
 }
 
 func TestPostgres_AgentLimit(t *testing.T) {
@@ -277,25 +213,9 @@ func TestPostgres_AgentLimitConcurrentCreates(t *testing.T) {
 	r, tenant := testEnvironmentRepo(t)
 	ctx := context.Background()
 	const attempts, max = 16, 5
-	var admitted, refused atomic.Int32
-	var wg sync.WaitGroup
-	for range attempts {
-		wg.Go(func() {
-			err := r.CreateAgentType(ctx, testAgentType(tenant), new(int64(max)))
-			switch {
-			case err == nil:
-				admitted.Add(1)
-			case errors.Is(err, limits.ErrLimitExceeded):
-				refused.Add(1)
-			default:
-				t.Errorf("create: %v", err)
-			}
-		})
-	}
-	wg.Wait()
-	if admitted.Load() != max || refused.Load() != attempts-max {
-		t.Errorf("admitted %d and refused %d of %d, want %d and %d", admitted.Load(), refused.Load(), attempts, max, attempts-max)
-	}
+	limitstest.RunConcurrentCreates(t, attempts, max, func(int) error {
+		return r.CreateAgentType(ctx, testAgentType(tenant), new(int64(max)))
+	})
 	if list, _ := r.ListAgentTypes(ctx, tenant); len(list) != max {
 		t.Errorf("%d agents stored, want %d", len(list), max)
 	}

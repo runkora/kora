@@ -2,29 +2,22 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
 
-	platformapi "github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/roles"
 )
 
-// fakeLimits serves the limits of the tenants in it.
-type fakeLimits map[string]declarative.Limits
-
-func (f fakeLimits) TenantLimits(tenantID string) (declarative.Limits, bool) {
-	l, ok := f[tenantID]
-	return l, ok
-}
+// fakeLimits is the registry fake the limit tests share.
+type fakeLimits = limitstest.Limits
 
 // limitedRoles stands in for a repository that refuses writes with err and records the limit
 // each write passed and the refusals reported to it.
@@ -112,16 +105,7 @@ func TestRoleHandlerWritesALimitRefusal(t *testing.T) {
 	rec := httptest.NewRecorder()
 	c.writeRoleError(context.Background(), rec, &limits.ExceededError{Limit: limits.Roles, Max: 4, Current: 4})
 
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-	var out platformapi.APIError
-	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Code != platformapi.ErrCodeLimitExceeded || out.Message != "the tenant limit of 4 roles is reached" || out.Details["limit"] != "roles" {
-		t.Errorf("body = %+v", out)
-	}
+	limitstest.AssertRefusalBody(t, rec, "roles", "the tenant limit of 4 roles is reached")
 }
 
 func TestRoleApplierMapsALimitRefusalToInvalid(t *testing.T) {

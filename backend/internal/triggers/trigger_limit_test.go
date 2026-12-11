@@ -1,9 +1,7 @@
 package triggers
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,18 +10,20 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 )
 
-// fakeLimits serves the limits of the tenants in it.
-type fakeLimits map[string]declarative.Limits
+// fakeLimits is the registry fake the limit tests share.
+type fakeLimits = limitstest.Limits
 
-func (f fakeLimits) TenantLimits(tenantID string) (declarative.Limits, bool) {
-	l, ok := f[tenantID]
-	return l, ok
+// grantCount returns how many policy grants the fake policy client has made.
+func grantCount(deps *testDeps) int {
+	deps.policy.mu.Lock()
+	defer deps.policy.mu.Unlock()
+	return deps.policy.counter
 }
 
 func manualRequest(name string) CreateTriggerRequest {
@@ -62,9 +62,7 @@ func TestTriggersLimitRefusesAtTheLimit(t *testing.T) {
 			t.Fatalf("create %s below the limit: %v", n, err)
 		}
 	}
-	deps.policy.mu.Lock()
-	granted := deps.policy.counter
-	deps.policy.mu.Unlock()
+	granted := grantCount(deps)
 
 	_, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest("c"))
 	var exceeded *limits.ExceededError
@@ -78,9 +76,7 @@ func TestTriggersLimitRefusesAtTheLimit(t *testing.T) {
 		t.Errorf("recorded refusals = %v, want the refusal", deps.repo.refusals)
 	}
 	// The pre-check refuses before any grant exists.
-	deps.policy.mu.Lock()
-	made := deps.policy.counter - granted
-	deps.policy.mu.Unlock()
+	made := grantCount(deps) - granted
 	if made != 0 || len(deps.policy.created) != granted {
 		t.Errorf("refused create made %d grants; %d remain, want none made and the %d of the stored triggers", made, len(deps.policy.created), granted)
 	}
@@ -97,18 +93,14 @@ func TestTriggersLimitLockedCheckRefusesAfterAStalePrecheck(t *testing.T) {
 			t.Fatalf("create %s below the limit: %v", n, err)
 		}
 	}
-	deps.policy.mu.Lock()
-	granted := deps.policy.counter
-	deps.policy.mu.Unlock()
+	granted := grantCount(deps)
 	deps.repo.countTriggersOverride = new(int64(1))
 
 	_, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest("c"))
 	if !errors.Is(err, limits.ErrLimitExceeded) {
 		t.Fatalf("create past a stale pre-check = %v, want the locked check to refuse", err)
 	}
-	deps.policy.mu.Lock()
-	made := deps.policy.counter - granted
-	deps.policy.mu.Unlock()
+	made := grantCount(deps) - granted
 	if made == 0 || len(deps.policy.created) != granted {
 		t.Errorf("refused create made %d grants; %d remain, want the %d of the stored triggers", made, len(deps.policy.created), granted)
 	}
@@ -140,74 +132,13 @@ func TestTriggersLimitHandlerWritesARefusal(t *testing.T) {
 	c, deps, _ := newTestController(t)
 	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
 	w := call(t, c.handleCreateTrigger, http.MethodPost, "/triggers", nil, manualRequest("a"))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d body %s, want 403", w.Code, w.Body.String())
-	}
-	var out api.APIError
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.Code != api.ErrCodeLimitExceeded || out.Message != "the tenant limit of 0 triggers is reached" || out.Details["limit"] != "triggers" {
-		t.Errorf("body = %+v", out)
-	}
+	limitstest.AssertRefusalBody(t, w, "triggers", "the tenant limit of 0 triggers is reached")
 }
 
 // limitEvents returns the limit events a tenant recorded, as type and payload.
-func limitEvents(t *testing.T, r *postgresRepository, tenant string) (types []events.Type, payloads []events.LimitPayload) {
+func limitEvents(t *testing.T, r *postgresRepository, tenant string) ([]events.Type, []events.LimitPayload) {
 	t.Helper()
-	var found []limitEvent
-	rows, err := r.pool.Query(context.Background(), `
-		SELECT envelope FROM (
-		    SELECT envelope FROM event_outbox WHERE tenant_id = $1
-		    UNION ALL SELECT envelope FROM events WHERE tenant_id = $1) e
-		ORDER BY envelope->>'id'`, tenant)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			t.Fatal(err)
-		}
-		var env events.Envelope
-		if err := json.Unmarshal(raw, &env); err != nil {
-			t.Fatal(err)
-		}
-		if env.Type != events.LimitThresholdCrossed && env.Type != events.LimitExceeded {
-			continue
-		}
-		entity, err := json.Marshal(env.Data.Entity)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var p events.LimitPayload
-		if err := json.Unmarshal(entity, &p); err != nil {
-			t.Fatal(err)
-		}
-		found = append(found, limitEvent{env.Type, p})
-	}
-	// Event ids are UUIDv7 for a threshold and a hash for a refusal, so the store order says nothing about
-	// which came first. Thresholds come first by level, then refusals, which is the order the tests assert.
-	slices.SortStableFunc(found, func(a, b limitEvent) int {
-		if ra, rb := a.typ == events.LimitExceeded, b.typ == events.LimitExceeded; ra != rb {
-			if ra {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Compare(a.payload.Used, b.payload.Used)
-	})
-	for _, e := range found {
-		types, payloads = append(types, e.typ), append(payloads, e.payload)
-	}
-	return types, payloads
-}
-
-// limitEvent is one recorded limit event.
-type limitEvent struct {
-	typ     events.Type
-	payload events.LimitPayload
+	return limitstest.Events(t, r.pool, tenant)
 }
 
 func limitTrigger(tenant, name string) *Trigger {
@@ -281,25 +212,9 @@ func TestPostgres_TriggerLimit(t *testing.T) {
 func TestPostgres_TriggerLimitConcurrentCreates(t *testing.T) {
 	r, tenant := testRepo(t)
 	const attempts, max = 16, 5
-	var admitted, refused atomic.Int32
-	var wg sync.WaitGroup
-	for i := range attempts {
-		wg.Go(func() {
-			err := r.CreateTrigger(context.Background(), limitTrigger(tenant, "t"+string(rune('a'+i))), new(int64(max)))
-			switch {
-			case err == nil:
-				admitted.Add(1)
-			case errors.Is(err, limits.ErrLimitExceeded):
-				refused.Add(1)
-			default:
-				t.Errorf("create: %v", err)
-			}
-		})
-	}
-	wg.Wait()
-	if admitted.Load() != max || refused.Load() != attempts-max {
-		t.Errorf("admitted %d and refused %d, want %d and %d", admitted.Load(), refused.Load(), max, attempts-max)
-	}
+	limitstest.RunConcurrentCreates(t, attempts, max, func(i int) error {
+		return r.CreateTrigger(context.Background(), limitTrigger(tenant, "t"+string(rune('a'+i))), new(int64(max)))
+	})
 	if list, _ := r.ListTriggers(context.Background(), tenant, ""); len(list) != max {
 		t.Errorf("%d triggers stored, want %d", len(list), max)
 	}
