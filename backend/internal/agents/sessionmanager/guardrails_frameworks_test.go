@@ -53,7 +53,7 @@ func TestNormaliseCall_DifferentCommandsDiffer(t *testing.T) {
 
 // Sleeps in every runtime's shell tool count as wait re-arms.
 func TestLoopGuard_WaitsPerRuntime(t *testing.T) {
-	for runtime, name := range map[string]string{"claude-code": "Bash", "codex": "commandExecution", "opencode": "bash"} {
+	for runtime, name := range map[string]string{"claude-code": "Bash", "codex": "commandExecution", "opencode": "bash", "opencode 2": "shell"} {
 		t.Run(runtime, func(t *testing.T) {
 			g := &loopGuard{}
 			var got []loopVerdict
