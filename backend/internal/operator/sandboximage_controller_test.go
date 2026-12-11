@@ -511,6 +511,36 @@ func TestSandboxImage_WarmerFollowsTenantPlacement(t *testing.T) {
 	}
 }
 
+// A placement the operator refuses leaves the warmer on the install-wide placement, as it does the registry and the pools, so the reconcile applies a DaemonSet the API server accepts.
+func TestSandboxImage_WarmerIgnoresInvalidTenantPlacement(t *testing.T) {
+	cases := map[string]*declarative.Placement{
+		"toleration value": {Tolerations: []corev1.Toleration{{Key: "dedicated", Operator: corev1.TolerationOpEqual, Value: "not a valid value!"}}},
+		"selector key":     {NodeSelector: map[string]string{"bad key!": "a"}},
+	}
+	for name, placement := range cases {
+		t.Run(name, func(t *testing.T) {
+			reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
+			r, c := newImageReconciler(reg, sandboxImage("go", "ghcr.io/acme/go:1", true))
+			r.Placement.NodeSelector = map[string]string{"install": "yes"}
+			r.Placement.Tolerations = []corev1.Toleration{{Key: "install", Operator: corev1.TolerationOpExists}}
+			declareTenantPlacement(t, c, placement)
+
+			reconcileImage(t, r, c, "go")
+			ds, ok := warmer(t, c, "go")
+			if !ok {
+				t.Fatal("no warmer")
+			}
+			pod := ds.Spec.Template.Spec
+			if got := pod.NodeSelector; len(got) != 1 || got["install"] != "yes" {
+				t.Errorf("nodeSelector = %v, want the install selector only", got)
+			}
+			if got := pod.Tolerations; len(got) != 1 || got[0].Key != "install" {
+				t.Errorf("tolerations = %v, want the install toleration only", got)
+			}
+		})
+	}
+}
+
 // placement.warming.enabled false removes the warmer, and turning it back on renders it again.
 func TestSandboxImage_WarmingDisabledByTenant(t *testing.T) {
 	reg := &fakeRegistry{configs: map[string]imageConfig{"ghcr.io/acme/go:1": goodConfig}}
