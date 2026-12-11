@@ -1262,7 +1262,7 @@ var reaperFlightSQL = inFlightSQL(`SELECT tenant_id FROM cfg`, `
 //     holds that run in the queue until a slot frees, and the claim that fills the freed slot
 //     comes on the next scheduler tick, so a sweep that lands between the two must not fail the
 //     backlog. A run queued behind an agent's own max_concurrent_runs, and every run of a tenant
-//     with no limit, is reaped after the stale window as it always was.
+//     with no limit, is reaped after the stale window.
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
 func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration, tenants []TenantClaimConfig) ([]Run, error) {
