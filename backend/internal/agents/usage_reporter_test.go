@@ -16,25 +16,12 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// usageRegistry serves the limits of the tenants in it.
-type usageRegistry map[string]declarative.Limits
-
-func (r usageRegistry) TenantIDs() []string {
-	ids := make([]string, 0, len(r))
-	for id := range r {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
-}
-
-func (r usageRegistry) TenantLimits(id string) (declarative.Limits, bool) {
-	l, ok := r[id]
-	return l, ok
-}
+// usageRegistry is the registry fake the limit tests share.
+type usageRegistry = limitstest.Limits
 
 // fakeCounts answers every count from a table keyed by limit name, and fails the names in fail.
 type fakeCounts struct {
@@ -201,14 +188,6 @@ func TestUsageReporterTreatsAMissingKoraTenantAsNothingToReport(t *testing.T) {
 	}
 }
 
-func TestUsageReporterLeavesRequestsPerMinuteOut(t *testing.T) {
-	f := newReporter(t, usageRegistry{"acme": {RequestsPerMinute: new(int32(60))}})
-	f.pass()
-	if len(f.status.patches) != 0 {
-		t.Errorf("patches = %+v, want none: requests_per_minute has no counter to report", f.status.patches)
-	}
-}
-
 func TestUsageReporterWritesOnlyOnChangeOrHeartbeat(t *testing.T) {
 	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
 	f.counts.n[limits.Agents] = 2
@@ -295,15 +274,6 @@ func TestUsageReporterRemovesKeysOfLimitsNoLongerSet(t *testing.T) {
 	}
 }
 
-func TestUsageReporterLeavesTenantWithoutLimitsAlone(t *testing.T) {
-	f := newReporter(t, usageRegistry{"plain": {}})
-	f.pass()
-	f.pass()
-	if len(f.status.patches) != 0 {
-		t.Errorf("patches = %+v, want none for a tenant that sets no limit", f.status.patches)
-	}
-}
-
 // A tenant with no limit and an empty status costs no read within a heartbeat. After it the status is read
 // again, so an entry left by a hand edit is removed.
 func TestUsageReporterReReadsAnEmptyTenantAfterTheHeartbeat(t *testing.T) {
@@ -325,13 +295,35 @@ func TestUsageReporterReReadsAnEmptyTenantAfterTheHeartbeat(t *testing.T) {
 	}
 }
 
-func TestUsageReporterRemovesAStaleEntryOfATenantItHasNotSeen(t *testing.T) {
-	// A status written before a restart still names a limit the tenant dropped meanwhile.
-	f := newReporter(t, usageRegistry{"acme": {}})
-	f.status.usage = map[string]map[string]limits.Usage{"acme": {limits.Roles: {Used: 1, Limit: 2, UpdatedAt: usageStart}}}
-	f.pass()
-	if len(f.status.patches) != 1 || !slices.Equal(f.status.patches[0].remove, []string{limits.Roles}) {
-		t.Fatalf("patches = %+v, want the stale roles entry removed", f.status.patches)
+// TestUsageReporterOneStatusPass holds what a single pass writes for a tenant that reports nothing, and
+// what it removes from a status an earlier writer left behind.
+func TestUsageReporterOneStatusPass(t *testing.T) {
+	staleRoles := map[string]map[string]limits.Usage{"acme": {limits.Roles: {Used: 1, Limit: 2, UpdatedAt: usageStart}}}
+	for name, tc := range map[string]struct {
+		limits     declarative.Limits
+		usage      map[string]map[string]limits.Usage
+		wantRemove []string // nil: no patch at all
+	}{
+		"a tenant that sets no limit is left alone": {limits: declarative.Limits{}},
+		"requests per minute has no counter":        {limits: declarative.Limits{RequestsPerMinute: new(int32(60))}},
+		// A status written before a restart still names a limit the tenant dropped meanwhile.
+		"a stale entry of a tenant not seen before": {limits: declarative.Limits{}, usage: staleRoles, wantRemove: []string{limits.Roles}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReporter(t, usageRegistry{"acme": tc.limits})
+			f.status.usage = tc.usage
+			f.pass()
+			f.pass()
+			if tc.wantRemove == nil {
+				if len(f.status.patches) != 0 {
+					t.Errorf("patches = %+v, want none", f.status.patches)
+				}
+				return
+			}
+			if len(f.status.patches) != 1 || !slices.Equal(f.status.patches[0].remove, tc.wantRemove) {
+				t.Fatalf("patches = %+v, want the entries %v removed", f.status.patches, tc.wantRemove)
+			}
+		})
 	}
 }
 
@@ -436,48 +428,46 @@ func (b *barrierCount) count(ctx context.Context, _ string) (int64, error) {
 	}
 }
 
-// A source that does not answer delays only the tenants that wait on it: the others are written in the same
-// pass, and the slow tenants wait on the source at the same time instead of one after another. The barrier
-// releases only when all of them are waiting together, so the test needs no wall-clock bound: a serial pass
-// would hold the first count until its deadline and never reach the peak.
-func TestUsageReporterSlowSourceDoesNotDelayOtherTenants(t *testing.T) {
-	slow := []string{"a", "b", "c", "d", "e", "f"}
-	registry := usageRegistry{}
-	for _, id := range slow {
-		registry[id] = declarative.Limits{Triggers: new(int32(5))}
+// TestUsageReporterCountsConcurrently holds that counts do not wait on one another. A barrier releases only
+// when every count that shares it waits at once, so a serial reporter would hold the first count until its
+// deadline and never reach the peak, and the test needs no wall-clock bound. Slow tenants wait together
+// without delaying a healthy one, and the limits of one tenant are counted together, so dead count sources
+// cost the tenant one timeout.
+func TestUsageReporterCountsConcurrently(t *testing.T) {
+	slow := limitstest.Limits{}
+	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		slow[id] = declarative.Limits{Triggers: new(int32(5))}
 	}
-	registry["healthy"] = declarative.Limits{Agents: new(int32(5))}
-	f := newReporter(t, registry)
-	f.counts.n[limits.Agents] = 1
-	barrier := newBarrierCount(len(slow))
-	f.reporter.counters[limits.Triggers] = barrier.count
-	f.reporter.countTimeout = 30 * time.Second
+	slow["healthy"] = declarative.Limits{Agents: new(int32(5))}
+	for _, tc := range []struct {
+		name     string
+		registry usageRegistry
+		blocked  []string // the limits whose counts wait on the barrier
+		peak     int
+		written  string // a tenant that is still written in the same pass, if any
+	}{
+		{"slow tenants of one source", slow, []string{limits.Triggers}, 6, "healthy"},
+		{"the limits of one tenant", usageRegistry{"acme": {Agents: new(int32(5)), Triggers: new(int32(5)), Roles: new(int32(5))}},
+			[]string{limits.Agents, limits.Triggers, limits.Roles}, 3, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReporter(t, tc.registry)
+			f.counts.n[limits.Agents] = 1
+			barrier := newBarrierCount(tc.peak)
+			for _, name := range tc.blocked {
+				f.reporter.counters[name] = barrier.count
+			}
+			f.reporter.countTimeout = 30 * time.Second
 
-	f.pass()
+			f.pass()
 
-	if barrier.peak != len(slow) {
-		t.Errorf("%d slow counts waited at once, want %d", barrier.peak, len(slow))
-	}
-	if _, ok := f.status.usage["healthy"][limits.Agents]; !ok {
-		t.Errorf("usage = %+v, want the healthy tenant written", f.status.usage)
-	}
-}
-
-// The limits of one tenant are counted at the same time, so dead count sources cost the tenant one timeout.
-// The barrier releases only when every count of the tenant waits together, so a serial reporter would hold
-// the first count until its deadline and never reach the peak.
-func TestUsageReporterCountsATenantsLimitsConcurrently(t *testing.T) {
-	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(5)), Triggers: new(int32(5)), Roles: new(int32(5))}})
-	barrier := newBarrierCount(3)
-	for _, name := range []string{limits.Agents, limits.Triggers, limits.Roles} {
-		f.reporter.counters[name] = barrier.count
-	}
-	f.reporter.countTimeout = 30 * time.Second
-
-	f.pass()
-
-	if barrier.peak != 3 {
-		t.Errorf("%d counts of one tenant waited at once, want 3", barrier.peak)
+			if barrier.peak != tc.peak {
+				t.Errorf("%d counts waited at once, want %d", barrier.peak, tc.peak)
+			}
+			if _, ok := f.status.usage[tc.written][limits.Agents]; tc.written != "" && !ok {
+				t.Errorf("usage = %+v, want the %s tenant written", f.status.usage, tc.written)
+			}
+		})
 	}
 }
 

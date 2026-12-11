@@ -132,13 +132,6 @@ To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit
 kubectl get koratenant example -o jsonpath='{.status.usage}' | jq
 ```
 
-```json
-{
-  "agents": { "used": 8, "limit": 10, "level": 80, "updatedAt": "2026-12-07T10:15:00Z" },
-  "triggers": { "used": 3, "limit": 20, "level": 0, "updatedAt": "2026-12-07T10:15:00Z" }
-}
-```
-
 `kora-agents` is the only writer. Every 15 seconds it counts the use of each limit the tenant sets and writes the entry when the value, the limit or the level changes, and at least once a minute otherwise. It counts agents, runs and sandboxes from its own tables and pods, and reads the triggers from `kora-triggers` and the roles from `kora-policy-service`. A limit the tenant does not set has no entry, and an entry goes when the limit is removed from the spec. A tenant that sets no limit has no `usage`. If a count fails, the entry keeps its last value until the next pass.
 
 `requestsPerMinute` and `sandboxSize` have no usage and no threshold events. The inference gateway counts the request rate in one-minute windows in Redis and keeps no total to report, and `sandboxSize` is a size cap with no count. The usage API and the console show both as configured values.

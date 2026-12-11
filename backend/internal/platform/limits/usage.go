@@ -26,18 +26,16 @@ type Usage struct {
 
 // Level returns the highest of 0 and the Levels that used has reached of max,
 // so the level in the usage status is the one the limit events fire at. A limit
-// of 0 or less refuses every create, so it is always at the highest level. The
-// arithmetic is integer, as in Crossed.
+// of 0 or less refuses every create, so it is always at the highest level.
 func Level(used, max int64) int32 {
 	if max <= 0 {
 		return percent(Levels[len(Levels)-1])
 	}
-	for i := len(Levels) - 1; i >= 0; i-- {
-		if atLevel(used, Levels[i], max) {
-			return percent(Levels[i])
-		}
+	crossed := Crossed(0, used, max)
+	if len(crossed) == 0 {
+		return 0
 	}
-	return 0
+	return percent(crossed[len(crossed)-1])
 }
 
 // percent narrows a level to the int32 of the usage status. A level is a
