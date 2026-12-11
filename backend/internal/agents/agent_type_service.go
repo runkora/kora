@@ -424,8 +424,8 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 // failed insert keeps the stored agent whole and no concurrent create takes its place. Only after
 // the commit does the old agent's k8s resources and runs end, and they end before the new agent
 // provisions: the two share a slug and so the names of those resources. A failure of that cleanup
-// is logged and does not fail the replacement, since the row is already replaced and the new
-// agent's provisioning applies over any resource left behind. A failed deprovision does not stop
+// is logged and does not fail the replacement, since the row is already replaced. The scaler's
+// sweep then deletes the bound pods the failed deprovision left, which carry the old agent's ID. A failed deprovision does not stop
 // the old agent's runs from ending and its delegations from being revoked.
 func (s *AgentTypeService) ReplaceAgentType(ctx context.Context, oldID string, req CreateAgentTypeRequest) (*AgentType, error) {
 	return s.createAgentType(ctx, req, oldID)
@@ -569,7 +569,7 @@ func (s *AgentTypeService) storeAgentType(ctx context.Context, at AgentType, rep
 }
 
 // endReplacedAgentType removes the k8s resources and ends the runs of a replaced agent. The row is
-// already replaced, so a failure is logged and the new agent provisions over what is left.
+// already replaced, so a failure is logged and the scaler sweeps the bound pods that are left.
 func (s *AgentTypeService) endReplacedAgentType(ctx context.Context, span trace.Span, old *AgentType) {
 	if old == nil {
 		return

@@ -44,6 +44,8 @@ type scalerCluster interface {
 	SyncWorkloadCache(ctx context.Context) error
 	AgentPods(ctx context.Context, at AgentType, namespace string) (agentPods, error)
 	LiveAgentPods(ctx context.Context, at AgentType, namespace string) (agentPods, error)
+	// OrphanedAgentPods lists the cached bound pods whose agent type is not in active.
+	OrphanedAgentPods(active map[string]bool) ([]orphanPod, error)
 	// BindPod binds a pool pod to the agent and returns its name. DeletePod drains and deletes a pod.
 	BindPod(ctx context.Context, at AgentType, namespace string, busy bool) (string, error)
 	DeletePod(ctx context.Context, namespace, name string) error
@@ -153,6 +155,7 @@ func (s *Scaler) pass(ctx context.Context) {
 		}
 		return true
 	})
+	s.deleteOrphanedPods(ctx, listed)
 	waits := make(map[string]int32)
 	for _, at := range ats {
 		waits[s.cfg.TenantNamespaceFn(at.TenantID)] = 0
@@ -180,6 +183,30 @@ func (s *Scaler) pass(ctx context.Context) {
 			s.logger.Warn(ctx, "size tenant pool failed",
 				logging.Field{Key: "namespace", Value: namespace}, logging.Field{Key: "error", Value: err.Error()})
 		}
+	}
+}
+
+// deleteOrphanedPods deletes the bound pods of an agent that is not in the pass's list. A replaced declared
+// agent leaves such pods when its deprovision fails: they carry the new agent's spiffe.io/agent identity, and the
+// scaler never visits their agent again. The list can be older than a pod's agent, so each agent is read again
+// and a pod of one that is active now is kept. A failure is logged, and the next pass sweeps again.
+func (s *Scaler) deleteOrphanedPods(ctx context.Context, active map[string]bool) {
+	orphans, err := s.cluster.OrphanedAgentPods(active)
+	if err != nil {
+		s.logger.Warn(ctx, "list orphaned agent pods failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	for _, pod := range orphans {
+		if current, err := s.stillActive(ctx, pod.AgentTypeID); current || err != nil {
+			continue
+		}
+		if err := s.deletePod(ctx, pod.Namespace, pod.Name); err != nil {
+			s.logger.Warn(ctx, "delete orphaned agent pod failed",
+				logging.Field{Key: "pod", Value: pod.Name}, logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
+		s.logger.Info(ctx, "deleted orphaned agent pod",
+			logging.Field{Key: "pod", Value: pod.Name}, logging.Field{Key: "agent_type_id", Value: pod.AgentTypeID})
 	}
 }
 

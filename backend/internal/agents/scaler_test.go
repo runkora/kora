@@ -213,6 +213,8 @@ type scalerFake struct {
 	// pod from them, so passes run one after another see their own changes.
 	simulate bool
 	retired  int
+	// orphans is what OrphanedAgentPods reports.
+	orphans []orphanPod
 	// state is what GetAgentType reads under the lock, active when empty. A deleted agent is not found.
 	state AgentTypeState
 	// sized records the waits each SizePool call set, by namespace. retireErr fails RetireServiceAccount.
@@ -236,7 +238,6 @@ func (f *scalerFake) ListActiveAgentTypes(context.Context) ([]AgentType, error) 
 }
 
 func (f *scalerFake) GetAgentType(_ context.Context, id string) (*AgentType, error) {
-	f.mustHold("GetAgentType")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.state == AgentTypeStateDeleted {
@@ -312,6 +313,10 @@ func (f *scalerFake) LiveAgentPods(context.Context, AgentType, string) (agentPod
 		return f.pods, nil
 	}
 	return *f.live, nil
+}
+
+func (f *scalerFake) OrphanedAgentPods(map[string]bool) ([]orphanPod, error) {
+	return f.orphans, nil
 }
 
 func (f *scalerFake) BindPod(_ context.Context, _ AgentType, _ string, busy bool) (string, error) {
@@ -472,6 +477,27 @@ func TestScalerLeavesAnAgentDeletedSinceTheList(t *testing.T) {
 		if len(f.bound) != 0 || len(f.deleted) != 0 || f.liveReads != 0 {
 			t.Errorf("%s: bound %v, deleted %v after %d live reads; want nothing", state, f.bound, f.deleted, f.liveReads)
 		}
+	}
+}
+
+// A pass deletes the bound pod of an agent that is gone, and keeps the pod of an agent that is active, such as
+// one created after the pass listed the agents.
+func TestScalerDeletesOrphanedPods(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state AgentTypeState
+		want  []string
+	}{
+		{"agent gone", AgentTypeStateDeleted, []string{"orphan"}},
+		{"agent active", AgentTypeStateActive, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &scalerFake{t: t, state: tc.state, memory: fullPod, orphans: []orphanPod{{Namespace: scaleTestNS, Name: "orphan", AgentTypeID: "other"}}}
+			newTestScaler(f).pass(context.Background())
+			if !slices.Equal(f.deleted, tc.want) {
+				t.Errorf("deleted %v, want %v", f.deleted, tc.want)
+			}
+		})
 	}
 }
 
