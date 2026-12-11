@@ -1235,7 +1235,7 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 	return locked, err
 }
 
-// limitHoldGrace is how long after a run of a limited tenant ended the reaper still treats the tenant as at its
+// limitHoldGrace is how long after a claimed run of a limited tenant ended the reaper still treats the tenant as at its
 // limit. The scheduler fills a freed slot on its next tick, and the reaper must not fail the tenant's queued
 // backlog in the gap.
 const limitHoldGrace = time.Minute
@@ -1258,7 +1258,7 @@ var reaperFlightSQL = inFlightSQL(`SELECT tenant_id FROM cfg`, `
 //   - active / starting → failed (session-manager died mid-turn)
 //   - pending → failed (never queued, or no scheduler took it). The one exception is an
 //     unclaimed pending run of a tenant in tenants that has a concurrent run limit and is
-//     at it, or was at it until a run of the tenant ended within limitHoldGrace: the limit
+//     at it, or was at it until a claimed run of the tenant ended within limitHoldGrace: the limit
 //     holds that run in the queue until a slot frees, and the claim that fills the freed slot
 //     comes on the next scheduler tick, so a sweep that lands between the two must not fail the
 //     backlog. A run queued behind an agent's own max_concurrent_runs, and every run of a tenant

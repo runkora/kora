@@ -776,8 +776,8 @@ func (s *RunService) releaseUnplaced(ctx context.Context, span trace.Span, runID
 }
 
 // releaseClaim records the failed attempt on its span and hands the run back through release, which decides
-// whether the claim charge is refunded. The release gets the weight of the run's tenant, the weight the claim
-// charged.
+// whether the claim charge is refunded. The release gets the tenant's weight from the registry as it stands, which
+// is the weight the claim charged unless the weight changed in between.
 func (s *RunService) releaseClaim(ctx context.Context, span trace.Span, runID, tenantID string, claimedAt time.Time, cause error,
 	release func(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error) {
 	observability.RecordFailure(span, cause, errStartReleased)

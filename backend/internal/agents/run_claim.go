@@ -295,9 +295,16 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 			return fmt.Errorf("release run claim: %w", err)
 		}
 		stride := claimStride(weight)
-		// One UPDATE locks the tenant's row. The claim charge is relative to the row it finds under that lock,
-		// so a concurrent charge and this refund compose in either order. The clamp is the clock row: V only
-		// moves forward, so a refund never takes a tenant below the point a returning tenant would start from.
+		// The tenant's row is locked first, in a statement of its own. The next statement then takes its snapshot
+		// after any rebase of the clock has committed. Waiting on the row inside the UPDATE would keep the
+		// snapshot from before the wait, and the clamp would read the clock V from before the rebase, setting the
+		// tenant to a value far above the rebased V.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM tenant_claim_state WHERE tenant_id = $1 FOR UPDATE`, tenantID); err != nil {
+			return fmt.Errorf("lock claim state: %w", err)
+		}
+		// The claim charge is relative to the row it finds under that lock, so a concurrent charge and this
+		// refund compose in either order. The clamp is the clock row: V only moves forward between rebases, so a
+		// refund never takes a tenant below the point a returning tenant would start from.
 		if keepCharge {
 			if _, err := tx.Exec(ctx, `
 				UPDATE tenant_claim_state SET vtime = LEAST(vtime, COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0) + $2::bigint * $3)

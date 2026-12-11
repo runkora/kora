@@ -133,8 +133,8 @@ type Config struct {
 			PollIntervalSecs int `yaml:"pollIntervalSecs"`
 			// UnplacedChargeCap is the most strides above the virtual clock that a tenant can be left with by the
 			// claims it could not place. A stride is the virtual time one claimed run costs the tenant, and virtual
-			// time is the counter that orders tenants in the claim. The default is the larger of the worker slots
-			// of all replicas and the p90 pod ready time in poll intervals, 33 with the chart defaults
+			// time is the counter that orders tenants in the claim. The default is the larger of twice the worker
+			// slots of all replicas and the p90 pod ready time in poll intervals, 33 with the chart defaults
 			// (docs/adr/2026-12-07-weighted-fair-run-claiming.md, Decision 4).
 			UnplacedChargeCap int `yaml:"unplacedChargeCap"`
 			// StartBudgetSecs is how long a run may stay pending with no agent pod Ready or coming up before it fails.

@@ -484,6 +484,67 @@ func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
 	}
 }
 
+// A refund that waits on the row a rebase of the clock has locked takes the rebased clock into its clamp. With
+// the clock read from before the wait, the tenant would be set to the old V while the clock restarts near 0.
+func TestPostgres_ReleaseRunClaimAfterAConcurrentRebase(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	ctx := context.Background()
+	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), time.Second)
+	cfgs := []TenantClaimConfig{{TenantID: tenants[0].id, Weight: 1}}
+	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ('', $1), ($2, $1)`,
+		int64(vtimeRebaseAt), tenants[0].id); err != nil {
+		t.Fatal(err)
+	}
+	claimedAt := time.Now()
+	runs, err := r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("claim: runs=%d err=%v", len(runs), err)
+	}
+	// The claim's own rebase has run; seed the state again so the clock stands at the bound for the refund.
+	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = $1 WHERE tenant_id = ''`, int64(vtimeRebaseAt)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = $2 WHERE tenant_id = $1`, tenants[0].id, int64(vtimeRebaseAt)+3*strideUnit); err != nil {
+		t.Fatal(err)
+	}
+
+	rebase, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rebase.Rollback(ctx) }()
+	if _, err := rebase.Exec(ctx, rebaseClockSQL, int64(vtimeRebaseAt)); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 1)
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%tenant_claim_state%' AND query NOT LIKE '%pg_stat_activity%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the refund never waited on the tenant's row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := rebase.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("ReleaseRunClaim: %v", err)
+	}
+	if got := claimVTime(t, r, tenants[0].id); got >= vtimeRebaseAt {
+		t.Fatalf("vtime = %d after the refund, want a value on the rebased clock, below %d", got, int64(vtimeRebaseAt))
+	}
+}
+
 // A tenant whose runs can never be placed releases every claim. With a full refund it would stay at the
 // clock and take every slot of every batch. Keeping the charge, capped, hands the slots to the tenant that
 // can start its runs. The cap is the configured one, and the default when none is set.
