@@ -85,19 +85,25 @@ type Limits struct {
 }
 
 // SandboxSizeCap bounds one sandbox. Each value is a Kubernetes quantity, and
-// an unset value leaves that dimension at the install-wide maximum.
+// an unset value leaves that dimension at the install-wide maximum. The
+// pattern on each field is the one the Kubernetes API publishes for its
+// quantity type, so a value such as 4GB is refused when the tenant is applied
+// and not when a sandbox is first sized.
 //
 // +kubebuilder:object:generate=true
 type SandboxSizeCap struct {
 	// CPU is the most CPU one sandbox may use, for example 2 or 500m.
+	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	CPU string `json:"cpu,omitempty"`
 
 	// Memory is the most memory one sandbox may use, for example 4Gi.
+	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	Memory string `json:"memory,omitempty"`
 
 	// Disk is the most disk one sandbox may use, for example 20Gi.
+	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	Disk string `json:"disk,omitempty"`
 }
