@@ -9,8 +9,8 @@ import (
 // name each runtime's tools (docs/adr/2026-09-29-agent-run-guardrails.md).
 
 // shellTools run a shell command: Claude Code's Bash, Codex's commandExecution,
-// OpenCode's bash.
-var shellTools = map[string]bool{"Bash": true, "commandExecution": true, "bash": true}
+// OpenCode's shell (bash before 2.0).
+var shellTools = map[string]bool{"Bash": true, "commandExecution": true, "bash": true, "shell": true}
 
 // waitTools re-arm a wait. Each call counts as one re-arm. Codex and OpenCode
 // have none of their own; their waits are shell sleeps.
