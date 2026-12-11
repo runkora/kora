@@ -129,6 +129,10 @@ func (p *openCodeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 func (p *openCodeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 
 // AdapterSignal reads nothing: OpenCode sends no retry or background-work signals.
+// OpenCode 2's shell tool takes background: true, and no permission or config
+// key turns it off. When such a command ends after the turn, OpenCode 2 takes a
+// turn of its own and sends only its agent_message_chunk, with no turn end, so
+// the run stays active (2.5.1).
 func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 
 // ToolView is the default: OpenCode's titles and rawOutput are what kora records.
