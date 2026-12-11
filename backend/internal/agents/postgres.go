@@ -1274,8 +1274,10 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
 		// held lists the tenants at their concurrent run limit, counted as the claim's flight count does (see
-		// claimQuery): runs that hold a pod plus claimed runs that are still pending. A tenant whose run ended within the grace was at
-		// its limit until that run left and is still waiting for the claim that refills the slot.
+		// claimQuery): runs that hold a pod plus claimed runs that are still pending. Claimed runs that ended within the grace
+		// still count, so a tenant that was at its limit until a run left is held while it waits for the claim that refills
+		// the slot, and a tenant below its limit is not held by a completion. A run the reaper ends was never claimed, so
+		// it does not extend the hold.
 		reaped, err = r.endRuns(ctx, `
 			WITH cfg AS (
 			    SELECT * FROM unnest($4::text[], $5::int[]) AS c(tenant_id, lim)
@@ -1284,8 +1286,9 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			    SELECT c.tenant_id FROM cfg c
 			    WHERE  c.lim <= (SELECT COUNT(*) FROM runs o
 			                     WHERE  o.tenant_id = c.tenant_id
-			                     AND    (o.state IN (`+liveRunSQLList()+`) OR (o.state = 'pending' AND o.claimed_at IS NOT NULL)))
-			    OR     EXISTS (SELECT 1 FROM runs o WHERE o.tenant_id = c.tenant_id AND o.completed_at >= $6)
+			                     AND    (o.state IN (`+liveRunSQLList()+`)
+			                          OR (o.state = 'pending' AND o.claimed_at IS NOT NULL)
+			                          OR (o.claimed_at IS NOT NULL AND o.completed_at >= $6)))
 			)
 			UPDATE runs
 			SET state = CASE

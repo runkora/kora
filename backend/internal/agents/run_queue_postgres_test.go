@@ -305,26 +305,28 @@ func TestPostgres_ReapLeavesRunHeldByTenantLimit(t *testing.T) {
 
 // A tenant at its limit has a gap between a run ending and the claim that refills the slot. A sweep in
 // the gap leaves the backlog alone when a run of the tenant ended within the grace, and fails it as before
-// when the last run ended earlier.
+// when the last run ended earlier. A tenant below its limit is not held by a recent completion.
 func TestPostgres_ReapLeavesBacklogWhileFreedSlotIsRefilled(t *testing.T) {
 	for name, tc := range map[string]struct {
 		endedAgo time.Duration
+		limit    int32
 		want     RunState
 	}{
-		"a run ended within the grace": {time.Second, RunStatePending},
-		"the last run ended long ago":  {time.Hour, RunStateFailed},
+		"a run ended within the grace":             {time.Second, 1, RunStatePending},
+		"the last run ended long ago":              {time.Hour, 1, RunStateFailed},
+		"a run ended within the grace below limit": {time.Second, 2, RunStateFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, tenant := testRunRepo(t)
 			at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 			ended := queueRun(t, r, tenant, at.ID, time.Now().Add(-3*time.Hour), nil)
-			if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = 'completed', completed_at = now() - make_interval(secs => $2) WHERE id = $1`, ended, tc.endedAgo.Seconds()); err != nil {
+			if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = 'completed', claimed_at = now() - interval '3 hours', completed_at = now() - make_interval(secs => $2) WHERE id = $1`, ended, tc.endedAgo.Seconds()); err != nil {
 				t.Fatal(err)
 			}
 			waiting := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
 			ageRun(t, r, waiting, "pending", 2*time.Hour)
 
-			got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(int32(1))}}, waiting)
+			got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(tc.limit)}}, waiting)
 			if got[waiting] != tc.want {
 				t.Errorf("waiting run is %s, want %s", got[waiting], tc.want)
 			}
