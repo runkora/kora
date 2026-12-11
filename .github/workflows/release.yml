@@ -192,9 +192,9 @@ jobs:
 
       # SLSA build provenance for every release asset, signed with the
       # workflow's identity and stored in GitHub's attestation store.
-      # The action logs to Rekor v1 and cannot use another log. A Rekor v1
-      # outage skips the provenance file and does not stop the release: every
-      # asset is still signed to Rekor v2 by the next step (ADR 2026-09-04,
+      # The action logs to Rekor v1 and cannot use another log. Only a Rekor v1
+      # outage lets the release go on without the provenance file; every asset
+      # is still signed to Rekor v2 by the step after next (ADR 2026-09-04,
       # Amendment 2).
       - name: Attest the release assets' provenance
         id: provenance
@@ -203,8 +203,23 @@ jobs:
         with:
           subject-path: release/*
 
-      # The provenance bundle is also attached to the release, under the
-      # .intoto.jsonl name OpenSSF Scorecard looks for.
+      # A failed attestation stops the release unless Rekor v1 is down. Any
+      # other cause, such as a missing permission, fails the job as before.
+      - name: Allow a missing provenance file only during a Rekor v1 outage
+        if: steps.provenance.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          for _ in 1 2 3; do
+            if curl -fsS -o /dev/null --max-time 10 https://rekor.sigstore.dev/api/v1/log; then
+              echo "::error::The provenance attestation failed while Rekor v1 is reachable. See the attest step's log."
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "::warning::Rekor v1 is unreachable. The release continues without the provenance file."
+
+      # The provenance bundle is attached to the release when the attest step
+      # succeeds, under the .intoto.jsonl name OpenSSF Scorecard looks for.
       - name: Sign the release assets
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}

@@ -169,7 +169,7 @@ cosign verify ghcr.io/runkora/charts/kora:<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Verify `kora-crds` and the images under `ghcr.io/runkora/` the same way. The GitHub release also attaches a Sigstore bundle and SLSA build provenance for each file.
+Verify `kora-crds` and the images under `ghcr.io/runkora/` the same way. The GitHub release also attaches a Sigstore bundle for each file, and SLSA build provenance when the release could reach Rekor v1.
 
 ## Verify the installation
 
