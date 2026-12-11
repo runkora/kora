@@ -73,6 +73,7 @@ describe('SessionsPane chain', () => {
     label,
     meta: '08:00',
     running: false,
+    failed: false,
     current,
   });
 
@@ -81,7 +82,7 @@ describe('SessionsPane chain', () => {
   });
 
   it('lists the chain in start order with the open run in place and its label aside', () => {
-    const runs = [chainRun('run-a', 'Classifier'), chainRun('run-1', 'Code reviewer', true)];
+    const runs = [chainRun('run-a', 'Classifier'), chainRun('run-1', 'Open run', true)];
     render(
       <SessionsPane
         run={run}
@@ -98,7 +99,7 @@ describe('SessionsPane chain', () => {
       '/agents/builder/runs/run-a',
     );
     // The open run is a row, not a link, and a chain run is not repeated under other runs.
-    expect(screen.queryByRole('link', { name: /Code reviewer 0s/ })).toBeNull();
+    expect(screen.getByText('Open run').closest('a')).toBeNull();
     expect(screen.queryByText('Same run')).toBeNull();
     expect(screen.getByRole('link', { name: /An earlier run/ })).toBeInTheDocument();
   });

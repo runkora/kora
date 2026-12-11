@@ -11,6 +11,8 @@ export interface ChainRun {
   /** When it started, as the header writes it: "19:06". The runs of a chain start minutes apart. */
   meta: string;
   running: boolean;
+  /** The run ended in failure. */
+  failed: boolean;
   current: boolean;
 }
 
@@ -26,6 +28,7 @@ export function chainRunsOf(runs: RunWithAttribution[], currentId: string): Chai
         label: r.agent_name || r.agent_slug || `Run ${r.id.slice(0, 8)}`,
         meta: clockOf(r.created_at),
         running: r.state === 'active' || r.state === 'starting',
+        failed: r.state === 'failed',
         current: r.id === currentId,
       }))
   );

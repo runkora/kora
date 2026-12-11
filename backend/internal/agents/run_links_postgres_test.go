@@ -457,7 +457,7 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 	}
 	chain := reread(t, r, b.ID).LinkChainID
 	if runs, _, err := r.linkChainRuns(ctx, other, chain, RunScope{AgentTypeIDs: []string{otherAt.ID}, Vis: RunVisibility{SeeAll: true}}, 100); err != nil || len(runs) != 0 {
-		t.Errorf("another tenant read the chain: %v, %v", ids(runs), err)
+		t.Errorf("another tenant read the chain: %v, %v", runIDs(runs), err)
 	}
 
 	for _, tc := range []struct {
@@ -478,7 +478,7 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := ids(runs); !slices.Equal(got, tc.want) {
+			if got := runIDs(runs); !slices.Equal(got, tc.want) {
 				t.Errorf("runs = %v, want %v", got, tc.want)
 			}
 			if label != jira.Label {

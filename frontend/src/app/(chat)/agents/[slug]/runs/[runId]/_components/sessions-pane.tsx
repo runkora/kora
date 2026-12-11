@@ -21,6 +21,7 @@ export function SessionRow({
   href,
   active,
   running,
+  failed,
   indent,
   icon,
 }: {
@@ -29,6 +30,7 @@ export function SessionRow({
   href?: string;
   active?: boolean;
   running?: boolean;
+  failed?: boolean;
   indent?: boolean;
   /** Replaces the state mark, for a row that is an action rather than a run. */
   icon?: IconName;
@@ -46,11 +48,11 @@ export function SessionRow({
       }}
     >
       <Icon
-        name={icon ?? (running ? 'loader' : 'circle-check')}
+        name={icon ?? (running ? 'loader' : failed ? 'circle-x' : 'circle-check')}
         spin={running}
         size="2xs"
-        color={running ? 'accent' : 'subtle'}
-        label={icon ? '' : running ? 'Running' : 'Done'}
+        color={running ? 'accent' : failed ? 'status-error' : 'subtle'}
+        label={icon ? '' : running ? 'Running' : failed ? 'Failed' : 'Done'}
       />
       <Text
         size="supporting"
@@ -74,6 +76,17 @@ export function SessionRow({
   ) : (
     row
   );
+}
+
+/**
+ * The Runs page's filters when the run was opened from it, undefined otherwise. Only `from=runs`
+ * counts, and the back link's path is fixed, so the URL cannot send the reader elsewhere.
+ */
+export function useRunsQuery(): string | undefined {
+  const params = useSearchParams();
+  return params?.get('from') === 'runs'
+    ? new URLSearchParams(params.get('runs') ?? '').toString()
+    : undefined;
 }
 
 /** The left pane's column: beside the thread, or filling the drawer it opens in. */
@@ -181,13 +194,7 @@ export function SessionsPane({
   /** Fills the drawer it opens in instead of standing beside the thread. */
   drawer?: boolean;
 }) {
-  // Only `from=runs` counts, and the back link's path is fixed, so the URL cannot send it
-  // elsewhere. `runs` carries the Runs page's filters back.
-  const params = useSearchParams();
-  const runsQuery =
-    params?.get('from') === 'runs'
-      ? new URLSearchParams(params.get('runs') ?? '').toString()
-      : undefined;
+  const runsQuery = useRunsQuery();
   const back =
     runsQuery === undefined
       ? APP_ROUTES.agents.detail(run.agent.slug)
@@ -219,6 +226,7 @@ export function SessionsPane({
                 label={c.label}
                 meta={c.meta}
                 running={c.running}
+                failed={c.failed}
                 href={APP_ROUTES.agents.run(c.slug, c.id, runsQuery)}
               />
             ),

@@ -42,6 +42,11 @@ describe('chainRunsOf', () => {
     expect(got[0].slug).toBe('builder');
   });
 
+  it('marks a failed run', () => {
+    const got = chainRunsOf([run('a', '2026-10-14T08:00:00Z', { state: 'failed' })], 'x');
+    expect(got[0].failed).toBe(true);
+  });
+
   it('counts a starting or active run as running', () => {
     const got = chainRunsOf(
       [

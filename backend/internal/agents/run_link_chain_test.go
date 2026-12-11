@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 )
 
 // fakeLinkChainReader keeps the chain's runs in scope with readsRun, the Go twin of the list's SQL.
@@ -16,10 +18,14 @@ type fakeLinkChainReader struct {
 	label string
 	read  bool
 	scope RunScope
+	err   error
 }
 
 func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error) {
 	f.read, f.scope = true, scope
+	if f.err != nil {
+		return nil, "", f.err
+	}
 	var out []Run
 	for _, r := range f.runs {
 		if r.LinkChainID == chainID && readsRun(tenantID, scope, &r) && len(out) < limit {
@@ -29,12 +35,16 @@ func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID
 	return out, f.label, nil
 }
 
-func ids(runs []Run) []string {
-	out := make([]string, len(runs))
-	for i, r := range runs {
-		out[i] = r.ID
+// GetRunRows returns the stored rows among ids, marked as list rows.
+func (f *fakeLinkChainReader) GetRunRows(_ context.Context, _ string, ids []string) ([]Run, error) {
+	var out []Run
+	for _, r := range f.runs {
+		if slices.Contains(ids, r.ID) {
+			r.CreatedByName = "row"
+			out = append(out, r)
+		}
 	}
-	return out
+	return out, nil
 }
 
 // The chain read lists only the runs the caller may read under the run list's scope, and a
@@ -60,8 +70,8 @@ func TestLinkChain_Visibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LinkChain: %v", err)
 	}
-	if !slices.Equal(ids(got.Runs), []string{"run-0", "run-2"}) {
-		t.Errorf("runs = %v, want run-0 and run-2", ids(got.Runs))
+	if !slices.Equal(runIDs(got.Runs), []string{"run-0", "run-2"}) {
+		t.Errorf("runs = %v, want run-0 and run-2", runIDs(got.Runs))
 	}
 	if !slices.Equal(reader.scope.AgentTypeIDs, []string{"at-auto"}) || reader.scope.Vis.Subject != "bob" {
 		t.Errorf("scope = %+v, want the run list's scope", reader.scope)
@@ -85,20 +95,24 @@ func TestLinkChain_OpenRun(t *testing.T) {
 	seedRun(t, repo, Run{ID: "alone", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted})
 	seedRun(t, repo, Run{ID: "late", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted, LinkChainID: "c1"})
 	reader := &fakeLinkChainReader{}
-	for range maxLinkChainRuns {
-		reader.runs = append(reader.runs, Run{ID: "early", TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1"})
+	start := time.Now()
+	for i := range maxLinkChainRuns {
+		reader.runs = append(reader.runs, Run{ID: fmt.Sprintf("early-%03d", i), TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1", CreatedAt: start.Add(time.Duration(i) * time.Second)})
 	}
-	reader.runs = append(reader.runs, Run{ID: "late", TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1"})
+	reader.runs = append(reader.runs, Run{ID: "late", TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1", CreatedAt: start.Add(time.Hour)})
 	svc.run.SetLinkChainReader(reader)
 	ctx := patCtx("t1")
 
 	got, err := svc.run.LinkChain(ctx, "alone")
-	if err != nil || !slices.Equal(ids(got.Runs), []string{"alone"}) || got.LinkedBy != nil || reader.read {
-		t.Errorf("LinkChain(alone) = %v, %v, read %v; want only the run", ids(got.Runs), err, reader.read)
+	if err != nil || !slices.Equal(runIDs(got.Runs), []string{"alone"}) || got.LinkedBy != nil || reader.read {
+		t.Errorf("LinkChain(alone) = %v, %v, read %v; want only the run", runIDs(got.Runs), err, reader.read)
 	}
 	got, err = svc.run.LinkChain(ctx, "late")
-	if err != nil || len(got.Runs) != maxLinkChainRuns+1 || got.Runs[maxLinkChainRuns].ID != "late" {
-		t.Errorf("LinkChain(late) = %d runs, %v; want the cap and the open run last", len(got.Runs), err)
+	if err != nil || len(got.Runs) != maxLinkChainRuns+1 {
+		t.Fatalf("LinkChain(late) = %d runs, %v; want the cap and the open run", len(got.Runs), err)
+	}
+	if open := got.Runs[maxLinkChainRuns]; open.ID != "late" || open.CreatedByName != "row" {
+		t.Errorf("open run = %+v, want the list row of late last", open)
 	}
 }
 
@@ -158,5 +172,19 @@ func TestHandleLinkChain(t *testing.T) {
 	}
 	if len(body.Runs) != 1 || body.Runs[0].ID != "run-1" || string(body.LinkedBy) != "null" {
 		t.Errorf("body = %s, want the run and a null linked_by", w.Body.String())
+	}
+}
+
+// A failed chain read is a 500.
+func TestHandleLinkChain_ReadFails(t *testing.T) {
+	c, repo, _, _ := newTestController(t)
+	seedRun(t, repo, Run{ID: "run-1", TenantID: defaultTestTenant, AgentTypeID: "at-1", State: RunStateCompleted, LinkChainID: "c1"})
+	c.runs.SetLinkChainReader(&fakeLinkChainReader{err: errors.New("database down")})
+	req := withTenantRequest(httptest.NewRequest(http.MethodGet, "/", nil), defaultTestTenant)
+	req.SetPathValue("id", "run-1")
+	w := httptest.NewRecorder()
+	c.handleLinkChain(w, req)
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status %d, want 500: %s", w.Code, w.Body.String())
 	}
 }

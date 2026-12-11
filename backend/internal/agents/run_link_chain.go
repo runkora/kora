@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,8 @@ type LinkChain struct {
 type linkChainReader interface {
 	// linkChainRuns returns up to limit of the chain's runs in scope, oldest first, and the chain's label.
 	linkChainRuns(ctx context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error)
+	// GetRunRows returns the tenant's runs among ids as list rows.
+	GetRunRows(ctx context.Context, tenantID string, ids []string) ([]Run, error)
 }
 
 // SetLinkChainReader installs the storage the link chain read uses. When unset, the read is ErrNotFound.
@@ -63,9 +66,21 @@ func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, er
 		observability.RecordFailure(span, err, errSpanReadLinkChain)
 		return LinkChain{}, err
 	}
-	// The open run stays in the chain past the cap.
+	// The open run stays in the chain past the cap, as a list row in start order.
 	if !slices.ContainsFunc(runs, func(r Run) bool { return r.ID == run.ID }) {
-		runs = append(runs, *run)
+		rows, err := s.chains.GetRunRows(ctx, run.TenantID, []string{run.ID})
+		if err != nil {
+			observability.RecordFailure(span, err, errSpanReadLinkChain)
+			return LinkChain{}, err
+		}
+		open := *run
+		if len(rows) == 1 {
+			open = rows[0]
+		}
+		runs = append(runs, open)
+		slices.SortStableFunc(runs, func(a, b Run) int {
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
+		})
 	}
 	out := LinkChain{Runs: runs}
 	if label != "" {
@@ -115,7 +130,7 @@ func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainI
 // chainLabel is the label of the first source that is direct and has a linkable object, "" for none.
 func chainLabel(sources []RunSource) string {
 	for _, s := range sources {
-		if (s.Origin == "" || s.Origin == RunSourceDirect) && s.Object != nil && s.Object.Linkable {
+		if originOrDirect(s.Origin) == RunSourceDirect && s.Object != nil && s.Object.Linkable {
 			return s.Label
 		}
 	}

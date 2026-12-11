@@ -83,7 +83,9 @@ The console serves `GET /api/agents/runs/{runId}/chain` with `withAuth`. It forw
 
 ### Rationale
 
-None at this time.
+The read reuses the run list's scope to keep one visibility rule for every run read. A second rule could drift from the list and show a run the list hides.
+
+The cap bounds the rows one read returns and the rows the left pane draws. The open run stays past the cap so the page can always place it.
 
 ---
 

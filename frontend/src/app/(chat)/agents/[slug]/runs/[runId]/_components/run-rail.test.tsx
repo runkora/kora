@@ -9,6 +9,8 @@ vi.mock('../_context/run-context', () => ({
   useRunContext: () => ({ agentType: null, runState: null }),
 }));
 vi.mock('../_hooks/use-run-grades', () => ({ useRunGrades: () => null }));
+const search = vi.hoisted(() => ({ params: new URLSearchParams() }));
+vi.mock('next/navigation', () => ({ useSearchParams: () => search.params }));
 
 const run = {
   id: 'run-1',
@@ -33,6 +35,7 @@ const chainRun = (i: number, current = false): ChainRun => ({
   label: current ? 'Code Reviewer' : `Factory ${i}`,
   meta: `08:0${i}`,
   running: false,
+  failed: i === 2,
   current,
 });
 
@@ -45,6 +48,17 @@ describe('RunRail chain', () => {
     );
     expect(screen.getByText(/Linked from/)).toBeInTheDocument();
     expect(screen.getByText('2 in chain')).toBeInTheDocument();
+  });
+
+  it('keeps the Runs page filters on a chain link and marks a failed run', () => {
+    search.params = new URLSearchParams('from=runs&runs=q%3Dbuild');
+    render(<RunRail run={{ ...run, sources: [] }} chain={[chainRun(2), chainRun(1, true)]} />);
+    expect(screen.getByRole('link', { name: 'Factory 2' })).toHaveAttribute(
+      'href',
+      '/agents/factory/runs/run-c?from=runs&runs=q%3Dbuild',
+    );
+    expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument();
+    search.params = new URLSearchParams();
   });
 
   it('shows five of the other runs, then all of them on request', async () => {

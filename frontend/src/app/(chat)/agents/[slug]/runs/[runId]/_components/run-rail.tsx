@@ -36,6 +36,7 @@ import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
 import { SystemMark } from './trigger-event';
+import { useRunsQuery } from './sessions-pane';
 
 function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
   return (
@@ -160,11 +161,12 @@ function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   );
 }
 
-/** A run of the chain as a link to its page, named by its agent. */
+/** A run of the chain as a link to its page, named by its agent. It keeps the Runs page's filters. */
 function ChainRunLink({ run }: { run: ChainRun }) {
+  const runsQuery = useRunsQuery();
   return (
     <Anchor asChild size="inherit">
-      <Link href={APP_ROUTES.agents.run(run.slug, run.id)}>{run.label}</Link>
+      <Link href={APP_ROUTES.agents.run(run.slug, run.id, runsQuery)}>{run.label}</Link>
     </Anchor>
   );
 }
@@ -227,11 +229,11 @@ function LinkedRuns({ runs }: { runs: ChainRun[] }) {
       {shown.map((r) => (
         <Stack key={r.id} direction="horizontal" align="center" gap="snug">
           <Icon
-            name={r.running ? 'loader' : 'circle-check'}
+            name={r.running ? 'loader' : r.failed ? 'circle-x' : 'circle-check'}
             spin={r.running}
             size="2xs"
-            color={r.running ? 'accent' : 'subtle'}
-            label={r.running ? 'Running' : 'Done'}
+            color={r.running ? 'accent' : r.failed ? 'status-error' : 'subtle'}
+            label={r.running ? 'Running' : r.failed ? 'Failed' : 'Done'}
           />
           <Text size="supporting" truncate style={{ flex: 1, minWidth: 0 }}>
             <ChainRunLink run={r} />
