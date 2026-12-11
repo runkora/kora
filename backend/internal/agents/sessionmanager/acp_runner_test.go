@@ -564,7 +564,8 @@ func TestACPRunner_MidTurnSendQueuesWithoutSteering(t *testing.T) {
 }
 
 // D3: steering is advertised at the top-level initialize _meta and sent as a
-// _session/steering request; a promptRequired outcome queues the message.
+// _session/steering request; a promptRequired or failed outcome queues the
+// message.
 func TestACPRunner_MidTurnSendSteers(t *testing.T) {
 	for _, outcome := range []string{"injected", "promptRequired", "failed"} {
 		t.Run(outcome, func(t *testing.T) {
