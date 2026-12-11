@@ -16,6 +16,7 @@ export default async function LimitsRoute() {
       usage={result.ok ? result.data.usage : null}
       configured={result.ok ? result.data.configured : {}}
       error={result.ok ? null : result.message}
+      transient={!result.ok && result.status >= 500}
     />
   );
 }
