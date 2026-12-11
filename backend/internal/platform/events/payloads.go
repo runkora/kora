@@ -54,7 +54,7 @@ var enums = map[string][]string{
 	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},
-	"limit_name":            {"agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes", "sandbox_size", "requests_per_minute"},
+	"limit_name":            {"agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes"},
 	"limit_level":           {"50", "80", "100"},
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},

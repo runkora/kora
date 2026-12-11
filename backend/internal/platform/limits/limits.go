@@ -17,7 +17,9 @@ import (
 )
 
 // The names of the limits. They appear in the refusal details, in the limit
-// events and as the keys of the tenant's usage status.
+// events and as the keys of the tenant's usage status. SandboxSize and
+// RequestsPerMinute name a refusal only: they are configured values with no
+// running total, so no event or usage entry carries them.
 const (
 	Agents              = "agents"
 	Triggers            = "triggers"
