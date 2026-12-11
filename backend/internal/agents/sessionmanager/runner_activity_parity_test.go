@@ -64,8 +64,8 @@ func openCodeACPSubject() paritySubject {
 }
 
 // codexACPSubject is the Codex profile on the acpRunner, fed the shapes
-// codex-acp 2.6.0 sends (testdata/acp/codex): output in terminal_output_delta
-// and the exit code in terminal_exit.
+// codex-acp sends (testdata/acp/codex, recorded from 2.6.0): output in
+// terminal_output_delta and the exit code in terminal_exit.
 func codexACPSubject() paritySubject {
 	turn := func(t *testing.T, script func(a *fakeACPAgent, id json.RawMessage)) []Event {
 		a := newFakeACPAgent(t)

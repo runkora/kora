@@ -271,7 +271,8 @@ func TestWriteCodexHome_RefusesSymlinkOutOfWorkspace(t *testing.T) {
 // ls of a missing path that exits 1, an MCP ping and the reply.
 // turn.expected.json holds the events the legacy App Server runner gave for the
 // same turn. Paths and the root session id are shortened, and usage, rate limit
-// and status lines dropped.
+// and status lines dropped. codex-acp 2.13.0 with codex 0.172.0 sends the same
+// shapes for the same turn, with the tool's name added to each tool_call.
 const (
 	codexTurnWire     = "testdata/acp/codex/turn.jsonl"
 	codexSubagentWire = "testdata/acp/codex/subagent.jsonl"

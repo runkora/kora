@@ -146,8 +146,8 @@ func (p *codexProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	return acpTurnVerdict{}
 }
 
-// details is additionalDetails as text. codex-acp 2.6.0 sends a string; any
-// other shape is logged and read as raw JSON.
+// details is additionalDetails as text. codex-acp 2.6.0 to 2.13.0 send a
+// string; any other shape is logged and read as raw JSON.
 func (p *codexProfile) details(e *codexError) string {
 	var s string
 	if len(e.AdditionalDetails) == 0 || json.Unmarshal(e.AdditionalDetails, &s) == nil {
