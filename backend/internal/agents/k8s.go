@@ -708,9 +708,9 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 	// skipped and only the tolerations apply. The tenant's selector reaches a
 	// sandbox only where the workspace can cross nodes.
 	if p.cfg.Workspace.crossesNodes() {
-		p.tenantPlacement(run.TenantID).applyToPodSpec(&pod.Spec)
+		applyPlacementToPodSpec(p.tenantPlacement(run.TenantID), &pod.Spec)
 	} else {
-		p.tenantPlacement(run.TenantID).applyTolerations(&pod.Spec)
+		applyPlacementTolerations(p.tenantPlacement(run.TenantID), &pod.Spec)
 	}
 
 	return pod, nil
@@ -1919,7 +1919,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 
 	sessionManager.applyToPodMeta(&ss.Spec.Template.ObjectMeta)
 	sessionManager.applyToPodSpec(&ss.Spec.Template.Spec)
-	p.tenantPlacement(at.TenantID).applyToPodSpec(&ss.Spec.Template.Spec)
+	applyPlacementToPodSpec(p.tenantPlacement(at.TenantID), &ss.Spec.Template.Spec)
 	p.cfg.Workspace.applyToClaim(&ss.Spec.VolumeClaimTemplates[0])
 
 	return ss
