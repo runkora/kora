@@ -100,27 +100,7 @@ Run claiming uses weighted fair queuing across tenants with pending runs. Each t
 
 ## Scope
 
-### In Scope
-
-*   The `limits`, `placement` and `scheduling` fields and the regenerated CRD.
-*   Per-tenant placement, pool size and warmer placement.
-*   Limit enforcement in kora-agents, kora-triggers and the policy service.
-*   Weight-proportional run claiming.
-*   Inference gateway rate limiting.
-*   Tenant status usage for the count, run and sandbox limits, threshold events for them, a read-only console view that also shows the configured request rate and sandbox size cap, and docs.
-*   Replacing "platform administrators" with "install operators" in `docs/guides/tenants.md`.
-
-### Out of Scope
-
-*   Everything listed under Non-Goals.
-
----
-
-## Decisions on Earlier Open Questions
-
-*   A namespace `ResourceQuota` is not part of the first cut.
-*   The sandbox size cap covers `cpu`, `memory` and `disk`.
-*   kora-agents applies per-tenant placement from the registry. The manifest patch mechanism cannot carry it and the operator does not render pool Deployments.
+The scope is the Primary Goals, with docs, and the Non-Goals are out of scope. The change also replaces "platform administrators" with "install operators" in `docs/guides/tenants.md`. The ADRs record the decisions on the sandbox size dimensions, the namespace `ResourceQuota` and where per-tenant placement is applied.
 
 ---
 
