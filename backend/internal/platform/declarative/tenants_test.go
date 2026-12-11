@@ -276,6 +276,15 @@ func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
 			}
 		}
 	}
+	// A negative cap parses as a quantity but would refuse every sandbox, so
+	// the CRD refuses it as well.
+	for _, v := range []string{"-4Gi", "-1", "+4Gi"} {
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
+				t.Errorf("%s %q admitted", field, v)
+			}
+		}
+	}
 }
 
 // LimitOf reads one count limit, and a zero limit stays a limit.
@@ -300,15 +309,6 @@ func TestLimitOf(t *testing.T) {
 	}
 	if got := LimitOf(nil, "acme", agents); got != nil {
 		t.Errorf("LimitOf(nil source) = %d, want none", *got)
-	}
-	// A negative cap parses as a quantity but would refuse every sandbox, so
-	// the CRD refuses it as well.
-	for _, v := range []string{"-4Gi", "-1", "+4Gi"} {
-		for _, field := range []string{"cpu", "memory", "disk"} {
-			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
-				t.Errorf("%s %q admitted", field, v)
-			}
-		}
 	}
 }
 
