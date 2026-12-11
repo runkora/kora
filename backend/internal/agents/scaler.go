@@ -191,6 +191,15 @@ func (s *Scaler) noteColdWait(namespace string) {
 	}
 }
 
+// noteUnsized leaves the namespace's pool as it is for this pass, because an agent in it was not fully counted.
+func (s *Scaler) noteUnsized(namespace string) {
+	s.waitsMu.Lock()
+	defer s.waitsMu.Unlock()
+	if s.unsized != nil {
+		s.unsized[namespace] = true
+	}
+}
+
 // scaleAgent reads pod memory with no lock held, then decides and scales under the agent lock.
 // A replica that waits past scalerLockTimeout for the lock skips the agent for this pass.
 func (s *Scaler) scaleAgent(ctx context.Context, at AgentType) {
@@ -206,11 +215,7 @@ func (s *Scaler) scaleAgent(ctx context.Context, at AgentType) {
 		s.logger.Debug(ctx, "no pool pod to bind for the agent",
 			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "error", Value: err.Error()})
 	default:
-		s.waitsMu.Lock()
-		if s.unsized != nil {
-			s.unsized[s.cfg.TenantNamespaceFn(at.TenantID)] = true
-		}
-		s.waitsMu.Unlock()
+		s.noteUnsized(s.cfg.TenantNamespaceFn(at.TenantID))
 		observability.RecordFailure(span, err, errScaleAgent)
 		s.logger.Warn(ctx, "scale agent failed",
 			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "error", Value: err.Error()})
@@ -261,6 +266,8 @@ func (s *Scaler) scale(ctx context.Context, at AgentType) error {
 		return s.scaleLocked(ctx, at, namespace, pods, config, readings, bound, allowance.Value())
 	})
 	if err == nil && !ran {
+		// The skipped agent may be mid-roll or need a scale-up, demand this pass did not count.
+		s.noteUnsized(namespace)
 		s.logger.Debug(ctx, "scaler skipped agent for this pass",
 			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "reason", Value: "agent lock wait timed out"})
 	}
@@ -291,6 +298,8 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, namespace string
 	}
 	replaced, err := s.replaceDeferred(ctx, at, namespace, pods.Live, occupied)
 	if replaced || err != nil {
+		// The pass ends before it counts the agent's bind demand, so the pool is left as it is.
+		s.noteUnsized(namespace)
 		return err
 	}
 	floor, err := s.floor(ctx, at, counts)

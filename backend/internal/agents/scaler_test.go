@@ -931,3 +931,37 @@ func TestScalerCountsNoBindDemandWithoutAPoolSize(t *testing.T) {
 		})
 	}
 }
+
+// A tenant whose pool size is zero keeps its pool as it is when an agent's pass ends before the agent's bind
+// demand is counted: the agent lock wait timed out, or a deferred pod was replaced. A pool sized to zero then
+// would leave the agent's roll or scale-up with no pool pod to bind.
+func TestScalerLeavesThePoolWhenAnAgentIsNotCounted(t *testing.T) {
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	deferred := readyPods(2)
+	deferred[1].DeferredSince = time.Now().Add(-time.Minute)
+	tests := []struct {
+		name string
+		f    *scalerFake
+	}{
+		{"lock wait timed out during a roll", &scalerFake{busy: true, pods: scaleTestPods(old), memory: fullPod}},
+		{"lock wait timed out during a scale-up", &scalerFake{busy: true, counts: AgentRunCounts{Pending: 20},
+			pods: scaleTestPods(readyPods(2)), memory: fullPod}},
+		{"deferred pod replaced", &scalerFake{counts: AgentRunCounts{Active: 1}, pods: scaleTestPods(deferred), memory: fullPod,
+			occupied: map[string]int{deferred[0].Name: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.f.t = t
+			tt.f.agents = []AgentType{scaleTestAgent}
+			s := newTestScaler(tt.f)
+			s.cfg.TenantSetsPoolSize = func(string) bool { return true }
+			s.pass(context.Background())
+			if got, ok := tt.f.sized[scaleTestNS]; ok {
+				t.Errorf("pool sized to %d, want it left as it is", got)
+			}
+		})
+	}
+}
