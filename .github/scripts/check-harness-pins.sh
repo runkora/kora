@@ -3,12 +3,15 @@
 # and keep one open issue listing the pins that are behind. Dependabot cannot
 # read a Dockerfile ARG, so these pins have no other update signal. codex must
 # equal the version codex-acp's latest release locks, since the adapter is
-# generated against that CLI. Every lookup must return a value: a failed one
-# stops the run, so an outage never closes the issue. With DRY_RUN=1 the script
-# prints the issue body.
+# generated against that CLI. Claude Code, pinned in the agent-clis package.json,
+# must be 2.1.N for the claude-agent-sdk 0.3.N that the pinned claude-agent-acp
+# locks, and Dependabot leaves it alone. Every lookup must return a value: a
+# failed one stops the run, so an outage never closes the issue. With DRY_RUN=1
+# the script prints the issue body.
 set -euo pipefail
 
 dockerfile=backend/Dockerfile.session-manager
+agent_clis=backend/cmd/session-manager/agent-clis/package.json
 title="Harness pins behind upstream"
 
 # pin prints the default of the one ARG named $1.
@@ -31,7 +34,15 @@ codex_acp_tag=$(latest_tag agentclientprotocol/codex-acp)
 codex_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
   "repos/agentclientprotocol/codex-acp/contents/package-lock.json?ref=${codex_acp_tag}" |
   jq -er '.packages["node_modules/@openai/codex"].version')
-for v in claude_acp_tag codex_acp_tag codex_locked; do
+claude_code_pin=$(jq -er '.dependencies["@anthropic-ai/claude-code"]' "$agent_clis")
+claude_sdk_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
+  "repos/agentclientprotocol/claude-agent-acp/contents/package-lock.json?ref=v${claude_acp_pin}" |
+  jq -er '.packages["node_modules/@anthropic-ai/claude-agent-sdk"].version')
+case "$claude_sdk_locked" in
+  0.3.*) claude_code_want="2.1.${claude_sdk_locked#0.3.}" ;;
+  *) claude_code_want="the pair of claude-agent-sdk ${claude_sdk_locked}" ;;
+esac
+for v in claude_acp_tag codex_acp_tag codex_locked claude_sdk_locked; do
   need "$v" "${!v}"
 done
 
@@ -41,6 +52,9 @@ if newer "$claude_acp_pin" "${claude_acp_tag#v}"; then
 fi
 if newer "$codex_acp_pin" "${codex_acp_tag#v}"; then
   rows+="| codex-acp | ${codex_acp_pin} | [${codex_acp_tag#v}](https://github.com/agentclientprotocol/codex-acp/releases) |"$'\n'
+fi
+if [ "$claude_code_pin" != "$claude_code_want" ]; then
+  rows+="| Claude Code | ${claude_code_pin} | [${claude_code_want}](https://github.com/agentclientprotocol/claude-agent-acp/blob/v${claude_acp_pin}/package-lock.json) |"$'\n'
 fi
 if [ "$codex_pin" != "$codex_locked" ]; then
   rows+="| codex | ${codex_pin} | [${codex_locked}](https://github.com/agentclientprotocol/codex-acp/blob/${codex_acp_tag}/package-lock.json) |"$'\n'
@@ -57,7 +71,7 @@ if [ -z "$rows" ]; then
   exit 0
 fi
 
-body="The harness pins in \`${dockerfile}\` are behind upstream. Bump each ARG with its commit or digests, and move codex-acp and codex together.
+body="The harness pins in \`${dockerfile}\` are behind upstream. Bump each pin with its commit or digests. Move codex-acp with codex, and claude-agent-acp with Claude Code.
 
 | Component | Pinned | Upstream |
 | --- | --- | --- |
