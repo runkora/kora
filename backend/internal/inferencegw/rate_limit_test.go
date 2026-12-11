@@ -20,6 +20,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
@@ -81,41 +82,48 @@ func messageParams(model string) anthropic.MessageNewParams {
 
 var rateTestNow = time.Date(2026, 12, 7, 10, 0, 20, 0, time.UTC)
 
-func TestRedisRequestLimiter_AllowsUpToTheLimitThenRefuses(t *testing.T) {
+// TestRedisRequestLimiter_Windows runs scripted requests against one limiter. A refused request
+// reports the time left in its minute, a new minute counts afresh, and tenants count apart.
+func TestRedisRequestLimiter_Windows(t *testing.T) {
 	t.Parallel()
-	rdb := newFakeRateRedis()
-	l := newTestLimiter(rdb, nil)
-	for i := range 3 {
-		ok, _, err := l.Allow(context.Background(), "acme", 3, rateTestNow)
-		if err != nil || !ok {
-			t.Fatalf("request %d: ok=%v err=%v, want allowed", i+1, ok, err)
-		}
+	type req struct {
+		tenant    string
+		at        time.Duration // after rateTestNow
+		wantOK    bool
+		wantRetry time.Duration // checked for a refusal when set
 	}
-	ok, retry, err := l.Allow(context.Background(), "acme", 3, rateTestNow)
-	if err != nil || ok {
-		t.Fatalf("fourth request: ok=%v err=%v, want refused", ok, err)
-	}
-	if retry != 40*time.Second {
-		t.Errorf("retryAfter = %v, want the 40s left in the minute", retry)
-	}
-}
-
-func TestRedisRequestLimiter_WindowRollover(t *testing.T) {
-	t.Parallel()
-	rdb := newFakeRateRedis()
-	l := newTestLimiter(rdb, nil)
-	if ok, _, _ := l.Allow(context.Background(), "acme", 1, rateTestNow); !ok {
-		t.Fatal("first request refused")
-	}
-	if ok, _, _ := l.Allow(context.Background(), "acme", 1, rateTestNow.Add(10*time.Second)); ok {
-		t.Fatal("second request in the same minute allowed")
-	}
-	next := rateTestNow.Add(41 * time.Second)
-	if ok, _, _ := l.Allow(context.Background(), "acme", 1, next); !ok {
-		t.Fatal("first request of the next minute refused")
-	}
-	if len(rdb.counts) != 2 {
-		t.Errorf("keys = %v, want one per minute", rdb.counts)
+	for name, tc := range map[string]struct {
+		limit    int32
+		reqs     []req
+		wantKeys int
+	}{
+		"allows up to the limit then refuses": {3, []req{
+			{"acme", 0, true, 0}, {"acme", 0, true, 0}, {"acme", 0, true, 0}, {"acme", 0, false, 40 * time.Second},
+		}, 1},
+		"a new minute counts afresh": {1, []req{
+			{"acme", 0, true, 0}, {"acme", 10 * time.Second, false, 0}, {"acme", 41 * time.Second, true, 0},
+		}, 2},
+		"tenants count separately": {1, []req{
+			{"a", 0, true, 0}, {"a", 0, false, 0}, {"b", 0, true, 0},
+		}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rdb := newFakeRateRedis()
+			l := newTestLimiter(rdb, nil)
+			for i, r := range tc.reqs {
+				ok, retry, err := l.Allow(context.Background(), r.tenant, tc.limit, rateTestNow.Add(r.at))
+				if err != nil || ok != r.wantOK {
+					t.Fatalf("request %d: ok=%v err=%v, want ok=%v", i+1, ok, err, r.wantOK)
+				}
+				if !ok && r.wantRetry != 0 && retry != r.wantRetry {
+					t.Errorf("request %d: retryAfter = %v, want %v", i+1, retry, r.wantRetry)
+				}
+			}
+			if len(rdb.counts) != tc.wantKeys {
+				t.Errorf("keys = %v, want %d, one per tenant and minute", rdb.counts, tc.wantKeys)
+			}
+		})
 	}
 }
 
@@ -132,20 +140,6 @@ func TestRedisRequestLimiter_KeyAndTTL(t *testing.T) {
 	}
 	if rdb.ttls[key] != 120 {
 		t.Errorf("ttl = %d, want 120", rdb.ttls[key])
-	}
-}
-
-func TestRedisRequestLimiter_TenantsCountSeparately(t *testing.T) {
-	t.Parallel()
-	l := newTestLimiter(newFakeRateRedis(), nil)
-	if ok, _, _ := l.Allow(context.Background(), "a", 1, rateTestNow); !ok {
-		t.Fatal("a refused")
-	}
-	if ok, _, _ := l.Allow(context.Background(), "a", 1, rateTestNow); ok {
-		t.Fatal("a allowed past its limit")
-	}
-	if ok, _, _ := l.Allow(context.Background(), "b", 1, rateTestNow); !ok {
-		t.Fatal("b refused for a's requests")
 	}
 }
 
@@ -196,12 +190,7 @@ func TestRedisRequestLimiter_LogsOncePerTransition(t *testing.T) {
 
 // ── service ─────────────────────────────────────────────────────────────────
 
-type fakeLimitSource map[string]declarative.Limits
-
-func (f fakeLimitSource) TenantLimits(id string) (declarative.Limits, bool) {
-	l, ok := f[id]
-	return l, ok
-}
+type fakeLimitSource = limitstest.Limits
 
 type stubLimiter struct {
 	mu      sync.Mutex
