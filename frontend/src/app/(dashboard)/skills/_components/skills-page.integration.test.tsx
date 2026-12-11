@@ -60,6 +60,12 @@ describe('Bundles tab', () => {
     expect(push).toHaveBeenCalledWith('/skills/bundles/code-review-kit');
   });
 
+  it('marks a bundle declared in git with its repository', () => {
+    renderBundles(ALL_TEST_SCOPES);
+
+    expect(screen.getByText('Managed by github.com/example-org/kora-config')).toBeVisible();
+  });
+
   it('offers New bundle only with skills:bundles:write', () => {
     const { unmount } = renderBundles(ALL_TEST_SCOPES);
     expect(screen.queryByRole('button', { name: 'New bundle' })).not.toBeInTheDocument();
