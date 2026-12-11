@@ -250,6 +250,7 @@ type FeedbackWritePayload struct {
 	Provider    string `json:"provider" doc:"The Integration's provider."`
 	DeliveryID  string `json:"delivery_id" doc:"The delivery the item came with."`
 	Reason      string `json:"reason" doc:"Why the write failed." enum:"feedback_reason"`
+	Status      int    `json:"status,omitempty" doc:"The provider's HTTP status for a refused or unavailable write. Omitted when the provider gave no response."`
 }
 
 // BudgetPayload is a budget's spend at a threshold or a refusal.

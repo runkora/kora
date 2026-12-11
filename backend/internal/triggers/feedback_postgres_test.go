@@ -271,14 +271,14 @@ func TestPostgres_RecordFeedback(t *testing.T) {
 		t.Fatal(err)
 	}
 	retry := time.Now().Add(time.Minute)
-	if err := r.RecordFeedback(ctx, feedbackWrite{Origin: read, RetryAt: &retry, Provider: "github", Reason: "unavailable"}); err != nil {
+	if err := r.RecordFeedback(ctx, feedbackWrite{Origin: read, RetryAt: &retry, Provider: "github", Reason: "unavailable", Status: 502}); err != nil {
 		t.Fatal(err)
 	}
 	if _, at := loadFeedback(t, r, id); at == nil || at.Sub(retry).Abs() < 30*time.Second {
 		t.Errorf("due %v, want the run change's time kept", at)
 	}
 	evs := outbox(t, ctx, r, tenant)
-	if len(evs) != 1 || evs[0].Type != events.FeedbackWrite || evs[0].Entity["reason"] != "unavailable" || evs[0].Entity["delivery_id"] != id {
+	if len(evs) != 1 || evs[0].Type != events.FeedbackWrite || evs[0].Entity["reason"] != "unavailable" || evs[0].Entity["status"] != float64(502) || evs[0].Entity["delivery_id"] != id {
 		t.Errorf("events = %+v, want one failed write", evs)
 	}
 	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET feedback_due_at = now() - interval '1 second' WHERE id = $1`, id); err != nil {

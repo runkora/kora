@@ -232,6 +232,41 @@ func TestFeedbackSweep_RetriesAndStops(t *testing.T) {
 	}
 }
 
+// A refused write records the provider's HTTP status; a failure with no response records none.
+func TestFeedbackSweep_RecordsProviderStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"refused", fmt.Errorf("%w: %w", integrations.ErrFeedbackRefused, statusErr(403)), 403},
+		{"unavailable", fmt.Errorf("%w: %w", integrations.ErrFeedbackUnavailable, statusErr(502)), 502},
+		{"no response", fmt.Errorf("%w: connection reset", integrations.ErrFeedbackUnavailable), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newFeedbackFixture(nil)
+			fx.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "idle"}})
+			fx.provider.err = tc.err
+			fx.host.sweepOnce(context.Background())
+			if got := fx.store.records[0].Status; got != tc.want {
+				t.Errorf("status = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	fx := newFeedbackFixture(nil)
+	fx.seed(map[string]runEntry{"run-1": {Agent: "reviewer", State: "idle"}})
+	fx.minter.err = egressgateway.ErrUnexpectedStatus
+	fx.host.sweepOnce(context.Background())
+	if got := fx.store.records[0].Status; got != 0 {
+		t.Errorf("mint failure status = %d, want 0", got)
+	}
+}
+
+type statusErr int
+
+func (e statusErr) Error() string   { return "provider status" }
+func (e statusErr) HTTPStatus() int { return int(e) }
+
 // Feedback off, no connection (Slack without a bot token) or no named run
 // writes nothing and settles.
 func TestFeedbackSweep_NothingToWrite(t *testing.T) {

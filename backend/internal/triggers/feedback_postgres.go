@@ -154,7 +154,7 @@ func (r *postgresRepository) RecordFeedback(ctx context.Context, w feedbackWrite
 		return events.Publish(ctx, r.pool, events.Event{
 			Type: events.FeedbackWrite, Tenant: w.Origin.TenantID, Subject: "deliveries/" + w.Origin.DeliveryID,
 			Entity: events.FeedbackWritePayload{
-				Integration: w.Origin.Feedback.Integration, Provider: w.Provider, DeliveryID: w.Origin.DeliveryID, Reason: w.Reason,
+				Integration: w.Origin.Feedback.Integration, Provider: w.Provider, DeliveryID: w.Origin.DeliveryID, Reason: w.Reason, Status: w.Status,
 			},
 		})
 	})

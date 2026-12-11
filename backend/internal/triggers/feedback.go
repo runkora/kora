@@ -64,6 +64,8 @@ type feedbackWrite struct {
 	State            integrations.State
 	RetryAt          *time.Time
 	Provider, Reason string
+	// Status is the provider's HTTP status for a refused or unavailable write, or 0.
+	Status int
 }
 
 // feedbackStore is the storage of delivery feedback.
@@ -279,8 +281,9 @@ func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 	case rec.Reason == "unavailable":
 		rec.Reason = "refused"
 	}
+	rec.Status = integrations.ProviderStatus(err)
 	f.logger.Warn(ctx, "feedback write failed", logging.Field{Key: "delivery_id", Value: o.DeliveryID},
-		logging.Field{Key: "reason", Value: rec.Reason}, logging.Field{Key: "retry", Value: rec.RetryAt != nil}, logging.Field{Key: "error", Value: err.Error()})
+		logging.Field{Key: "reason", Value: rec.Reason}, logging.Field{Key: "status", Value: rec.Status}, logging.Field{Key: "retry", Value: rec.RetryAt != nil}, logging.Field{Key: "error", Value: err.Error()})
 	return rec
 }
 

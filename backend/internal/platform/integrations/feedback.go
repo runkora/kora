@@ -21,6 +21,16 @@ type Feedback interface {
 	Permissions(origin Origin) map[string]string
 }
 
+// ProviderStatus is the HTTP status the provider answered a failed write with,
+// or 0 when err holds none: a network error, a timeout or no call at all.
+func ProviderStatus(err error) int {
+	var s interface{ HTTPStatus() int }
+	if errors.As(err, &s) {
+		return s.HTTPStatus()
+	}
+	return 0
+}
+
 // Origin is the item an event came from.
 type Origin struct {
 	// Fields are the provider's ids the writes need.

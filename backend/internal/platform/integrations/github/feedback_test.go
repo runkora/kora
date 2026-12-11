@@ -139,21 +139,43 @@ func (s *standIn) serve(t *testing.T) integrations.Writer {
 	return integrations.Writer{Token: "tok", APIURL: srv.URL, Product: "Example Agents", Logger: logging.NewLoggerWithOutput(io.Discard)}
 }
 
-// Each origin asks for only the permission its writes need.
+// Each origin asks for only what its writes need. An issue comment may be on a
+// pull request, so it asks for pull_requests: write as well as issues: write.
 func TestPermissions(t *testing.T) {
 	for _, tc := range []struct {
 		fields map[string]string
-		want   string
+		want   map[string]string
 	}{
-		{map[string]string{"head_sha": "abc123"}, "statuses"},
-		{map[string]string{"on": ghclient.ReactionOnIssue}, "issues"},
-		{map[string]string{"on": ghclient.ReactionOnIssueComment}, "issues"},
-		{map[string]string{"on": ghclient.ReactionOnReviewComment}, "pull_requests"},
+		{map[string]string{"head_sha": "abc123"}, map[string]string{"statuses": "write"}},
+		{map[string]string{"on": ghclient.ReactionOnIssue}, map[string]string{"issues": "write"}},
+		{map[string]string{"on": ghclient.ReactionOnIssueComment}, map[string]string{"issues": "write", "pull_requests": "write"}},
+		{map[string]string{"on": ghclient.ReactionOnReviewComment}, map[string]string{"pull_requests": "write"}},
 	} {
 		got := definition{}.Permissions(integrations.Origin{Fields: tc.fields})
-		if len(got) != 1 || got[tc.want] != "write" || FeedbackPermissions[tc.want] != "write" {
-			t.Errorf("Permissions(%v) = %v, want %s: write", tc.fields, got, tc.want)
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("Permissions(%v) = %v, want %v", tc.fields, got, tc.want)
 		}
+		for name, level := range got {
+			if FeedbackPermissions[name] != level {
+				t.Errorf("Permissions(%v) asks for %s: %s outside FeedbackPermissions", tc.fields, name, level)
+			}
+		}
+	}
+}
+
+// A refused write carries the status GitHub answered with; a lost connection carries none.
+func TestProviderStatus_OfRefusedWrite(t *testing.T) {
+	for _, status := range []int{http.StatusForbidden, http.StatusUnprocessableEntity, http.StatusBadGateway} {
+		s := &standIn{status: status}
+		w := s.serve(t)
+		origin := integrations.Origin{Fields: map[string]string{"repository": "example-org/api", "on": ghclient.ReactionOnIssueComment, "id": "9"}}
+		_, err := definition{}.Render(context.Background(), w, origin, []integrations.RunView{run("r1", "rev", integrations.PhaseWorking, integrations.OutcomeSuccess)})
+		if err == nil || integrations.ProviderStatus(err) != status {
+			t.Errorf("status %d: err = %v, ProviderStatus = %d", status, err, integrations.ProviderStatus(err))
+		}
+	}
+	if got := integrations.ProviderStatus(feedbackError(errors.New("connection reset"))); got != 0 {
+		t.Errorf("ProviderStatus of a network error = %d, want 0", got)
 	}
 }
 
