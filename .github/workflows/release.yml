@@ -192,14 +192,19 @@ jobs:
 
       # SLSA build provenance for every release asset, signed with the
       # workflow's identity and stored in GitHub's attestation store.
+      # The action logs to Rekor v1 and cannot use another log. A failed
+      # attestation does not stop the release: "Sign the release assets"
+      # still signs every asset to Rekor v2, and the release ships without the
+      # provenance file and with a warning (ADR 2026-09-04, Amendment 2).
       - name: Attest the release assets' provenance
         id: provenance
+        continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
 
-      # The provenance bundle is also attached to the release, under the
-      # .intoto.jsonl name OpenSSF Scorecard looks for.
+      # The provenance bundle is attached to the release when the attest step
+      # succeeds, under the .intoto.jsonl name OpenSSF Scorecard looks for.
       - name: Sign the release assets
         env:
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
@@ -207,7 +212,14 @@ jobs:
         run: |
           set -euo pipefail
           .github/scripts/sign-release-assets.sh release
-          cp "$BUNDLE" "release/kora-${VERSION}.intoto.jsonl"
+          if [ -n "${BUNDLE}" ]; then
+            cp "${BUNDLE}" "release/kora-${VERSION}.intoto.jsonl"
+          else
+            msg="No provenance attestation for ${VERSION}: the attest step failed. The release ships without kora-${VERSION}.intoto.jsonl. Read the attest step's log for the cause."
+            echo "::warning::${msg}"
+            echo "### Missing provenance" >> "${GITHUB_STEP_SUMMARY}"
+            echo "${msg}" >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
       - name: Create the GitHub release
         env:

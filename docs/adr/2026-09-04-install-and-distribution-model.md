@@ -1,6 +1,6 @@
 # Install and Distribution Model: Published Charts and a Tenant-Only Operator
 
-**Status:** Proposed (amended 2026-09-10: schema application moved into the `kora` chart, see [Database Migrations](2026-09-10-database-migrations.md). Amended 2026-10-24: Amendment 1 Accepted, the operator projects declared resources)
+**Status:** Proposed (amended 2026-09-10: schema application moved into the `kora` chart, see [Database Migrations](2026-09-10-database-migrations.md). Amended 2026-10-24: Amendment 1 Accepted, the operator projects declared resources. Amended 2026-12-12: Amendment 2, release signatures go to Rekor v2)
 **Date:** 2026-09-04
 **Deciders:** Justin Wilkin
 **Technical Story:** Implements the [Install and Distribution PRD](../prd/install-and-distribution.md). Supersedes [kora Kubernetes Operator](2026-03-31-orbit-kubernetes-operator.md) and amends [Helm Chart Distribution and GitOps Repository Structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md). The companion decision on how kora's sidecars reach pods in a mesh kora did not install is [Enforcement Sidecar Injection, Preflight and Restricted Pod Security](2026-09-04-enforcement-sidecar-injection-and-preflight.md).
@@ -289,7 +289,7 @@ A `release.yml` workflow on `v*` tags, reusing `docker.yml` through `workflow_ca
 2. Resolve digests for the third-party images the chart references (OPA).
 3. Set `version` and `appVersion` on both charts to the tag, and write every digest into the packaged chart's `values.yaml` at `helm package` time. Source `values.yaml` keeps empty digests so local development uses tags and the tag matches the published source.
 4. `helm push` both charts to `oci://ghcr.io/runkora/charts/`.
-5. Sign charts and images with keyless cosign, using the release workflow's GitHub OIDC identity. Signatures go to the public Sigstore transparency log. Sign every release asset with `cosign sign-blob` and attach its Sigstore bundle as `<file>.sigstore.json`. Attest SLSA build provenance for the release assets with `actions/attest-build-provenance`, and attach the attestation as `kora-<version>.intoto.jsonl`. The publish job holds `id-token: write`, `packages: write`, `contents: write`, `attestations: write`.
+5. Sign charts and images with keyless cosign, using the release workflow's GitHub OIDC identity. Signatures go to the public Sigstore transparency log. Sign every release asset with `cosign sign-blob` and attach its Sigstore bundle as `<file>.sigstore.json`. Attest SLSA build provenance for the release assets with `actions/attest-build-provenance`, and attach the attestation as `kora-<version>.intoto.jsonl` when the step succeeds (Amendment 2). The publish job holds `id-token: write`, `packages: write`, `contents: write`, `attestations: write`.
 6. Publish release assets: `images.txt` (every image the release publishes, plus the third-party images the chart references), `compatibility.yaml` (supported Kubernetes, Istio, SPIRE, Helm, Helmfile and helm-diff versions), and release notes generated from conventional commits with a breaking-changes section.
 
 Chart CI on every pull request touching `charts/`, `deploy/reference/`, `backend/internal/operator/` or `backend/internal/agents/k8s*.go`: `ct lint` with `values.schema.json` (`check-version-increment: false`, versions are stamped at release), `helm template | kubeconform` per supported Kubernetes minor with `istioctl analyze --use-kube=false` on the rendered output for the Istio resources kubeconform has no schema for, the restricted pod security check from the companion ADR, and a k3d matrix that runs the reference Helmfile against Istio N and N-1 (k3d rather than kind so CI and local development use the same cluster tooling). The Argo CD example is render-validated; exercising it as an install is a future improvement. Renovate tracks the Istio and SPIRE versions in `deploy/reference/`.
@@ -513,6 +513,19 @@ The operator's role widens from tenant reconciliation to projecting declared res
 **Consequences.**
 
 *   Tenant reconciliation and the webhook are unaffected by an owning service being down.
+
+---
+
+## Amendment 2 (2026-12-12): Release signatures go to Rekor v2
+
+**Status:** Accepted
+
+On 2026-12-11 the public Rekor v1 log (`rekor.sigstore.dev`) rejected uploads and then returned 502 on every request, and no release could be signed. Rekor v2 (`log2025-1.rekor.sigstore.dev`) and Fulcio stayed up.
+
+*   The release scripts sign charts, images and release assets with a signing config from `cosign signing-config create --with-default-rekor-v2`. The scripts remove Rekor v1 from it. Every cosign signature goes to Rekor v2 and carries a timestamp from Sigstore's timestamp authority.
+*   Verifying a kora signature needs cosign 3 or later. The install guide already states that version. An older cosign or a policy controller without Rekor v2 support cannot verify these signatures.
+*   The provenance attestation still goes to Rekor v1. `actions/attest-build-provenance` signs with public Sigstore for a public repository and has no input to choose the log. When that step fails for any reason, the release ships without `kora-<version>.intoto.jsonl` and puts a warning in the job log and summary. Every asset still carries its cosign bundle. The accepted cost: a misconfiguration, such as a lost `attestations: write` permission, also ships without provenance and shows only as that warning.
+*   Each signing call retries after 30, 60 and 120 seconds when an upload is rejected.
 
 ---
 
