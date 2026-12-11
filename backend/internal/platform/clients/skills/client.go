@@ -135,13 +135,14 @@ func (c *Client) FetchBlobs(ctx context.Context, req BlobsRequest) (map[string]s
 	return out.Blobs, nil
 }
 
-// ResolveRunSkills resolves a run's bundles to their skills and manifests.
-func (c *Client) ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (RunSkills, error) {
+// ResolveRunSkills resolves a run's bundles to their skills and manifests for
+// the agent with slug agent, which may then read those files by blob SHA.
+func (c *Client) ResolveRunSkills(ctx context.Context, tenantID, agent string, bundles []string) (RunSkills, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("%w: %w", errToken, err)
 	}
-	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "bundles": bundles})
+	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "agent": agent, "bundles": bundles})
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("encode run skills request: %w", err)
 	}
