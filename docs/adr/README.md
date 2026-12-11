@@ -109,9 +109,9 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Agent Execution Infrastructure](2026-05-11-agent-execution-infrastructure.md) — `Accepted (Amended 2026-10-12; HPA scaling superseded in part 2026-11-10; minimum of 2 replicas and PDB minAvailable: 1 superseded in part 2026-11-21; StatefulSet, stable pod DNS and PDB superseded in part 2026-11-23)` · 2026-05-11
 - [kora-agents Service Architecture](2026-05-11-orbit-agents-service-architecture.md) — `Accepted` · 2026-05-11
 - [Run & Session Lifecycle](2026-05-11-run-and-session-lifecycle.md) — `Accepted (Amended 2026-10-12; start budget rule superseded in part 2026-11-10)` · 2026-05-11
-- [Run Scheduling](2026-10-12-run-scheduling.md) — `Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23)` · 2026-10-12
+- [Run Scheduling](2026-10-12-run-scheduling.md) — `Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23. Amended 2026-12-11; the claim orders runs by tenant weight and the reaper spares queued runs of a tenant at its concurrent run limit)` · 2026-10-12
 - [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) — `Accepted (Amended 2026-11-22; StatefulSet replicas, surge partition and per-agent PDB superseded in part 2026-11-23)` · 2026-11-09
-- [Agent Cold Tier](2026-11-22-agent-cold-tier.md) — `Accepted (Amended 2026-11-24, 2026-11-29)` · 2026-11-22
+- [Agent Cold Tier](2026-11-22-agent-cold-tier.md) — `Accepted (Amended 2026-11-24, 2026-11-29; a tenant sets its own pool size and placement 2026-12-11)` · 2026-11-22
 - [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md) — `Accepted` · 2026-12-07
 - [Per-Run Cost on the Run Record](2026-10-20-run-cost-on-run-record.md) — `Proposed` · 2026-10-20
 - [Agent Event Streaming Protocol](2026-05-11-agent-event-streaming-protocol.md) — `Accepted` · 2026-05-11
@@ -133,7 +133,7 @@ kora records every significant technical decision as an ADR. This index is the c
 
 - [K8s Manifest Field Overrides via Environment Variables](2026-06-12-k8s-manifest-overrides-via-env-vars.md) — `Superseded by [manifest-patches-configmap](2026-09-15-manifest-patches-configmap.md)` · 2026-06-12
 - [Config-Driven Kustomize Manifest Patches for orbit-agents](2026-09-15-manifest-patches-configmap.md) — `Accepted (HPA patch target superseded in part 2026-11-10)` · 2026-09-15
-- [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) — `Accepted (Amended 2026-10-29)` · 2026-09-16
+- [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) — `Accepted (Amended 2026-10-29, and 2026-12-11; per-tenant placement)` · 2026-09-16
 - [Agent Triggers and Webhook Ingestion](2026-06-17-agent-triggers-and-webhook-ingestion.md) — `Accepted (Decision item 3 superseded in part 2026-09-29; Amended 2026-10-31; GitHub adapter location and API-created GitHub sources superseded in part 2026-12-01)` · 2026-06-17
 - [Run Task Summarization](2026-06-19-run-task-summarization.md) — `Accepted` · 2026-06-19
 - [Extended Trigger Types and an Operable Delivery Pipeline](2026-06-20-extended-trigger-types.md) — `Accepted (field map, empty event_type rule and declared event types superseded 2026-09-29)` · 2026-06-20
@@ -324,7 +324,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-09-04 | [Enforcement Sidecar Injection, Preflight and Restricted Pod Security](2026-09-04-enforcement-sidecar-injection-and-preflight.md) | Accepted (Amended 2026-10-02, 2026-10-12) | — |
 | 2026-09-10 | [Database Migrations](2026-09-10-database-migrations.md) | Proposed | — |
 | 2026-09-15 | [Config-Driven Kustomize Manifest Patches for orbit-agents](2026-09-15-manifest-patches-configmap.md) | Accepted (HPA patch target superseded in part 2026-11-10) | — |
-| 2026-09-16 | [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) | Accepted (Amended 2026-10-29) | — |
+| 2026-09-16 | [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) | Accepted (Amended 2026-10-29, and 2026-12-11; per-tenant placement) | — |
 | 2026-09-17 | [Tenant MCP Servers as a Recognised Workload Class](2026-09-17-mcp-workload-class.md) | Proposed | — |
 | 2026-09-18 | [Authenticated Sandbox Exec and Runner Isolation Parity](2026-09-18-sandbox-exec-trust-boundary.md) | Accepted (Amended 2026-10-31: Amendment 1 Accepted) | — |
 | 2026-09-18 | [Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md) | Accepted (Amended 2026-10-31, 2026-12-08) | — |
@@ -343,7 +343,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-10 | [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) | Accepted | — |
 | 2026-10-11 | [Hades Versioning and Theme Surface Manifest](2026-10-11-hades-versioning-and-theme-surface-manifest.md) | Accepted | — |
 | 2026-10-11 | [Hades Delivery to External Consumers](2026-10-11-hades-delivery-to-external-consumers.md) | Accepted | — |
-| 2026-10-12 | [Run Scheduling](2026-10-12-run-scheduling.md) | Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23) | — |
+| 2026-10-12 | [Run Scheduling](2026-10-12-run-scheduling.md) | Accepted (superseded in part by Demand-Driven Agent Scaling 2026-11-10 and 2026-11-21, and by Agent Cold Tier 2026-11-23. Amended 2026-12-11; the claim orders runs by tenant weight and the reaper spares queued runs of a tenant at its concurrent run limit) | — |
 | 2026-10-12 | [White-labelling Theme](2026-10-12-white-labelling-theme.md) | Accepted | — |
 | 2026-10-13 | [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) | Accepted | — |
 | 2026-10-15 | [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) | Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01) | — |
@@ -373,7 +373,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-11 | [API Key Connection Adapter](2026-11-11-apikey-connection-adapter.md) | Accepted (Amended 2026-12-03) | — |
 | 2026-11-15 | [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) | Accepted | — |
 | 2026-11-19 | [Graders](2026-11-19-graders.md) | Proposed | — |
-| 2026-11-22 | [Agent Cold Tier](2026-11-22-agent-cold-tier.md) | Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size) | — |
+| 2026-11-22 | [Agent Cold Tier](2026-11-22-agent-cold-tier.md) | Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size. Amended 2026-12-11; a tenant sets its own pool size and placement) | — |
 | 2026-11-23 | [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) | Accepted | — |
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |

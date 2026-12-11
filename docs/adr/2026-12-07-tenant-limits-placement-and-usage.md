@@ -9,19 +9,19 @@
 
 ## Context
 
-One install serves several tenants, and every tenant draws on the same capacity. `KoraTenantSpec` (`backend/internal/operator/models.go:50`) carries `displayName`, `active`, `namespace`, `oidc`, `apiAuthoring`, `budget` and `events`. It carries no count limit, no placement and no weight. The only concurrency ceiling is `agent_types.max_concurrent_runs`, enforced per agent at claim time (`backend/internal/agents/postgres.go:724-755`).
+One install serves several tenants, and every tenant draws on the same capacity. `KoraTenantSpec` (`backend/internal/operator/models.go`) carries `displayName`, `active`, `namespace`, `oidc`, `apiAuthoring`, `budget` and `events`. It carries no count limit, no placement and no weight. The only concurrency ceiling is `agent_types.max_concurrent_runs`, enforced per agent at claim time (`ClaimPendingRuns` in `backend/internal/agents`).
 
-The operator already hands tenant settings to services through the `kora-tenants` ConfigMap. `TenantRegistry.Sync` (`backend/internal/operator/registry.go`) writes `apiAuthoring`, `budget` and `events` into it, and `declarative.Registry` (`backend/internal/platform/declarative/tenants.go`) reads it with hot reload and keeps the last good contents on a parse error. kora-agents (`cmd/kora-agents/main.go:251`), kora-triggers, policy-service, kora-events and identity construct that registry today. The inference gateway does not.
+The operator already hands tenant settings to services through the `kora-tenants` ConfigMap. `TenantRegistry.Sync` (`backend/internal/operator/registry.go`) writes `apiAuthoring`, `budget` and `events` into it, and `declarative.Registry` (`backend/internal/platform/declarative/tenants.go`) reads it with hot reload and keeps the last good contents on a parse error. kora-agents (`cmd/kora-agents/main.go`), kora-triggers, policy-service, kora-events and identity construct that registry today. The inference gateway does not.
 
-The operator does not render pool Deployments, StatefulSets, sandbox pods or capacity warming. kora-agents renders them (`backend/internal/agents/pool.go`). The operator renders per-tenant warmer DaemonSets for `SandboxImage` resources with install-wide placement (`backend/internal/operator/sandboximage_controller.go:354-375`).
+The operator does not render pool Deployments, StatefulSets, sandbox pods or capacity warming. kora-agents renders them (`backend/internal/agents/pool.go`). The operator renders per-tenant warmer DaemonSets for `SandboxImage` resources with install-wide placement (the warmer DaemonSet in `backend/internal/operator/sandboximage_controller.go`).
 
-The three open questions in the PRD are answered here as Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patches or operator rendering). Two PRD sentences are refined: kora-agents applies placement, and the operator renders only the warmer DaemonSets. The claiming ADR implements "weighted round-robin" as weighted fair queuing. Weighted claiming is in [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md). The request rate limit is in [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md).
+The PRD records the answers to its earlier open questions as Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patches or operator rendering) below. Weighted claiming is in [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md). The request rate limit is in [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md).
 
 ### Goals
 
 *   An install operator sets every value through the `KoraTenant`.
 *   A refused action returns `LIMIT_EXCEEDED` and states the limit.
-*   A tenant that sets nothing behaves as it does today.
+*   A tenant that sets nothing behaves as it does today, except that run claiming shares capacity by weight whenever several tenants have pending runs.
 *   `KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits. Events fire at 50, 80 and 100 percent of those limits. The request rate and the sandbox size cap show as configured values with no usage and no events.
 
 ### Non-Goals
@@ -86,7 +86,7 @@ The operator copies the three blocks into the `kora-tenants` registry entry. `de
 
 **Option A (chosen):** The registry ConfigMap. The mechanism exists, needs no database, no new RBAC and no network call, and every enforcing service already holds a registry. The staleness bound is ConfigMap propagation, about one minute.
 
-**Option B (rejected):** Copy the values into a service table on a ticker, the way policy-service copies the tenant budget (`backend/internal/policyservice/api/declared.go:156`). OPA reads the budget from the database. A count compared in process gains nothing from a copy and costs a table, a migration and a sync loop.
+**Option B (rejected):** Copy the values into a service table on a ticker, the way policy-service copies the tenant budget (`backend/internal/policyservice/api/declared.go`). OPA reads the budget from the database. A count compared in process gains nothing from a copy and costs a table, a migration and a sync loop.
 
 **Option C (rejected):** A tenant HTTP client against the identity service. No endpoint exists, and every create would add a hop and a cache.
 
@@ -96,8 +96,8 @@ An unreadable or missing registry applies no limit. `APIAuthoringEnabled` fails 
 
 Each create path takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/'||kind))`, counts the live rows, compares, inserts and publishes the threshold event in one `storage.WithTransaction`. In a create path the tenant lock is the first lock taken. At run placement the order is the agent lock and then the tenant lock. The service resolves the limit from the registry before the transaction and passes it to the repository method. The repository method returns a typed `*limits.ExceededError`.
 
-*   **Agents:** `AgentTypeService.CreateAgentType` (`backend/internal/agents/agent_type_service.go:397`) is the one path for API and declared creates, and the count is `tenant_id = $1 AND deleted_at IS NULL`. Drafts are payload rows and do not count.
-*   **Triggers:** `postgresRepository.CreateTrigger` (`backend/internal/triggers/postgres.go:340`) holds the check. `provisionTrigger` creates policy grants before the insert and already rolls them back when the insert fails. The count is every trigger row of the tenant. Trigger sources do not count.
+*   **Agents:** `AgentTypeService.CreateAgentType` (`backend/internal/agents/agent_type_service.go`) is the one path for API and declared creates, and the count is `tenant_id = $1 AND deleted_at IS NULL`. Drafts are payload rows and do not count.
+*   **Triggers:** `postgresRepository.CreateTrigger` (`backend/internal/triggers/postgres.go`) holds the check. `provisionTrigger` creates policy grants before the insert and already rolls them back when the insert fails. The count is every trigger row of the tenant. Trigger sources do not count.
 *   **Roles:** `roles.Upsert` and `roles.UpsertDeclared` (`backend/internal/policyservice/roles/repository.go:117, 163`) both check, and only when the row does not exist. Reserved roles are derived and do not count.
 *   **Concurrent runs:** the claiming ADR. A run holding a pod in `starting`, `active`, `idle` or `completing` counts.
 *   **Concurrent sandboxes:** Decision 5.
@@ -111,20 +111,23 @@ A declared resource over a limit maps to `OutcomeInvalid` in the applier with th
 ```go
 // ExceededError reports that an action would pass a tenant limit.
 type ExceededError struct {
-	Limit   string // "agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes", "sandbox_size", "requests_per_minute"
-	Max     int64
-	Current int64
+	Limit     string // "agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes", "sandbox_size", "requests_per_minute"
+	Max       int64
+	Current   int64
+	Dimension string // the part of a limit that has several, such as "cpu"; empty for a count
+	// MaxText and CurrentText carry Max and Current as the quantity strings the tenant wrote, for a size limit.
+	MaxText, CurrentText string
 }
 
 func (e *ExceededError) Error() string
 func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, err *ExceededError)
 ```
 
-The response is 403 with `{"code":"LIMIT_EXCEEDED","message":"the tenant limit of 20 agents is reached","details":{"limit":"agents","max":20,"current":20}}`. A count or size refusal is not transient. The request rate limit is transient and returns 429 under the same code (see [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md)). Agent runtimes retry 429 and do not retry 403, the reason the budget refusal uses 403 (`backend/internal/inferencegw/controller.go:172-179`). The code is upper case to match `BUDGET_EXCEEDED`. The other `api.ErrCode*` constants are lower snake case, and the constant carries a comment that says why. The session-manager notifier (`backend/internal/agents/sessionmanager/notifier.go:223`) falls through to an unexpected-status error for a 403 today. The count phase adds a `LIMIT_EXCEEDED` case that the notifier treats as terminal.
+The response is 403 with `{"code":"LIMIT_EXCEEDED","message":"the tenant limit of 20 agents is reached","details":{"limit":"agents","max":20,"current":20}}`. A size refusal adds `dimension`, `max_text` and `current_text` to the details. A count or size refusal is not transient. The request rate limit is transient and returns 429 under the same code (see [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md)). Agent runtimes retry 429 and do not retry 403, the reason the budget refusal uses 403 (the `BUDGET_EXCEEDED` response in `backend/internal/inferencegw/controller.go`). The code is upper case to match `BUDGET_EXCEEDED`. The other `api.ErrCode*` constants are lower snake case, and the constant carries a comment that says why. The session-manager notifier (`backend/internal/agents/sessionmanager/notifier.go`) falls through to an unexpected-status error for a 403 today. The sandbox phase adds a `LIMIT_EXCEEDED` case that the notifier treats as terminal.
 
 ### Decision 5: Concurrent Sandboxes
 
-A sandbox is a pod with no database row (`backend/internal/agents/k8s.go:437`). `RunService.ProvisionSandbox` (`run_service.go:1249`) takes the tenant sandbox lock and lists pods by the sandbox label in the tenant namespace. It refuses when the count is at the limit and otherwise creates the pod. The lock is a transaction-scoped advisory lock. It covers the list and the create call and is released before `waitForPodReady`. Pods in `Succeeded` or `Failed` phase and pods with a deletion timestamp do not count, and a `replace` excludes the pod it replaces. Headroom and wake-reserve pods carry no sandbox label. A run that reuses a pod already counted is exempt, and a retry hits the same pod name. Recreating a pod that does not count, such as a `Failed` pod that `replaceIfDeadSandboxPod` (`backend/internal/agents/k8s.go:734-759`) replaces, takes a free slot like any other create. The lock serializes all kora-agents replicas and the count does not overshoot.
+A sandbox is a pod with no database row (`backend/internal/agents/k8s.go`). `RunService.ProvisionSandbox` (`backend/internal/agents/run_service.go`) takes the tenant sandbox lock and lists pods by the sandbox label in the tenant namespace. It refuses when the count is at the limit and otherwise creates the pod. The lock is a transaction-scoped advisory lock. It covers the list and the create call and is released before `waitForPodReady`. Pods in `Succeeded` or `Failed` phase and pods with a deletion timestamp do not count, and a `replace` excludes the pod it replaces. Headroom and wake-reserve pods carry no sandbox label. A run that reuses a pod already counted is exempt, and a retry hits the same pod name. Recreating a pod that does not count, such as a `Failed` pod that `replaceIfDeadSandboxPod` (`backend/internal/agents/k8s.go`) replaces, takes a free slot like any other create. The lock serializes all kora-agents replicas and the count does not overshoot.
 
 **Option A (chosen):** Count pods through the Kubernetes API. The pod is the thing that holds capacity.
 
@@ -132,7 +135,7 @@ A sandbox is a pod with no database row (`backend/internal/agents/k8s.go:437`). 
 
 ### Decision 6: Sandbox Size Cap
 
-The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.within` validates (`backend/internal/agents/environments.go:127`). Ephemeral storage is derived from disk plus a fixed allowance (`k8s.go:1334-1354`) and has no field of its own. `EnvironmentService.validate` (`environments.go:414`) passes the smaller of the tenant cap and `EnvironmentSizes.Max`. `ProvisionSandbox` checks again. An environment saved before the cap was lowered still refuses.
+The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.within` validates (`backend/internal/agents/environments.go`). Ephemeral storage is derived from disk plus a fixed allowance (the ephemeral storage limit in `k8s.go`) and has no field of its own. `EnvironmentService.validate` (`environments.go`) passes the smaller of the tenant cap and `EnvironmentSizes.Max`. `ProvisionSandbox` checks again. An environment saved before the cap was lowered still refuses.
 
 ### Decision 7: No Namespace ResourceQuota
 
@@ -144,9 +147,9 @@ The cap covers `cpu`, `memory` and `disk`, the three fields `EnvironmentSize.wit
 
 kora-agents applies the tenant placement and the operator renders no pool Deployments. `buildTenantPool` runs when an agent is provisioned and at startup (`ApplyAll`). kora-agents re-runs the render for the agents of a tenant when the registry entry for that tenant changes, and `SizePool` reads the pool size on every pass. A placement change alters the pool template hash and rolls the tenant's pool pods.
 
-**Option A (chosen):** The registry carries `placement` and kora-agents applies it in `buildTenantPool`, `SizePool` and the sandbox pod build, between the `agents.workloads.*` values and the manifest patches. `cfg.PoolSize` (`pool.go:74`, `pods.go:447`) becomes a per-tenant lookup that falls back to the install value. The `nodeSelector` and tolerations keep the reserved-label validation of `workloads.go:105-115`. The workspace invariant of [First-Class Workload Placement](2026-09-16-first-class-workload-placement.md) holds: a tenant placement that splits session-manager and sandbox nodes requires a ReadWriteMany workspace.
+**Option A (chosen):** The registry carries `placement` and kora-agents applies it in `buildTenantPool`, `SizePool` and the sandbox pod build, between the `agents.workloads.*` values and the manifest patches. `cfg.PoolSize` (read in `pool.go` and `pods.go`) becomes a per-tenant lookup that falls back to the install value. The `nodeSelector` and tolerations keep the reserved-label validation of `workloads.go`. The workspace invariant of [First-Class Workload Placement](2026-09-16-first-class-workload-placement.md) holds: a tenant placement that splits session-manager and sandbox nodes requires a ReadWriteMany workspace.
 
-**Option B (rejected):** The manifest patch mechanism. Patches load once at kora-agents start and a change restarts the service. They target StatefulSet, Service, ServiceAccount, PVC and Pod and cannot target a Deployment (`manifestpatch/patch.go:15-21`). They cannot set pool replicas. [Sandbox Environments](2026-10-03-sandbox-environments.md) and the placement ADR list per-tenant patches as non-goals.
+**Option B (rejected):** The manifest patch mechanism. Patches load once at kora-agents start and a change restarts the service. They target StatefulSet, Service, ServiceAccount, PVC and Pod and cannot target a Deployment (the kinds listed in `manifestpatch/patch.go`). They cannot set pool replicas. [Sandbox Environments](2026-10-03-sandbox-environments.md) and the placement ADR list per-tenant patches as non-goals.
 
 **Option C (rejected):** The operator renders per-tenant pool Deployments. It duplicates the rendering in `pool.go` and splits one workload between two owners.
 
@@ -179,7 +182,7 @@ A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It
 
 ### Decision 11: Threshold Events
 
-The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go:234`). The `level` values are `50`, `80` and `100`. The `limit` enum holds `agents`, `triggers`, `roles`, `concurrent_runs` and `concurrent_sandboxes`. The sandbox size cap and the request rate are configured values with no running total. Their refusals return the 403 or 429 body of Decision 4 and publish no event.
+The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go`). The `level` values are `50`, `80` and `100`. The `limit` enum holds `agents`, `triggers`, `roles`, `concurrent_runs` and `concurrent_sandboxes`. The sandbox size cap and the request rate are configured values with no running total. Their refusals return the 403 or 429 body of Decision 4 and publish no event.
 
 The threshold event publishes inside the create transaction under the tenant lock. The crossing test is `before < level <= after`, and the lock makes creates exact against each other. Deletes of agents, triggers and roles do not take the tenant lock. Crossings are computed on creates only, and a delete publishes none. A delete that commits between the count and the insert of a create can hide a crossing. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide one in the same way. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again. A tenant that already sits at or above a level when its limit is set gets no event for that level until its use falls below the level and rises again. The level in `status.usage` still reports it.
 
@@ -214,7 +217,7 @@ Period quotas are a ceiling on total runs or total compute time per period, for 
 
 ### Positive
 
-*   A tenant with no limit set keeps today's behavior.
+*   A tenant with no limit set keeps today's behavior outside run claiming.
 *   Declared and API creates share one check per resource.
 *   The count and the threshold event commit together or not at all.
 

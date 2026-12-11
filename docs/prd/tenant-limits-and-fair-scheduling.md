@@ -38,7 +38,7 @@ Several tenants can share one install, but the install treats them as one pool.
 
 ### Success Metrics
 
-*   A tenant with no limit set behaves as it does today.
+*   A tenant with no limit set behaves as it does today, except that run claiming shares capacity by weight whenever several tenants have pending runs.
 *   With equal weights, a tenant with many pending runs does not delay another tenant beyond an equal share of claim slots.
 *   A refused action returns `LIMIT_EXCEEDED` and states which limit applies.
 *   Threshold events fire at 50, 80 and 100 percent of the agent, trigger, role, concurrent run and concurrent sandbox limits.
@@ -86,7 +86,7 @@ The blocks are additive. A later field joins `limits` or the status usage withou
 
 ### Fair claiming
 
-Run claiming uses weighted fair queuing across tenants with pending runs. Each tenant keeps a virtual time that advances by a stride of `1 / weight` for each claimed run, and the claimer takes the runs with the lowest virtual time:
+Run claiming uses weighted fair queuing across tenants with pending runs. Each tenant keeps a counter, its virtual time. It advances by a stride of `1 / weight` for each claimed run, and the claimer takes the runs of the tenant with the lowest virtual time:
 
 *   A tenant with weight 3 receives three claims for each claim of a tenant with weight 1. The default weight is 1 and the weight is an integer from 1 to 1000.
 *   A tenant at its concurrent run limit is skipped. Its runs stay queued and start when a run ends. The run is not refused and the refusal code does not apply.
