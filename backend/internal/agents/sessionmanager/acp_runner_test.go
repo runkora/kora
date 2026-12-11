@@ -566,7 +566,7 @@ func TestACPRunner_MidTurnSendQueuesWithoutSteering(t *testing.T) {
 // D3: steering is advertised at the top-level initialize _meta and sent as a
 // _session/steering request; a promptRequired outcome queues the message.
 func TestACPRunner_MidTurnSendSteers(t *testing.T) {
-	for _, outcome := range []string{"injected", "promptRequired"} {
+	for _, outcome := range []string{"injected", "promptRequired", "failed"} {
 		t.Run(outcome, func(t *testing.T) {
 			a := newFakeACPAgent(t)
 			a.initMeta = map[string]any{"steering": map[string]any{"supported": true}}
@@ -596,13 +596,13 @@ func TestACPRunner_MidTurnSendSteers(t *testing.T) {
 			if err := json.Unmarshal(params, &steer); err != nil {
 				t.Fatal(err)
 			}
-			if steer.SessionID != "sess-1" || steeringIdleBehavior(t, params) != "promptRequired" || len(steer.Prompt) != 1 || steer.Prompt[0].Text != "redirect" {
-				t.Errorf("steering params = %+v", steer)
+			if idle, err := steeringIdleBehavior(params); err != nil || steer.SessionID != "sess-1" || idle != "promptRequired" || len(steer.Prompt) != 1 || steer.Prompt[0].Text != "redirect" {
+				t.Errorf("steering params = %s (%v)", params, err)
 			}
 			close(release)
 			eventsUntilStop(t, r)
 			want := 1
-			if outcome == "promptRequired" {
+			if outcome != "injected" {
 				eventsUntilStop(t, r)
 				want = 2
 			}
@@ -721,7 +721,7 @@ func TestACPRunner_SteeringAfterTurnEndedStartsTurn(t *testing.T) {
 	a.onRequest[acpSteeringMethod] = func(a *fakeACPAgent, id, params json.RawMessage) {
 		<-answer
 		outcome := "startedNewTurn"
-		if steeringIdleBehavior(t, params) == "promptRequired" {
+		if idle, _ := steeringIdleBehavior(params); idle == "promptRequired" {
 			outcome = "promptRequired"
 		}
 		a.respond(id, map[string]any{"outcome": outcome})
@@ -788,6 +788,7 @@ func TestACPRunner_LogsStderrAndUsage(t *testing.T) {
 		a.stderr += fmt.Sprintf("trace line %04d\n", i)
 	}
 	a.stderr += "Unexpected case: {\"type\":\"system\",\"subtype\":\"ui_invalidate\"}\n"
+	a.stderr += "Unexpected case: {\"type\":\"result\",\"subtype\":\"error_new_kind\"}\n"
 	a.stderr += "adapter crashed: boom\n"
 	a.stderrAtExit = true
 	var buf syncBuffer
@@ -799,7 +800,7 @@ func TestACPRunner_LogsStderrAndUsage(t *testing.T) {
 	if !strings.Contains(out, "agent subprocess stderr") || !strings.Contains(out, "adapter crashed: boom") {
 		t.Errorf("stderr not logged:\n%s", out)
 	}
-	if got := stderrLevels(t, out); got["adapter crashed: boom"] != "error" || got["trace line 0000"] != "error" || got[`Unexpected case: {"type":"system","subtype":"ui_invalidate"}`] != "debug" {
+	if got := stderrLevels(t, out); got["adapter crashed: boom"] != "error" || got["trace line 0000"] != "error" || got[`Unexpected case: {"type":"system","subtype":"ui_invalidate"}`] != "debug" || got[`Unexpected case: {"type":"result","subtype":"error_new_kind"}`] != "error" {
 		t.Errorf("stderr levels = %v", got)
 	}
 	if strings.Contains(out, "stderr scan error") {
@@ -1110,8 +1111,8 @@ func TestACPRunner_LogStderrDrainsAfterScanError(t *testing.T) {
 
 // steeringIdleBehavior reads the idle behaviour a _session/steering request
 // opts into, from _meta.steering where both adapters look for it.
-func steeringIdleBehavior(t *testing.T, params json.RawMessage) string {
-	t.Helper()
+// It runs in the fake agent's goroutine, so it returns the decode error.
+func steeringIdleBehavior(params json.RawMessage) (string, error) {
 	var p struct {
 		Meta struct {
 			Steering struct {
@@ -1119,10 +1120,8 @@ func steeringIdleBehavior(t *testing.T, params json.RawMessage) string {
 			} `json:"steering"`
 		} `json:"_meta"`
 	}
-	if err := json.Unmarshal(params, &p); err != nil {
-		t.Fatal(err)
-	}
-	return p.Meta.Steering.IdleBehavior
+	err := json.Unmarshal(params, &p)
+	return p.Meta.Steering.IdleBehavior, err
 }
 
 // stderrLevels maps each logged stderr line to its log level.
