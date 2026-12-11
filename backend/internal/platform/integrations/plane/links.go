@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
@@ -39,10 +38,27 @@ func workspaceURL(config map[string]any) (string, error) {
 	return strings.TrimRight(raw, "/"), nil
 }
 
-// SourceLinks links the work item a work item or comment event is about, with
+// WorkItem is a Plane work item by its id in the workspace at workspaceURL.
+// ref is its <identifier>-<number>, such as FAC-161, or "" when unknown.
+func WorkItem(workspaceURL, id, ref string) (integrations.Object, bool) {
+	u, err := url.Parse(workspaceURL)
+	if err != nil || u.Host == "" || id == "" {
+		return integrations.Object{}, false
+	}
+	slug := strings.Trim(u.Path, "/")
+	if slug == "" {
+		return integrations.Object{}, false
+	}
+	return integrations.Object{
+		Provider: Provider, Instance: integrations.ObjectHost(u.Host), Kind: integrations.ObjectIssue,
+		Path: slug + "/" + id, Ref: ref, Linkable: true,
+	}, true
+}
+
+// Objects links the work item a work item or comment event is about, with
 // the label "Plane work item <number>".
-func (a *planeAdapter) SourceLinks(eventType string, doc any) []agentsclient.RunSource {
-	return a.KeyedSourceLinks(eventType, doc, "")
+func (a *planeAdapter) Objects(eventType string, doc any) []integrations.LinkedSource {
+	return a.KeyedObjects(eventType, doc, "")
 }
 
 // LinkKeyObject is the project whose identifier the link label takes. A
@@ -56,27 +72,32 @@ func (a *planeAdapter) LinkKeyObject(eventType string, doc any) string {
 	return integrations.ResolvePath(doc, "data.project_id")
 }
 
-// KeyedSourceLinks links the work item, labeled <identifier>-<number> such as
+// KeyedObjects links the work item, labeled <identifier>-<number> such as
 // FAC-161 when the project's identifier is known. The URL is the one Plane's
 // web app serves from ids.
-func (a *planeAdapter) KeyedSourceLinks(eventType string, doc any, identifier string) []agentsclient.RunSource {
+func (a *planeAdapter) KeyedObjects(eventType string, doc any, identifier string) []integrations.LinkedSource {
 	project := integrations.ResolvePath(doc, "data.project_id")
 	item := integrations.ResolvePath(doc, "data.id")
 	if a.workspaceURL == "" || !strings.HasPrefix(eventType, "workitem.") || project == "" || item == "" {
 		return nil
 	}
 	seq := integrations.ResolvePath(doc, "data.sequence_id")
-	label := "Plane work item"
+	label, ref := "Plane work item", ""
 	switch {
 	case identifier != "" && seq != "":
 		label = identifier + "-" + seq
+		ref = label
 	case seq != "":
 		label += " " + seq
 	}
-	return []agentsclient.RunSource{{
+	src := integrations.LinkedSource{
 		Kind:     "trigger",
 		URL:      a.workspaceURL + "/projects/" + url.PathEscape(project) + "/issues/" + url.PathEscape(item) + "/",
 		Label:    label,
 		Provider: Provider,
-	}}
+	}
+	if obj, ok := WorkItem(a.workspaceURL, item, ref); ok {
+		src.Object = &obj
+	}
+	return []integrations.LinkedSource{src}
 }
