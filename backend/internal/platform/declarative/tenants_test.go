@@ -147,6 +147,19 @@ func TestRegistryLimitsReloadAndKeepLastGood(t *testing.T) {
 	}
 }
 
+// TestRegistryLimitsAreCopies holds that a caller changing the limits it was
+// given does not change what the next caller reads.
+func TestRegistryLimitsAreCopies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+	l, _ := r.TenantLimits("acme")
+	*l.Agents = 999
+	if again, _ := r.TenantLimits("acme"); *again.Agents != 20 {
+		t.Errorf("agents = %d after a caller changed its copy, want 20", *again.Agents)
+	}
+}
+
 func TestRegistryReloadsAndKeepsLastGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenants.yaml")
 	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
@@ -288,6 +301,15 @@ func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
 		if _, err := resource.ParseQuantity(v); err == nil {
 			t.Fatalf("%q parses as a Kubernetes quantity, so it does not belong in the refused list", v)
 		}
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
+				t.Errorf("%s %q admitted", field, v)
+			}
+		}
+	}
+	// A negative cap parses as a quantity but would refuse every sandbox, so
+	// the CRD refuses it as well.
+	for _, v := range []string{"-4Gi", "-1", "+4Gi"} {
 		for _, field := range []string{"cpu", "memory", "disk"} {
 			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
 				t.Errorf("%s %q admitted", field, v)

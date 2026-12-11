@@ -1,7 +1,8 @@
 // Package declarative holds the contract between the operator and the services
 // that own declarative resources: the items the operator applies, the
 // endpoints a service serves for them, the refusals of API writes and the
-// tenant registry services read for the authoring switch and the tenant budget.
+// tenant registry services read for the authoring switch, the tenant budget,
+// limits, placement and scheduling weight.
 //
 // See docs/adr/2026-10-24-declarative-resources.md.
 package declarative
@@ -87,23 +88,24 @@ type Limits struct {
 // SandboxSizeCap bounds one sandbox. Each value is a Kubernetes quantity, and
 // an unset value leaves that dimension at the install-wide maximum. The
 // pattern on each field is the one the Kubernetes API publishes for its
-// quantity type, so a value such as 4GB is refused when the tenant is applied
-// and not when a sandbox is first sized.
+// quantity type without the leading sign, because a cap is never negative. A
+// value such as 4GB or -4Gi is refused when the tenant is applied and not when
+// a sandbox is first sized.
 //
 // +kubebuilder:object:generate=true
 type SandboxSizeCap struct {
 	// CPU is the most CPU one sandbox may use, for example 2 or 500m.
-	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	CPU string `json:"cpu,omitempty"`
 
 	// Memory is the most memory one sandbox may use, for example 4Gi.
-	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	Memory string `json:"memory,omitempty"`
 
 	// Disk is the most disk one sandbox may use, for example 20Gi.
-	// +kubebuilder:validation:Pattern=`^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
 	// +optional
 	Disk string `json:"disk,omitempty"`
 }
@@ -256,14 +258,16 @@ func (r *Registry) TenantBudget(tenantID string) (Budget, bool) {
 }
 
 // TenantLimits returns the limits declared on the tenant's KoraTenant. It
-// reports false for an unknown tenant, a tenant that sets none, and an
-// unreadable registry, so a registry fault never blocks a create.
+// reports false for an unknown tenant, a tenant that sets none, and a registry
+// that has never been read, so a registry fault never blocks a create. A
+// registry that fails to parse after a good read keeps serving the last good
+// limits. The result is a deep copy, so a caller may change it freely.
 func (r *Registry) TenantLimits(tenantID string) (Limits, bool) {
 	l := r.load()[tenantID].Limits
 	if l == nil {
 		return Limits{}, false
 	}
-	return *l, true
+	return *l.DeepCopy(), true
 }
 
 // TenantPlacement returns the placement declared on the tenant's KoraTenant,
@@ -273,7 +277,7 @@ func (r *Registry) TenantPlacement(tenantID string) (Placement, bool) {
 	if p == nil {
 		return Placement{}, false
 	}
-	return *p, true
+	return *p.DeepCopy(), true
 }
 
 // DefaultTenantWeight is the scheduling weight of a tenant that sets none.
