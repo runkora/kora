@@ -1,10 +1,12 @@
 # Run Linking - Product Requirements Document
 
-**Status:** Approved  
+**Status:** Approved (Amended 2026-12-11)  
 **Created:** 2026-12-07  
-**Last Updated:** 2026-12-07  
+**Last Updated:** 2026-12-11  
 **Owner:** Justin Wilkin  
 **Stakeholders:** Platform Team, trigger authors, integration authors
+
+**Amended 2026-12-11:** The chain view non-goal is lifted. US-004 adds a chain view to the run page ([Run Chain View ADR](../adr/2026-12-11-run-chain-view.md)).
 
 ---
 
@@ -49,7 +51,6 @@ None at this time.
 ### Non-Goals
 
 *   Passing earlier runs' sources, outcomes or transcripts to the agent as context.
-*   A related runs view or a chain view in the console.
 *   Filtering or searching runs by source.
 *   Linking runs across tenants.
 *   Removing an inferred link or splitting a chain.
@@ -97,6 +98,20 @@ None at this time.
 *   [ ] An integration returns the typed objects a delivery is about.
 *   [ ] An integration owns its matching rules for references in text, such as an issue key in a branch name.
 *   [ ] An integration that defines no matching still records its exact objects.
+
+### US-004: See a run's chain in the console
+
+**As a** tenant member,  
+**I want** the run page to list the other runs of the run's chain,  
+**So that** I can open the run that started the work or a run that followed it.
+
+**Acceptance Criteria:**
+
+*   [ ] The run page lists the chain's runs in the order they started and shows the open run in its place.
+*   [ ] The list holds only runs the reader can open.
+*   [ ] The list shows the label of the object the chain started from.
+*   [ ] An inherited source names the agent of the run it came from and links to that run.
+*   [ ] A run in no chain shows as before.
 
 ---
 
