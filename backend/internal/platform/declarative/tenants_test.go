@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -362,10 +363,10 @@ func TestLimitOf(t *testing.T) {
 	runs := func(l Limits) *int32 { return l.ConcurrentRuns }
 
 	if got := LimitOf(r, "acme", agents); got == nil || *got != 20 {
-		t.Errorf("LimitOf(acme, agents) = %v, want 20", got)
+		t.Errorf("LimitOf(acme, agents) = %s, want 20", showLimit(got))
 	}
 	if got := LimitOf(r, "acme", runs); got == nil || *got != 0 {
-		t.Errorf("LimitOf(acme, concurrent runs) = %v, want 0", got)
+		t.Errorf("LimitOf(acme, concurrent runs) = %s, want 0", showLimit(got))
 	}
 	if got := LimitOf(r, "acme", func(l Limits) *int32 { return l.Triggers }); got != nil {
 		t.Errorf("LimitOf(acme, triggers) = %d, want none", *got)
@@ -385,4 +386,12 @@ func TestLimitOf(t *testing.T) {
 			}
 		}
 	}
+}
+
+// showLimit prints a limit for a failure message, since a pointer would print as an address.
+func showLimit[T int32 | int64](p *T) string {
+	if p == nil {
+		return "none"
+	}
+	return strconv.FormatInt(int64(*p), 10)
 }
