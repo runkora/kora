@@ -105,6 +105,8 @@ type RunService struct {
 	// tenantLimits and sandboxLimiter enforce the concurrent sandbox limit and the sandbox size cap; nil = no limit.
 	tenantLimits   limitSource
 	sandboxLimiter sandboxLimiter
+	// sandboxSlots holds, per tenant, the one-place queue in front of the sandbox lock; see holdSandboxSlot.
+	sandboxSlots sync.Map
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.

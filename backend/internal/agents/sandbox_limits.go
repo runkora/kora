@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"fmt"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
@@ -41,6 +42,11 @@ func (s *RunService) sandboxLimit(tenantID string) *SandboxLimit {
 	return &SandboxLimit{
 		Max: *max,
 		Guard: func(ctx context.Context, fn func(ctx context.Context) error) error {
+			release, err := s.holdSandboxSlot(ctx, tenantID)
+			if err != nil {
+				return err
+			}
+			defer release()
 			return s.sandboxLimiter.WithSandboxLock(ctx, tenantID, fn)
 		},
 		Crossed: func(ctx context.Context, before int64) {
@@ -48,6 +54,22 @@ func (s *RunService) sandboxLimit(tenantID string) *SandboxLimit {
 				s.logLimitEventFailed(ctx, err)
 			}
 		},
+	}
+}
+
+// holdSandboxSlot lets one provision of the tenant at a time on this replica reach the database lock. The lock
+// is a transaction that holds a pool connection while it waits, and a replace of a live pod holds it for as long
+// as the old pod takes to go, up to a minute. Without this, every concurrent provision of a limited tenant would
+// wait inside the pool and one tenant could use up the connections of the replica. A caller waits here with no
+// connection, and gives up with the context. The database lock still serializes the replicas.
+func (s *RunService) holdSandboxSlot(ctx context.Context, tenantID string) (release func(), err error) {
+	v, _ := s.sandboxSlots.LoadOrStore(tenantID, make(chan struct{}, 1))
+	slot := v.(chan struct{})
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("wait for the sandbox limit of the tenant: %w", context.Cause(ctx))
 	}
 }
 

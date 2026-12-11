@@ -68,7 +68,7 @@ type RunEnvironment struct {
 // An agent with none attached has the built-in default.
 func (s *RunService) agentEnvironments(ctx context.Context, at AgentType) ([]Environment, error) {
 	if len(at.Environments) == 0 {
-		return []Environment{DefaultEnvironment(s.cfg.DefaultEnvironmentSize, s.cfg.Brand.ProductName())}, nil
+		return []Environment{DefaultEnvironment(s.builtInSize(at.TenantID), s.cfg.Brand.ProductName())}, nil
 	}
 	envs, err := s.envs.ListEnvironmentsByIDs(ctx, at.TenantID, environmentIDs(at.Environments))
 	if err != nil {
@@ -78,6 +78,17 @@ func (s *RunService) agentEnvironments(ctx context.Context, at AgentType) ([]Env
 		return nil, fmt.Errorf("load environments: %w", ErrNotFound)
 	}
 	return envs, nil
+}
+
+// builtInSize is the size of the built-in default environment: the install's default size, lowered to the
+// tenant's sandbox size cap the way a saved environment's default is. The tenant cannot edit the built-in
+// environment, so an unclamped default above a low cap would refuse every sandbox of an agent that has none.
+func (s *RunService) builtInSize(tenantID string) EnvironmentSize {
+	size := s.cfg.DefaultEnvironmentSize
+	if c := sandboxSizeCap(s.tenantLimits, tenantID); c != nil {
+		size = size.clampedTo(EnvironmentSize{CPU: c.CPU, Memory: c.Memory, Disk: c.Disk})
+	}
+	return size
 }
 
 // pickEnvironment chooses the environment for a sandbox. The one with slug comes
