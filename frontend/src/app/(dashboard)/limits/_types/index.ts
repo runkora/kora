@@ -1,7 +1,8 @@
 import type { TenantConfiguredLimitsRaw, TenantLimitUsageRaw } from '@runkora/shared/api';
 
 /** The levels kora-agents reports: the highest threshold that use has reached of the limit. */
-export type LimitLevel = 0 | 50 | 80 | 100;
+const LEVELS = [0, 50, 80, 100] as const;
+export type LimitLevel = (typeof LEVELS)[number];
 
 /** One limit as the page shows it. */
 export interface LimitRow {
@@ -35,8 +36,6 @@ const KNOWN_LIMITS: ReadonlyArray<{ name: string; label: string; description: st
     description: 'Sandbox pods the tenant has at one time.',
   },
 ];
-
-const LEVELS: readonly LimitLevel[] = [0, 50, 80, 100];
 
 /** A level the page does not know reads as the highest known level at or below it. */
 function toLevel(level: number): LimitLevel {

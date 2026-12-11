@@ -3,7 +3,7 @@
 /**
  * @tier 3 — limits-scoped. Keeps the last usage that loaded. The route reloads every
  * USAGE_REFRESH_MS, and a reload that fails would otherwise replace the counts with an error. When
- * the failure is transient (a 5xx or a network error) the page keeps showing the last good counts
+ * the failure is transient (a 5xx, a 408, a 429 or a network error) the page keeps showing the last good counts
  * and adds a note instead. A failure that is not transient, such as an expired session or lost
  * access, drops the kept counts and shows the error alert, so a signed-out or no-longer-authorised
  * user does not keep reading old counts. A first load that fails has no counts to keep and shows
