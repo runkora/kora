@@ -302,3 +302,26 @@ func TestHandleSendMessage_PersonSwitchAppliesOnlyWhenDelivered(t *testing.T) {
 		})
 	}
 }
+
+// A Monitor task runs and the agent starts turns of its own: each one ends with
+// the task still running, so the run stays active however short the timeout.
+func TestDrain_OwnTurnWhileMonitorRunsKeepsRunActive(t *testing.T) {
+	reg, n := newRegistryFor(t, 40*time.Millisecond)
+	reg.workGrace = time.Minute
+	r := newWorkRunner()
+	r.work.Store(1) // the Monitor
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close(context.Background(), "run-1") })
+
+	endTurn(t, r.scriptRunner)
+	waitFor(t, "turn held", func() bool { _, evs := n.snapshot(); return len(evs) == 2 })
+	endTurn(t, r.scriptRunner) // a turn the agent starts itself
+	if completesWithin(n, 250*time.Millisecond) {
+		t.Fatal("the session closed while the Monitor ran")
+	}
+	if calls, _ := n.snapshot(); len(calls) != 0 {
+		t.Errorf("state calls = %v, want none: the run stays active", calls)
+	}
+}

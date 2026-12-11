@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -55,13 +56,46 @@ type emptyTurnGuard struct {
 	truncatedTool  string // the name of the first such call this turn
 	retryTool      string // the tool named in the retry prompt now being sent
 	retries        int    // turns retried for a lost tool input
+
+	// blankIsEmpty makes whitespace-only text no output, wherever it falls in
+	// the turn. It is set for a triggered run, which has no person to see the
+	// turn end.
+	blankIsEmpty bool
+	// last describes the turn that just ended, for the log.
+	last turnSummary
+}
+
+// turnSummary is what the guard saw of a turn that ended.
+type turnSummary struct {
+	output     bool
+	ended      bool
+	reprompted bool // the turn before it was re-prompted
+	verdict    emptyTurnVerdict
+}
+
+func (v emptyTurnVerdict) String() string {
+	switch v {
+	case emptyTurnOK:
+		return "ok"
+	case emptyTurnRetry:
+		return "retry"
+	case emptyTurnReprompt:
+		return "reprompt"
+	case emptyTurnFail:
+		return "fail"
+	case emptyTurnErrored:
+		return "errored"
+	}
+	return "unknown"
 }
 
 // observe records one event and returns the verdict at message_stop.
 func (g *emptyTurnGuard) observe(ev Event) emptyTurnVerdict {
 	switch ev.Type {
 	case EventTypeTextDelta, EventTypeTextBlock:
-		g.output = true
+		if !g.blankIsEmpty || !isBlankText(ev) {
+			g.output = true
+		}
 	case EventTypeToolUse:
 		g.observeToolUse(ev)
 	case EventTypeMessageComplete:
@@ -97,9 +131,23 @@ func (g *emptyTurnGuard) observeToolUse(ev Event) {
 	g.truncatedCalls[p.ID] = p.Name
 }
 
+// isBlankText reports a text event whose text is only whitespace. A model can
+// end a turn with an empty text block, which is no answer. A triggered run
+// counts such text as no output.
+func isBlankText(ev Event) bool {
+	var p struct {
+		Delta   string `json:"delta"`
+		Content string `json:"content"`
+	}
+	if json.Unmarshal(ev.Payload, &p) != nil {
+		return false
+	}
+	return strings.TrimSpace(p.Delta+p.Content) == ""
+}
+
 func (g *emptyTurnGuard) observeMessageComplete(ev Event) {
 	var p MessageCompletePayload
-	if json.Unmarshal(ev.Payload, &p) == nil && p.Text != "" {
+	if json.Unmarshal(ev.Payload, &p) == nil && p.Text != "" && (!g.blankIsEmpty || strings.TrimSpace(p.Text) != "") {
 		g.output = true
 	}
 }
@@ -134,6 +182,13 @@ func (g *emptyTurnGuard) confirmTruncatedCall(p ToolResultPayload) {
 }
 
 func (g *emptyTurnGuard) endTurn() emptyTurnVerdict {
+	v := g.decide()
+	g.last.verdict = v
+	return v
+}
+
+func (g *emptyTurnGuard) decide() emptyTurnVerdict {
+	g.last = turnSummary{output: g.output, ended: g.ended, reprompted: g.reprompted}
 	empty := !g.output && !g.ended
 	errored := g.runError && !g.output
 	truncated := g.truncated
@@ -189,7 +244,20 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 		s.held.Store(false)
 		s.activity.Add(1)
 	}
-	switch s.emptyTurns.observe(ev) {
+	s.emptyTurns.blankIsEmpty = s.triggered.Load()
+	verdict := s.emptyTurns.observe(ev)
+	if ev.Type == EventTypeMessageStop {
+		last := s.emptyTurns.last
+		reg.logger.Info(ctx, "Turn ended",
+			logging.Field{Key: "run_id", Value: s.runID},
+			logging.Field{Key: "verdict", Value: verdict.String()},
+			logging.Field{Key: "output", Value: last.output},
+			logging.Field{Key: "ended", Value: last.ended},
+			logging.Field{Key: "reprompted", Value: last.reprompted},
+			logging.Field{Key: "triggered", Value: s.triggered.Load()},
+		)
+	}
+	switch verdict {
 	case emptyTurnRetry:
 		tool := s.emptyTurns.retryTool
 		s.emptyTurns.retryTool = ""

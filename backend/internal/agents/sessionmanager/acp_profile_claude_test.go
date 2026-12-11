@@ -15,6 +15,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 func testClaudeProfile() *claudeProfile {
@@ -517,6 +518,28 @@ func TestClaudeProfile_BudgetDenialFromWire(t *testing.T) {
 	}
 }
 
+// A malformed SDK message is logged at Warn with its method and error, and its
+// params stay out of the log.
+func TestClaudeProfile_MalformedSDKMessageIsLogged(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		a.writeLine([]byte(`{"jsonrpc":"2.0","method":"_claude/sdkMessage","params":{"message":"secret-user-content"}}`))
+		a.respond(id, map[string]any{"stopReason": "end_turn"})
+	}
+	var buf syncBuffer
+	r := startACP(t, a, testClaudeProfile(), func(c *acpRunnerConfig) { c.Logger = logging.NewLoggerWithOutput(&buf) })
+	prompt(t, r, "go")
+	eventsUntilStop(t, r)
+	_ = r.Close()
+	out := buf.String()
+	if !strings.Contains(out, "Adapter message failed to decode") || !strings.Contains(out, claudeSDKMessageMethod) {
+		t.Errorf("decode failure not logged:\n%s", out)
+	}
+	if strings.Contains(out, "secret-user-content") {
+		t.Errorf("raw params in the log:\n%s", out)
+	}
+}
+
 func TestClaudeProfile_AdapterSignal(t *testing.T) {
 	p := testClaudeProfile()
 	sig := p.AdapterSignal(claudeSDK(`{"type":"system","subtype":"api_retry","attempt":2,"max_retries":10,"retry_delay_ms":559,"error_status":529,"error":"overloaded"}`))
@@ -526,6 +549,13 @@ func TestClaudeProfile_AdapterSignal(t *testing.T) {
 	sig = p.AdapterSignal(claudeSDK(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a","task_type":"local_bash"},{"task_id":"b","ambient":true}]}`))
 	if sig.InFlightWork == nil || *sig.InFlightWork != 1 {
 		t.Errorf("in-flight work = %v, want the one task that is not ambient", sig.InFlightWork)
+	}
+	sig = p.AdapterSignal(claudeSDK(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"ag1","task_type":"local_agent"},{"task_id":"m1","task_type":"monitor"}]}`))
+	if sig.InFlightWork == nil || *sig.InFlightWork != 2 || sig.Tasks != "ag1:local_agent,m1:monitor" {
+		t.Errorf("in-flight work = %v tasks = %q, want an async agent and a Monitor", sig.InFlightWork, sig.Tasks)
+	}
+	if sig := p.AdapterSignal(acpAdapterMessage{Method: claudeSDKMessageMethod, Params: json.RawMessage(`{"message":"not an object"}`)}); sig.Malformed == "" {
+		t.Error("an SDK message that fails to decode is not reported")
 	}
 	if !p.AdapterSignal(claudeSDK(`{"type":"result","subtype":"success"}`)).TurnEnded {
 		t.Error("a result does not end the turn")

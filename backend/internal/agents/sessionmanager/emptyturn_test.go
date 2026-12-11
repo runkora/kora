@@ -386,3 +386,98 @@ func TestDrain_FailedRepromptDoesNotCount(t *testing.T) {
 	}
 	_ = reg.Close(context.Background(), "run-1")
 }
+
+// blankTextTurn ends after a tool result with a text block of only whitespace.
+func blankTextTurn(t *testing.T) []Event {
+	return []Event{
+		ev(t, EventTypeToolUse, ToolUsePayload{ID: "t1", Name: "Write", Input: json.RawMessage(`{"file_path":"mk.py"}`)}),
+		ev(t, EventTypeToolResult, ToolResultPayload{ToolUseID: "t1"}),
+		ev(t, EventTypeTextDelta, TextDeltaPayload{Delta: "\n"}),
+		ev(t, EventTypeMessageComplete, MessageCompletePayload{Text: "\n"}),
+		ev(t, EventTypeMessageStop, nil),
+	}
+}
+
+// A triggered run that ends a turn with blank text after a tool result is
+// re-prompted once; a second such turn fails the run like any empty turn.
+func TestDrain_TriggeredBlankTextAfterToolResultRepromptsOnce(t *testing.T) {
+	reg, r, n := startEmptyTurnSession(t, true)
+	push(r, blankTextTurn(t))
+	waitFor(t, "the re-prompt", func() bool { return len(r.sentTexts()) == 1 })
+	if _, idles := n.snapshot(); idles != 0 {
+		t.Errorf("idle transitions after the re-prompt = %d, want 0", idles)
+	}
+
+	push(r, blankTextTurn(t))
+	select {
+	case failed := <-n.completed:
+		if !failed {
+			t.Error("the run completed without failing")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the second empty turn did not fail the run")
+	}
+	if sent := r.sentTexts(); !slices.Equal(sent, []string{emptyTurnPrompt}) {
+		t.Errorf("sent = %q, want one re-prompt", sent)
+	}
+	_ = reg.Close(context.Background(), "run-1")
+}
+
+// A person's run keeps the existing behaviour: blank text is a turn end.
+func TestDrain_PersonBlankTextAfterToolResultIsNotReprompted(t *testing.T) {
+	reg, r, n := startEmptyTurnSession(t, false)
+	push(r, blankTextTurn(t))
+	waitFor(t, "the run to idle", func() bool { _, idles := n.snapshot(); return idles == 1 })
+	if sent := r.sentTexts(); len(sent) != 0 {
+		t.Errorf("sent = %q, want no re-prompt", sent)
+	}
+	_ = reg.Close(context.Background(), "run-1")
+}
+
+func TestEmptyTurnGuard_BlankText(t *testing.T) {
+	for _, blank := range []bool{true, false} {
+		g := emptyTurnGuard{blankIsEmpty: blank}
+		var got emptyTurnVerdict
+		for _, e := range blankTextTurn(t) {
+			got = g.observe(e)
+		}
+		want := emptyTurnOK
+		if blank {
+			want = emptyTurnReprompt
+		}
+		if got != want {
+			t.Errorf("blankIsEmpty=%v: verdict = %v, want %v", blank, got, want)
+		}
+		if g.last.verdict != got || g.last.output == blank {
+			t.Errorf("blankIsEmpty=%v: last = %+v", blank, g.last)
+		}
+	}
+}
+
+// The turn-end log lines carry the guard verdict and the work check.
+func TestDrain_TurnEndIsLogged(t *testing.T) {
+	var buf syncBuffer
+	n := &emptyTurnNotifier{completed: make(chan bool, 1)}
+	reg := NewRegistry(logging.NewLoggerWithOutput(&buf), t.TempDir(), n, time.Minute, testBrand)
+	r := newScriptRunner()
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r, Triggered: true}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close(context.Background(), "run-1") })
+
+	push(r, blankTextTurn(t))
+	waitFor(t, "the re-prompt", func() bool { return len(r.sentTexts()) == 1 })
+	push(r, textTurn(t))
+	waitFor(t, "the run to idle", func() bool { _, idles := n.snapshot(); return idles == 1 })
+
+	out := buf.String()
+	for _, want := range []string{
+		`"message":"Turn ended"`, `"verdict":"reprompt"`, `"verdict":"ok"`,
+		`"output":false`, `"output":true`, `"ended":`, `"reprompted":true`, `"triggered":true`,
+		`"message":"Turn end work check"`, `"in_flight":0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("log lacks %s:\n%s", want, out)
+		}
+	}
+}
