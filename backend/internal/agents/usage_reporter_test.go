@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -131,7 +132,7 @@ type reporterFixture struct {
 func newReporter(t *testing.T, registry usageRegistry) *reporterFixture {
 	t.Helper()
 	f := &reporterFixture{counts: &fakeCounts{n: map[string]int64{}, fail: map[string]bool{}}, status: &fakeStatus{}, now: usageStart}
-	f.reporter = NewUsageReporter(registry, f.counts.counters(), f.status, logging.NewLoggerWithOutput(io.Discard))
+	f.reporter = NewUsageReporter(registry, f.counts.counters(), f.status, nil, logging.NewLoggerWithOutput(io.Discard))
 	f.reporter.now = func() time.Time { return f.now }
 	return f
 }
@@ -489,6 +490,62 @@ func TestUsageReporterBoundsTheStatusCalls(t *testing.T) {
 			f.pass()
 			if len(f.status.patches) != 0 {
 				t.Errorf("patches = %+v, want none from a hung status call", f.status.patches)
+			}
+		})
+	}
+}
+
+// usageLockFake grants or refuses the reporter lock and records its release.
+type usageLockFake struct {
+	grant    bool
+	released atomic.Bool
+}
+
+func (l *usageLockFake) TryLock(ctx context.Context, _ string) (context.Context, func(), bool, error) {
+	if !l.grant {
+		return nil, nil, false, nil
+	}
+	return ctx, func() { l.released.Store(true) }, true, nil
+}
+
+// A replica that does not hold the lock reports nothing, and the holder reports and gives the lock up when it ends.
+func TestUsageReporterReportsOnlyWhileHoldingTheLock(t *testing.T) {
+	for _, grant := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lock granted %v", grant), func(t *testing.T) {
+			f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+			f.counts.n = map[string]int64{limits.Agents: 5}
+			lock := &usageLockFake{grant: grant}
+			f.reporter.locker = lock
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				f.reporter.reportWhileHeld(ctx)
+			}()
+			if !grant {
+				<-done
+			} else {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					f.status.mu.Lock()
+					n := len(f.status.patches)
+					f.status.mu.Unlock()
+					if n > 0 {
+						break
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+				cancel()
+				<-done
+			}
+			f.status.mu.Lock()
+			defer f.status.mu.Unlock()
+			if got := len(f.status.patches) > 0; got != grant {
+				t.Errorf("reported = %v, want %v", got, grant)
+			}
+			if lock.released.Load() != grant {
+				t.Errorf("released = %v, want %v", lock.released.Load(), grant)
 			}
 		})
 	}

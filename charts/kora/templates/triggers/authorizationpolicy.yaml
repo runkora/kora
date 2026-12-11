@@ -49,7 +49,9 @@ spec:
             paths: ["/api/v1/internal/declared/*"]
     # kora-agents reads the tenant's trigger count for the usage status of its
     # KoraTenant, and reaches only the usage count endpoints. It is not in the
-    # blanket list above: that list reaches every triggers route.
+    # blanket list above: that list reaches every triggers route. A DENY policy
+    # (authorizationpolicy-usage.yaml) refuses every other caller of those
+    # endpoints, the kora MCP's /run/{run_id} prefixed requests included.
     - from:
         - source:
             principals:

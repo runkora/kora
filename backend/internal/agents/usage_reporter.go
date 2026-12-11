@@ -59,6 +59,7 @@ type UsageReporter struct {
 	// triggers and roles from the services that own them.
 	counters map[string]limits.Counter
 	status   usageStatus
+	locker   usageLocker
 	logger   logging.Logger
 	now      func() time.Time
 	// countTimeout bounds one count, and statusTimeout bounds one status read or patch.
@@ -71,13 +72,60 @@ type UsageReporter struct {
 	empty   map[string]time.Time
 }
 
-// NewUsageReporter builds a reporter. Start runs it.
-func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, logger logging.Logger) *UsageReporter {
-	return &UsageReporter{tenants: tenants, counters: counters, status: status, logger: logger, now: time.Now, countTimeout: usageCountTimeout, statusTimeout: usageStatusTimeout, empty: map[string]time.Time{}}
+// usageLockKey names the advisory lock that admits one reporting replica at a time.
+const usageLockKey = "kora_agents_usage_reporter"
+
+// usageLocker takes a session-level advisory lock. held ends when the lock is lost.
+type usageLocker interface {
+	TryLock(ctx context.Context, key string) (held context.Context, release func(), ok bool, err error)
 }
 
-// Start reports every usageReportInterval until ctx ends. It runs a pass at once.
+// NewUsageReporter builds a reporter. Start runs it. A non-nil locker lets one replica report at a time: the
+// others wait and take over within a pass interval when the holder's lock is lost. A nil locker reports on
+// every call to Start.
+func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, locker usageLocker, logger logging.Logger) *UsageReporter {
+	return &UsageReporter{tenants: tenants, counters: counters, status: status, locker: locker, logger: logger, now: time.Now, countTimeout: usageCountTimeout, statusTimeout: usageStatusTimeout, empty: map[string]time.Time{}}
+}
+
+// Start reports every usageReportInterval until ctx ends. A replica that holds the lock runs a pass at once.
+// Merge patches of equal values are harmless, so a moment with two writers during a handover costs a repeated
+// patch and nothing more.
 func (u *UsageReporter) Start(ctx context.Context) {
+	if u.locker == nil {
+		u.reportWhile(ctx)
+		return
+	}
+	ticker := time.NewTicker(usageReportInterval)
+	defer ticker.Stop()
+	for {
+		u.reportWhileHeld(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// reportWhileHeld takes the lock and reports until the lock or ctx is lost. A replica that does not get
+// the lock returns and tries again at the next interval.
+func (u *UsageReporter) reportWhileHeld(ctx context.Context) {
+	held, release, ok, err := u.locker.TryLock(ctx, usageLockKey)
+	if err != nil {
+		if ctx.Err() == nil {
+			u.logger.Warn(ctx, "usage.lock_failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		return
+	}
+	if !ok {
+		return
+	}
+	defer release()
+	u.reportWhile(held)
+}
+
+// reportWhile runs a pass at once and then one every usageReportInterval until ctx ends.
+func (u *UsageReporter) reportWhile(ctx context.Context) {
 	ticker := time.NewTicker(usageReportInterval)
 	defer ticker.Stop()
 	for {

@@ -68,6 +68,9 @@ rules:
     verbs: ["get"]
   # kora-agents writes the tenant's use of each limit into status.usage
   # (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+  # Kubernetes RBAC cannot limit a patch to one status field, and resourceNames
+  # cannot list tenants that do not exist yet, so the grant covers the whole
+  # status of every tenant. The decision keeps it with kora-agents alone.
   - apiGroups: ["runkora.io"]
     resources: ["koratenants/status"]
     verbs: ["patch"]

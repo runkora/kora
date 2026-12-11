@@ -118,7 +118,8 @@ func TestChartAgentsClusterRolePatchesKoraTenantStatus(t *testing.T) {
 type authPolicyRule struct {
 	From []struct {
 		Source struct {
-			Principals []string `json:"principals"`
+			Principals    []string `json:"principals"`
+			NotPrincipals []string `json:"notPrincipals"`
 		} `json:"source"`
 	} `json:"from"`
 	To []struct {
@@ -165,9 +166,18 @@ func (r authPolicyRule) ruleAdmits(principal string) bool {
 // allow-list admits kora-agents to the usage count path only: a rule that lists it beside the blanket
 // callers would let it reach every triggers route.
 func TestChartUsageCountCallers(t *testing.T) {
-	out := renderChart(t, "platform:\n  spiffe:\n    enabled: true\n")
-	if !strings.Contains(out, "name: kora-policy-service-usage-counts") || !strings.Contains(out, "/api/v1/internal/usage/*") {
-		t.Error("the policy-service usage count AuthorizationPolicy is not rendered")
+	// A request through the kora MCP carries a /run/{run_id} prefix that the services strip, so the deny rule names
+	// the suffix form of each count path as well.
+	for app, name := range map[string]string{"kora-policy-service": "roles", "kora-triggers": "triggers"} {
+		rules := authPolicyRules(t, app+"-usage-counts")
+		want := []string{"/api/v1/internal/usage/*", "*/api/v1/internal/usage/" + name}
+		if len(rules) != 1 || len(rules[0].To) != 1 || !slices.Equal(rules[0].To[0].Operation.Paths, want) {
+			t.Errorf("%s usage count rules = %+v, want one rule on paths %v", app, rules, want)
+			continue
+		}
+		if np := rules[0].From[0].Source.NotPrincipals; len(np) != 1 || !strings.HasSuffix(np[0], "/system/kora-agents") {
+			t.Errorf("%s usage count rule refuses all but %v, want kora-agents", app, np)
+		}
 	}
 
 	const agents = "/system/kora-agents"
