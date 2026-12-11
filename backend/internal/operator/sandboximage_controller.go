@@ -276,6 +276,17 @@ func (r *SandboxImageReconciler) dockerConfigs(ctx context.Context, img *si.Sand
 	return out, nil
 }
 
+// appliedPlacement is the tenant placement the operator applies: none when the
+// tenant declares none or placementRefusal rejects it. The registry and the pools
+// drop a refused placement the same way, and applying it to the warmer would make
+// the API server reject the DaemonSet on every pass.
+func appliedPlacement(tenant *KoraTenant) declarative.Placement {
+	if tenant == nil || tenant.Spec.Placement == nil || placementRefusal(tenant.Spec.Placement) != "" {
+		return declarative.Placement{}
+	}
+	return *tenant.Spec.Placement
+}
+
 // reconcileWarmer keeps a DaemonSet pulling the image when it is marked warm.
 func (r *SandboxImageReconciler) reconcileWarmer(ctx context.Context, img *si.SandboxImage) error {
 	if !img.Spec.Warm {
@@ -286,10 +297,7 @@ func (r *SandboxImageReconciler) reconcileWarmer(ctx context.Context, img *si.Sa
 	if err != nil {
 		return err
 	}
-	var placement declarative.Placement
-	if tenant != nil && tenant.Spec.Placement != nil {
-		placement = *tenant.Spec.Placement
-	}
+	placement := appliedPlacement(tenant)
 	if !placement.WarmingEnabled() {
 		setCondition(img, si.ConditionWarm, metav1.ConditionFalse, reasonWarmDisabled, "the tenant's placement.warming.enabled is false")
 		return r.deleteWarmer(ctx, img)
