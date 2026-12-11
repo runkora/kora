@@ -196,7 +196,7 @@ When the session layer interrupts or the subprocess exits, `session.completeDrai
 
 ## Container Requirements
 
-Codex ships **musl-only** Linux binaries (`codex-x86_64-unknown-linux-musl`, `codex-aarch64-unknown-linux-musl`) — statically linked, no glibc dependency. These run on the existing `node:22-alpine` base without modification. The binary is pinned at `CODEX_VERSION=0.142.1` and downloaded from GitHub release assets at image build time. No base image change is required.
+Codex ships **musl-only** Linux binaries (`codex-x86_64-unknown-linux-musl`, `codex-aarch64-unknown-linux-musl`) — statically linked, no glibc dependency. These run on the existing `node:22-alpine` base without modification. The binary is pinned at `CODEX_VERSION=0.172.0` and downloaded from the npm registry's per-platform `@openai/codex` package at image build time. No base image change is required.
 
 ---
 

@@ -21,13 +21,13 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 	}
 	got := string(data)
 	first := strings.Index(got, "\n[")
-	for _, key := range []string{`sandbox_mode = "danger-full-access"`, `approval_policy = "never"`} {
+	for _, key := range []string{`sandbox_mode = "danger-full-access"`, `approval_policy = "never"`, `model_catalog_json = "/etc/codex/models.json"`} {
 		if i := strings.Index(got, key); i < 0 || i > first {
 			t.Errorf("%q missing or not top-level:\n%s", key, got)
 		}
 	}
 	features := got[strings.Index(got, "[features]"):]
-	for _, key := range []string{"unified_exec = false", "shell_snapshot = false"} {
+	for _, key := range []string{"shell_tool = true", "shell_snapshot = false"} {
 		if !strings.Contains(features, key) {
 			t.Errorf("[features] lacks %q", key)
 		}

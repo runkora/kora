@@ -1,0 +1,9 @@
+# Managed requirements for Codex, read from /etc/codex/requirements.toml. Since
+# codex 0.172 only a managed requirement can turn unified exec off; config.toml's
+# features.unified_exec is ignored. Unified exec runs a persistent shell session
+# whose startup script names the resolved shell by path, which means nothing once
+# kora-shell forwards the command into the sandbox. With it off, Codex's
+# exec_command runs one self-contained command per call, the shape kora-shell
+# implements (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+[features]
+unified_exec = false
