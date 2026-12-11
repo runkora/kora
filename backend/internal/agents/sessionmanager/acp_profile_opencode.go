@@ -135,10 +135,15 @@ func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpTool
 var _ acpProfile = (*openCodeProfile)(nil)
 
 // openCodeOfflineEnv turns off OpenCode's own calls home: the models.dev
-// catalog and update checks. The config turns sharing off.
+// catalog, update checks, sharing, provider auth plugins and LSP downloads.
+// OpenCode 2 reads only the first two; the config turns sharing off. The rest
+// stay in case a later release reads them again.
 var openCodeOfflineEnv = []string{
 	"OPENCODE_DISABLE_MODELS_FETCH=1",
 	"OPENCODE_DISABLE_AUTOUPDATE=1",
+	"OPENCODE_DISABLE_SHARE=1",
+	"OPENCODE_DISABLE_DEFAULT_PLUGINS=1",
+	"OPENCODE_DISABLE_LSP_DOWNLOAD=1",
 }
 
 // openCodeWorkspaceEnv stops OpenCode loading config, plugins and tools from the

@@ -92,15 +92,23 @@ RUN case "$TARGETARCH" in \
 
 # ── Agent CLI stage ───────────────────────────────────────────────────────────
 # The claude and opencode CLIs from the lockfile in cmd/session-manager/agent-clis, so every
-# build gets the same versions. npm installs each one's native binary for the target, and
-# only those binaries reach the runtime image. Validate the opencode ACP protocol on upgrade.
+# build gets the same versions. npm installs each one's per-platform packages for the target,
+# and only the musl binaries reach the runtime image. Install scripts are skipped: both
+# packages' postinstall picks a binary from the build host's CPU, and OpenCode's can run npm.
+# Validate the opencode ACP protocol on upgrade.
 FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS agent-clis
+ARG TARGETARCH
 COPY cmd/session-manager/agent-clis/package.json cmd/session-manager/agent-clis/package-lock.json /src/
-RUN cd /src && \
-    npm ci --omit=dev && \
+RUN case "$TARGETARCH" in \
+      amd64) arch=x64 ;; \
+      arm64) arch=arm64 ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2 && exit 1 ;; \
+    esac && \
+    cd /src && \
+    npm ci --omit=dev --ignore-scripts && \
     mkdir /out && \
-    cp node_modules/@anthropic-ai/claude-code/bin/claude.exe /out/claude && \
-    cp node_modules/@opencode/cli/bin/opencode.exe /out/opencode
+    cp "node_modules/@anthropic-ai/claude-code-linux-${arch}-musl/claude" /out/claude && \
+    cp "node_modules/@opencode/cli-linux-${arch}-musl/bin/opencode" /out/opencode
 
 # ── Codex stage ───────────────────────────────────────────────────────────────
 # Codex (musl-only statically linked binary; runs on Alpine without glibc) from the
