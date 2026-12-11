@@ -166,7 +166,7 @@ A claim that placement cannot place keeps its charge when no pod, agent total or
 
 Each claim ranks every due pending run of every tenant under one lock. On a scratch database it took 17 to 46 ms with 20,000 pending runs, 140 to 215 ms with 200,000 and 275 to 360 ms with 400,000. Past a few hundred thousand pending runs, several replicas can hold the lock long enough that a claim waits out its 2 second lock timeout, skips the tick and logs it. See [Appendix: Claim Cost](../adr/2026-12-07-weighted-fair-run-claiming.md#appendix-claim-cost).
 
-The stale-run reaper fails an unclaimed pending run after the stale window. A pending unclaimed run of a tenant at its `concurrentRuns` limit is not reaped and stays queued until a place frees. The same holds for one minute after a run of that tenant ends. Runs held by an agent's own `max_concurrent_runs`, runs of a tenant below its limit and runs of a tenant with no limit are reaped on the stale window.
+The stale-run reaper fails an unclaimed pending run after the stale window. A pending unclaimed run of a tenant at its `concurrentRuns` limit is not reaped and stays queued until a place frees. The same holds for one minute after a claimed run of that tenant ends. Runs held by an agent's own `max_concurrent_runs`, runs of a tenant below its limit and runs of a tenant with no limit are reaped on the stale window.
 
 A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 
