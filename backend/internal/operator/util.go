@@ -2,10 +2,15 @@ package operator
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/runkora/kora/backend/internal/platform/claimbinding"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 )
 
 // tenantNamespace returns spec.namespace, or kora-tenant-<name> if unset.
@@ -82,6 +87,26 @@ func emailDomainConflict(tenant *KoraTenant, tenants []KoraTenant) string {
 		}
 		if d := claimbinding.Overlap(mine, claimTenant(other)); d != "" {
 			return fmt.Sprintf("email domain %q belongs to tenant %q, which does not share it through claimBinding", d, other.Name)
+		}
+	}
+	return ""
+}
+
+// placementRefusal says why a tenant's placement cannot be applied, or returns
+// "". A node selector key or value that is not a valid label would make the
+// API server refuse every pool Deployment and sandbox pod of the tenant, so
+// the registry leaves the placement out and the tenant keeps the install-wide
+// one. The CRD bounds sizes; only the label syntax needs a check here.
+func placementRefusal(p *declarative.Placement) string {
+	if p == nil {
+		return ""
+	}
+	for _, k := range slices.Sorted(maps.Keys(p.NodeSelector)) {
+		if errs := validation.IsQualifiedName(k); len(errs) > 0 {
+			return fmt.Sprintf("nodeSelector key %q is not a valid label key: %s", k, errs[0])
+		}
+		if errs := validation.IsValidLabelValue(p.NodeSelector[k]); len(errs) > 0 {
+			return fmt.Sprintf("nodeSelector value %q of key %q is not a valid label value: %s", p.NodeSelector[k], k, errs[0])
 		}
 	}
 	return ""

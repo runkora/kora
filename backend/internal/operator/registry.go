@@ -132,6 +132,10 @@ func (r *TenantRegistry) buildRegistryYAML(tenants []KoraTenant) (string, error)
 		if len(scopes) == 0 {
 			scopes = []string{"openid", "profile", "email"}
 		}
+		placement := t.Spec.Placement
+		if placementRefusal(placement) != "" {
+			placement = nil
+		}
 		entries = append(entries, registryEntry{
 			ID:          t.Name,
 			Namespace:   tenantNamespace(t),
@@ -150,7 +154,7 @@ func (r *TenantRegistry) buildRegistryYAML(tenants []KoraTenant) (string, error)
 			NamespaceRefused: namespaceConflict(t, tenants) != "",
 			Events:           t.Spec.Events,
 			Limits:           t.Spec.Limits,
-			Placement:        t.Spec.Placement,
+			Placement:        placement,
 			Scheduling:       t.Spec.Scheduling,
 		})
 	}

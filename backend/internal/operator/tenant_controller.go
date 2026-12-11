@@ -160,6 +160,7 @@ func (r *TenantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 	_ = r.setTenantCondition(ctx, tenant, ConditionRegistryUpdated, metav1.ConditionTrue,
 		"Synced", "kora-tenants ConfigMap updated")
+	r.reportPlacement(ctx, tenant)
 
 	// Steps 3-7: per-tenant resource ensure-steps. Each follows the same
 	// failure shape: log, degrade, requeue. They're collapsed into a
@@ -812,4 +813,19 @@ func hasRequiredLabels(actual, required map[string]string) bool {
 type reconcileStep struct {
 	name string
 	run  func(ctx context.Context) error
+}
+
+// reportPlacement records in the PlacementValid condition whether the registry
+// carries the tenant's placement. An invalid one is left out of it.
+func (r *TenantReconciler) reportPlacement(ctx context.Context, tenant *KoraTenant) {
+	refusal := placementRefusal(tenant.Spec.Placement)
+	if refusal == "" {
+		_ = r.setTenantCondition(ctx, tenant, ConditionPlacementValid, metav1.ConditionTrue, "Valid", "placement is valid or unset")
+		return
+	}
+	r.Logger.Warn(ctx, "leaving tenant placement out of the registry",
+		logging.Field{Key: "tenant", Value: tenant.Name},
+		logging.Field{Key: "reason", Value: refusal},
+	)
+	_ = r.setTenantCondition(ctx, tenant, ConditionPlacementValid, metav1.ConditionFalse, "InvalidPlacement", refusal)
 }

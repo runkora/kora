@@ -255,18 +255,30 @@ spec:
                   nodeSelector:
                     additionalProperties:
                       type: string
-                    description: NodeSelector selects the nodes the tenant's pods
-                      may run on.
+                    description: |-
+                      NodeSelector selects the nodes the tenant's pods may run on. The CRD
+                      bounds the size of each key and value; the operator checks that they
+                      are valid label keys and values and reports a refusal in the tenant's
+                      PlacementValid condition.
+                    maxProperties: 32
                     type: object
+                    x-kubernetes-validations:
+                    - message: nodeSelector keys must be 1 to 317 characters and values
+                        at most 63.
+                      rule: self.all(k, size(k) > 0 && size(k) <= 317 && size(self[k])
+                        <= 63)
                   poolSize:
                     description: PoolSize is the number of pool pods kept for the
                       tenant's agents.
                     format: int32
+                    maximum: 1000
                     minimum: 0
                     type: integer
                   tolerations:
-                    description: Tolerations let the tenant's pods run on tainted
-                      nodes.
+                    description: |-
+                      Tolerations let the tenant's pods run on tainted nodes. Each one names
+                      a key: a toleration with no key would tolerate every taint, including
+                      the taints that reserve nodes for other tenants.
                     items:
                       description: |-
                         The pod this Toleration is attached to tolerates any taint that matches
@@ -304,7 +316,11 @@ spec:
                             If the operator is Exists, the value should be empty, otherwise just a regular string.
                           type: string
                       type: object
+                    maxItems: 32
                     type: array
+                    x-kubernetes-validations:
+                    - message: every toleration must set a key.
+                      rule: self.all(t, has(t.key) && size(t.key) > 0)
                   warming:
                     description: Warming configures the sandbox image warmers of the
                       tenant.
