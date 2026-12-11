@@ -217,7 +217,7 @@ func requirePlatformURLs(policyServiceURL, eventsURL, triggersURL string) error 
 		{"platform.triggersURL", triggersURL},
 	} {
 		if u.value == "" {
-			return fmt.Errorf("%s is required: %w", u.key, errPlatformURLRequired)
+			return fmt.Errorf("%s: %w", u.key, errPlatformURLRequired)
 		}
 	}
 	return nil

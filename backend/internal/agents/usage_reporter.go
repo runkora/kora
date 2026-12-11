@@ -179,8 +179,8 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	}
 	patchCtx, cancelPatch := context.WithTimeout(ctx, u.statusTimeout)
 	defer cancelPatch()
-	// A tenant without a KoraTenant has no status to write, so there is nothing to report.
-	if err := u.status.PatchTenantUsage(patchCtx, tenantID, next, remove); err != nil && !apierrors.IsNotFound(err) {
+	// A tenant without a KoraTenant, or a cluster without the CRD, has no status to write, so there is nothing to report.
+	if err := u.status.PatchTenantUsage(patchCtx, tenantID, next, remove); err != nil && !apierrors.IsNotFound(err) && !isNoKindMatchError(err) {
 		return err
 	}
 	return nil
@@ -216,12 +216,14 @@ func (u *UsageReporter) countAll(ctx context.Context, tenantID string, wanted ma
 }
 
 // usageNeedsWrite reports whether next differs from current in a value, a limit or a
-// level, or whether an entry has gone usageHeartbeat without a write. An entry that is
-// in next and not in current is a change.
+// level, or whether an entry is due its heartbeat write. The heartbeat is due half a
+// pass early: a pass that comes a little before the minute is up would otherwise leave
+// the entry for the next one, and the status would go a pass longer than usageHeartbeat
+// unwritten. An entry that is in next and not in current is a change.
 func usageNeedsWrite(current, next map[string]limits.Usage, now time.Time) bool {
 	for name, n := range next {
 		c, ok := current[name]
-		if !ok || c.Used != n.Used || c.Limit != n.Limit || c.Level != n.Level || now.Sub(c.UpdatedAt) >= usageHeartbeat {
+		if !ok || c.Used != n.Used || c.Limit != n.Limit || c.Level != n.Level || now.Sub(c.UpdatedAt) >= usageHeartbeat-usageReportInterval/2 {
 			return true
 		}
 	}
