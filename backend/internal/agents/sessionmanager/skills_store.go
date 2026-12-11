@@ -2,8 +2,6 @@ package sessionmanager
 
 import (
 	"context"
-	"crypto/sha1" // #nosec G505 -- Git names a blob by its SHA-1; it is an ID, not a security check.
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +13,7 @@ import (
 	"time"
 
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -31,9 +30,11 @@ const (
 	sweepEvery = time.Hour
 )
 
-// blobFetcher reads the files of a run's skills by blob SHA. The skills-service client implements it.
+// blobFetcher reads the files of a run's skills by blob SHA, after
+// skills-service checks the run may use their bundles. The skills-service
+// client implements it.
 type blobFetcher interface {
-	FetchBlobs(ctx context.Context, req skillsclient.BlobsRequest) (map[string]string, error)
+	FetchBlobs(ctx context.Context, runID string, req skillsclient.BlobsRequest) (map[string]string, error)
 }
 
 // skillStore holds the files of the skills this pod's runs started with, by
@@ -59,46 +60,38 @@ var (
 	errNoFetcher = errors.New("no skills-service to fetch skill files from")
 )
 
-// agentKey admits an agent type ID as one path segment.
+// agentKey admits an agent slug as one path segment.
 var agentKey = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
-// prepare returns the skills a run starts with, every file in the store, and
-// those of them started from the agent's last skills. A run whose skills
-// skills-service could not resolve starts with the agent's last skills when
-// the store holds their files.
-func (st *skillStore) prepare(ctx context.Context, agentID string, skills []SessionSkill, unavailable bool) (deliver, stale []SessionSkill, err error) {
-	if len(skills) == 0 && !unavailable {
-		return nil, nil, nil
-	}
+// prepare returns the skills run runID of the agent with slug agentSlug
+// starts with, every file in the store, and those of them started from the
+// agent's last skills. A run whose skills skills-service could not resolve
+// starts with the agent's last skills when the store holds their files. Any
+// other run keeps its skills, none included, as the agent's last skills.
+func (st *skillStore) prepare(ctx context.Context, runID, agentSlug string, skills []SessionSkill, unavailable bool) (deliver, stale []SessionSkill, err error) {
 	st.sweep(ctx)
-	if unavailable && len(skills) == 0 {
-		last := st.last(agentID)
+	if unavailable {
+		last := st.last(agentSlug)
 		if len(last) > 0 && st.holds(last) {
 			return last, last, nil
 		}
 		return nil, nil, nil
 	}
-	if len(skills) == 0 {
-		return nil, nil, nil
-	}
 	// A skill the runner would not write needs no files.
 	valid := slices.DeleteFunc(slices.Clone(skills), func(s SessionSkill) bool { return s.Check() != nil })
-	if err := st.fillMissing(ctx, valid); err != nil {
+	if err := st.fetchFiles(ctx, runID, valid); err != nil {
 		return nil, nil, err
 	}
-	if err := st.saveLast(agentID, skills); err != nil {
-		st.logger.Warn(ctx, "failed to keep the agent's last skills", logging.Field{Key: "agent_type_id", Value: agentID}, logging.Field{Key: "error", Value: err.Error()})
+	if err := st.saveLast(agentSlug, skills); err != nil {
+		st.logger.Warn(ctx, "failed to keep the agent's last skills", logging.Field{Key: "agent_slug", Value: agentSlug}, logging.Field{Key: "error", Value: err.Error()})
 	}
 	return skills, nil, nil
 }
 
-// blobID is a Git blob SHA-1 in lowercase hex, the only name a stored file has.
-var blobID = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
 // blobPath is where the store keeps f, or "" for a SHA that is not a blob ID,
 // which no read or write can then use.
 func (st *skillStore) blobPath(f SkillFile) string {
-	if !blobID.MatchString(f.SHA) {
+	if !gitblob.ID.MatchString(f.SHA) {
 		return ""
 	}
 	return filepath.Join(st.dir, f.SHA)
@@ -110,7 +103,7 @@ func (st *skillStore) holds(skills []SessionSkill) bool {
 	for _, s := range skills {
 		for _, f := range s.Files {
 			data, err := os.ReadFile(st.blobPath(f))
-			if err != nil || gitBlobSHA(data) != f.SHA {
+			if err != nil || gitblob.SHA(data) != f.SHA {
 				return false
 			}
 		}
@@ -118,16 +111,29 @@ func (st *skillStore) holds(skills []SessionSkill) bool {
 	return true
 }
 
-// fillMissing fetches the files of skills the store lacks in one call, checks
-// each against its blob SHA and writes it.
-func (st *skillStore) fillMissing(ctx context.Context, skills []SessionSkill) error {
+// fetchFiles asks skills-service, in one call, for the files of skills the
+// store lacks, checks each against its blob SHA and writes it. The call names
+// every skill and its bundles even when the store holds all their files, so
+// skills-service checks at each run start that the run may use them.
+func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []SessionSkill) error {
+	if len(skills) == 0 {
+		return nil
+	}
+	if st.fetch == nil {
+		return errNoFetcher
+	}
 	st.fill.Lock()
 	defer st.fill.Unlock()
-	var req skillsclient.BlobsRequest
+	req := skillsclient.BlobsRequest{Bundles: []string{}, Skills: []skillsclient.BlobSkill{}}
 	var missing []SkillFile
 	seen := map[string]bool{}
 	for _, s := range skills {
-		want := skillsclient.BlobSkill{Marketplace: s.Marketplace, Commit: s.Commit, Path: s.Path}
+		for _, b := range s.Bundles {
+			if !slices.Contains(req.Bundles, b) {
+				req.Bundles = append(req.Bundles, b)
+			}
+		}
+		want := skillsclient.BlobSkill{Marketplace: s.Marketplace, Commit: s.Commit, Path: s.Path, SHAs: []string{}}
 		for _, f := range s.Files {
 			if seen[st.blobPath(f)] || st.holds([]SessionSkill{{Files: []SkillFile{f}}}) {
 				continue
@@ -136,17 +142,9 @@ func (st *skillStore) fillMissing(ctx context.Context, skills []SessionSkill) er
 			missing = append(missing, f)
 			want.SHAs = append(want.SHAs, f.SHA)
 		}
-		if len(want.SHAs) > 0 {
-			req.Skills = append(req.Skills, want)
-		}
+		req.Skills = append(req.Skills, want)
 	}
-	if len(missing) == 0 {
-		return nil
-	}
-	if st.fetch == nil {
-		return errNoFetcher
-	}
-	blobs, err := st.fetch.FetchBlobs(ctx, req)
+	blobs, err := st.fetch.FetchBlobs(ctx, runID, req)
 	if err != nil {
 		return fmt.Errorf("fetch skill files: %w", err)
 	}
@@ -155,7 +153,7 @@ func (st *skillStore) fillMissing(ctx context.Context, skills []SessionSkill) er
 	}
 	for _, f := range missing {
 		data := []byte(blobs[f.SHA])
-		if gitBlobSHA(data) != f.SHA {
+		if gitblob.SHA(data) != f.SHA {
 			return fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 		}
 		if err := st.write(f, data); err != nil {
@@ -189,18 +187,18 @@ func (st *skillStore) write(f SkillFile, data []byte) error {
 	return nil
 }
 
-// lastPath is where the store keeps the last skills of agentID, or "" for an
-// ID that is not one path segment.
-func (st *skillStore) lastPath(agentID string) string {
-	if !agentKey.MatchString(agentID) {
+// lastPath is where the store keeps the last skills of agentSlug, or "" for a
+// slug that is not one path segment.
+func (st *skillStore) lastPath(agentSlug string) string {
+	if !agentKey.MatchString(agentSlug) {
 		return ""
 	}
-	return filepath.Join(st.dir, "agents", agentID+".json")
+	return filepath.Join(st.dir, "agents", agentSlug+".json")
 }
 
-// last returns the last skills agentID received, if the store kept them.
-func (st *skillStore) last(agentID string) []SessionSkill {
-	p := st.lastPath(agentID)
+// last returns the last skills agentSlug received, if the store kept them.
+func (st *skillStore) last(agentSlug string) []SessionSkill {
+	p := st.lastPath(agentSlug)
 	if p == "" {
 		return nil
 	}
@@ -215,9 +213,10 @@ func (st *skillStore) last(agentID string) []SessionSkill {
 	return skills
 }
 
-// saveLast keeps skills as the last skills agentID received.
-func (st *skillStore) saveLast(agentID string, skills []SessionSkill) error {
-	p := st.lastPath(agentID)
+// saveLast keeps skills as the last skills agentSlug received, through a
+// temporary file of its own so concurrent run starts never share one.
+func (st *skillStore) saveLast(agentSlug string, skills []SessionSkill) error {
+	p := st.lastPath(agentSlug)
 	if p == "" {
 		return nil
 	}
@@ -225,14 +224,24 @@ func (st *skillStore) saveLast(agentID string, skills []SessionSkill) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), p)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // sweep removes, at most once a sweepEvery, the files no last manifest lists
@@ -276,12 +285,4 @@ func (st *skillStore) listed() map[string]bool {
 		}
 	}
 	return listed
-}
-
-// gitBlobSHA is the Git object ID of a file with content data.
-func gitBlobSHA(data []byte) string {
-	h := sha1.New() // #nosec G401 -- Git names a blob by its SHA-1.
-	fmt.Fprintf(h, "blob %d\x00", len(data))
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
 }

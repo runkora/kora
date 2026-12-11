@@ -154,4 +154,6 @@ type crawlFailure struct {
 	// Transient marks an outage, timeout or rate limit, during which a stale
 	// list may still be served.
 	Transient bool `json:"transient,omitempty"`
+	// OverBudget marks a commit past the tenant's skill storage budget.
+	OverBudget bool `json:"overBudget,omitempty"`
 }

@@ -298,29 +298,6 @@ func TestCache_TenantIsolation(t *testing.T) {
 	}
 }
 
-// The blobs given to an agent are kept per tenant and agent, for the content TTL.
-func TestCache_AgentBlobs(t *testing.T) {
-	ctx := context.Background()
-	cache, fake := newTestCache(t, time.Minute)
-	if err := cache.RecordAgentBlobs(ctx, "tenant-a", "bot", []string{testForms.SHA}); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		tenant, agent string
-		want          bool
-	}{{"tenant-a", "bot", true}, {"tenant-a", "other-bot", false}, {"tenant-b", "bot", false}} {
-		got, err := cache.AgentHasBlobs(ctx, tc.tenant, tc.agent, []string{testForms.SHA, "missing"})
-		if err != nil || !slices.Equal(got, []bool{tc.want, false}) {
-			t.Errorf("%s/%s = %v, %v, want [%v false]", tc.tenant, tc.agent, got, err, tc.want)
-		}
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if got := fake.ttls["skills:tenant-a:agent:bot:blobs"]; got != contentTTL {
-		t.Errorf("agent blobs TTL = %v, want %v", got, contentTTL)
-	}
-}
-
 // One replica takes an ingest lock at a time, until it releases it.
 func TestCache_Lock(t *testing.T) {
 	ctx := context.Background()

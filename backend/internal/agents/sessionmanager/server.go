@@ -19,6 +19,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	identityproxyclient "github.com/runkora/kora/backend/internal/platform/clients/identityproxy"
 	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -387,8 +388,14 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// The files a run's skills need are fetched before the session exists, so
-	// a skills-service that fails sends kora-agents to retry the start.
-	skills, stale, err := c.skills.prepare(ctx, req.AgentSlug, req.Skills, req.SkillsUnavailable)
+	// a skills-service that fails sends kora-agents to retry the start. A
+	// bundle the agent may not use fails the start.
+	skills, stale, err := c.skills.prepare(ctx, req.RunID, req.AgentSlug, req.Skills, req.SkillsUnavailable)
+	if errors.Is(err, skillsclient.ErrBundleForbidden) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
 	if err != nil {
 		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the run's skill files could not be fetched", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)

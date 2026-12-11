@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,6 +140,42 @@ func TestGetBlob(t *testing.T) {
 			t.Errorf("GetBlob error = %v, want no ErrUnavailable for a canceled call", err)
 		}
 	})
+}
+
+// GetTarball follows GitHub's redirect to the archive, streams it to read with
+// no client timeout, maps a missing repository to ErrNotFound and wraps a
+// failed read in ErrArchive.
+func TestGetTarball(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/org/repo/tarball/abc", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("Authorization = %q, want the bearer token", r.Header.Get("Authorization"))
+		}
+		http.Redirect(w, r, "/download/abc.tar.gz", http.StatusFound)
+	})
+	mux.HandleFunc("/download/abc.tar.gz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("archive"))
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := NewClient(server.URL, logging.NewLogger())
+
+	var got string
+	err := c.GetTarball(context.Background(), "test-token", "org", "repo", "abc", func(r io.Reader) error {
+		b, err := io.ReadAll(r)
+		got = string(b)
+		return err
+	})
+	if err != nil || got != "archive" {
+		t.Errorf("GetTarball = %q, %v, want the redirected archive", got, err)
+	}
+	if err := c.GetTarball(context.Background(), "test-token", "org", "repo", "missing", func(io.Reader) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing ref = %v, want ErrNotFound", err)
+	}
+	broken := errors.New("bad gzip")
+	if err := c.GetTarball(context.Background(), "test-token", "org", "repo", "abc", func(io.Reader) error { return broken }); !errors.Is(err, ErrArchive) || !errors.Is(err, broken) {
+		t.Errorf("failed read = %v, want ErrArchive wrapping the read error", err)
+	}
 }
 
 func TestGetTree(t *testing.T) {

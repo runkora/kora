@@ -17,6 +17,7 @@ import (
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
@@ -232,11 +233,7 @@ func (*failingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (m
 	return nil, errors.New("redis down")
 }
 
-func (*failingCatalog) recordRun(context.Context, string, string, []RunSkill) error {
-	return errors.New("redis down")
-}
-
-func (*failingCatalog) blobs(context.Context, string, string, BlobsRequest, int64) (map[string]string, error) {
+func (*failingCatalog) blobs(context.Context, string, BlobsRequest, int64) (map[string]string, error) {
 	return nil, errors.New("redis down")
 }
 
@@ -376,10 +373,10 @@ func newBundleFixture(t *testing.T, allow bool, rows ...Bundle) *bundleFixture {
 	bs, store := newBundleService(t, rows...)
 	signer := newTestSigner(t)
 	eval := &fakeEvaluator{allow: allow}
-	server := api.NewAPI(context.Background(), discard()).Server(context.Background(), 0, "/", nil,
+	server := api.NewAPI(context.Background(), discard()).Server(context.Background(), 0, "/", mw.MiddlewareChain(mw.NewMiddleware(mw.StripRunPrefix)),
 		NewBundleController(discard(), bs, signer.verifier, eval, noBlocklist{}),
 		NewInternalController(store, bs, signer.verifier, discard()),
-		NewBlobController(bs, signer.verifier, discard()))
+		NewBlobController(bs, signer.verifier, eval, noBlocklist{}, discard()))
 	return &bundleFixture{t: t, handler: server.Handler, eval: eval, signer: signer}
 }
 

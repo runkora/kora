@@ -4,8 +4,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha1" // #nosec G505 -- Git names a blob by its SHA-1; it is an ID, not a security check.
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +19,7 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -187,7 +186,7 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 	if err != nil {
 		return skillList{}, err
 	}
-	if err := readHeldSkillMDs(ctx, m, folders, read, blobs); err != nil {
+	if err := c.readHeldSkillMDs(ctx, token, m, folders, read, blobs); err != nil {
 		return skillList{}, err
 	}
 	skills := c.records(ctx, m, folders, read)
@@ -228,8 +227,9 @@ type crawlRead struct {
 }
 
 // readHeldSkillMDs adds to read each SKILL.md of folders the tenant already
-// held, in one read.
-func readHeldSkillMDs(ctx context.Context, m *Marketplace, folders []skillFolder, read crawlRead, blobs tenantBlobs) error {
+// held, in one read. One Redis evicted since the crawl checked is read again
+// from GitHub by its SHA and stored.
+func (c *Crawler) readHeldSkillMDs(ctx context.Context, token string, m *Marketplace, folders []skillFolder, read crawlRead, blobs tenantBlobs) error {
 	var held []manifestFile
 	for _, f := range folders {
 		if _, ok := read.skillMDs[f.skill.SHA]; !ok && !read.notText[f.skill.SHA] {
@@ -240,12 +240,36 @@ func readHeldSkillMDs(ctx context.Context, m *Marketplace, folders []skillFolder
 	if err != nil {
 		return err
 	}
+	evicted := map[string]manifestFile{}
 	for i, f := range held {
 		if found[i] {
 			read.skillMDs[f.SHA] = contents[i]
+		} else {
+			evicted[f.SHA] = f
 		}
 	}
-	return nil
+	if len(evicted) == 0 {
+		return nil
+	}
+	if over(len(evicted), c.limits.FallbackReads) {
+		return fmt.Errorf("%w: %d evicted SKILL.md files, over fallbackReads (%d)", errArchiveLimit, len(evicted), c.limits.FallbackReads)
+	}
+	var mu sync.Mutex
+	stored := map[string][]byte{}
+	err = c.readBlobs(ctx, token, m, evicted, func(f manifestFile, data []byte) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !utf8.Valid(data) || slices.Contains(data, 0) {
+			read.notText[f.SHA] = true
+			return nil
+		}
+		read.skillMDs[f.SHA], stored[f.SHA] = string(data), data
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	return blobs.SetBlobs(ctx, m.TenantID, stored, pendingTTL)
 }
 
 // records parses the SKILL.md of each folder into a skill whose files leave
@@ -428,7 +452,7 @@ func (c *Crawler) readTarball(ctx context.Context, token string, m *Marketplace,
 			if err != nil {
 				return err
 			}
-			if gitBlobSHA(data) != f.SHA {
+			if gitblob.SHA(data) != f.SHA {
 				continue
 			}
 			if err := store(f, data); err != nil {
@@ -469,14 +493,6 @@ func (b *boundedReader) Read(p []byte) (int, error) {
 		return n, fmt.Errorf("%w: over %d decompressed bytes", errArchiveTooLarge, b.limit)
 	}
 	return n, err
-}
-
-// gitBlobSHA is the Git object ID of a file with content data.
-func gitBlobSHA(data []byte) string {
-	h := sha1.New() // #nosec G401 -- Git names a blob by its SHA-1.
-	fmt.Fprintf(h, "blob %d\x00", len(data))
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 var (
@@ -658,7 +674,7 @@ func (c *Crawler) readBlob(ctx context.Context, token string, m *Marketplace, f 
 	if err != nil {
 		return nil, fmt.Errorf("read blob %s of %s/%s: %w", f.SHA, m.Owner, m.Repo, err)
 	}
-	if gitBlobSHA(data) != f.SHA {
+	if gitblob.SHA(data) != f.SHA {
 		return nil, fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 	}
 	return data, nil

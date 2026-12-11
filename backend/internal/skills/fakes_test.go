@@ -12,6 +12,7 @@ import (
 	"time"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/marketplace"
 )
@@ -80,18 +81,19 @@ type memStore struct {
 	dropped    map[string]bool
 	locks      map[string]bool
 	epochs     map[string]bool
-	given      map[string]bool
 	refreshed  [][]string
 	superseded []string
 	indexReads int
 	blobReads  int
+	// lostLock runs, without the store's lock, after a Lock call finds the lock held.
+	lostLock func()
 }
 
 func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
 		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{}, dropped: map[string]bool{},
-		locks: map[string]bool{}, epochs: map[string]bool{}, given: map[string]bool{},
+		locks: map[string]bool{}, epochs: map[string]bool{},
 	}
 }
 
@@ -209,13 +211,15 @@ func (s *memStore) SetBlobs(_ context.Context, tenantID string, blobs map[string
 
 func (s *memStore) Lock(_ context.Context, m *Marketplace, sha string, _ time.Duration) (bool, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	key := cacheKey(m, "lock", sha)
-	if s.locks[key] {
-		return false, nil
-	}
+	held := s.locks[key]
 	s.locks[key] = true
-	return true, nil
+	lost := s.lostLock
+	s.mu.Unlock()
+	if held && lost != nil {
+		lost()
+	}
+	return !held, nil
 }
 
 func (s *memStore) Unlock(_ context.Context, m *Marketplace, sha string) error {
@@ -233,25 +237,6 @@ func (s *memStore) MarkEpoch(_ context.Context, tenantID string) (bool, error) {
 	}
 	s.epochs[tenantID] = true
 	return true, nil
-}
-
-func (s *memStore) RecordAgentBlobs(_ context.Context, tenantID, agent string, shas []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, sha := range shas {
-		s.given[tenantKey(tenantID, "agent", agent, sha)] = true
-	}
-	return nil
-}
-
-func (s *memStore) AgentHasBlobs(_ context.Context, tenantID, agent string, shas []string) ([]bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]bool, len(shas))
-	for i, sha := range shas {
-		out[i] = s.given[tenantKey(tenantID, "agent", agent, sha)]
-	}
-	return out, nil
 }
 
 // expire ages m's head past freshness and lets edit change it.
@@ -429,7 +414,7 @@ func blob(path, content string) ghclient.TreeEntry {
 
 // blobSHA is the Git object ID of content.
 func blobSHA(content string) string {
-	return gitBlobSHA([]byte(content))
+	return gitblob.SHA([]byte(content))
 }
 
 func skillMD(name, description, body string) string {

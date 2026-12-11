@@ -20,12 +20,12 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 )
@@ -160,12 +160,13 @@ type CreateSessionResponse struct {
 }
 
 // SessionSkill is one skill a run starts with: its folder name, where it was
-// resolved, and its manifest.
+// resolved, the run's bundles that hold it, and its manifest.
 type SessionSkill struct {
 	Name        string      `json:"name"`
 	Marketplace string      `json:"marketplace"`
 	Path        string      `json:"path"`
 	Commit      string      `json:"commit"`
+	Bundles     []string    `json:"bundles,omitempty"`
 	Files       []SkillFile `json:"files"`
 }
 
@@ -185,9 +186,6 @@ var (
 	ErrSkillPath = errors.New("invalid_path")
 )
 
-// blobSHA is a Git blob SHA-1 in lowercase hex.
-var blobSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
 // Check is why session-manager would not write s, or nil: its name must be one
 // path element, each file path must stay inside the skill folder, and each
 // file must name a Git blob SHA.
@@ -196,7 +194,7 @@ func (s SessionSkill) Check() error {
 		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
 	}
 	for _, f := range s.Files {
-		if !filepath.IsLocal(f.Path) || !blobSHA.MatchString(f.SHA) {
+		if !filepath.IsLocal(f.Path) || !gitblob.ID.MatchString(f.SHA) {
 			return fmt.Errorf("%w: file %q is outside the skill folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}

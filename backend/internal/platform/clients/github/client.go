@@ -153,7 +153,10 @@ type treeResponse struct {
 // Client is a typed GitHub REST API client.
 type Client struct {
 	*httpclient.Base
-	baseURL string
+	// archives streams tarballs with no whole-call timeout, since
+	// http.Client.Timeout covers the body read; the caller's context bounds it.
+	archives *httpclient.Base
+	baseURL  string
 }
 
 // NewClient constructs a GitHub client targeting baseURL. Pass DefaultBaseURL
@@ -163,8 +166,9 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 		baseURL = DefaultBaseURL
 	}
 	return &Client{
-		Base:    httpclient.New(tracerName, logger, clientTimeout),
-		baseURL: strings.TrimRight(baseURL, "/"),
+		Base:     httpclient.New(tracerName, logger, clientTimeout),
+		archives: httpclient.New(tracerName, logger, 0),
+		baseURL:  strings.TrimRight(baseURL, "/"),
 	}
 }
 
@@ -173,8 +177,9 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 // address it resolves to, and a redirect to another host is refused.
 func NewEndpointClient(baseURL, namespace string, pins map[string]string, logger logging.Logger) *Client {
 	return &Client{
-		Base:    httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins),
-		baseURL: strings.TrimRight(baseURL, "/"),
+		Base:     httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout, namespace, pins),
+		archives: httpclient.NewForDeclaredEndpoint(tracerName, logger, 0, namespace, pins),
+		baseURL:  strings.TrimRight(baseURL, "/"),
 	}
 }
 
@@ -438,11 +443,11 @@ func conditionalHeader(token, etag string) http.Header {
 
 // GetTarball streams the gzip-compressed archive of the repository at ref to
 // read, following GitHub's redirect to the download. The archive is read within
-// the call.
+// the call, bounded by ctx alone.
 func (c *Client) GetTarball(ctx context.Context, token, owner, repo, ref string, read func(io.Reader) error) error {
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+token)
-	_, span, resp, err := c.Do(ctx, httpclient.Request{
+	_, span, resp, err := c.archives.Do(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/repos/{owner}/{repo}/tarball/{ref}",
 		Params: []string{owner, repo, ref}, Header: header,
 	})
@@ -452,10 +457,10 @@ func (c *Client) GetTarball(ctx context.Context, token, owner, repo, ref string,
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return statusError(resp, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
+		return statusError(resp, c.archives.HandleErrorResponse(span, resp, ErrUnexpectedStatus), http.StatusNotFound)
 	}
 	if err := read(resp.Body); err != nil {
-		return fmt.Errorf("%w: %w", c.RecordError(span, ErrArchive), err)
+		return fmt.Errorf("%w: %w", c.archives.RecordError(span, ErrArchive), err)
 	}
 	return nil
 }

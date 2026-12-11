@@ -21,7 +21,9 @@ const tracerName = "github.com/runkora/kora/backend/internal/platform/clients/sk
 var (
 	// ErrUnexpectedStatus is a response skills-service did not answer with 200.
 	ErrUnexpectedStatus = errors.New("unexpected status from skills-service")
-	errToken            = errors.New("no token for skills-service")
+	// ErrBundleForbidden is a blob fetch refused because the agent may not use a bundle it names.
+	ErrBundleForbidden = errors.New("the agent may not use a skill bundle of the run")
+	errToken           = errors.New("no token for skills-service")
 )
 
 // Client calls skills-service with the platform token token returns.
@@ -34,7 +36,10 @@ type Client struct {
 // requestTimeout bounds each call. It leaves a run's start attempt time to create the session after resolving.
 const requestTimeout = 10 * time.Second
 
-// NewClient calls baseURL with the platform token token returns.
+// NewClient calls baseURL with the platform token token returns. A client
+// with a nil token sends no credential and may call FetchBlobs only, from an
+// agent pod whose identity-proxy adds the agent's token; ResolveRunSkills and
+// BundleSlugs need a token.
 func NewClient(baseURL string, token func(context.Context) (string, error), logger logging.Logger) *Client {
 	return &Client{Base: httpclient.New(tracerName, logger, requestTimeout), baseURL: baseURL, token: token}
 }
@@ -85,10 +90,12 @@ type SkillFile struct {
 	Executable bool   `json:"executable,omitempty"`
 }
 
-// BlobsRequest names the files wanted of each skill of a run by blob SHA, at
-// the commit and folder its manifest was resolved at.
+// BlobsRequest names the bundles a run starts with and the files wanted of
+// each of their skills by blob SHA, at the commit and folder its manifest was
+// resolved at.
 type BlobsRequest struct {
-	Skills []BlobSkill `json:"skills"`
+	Bundles []string    `json:"bundles"`
+	Skills  []BlobSkill `json:"skills"`
 }
 
 // BlobSkill names the files wanted of one skill.
@@ -99,10 +106,11 @@ type BlobSkill struct {
 	SHAs        []string `json:"shas"`
 }
 
-// FetchBlobs returns the content of each blob req names, by SHA. A client
-// without a token sends no credential: on an agent pod the identity-proxy
-// adds the agent's.
-func (c *Client) FetchBlobs(ctx context.Context, req BlobsRequest) (map[string]string, error) {
+// FetchBlobs returns the content of each blob req names, by SHA, for run
+// runID. A client without a token sends no credential: on an agent pod the
+// identity-proxy adds the agent's, and the run's delegation for the
+// /run/{run_id} path. A bundle the agent may not use is ErrBundleForbidden.
+func (c *Client) FetchBlobs(ctx context.Context, runID string, req BlobsRequest) (map[string]string, error) {
 	header := http.Header{"Content-Type": {"application/json"}}
 	if c.token != nil {
 		tok, err := c.token(ctx)
@@ -116,14 +124,18 @@ func (c *Client) FetchBlobs(ctx context.Context, req BlobsRequest) (map[string]s
 		return nil, fmt.Errorf("encode blobs request: %w", err)
 	}
 	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/internal/v1/blobs", Body: body, Header: header,
+		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/run/" + url.PathEscape(runID) + "/internal/v1/blobs", Body: body, Header: header,
 	})
 	defer span.End()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusForbidden:
+		return nil, c.HandleErrorResponse(span, resp, ErrBundleForbidden)
+	default:
 		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 	var out struct {
@@ -135,14 +147,13 @@ func (c *Client) FetchBlobs(ctx context.Context, req BlobsRequest) (map[string]s
 	return out.Blobs, nil
 }
 
-// ResolveRunSkills resolves a run's bundles to their skills and manifests for
-// the agent with slug agent, which may then read those files by blob SHA.
-func (c *Client) ResolveRunSkills(ctx context.Context, tenantID, agent string, bundles []string) (RunSkills, error) {
+// ResolveRunSkills resolves a run's bundles to their skills and manifests.
+func (c *Client) ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (RunSkills, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("%w: %w", errToken, err)
 	}
-	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "agent": agent, "bundles": bundles})
+	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "bundles": bundles})
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("encode run skills request: %w", err)
 	}

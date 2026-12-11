@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 )
 
 // Bundle skill delivery (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
@@ -100,7 +101,7 @@ func copySkill(root *os.Root, s SessionSkill, store *skillStore) string {
 		}
 		src := store.blobPath(f)
 		data, err := os.ReadFile(src)
-		if err == nil && gitBlobSHA(data) != f.SHA {
+		if err == nil && gitblob.SHA(data) != f.SHA {
 			err = fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 		}
 		if err == nil {

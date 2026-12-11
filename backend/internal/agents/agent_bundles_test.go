@@ -31,6 +31,8 @@ func (f *fakeBundleSource) BundleSlugs(context.Context, string) ([]string, error
 func newBundleTestService(t *testing.T, src *fakeBundleSource) (*AgentTypeService, *mockRepository) {
 	t.Helper()
 	svc, repo := newModeTestService(t, "agents:types:write", "agents:types:read")
+	// skills:bundle:use covers every bundle scope the agents compile.
+	svc.SetCallerScopes(append(slices.Clone(broadScopes), heldScopes{"skills:bundle:use"}...))
 	svc.SetBundleSource(src)
 	svc.SetBundleAgents(repo)
 	return svc, repo
@@ -58,6 +60,12 @@ func TestCreateAgentType_ChecksBundles(t *testing.T) {
 	calls := src.calls
 	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot-4"}); err != nil || src.calls != calls {
 		t.Errorf("no bundles = %v with %d lookups, want no lookup", err, src.calls-calls)
+	}
+	// A caller who may not use a bundle cannot give it to an agent.
+	src.err = nil
+	svc.SetCallerScopes(broadScopes)
+	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot-5", Bundles: []string{"docs"}}); !errors.Is(err, ErrScopeCeiling) {
+		t.Errorf("caller without the bundle scope = %v, want ErrScopeCeiling", err)
 	}
 }
 
@@ -142,6 +150,7 @@ func TestHandleAgentTypes_Bundles(t *testing.T) {
 	src := &fakeBundleSource{slugs: []string{"review"}}
 	c.agentTypes.SetBundleSource(src)
 	c.agentTypes.SetBundleAgents(repo)
+	c.agentTypes.SetCallerScopes(append(slices.Clone(broadScopes), heldScopes{"skills:bundle:use"}...))
 	create := func(slug string, bundles ...string) int {
 		return postJSON(t, c.handleCreateAgentType, map[string]any{
 			"name": "Bot", "slug": slug, "model_id": "anthropic/claude-sonnet-5", "bundles": bundles,

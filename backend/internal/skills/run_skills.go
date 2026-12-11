@@ -8,8 +8,10 @@ import (
 	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
@@ -23,12 +25,9 @@ const (
 	skillTooLarge               = "too_large"
 )
 
-// RunSkillsRequest is the body of POST /internal/v1/runs/skills. Agent is the
-// slug of the agent the run belongs to, which may then read the files of the
-// skills it is given.
+// RunSkillsRequest is the body of POST /internal/v1/runs/skills.
 type RunSkillsRequest struct {
 	TenantID string   `json:"tenant_id"`
-	Agent    string   `json:"agent"`
 	Bundles  []string `json:"bundles"`
 }
 
@@ -59,10 +58,10 @@ type RunSkill struct {
 	Error       string         `json:"error,omitempty"`
 }
 
-// ServeRun resolves the bundles of a run of agent, records the files it gives
-// the agent, and passes the result to write within one of runResolutions
-// slots, so the response is held in memory by at most that many requests at once.
-func (s *BundleService) ServeRun(ctx context.Context, tenantID, agent string, slugs []string, write func(RunSkillsResponse)) error {
+// ServeRun resolves the bundles of a run and passes the result to write within
+// one of runResolutions slots, so the response is held in memory by at most
+// that many requests at once.
+func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error {
 	if s.runSlots != nil {
 		if err := s.runSlots.Acquire(ctx, 1); err != nil {
 			return err
@@ -73,22 +72,8 @@ func (s *BundleService) ServeRun(ctx context.Context, tenantID, agent string, sl
 	if err != nil {
 		return err
 	}
-	if err := s.catalog.recordRun(ctx, tenantID, agent, out.Skills); err != nil {
-		return err
-	}
 	write(out)
 	return nil
-}
-
-// recordRun records the blob SHAs of skills as files agent may read.
-func (s *Service) recordRun(ctx context.Context, tenantID, agent string, skills []RunSkill) error {
-	var shas []string
-	for _, skill := range skills {
-		for _, f := range skill.Files {
-			shas = append(shas, f.SHA)
-		}
-	}
-	return s.cache.RecordAgentBlobs(ctx, tenantID, agent, shas)
 }
 
 // ResolveRun resolves the bundles of a run to their skills. A missing bundle,
@@ -214,10 +199,13 @@ func (s *Service) capRun(ctx context.Context, tenantID string, refs []SkillRef, 
 	}
 }
 
-// BlobsRequest is the body of POST /internal/v1/blobs: per skill of a run,
-// the commit and folder its manifest was resolved at and the blob SHAs wanted.
+// BlobsRequest is the body of POST /internal/v1/blobs: the bundles a run
+// starts with and, per skill of them, the commit and folder its manifest was
+// resolved at and the blob SHAs wanted. A skill may want no SHAs: the request
+// still checks the run may use it.
 type BlobsRequest struct {
-	Skills []BlobSkill `json:"skills"`
+	Bundles []string    `json:"bundles"`
+	Skills  []BlobSkill `json:"skills"`
 }
 
 // BlobSkill names the files wanted of one skill by blob SHA.
@@ -233,9 +221,15 @@ type BlobsResponse struct {
 	Blobs map[string]string `json:"blobs"`
 }
 
-// ErrBlobsTooLarge is a blob request past runSkillBytes, maxBlobSkills or
-// maxBlobsBody, or one that names a skill twice.
-var ErrBlobsTooLarge = errors.New("the request names more files or skills than one run holds")
+var (
+	// ErrBlobsTooLarge is a blob request past runSkillBytes, maxBlobSkills or
+	// the bundles one agent holds.
+	ErrBlobsTooLarge = errors.New("the request names more files, skills or bundles than one run holds")
+	// ErrInvalidBlobsRequest is a blob request that names one skill at one commit twice.
+	ErrInvalidBlobsRequest = errors.New("the request names a skill twice")
+	// ErrBundleForbidden is a blob request naming a bundle the caller may not use.
+	ErrBundleForbidden = errors.New("the agent may not use this skill bundle")
+)
 
 const (
 	// maxBlobSkills is the most skills one blob request names: a run's bundles
@@ -245,33 +239,29 @@ const (
 	maxBlobsBody = 1 << 20
 )
 
-// checkBlobsRequest refuses a request past maxBlobSkills, or that names one
-// skill at one commit twice.
+// checkBlobsRequest refuses a request past maxBlobSkills or the bundles one
+// agent holds, or that names one skill at one commit twice.
 func checkBlobsRequest(req BlobsRequest) error {
-	if len(req.Skills) > maxBlobSkills {
-		return fmt.Errorf("%w: %d skills", ErrBlobsTooLarge, len(req.Skills))
+	if len(req.Skills) > maxBlobSkills || len(req.Bundles) > v1alpha1.MaxAgentBundles {
+		return fmt.Errorf("%w: %d skills, %d bundles", ErrBlobsTooLarge, len(req.Skills), len(req.Bundles))
 	}
 	seen := map[[3]string]bool{}
 	for _, want := range req.Skills {
 		key := [3]string{want.Marketplace, want.Commit, want.Path}
 		if seen[key] {
-			return fmt.Errorf("%w: %s named twice", ErrBlobsTooLarge, want.Path)
+			return fmt.Errorf("%w: %s at %s", ErrInvalidBlobsRequest, want.Path, want.Commit)
 		}
 		seen[key] = true
 	}
 	return nil
 }
 
-// blobs returns the content of each SHA req names for agent of the tenant. A
-// SHA is served only when a run resolution gave it to that agent and the
-// tenant's manifest of that skill at that commit lists it; any other, another
-// agent's or another tenant's included, is ErrFileNotFound. A Marketplace that
-// fails closed fails the request. The files together stay within limit.
-func (s *Service) blobs(ctx context.Context, tenantID, agent string, req BlobsRequest, limit int64) (map[string]string, error) {
+// blobs returns the content of each SHA req names of the tenant. A SHA is
+// served only when the tenant's manifest of that skill at that commit lists
+// it; any other, another tenant's included, is ErrFileNotFound. A Marketplace
+// that fails closed fails the request. The files together stay within limit.
+func (s *Service) blobs(ctx context.Context, tenantID string, req BlobsRequest, limit int64) (map[string]string, error) {
 	if err := checkBlobsRequest(req); err != nil {
-		return nil, err
-	}
-	if err := s.checkGiven(ctx, tenantID, agent, req); err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
@@ -336,33 +326,21 @@ func (s *Service) listedFiles(ctx context.Context, m *Marketplace, want BlobSkil
 	return files, nil
 }
 
-// checkGiven refuses a request for a SHA no run resolution gave agent.
-func (s *Service) checkGiven(ctx context.Context, tenantID, agent string, req BlobsRequest) error {
-	var shas []string
-	for _, want := range req.Skills {
-		shas = append(shas, want.SHAs...)
-	}
-	given, err := s.cache.AgentHasBlobs(ctx, tenantID, agent, shas)
-	if err != nil {
-		return err
-	}
-	if i := slices.Index(given, false); i >= 0 {
-		return fmt.Errorf("%w: %s was not given to agent %s", ErrFileNotFound, shas[i], agent)
-	}
-	return nil
-}
-
-// ServeBlobs reads the files req names for agent of the tenant and passes them
-// to write within one of runResolutions slots, so at most that many requests
-// hold their files at once.
-func (s *BundleService) ServeBlobs(ctx context.Context, tenantID, agent string, req BlobsRequest, write func(BlobsResponse)) error {
+// ServeBlobs reads the files req names of the tenant and passes them to write
+// within one of runResolutions slots, so at most that many requests hold
+// their files at once. The caller has checked the run may use each bundle req
+// names; a skill none of them holds is ErrFileNotFound.
+func (s *BundleService) ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error {
 	if s.runSlots != nil {
 		if err := s.runSlots.Acquire(ctx, 1); err != nil {
 			return err
 		}
 		defer s.runSlots.Release(1)
 	}
-	blobs, err := s.catalog.blobs(ctx, tenantID, agent, req, s.runs.SkillBytes)
+	if err := s.checkHeld(ctx, tenantID, req); err != nil {
+		return err
+	}
+	blobs, err := s.catalog.blobs(ctx, tenantID, req, s.runs.SkillBytes)
 	if err != nil {
 		return err
 	}
@@ -370,9 +348,31 @@ func (s *BundleService) ServeBlobs(ctx context.Context, tenantID, agent string, 
 	return nil
 }
 
+// checkHeld refuses a skill that no bundle req names holds.
+func (s *BundleService) checkHeld(ctx context.Context, tenantID string, req BlobsRequest) error {
+	all, err := s.store.ListBundles(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	held := map[SkillRef]bool{}
+	for _, b := range all {
+		if slices.Contains(req.Bundles, b.Slug) {
+			for _, ref := range b.Skills {
+				held[ref] = true
+			}
+		}
+	}
+	for _, want := range req.Skills {
+		if !held[SkillRef{Marketplace: want.Marketplace, Path: want.Path}] {
+			return fmt.Errorf("%w: no bundle of the request holds %s", ErrFileNotFound, want.Path)
+		}
+	}
+	return nil
+}
+
 // runSkillResolver resolves a run's bundles. *BundleService implements it.
 type runSkillResolver interface {
-	ServeRun(ctx context.Context, tenantID, agent string, slugs []string, write func(RunSkillsResponse)) error
+	ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error
 }
 
 // handleRunSkills resolves the bundles of a run that kora-agents is starting.
@@ -381,11 +381,11 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 	if !api.DecodeJSON(r.Context(), r, w, c.logger, &req) {
 		return
 	}
-	if req.TenantID == "" || req.Agent == "" {
-		api.ErrorResponse(r.Context(), w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id and agent are required.", nil), nil)
+	if req.TenantID == "" {
+		api.ErrorResponse(r.Context(), w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id is required.", nil), nil)
 		return
 	}
-	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Agent, req.Bundles, func(out RunSkillsResponse) {
+	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Bundles, func(out RunSkillsResponse) {
 		api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
 	})
 	if err != nil {
@@ -395,29 +395,40 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 
 // blobServer reads the files of a run's skills. *BundleService implements it.
 type blobServer interface {
-	ServeBlobs(ctx context.Context, tenantID, agent string, req BlobsRequest, write func(BlobsResponse)) error
+	ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error
 }
 
-// BlobController serves POST /internal/v1/blobs to session-manager. It
-// verifies the platform token the agent pod's identity-proxy injects, as
-// kora-agents' run callbacks do, and admits only an agent principal. The
-// tenant and the agent slug come from the token, never the request.
+// BlobController serves POST /internal/v1/blobs to session-manager at a run's
+// start. It verifies the platform token the agent pod's identity-proxy
+// injects, admits only an agent principal, and checks skills:bundle:<slug>:use
+// for each bundle the request names, as the tool-gateway checks an MCP tool's
+// scope. The tenant comes from the token, never the request.
 type BlobController struct {
-	blobs  blobServer
-	auth   mw.Middleware
-	logger logging.Logger
+	blobs      blobServer
+	eval       policy.Evaluator
+	middleware mw.MiddlewareHandler
+	logger     logging.Logger
 }
 
-// NewBlobController verifies the platform token with verifier.
-func NewBlobController(blobs blobServer, verifier *token.Verifier, logger logging.Logger) *BlobController {
-	return &BlobController{blobs: blobs, auth: mw.AuthMiddleware(verifier, logger), logger: logger}
+// NewBlobController verifies the platform token and any delegation with
+// verifier and revoked, and checks bundle scopes with eval.
+func NewBlobController(blobs blobServer, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker, logger logging.Logger) *BlobController {
+	return &BlobController{
+		blobs: blobs,
+		eval:  eval,
+		middleware: mw.MiddlewareChain(
+			mw.AuthMiddlewareWithRevocation(verifier, revoked, logger),
+			mw.DelegationMiddlewareWithBlocklist(logger, verifier, revoked),
+		),
+		logger: logger,
+	}
 }
 
 // GroupedBy leaves paths explicit in Boot.
 func (c *BlobController) GroupedBy() string { return "" }
 
-// Middleware verifies the platform token.
-func (c *BlobController) Middleware() mw.MiddlewareHandler { return mw.MiddlewareChain(c.auth) }
+// Middleware verifies the platform token and the run's delegation.
+func (c *BlobController) Middleware() mw.MiddlewareHandler { return c.middleware }
 
 // Boot registers the blob route.
 func (c *BlobController) Boot(mux *api.Mux) {
@@ -426,8 +437,7 @@ func (c *BlobController) Boot(mux *api.Mux) {
 
 func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
 	claims, ok := token.ClaimsFromContext(r.Context())
-	agent := token.AgentSlug(claims)
-	if !ok || claims.Kora.PrincipalType != token.PrincipalTypeAgent || claims.Kora.TenantID == "" || agent == "" {
+	if !ok || claims.Kora.PrincipalType != token.PrincipalTypeAgent || claims.Kora.TenantID == "" {
 		api.ErrorResponse(r.Context(), w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "Only an agent reads skill files.", nil), nil)
 		return
 	}
@@ -436,10 +446,38 @@ func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
 	if !api.DecodeJSON(r.Context(), r, w, c.logger, &req) {
 		return
 	}
-	err := c.blobs.ServeBlobs(r.Context(), claims.Kora.TenantID, agent, req, func(out BlobsResponse) {
-		api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
-	})
+	err := checkBlobsRequest(req)
+	if err == nil {
+		err = c.authorize(r.Context(), claims, req.Bundles)
+	}
+	if err == nil {
+		err = c.blobs.ServeBlobs(r.Context(), claims.Kora.TenantID, req, func(out BlobsResponse) {
+			api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
+		})
+	}
 	if err != nil {
 		respondError(w, r, c.logger, err)
 	}
+}
+
+// authorize checks skills:bundle:<slug>:use for each bundle. A delegated run
+// holds a bundle only when its delegator does too.
+func (c *BlobController) authorize(ctx context.Context, claims *token.PlatformClaims, bundles []string) error {
+	for _, slug := range bundles {
+		res, err := c.eval.Check(ctx, policy.CheckInput{
+			Claims:       claims,
+			Delegation:   policy.DelegationFromContext(ctx),
+			ResourceType: "skills",
+			PathSegments: []string{"bundle", slug},
+			Action:       "use",
+			RunID:        mw.RunIDFromContext(ctx),
+		})
+		if err != nil {
+			return fmt.Errorf("check skill bundle %s: %w", slug, err)
+		}
+		if !res.Allow {
+			return fmt.Errorf("%w: %s (%s)", ErrBundleForbidden, slug, res.Reason)
+		}
+	}
+	return nil
 }

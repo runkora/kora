@@ -226,7 +226,8 @@ type AgentType struct {
 	// Their egress and connectors join the agent's grant.
 	Environments []AgentEnvironment `json:"environments"`
 	// Bundles are the slugs of the skill bundles assigned to the agent, in slug
-	// order. A read leaves out a slug whose bundle no longer exists.
+	// order. A read leaves out a slug whose bundle no longer exists. Each
+	// compiles to a skills:bundle:<slug>:use scope in EffectiveGrantScopes.
 	Bundles []string `json:"bundles"`
 	// MaxConcurrentRuns caps the agent's concurrent runs.
 	MaxConcurrentRuns int `json:"max_concurrent_runs"`
@@ -387,6 +388,17 @@ func (at AgentType) MCPToolScopes() []string {
 	return out
 }
 
+// BundleScopes compiles the agent's assigned skill bundles into the
+// skills:bundle:<slug>:use scopes skills-service checks before it serves a
+// run the files of a bundle's skills.
+func (at AgentType) BundleScopes() []string {
+	out := make([]string, 0, len(at.Bundles))
+	for _, slug := range at.Bundles {
+		out = append(out, "skills:bundle:"+slug+":use")
+	}
+	return out
+}
+
 // MCPServers returns the distinct MCP servers this agent has tool grants on,
 // derived from MCPTools (mcp:<server>:<...>:use), preserving first-seen order.
 // The gateway mounts one endpoint per server (POST /v1/mcp/<server>), so the run
@@ -475,6 +487,11 @@ func (at AgentType) EffectiveGrantScopes() []string {
 		}
 	}
 	for _, s := range at.MCPToolScopes() {
+		if _, ok := seen[s]; !ok {
+			seen[s], out = struct{}{}, append(out, s)
+		}
+	}
+	for _, s := range at.BundleScopes() {
 		if _, ok := seen[s]; !ok {
 			seen[s], out = struct{}{}, append(out, s)
 		}

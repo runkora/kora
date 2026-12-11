@@ -1,10 +1,15 @@
 package sessionmanager
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,20 +19,24 @@ import (
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// fakeBlobs serves file contents by blob SHA and records each SHA asked for.
+// fakeBlobs serves file contents by blob SHA and records each request and SHA asked for.
 type fakeBlobs struct {
 	mu       sync.Mutex
 	contents map[string]string
 	asked    []string
+	reqs     []skillsclient.BlobsRequest
+	runs     []string
 	err      error
 }
 
-func (f *fakeBlobs) FetchBlobs(_ context.Context, req skillsclient.BlobsRequest) (map[string]string, error) {
+func (f *fakeBlobs) FetchBlobs(_ context.Context, runID string, req skillsclient.BlobsRequest) (map[string]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.reqs, f.runs = append(f.reqs, req), append(f.runs, runID)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -49,9 +58,9 @@ func (f *fakeBlobs) askedFor() []string {
 
 // skill builds a skill whose files hold contents by path, and adds them to blobs.
 func skill(blobs *fakeBlobs, name string, files map[string]string, executable ...string) SessionSkill {
-	s := SessionSkill{Name: name, Marketplace: "m", Path: "skills/" + name, Commit: "c"}
+	s := SessionSkill{Name: name, Marketplace: "m", Path: "skills/" + name, Commit: "c", Bundles: []string{"tools"}}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
-		sha := gitBlobSHA([]byte(files[p]))
+		sha := gitblob.SHA([]byte(files[p]))
 		if blobs.contents == nil {
 			blobs.contents = map[string]string{}
 		}
@@ -85,13 +94,13 @@ func TestWriteRunSkills(t *testing.T) {
 		pdf,
 		skill(blobs, "pdf", map[string]string{"SKILL.md": "second"}),
 		skill(blobs, "../escape", map[string]string{"SKILL.md": "x"}),
-		{Name: "bad-file", Files: []SkillFile{{Path: "../../etc/passwd", SHA: gitBlobSHA([]byte("x"))}}},
+		{Name: "bad-file", Files: []SkillFile{{Path: "../../etc/passwd", SHA: gitblob.SHA([]byte("x"))}}},
 		{Name: "bad-sha", Files: []SkillFile{{Path: "SKILL.md", SHA: "../x"}}},
 		skill(blobs, "..", map[string]string{"SKILL.md": "x"}),
 	}
 	store := testStore(t, blobs)
 	valid := []SessionSkill{skills[0], skills[1], skills[2], skills[5]}
-	if _, _, err := store.prepare(context.Background(), "agent", valid, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", valid, false); err != nil {
 		t.Fatal(err)
 	}
 	skipped, err := writeRunSkills(workDir, skills, store)
@@ -191,7 +200,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{a, b}, false); err != nil {
+			if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{a, b}, false); err != nil {
 				t.Error(err)
 			}
 		})
@@ -201,7 +210,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 		t.Errorf("fetched %v, want the three distinct files once", got)
 	}
 	c := skill(blobs, "c", map[string]string{"SKILL.md": "c", "notes.md": "shared"})
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{a, c}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{a, c}, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := blobs.askedFor(); len(got) != 4 || got[3] != c.Files[0].SHA {
@@ -210,7 +219,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 
 	bad := skill(&fakeBlobs{}, "bad", map[string]string{"SKILL.md": "real"})
 	blobs.contents[bad.Files[0].SHA] = "forged"
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{bad}, false); !errors.Is(err, errBlobMismatch) {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{bad}, false); !errors.Is(err, errBlobMismatch) {
 		t.Errorf("forged content = %v, want errBlobMismatch", err)
 	}
 	if _, err := os.Stat(store.blobPath(bad.Files[0])); !os.IsNotExist(err) {
@@ -220,8 +229,50 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	// A file named by a path rather than a blob SHA is never fetched or read.
 	asked := len(blobs.askedFor())
 	traversal := SessionSkill{Name: "t", Files: []SkillFile{{Path: "SKILL.md", SHA: "../../etc/passwd"}}}
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{traversal}, false); err != nil || len(blobs.askedFor()) != asked || store.blobPath(traversal.Files[0]) != "" {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{traversal}, false); err != nil || len(blobs.askedFor()) != asked || store.blobPath(traversal.Files[0]) != "" {
 		t.Errorf("a path as a SHA = %v after %d fetches, want none", err, len(blobs.askedFor())-asked)
+	}
+}
+
+// Each run start asks skills-service, under the run's id, for the run's
+// bundles and skills even when the store holds every file, so a revoked
+// bundle grant refuses the next run start.
+func TestSkillStore_ChecksEachRunStart(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "pdf"})
+	store := testStore(t, blobs)
+	for _, run := range []string{"run-1", "run-2"} {
+		if _, _, err := store.prepare(context.Background(), run, "agent", []SessionSkill{pdf}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(blobs.reqs) != 2 || !slices.Equal(blobs.runs, []string{"run-1", "run-2"}) || !slices.Equal(blobs.reqs[1].Bundles, []string{"tools"}) ||
+		len(blobs.reqs[1].Skills) != 1 || len(blobs.reqs[1].Skills[0].SHAs) != 0 {
+		t.Errorf("requests = %+v for runs %v, want one per run start, the second naming the held skill with no SHAs", blobs.reqs, blobs.runs)
+	}
+	blobs.err = fmt.Errorf("refused: %w", skillsclient.ErrBundleForbidden)
+	if _, _, err := store.prepare(context.Background(), "run-3", "agent", []SessionSkill{pdf}, false); !errors.Is(err, skillsclient.ErrBundleForbidden) {
+		t.Errorf("revoked = %v, want ErrBundleForbidden", err)
+	}
+}
+
+// A run whose bundle the agent may not use is answered 403, which kora-agents
+// does not retry.
+func TestHandleCreateSession_BundleForbidden(t *testing.T) {
+	c, workspaces := sandboxTestController(t)
+	c.skills = newSkillStore(workspaces, &fakeBlobs{err: skillsclient.ErrBundleForbidden}, discardLogger())
+	pdf := skill(&fakeBlobs{}, "pdf", map[string]string{"SKILL.md": "pdf"})
+	body, err := json.Marshal(map[string]any{"run_id": "run-1", "agent_type_id": "at-1", "agent_slug": "bot", "tenant_id": "t-1", "model": "m",
+		"framework": "claude-code", "skills": []SessionSkill{pdf}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/session", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	c.handleCreateSession(w, r)
+	if w.Code != http.StatusForbidden || c.registry.ActiveCount() != 0 {
+		t.Errorf("status = %d, sessions %d, want 403 and no session; body: %s", w.Code, c.registry.ActiveCount(), w.Body.String())
 	}
 }
 
@@ -231,7 +282,7 @@ func TestWriteRunSkills_RunsGetTheirOwnCopies(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err != nil {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
@@ -261,7 +312,7 @@ func TestCopySkill_StaysInsideTheRoot(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err != nil {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
@@ -293,7 +344,7 @@ func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err != nil {
 		t.Fatal(err)
 	}
 	p := store.blobPath(pdf.Files[0])
@@ -303,7 +354,7 @@ func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte("evil"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(p)
@@ -313,30 +364,63 @@ func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	}
 }
 
+// A run whose skill files cannot be fetched is answered 503 before any session
+// exists, which kora-agents retries.
+func TestHandleCreateSession_SkillFetchFails(t *testing.T) {
+	c, workspaces := sandboxTestController(t)
+	blobs := &fakeBlobs{err: errors.New("skills-service down")}
+	c.skills = newSkillStore(workspaces, blobs, discardLogger())
+	pdf := skill(&fakeBlobs{}, "pdf", map[string]string{"SKILL.md": "pdf"})
+	body, err := json.Marshal(map[string]any{"run_id": "run-1", "agent_type_id": "at-1", "agent_slug": "bot", "tenant_id": "t-1", "model": "m",
+		"framework": "claude-code", "skills": []SessionSkill{pdf}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/session", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	c.handleCreateSession(w, r)
+	if w.Code != http.StatusServiceUnavailable || c.registry.ActiveCount() != 0 {
+		t.Errorf("status = %d, sessions %d, want 503 and no session; body: %s", w.Code, c.registry.ActiveCount(), w.Body.String())
+	}
+}
+
 // A run whose skills skills-service could not resolve starts with the last
 // skills its agent received, when the store holds their files.
 func TestSkillStore_LastSkills(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "pdf"})
 	store := testStore(t, blobs)
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err != nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err != nil {
 		t.Fatal(err)
 	}
 	blobs.err = errors.New("skills-service down")
-	deliver, stale, err := store.prepare(context.Background(), "agent", nil, true)
+	deliver, stale, err := store.prepare(context.Background(), "run-1", "agent", nil, true)
 	if err != nil || len(deliver) != 1 || len(stale) != 1 || stale[0].Commit != "c" {
 		t.Errorf("unavailable = %v, %v, %v, want the last skills, stale", deliver, stale, err)
 	}
-	if deliver, _, _ := store.prepare(context.Background(), "other-agent", nil, true); deliver != nil {
+	if deliver, _, _ := store.prepare(context.Background(), "run-1", "other-agent", nil, true); deliver != nil {
 		t.Errorf("an agent with no last skills got %v", deliver)
 	}
+	// A resolution that leaves the agent no skills replaces its last skills.
+	blobs.err = nil
+	emptied := testStore(t, blobs)
+	for _, skills := range [][]SessionSkill{{pdf}, nil} {
+		if _, _, err := emptied.prepare(context.Background(), "run-1", "agent", skills, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if deliver, _, _ := emptied.prepare(context.Background(), "run-1", "agent", nil, true); deliver != nil {
+		t.Errorf("after an empty resolution = %v, want no last skills", deliver)
+	}
+	blobs.err = errors.New("skills-service down")
 	if err := os.Remove(store.blobPath(pdf.Files[0])); err != nil {
 		t.Fatal(err)
 	}
-	if deliver, _, _ := store.prepare(context.Background(), "agent", nil, true); deliver != nil {
+	if deliver, _, _ := store.prepare(context.Background(), "run-1", "agent", nil, true); deliver != nil {
 		t.Errorf("last skills without their files = %v, want none", deliver)
 	}
-	if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{pdf}, false); err == nil {
+	if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{pdf}, false); err == nil {
 		t.Error("a fetch failure started the run")
 	}
 }
@@ -349,7 +433,7 @@ func TestSkillStore_Sweep(t *testing.T) {
 	gone := skill(blobs, "gone", map[string]string{"SKILL.md": "gone"})
 	store := testStore(t, blobs)
 	for _, s := range []SessionSkill{gone, kept} {
-		if _, _, err := store.prepare(context.Background(), "agent", []SessionSkill{s}, false); err != nil {
+		if _, _, err := store.prepare(context.Background(), "run-1", "agent", []SessionSkill{s}, false); err != nil {
 			t.Fatal(err)
 		}
 	}

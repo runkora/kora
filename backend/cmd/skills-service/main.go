@@ -217,7 +217,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
-		skills.NewBlobController(bundleSvc, verifier, logger),
+		skills.NewBlobController(bundleSvc, verifier, pol, jtiBlocklist, logger),
 		declared,
 	}
 }
@@ -279,6 +279,9 @@ func initServer(
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(),
 			mw.LoggingMiddleware(logger),
+			// Session-manager fetches a run's skill files under /run/{run_id}, so
+			// the identity-proxy attaches the run's delegation for the bundle check.
+			mw.NewMiddleware(mw.StripRunPrefix),
 		),
 		controllers...,
 	)
