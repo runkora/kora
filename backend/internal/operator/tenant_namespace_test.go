@@ -276,6 +276,7 @@ func TestPlacementRefusal(t *testing.T) {
 			{Key: "pool", Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &thirty},
 		}}, false},
 		"invalid key":            {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "bad key", Operator: corev1.TolerationOpExists}}}, true},
+		"empty key with exists":  {&declarative.Placement{Tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpExists}}}, true},
 		"empty key with equal":   {&declarative.Placement{Tolerations: []corev1.Toleration{{Operator: corev1.TolerationOpEqual, Value: "a"}}}, true},
 		"value with spaces":      {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Operator: corev1.TolerationOpEqual, Value: "a b"}}}, true},
 		"value with default op":  {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Value: "a b"}}}, true},
