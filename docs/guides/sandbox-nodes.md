@@ -44,7 +44,7 @@ agents:
 
 If the two placements differ and the workspace is not `ReadWriteMany`, the chart fails to render.
 
-A tenant can add its own node selector and tolerations to both workloads in `placement` on its `KoraTenant`. See [Limits, placement and scheduling](tenants.md#limits-placement-and-scheduling).
+A tenant can add its own node selector and tolerations in `placement` on its `KoraTenant`. Agent runtime pods take both. Over `ReadWriteMany` storage a sandbox takes both. Over `ReadWriteOnce` storage a sandbox stays on the node of its agent runtime pod and takes the tolerations only. A placement change reaches an existing sandbox only when its agent runtime pod rolls. See [Limits, placement and scheduling](tenants.md#limits-placement-and-scheduling).
 
 ## Size sandboxes
 
