@@ -209,9 +209,12 @@ func TestSandboxLimit_DeadPodWaitRunsOutsideTheLock(t *testing.T) {
 		return false, nil, nil
 	})
 
-	created, _, err := createUnderLimit(t, p, probe.limit(2))
+	created, grew, _, err := createGrowing(t, p, probe.limit(2))
 	if err != nil || !created {
 		t.Fatalf("created %v err %v, want the dead pod replaced", created, err)
+	}
+	if !grew {
+		t.Error("replacing a dead pod reported no growth, want the tenant's live count to have risen")
 	}
 	if probe.holds != 2 {
 		t.Errorf("lock holds = %d, want 2: one to remove the dead pod, one to create", probe.holds)
