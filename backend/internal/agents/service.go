@@ -37,7 +37,7 @@ type k8sProvisioner interface {
 
 // smClient abstracts sessionmanager.Client so it can be replaced in tests.
 type smClient interface {
-	CreateSession(ctx context.Context, pod sessionmanager.Pod, req sessionmanager.CreateSessionRequest) (sessionmanager.CreateSessionResponse, error)
+	CreateSession(ctx context.Context, pod sessionmanager.Pod, req sessionmanager.CreateSessionRequest) error
 	// idleTimeoutSecs, when above zero, replaces the session's idle timeout from this message on.
 	SendMessage(ctx context.Context, pod sessionmanager.Pod, runID, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error
 	InterruptSession(ctx context.Context, pod sessionmanager.Pod, runID string) error

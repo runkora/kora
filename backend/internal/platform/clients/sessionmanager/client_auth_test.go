@@ -22,7 +22,6 @@ func captureAuth(t *testing.T, status int) (*httptest.Server, *string) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get("Authorization")
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &got
@@ -47,8 +46,7 @@ func TestClient_SendsBearerOnEverySessionCall(t *testing.T) {
 			name:   "CreateSession",
 			status: http.StatusCreated,
 			call: func(c *Client, pod Pod) error {
-				_, err := c.CreateSession(context.Background(), pod, CreateSessionRequest{RunID: "run-1"})
-				return err
+				return c.CreateSession(context.Background(), pod, CreateSessionRequest{RunID: "run-1"})
 			},
 		},
 		{
@@ -98,7 +96,7 @@ func TestClient_TokenErrorFailsTheCall(t *testing.T) {
 		return "", sentinel
 	})
 
-	_, err := c.CreateSession(context.Background(), Pod{URL: srv.URL}, CreateSessionRequest{RunID: "run-1"})
+	err := c.CreateSession(context.Background(), Pod{URL: srv.URL}, CreateSessionRequest{RunID: "run-1"})
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("err = %v, want it to wrap %v", err, sentinel)
 	}

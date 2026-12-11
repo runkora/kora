@@ -66,9 +66,8 @@ type SkillRef struct {
 }
 
 // RunSkill is one skill of a run. Files is its manifest. Error is set, and
-// Files empty, for a skill not delivered. On a run's record Files is dropped,
-// Digest names the manifest, and Stale marks a skill the run started with
-// from its agent's last skills while skills-service could not answer.
+// Files empty, for a skill not delivered. On a run's record Files is dropped
+// and Digest names the manifest.
 type RunSkill struct {
 	Marketplace string      `json:"marketplace"`
 	Path        string      `json:"path"`
@@ -77,7 +76,6 @@ type RunSkill struct {
 	Bundles     []string    `json:"bundles"`
 	Files       []SkillFile `json:"files,omitempty"`
 	Digest      string      `json:"digest,omitempty"`
-	Stale       bool        `json:"stale,omitempty"`
 	Error       string      `json:"error,omitempty"`
 }
 

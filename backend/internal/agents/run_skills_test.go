@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 )
 
@@ -63,7 +62,7 @@ func TestStartClaimed_DeliversSkills(t *testing.T) {
 	}
 	got := sm.sessions[0].Skills
 	if len(got) != 1 || got[0].Name != "pdf" || got[0].Commit != "c1" || got[0].Path != "skills/pdf" || len(got[0].Files) != 2 || !got[0].Files[1].Executable ||
-		!slices.Equal(got[0].Bundles, []string{"review"}) || sm.sessions[0].SkillsUnavailable {
+		!slices.Equal(got[0].Bundles, []string{"review"}) {
 		t.Errorf("session skills = %+v, want only the delivered pdf's manifest and bundles", got)
 	}
 	if !slices.Equal(resolver.bundles, []string{"review"}) {
@@ -83,47 +82,22 @@ func TestStartClaimed_DeliversSkills(t *testing.T) {
 	}
 }
 
-// A failed resolution asks session-manager to start the run with the agent's
-// last skills, and records each bundle, skills_unavailable, and the skills
-// the run started with as stale.
-func TestStartClaimed_StaleSkillsWhenUnavailable(t *testing.T) {
-	f, repo, _, sm := schedulerService(t)
-	repo.agentTypes["at-1"].Bundles = []string{"review"}
-	f.run.SetSkillResolver(&fakeSkillResolver{err: errors.New("down")})
-	sm.staleSkills = []sessionmanager.SessionSkill{{Name: "pdf", Marketplace: "m", Path: "skills/pdf", Commit: "c0",
-		Files: []sessionmanager.SkillFile{{Path: "SKILL.md", Size: 4, SHA: shaBody}}}}
-	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1", InitialMessage: "go"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	claimed, claimedAt := claimRun(repo, run.ID)
-	f.run.startClaimed(context.Background(), claimed, claimedAt)
-	if len(sm.sessions) != 1 || !sm.sessions[0].SkillsUnavailable || len(sm.sessions[0].Skills) != 0 {
-		t.Fatalf("session = %+v, want no skills and SkillsUnavailable", sm.sessions)
-	}
-	var record skillsclient.RunSkills
-	if err := json.Unmarshal(repo.runs[run.ID].Skills, &record); err != nil || record.Error != "skills_unavailable" || len(record.Skills) != 1 ||
-		!record.Skills[0].Stale || record.Skills[0].Commit != "c0" || record.Skills[0].Digest == "" {
-		t.Errorf("record = %s, %v, want the stale skill with its commit and digest", repo.runs[run.ID].Skills, err)
-	}
-}
-
-// A failed resolution marks the run unavailable and records each bundle; an
-// agent with no bundles records nothing.
+// A failed resolution starts the run with no skills, and records each bundle
+// and skills_unavailable. An agent with no bundles records nothing.
 func TestResolveRunSkills_FailureStartsWithout(t *testing.T) {
 	f, _, _, _ := schedulerService(t)
 	f.run.SetSkillResolver(&fakeSkillResolver{err: errors.New("down")})
 	got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Bundles: []string{"b"}}, "run-1")
-	if len(got.deliver) != 0 || !got.unavailable || !slices.Equal(got.keys, []string{"skills_unavailable"}) {
+	if len(got.deliver) != 0 || !slices.Equal(got.keys, []string{"skills_unavailable"}) {
 		t.Errorf("resolution after a failure = %+v", got)
 	}
 	var failed skillsclient.RunSkills
-	if err := json.Unmarshal(got.record(nil), &failed); err != nil || failed.Error != "skills_unavailable" || len(failed.Bundles) != 1 || failed.Bundles[0].Slug != "b" {
-		t.Errorf("record after a failure = %s, %v", got.record(nil), err)
+	if err := json.Unmarshal(got.record, &failed); err != nil || failed.Error != "skills_unavailable" || len(failed.Bundles) != 1 || failed.Bundles[0].Slug != "b" {
+		t.Errorf("record after a failure = %s, %v", got.record, err)
 	}
 	ok := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t"}, "run-1")
-	if rec := ok.record(nil); rec != nil {
-		t.Errorf("an agent with no bundles recorded %s", rec)
+	if ok.record != nil {
+		t.Errorf("an agent with no bundles recorded %s", ok.record)
 	}
 }
 
@@ -150,7 +124,7 @@ func TestResolveRunSkills_LeavesOutUnwritable(t *testing.T) {
 		t.Errorf("deliver = %+v, keys %v, want only the first pdf", got.deliver, got.keys)
 	}
 	var record skillsclient.RunSkills
-	if err := json.Unmarshal(got.record(nil), &record); err != nil || len(record.Bundles[0].Skills) != 5 {
+	if err := json.Unmarshal(got.record, &record); err != nil || len(record.Bundles[0].Skills) != 5 {
 		t.Fatalf("record = %+v, %v, want every skill", record, err)
 	}
 	var reasons []string

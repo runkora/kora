@@ -184,12 +184,12 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
-	req.Skills, req.SkillsUnavailable = skills.deliver, skills.unavailable
+	req.Skills = skills.deliver
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Skills: skills.record}
-	created, err := s.sm.CreateSession(ctx, target, req)
+	err = s.sm.CreateSession(ctx, target, req)
 	switch {
 	case err == nil:
-		s.recordAgentConfig(ctx, run.ID, digest, skills.record(created.StaleSkills))
+		s.recordAgentConfig(ctx, run.ID, digest, skills.record)
 	case errors.Is(err, sessionmanager.ErrSessionConflict):
 		// A later attempt may have landed after the first failed. Older pods
 		// cannot report the winner, so retain only the initial digest.
