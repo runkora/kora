@@ -965,3 +965,30 @@ func TestScalerLeavesThePoolWhenAnAgentIsNotCounted(t *testing.T) {
 		})
 	}
 }
+
+// A tenant with no pool size counts no bind demand, so an agent it has skipped leaves its pool sized by cold waits.
+func TestScalerSizesThePoolOfATenantWithNoPoolSize(t *testing.T) {
+	deferred := readyPods(2)
+	deferred[1].DeferredSince = time.Now().Add(-time.Minute)
+	tests := []struct {
+		name string
+		f    *scalerFake
+	}{
+		{"lock wait timed out", &scalerFake{busy: true, counts: AgentRunCounts{Pending: 20},
+			pods: scaleTestPods(readyPods(2)), memory: fullPod}},
+		{"deferred pod replaced", &scalerFake{counts: AgentRunCounts{Active: 1}, pods: scaleTestPods(deferred), memory: fullPod,
+			occupied: map[string]int{deferred[0].Name: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.f.t = t
+			tt.f.agents = []AgentType{scaleTestAgent}
+			s := newTestScaler(tt.f)
+			s.cfg.TenantSetsPoolSize = func(string) bool { return false }
+			s.pass(context.Background())
+			if _, ok := tt.f.sized[scaleTestNS]; !ok {
+				t.Error("pool not sized, want it sized as without a placement")
+			}
+		})
+	}
+}
