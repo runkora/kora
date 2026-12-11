@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-09-16-first-class-workload-placement.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-10-29: Amendment 1)
+**Status:** Accepted (Amended 2026-10-29: Amendment 1, and 2026-12-11: Amendment 2, per-tenant placement)
 **Date:** 2026-09-16
 **Deciders:** Justin Wilkin, Tom Morelly
 **Technical Story:** Give the customisations every enterprise deployment needs a supported values surface, instead of requiring kustomize patches for them. Amends [2026-09-15: Config-Driven Kustomize Manifest Patches](2026-09-15-manifest-patches-configmap.md). Motivated by clear-route/orbit#309, #308 and #311.
@@ -282,4 +282,8 @@ That STS and the EKS Pod Identity endpoint are unreachable from an agent pod fol
 
 Operators who set the value must drop it from their overrides. The chart ignores the old key and the agent ServiceAccount is no longer annotated.
 
-**Last Updated:** 2026-10-29 (Amendment 1: agent ServiceAccount annotations removed)
+## Amendment 2 (2026-12-11): Per-tenant placement
+
+The non-goal "per-agent-type or per-tenant values" is decided for placement in [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) Decisions 8 and 9. A `KoraTenant` carries `placement` with a `nodeSelector`, tolerations, a pool size and warming. kora-agents applies it between the `agents.workloads.*` values and the manifest patches, and a tenant without placement keeps the install values. The workspace invariant stands: a tenant placement that splits session-manager and sandbox nodes requires a ReadWriteMany workspace. A sandbox over ReadWriteOnce storage takes the tenant tolerations only. Per-tenant manifest patches stay a non-goal.
+
+**Last Updated:** 2026-12-11 (Amendment 2: per-tenant placement)
