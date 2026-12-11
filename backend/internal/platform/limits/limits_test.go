@@ -98,9 +98,11 @@ func TestCrossed(t *testing.T) {
 	}
 }
 
-// The event payload names the same limits and levels as this package.
+// The event payload names the limits that have a running total and the same
+// levels as this package. SandboxSize and RequestsPerMinute are left out
+// because only a refusal names them, and no event is published for it.
 func TestNamesMatchEventEnums(t *testing.T) {
-	names := []string{Agents, Triggers, Roles, ConcurrentRuns, ConcurrentSandboxes, SandboxSize, RequestsPerMinute}
+	names := []string{Agents, Triggers, Roles, ConcurrentRuns, ConcurrentSandboxes}
 	got := events.Enum("limit_name")
 	slices.Sort(names)
 	slices.Sort(got)
