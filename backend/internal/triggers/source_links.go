@@ -2,9 +2,17 @@ package triggers
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/url"
+	"slices"
+	"unicode/utf8"
+
+	"go.opentelemetry.io/otel/attribute"
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -13,19 +21,15 @@ import (
 // It is not a catalog field: no trigger template or condition reads it.
 const metaSourceLinks = "meta.source_links"
 
+// metaSourceRefs is the reserved meta key that carries the references a
+// delivery's text cites, JSON-encoded, like metaSourceLinks.
+const metaSourceRefs = "meta.source_refs"
+
 // sourceKindTrigger is the run source kind of the thing that fired, as kora-agents stores it.
 const sourceKindTrigger = "trigger"
 
 // sourceProviderAlertmanager is a run source provider, as kora-agents stores it. The UI picks a link's icon by provider.
 const sourceProviderAlertmanager = "alertmanager"
-
-// sourceLinker is implemented by adapters that can point at what a delivery
-// came from. doc is the document triggers read: the decoded payload, or the
-// chat document for a chat adapter.
-type sourceLinker interface {
-	// SourceLinks returns the links the delivery names, or nil when it names none.
-	SourceLinks(eventType string, doc any) []agentsclient.RunSource
-}
 
 // keyedLinker is implemented by adapters whose link label shows a key of an
 // outside object the payload names by id only, such as a Plane project's
@@ -33,9 +37,9 @@ type sourceLinker interface {
 type keyedLinker interface {
 	// LinkKeyObject returns the object whose key the label shows, "" for none.
 	LinkKeyObject(eventType string, doc any) string
-	// KeyedSourceLinks returns the links with the label built from key. An
-	// empty key gives the label SourceLinks gives.
-	KeyedSourceLinks(eventType string, doc any, key string) []agentsclient.RunSource
+	// KeyedObjects returns the sources with the label built from key. An
+	// empty key gives the label Objects gives.
+	KeyedObjects(eventType string, doc any, key string) []integrations.LinkedSource
 }
 
 // objectKeys is the identity call that reads an object's key.
@@ -66,46 +70,105 @@ func (s *Service) deliveryLinks(ctx context.Context, src WebhookSource, adapter 
 		s.logger.Warn(ctx, "could not read the key a source link shows",
 			logging.Field{Key: "source_id", Value: src.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
-	return kl.KeyedSourceLinks(eventType, doc, key)
+	return runSources(kl.KeyedObjects(eventType, doc, key))
 }
 
 // sourceLinks asks the adapter for a delivery's links.
 func sourceLinks(adapter SourceAdapter, eventType string, doc any) []agentsclient.RunSource {
-	sl, ok := adapter.(sourceLinker)
+	ol, ok := adapter.(integrations.ObjectLinker)
 	if !ok || doc == nil {
 		return nil
 	}
-	return sl.SourceLinks(eventType, doc)
+	return runSources(ol.Objects(eventType, doc))
 }
 
-// encodeSourceLinks returns links as the meta value, or "" when there are none.
-func encodeSourceLinks(links []agentsclient.RunSource) string {
-	if len(links) == 0 {
+// runSources turns an adapter's sources into the run sources kora-agents stores.
+func runSources(linked []integrations.LinkedSource) []agentsclient.RunSource {
+	if len(linked) == 0 {
+		return nil
+	}
+	out := make([]agentsclient.RunSource, len(linked))
+	for i, l := range linked {
+		out[i] = agentsclient.RunSource{Kind: l.Kind, URL: l.URL, Label: l.Label, Provider: l.Provider}
+		if o := l.Object; o != nil {
+			out[i].Object = &agentsclient.RunObject{Key: o.Key(), Kind: string(o.Kind), Ref: o.Ref, Linkable: o.Linkable, ExternalID: o.ExternalID}
+		}
+	}
+	return out
+}
+
+// runLinks are what a start or join records about the delivery: its sources
+// and the references its text cites.
+type runLinks struct {
+	sources    []agentsclient.RunSource
+	references []agentsclient.RunReference
+}
+
+// linksFromFields decodes the sources and references fanOut stored in a delivery's fields.
+func linksFromFields(fields map[string]string) runLinks {
+	return runLinks{sources: sourcesFromFields(fields), references: decodeField[agentsclient.RunReference](fields, metaSourceRefs)}
+}
+
+// deliveryReferences matches every integration's references in the text
+// fields the delivery's adapter offers. It returns at most
+// MaxRunReferencesPerRequest, deduplicated by provider and ref.
+func deliveryReferences(adapter SourceAdapter, eventType string, doc any) []agentsclient.RunReference {
+	rt, ok := adapter.(integrations.ReferenceText)
+	if !ok || doc == nil {
+		return nil
+	}
+	var out []agentsclient.RunReference
+	for _, text := range rt.ReferenceText(eventType, doc) {
+		for _, d := range integrations.All() {
+			if d.Referencer == nil {
+				continue
+			}
+			for _, ref := range d.Referencer.References(text) {
+				r := agentsclient.RunReference{Provider: d.Provider, Ref: ref}
+				seen := slices.ContainsFunc(out, func(o agentsclient.RunReference) bool { return o.Provider == r.Provider && o.Ref == r.Ref })
+				if !seen && len(out) < agentsclient.MaxRunReferencesPerRequest && utf8.RuneCountInString(ref) <= agentsclient.MaxRunObjectRefRunes {
+					out = append(out, r)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// encodeJSON returns v as a meta value, or "" for an empty list.
+func encodeJSON[T any](v []T) string {
+	if len(v) == 0 {
 		return ""
 	}
-	b, err := json.Marshal(links)
+	b, err := json.Marshal(v)
 	if err != nil {
 		return ""
 	}
 	return string(b)
 }
 
-// sourcesFromFields decodes the links fanOut stored in a delivery's fields.
-// Missing or malformed values yield none: a run never fails over its links.
-func sourcesFromFields(fields map[string]string) []agentsclient.RunSource {
-	raw := fields[metaSourceLinks]
+// decodeField decodes the JSON list fanOut stored under key in a delivery's
+// fields. Missing or malformed values yield none: a run never fails over its links.
+func decodeField[T any](fields map[string]string, key string) []T {
+	raw := fields[key]
 	if raw == "" {
 		return nil
 	}
-	var links []agentsclient.RunSource
-	if err := json.Unmarshal([]byte(raw), &links); err != nil {
+	var out []T
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return nil
 	}
-	return links
+	return out
 }
 
-// SourceLinks links the alert's generator, else the Alertmanager itself.
-func (a *alertmanagerAdapter) SourceLinks(_ string, doc any) []agentsclient.RunSource {
+// sourcesFromFields decodes the links fanOut stored in a delivery's fields.
+func sourcesFromFields(fields map[string]string) []agentsclient.RunSource {
+	return decodeField[agentsclient.RunSource](fields, metaSourceLinks)
+}
+
+// Objects links the alert's generator, else the Alertmanager itself. The
+// object is the alert group, which keeps its key while the alert fires and resolves.
+func (a *alertmanagerAdapter) Objects(_ string, doc any) []integrations.LinkedSource {
 	link := resolvePath(doc, "alerts.0.generatorURL")
 	if link == "" {
 		link = resolvePath(doc, "externalURL")
@@ -113,23 +176,44 @@ func (a *alertmanagerAdapter) SourceLinks(_ string, doc any) []agentsclient.RunS
 	if link == "" {
 		return nil
 	}
-	return []agentsclient.RunSource{{Kind: sourceKindTrigger, URL: link, Label: "Alert", Provider: sourceProviderAlertmanager}}
+	src := integrations.LinkedSource{Kind: sourceKindTrigger, URL: link, Label: "Alert", Provider: sourceProviderAlertmanager}
+	u, err := url.Parse(resolvePath(doc, "externalURL"))
+	if group := resolvePath(doc, "groupKey"); err == nil && u.Host != "" && group != "" {
+		sum := sha256.Sum256([]byte(group))
+		src.Object = &integrations.Object{
+			Provider: sourceProviderAlertmanager, Instance: integrations.ObjectHost(u.Host), Kind: integrations.ObjectLink,
+			Path: hex.EncodeToString(sum[:]), Linkable: true,
+		}
+	}
+	return []integrations.LinkedSource{src}
 }
 
-// SourceLinks renders the source's link templates. A link kora-agents would
-// refuse is left off: one bad link refuses the whole start or join.
-func (a *genericAdapter) SourceLinks(_ string, doc any) []agentsclient.RunSource {
+// Objects renders the source's link templates. A link kora-agents would
+// refuse is left off: one bad link refuses the whole start or join. A generic
+// link names no shared object.
+func (a *genericAdapter) Objects(_ string, doc any) []integrations.LinkedSource {
 	if a.cfg.Attribution == nil {
 		return nil
 	}
-	var out []agentsclient.RunSource
+	var out []integrations.LinkedSource
 	for _, l := range a.cfg.Attribution.Links {
 		link := renderAttribution(l.URL, doc)
 		label := clampRunes(renderAttribution(l.Label, doc), agentsclient.MaxRunSourceLabelRunes)
 		if label == "" || len(link) > agentsclient.MaxRunSourceURLBytes || !agentsclient.ValidRunSourceURL(link) {
 			continue
 		}
-		out = append(out, agentsclient.RunSource{Kind: sourceKindTrigger, URL: link, Label: label})
+		out = append(out, integrations.LinkedSource{Kind: sourceKindTrigger, URL: link, Label: label})
 	}
 	return out
+}
+
+// sourceSpanAttributes describe the objects of a delivery's sources on a span.
+func sourceSpanAttributes(sources []agentsclient.RunSource) []attribute.KeyValue {
+	var objs []integrations.SpanObject
+	for _, s := range sources {
+		if o := s.Object; o != nil {
+			objs = append(objs, integrations.SpanObject{Key: o.Key, Kind: integrations.ObjectKind(o.Kind), Ref: o.Ref})
+		}
+	}
+	return integrations.SpanAttributes(objs)
 }

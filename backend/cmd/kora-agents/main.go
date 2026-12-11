@@ -290,6 +290,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// Set with the warm tier off too, so pods left warm when it was turned off still grow before a run.
 	runSvc.SetPodWaker(k8s)
 	runSvc.SetGradeReader(repo)
+	runSvc.SetLinkChainReader(repo)
 
 	envSvc := agents.NewEnvironmentService(repo, repo, k8s, k8s, atSvc, tenants, agents.EnvironmentServiceConfig{
 		TenantNamespaceFn: cfg.TenantNamespace,

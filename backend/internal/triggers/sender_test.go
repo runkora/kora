@@ -371,7 +371,7 @@ func TestAddSenderFields_UnmatchedHasNoPerson(t *testing.T) {
 func TestJoinRun_SendsSender(t *testing.T) {
 	svc, deps := newTestService(t)
 	sender := &agentsclient.RunSender{ExternalID: "583231", Name: "dana-lee", UserID: "usr-1", Match: "link", Provider: "github"}
-	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, nil, nil, sender); err != nil {
+	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{}, runLinks{}, nil, sender); err != nil {
 		t.Fatalf("joinRun: %v", err)
 	}
 	deps.agents.mu.Lock()

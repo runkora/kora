@@ -73,7 +73,7 @@ func newAPIKeyFixture(t *testing.T, eval policyChecker, cfg string) *apikeyFixtu
 	registry.Register(apikey.New(apikeySecrets{}, logger))
 	broker := NewBroker(eval, repo, registry, passthrough.New(), logger)
 	tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
-	handler := NewProxyHandler(broker, tr, testBrand, logger)
+	handler := NewProxyHandler(broker, tr, testBrand, nil, logger)
 	f.gateway = httptest.NewServer(authInjector(claimsFor("acme", "spiffe://runkora.test/tenant/kora-tenant-acme/agent/coder", "run-9"), handler))
 
 	t.Cleanup(func() { f.gateway.Close(); served.Close(); unserved.Close() })

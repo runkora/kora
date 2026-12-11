@@ -86,6 +86,9 @@ type connectionRegistryEntry struct {
 	// Integration names the Integration that controls the Connection. The
 	// gateway's mint endpoint serves only such a connection.
 	Integration string `json:"integration,omitempty"`
+	// Provider is that Integration's spec.provider. The gateway keys the
+	// objects a run creates through the connection by it.
+	Provider string `json:"provider,omitempty"`
 	// Namespace is the Connection's namespace. The gateway may reach a Service
 	// there through a declared API base URL.
 	Namespace string `json:"namespace,omitempty"`
@@ -216,16 +219,17 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 			}
 			secretData[secretRef] = material
 
-			integration, pins := "", map[string]string(nil)
+			integration, provider, pins := "", "", map[string]string(nil)
 			integ, err := projectedConnection(ctx, a.client, conn)
 			if err != nil {
 				return nil, nil, err
 			}
 			if integ != nil {
-				integration, pins = integ.Name, integ.Status.EndpointPins
+				integration, provider, pins = integ.Name, integ.Spec.Provider, integ.Status.EndpointPins
 			}
 			entries = append(entries, connectionRegistryEntry{
 				Integration:  integration,
+				Provider:     provider,
 				EndpointPins: pins,
 				Namespace:    ns,
 				TenantID:     tenantID,

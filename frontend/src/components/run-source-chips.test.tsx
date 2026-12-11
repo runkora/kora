@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { Stack } from '@runkora/hades';
 import type { RunSource } from '@runkora/shared/api';
 
-import { RunSourceChips } from './run-source-chips';
+import { RunSourceChips, sourceOrigin } from './run-source-chips';
 
 const slack: RunSource = {
   kind: 'trigger',
@@ -97,5 +97,52 @@ describe('RunSourceChips', () => {
     );
     expect(screen.getAllByRole('link')).toHaveLength(1);
     expect(screen.queryByText('bad')).toBeNull();
+  });
+
+  it('names how kora obtained a source and the run an inherited one came from', async () => {
+    const inherited: RunSource = {
+      kind: 'issue',
+      url: 'https://example-org.atlassian.net/browse/GEO-12',
+      label: 'GEO-12',
+      provider: 'atlassian',
+      origin: 'inherited',
+      from_run: '7c3e9a51-2b4d-4f6e-8a1b-9d0c2e3f4a5b',
+    };
+    const observed: RunSource = { ...branch, origin: 'observed' };
+    render(<RunSourceChips sources={[pr, inherited, observed]} />);
+    expect(screen.getByRole('link', { name: 'PR #12 (opens in a new tab)' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '2 more links' }));
+    expect(
+      await screen.findByRole('link', {
+        name: 'GEO-12 Linked from run 7c3e9a51 (opens in a new tab)',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Recorded from this run's activity")).toBeInTheDocument();
+  });
+
+  it('describes each origin, and nothing for a source the run named itself', () => {
+    expect(sourceOrigin(pr)).toBeUndefined();
+    expect(sourceOrigin({ ...pr, origin: 'direct' })).toBeUndefined();
+    expect(sourceOrigin({ ...pr, origin: 'inferred' })).toMatch(/Inferred/);
+    expect(sourceOrigin({ ...pr, origin: 'inherited' })).toBe('Linked from another run');
+    expect(sourceOrigin({ ...pr, origin: 'inherited', from_run: 'abcdef0123456789' }, true)).toBe(
+      'Linked from run abcdef0123456789',
+    );
+  });
+
+  it("falls back to the run's own link before an inherited one, and marks an inherited chip", () => {
+    const inherited: RunSource = {
+      ...repo,
+      url: 'https://github.com/o/other',
+      origin: 'inherited',
+      from_run: 'run-2',
+    };
+    const { unmount } = render(<RunSourceChips sources={[inherited, branch]} max={1} />);
+    expect(screen.getByRole('link', { name: /branch main/ })).toBeInTheDocument();
+    unmount();
+    render(<RunSourceChips sources={[inherited]} />);
+    expect(screen.getByText('linked')).toBeInTheDocument();
+    // The accessible name holds the visible text (label in name).
+    expect(screen.getByRole('link', { name: /^o\/r Linked/ })).toBeInTheDocument();
   });
 });

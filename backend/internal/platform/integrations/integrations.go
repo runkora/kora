@@ -27,6 +27,9 @@ type Definition struct {
 	Tools       Tools
 	Accounts    Accounts
 	Feedback    Feedback
+	// Referencer finds references to the integration's objects in text, such
+	// as a Jira key in a branch name (docs/adr/2026-12-07-run-linking.md).
+	Referencer Referencer
 }
 
 // Spec is the part of an Integration resource a Definition reads.
