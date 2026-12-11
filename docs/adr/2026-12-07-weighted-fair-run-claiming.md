@@ -103,7 +103,7 @@ The value follows from both: the larger of twice the worker slots (`workerConcur
 
 #### Stale-Run Reaper
 
-The stale-run reaper keeps its behavior and takes the tenant limits as an argument, passed from the registry the way the claim receives them. It skips one case: an unclaimed pending run of a tenant that has a concurrent run limit and is at it, counted as the claim counts, from the same SQL text, with one more leg for the claimed runs that ended within the grace. A tenant stays in that case for one minute after one of its runs ends. The limit holds the run in the queue until a place frees. A pending run held back by an agent's own `max_concurrent_runs`, a run of a tenant below its limit, and every run of a tenant with no limit are reaped after the stale window as before.
+The stale-run reaper keeps its behavior and takes the tenant limits as an argument, passed from the registry the way the claim receives them. It skips one case: an unclaimed pending run of a tenant that has a concurrent run limit and is at it, counted as the claim counts, from the same SQL text, with one more leg for the claimed runs that ended within the grace. A tenant stays in that case for one minute after one of its runs ends. The limit holds the run in the queue until a place frees, and the reaper sets no age bound on that wait: a run of a tenant with `concurrentRuns: 0`, or of one whose limit is filled by live runs that do not end, stays queued until the limit is raised or a user terminates the run. A pending run held back by an agent's own `max_concurrent_runs`, a run of a tenant below its limit, and every run of a tenant with no limit are reaped after the stale window as before.
 
 #### Placement
 
