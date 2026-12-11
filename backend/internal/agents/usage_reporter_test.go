@@ -256,7 +256,7 @@ func TestUsageReporterRemovesKeysOfLimitsNoLongerSet(t *testing.T) {
 		t.Error("the triggers entry is still in the status")
 	}
 
-	// With every limit gone the last entry goes too, and the tenant is not read again.
+	// With every limit gone the last entry goes too. The tenant is read once more before it is skipped.
 	registry["acme"] = declarative.Limits{}
 	f.now = f.now.Add(time.Second)
 	f.pass()
