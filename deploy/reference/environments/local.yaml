@@ -23,6 +23,10 @@ istio:
 cniValuesFiles:
   - values/cni.local.yaml
 
+# Values files merged onto values/spire.yaml for the spire release (local only).
+spireValuesFiles:
+  - values/spire.local.yaml
+
 # Chart-values overlays merged onto values/kora.yaml for the kora release.
 # local.generated.yaml is written by make up (Dex hostAlias, egress CIDRs,
 # pushed image digests).

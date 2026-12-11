@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -120,5 +121,52 @@ func TestStartRun_PersonSpanLacksTriggerName(t *testing.T) {
 	}
 	if !hasSlug {
 		t.Errorf("agents.StartRun span has no %s attribute", observability.AgentSlugKey)
+	}
+}
+
+// A failed link leaves the start and the join with their own sources, and marks their spans failed.
+func TestLinkFailure_StartAndJoinSucceed(t *testing.T) {
+	rec := spanRecorder()
+	f, repo, _, _ := newTestService(t)
+	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+	repo.linkErr = errors.New("link failed")
+	run, err := f.run.StartRun(serviceCtx(), StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", Sources: []RunSource{srcPR}})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	if got := repo.runs[run.ID].Sources; len(got) != 1 || got[0].URL != srcPR.URL {
+		t.Errorf("start sources = %+v", got)
+	}
+	if s := endedSpan(t, rec, "agents.StartRun"); s.Status().Description != errSpanLinkRun.Error() {
+		t.Errorf("StartRun span status = %+v, want %q", s.Status(), errSpanLinkRun)
+	}
+
+	seedRun(t, repo, Run{ID: "run-2", TenantID: "t1", AgentTypeID: at.ID, State: RunStateIdle, PodName: "pod-0"})
+	if err := f.run.SendMessage(serviceCtx(), "run-2", SendMessageRequest{Content: "join", Sources: []RunSource{srcRepo}}); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+	if got := repo.runs["run-2"].Sources; len(got) != 1 || got[0].URL != srcRepo.URL {
+		t.Errorf("join sources = %+v", got)
+	}
+	if s := endedSpan(t, rec, "agents.SendMessage"); s.Status().Description != errSpanLinkRun.Error() {
+		t.Errorf("SendMessage span status = %+v, want %q", s.Status(), errSpanLinkRun)
+	}
+}
+
+func TestStartRun_SpanCarriesSources(t *testing.T) {
+	rec := spanRecorder()
+	f, repo, _, _ := newTestService(t)
+	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+	pr := srcPR
+	pr.Object = &RunObject{Key: "github:github.com/o/r#12", Kind: RunSourcePullRequest, Linkable: true}
+	if _, err := f.run.StartRun(serviceCtx(), StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", Sources: []RunSource{pr}}); err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	attrs := map[string]string{}
+	for _, a := range endedSpan(t, rec, "agents.StartRun").Attributes() {
+		attrs[string(a.Key)] = a.Value.Emit()
+	}
+	if attrs["vcs.change.id"] != "12" || attrs["kora.source.keys"] != `["github:github.com/o/r#12"]` {
+		t.Errorf("StartRun attributes = %v", attrs)
 	}
 }

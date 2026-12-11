@@ -2,7 +2,7 @@
 # =============================================================================
 # dev-cluster-up.sh: bring up the kora local k3d development cluster
 #
-# This script creates the k3d cluster and patches CoreDNS.
+# This script creates the k3d cluster with CoreDNS aliases for the local domain.
 # kora services are installed separately via `make cluster-deploy` (Helm).
 #
 # Prerequisites (install once via make install-tools-cluster):
@@ -94,14 +94,27 @@ if k3d cluster list | awk '{print $1}' | grep -qx "${CLUSTER_NAME}"; then
   if [ -n "${PINNED_IMAGE}" ] && [ "${running_image}" != "${PINNED_IMAGE}" ]; then
     echo "  ERROR: cluster '${CLUSTER_NAME}' runs ${running_image}, but k3d-config.yaml pins ${PINNED_IMAGE}."
     echo "  The charts require the pinned Kubernetes minor, so deploys will fail until the cluster is recreated."
-    echo "  Recreate it (keeps Postgres and Redis data, rebuilds every image):"
+    echo "  Recreate it (keeps Postgres, Redis and registry data):"
     echo "    make reset"
     exit 1
   fi
   warn "Cluster '${CLUSTER_NAME}' already exists: skipping creation"
 else
-  k3d cluster create --config "${K3D_CONFIG}"
-  ok "Cluster created"
+  # Inside a pod 127.0.0.1 is the pod itself, so the local domain's public
+  # records are useless there. k3d writes these aliases into CoreDNS NodeHosts,
+  # next to the kora-network containers (Postgres, Redis, Dex) it adds itself.
+  # The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
+  DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
+  DOCKER_BRIDGE_IP="$(docker network inspect kora-network --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
+  DEX_IP="$(docker inspect kora-dex --format '{{with index .NetworkSettings.Networks "kora-network"}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
+  if [[ -z "${DOCKER_BRIDGE_IP}" || -z "${DEX_IP}" ]]; then
+    echo "  ERROR: could not read the kora-network gateway or the kora-dex IP. Run: make dev-up"
+    exit 1
+  fi
+  k3d cluster create --config "${K3D_CONFIG}" \
+    --host-alias "${DEX_IP}:dex.${DOMAIN}" \
+    --host-alias "${DOCKER_BRIDGE_IP}:${DOMAIN},api.${DOMAIN}"
+  ok "Cluster created: dex.${DOMAIN} → ${DEX_IP}, ${DOMAIN} and api.${DOMAIN} → ${DOCKER_BRIDGE_IP}"
 fi
 
 # A cluster left from an earlier run keeps its k3d entry but can lose its
@@ -125,94 +138,6 @@ else
   echo "    k3d cluster delete ${CLUSTER_NAME} && make dev-cluster"
   exit 1
 fi
-
-# ── Patch CoreDNS ──────────────────────────────────────────────────────────
-# Two problems to solve:
-#
-# 1. *.$KORA_LOCAL_DOMAIN hostnames: the public wildcard record resolves
-#    these to 127.0.0.1, but inside k3d pods 127.0.0.1 is the pod itself.
-#    We add a custom server block via the coredns-custom ConfigMap so k3d's
-#    own Corefile is never modified.
-#
-# 2. kora-postgres / kora-redis bare hostnames: the `forward . /etc/resolv.conf`
-#    rule points CoreDNS to 127.0.0.11 (Docker's embedded DNS), but from inside
-#    CoreDNS's own container that address is unreachable. We inject these into
-#    CoreDNS's NodeHosts file, which the hosts plugin resolves in-process.
-#
-# The Makefile sets KORA_LOCAL_DOMAIN. The fallback serves a direct run.
-DOMAIN="${KORA_LOCAL_DOMAIN:-local.runkora.io}"
-step "Patching CoreDNS for ${DOMAIN} hostnames and Docker service IPs"
-
-DOCKER_BRIDGE_IP="$(docker network inspect kora-network \
-  --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || echo "")"
-
-if [[ -z "${DOCKER_BRIDGE_IP}" ]]; then
-  echo "  ERROR: Could not detect kora-network gateway."
-  echo "  Is kora-network created?  Run:  make dev-up"
-  exit 1
-fi
-
-DEX_IP="$(docker inspect kora-dex \
-  --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || echo "")"
-if [[ -z "${DEX_IP}" ]]; then
-  echo "  ERROR: Could not detect kora-dex container IP."
-  echo "  Is Dex running?  Run:  make dev-up"
-  exit 1
-fi
-
-POSTGRES_IP="$(docker inspect kora-postgres \
-  --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || echo "")"
-if [[ -z "${POSTGRES_IP}" ]]; then
-  echo "  ERROR: Could not detect kora-postgres container IP."
-  echo "  Is Postgres running?  Run:  make dev-up"
-  exit 1
-fi
-
-REDIS_IP="$(docker inspect kora-redis \
-  --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || echo "")"
-if [[ -z "${REDIS_IP}" ]]; then
-  echo "  ERROR: Could not detect kora-redis container IP."
-  echo "  Is Redis running?  Run:  make dev-up"
-  exit 1
-fi
-
-ok "Docker bridge gateway: ${DOCKER_BRIDGE_IP}, Dex: ${DEX_IP}, Postgres: ${POSTGRES_IP}, Redis: ${REDIS_IP}"
-
-# Custom server block for the local domain's zone.
-KORA_SERVER_BLOCK="${DOMAIN}:53 {
-    hosts {
-      ${DEX_IP} dex.${DOMAIN}
-      ${DOCKER_BRIDGE_IP} ${DOMAIN}
-      ${DOCKER_BRIDGE_IP} api.${DOMAIN}
-      fallthrough
-    }
-    forward . /etc/resolv.conf
-}
-"
-
-kubectl create configmap coredns-custom \
-  --namespace kube-system \
-  --from-literal="${DOMAIN}.server=${KORA_SERVER_BLOCK}" \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-# Inject kora-postgres and kora-redis into NodeHosts so the hosts plugin
-# resolves them in-process without forwarding.
-kubectl get configmap coredns -n kube-system -o json \
-  | jq --arg pg "${POSTGRES_IP} kora-postgres" \
-       --arg rd "${REDIS_IP} kora-redis" \
-       '.data.NodeHosts = (
-         (.data.NodeHosts // "") |
-         split("\n") |
-         map(select(length > 0 and (split(" ")[1] | . != "kora-postgres" and . != "kora-redis"))) |
-         . + [$pg, $rd] |
-         join("\n") + "\n"
-       )' \
-  | kubectl apply -f -
-
-# Restart CoreDNS to pick up all changes immediately.
-kubectl rollout restart deployment/coredns -n kube-system
-kubectl rollout status deployment/coredns -n kube-system --timeout=60s
-ok "CoreDNS patched: dex → ${DEX_IP}, ${DOMAIN} → ${DOCKER_BRIDGE_IP}, kora-postgres → ${POSTGRES_IP}, kora-redis → ${REDIS_IP}"
 
 # ── Summary ───────────────────────────────────────────────────────────────
 echo ""

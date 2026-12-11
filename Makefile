@@ -144,10 +144,6 @@ env: ## Generate .env with machine-local secrets (existing .env keeps its values
 setup: env install-tools install-tools-cluster tidy frontend-install hooks setup-dns setup-tls ## Once per machine: generate .env, install tools, git hooks, local DNS and TLS
 	@echo "$(COLOR_GREEN)✓ Setup complete$(COLOR_RESET)"
 	@echo "$(COLOR_BLUE)Next: 'make up'$(COLOR_RESET)"
-	@if [ ! -f secrets/tls.crt ]; then \
-		echo "$(COLOR_YELLOW)Note: TLS certs were not generated (non-macOS without mkcert).$(COLOR_RESET)"; \
-		echo "$(COLOR_YELLOW)      'make dev-up' will generate a self-signed fallback automatically.$(COLOR_RESET)"; \
-	fi
 
 .PHONY: setup-dns
 setup-dns: ## Verify *.local.runkora.io resolves (public wildcard record; no local DNS config needed)
@@ -237,6 +233,7 @@ worktree-list: ## List all active worktrees
 .PHONY: install-tools
 install-tools: ## Install development tools (golangci-lint, gitleaks, buf, protoc-gen-go)
 	@echo "$(COLOR_YELLOW)Installing development tools...$(COLOR_RESET)"
+	@mkdir -p "$$(go env GOPATH)/bin"
 	@echo "  Installing protoc-gen-go $(PROTOC_GEN_GO_VERSION)..."
 	@$(GOCMD) install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 	@echo "  Installing protoc-gen-go-grpc $(PROTOC_GEN_GO_GRPC_VERSION)..."
@@ -253,7 +250,7 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 	@LINT_INSTALLED=$$(golangci-lint --version 2>&1 | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1); \
 	if [ "$$LINT_INSTALLED" != "$(GOLANGCI_LINT_VERSION)" ]; then \
 		echo "  Installing golangci-lint $(GOLANGCI_LINT_VERSION) (installed: $${LINT_INSTALLED:-none})..."; \
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_LINT_VERSION); \
+		bash scripts/install-golangci-lint.sh $(GOLANGCI_LINT_VERSION) "$$(go env GOPATH)/bin"; \
 	else \
 		echo "  golangci-lint $(GOLANGCI_LINT_VERSION) already installed"; \
 	fi
@@ -270,6 +267,8 @@ install-tools: ## Install development tools (golangci-lint, gitleaks, buf, proto
 		echo "  gitleaks $(GITLEAKS_VERSION) already installed"; \
 	fi
 	@echo "$(COLOR_GREEN)✓ Tools installed$(COLOR_RESET)"
+	@case ":$$PATH:" in *":$$(go env GOPATH)/bin:"*) ;; \
+		*) echo "$(COLOR_YELLOW)! $$(go env GOPATH)/bin is not on PATH. Add it: export PATH=\"$$(go env GOPATH)/bin:\$$PATH\"$(COLOR_RESET)" ;; esac
 
 .PHONY: proto-gen
 proto-gen: ## Generate Go code from proto files (requires buf — run make install-tools first)
@@ -336,13 +335,14 @@ db-up: ## Start the PostgreSQL database (docker-compose)
 .PHONY: db-down
 db-down: ## Stop the PostgreSQL database
 	@echo "$(COLOR_YELLOW)Stopping database...$(COLOR_RESET)"
-	@docker compose down
+	@docker compose stop postgres
 	@echo "$(COLOR_GREEN)✓ Database stopped$(COLOR_RESET)"
 
 .PHONY: db-reset
 db-reset: ## DESTRUCTIVE: destroy the Postgres volume and recreate it. Every local database row is lost.
 	@echo "$(COLOR_YELLOW)Resetting database...$(COLOR_RESET)"
-	@docker compose down -v
+	@docker compose rm -sf postgres
+	@docker volume rm -f kora_postgres_18_data > /dev/null
 	@docker compose up -d --wait postgres
 	@$(MAKE) --no-print-directory schema-reset-marker
 	@echo "$(COLOR_GREEN)✓ Database reset complete$(COLOR_RESET)"
@@ -417,15 +417,24 @@ redeploy-migrate: ## Rebuild the migrate image and re-apply the kora release so 
 # ===========================================
 
 .PHONY: dev-up
-dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily Go development
+dev-up: ## Start Postgres, Redis, glauth, Dex (local OIDC provider), the image registry and the registry caches
 	@if [ ! -f secrets/signing.key ]; then \
 		echo "$(COLOR_YELLOW)→ secrets/signing.key not found — generating RSA signing key...$(COLOR_RESET)"; \
 		$(MAKE) --no-print-directory gen-signing-key; \
 	fi
-	@$(MAKE) --no-print-directory setup-tls
-	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy)...$(COLOR_RESET)"
-	@docker compose up -d --wait postgres redis glauth dex port-proxy
-	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy ready$(COLOR_RESET)"
+	@# A running Dex keeps the certificate it started with, so remove it when setup-tls replaced the files.
+	@crt_before="$$(cat secrets/tls.crt 2>/dev/null | cksum)"; \
+		$(MAKE) --no-print-directory setup-tls || exit $$?; \
+		if [ "$$crt_before" != "$$(cat secrets/tls.crt 2>/dev/null | cksum)" ]; then docker compose rm -sf dex >/dev/null 2>&1 || true; fi
+	@[ -f secrets/mkcert-ca.pem ] || \
+		(echo "$(COLOR_RED)✗ secrets/mkcert-ca.pem not found. The identity image needs it to verify Dex. Run: FORCE=1 make setup-tls$(COLOR_RESET)" && exit 1)
+	@# Clusters created before the Compose registry hold a k3d registry of the same name.
+	@old=$$(docker ps -aq --filter label=app=k3d --filter name='^kora-registry$$'); \
+		if [ -n "$$old" ]; then docker rm -f $$old > /dev/null; fi
+	@echo "$(COLOR_YELLOW)Starting local services (Postgres + Redis + glauth + Dex + port proxy + image registry and caches)...$(COLOR_RESET)"
+	@if [ "$$(uname -s)" = Linux ]; then export KORA_DEX_USER="$$(id -u):$$(id -g)"; fi; \
+		docker compose up -d --wait postgres redis glauth dex port-proxy registry mirror-docker mirror-ghcr mirror-k8s mirror-cgr
+	@echo "$(COLOR_GREEN)✓ Postgres + Redis + glauth + Dex + port proxy + image registry and caches ready$(COLOR_RESET)"
 	@echo "  Dex OIDC issuer:  https://dex.$(KORA_LOCAL_DOMAIN):5556/dex"
 	@echo "  Test user:        dev@local.runkora.io / password"
 	@echo "  Client ID:        kora-local  (no secret — public client)"
@@ -433,13 +442,13 @@ dev-up: ## Start Postgres + Redis + glauth + Dex (local OIDC provider) for daily
 	@echo "  Authenticate:     make auth"
 
 .PHONY: dev-down
-dev-down: ## Stop Postgres + Redis
+dev-down: ## Stop the Docker Compose services (keeps their data and images)
 	@echo "$(COLOR_YELLOW)Stopping local services...$(COLOR_RESET)"
 	@docker compose down
 	@echo "$(COLOR_GREEN)✓ Local services stopped$(COLOR_RESET)"
 
 .PHONY: dev-down-clean
-dev-down-clean: ## DESTRUCTIVE: stop Postgres + Redis and delete their volumes. Every local database row is lost.
+dev-down-clean: ## DESTRUCTIVE: stop the Docker Compose services and delete their volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Stopping local services and removing volumes...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker
@@ -472,13 +481,13 @@ up: dev-cluster cluster-observability cluster-platform cluster-deploy ## Bring u
 	@echo "$(COLOR_BLUE)Next: 'make auth' for a token, 'make redeploy SERVICE=<name>' to iterate$(COLOR_RESET)"
 
 .PHONY: down
-down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres and Redis data)
+down: dev-cluster-down dev-down ## Tear down the cluster and the backing services (keeps Postgres, Redis and registry data)
 
-# k3d owns the image registry, so deleting the cluster deletes every built image
-# and the next `up` rebuilds them all. Postgres and Redis are Docker Compose
-# volumes and are never touched. `make dev-down-clean` is the one that drops data.
+# The image registry, Postgres and Redis are Docker Compose volumes and are never
+# touched, so the next `up` builds only images missing for the current commit.
+# `make dev-down-clean` is the one that drops data and images.
 .PHONY: reset
-reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres and Redis data; rebuilds every image.
+reset: dev-cluster-down up ## Recreate the cluster from scratch. Keeps Postgres, Redis and registry data; builds only images missing for HEAD.
 
 .PHONY: auth
 auth: auth-device-k3d ## Authenticate against the cluster (Device Authorization Grant)
@@ -582,19 +591,15 @@ else
 	@docker image prune -f > /dev/null
 endif
 
-# Builds only what the registry is missing. `make up` is re-run constantly, and
-# rebuilding every image each time fills the k3d node's ephemeral storage, which
-# puts the kubelet into DiskPressure and evicts the platform. Use `make redeploy`
-# to force a rebuild.
+# Builds only what the registry is missing for HEAD. redeploy.sh tags each push
+# with the commit, so a new commit rebuilds and an unchanged one rebuilds nothing.
+# A tree with uncommitted changes always builds: its -dirty tag does not track edits.
+# `make up` is re-run constantly, and rebuilding every image each time fills the
+# k3d node's ephemeral storage, which puts the kubelet into DiskPressure and evicts the platform.
 .PHONY: redeploy-platform-missing
-redeploy-platform-missing: ## Build + push only the platform images absent from the local registry
+redeploy-platform-missing: ## Build + push only the platform images absent from the local registry (identity also when its CA file changed)
 	@for svc in $(REDEPLOY_PLATFORM_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -608,12 +613,7 @@ redeploy-tenant: ## Build + push every tenant service to the local registry (no 
 .PHONY: redeploy-tenant-missing
 redeploy-tenant-missing: ## Build + push only the tenant images absent from the local registry
 	@for svc in $(REDEPLOY_TENANT_SERVICES); do \
-		img=$$(bash scripts/cluster/redeploy.sh $$svc --print-image); \
-		if docker buildx imagetools inspect "localhost:5001/$$img:latest" >/dev/null 2>&1; then \
-			echo "$(COLOR_BLUE)ℹ $$svc already in registry, skipping build$(COLOR_RESET)"; \
-		else \
-			bash scripts/cluster/redeploy.sh $$svc --build-only || exit $$?; \
-		fi; \
+		bash scripts/cluster/redeploy.sh $$svc --build-only --if-missing || exit $$?; \
 	done
 	@docker image prune -f > /dev/null
 
@@ -658,7 +658,11 @@ redeploy-platform-bake: ## Build + push every platform service in one parallel d
 		docker push --quiet "localhost:5001/$$img:latest" > /dev/null && \
 		docker push --quiet "localhost:5001/$$img:$$GIT_SHA" > /dev/null && \
 		echo "  ✓ $$img" || exit $$?; \
-	done
+	done; \
+	if [ -f secrets/mkcert-ca.pem ]; then \
+		ca_tag="localhost:5001/kora-identity:ca-$$(cksum < secrets/mkcert-ca.pem | cut -d' ' -f1)"; \
+		docker tag localhost:5001/kora-identity:latest "$$ca_tag" && docker push --quiet "$$ca_tag" > /dev/null || exit $$?; \
+	fi
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Platform images built and pushed via bake$(COLOR_RESET)"
 
@@ -699,28 +703,6 @@ redeploy-tenant-bake: ## (Experimental) Build + push every tenant service via do
 	@docker image prune -f > /dev/null
 	@echo "$(COLOR_GREEN)✓ Tenant images built and pushed via bake$(COLOR_RESET)"
 
-# Re-push every locally-built image to the registry (no build). Recover from a
-# Colima/k3d restart without rebuilding anything.
-.PHONY: cluster-restore
-cluster-restore: ## Re-push locally-built images to the registry after a Colima/k3d restart
-	@echo "$(COLOR_YELLOW)Syncing locally-built images to local registry...$(COLOR_RESET)"
-	@for svc in $(REDEPLOY_PLATFORM_SERVICES) $(REDEPLOY_TENANT_SERVICES); do \
-		if docker image inspect kora-$$svc:latest > /dev/null 2>&1; then \
-			echo "  pushing kora-$$svc:latest"; \
-			docker tag kora-$$svc:latest localhost:5001/kora-$$svc:latest || exit $$?; \
-			docker push localhost:5001/kora-$$svc:latest > /dev/null || exit $$?; \
-		fi; \
-	done
-	@for img in $(THIRD_PARTY_IMAGES); do \
-		if docker image inspect $$img > /dev/null 2>&1; then \
-			echo "  pushing $$img"; \
-			docker tag $$img localhost:5001/$$img || exit $$?; \
-			docker push localhost:5001/$$img > /dev/null || exit $$?; \
-		fi; \
-	done
-	@docker image prune -f > /dev/null
-	@echo "$(COLOR_GREEN)✓ Registry synced$(COLOR_RESET)"
-
 .PHONY: cluster-platform
 cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install SPIRE, Istio and kora from deploy/reference/helmfile.yaml.gotmpl
 	@EXPECTED="$${KORA_KUBE_CONTEXT:-k3d-kora-local}"; \
@@ -739,7 +721,8 @@ cluster-platform: redeploy-platform-missing docker-pull-third-party ## Install S
 	@echo "$(COLOR_YELLOW)Resolving Docker container IPs...$(COLOR_RESET)"
 	@bash scripts/cluster/resolve-docker-ips.sh
 	@echo "$(COLOR_YELLOW)Applying the reference Helmfile (SPIRE, Istio, kora)...$(COLOR_RESET)"
-	@cd deploy/reference && helmfile -e local apply
+	@# A first install has nothing to diff against, and diffing it took about 90 s.
+	@cd deploy/reference && helmfile -e local apply --skip-diff-on-install
 	@if [ -n "$$BEDROCK_ACCOUNTS" ]; then bash scripts/cluster/refresh-bedrock-creds.sh; fi
 	@echo "$(COLOR_GREEN)✓ Platform ready — SPIRE, Istio, and kora services are running$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KORA_LOCAL_DOMAIN)"
@@ -773,8 +756,16 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@# builds its OIDC providers at startup. It watches the ConfigMap, but the fsnotify
 	@# watcher dies with "too many open files" when the host's inotify limits are low,
 	@# leaving federated auth disabled and `make auth` failing with oidc_not_configured.
+	@# The kubelet syncs the ConfigMap volume within about 10 s (k3d-config.yaml), so
+	@# give the watcher 30 s before falling back to a restart. A hot reload logs "reloaded".
+	@# A dead watcher logs "hot-reload disabled" and goes straight to the restart.
+	@echo "  Waiting up to 30 s for kora-identity to load the tenant OIDC config..."
+	@for i in $$(seq 1 30); do \
+		kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)|hot-reload disabled" && break; \
+		sleep 1; \
+	done
 	@# Restart it unless it has already initialised a provider.
-	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -q "OIDC provider initialized"; then \
+	@if kubectl logs deployment/kora-identity -n kora-system -c kora-identity 2>/dev/null | grep -qE "OIDC provider (initialized|reloaded)"; then \
 		echo "  kora-identity has the tenant OIDC config"; \
 	else \
 		echo "$(COLOR_YELLOW)  kora-identity booted before the tenant existed; restarting it$(COLOR_RESET)"; \
@@ -805,10 +796,11 @@ cluster-deploy: redeploy-tenant-missing ## Register tenants and deploy workloads
 	@kubectl apply -f deploy/local/fixtures/
 	@echo "$(COLOR_YELLOW)Registering skill Marketplaces...$(COLOR_RESET)"
 	@kubectl apply -f deploy/local/marketplace/
-	@echo "$(COLOR_YELLOW)Waiting for example workload to be ready...$(COLOR_RESET)"
-	@until kubectl get deployment kora-example -n kora-tenant-example &>/dev/null; do sleep 3; done
-	@kubectl rollout status deployment/kora-example -n kora-tenant-example --timeout=180s
-	@echo "$(COLOR_GREEN)✓ Tenant workloads deployed$(COLOR_RESET)"
+	@# The edge refuses the tenant until its OPA gateway polls a bundle that holds it.
+	@echo "$(COLOR_YELLOW)Waiting for the edge OPA gateway to load the tenant's policy...$(COLOR_RESET)"
+	@bash scripts/cluster/wait-edge-policy.sh example
+	@# Nothing in make up needs the example workload, so its rollout finishes in the background.
+	@echo "$(COLOR_GREEN)✓ Tenant workloads applied (kubectl -n kora-tenant-example rollout status deployment/kora-example)$(COLOR_RESET)"
 
 .PHONY: cluster-update
 cluster-update: redeploy-platform redeploy-tenant ## Rebuild every service image and restart deployments
@@ -1320,7 +1312,7 @@ clean: ## Clean build artifacts and temporary files
 	@echo "$(COLOR_GREEN)✓ Clean complete$(COLOR_RESET)"
 
 .PHONY: clean-all
-clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Postgres and Redis volumes. Every local database row is lost.
+clean-all: clean ## DESTRUCTIVE: clean build artifacts and delete the Docker Compose volumes. Every local database row and registry image is lost.
 	@echo "$(COLOR_YELLOW)Cleaning all artifacts and stopping services...$(COLOR_RESET)"
 	@docker compose down -v
 	@$(MAKE) --no-print-directory schema-reset-marker
@@ -1358,7 +1350,7 @@ auth-refresh-k3d: ## Refresh the access token in /tmp/kora_credentials.json (k3d
 		exit $$STATUS
 
 .PHONY: setup-tls
-setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (installs mkcert + CA if needed)
+setup-tls: ## Generate a locally-trusted TLS cert for KORA_LOCAL_DOMAIN and its subdomains (mkcert, or an openssl CA on Linux without it). Restart Dex after regenerating: docker compose restart dex
 	@chmod +x scripts/setup-tls.sh
 	@bash scripts/setup-tls.sh
 

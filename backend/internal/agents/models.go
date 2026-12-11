@@ -623,9 +623,17 @@ type Run struct {
 	// Sources are the links to what started the run and to what later deliveries
 	// joined to it. Empty for a run with none recorded.
 	Sources []RunSource `json:"sources"`
+	// LinkChainID is the link chain the run belongs to, empty when it shares no
+	// object with another run (docs/adr/2026-12-07-run-linking.md).
+	LinkChainID string `json:"link_chain_id,omitempty"`
 	// EnvironmentID is the environment of the run's current sandbox. It is nil
 	// for the built-in default and before the first sandbox.
 	EnvironmentID *string `json:"environment_id,omitempty"`
+	// LinkRunID is the run that emitted the event a trigger started this run for.
+	// CreateRun joins its link chain. It is not stored or serialized.
+	LinkRunID string `json:"-"`
+	// References are what the starting delivery's text cites. CreateRun links the objects the tenant holds.
+	References []RunReference `json:"-"`
 	// InitialMessage is the run's first message. Only a claimed run carries it, and
 	// the scheduling worker sends it when it creates the session.
 	InitialMessage string `json:"-"`
@@ -737,4 +745,11 @@ type RunMessage struct {
 	Triggers   []string
 	// Sender is the person or agent who sent the message, nil for a trigger's.
 	Sender *MessageSender
+	// TenantID is the run's tenant. Sources are the joined delivery's links, which the run gains.
+	TenantID string
+	Sources  []RunSource
+	// LinkRunID is the run that emitted the event behind the message. The run joins its link chain.
+	LinkRunID string
+	// References are what the delivery's text cites.
+	References []RunReference
 }

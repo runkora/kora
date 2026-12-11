@@ -233,8 +233,14 @@ type StartRunRequest struct {
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 
+	// LinkRunID is the run that emitted the event behind CausedBy. The run joins its link chain.
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to: the agent that acted from it.
+	LinkRunID    string `json:"link_run_id,omitempty"`
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
 	// Sources link to what started the run. kora-agents accepts them only from a SERVICE principal.
 	Sources []RunSource `json:"sources,omitempty"`
+	// References cite other objects in the delivery's text. kora-agents links those its tenant already holds.
+	References []RunReference `json:"references,omitempty"`
 	// Event summarizes the event behind the first message. kora-agents accepts it only from a SERVICE principal.
 	Event *RunEventSummary `json:"event,omitempty"`
 	// Sender is who caused the delivery that starts the run. kora-agents
@@ -259,14 +265,38 @@ type RunSender struct {
 const MaxRunSenderFieldRunes = 255
 
 // RunSource is a link to what started or joined a run. Kind is one of trigger,
-// pull_request, repository or branch. Provider is empty or one of github, slack
-// or alertmanager.
+// pull_request, repository, branch, issue, thread or link. Provider is empty or
+// one of github, slack, alertmanager, plane, gitlab or atlassian. kora-agents
+// sets Origin and FromRun on the sources it returns, and refuses a request that
+// sets either (docs/adr/2026-12-07-run-linking.md).
 type RunSource struct {
-	Kind     string `json:"kind"`
-	URL      string `json:"url"`
-	Label    string `json:"label"`
-	Provider string `json:"provider,omitempty"`
+	Kind     string     `json:"kind"`
+	URL      string     `json:"url"`
+	Label    string     `json:"label"`
+	Provider string     `json:"provider,omitempty"`
+	Object   *RunObject `json:"object,omitempty"`
+	Origin   string     `json:"origin,omitempty"`
+	FromRun  string     `json:"from_run,omitempty"`
 }
+
+// RunObject is the outside object a run source is about, by its tenant-wide key.
+type RunObject struct {
+	Key        string `json:"key"`
+	Kind       string `json:"kind"`
+	Ref        string `json:"ref,omitempty"`
+	Linkable   bool   `json:"linkable"`
+	ExternalID string `json:"external_id,omitempty"`
+}
+
+// RunReference is a short reference to another integration's object that a
+// delivery's text cites, such as KORA-12 in a branch name. Ref is at most MaxRunObjectRefRunes.
+type RunReference struct {
+	Provider string `json:"provider"`
+	Ref      string `json:"ref"`
+}
+
+// MaxRunReferencesPerRequest bounds the references of one start or join request.
+const MaxRunReferencesPerRequest = 10
 
 // Limits on the run sources of one start or join request. kora-agents refuses a
 // request over them, and kora-triggers drops links that break them, so the two cannot drift apart.
@@ -274,6 +304,14 @@ const (
 	MaxRunSourcesPerRequest = 10
 	MaxRunSourceLabelRunes  = 100
 	MaxRunSourceURLBytes    = 2048
+)
+
+// Limits on a run source's object. kora-agents refuses an object over them,
+// and its senders keep to them. A reference's ref is an object's ref and shares the limit.
+const (
+	MaxRunObjectKeyBytes        = 1024
+	MaxRunObjectRefRunes        = 100
+	MaxRunObjectExternalIDRunes = 100
 )
 
 // ValidRunSourceURL reports whether s may be a run source URL: an absolute https URL with a host.
@@ -514,8 +552,14 @@ type SendRunMessageRequest struct {
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 
-	// Sources are appended to the run's sources, de-duplicated by URL.
+	// LinkRunID is the run that emitted the event behind CausedBy. The run joins its link chain.
+	// LinkRunAgent, when set, is the agent LinkRunID must belong to: the agent that acted from it.
+	LinkRunID    string `json:"link_run_id,omitempty"`
+	LinkRunAgent string `json:"link_run_agent,omitempty"`
+	// Sources are appended to the run's sources, de-duplicated by object key, then URL.
 	Sources []RunSource `json:"sources,omitempty"`
+	// References cite other objects in the delivery's text. kora-agents links those its tenant already holds.
+	References []RunReference `json:"references,omitempty"`
 	// Event summarizes the event behind the message.
 	Event *RunEventSummary `json:"event,omitempty"`
 	// Sender is who caused the delivery that sends the message. kora-agents
@@ -553,6 +597,48 @@ func (c *Client) SendRunMessage(ctx context.Context, bearer, runID string, req S
 		return c.HandleErrorResponse(span, resp, ErrRunNotFound)
 	case http.StatusConflict:
 		return c.HandleErrorResponse(span, resp, conflictReason(resp))
+	default:
+		if resp.StatusCode >= http.StatusInternalServerError {
+			return c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
+		}
+		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+}
+
+// RecordRunObjectsRequest is the body of POST /internal/runs/{id}/objects:
+// the objects the egress gateway saw a run of tenant create.
+type RecordRunObjectsRequest struct {
+	Tenant  string      `json:"tenant"`
+	Objects []RunSource `json:"objects"`
+}
+
+// RecordRunObjects reports the objects a run created. Only the egress gateway's
+// SYSTEM token may call it (docs/adr/2026-12-07-run-linking.md, T5).
+func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req RecordRunObjectsRequest) error {
+	body, err := c.EncodeJSON(req)
+	if err != nil {
+		return fmt.Errorf("encode run objects: %w", err)
+	}
+	header := http.Header{}
+	header.Set("Content-Type", "application/json")
+	header.Set("Authorization", "Bearer "+bearer)
+
+	_, span, resp, err := c.Do(observability.WithRun(ctx, runID), httpclient.Request{
+		Method: http.MethodPost, BaseURL: c.baseURL, Path: "/internal/runs/{runID}/objects", Params: []string{runID}, Header: header, Body: body,
+	})
+	defer span.End()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch resp.StatusCode {
+	case http.StatusAccepted, http.StatusOK:
+		return nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return c.HandleErrorResponse(span, resp, ErrForbidden)
+	case http.StatusNotFound:
+		return c.HandleErrorResponse(span, resp, ErrRunNotFound)
 	default:
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)

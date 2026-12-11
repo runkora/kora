@@ -22,6 +22,7 @@ import { APP_ROUTES } from '@runkora/lib/routing';
 import { useHasScope } from '@runkora/app/(dashboard)/_components/permissions-provider';
 import { useRunContext } from '../_context/run-context';
 import { useNow } from '../_hooks/use-now';
+import { useChainRuns } from '../_hooks/use-chain-runs';
 import { RunLayoutContext, useOwnLayout, type RunLayout } from '../_lib/run-layout';
 import { earlierRunsOf, toRunView } from '../_lib/to-run-view';
 import { elapsedMs, ENDED, rowsOf, type Row, type RunView } from '../_lib/run-view';
@@ -62,6 +63,7 @@ export function RunPage({
   const rows = useMemo(() => rowsOf(base.entries), [base.entries]);
   const run = useMemo(() => ({ ...base, durationMs: elapsedMs(base, now) }), [base, now]);
   const earlier = useMemo(() => earlierRunsOf(ctx.earlierRuns), [ctx.earlierRuns]);
+  const chain = useChainRuns(base.id, ctx.run?.link_chain_id);
 
   // Layout follows the page's own width, so a framed preview lays out like its device.
   const [layout, rootRef] = useOwnLayout(enter?.layout);
@@ -125,6 +127,7 @@ export function RunPage({
         rows={rows}
         earlier={earlier}
         earlierError={ctx.earlierRunsError}
+        chain={chain}
         drawer={drawer}
       />
     );
@@ -191,7 +194,7 @@ export function RunPage({
             </Stack>
             {!live && <EndLine run={run} canRaiseBudget={canRaiseBudget} />}
           </Stack>
-          {railPane && <RunRail run={run} />}
+          {railPane && <RunRail run={run} chain={chain.runs} />}
           <SidePanel
             side="left"
             width={320}
@@ -207,7 +210,7 @@ export function RunPage({
               onOpenChange={(open) => !open && setSheet(null)}
               title="Run details"
             >
-              <RunRail run={run} sheet />
+              <RunRail run={run} sheet chain={chain.runs} />
             </BottomSheet>
           ) : (
             <SidePanel
@@ -216,7 +219,7 @@ export function RunPage({
               width={340}
             >
               <SidePanelHeader title="Run details" />
-              <RunRail run={run} sheet />
+              <RunRail run={run} sheet chain={chain.runs} />
             </SidePanel>
           )}
         </Stack>

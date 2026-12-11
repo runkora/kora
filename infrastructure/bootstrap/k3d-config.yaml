@@ -3,9 +3,10 @@ kind: Simple
 metadata:
   name: kora-local
 
-# 1 server + 2 agents gives us realistic pod scheduling without burning RAM
+# One node. k3d nodes share the Docker VM, so more nodes add no capacity, and
+# each one pulls every image and runs every DaemonSet again.
 servers: 1
-agents: 2
+agents: 0
 
 # Inside the Kubernetes window Istio 1.30 and 1.31 support.
 image: rancher/k3s:v1.36.4-k3s1
@@ -19,11 +20,27 @@ ports:
     nodeFilters:
       - loadbalancer
 
+# The registry runs in Docker Compose (make dev-up), so deleting the cluster keeps
+# every pushed image. Image references name kora-registry:5001; it serves HTTP on 5000.
 registries:
-  create: 
-    name: kora-registry
-    host: "0.0.0.0"
-    hostPort: "5001"
+  config: |
+    mirrors:
+      "kora-registry:5001":
+        endpoint:
+          - http://kora-registry:5000
+      # Pull-through caches from docker-compose.yml.
+      "docker.io":
+        endpoint:
+          - http://kora-mirror-docker:5000
+      "ghcr.io":
+        endpoint:
+          - http://kora-mirror-ghcr:5000
+      "registry.k8s.io":
+        endpoint:
+          - http://kora-mirror-k8s:5000
+      "cgr.dev":
+        endpoint:
+          - http://kora-mirror-cgr:5000
 
 # Attach k3d nodes to the same Docker network as docker-compose so that pods
 # running inside k3d can reach kora-postgres by container hostname without
@@ -39,3 +56,9 @@ options:
       - arg: --disable=traefik
         nodeFilters:
           - server:*
+      # Services boot before the first tenant exists and read the tenant registry
+      # ConfigMap from a volume. The default 1m sync left them refusing the tenant.
+      - arg: --kubelet-arg=sync-frequency=10s
+        nodeFilters:
+          - server:*
+          - agent:*

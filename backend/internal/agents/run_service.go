@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/runkora/kora/backend/internal/platform/brand"
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
@@ -99,6 +100,7 @@ type RunService struct {
 	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
 	selfToken  ServiceTokenSource
 	grades     gradeReader
+	chains     linkChainReader
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -303,6 +305,14 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if err != nil {
 		return nil, err
 	}
+	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, req.LinkRunAgent, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if err = authorizeRunReferences(ctx, req.References); err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return nil, err
+	}
 
 	run := Run{
 		ID:          uuid.NewString(),
@@ -322,6 +332,8 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
+		LinkRunID:      linkRunID,
+		References:     req.References,
 	}
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
@@ -333,11 +345,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		}
 	}
 
-	inserted, err := s.repo.CreateRun(ctx, run)
+	inserted, linkErr, err := s.repo.CreateRun(ctx, run)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanCreateRun)
 		return nil, fmt.Errorf("create run: %w", err)
 	}
+	s.recordLinkFailure(ctx, span, run.ID, linkErr)
 	if !inserted {
 		return s.existingRunForDelivery(ctx, span, startedBy)
 	}
@@ -828,15 +841,23 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		return err
 	}
 	s.nameMessageSender(ctx, run.TenantID, from)
+	linkRunID, err := s.messageLinkRun(ctx, span, from, req, run)
+	if err != nil {
+		return err
+	}
 
 	// The message's person or agent sender. A trigger's SERVICE principal is neither, and its delivery's sender rides on from.
 	sender := messageSender(ctx)
-	if err = s.repo.AppendRunMessage(ctx, RunMessage{RunID: runID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth, Triggers: chain.triggers, Sender: sender}); err != nil {
+	linkErr, err := s.repo.AppendRunMessage(ctx, RunMessage{
+		RunID: runID, TenantID: run.TenantID, Content: content, From: from, CausedBy: chain.causedBy, ChainDepth: chain.depth,
+		Triggers: chain.triggers, Sender: sender, Sources: sources, LinkRunID: linkRunID,
+		References: req.References,
+	})
+	if err != nil {
 		observability.RecordFailure(span, err, errSpanAppendRunMessage)
 		return fmt.Errorf("append run message: %w", err)
 	}
-
-	s.appendJoinedSources(ctx, span, runID, sources)
+	s.recordLinkFailure(ctx, span, runID, linkErr)
 
 	// When sending to an idle run (resumed after interrupt), proactively transition
 	// idle → active so the frontend sees isBusy=true and shows the stop button
@@ -921,21 +942,60 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 		observability.RecordFailure(span, err, errSpanAuthorizeRunEvent)
 		return nil, err
 	}
+	span.SetAttributes(sourceSpanAttributes(sources)...)
 	return sources, nil
 }
 
-// appendJoinedSources adds a joined delivery's links to the run. It is best-effort: the message is already stored, so a failure is logged, not returned.
-func (s *RunService) appendJoinedSources(ctx context.Context, span trace.Span, runID string, sources []RunSource) {
-	if len(sources) == 0 {
+// messageLinkRun checks what a join links: the emitting run it names, and its references.
+// An event of the run itself, routed back to it, links nothing.
+func (s *RunService) messageLinkRun(ctx context.Context, span trace.Span, from *StartedByTrigger, req SendMessageRequest, run *Run) (string, error) {
+	linkRunID, err := s.linkRunOf(ctx, span, from, req.CausedBy, req.LinkRunID, req.LinkRunAgent, run.TenantID)
+	if err != nil {
+		return "", err
+	}
+	if err = authorizeRunReferences(ctx, req.References); err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return "", err
+	}
+	if linkRunID == run.ID {
+		return "", nil
+	}
+	return linkRunID, nil
+}
+
+// linkRunOf is the emitting run a trigger names for the run to join, "" for
+// none. Only a trigger that reports the event may name one. A run that is not
+// in the tenant, is not agent's when agent is set, or cannot be read, is left
+// out and the start or join goes on.
+func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *StartedByTrigger, causedBy, linkRunID, agent, tenantID string) (string, error) {
+	if linkRunID == "" {
+		return "", nil
+	}
+	if from == nil || causedBy == "" {
+		err := fmt.Errorf("%w: link_run_id needs a trigger and caused_by", ErrInvalidChain)
+		observability.RecordFailure(span, err, errSpanAuthorizeTriggerAttribution)
+		return "", err
+	}
+	run, err := s.repo.GetRun(ctx, linkRunID)
+	if err != nil || run.TenantID != tenantID || (agent != "" && run.AgentSlug != agent) {
+		reason := "the run is in another tenant or of another agent"
+		if err != nil {
+			reason = err.Error()
+		}
+		s.logger.Warn(ctx, "emitting run left out of the link",
+			logging.Field{Key: "link_run_id", Value: linkRunID}, logging.Field{Key: "reason", Value: reason})
+		return "", nil
+	}
+	return linkRunID, nil
+}
+
+// recordLinkFailure logs a link that failed while its start or join committed (docs/adr/2026-12-07-run-linking.md).
+func (s *RunService) recordLinkFailure(ctx context.Context, span trace.Span, runID string, err error) {
+	if err == nil {
 		return
 	}
-	if err := s.repo.AppendRunSources(ctx, runID, sources); err != nil {
-		observability.RecordFailure(span, err, errSpanAppendRunSources)
-		s.logger.Warn(ctx, "failed to append run sources",
-			logging.Field{Key: "run_id", Value: runID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-	}
+	observability.RecordFailure(span, err, errSpanLinkRun)
+	s.logger.Warn(ctx, "failed to link run", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 }
 
 // tryInitialMessage sends the initial message to the session-manager. StartRun
@@ -1190,6 +1250,39 @@ func (s *RunService) AuthorizeAgentCallback(ctx context.Context, runID string) e
 	if agentSlugFromClaims(claims) != at.Slug {
 		return ErrForbidden
 	}
+	return nil
+}
+
+// ErrRunObjectsInvalid is returned for observed objects kora-agents cannot record.
+var ErrRunObjectsInvalid = errors.New("invalid run objects")
+
+// RecordRunObjects records the objects the egress gateway saw a run of the
+// tenant create, as observed sources, and links the run
+// (docs/adr/2026-12-07-run-linking.md, T5). The caller is authorized by the
+// handler. A run of another tenant is ErrNotFound.
+func (s *RunService) RecordRunObjects(ctx context.Context, runID, tenantID string, sources []RunSource) error {
+	ctx, span := agentsTracer.Start(ctx, "agents.RecordRunObjects", trace.WithAttributes(observability.RunIDKey.String(runID)))
+	defer span.End()
+	if len(sources) == 0 || len(sources) > agentsclient.MaxRunSourcesPerRequest {
+		err := fmt.Errorf("%w: send 1 to %d objects", ErrRunObjectsInvalid, agentsclient.MaxRunSourcesPerRequest)
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return err
+	}
+	for i, src := range sources {
+		if err := validateRunSource(src); err != nil || src.Object == nil {
+			err = fmt.Errorf("%w: object %d: %w", ErrRunObjectsInvalid, i, errors.Join(err, errRunObjectInvalid))
+			observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+			return err
+		}
+		sources[i].Origin = RunSourceObserved
+	}
+	span.SetAttributes(sourceSpanAttributes(sources)...)
+	linkErr, err := s.repo.LinkRunSources(ctx, tenantID, runID, sources)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanLinkRun)
+		return err
+	}
+	s.recordLinkFailure(ctx, span, runID, linkErr)
 	return nil
 }
 

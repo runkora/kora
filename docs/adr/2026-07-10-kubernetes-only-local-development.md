@@ -1,6 +1,6 @@
 # Kubernetes-Only Local Development
 
-**Status:** Accepted
+**Status:** Accepted (Amended 2026-12-09)
 **Date:** 2026-07-10
 **Deciders:** Justin Wilkin
 **Technical Story:** Supersedes [local-development-environment](2026-03-10-local-development-environment.md). Collapses the two-tier local environment into one Kubernetes-native path and reduces the day-one command surface.
@@ -144,3 +144,17 @@ Postgres and Redis passwords stay at fixed local defaults rather than being rand
 - Strip the host-process variables from `.env.example`, move compose inputs to defaults in `docker-compose.yml`, and have `make setup` generate `.env` with the two real secrets.
 - Rewrite `docs/guides/day-one.md` and `docs/contributing/local-development.md` around the single path, and delete the Tier 1 and Tier 2 language from `README.md`, `CONTRIBUTING.md` and `AGENTS.md`.
 - Mark [local-development-environment](2026-03-10-local-development-environment.md) as superseded once this is accepted.
+
+---
+
+## Amendment 1 (2026-12-09): Cluster topology and image registries
+
+The k3d cluster `kora-local` runs one server node and no agent nodes. k3d nodes share the Docker VM and add no capacity. Each extra node pulls every image and runs every DaemonSet again.
+
+The image registry `kora-registry` runs in Docker Compose with Postgres, Redis and Dex, on its own volume. The cluster uses it as the mirror for `kora-registry:5001` through `registries.config` in `infrastructure/bootstrap/k3d-config.yaml`. Deleting the cluster keeps every image in the registry.
+
+`make up` builds a service image only when the registry lacks its tag for the current commit. The tag is the short commit hash, and with uncommitted changes `make up` builds every service image. `make redeploy` rebuilds an image whose tag already exists.
+
+Docker Compose runs a pull-through cache for each upstream registry the cluster pulls from: `docker.io`, `ghcr.io`, `registry.k8s.io` and `cgr.dev`. The cluster uses each cache as the mirror for its registry, and a node pulls from the upstream when the cache is unavailable.
+
+`make dev-down-clean` removes the registry and cache volumes with the Postgres and Redis volumes.

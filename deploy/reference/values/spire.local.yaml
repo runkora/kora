@@ -1,0 +1,10 @@
+# Local k3d only. Helm waits on every SPIRE pod, and these two set the pace.
+# kora never reads SPIRE's OIDC discovery document, so the provider is off.
+spiffe-oidc-discovery-provider:
+  enabled: false
+
+# The chart probes agent readiness every 30 s, well after the agent is ready.
+spire-agent:
+  readinessProbe:
+    initialDelaySeconds: 2
+    periodSeconds: 2
