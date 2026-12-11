@@ -53,6 +53,11 @@ func TestOpenCodeProfile_Launch(t *testing.T) {
 	if env["OPENCODE_DISABLE_PROJECT_CONFIG"] != "1" || env["HOME"] != runfs.ConfigDir(workDir) || env["WORKSPACE"] != "/w" {
 		t.Errorf("env PROJECT_CONFIG=%q HOME=%q WORKSPACE=%q", env["OPENCODE_DISABLE_PROJECT_CONFIG"], env["HOME"], env["WORKSPACE"])
 	}
+	for _, name := range []string{"MODELS_FETCH", "AUTOUPDATE", "SHARE", "DEFAULT_PLUGINS", "LSP_DOWNLOAD"} {
+		if env["OPENCODE_DISABLE_"+name] != "1" {
+			t.Errorf("env OPENCODE_DISABLE_%s = %q, want 1", name, env["OPENCODE_DISABLE_"+name])
+		}
+	}
 	var config map[string]any
 	if err := json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &config); err != nil {
 		t.Fatalf("config: %v", err)
