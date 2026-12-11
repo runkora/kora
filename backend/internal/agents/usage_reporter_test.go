@@ -3,12 +3,16 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
@@ -182,6 +186,18 @@ func TestUsageReporterWritesEachSetLimit(t *testing.T) {
 	}
 	if f.counts.tenant != "acme" {
 		t.Errorf("counts asked about tenant %q, want acme", f.counts.tenant)
+	}
+}
+
+func TestUsageReporterTreatsAMissingKoraTenantAsNothingToReport(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+	f.status.patch = fmt.Errorf("patch KoraTenant acme usage: %w", apierrors.NewNotFound(schema.GroupResource{Resource: "koratenants"}, "acme"))
+	if err := f.reporter.report(context.Background(), "acme"); err != nil {
+		t.Errorf("report = %v, want nil for a missing KoraTenant", err)
+	}
+	f.status.patch = errors.New("api down")
+	if err := f.reporter.report(context.Background(), "acme"); err == nil {
+		t.Error("report of another patch failure returned nil")
 	}
 }
 
