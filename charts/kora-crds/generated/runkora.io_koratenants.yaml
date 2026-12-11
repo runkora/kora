@@ -279,8 +279,8 @@ spec:
                     description: |-
                       Tolerations let the tenant's pods run on tainted nodes. Each one names
                       a key: a toleration with no key would tolerate every taint, including
-                      the taints that reserve nodes for other tenants. A key narrows a
-                      toleration to the taints with that key and nothing more.
+                      the taints that reserve nodes for other tenants. The key limits
+                      a toleration to taints with that key, and the tenant chooses it.
                     items:
                       description: |-
                         The pod this Toleration is attached to tolerates any taint that matches
