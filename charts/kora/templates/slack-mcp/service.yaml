@@ -23,7 +23,7 @@ spec:
       port: 8100
       targetPort: 8100
       protocol: TCP
-    {{- if .Values.global.metrics.enabled }}
+    {{- if include "kora.metricsPrometheus" $ }}
     - name: http-metrics
       port: {{ .Values.global.metrics.port | default 9464 }}
       targetPort: http-metrics

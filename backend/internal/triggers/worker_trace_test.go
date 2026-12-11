@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 )
 
@@ -63,6 +64,30 @@ func TestWorkerDispatchContinuesFireTrace(t *testing.T) {
 	}
 	if !hasStringAttr(s, observability.TriggerNameKey, trig.Name) {
 		t.Errorf("dispatch span lacks %s = %q", observability.TriggerNameKey, trig.Name)
+	}
+}
+
+func TestWorkerDispatchCarriesSources(t *testing.T) {
+	rec := spanRecorder()
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	fireCtx, fire := otel.Tracer("test").Start(context.Background(), "fire")
+	tid := trig.ID
+	if _, err := deps.repo.InsertDelivery(context.Background(), &Delivery{
+		ID: "d-1", TenantID: testTenant, TriggerID: &tid, Kind: trig.Kind, Status: StatusVerified,
+	}); err != nil {
+		t.Fatalf("insert delivery: %v", err)
+	}
+	links := encodeJSON([]agentsclient.RunSource{{Kind: "trigger", URL: "https://acme.atlassian.net/browse/KORA-12", Label: "KORA-12",
+		Object: &agentsclient.RunObject{Key: "atlassian:acme.atlassian.net/KORA-12", Kind: "issue", Ref: "KORA-12", Linkable: true}}})
+	svc.admit(fireCtx, trig, "d-1", map[string]string{metaSourceLinks: links})
+	fire.End()
+
+	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+
+	s := endedSpan(rec, "triggers.Worker.dispatch", fire.SpanContext().TraceID())
+	if s == nil || !hasStringAttr(s, observability.IssueKeyKey, "KORA-12") {
+		t.Fatal("no dispatch span with the delivery's issue key")
 	}
 }
 

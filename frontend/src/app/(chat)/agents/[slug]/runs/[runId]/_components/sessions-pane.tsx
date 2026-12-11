@@ -1,15 +1,20 @@
 'use client';
 
-/** @tier 3 — run-page-scoped. The run's sessions and the agent's other runs, beside the thread. */
+/**
+ * @tier 3 — run-page-scoped. The run's sessions and the agent's other runs, beside the thread. A
+ * run in a link chain shows the chain's runs in the order they started, with its own in place.
+ */
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Icon, Stack, Text, type IconName } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { EarlierRun } from '../_lib/to-run-view';
+import type { ChainRuns } from '../_hooks/use-chain-runs';
+import { useRunsQuery } from '../_hooks/use-runs-query';
 import { commandParts, formatSpan, type Row, type RunView } from '../_lib/run-view';
 import { LINE, NOWRAP } from '../_lib/run-styles';
+import { RunMark } from './run-mark';
 
 export function SessionRow({
   label,
@@ -17,6 +22,7 @@ export function SessionRow({
   href,
   active,
   running,
+  failed,
   indent,
   icon,
 }: {
@@ -25,6 +31,7 @@ export function SessionRow({
   href?: string;
   active?: boolean;
   running?: boolean;
+  failed?: boolean;
   indent?: boolean;
   /** Replaces the state mark, for a row that is an action rather than a run. */
   icon?: IconName;
@@ -41,13 +48,11 @@ export function SessionRow({
         background: active ? 'var(--color-surface-elevated)' : 'transparent',
       }}
     >
-      <Icon
-        name={icon ?? (running ? 'loader' : 'circle-check')}
-        spin={running}
-        size="2xs"
-        color={running ? 'accent' : 'subtle'}
-        label={icon ? '' : running ? 'Running' : 'Done'}
-      />
+      {icon ? (
+        <Icon name={icon} size="2xs" color="subtle" label="" />
+      ) : (
+        <RunMark running={running} failed={failed} />
+      )}
       <Text
         size="supporting"
         color={active ? 'foreground' : 'muted'}
@@ -106,6 +111,28 @@ export function BackLink({ href, label }: { href: string; label: string }) {
   );
 }
 
+/** A group's caption, with what the group is about on the right. */
+function GroupLabel({ children, aside }: { children: string; aside?: string | null }) {
+  return (
+    <Stack
+      direction="horizontal"
+      justify="between"
+      align="center"
+      gap="snug"
+      style={{ padding: '0 10px 6px' }}
+    >
+      <Text size="caption" color="subtle">
+        {children}
+      </Text>
+      {aside && (
+        <Text size="caption" color="subtle" truncate>
+          {aside}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
 /** The open run's row, active, with its subagents indented beneath it. */
 export function RunSessionRows({
   label,
@@ -137,62 +164,90 @@ export function RunSessionRows({
   );
 }
 
-/** This run's main session and subagents, then the agent's other runs. */
+/** This run's main session and subagents, or its chain's runs, then the agent's other runs. */
 export function SessionsPane({
   run,
   rows,
   earlier,
   earlierError,
+  chain,
   drawer,
 }: {
   run: RunView;
   rows: Row[];
   earlier: EarlierRun[];
   earlierError: string | null;
+  /** The runs of the run's link chain, the open run included. */
+  chain?: ChainRuns;
   /** Fills the drawer it opens in instead of standing beside the thread. */
   drawer?: boolean;
 }) {
-  // Only `from=runs` counts, and the back link's path is fixed, so the URL cannot send it
-  // elsewhere. `runs` carries the Runs page's filters back.
-  const params = useSearchParams();
-  const runsQuery =
-    params?.get('from') === 'runs'
-      ? new URLSearchParams(params.get('runs') ?? '').toString()
-      : undefined;
+  const runsQuery = useRunsQuery();
   const back =
     runsQuery === undefined
       ? APP_ROUTES.agents.detail(run.agent.slug)
       : `${APP_ROUTES.runs}${runsQuery ? `?${runsQuery}` : ''}`;
+  const runs = chain?.runs ?? [];
+  const inChain = runs.length > 1;
+  // A run of the chain shows once, in the chain.
+  const others = earlier.filter((r) => !runs.some((c) => c.id === r.id));
   return (
     <PaneFrame drawer={drawer}>
       <BackLink href={back} label={runsQuery === undefined ? run.agent.name : 'Runs'} />
       <Stack gap="tight">
-        <Text size="caption" color="subtle" style={{ padding: '0 10px 6px' }}>
-          This run
-        </Text>
-        <RunSessionRows
-          label="Main session"
-          run={run}
-          rows={rows}
-          running={run.state === 'active'}
-        />
-      </Stack>
-      {(earlier.length > 0 || earlierError) && (
-        <Stack gap="tight">
-          <Text size="caption" color="subtle" style={{ padding: '0 10px 6px' }}>
-            Other runs
+        <GroupLabel aside={inChain ? chain?.linkedBy : null}>
+          {inChain ? 'This chain' : 'This run'}
+        </GroupLabel>
+        {inChain ? (
+          runs.map((c) =>
+            c.current ? (
+              <RunSessionRows
+                key={c.id}
+                label={c.label}
+                run={run}
+                rows={rows}
+                running={run.state === 'active'}
+              />
+            ) : (
+              <SessionRow
+                key={c.id}
+                label={c.label}
+                meta={c.meta}
+                running={c.running}
+                failed={c.failed}
+                href={APP_ROUTES.agents.run(c.slug, c.id, runsQuery)}
+              />
+            ),
+          )
+        ) : (
+          <RunSessionRows
+            label="Main session"
+            run={run}
+            rows={rows}
+            running={run.state === 'active'}
+          />
+        )}
+        {chain?.error && (
+          <Text size="caption" color="status-error" style={{ padding: '0 10px' }}>
+            {chain.error}
           </Text>
+        )}
+      </Stack>
+      {(others.length > 0 || earlierError) && (
+        <Stack gap="tight">
+          <GroupLabel>Other runs</GroupLabel>
           {earlierError && (
             <Text size="caption" color="status-error" style={{ padding: '0 10px' }}>
               {earlierError}
             </Text>
           )}
-          {earlier.map((r) => (
+          {others.map((r) => (
             <SessionRow
               key={r.id}
               label={r.label}
               meta={r.meta}
               running={r.running}
+              failed={r.failed}
               href={APP_ROUTES.agents.run(run.agent.slug, r.id, runsQuery)}
             />
           ))}

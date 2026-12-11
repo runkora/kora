@@ -78,7 +78,8 @@ func TestIngest_PlaneRetryIsOneDelivery(t *testing.T) {
 	if !ok {
 		t.Fatal("no run was started")
 	}
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://plane.example.org/kora/projects/p-1/issues/wi-1/", Label: "FAC-42", Provider: "plane"}}
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://plane.example.org/kora/projects/p-1/issues/wi-1/", Label: "FAC-42", Provider: "plane",
+		Object: &agentsclient.RunObject{Key: "plane:plane.example.org/kora/wi-1", Kind: "issue", Ref: "FAC-42", Linkable: true}}}
 	if !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v, want %+v", call.sources, want)
 	}

@@ -5,18 +5,11 @@ package metrics
 
 import "time"
 
-// Config is one service's Prometheus-scrape tunables. Unlike
-// observability.DefaultConfig this is not a package-level singleton: whether
-// metrics are enabled, and on which port, is a per-service decision (an
-// operator may want it off for one noisy internal service), so each service's
-// own cmd/{service}/config/config.go embeds an instance of this struct.
-//
-// The zero value is disabled: a service that embeds Config and forgets to set
-// it gets no new listening port by default, rather than silently exposing one.
+// Config is one service's Prometheus-scrape tunables. Each service's own
+// cmd/{service}/config/config.go embeds an instance of this struct. The
+// Prometheus reader and its server run only when OTEL_METRICS_EXPORTER names
+// prometheus (observability.MetricExportersFromEnv).
 type Config struct {
-	// Enabled turns the Prometheus reader and its HTTP server on.
-	Enabled bool `yaml:"enabled"`
-
 	// Port is the dedicated metrics server's TCP port, separate from the
 	// service's main API port so scrape traffic never shares a listener (or a
 	// NetworkPolicy rule) with authenticated application traffic.

@@ -26,6 +26,10 @@ type Definition struct {
 	Credentials Credentials
 	Tools       Tools
 	Accounts    Accounts
+	Feedback    Feedback
+	// Referencer finds references to the integration's objects in text, such
+	// as a Jira key in a branch name (docs/adr/2026-12-07-run-linking.md).
+	Referencer Referencer
 }
 
 // Spec is the part of an Integration resource a Definition reads.
@@ -37,6 +41,7 @@ type Spec struct {
 	Slack       *SlackSpec
 	Plane       *PlaneSpec
 	GitLab      *GitLabSpec
+	Atlassian   *AtlassianSpec
 	// EmailMatching is accountLinking.emailMatching.
 	EmailMatching bool
 	Endpoints     Endpoints
@@ -78,6 +83,15 @@ type GitLabSpec struct {
 	WebhookSecretRef SecretKeyRef
 	// MCPToolsets replaces the default MCP toolsets when set.
 	MCPToolsets []string
+}
+
+// AtlassianSpec is the atlassian block of an Integration.
+type AtlassianSpec struct {
+	// Site is the site's host, such as example-org.atlassian.net.
+	Site             string
+	CloudID          string
+	APIKeyRef        SecretKeyRef
+	WebhookSecretRef SecretKeyRef
 }
 
 // SecretKeyRef names one key of a Secret in the integration's namespace.
@@ -159,14 +173,16 @@ type SourceConfigurer interface {
 // Credentials is the connection an integration projects.
 type Credentials interface {
 	// Connection returns the adapter type, the adapter config and the
-	// Secret key the projected Connection carries.
+	// Secret key the projected Connection carries. A zero Adapter means the
+	// spec projects no Connection.
 	Connection(spec Spec) ConnectionSpec
 }
 
 // Tools is the MCP server an integration projects.
 type Tools interface {
 	// DefaultEndpoint is the outside system's hosted MCP server, or ""
-	// when the declared resource must give one.
+	// when the declared resource must give one. A query string in it is a
+	// constant of the definition and never holds a spec value.
 	DefaultEndpoint(spec Spec) string
 	// MintsFromConnection reports whether the tool gateway sends a
 	// credential minted from the integration's connection.
@@ -188,6 +204,24 @@ type Accounts interface {
 	// OAuth returns the sign-in endpoints and scopes after the declared
 	// overrides are applied.
 	OAuth(endpoints Endpoints) OAuthConfig
+}
+
+// AccountIdentifier is implemented by an Accounts whose outside API names the
+// account by an id other than its console label, such as Atlassian's cloudId.
+type AccountIdentifier interface {
+	// AccountID is the registry's external_account: the account identity
+	// passes to the reader, sends as the OAuth OrganizationParam and compares
+	// with a signed-in account's Organization.
+	AccountID(spec Spec) string
+}
+
+// LinkAccount is the registry's external_account for an integration:
+// AccountIdentifier's id, else the console label.
+func LinkAccount(d Definition, spec Spec) string {
+	if ai, ok := d.Accounts.(AccountIdentifier); ok {
+		return ai.AccountID(spec)
+	}
+	return d.Validator.Account(spec)
 }
 
 var definitions []Definition
@@ -254,6 +288,10 @@ func ValidateEndpoints(namespace string, e Endpoints) error {
 		u, err := url.Parse(f.value)
 		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("%w: spec.endpoints.%s must be an absolute http or https URL", ErrInvalid, f.field)
+		}
+		// Only a definition's default MCP endpoint carries a query string.
+		if f.field == "mcp" && (u.RawQuery != "" || u.ForceQuery) {
+			return fmt.Errorf("%w: spec.endpoints.mcp must have no query string", ErrInvalid)
 		}
 		host := u.Hostname()
 		if InNamespaceService(host, namespace) || (u.Scheme == "https" && publicHostName(host)) {

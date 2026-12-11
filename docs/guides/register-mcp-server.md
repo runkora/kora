@@ -4,7 +4,7 @@ An MCP server exposes tools an agent can call. Registering it as an `MCPServer` 
 
 An `MCPServer` in `kora-system` is registered as platform-global, its tools become available to every tenant, like the kora MCP. When registered in a tenant namespace, it belongs to that tenant alone.
 
-GitHub's MCP server comes from a GitHub `Integration`, Slack's from a Slack `Integration` with a bot token, Plane's from a Plane `Integration`, and GitLab's from a GitLab `Integration`. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
+GitHub's MCP server comes from a GitHub `Integration`, Slack's from a Slack `Integration` with a bot token, Plane's from a Plane `Integration`, GitLab's from a GitLab `Integration`, and Atlassian's from an Atlassian `Integration`. See [Connect GitHub, Slack, Plane, GitLab and Atlassian](integrations.md). Register every other MCP server as an `MCPServer`. The console lists a tenant's MCP servers on the **MCP servers** tab of the **Integrations** page (`/integrations?tab=mcp-servers`).
 
 The following guide assumes kora is already installed. See [Deploying runkora](deployment.md) for the install.
 
@@ -27,7 +27,7 @@ spec:
   callerIdentity: none
 ```
 
-- `endpoint`: the URL of the MCP server, either its in-cluster Service or an external HTTPS URL. The operator marks a CR `Invalid` when the URL contains userinfo or a query string. The tool-gateway does not follow redirects from the endpoint.
+- `endpoint`: the URL of the MCP server, either its in-cluster Service or an external HTTPS URL. The operator marks a CR `Invalid` when the URL contains userinfo, or a query string on a server no Integration projects. The tool-gateway does not follow redirects from the endpoint.
 - `displayName` and `description`: shown in the tool catalog.
 - `transport`: `streamable-http`, the default and only supported transport.
 - `reintrospectIntervalSeconds`: how often the tool-gateway re-introspects the tool surface. `0` re-introspects on registry reload only, once the server has been reached. A server the gateway has never reached is retried on a short backoff whatever this is set to.

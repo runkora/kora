@@ -441,13 +441,29 @@ export interface AgentBudget {
   per_run_limit_usd?: number;
 }
 
-/** Where a run came from: a link to what a trigger delivery named. Mirrors Go: agents.RunSource */
+/** A source's kind, and the kind of the outside object it is about. */
+type RunSourceKind =
+  'trigger' | 'pull_request' | 'repository' | 'branch' | 'issue' | 'thread' | 'link';
+
+/** Where a run came from: a link to what a trigger delivery named, or to what another run in its link chain holds. Mirrors Go: agents.RunSource */
 export interface RunSource {
-  kind: 'trigger' | 'pull_request' | 'repository' | 'branch';
+  kind: RunSourceKind;
   url: string;
   label: string;
   /** The system the link points into; picks the chip's icon. */
-  provider?: 'github' | 'slack' | 'alertmanager' | 'plane' | 'gitlab';
+  provider?: 'github' | 'slack' | 'alertmanager' | 'plane' | 'gitlab' | 'atlassian';
+  /** The outside object the link is about, by its tenant-wide key. */
+  object?: {
+    key: string;
+    kind: RunSourceKind;
+    ref?: string;
+    linkable: boolean;
+    external_id?: string;
+  };
+  /** How kora obtained the source. Absent reads as direct. */
+  origin?: 'direct' | 'observed' | 'inferred' | 'inherited';
+  /** The run an inherited source was copied from. */
+  from_run?: string;
 }
 
 /** The person or agent who sent a message to a run. Absent on trigger messages and older runs. */
@@ -593,6 +609,8 @@ export interface Run {
   };
   /** Links to what started the run and what later deliveries joined to it; empty when none recorded. */
   sources?: RunSource[];
+  /** The link chain the run belongs to; absent when it shares no object with another run. */
+  link_chain_id?: string;
   /** The agent's identity model, slug and name, also set for a run whose agent was deleted. */
   identity_mode?: AgentIdentityMode;
   agent_slug?: string;
@@ -783,6 +801,14 @@ export interface RunGrade {
   cost_usd: number | null;
   graded_at: string;
   answers: GradeAnswer[];
+}
+
+/** GET /api/agents/runs/{runId}/chain: the run's link chain. Mirrors Go: agents.LinkChain. */
+export interface RunLinkChainResponse {
+  /** The chain's runs the caller may read, oldest first, the open run included. */
+  runs: RunWithAttribution[];
+  /** The label of the object the chain started from, such as "CON-355". Null when unknown. */
+  linked_by: string | null;
 }
 
 /** GET /api/agents/runs/{runId}/grades */
@@ -1013,14 +1039,14 @@ export interface UpdateAgentTypeRequest {
 
 /**
  * A webhook source is a registered inbound origin of webhook deliveries, such as
- * an Alertmanager or a generic sender. A GitHub, Slack, Plane or GitLab source comes
- * from an Integration. Mirrors Go: triggers.WebhookSource.
+ * an Alertmanager or a generic sender. A GitHub, Slack, Plane, GitLab or
+ * Atlassian source comes from an Integration. Mirrors Go: triggers.WebhookSource.
  */
 export interface WebhookSource {
   id: string;
   tenant_id: string;
   name: string;
-  /** Source adapter id: alertmanager, generic, or github, slack, plane and gitlab for an Integration's source. */
+  /** Source adapter id: alertmanager, generic, or github, slack, plane, gitlab and atlassian for an Integration's source. */
   provider: string;
   /** Read-only, set from the provider's adapter: `chat` for a chat platform, else `webhook`. */
   category?: SourceCategory;
@@ -1730,7 +1756,7 @@ export interface EventPage {
 // Integrations domain  (kora-agents read API, identity account links)
 // ---------------------------------------------------------------------------
 
-export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab';
+export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab' | 'atlassian';
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {

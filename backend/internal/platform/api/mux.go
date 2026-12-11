@@ -34,7 +34,7 @@ type Mux struct {
 
 	// metricsMiddleware is applied per-route, inside RoutePattern, so it can
 	// actually read the route the request matched. See HandleWithMiddleware.
-	// Nil when the binary has no meter wired (metrics disabled).
+	// Nil when the binary does not call metrics.Setup.
 	metricsMiddleware mw.MiddlewareHandler
 
 	// health is the handler a controller registered for "GET /health", if any.
@@ -107,7 +107,7 @@ func (m *Mux) HandleWithMiddleware(
 	// Split route into method and path
 	// Routes must follow "METHOD /path" format (enforced by ServeMux)
 	// This split is safe because invalid formats will fail at ServeMux.HandleFunc
-	method := strings.Split(route, " ")[0]
+	method, _, _ := strings.Cut(route, " ")
 	path := strings.Split(route, " ")[1]
 
 	// create our grouped route

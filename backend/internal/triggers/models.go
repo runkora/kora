@@ -43,6 +43,7 @@ const (
 	ProviderGeneric      = "generic"
 	ProviderPlane        = "plane"
 	ProviderGitLab       = "gitlab"
+	ProviderAtlassian    = "atlassian"
 )
 
 // Delivery statuses recorded in trigger_deliveries — what happened to the

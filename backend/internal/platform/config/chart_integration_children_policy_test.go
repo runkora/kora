@@ -5,6 +5,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	// The integration packages register their definitions.
+	_ "github.com/runkora/kora/backend/internal/platform/integrations/atlassian"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/github"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/gitlab"
 	_ "github.com/runkora/kora/backend/internal/platform/integrations/plane"

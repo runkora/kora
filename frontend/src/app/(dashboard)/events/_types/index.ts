@@ -29,7 +29,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'triggers',
     label: 'Triggers',
-    categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery'],
+    categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery', 'triggers.feedback'],
   },
   { value: 'budgets', label: 'Budgets', categories: ['inference.budget', 'policy.tenant_budget'] },
   {
@@ -113,6 +113,8 @@ export type EventTone = 'error' | 'degraded' | 'healthy' | 'muted';
 
 /** Failures read red, warnings amber, finished work green, everything else neutral. */
 export function eventTone(type: string): EventTone {
+  // Only a failed feedback write is recorded.
+  if (bareType(type) === 'triggers.feedback.write') return 'error';
   const verb = bareType(type).split('.').pop() ?? '';
   if (['failed', 'denied', 'budget_exhausted', 'exceeded', 'autopaused', 'errored'].includes(verb))
     return 'error';
@@ -172,6 +174,8 @@ export function eventSummary(e: KoraEvent): string {
       return 'Run received a message';
     case 'agents.run.summarized':
       return 'Run summary set';
+    case 'agents.run.linked':
+      return 'Run joined or updated its link chain';
     case 'agents.sandbox.created':
       return 'Sandbox provisioning';
     case 'agents.sandbox.replaced':

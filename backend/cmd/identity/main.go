@@ -9,9 +9,12 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/otel/sdk/resource"
+
 	ic "github.com/runkora/kora/backend/cmd/identity/config"
 	"github.com/runkora/kora/backend/internal/identity"
 	"github.com/runkora/kora/backend/internal/platform/api"
+	atlassianclient "github.com/runkora/kora/backend/internal/platform/clients/atlassian"
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	gitlabclient "github.com/runkora/kora/backend/internal/platform/clients/gitlab"
 	planeclient "github.com/runkora/kora/backend/internal/platform/clients/plane"
@@ -20,6 +23,7 @@ import (
 	slackclient "github.com/runkora/kora/backend/internal/platform/clients/slack"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
+	atlassianint "github.com/runkora/kora/backend/internal/platform/integrations/atlassian"
 	githubint "github.com/runkora/kora/backend/internal/platform/integrations/github"
 	gitlabint "github.com/runkora/kora/backend/internal/platform/integrations/gitlab"
 	planeint "github.com/runkora/kora/backend/internal/platform/integrations/plane"
@@ -48,23 +52,17 @@ func realMain() error {
 	defer stop()
 
 	// Initialize observability with deferred cleanup.
-	shutdownObservability, err := initObservability(ctx)
+	logger := initLogger()
+	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("setup observability: %w", err)
 	}
 	defer shutdownObservability()
 
-	// Create logger.
-	logger := initLogger()
 	logger.Info(ctx, "Identity service starting", logging.Field{Key: "version", Value: ic.Current.App.Version})
 
-	// Initialize the metrics pipeline (OTLP, if configured, and/or a
-	// Prometheus /metrics endpoint, if enabled) with deferred cleanup.
-	metrics, err := platformmetrics.Setup(ctx, ic.Current.Metrics, observability.Config{
-		ServiceName:    ic.Current.Observability.ServiceName,
-		ServiceVersion: ic.Current.App.Version,
-		Environment:    config.Environment(),
-	}, ic.Current.Observability.ServiceName, logger)
+	// Initialize the metrics pipeline with the exporters OTEL_METRICS_EXPORTER names.
+	metrics, err := platformmetrics.Setup(ctx, ic.Current.Metrics, res, ic.Current.Observability.ServiceName, logger)
 	if err != nil {
 		return fmt.Errorf("setup metrics: %w", err)
 	}
@@ -97,15 +95,16 @@ func realMain() error {
 }
 
 // initObservability sets up OTEL tracing and returns a cleanup function.
-func initObservability(ctx context.Context) (func(), error) {
-	shutdown, err := observability.Setup(ctx, observability.Config{
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
 		ServiceName:     ic.Current.Observability.ServiceName,
 		ServiceVersion:  ic.Current.App.Version,
 		Environment:     config.Environment(),
 		ShutdownTimeout: ic.Current.ShutdownTimeout(),
+		Logger:          logger,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return func() {
@@ -114,7 +113,7 @@ func initObservability(ctx context.Context) (func(), error) {
 		if err := shutdown(shutdownCtx); err != nil {
 			fmt.Fprintf(os.Stderr, "Error shutting down observability: %v\n", err)
 		}
-	}, nil
+	}, res, nil
 }
 
 // initLogger creates the appropriate logger based on environment.
@@ -255,6 +254,9 @@ func linkProviders(logger logging.Logger) identity.LinkProviders {
 		},
 		gitlabint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
 			return gitlabint.NewAccountReader(gitlabclient.NewClient(logger, ns, pins))
+		},
+		atlassianint.Provider: func(ns string, pins map[string]string) integrations.AccountReader {
+			return atlassianint.NewAccountReader(atlassianclient.NewClient(logger, ns, pins))
 		},
 	}
 	return func(provider, namespace string, pins map[string]string) (identity.LinkProvider, bool) {

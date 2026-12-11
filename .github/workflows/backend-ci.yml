@@ -10,7 +10,7 @@ permissions:
 
 # Tool versions — keep in sync with the pinned versions in versions.hcl.
 env:
-  GOLANGCI_LINT_VERSION: v2.11.3
+  GOLANGCI_LINT_VERSION: v2.14.0
   BUF_VERSION: v1.55.1
 
 jobs:
@@ -38,6 +38,10 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    # The prune job keeps these entries and deletes older main entries of the same prefix.
+    outputs:
+      go-mod-key: ${{ steps.go-mod-cache.outputs.cache-primary-key }}
+      go-lint-key: ${{ steps.go-lint-cache.outputs.cache-primary-key }}
 
     steps:
       - name: Checkout code
@@ -52,33 +56,48 @@ jobs:
           go-version-file: backend/go.mod
           cache: false
 
+      # Every cache here restores on any event and saves only on a push to main.
+      # A pull request or merge queue run can read only its own ref and main, and its own entries die with the ref.
       - name: Restore Go module cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-mod-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod
           key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-mod-
 
-      # Same per-commit strategy as Build and Test, plus golangci-lint's
+      # Same per-commit keys as Build and Test, plus golangci-lint's
       # analysis cache. Own key family: lint compiles with its own flag set,
       # so sharing go-build-/go-test- keys would thrash their saves.
+      # Every key carries the ruleguard rules hash. golangci-lint's cache keys on
+      # the rules path, not its content, and would replay a pass after a rule edit.
       - name: Restore Go build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
             ~/.cache/golangci-lint
-          key: ${{ runner.os }}-go-lint-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          key: ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-go-lint-${{ hashFiles('backend/go.sum') }}-
-            ${{ runner.os }}-go-lint-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-lint-${{ hashFiles('rules/*.go') }}-
 
       - name: Verify dependencies
         run: |
           cd backend
           go mod tidy
+          go mod verify
           git diff --exit-code go.mod go.sum
+
+      # Lint owns the module cache save. go mod tidy has fetched every module, test dependencies included.
+      - name: Save Go module cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-mod-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: ${{ steps.go-mod-cache.outputs.cache-primary-key }}
 
       - name: Check formatting
         run: make fmt
@@ -93,7 +112,7 @@ jobs:
       # action's GitHub releases download cannot fail the job.
       - name: Restore golangci-lint
         id: golangci-lint-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/golangci-lint
           key: golangci-lint-${{ env.GOLANGCI_LINT_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -101,6 +120,13 @@ jobs:
       - name: Install golangci-lint
         if: steps.golangci-lint-cache.outputs.cache-hit != 'true'
         run: go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
+
+      - name: Save golangci-lint
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.golangci-lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin/golangci-lint
+          key: ${{ steps.golangci-lint-cache.outputs.cache-primary-key }}
 
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
@@ -113,9 +139,20 @@ jobs:
           # Config verification fetches its schema from golangci-lint.run, and that fetch can time out.
           verify: false
 
+      - name: Save Go build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+          key: ${{ steps.go-lint-cache.outputs.cache-primary-key }}
+
   build:
     name: Build
     runs-on: ubuntu-latest
+    outputs:
+      go-build-key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
 
     steps:
       - name: Checkout code
@@ -127,7 +164,7 @@ jobs:
           go-version-file: backend/go.mod
           # setup-go keys its cache on go.sum alone and saves only on a key
           # miss, so the build cache decays as source changes under an
-          # unchanged go.sum. The explicit cache below saves per commit and
+          # unchanged go.sum. The explicit cache below saves per main commit and
           # restores the nearest prefix match instead.
           cache: false
 
@@ -135,7 +172,7 @@ jobs:
       # only changes when go.sum does, so bundling it into the per-commit
       # build caches stored the same few hundred MB three times per commit.
       - name: Restore Go module cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod
           key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
@@ -143,7 +180,8 @@ jobs:
             ${{ runner.os }}-go-mod-
 
       - name: Restore Go build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
           key: ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
@@ -155,7 +193,7 @@ jobs:
       # outage does not fail the build.
       - name: Restore buf
         id: buf-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/buf
           key: buf-${{ env.BUF_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -170,8 +208,85 @@ jobs:
             go install "github.com/bufbuild/buf/cmd/buf@${BUF_VERSION}"
           fi
 
+      - name: Save buf
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.buf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin/buf
+          key: ${{ steps.buf-cache.outputs.cache-primary-key }}
+
       - name: Build backend
         run: make build-backend
+
+      - name: Save Go build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
+
+  # The pre-commit checks no other job runs. A commit made with --no-verify skips the hook, not CI.
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/go-toolchain
+
+      # Restore only: these steps compile with Build's default flags, and Build owns the saves.
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-build-
+
+      - name: Check go fix
+        run: make fix
+
+      - name: Verify no go fix changes
+        run: git diff --exit-code
+
+      - name: Check migrations
+        run: make migrate-lint
+
+      - name: Check struct tags for the product name
+        run: make brand-tags-check
+
+      # These tests read charts/, deploy/ and docs/, which Go's test cache does not
+      # track outside the module. Test can replay a pass after those files break.
+      - name: Rerun tests that read files outside backend
+        working-directory: backend
+        run: go test -count=1 ./internal/platform/declarative/v1alpha1/ ./internal/operator/
+
+  # Its own job: whole-program reachability takes as long as the rest of Checks together.
+  deadcode:
+    name: Deadcode
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/go-toolchain
+
+      # Restore only, as in Checks. A warm cache more than halves deadcode's run.
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-go-build-${{ hashFiles('backend/go.sum') }}-
+            ${{ runner.os }}-go-build-
+
+      - name: Check for unreachable functions
+        run: make deadcode
 
   test:
     # No `needs: build` — `go test` compiles its own artifacts and shares
@@ -179,6 +294,8 @@ jobs:
     # longest jobs. They now run concurrently.
     name: Test
     runs-on: ubuntu-latest
+    outputs:
+      go-test-key: ${{ steps.go-test-cache.outputs.cache-primary-key }}
 
     steps:
       - name: Checkout code
@@ -191,7 +308,7 @@ jobs:
           cache: false
 
       - name: Restore Go module cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod
           key: ${{ runner.os }}-go-mod-${{ hashFiles('backend/go.sum') }}
@@ -201,7 +318,8 @@ jobs:
       # Separate key prefix from Build: race + coverage instrumentation
       # produce distinct artifacts, and sharing one cache would thrash it.
       - name: Restore Go build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-test-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
           key: ${{ runner.os }}-go-test-${{ hashFiles('backend/go.sum') }}-${{ github.sha }}
@@ -212,6 +330,13 @@ jobs:
       - name: Run tests
         run: make test
 
+      - name: Save Go build cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.go-test-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.go-test-cache.outputs.cache-primary-key }}
+
       - name: Upload coverage
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: always()
@@ -220,3 +345,36 @@ jobs:
           flags: unittests
           name: codecov-kora
           fail_ci_if_error: false
+
+  # Each main push saves a new entry per Go cache prefix. Older main entries are never restored again and only push the repository over its cache limit.
+  prune-caches:
+    name: Prune main caches
+    needs: [lint, build, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The only backend job with actions: write.
+    permissions:
+      contents: read
+      actions: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Delete older main entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GO_MOD_PREFIX: ${{ runner.os }}-go-mod-
+          GO_MOD_KEY: ${{ needs.lint.outputs.go-mod-key }}
+          GO_LINT_PREFIX: ${{ runner.os }}-go-lint-
+          GO_LINT_KEY: ${{ needs.lint.outputs.go-lint-key }}
+          GO_BUILD_PREFIX: ${{ runner.os }}-go-build-
+          GO_BUILD_KEY: ${{ needs.build.outputs.go-build-key }}
+          GO_TEST_PREFIX: ${{ runner.os }}-go-test-
+          GO_TEST_KEY: ${{ needs.test.outputs.go-test-key }}
+        run: |
+          .github/scripts/prune-main-caches.sh \
+            "${GO_MOD_PREFIX}" "${GO_MOD_KEY}" \
+            "${GO_LINT_PREFIX}" "${GO_LINT_KEY}" \
+            "${GO_BUILD_PREFIX}" "${GO_BUILD_KEY}" \
+            "${GO_TEST_PREFIX}" "${GO_TEST_KEY}"

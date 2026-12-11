@@ -1,6 +1,6 @@
 # MCP Server Static Credentials
 
-**Status:** Accepted (Amended 2026-12-01)  
+**Status:** Accepted (Amended 2026-12-01, 2026-12-03)  
 **Date:** 2026-10-22  
 **Deciders:** Justin Wilkin  
 **Technical Story:** The tool-gateway presents a static service credential (an API key or a bearer token) to an MCP server that requires one, such as Exa's hosted server at `https://mcp.exa.ai/mcp`. Resolves runkora/kora#190.  
@@ -132,7 +132,7 @@ The operator marks an `MCPServer` `Invalid` when any of these rules fails:
 *   A `prefix` contains no control character other than tab.
 *   `secretRef.name` is a valid Secret name, and `secretRef.key` is a valid Secret data key.
 *   `spec.auth` and `callerIdentity: forward` are not both set. Both would set `Authorization`.
-*   `spec.endpoint` parses as a URL with no userinfo and no query string.
+*   `spec.endpoint` parses as a URL with no userinfo and no query string. An endpoint an `Integration` projects may carry a query string ([Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 15).
 
 Tenant and global `MCPServer` CRs follow the same rules and the same path.
 
@@ -232,7 +232,7 @@ On the local cluster:
 *   `servers.json`, both gateway deployments' logs and the CR status hold no secret value.
 *   A wrong key marks the server `Degraded` with `auth_failed`, retains its tools, and fails `tools/call` closed. Restoring the key recovers without a gateway restart.
 *   A missing key fails `tools/call` closed, and the `Aggregated` condition message cites it.
-*   An endpoint with userinfo or a query string is `Invalid`. A redirect is not followed.
+*   An endpoint with userinfo, or with a query string that no `Integration` projects, is `Invalid`. A redirect is not followed.
 *   Exa's hosted server is introspected, and the operator renders its ServiceEntry.
 
 ---

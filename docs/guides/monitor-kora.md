@@ -1,6 +1,6 @@
 # Monitor runkora
 
-In runkora, every service emits structured logs, OpenTelemetry traces and Prometheus metrics. The console shows what runs, models and triggers are doing. kora does not ship dashboards, alerts or a collector. You send its telemetry to the observability stack you already run, and build alerts there.
+In runkora, every service emits structured logs and OpenTelemetry traces and metrics. Metrics push over OTLP by default and can also be served for Prometheus. The console shows what runs, models and triggers are doing. kora does not ship dashboards, alerts or a collector. You send its telemetry to the observability stack you already run, and build alerts there.
 
 ## Export traces and metrics
 
@@ -15,12 +15,14 @@ global:
     traceUrlTemplate: https://grafana.example.com/explore?...{trace_id}...
 ```
 
-- **`otlpEndpoint`:** an OTLP gRPC endpoint. kora does not support OTLP over HTTP. The scheme is required, with `http://` for plaintext and `https://` for TLS. The endpoint receives traces and metrics from every service and agent pod.
+- **`otlpEndpoint`:** an OTLP gRPC endpoint, with `http://` for plaintext and `https://` for TLS. The chart passes it to every service and agent pod as `OTEL_EXPORTER_OTLP_ENDPOINT` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. A component's `extraEnv` can set the standard `OTEL_EXPORTER_OTLP_*` variables instead, including `http/protobuf`.
 - **`samplingRate`:** the share of traces kept, from 0 to 1. Empty keeps the production default of 0.1.
 - **`collectorNamespace`:** the namespace of an in-cluster collector. kora opens egress to that namespace on the endpoint's port, and without it the default-deny policy drops the export.
 - **`traceUrlTemplate`:** a trace viewer URL (e.g., a Grafana Explore URL) with `{trace_id}` where the trace ID goes. The run page links to the run's trace through it. Empty shows no link.
 
 Runs on Claude Code export the harness's own traces, metrics and logs to the same endpoint, tagged with the run and tenant they belong to.
+
+Every service tags its traces and metrics with `service.instance.id` set to its pod UID, plus `k8s.pod.name` and `k8s.namespace.name`. A collector keeps one series per replica.
 
 A run is one trace, from the request or trigger fire that started it through every turn and gateway call. The run resource returns its `trace_id`. It is null when the run was not sampled. See [one trace per agent run](../adr/2026-10-31-one-trace-per-run.md).
 
@@ -32,12 +34,12 @@ The collector is the only external host an agent pod can reach. On a shared SaaS
 
 ## Scrape metrics
 
-Each kora service serves Prometheus metrics on port 9464 at `/metrics`. If you run the Prometheus Operator, turn on a `ServiceMonitor` for each service:
+Services push metrics over OTLP by default. Set `global.metrics.exporter` to `prometheus` or `prometheus,otlp` to have each kora service serve Prometheus metrics on port 9464 at `/metrics`. If you run the Prometheus Operator, turn on a `ServiceMonitor` for each service:
 
 ```yaml
 global:
   metrics:
-    enabled: true
+    exporter: prometheus
     scraperNamespace: monitoring
     serviceMonitor:
       enabled: true

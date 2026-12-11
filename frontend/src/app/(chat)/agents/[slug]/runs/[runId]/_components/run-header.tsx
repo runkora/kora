@@ -124,7 +124,8 @@ export function RunHeader({
   const progress = planProgress(run);
   const ended = run.state !== undefined && ENDED.has(run.state);
   const budget = run.state === 'budget_exhausted';
-  const branch = run.sources.find((s) => s.kind === 'branch');
+  // The header shows the run's own branch, never one another run in its chain holds.
+  const branch = run.sources.find((s) => s.kind === 'branch' && s.origin !== 'inherited');
   const status = stateLabel(run);
   return (
     <Stack gap="comfortable" style={{ padding: phone ? '14px 16px 0' : '22px 32px 0' }}>

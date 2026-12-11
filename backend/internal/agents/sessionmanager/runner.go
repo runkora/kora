@@ -90,7 +90,8 @@ func runHomeDirs(workDir string) ([]string, error) {
 
 // withRunEnv returns base with every key extra sets removed, then extra
 // appended with only the last entry for each key, so the run's values are the
-// only ones present.
+// only ones present. base's OTEL_* entries are dropped. They configure the
+// session-manager's own telemetry, and a harness exports only through the env its profile sets.
 func withRunEnv(base, extra []string) []string {
 	last := make(map[string]int, len(extra))
 	for i, e := range extra {
@@ -101,7 +102,7 @@ func withRunEnv(base, extra []string) []string {
 	out := make([]string, 0, len(base))
 	for _, e := range base {
 		if k, _, ok := strings.Cut(e, "="); ok {
-			if _, set := last[k]; set {
+			if _, set := last[k]; set || strings.HasPrefix(k, "OTEL_") {
 				continue
 			}
 		}

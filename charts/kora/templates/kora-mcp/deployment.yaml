@@ -38,14 +38,15 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
+            {{- include "kora.telemetryEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
-            {{- include "kora.extraEnv" (dict "root" $ "name" "koraMcp") | nindent 12 }}
+            {{- include "kora.extraEnv" (dict "root" $ "name" "koraMcp" "telemetry" true) | nindent 12 }}
           ports:
             - name: http
               containerPort: 8095
               protocol: TCP
-            {{- if .Values.global.metrics.enabled }}
+            {{- if include "kora.metricsPrometheus" $ }}
             - name: http-metrics
               containerPort: {{ .Values.global.metrics.port | default 9464 }}
               protocol: TCP

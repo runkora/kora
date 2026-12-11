@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -89,6 +90,46 @@ func TestCheckAuthConnectionOwner(t *testing.T) {
 	})
 }
 
+// A query string passes only on the endpoint an Integration projects now.
+func TestCheckEndpointQuery(t *testing.T) {
+	ctx := context.Background()
+	f, _, _, srv := projectedGitHub(t)
+	if err := checkIntegrationRules(ctx, f.c, srv); err != nil {
+		t.Errorf("projected server without a query = %v", err)
+	}
+	mine := mcpSrv("mine", integrationNS, MCPServerSpec{Endpoint: "https://mcp.example.org/mcp?key=s3cret"})
+	edited := srv.DeepCopy()
+	edited.Spec.Endpoint += "?tools=all"
+	for name, s := range map[string]*MCPServer{"hand-written": &mine, "edited projected": edited} {
+		if err := checkIntegrationRules(ctx, f.c, s); !errors.Is(err, ErrMCPServerQueryNotOwned) || !refusedByIntegrationRules(err) {
+			t.Errorf("%s: checkIntegrationRules = %v, want ErrMCPServerQueryNotOwned", name, err)
+		}
+	}
+
+	// The reconciler marks the hand-written server Invalid, and the registry leaves it out.
+	if err := f.c.Create(ctx, &mine); err != nil {
+		t.Fatal(err)
+	}
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	r := &MCPServerReconciler{Client: f.c, Scheme: f.c.Scheme(), PodReader: f.c, Aggregator: NewMCPServerAggregator(f.c, logger), Logger: logger}
+	if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&mine)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.c.Get(ctx, client.ObjectKeyFromObject(&mine), &mine); err != nil {
+		t.Fatal(err)
+	}
+	if mine.Status.Phase != MCPServerPhaseInvalid {
+		t.Errorf("hand-written query server phase = %q", mine.Status.Phase)
+	}
+	cm := &corev1.ConfigMap{}
+	if err := f.c.Get(ctx, client.ObjectKey{Namespace: systemNamespace, Name: aggregatedMCPServersConfigMapName}, cm); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(cm.Data[aggregatedMCPServersConfigMapKey], "s3cret") {
+		t.Errorf("servers.json holds the hand-written query: %s", cm.Data[aggregatedMCPServersConfigMapKey])
+	}
+}
+
 // The verified address of an in-namespace endpoint reaches both gateways'
 // registries, where the dial is held to it.
 func TestEndpointPinsReachTheRegistries(t *testing.T) {
@@ -128,7 +169,7 @@ func TestEndpointPinsReachTheRegistries(t *testing.T) {
 	if err := json.Unmarshal([]byte(cm.Data[aggregatedConnectionsConfigMapKey]), &conns); err != nil {
 		t.Fatal(err)
 	}
-	if len(conns) != 1 || conns[0].Integration != integ.Name || conns[0].EndpointPins[host] != pin {
+	if len(conns) != 1 || conns[0].Integration != integ.Name || conns[0].Provider != integ.Spec.Provider || conns[0].Provider == "" || conns[0].EndpointPins[host] != pin {
 		t.Errorf("connections.json = %s", cm.Data[aggregatedConnectionsConfigMapKey])
 	}
 }

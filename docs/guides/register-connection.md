@@ -44,7 +44,7 @@ The `adapter` selects how the gateway obtains the upstream credential. kora prov
 
 ### github_app
 
-Authenticates an agent to GitHub as a GitHub App installation. A `github_app` connection comes from a GitHub `Integration`, which holds the App's ID, installation, owner and permission ceiling. See [Connect GitHub, Slack, Plane and GitLab](integrations.md). A `Connection` with this adapter that you declare yourself is refused.
+Authenticates an agent to GitHub as a GitHub App installation. A `github_app` connection comes from a GitHub `Integration`, which holds the App's ID, installation, owner and permission ceiling. See [Connect GitHub, Slack, Plane, GitLab and Atlassian](integrations.md). A `Connection` with this adapter that you declare yourself is refused.
 
 The connection has the integration's name. It does not name repositories. An agent is narrowed to specific repositories when a connector is attached to it, which compiles to a qualified grant; the App installation bounds everything beyond that.
 
@@ -93,5 +93,9 @@ spec:
 - `config.gitBasicUser`: optional user name for git over HTTPS. A git clone, fetch or push through the connection then sends the secret as the HTTP Basic password of this user, and every other request sends the configured headers. Use it for a git host that refuses a bearer token on git, such as GitLab. The name has at most 64 printable ASCII characters and no space or colon.
 
 Other keys under `config` are rejected. The connection grants `connection:<name>:read` for `GET` and `HEAD` and `connection:<name>:write` for `POST`, `PUT`, `PATCH` and `DELETE`. On a connection with `gitBasicUser`, a git fetch or clone needs `read`, and a git push needs `write`. To rotate the token, update the Secret.
+
+### slack_bot
+
+Holds the bot token of a Slack [integration](integrations.md) that sets `slack.botTokenRef`, for kora's own components. The cluster refuses a `slack_bot` connection declared on its own. It serves no host and has no actions, and an agent connector on it grants nothing: agents reach Slack through the Slack MCP server.
 
 See [connectivity](../architecture/connectivity.md) and [egress gateway](../architecture/egress-gateway.md) for how credentials are brokered.

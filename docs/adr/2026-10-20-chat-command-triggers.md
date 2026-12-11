@@ -2,11 +2,12 @@
 
 <!-- Filename: 2026-10-20-chat-command-triggers.md -->
 
-**Status:** Accepted (Slack source creation and app manifest superseded in part 2026-12-01)  
+**Status:** Accepted (Slack source creation and app manifest superseded in part 2026-12-01, chat acknowledgement and Slack credentials connection non-goals superseded in part 2026-12-05)  
 **Date:** 2026-10-20  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Chat Command Triggers PRD](../prd/chat-command-triggers.md)  
-**Superseded in part by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 and 10 (2026-12-01). A Slack trigger source exists only as the child of a Slack `Integration`, and the API, the console and the MCP tools create none. The console's source setup and the Slack app manifest of section 7 are removed. A Slack MCP server is declared on the `Integration` with `spec.endpoints.mcp`.
+**Superseded in part by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), sections 8 and 10 (2026-12-01). A Slack trigger source exists only as the child of a Slack `Integration`, and the API, the console and the MCP tools create none. The console's source setup and the Slack app manifest of section 7 are removed. A Slack MCP server is declared on the `Integration` with `spec.endpoints.mcp`.  
+**Superseded in part by:** [Integration Feedback](2026-12-05-integration-feedback.md) (2026-12-05). kora acknowledges a chat message that starts runs with reactions and posts the sender a private message with the run links. A Slack integration projects a `slack_bot` connection that serves `kora-triggers`' feedback writes only.
 
 ---
 

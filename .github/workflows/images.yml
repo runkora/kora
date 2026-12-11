@@ -68,9 +68,9 @@ jobs:
       CACHE_SUFFIX: ${{ matrix.platform == 'linux/arm64' && '-arm64' || '' }}
       ARCH: ${{ matrix.platform == 'linux/arm64' && 'arm64' || 'amd64' }}
       BY_DIGEST: ${{ needs.list-targets.outputs.by_digest }}
-      # CI keeps the amd64 cache warm, so a release writes only the arm64 cache.
-      # Only release builds run on arm64.
-      WRITE_CACHE: ${{ inputs.image_tag == '' || matrix.platform == 'linux/arm64' }}
+      # A CI push to main keeps the amd64 cache warm. Pull request and merge queue builds only read it.
+      # A release writes only the arm64 cache. Only release builds run on arm64.
+      WRITE_CACHE: ${{ (inputs.image_tag == '' && github.event_name == 'push' && github.ref == 'refs/heads/main') || matrix.platform == 'linux/arm64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

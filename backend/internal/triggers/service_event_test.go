@@ -111,8 +111,27 @@ func TestChainOf(t *testing.T) {
 	env := envelope(t, testTenant, "agents.run.failed.v1", 2, nil, nil)
 	var head eventHead
 	_ = json.Unmarshal(env, &head)
-	if got := chainOf(map[string]string{eventDocField: string(env)}); got != (eventChain{causedBy: head.ID, depth: 3}) {
-		t.Errorf("chainOf = %+v, want the event id at depth 3", got)
+	if got := chainOf(map[string]string{eventDocField: string(env)}); got != (eventChain{causedBy: head.ID, depth: 3, linkRun: "r-1"}) {
+		t.Errorf("chainOf = %+v, want the event id at depth 3 from run r-1", got)
+	}
+	// The run the event is about wins over the run an agent acted from.
+	withActing := func(principalType string, run string) eventChain {
+		var doc map[string]any
+		_ = json.Unmarshal(env, &doc)
+		doc["koraactingrun"], doc["koraprincipaltype"], doc["koraprincipalname"], doc["korarun"] = "r-acting", principalType, "triage", run
+		b, _ := json.Marshal(doc)
+		return chainOf(map[string]string{eventDocField: string(b)})
+	}
+	if got := withActing(events.PrincipalAgent, "r-1"); got.linkRun != "r-1" || got.linkAgent != "" {
+		t.Errorf("chain = %+v, want the event's run", got)
+	}
+	// With no run, an agent's acting run links, checked against the agent.
+	if got := withActing(events.PrincipalAgent, ""); got.linkRun != "r-acting" || got.linkAgent != "triage" {
+		t.Errorf("chain = %+v, want the acting run of agent triage", got)
+	}
+	// An acting run with no agent to check it against links nothing.
+	if got := withActing(events.PrincipalUser, ""); got.linkRun != "" {
+		t.Errorf("chain = %+v, want no link run", got)
 	}
 	if got := chainOf(map[string]string{"var.date": "x"}); got != (eventChain{}) {
 		t.Errorf("a fire with no event has chain %+v", got)
@@ -146,7 +165,7 @@ func TestHandleEvent_StartsARunWithTheChain(t *testing.T) {
 	if !ok || deps.agents.callCount() != 1 {
 		t.Fatalf("runs started = %d, want 1", deps.agents.callCount())
 	}
-	if call.causedBy != head.ID || call.chainDepth != 2 || call.triggerID != tr.ID || call.triggerKind != KindEvent {
+	if call.causedBy != head.ID || call.chainDepth != 2 || call.triggerID != tr.ID || call.triggerKind != KindEvent || call.linkRunID != "r-1" {
 		t.Errorf("start = %+v, want caused_by %s at depth 2 from event trigger %s", call, head.ID, tr.ID)
 	}
 	if !strings.Contains(call.initialMessage, "<delivery-data>") || !strings.Contains(call.initialMessage, `"error": "sandbox_lost"`) {
@@ -642,5 +661,24 @@ func TestHandleEvent_ActingRunChainFailure(t *testing.T) {
 				t.Errorf("chain fail-opens = %d, want %d", failOpens, want)
 			}
 		})
+	}
+}
+
+// An agent's event about no run links the run the agent acted from, and names the agent for kora-agents to check.
+func TestHandleEvent_SendsTheActingAgent(t *testing.T) {
+	svc, deps := newTestService(t)
+	mustEventTrigger(t, deps, eventReq("on-failure"))
+	var doc map[string]any
+	_ = json.Unmarshal(envelope(t, testTenant, "agents.run.failed.v1", 1, nil, map[string]any{"state": "failed"}), &doc)
+	delete(doc, "korarun")
+	doc["koraactingrun"], doc["koraprincipaltype"], doc["koraprincipalname"] = "r-acting", events.PrincipalAgent, "triage"
+	env, _ := json.Marshal(doc)
+	if err := svc.HandleEvent(context.Background(), env); err != nil {
+		t.Fatalf("HandleEvent: %v", err)
+	}
+	drainPending(t, svc, deps.repo)
+	call, ok := deps.agents.lastCall()
+	if !ok || call.linkRunID != "r-acting" || call.linkAgent != "triage" {
+		t.Errorf("start = %+v, %v, want the acting run and its agent", call, ok)
 	}
 }

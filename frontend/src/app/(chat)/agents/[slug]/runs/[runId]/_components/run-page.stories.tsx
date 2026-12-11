@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react';
 import {
   BUDGETS,
   budgetRun,
+  chainedRun,
   doneRun,
   eventStartedRun,
   joinedByPersonRun,
@@ -93,4 +94,25 @@ export const BudgetExhaustedTenant: Story = {
 export const BudgetExhaustedUnrecorded: Story = {
   args: args(budgetRun()),
   decorators: runStory([budgetRun()]),
+};
+
+/**
+ * In a chain: the run shares CON-355 in Plane with three earlier runs. The left pane lists the
+ * chain in the order it started, and the rail names the run the issue was linked from.
+ */
+export const InAChain: Story = {
+  args: args(chainedRun('short')),
+  decorators: runStory([chainedRun('short')]),
+};
+
+/** The chain went on after this run: the rail shows the first five runs, then "Show all". */
+export const LongChain: Story = {
+  args: args(chainedRun('long')),
+  decorators: runStory([chainedRun('long')]),
+};
+
+/** The chain's read failed: the run's own sessions still show, with the error beneath them. */
+export const ChainError: Story = {
+  args: args(chainedRun({ failed: 500 })),
+  decorators: runStory([chainedRun({ failed: 500 })]),
 };

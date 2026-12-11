@@ -1,5 +1,6 @@
 #!/bin/sh
-# Pre-commit hook: run all checks before allowing a commit.
+# Pre-commit hook: run the fast commit-tier checks for the groups the change touches (see make check).
+# CI runs the full set.
 # Installed automatically via: make setup
 # To skip in an emergency: git commit --no-verify
 
@@ -8,6 +9,14 @@
 if [ "$(git config --bool commit.gpgsign)" != "true" ] || [ -z "$(git config user.signingkey)" ]; then
   echo "Commit signing is not configured for this repository. Run: make hooks"
 fi
+
+# Staged changes need their own scan: make check reads committed history only.
+echo "Scanning staged changes for secrets..."
+if ! command -v gitleaks > /dev/null; then
+  echo "gitleaks not installed. Run 'make install-tools'"
+  exit 1
+fi
+gitleaks git --pre-commit --staged --config .gitleaks.toml --redact --no-banner || exit 1
 
 echo "Running make check..."
 make check

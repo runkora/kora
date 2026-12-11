@@ -7,16 +7,23 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// setPlatformObs overwrites platform-level observability tunables for a single
-// test and returns a restore function to be called via defer.
-func setPlatformObs(endpoint string, samplingRate *float64) func() {
+// setPlatformObs sets the OTLP endpoint environment and the sampling rate for
+// a single test and returns a restore function to be called via defer.
+func setPlatformObs(t *testing.T, endpoint string, samplingRate *float64) func() {
+	t.Helper()
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint)
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
 	prev := *DefaultConfig
-	DefaultConfig.OTLPEndpoint = endpoint
 	DefaultConfig.SamplingRate = samplingRate
 	return func() { *DefaultConfig = prev }
 }
@@ -29,16 +36,17 @@ func testConfig() Config {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "production",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 }
 
 // TestSetup verifies basic observability setup.
 func TestSetup(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -57,9 +65,10 @@ func TestSetupDevelopmentMode(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "development",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -82,7 +91,7 @@ func TestSetupProductionWithOTLP(t *testing.T) {
 		t.Skip("Skipping OTLP test in CI")
 	}
 
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
@@ -90,9 +99,10 @@ func TestSetupProductionWithOTLP(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "production",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Skipf("OTLP endpoint not available: %v", err)
 	}
@@ -104,7 +114,7 @@ func TestSetupProductionWithOTLP(t *testing.T) {
 // production misconfiguration and development cluster without a collector).
 func TestSetupProductionNoOTLP(t *testing.T) {
 
-	restore := setPlatformObs("", nil)
+	restore := setPlatformObs(t, "", nil)
 	defer restore()
 
 	ctx := context.Background()
@@ -112,9 +122,10 @@ func TestSetupProductionNoOTLP(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "production",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() unexpected error for production without OTLP: %v", err)
 	}
@@ -132,11 +143,11 @@ func TestSetupProductionNoOTLP(t *testing.T) {
 // TestSetupDefaultSamplingRate verifies the default 0.1 sampling rate is applied
 // when no sampling rate is set in the platform config.
 func TestSetupDefaultSamplingRate(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil) // nil → default 0.1
+	restore := setPlatformObs(t, "http://localhost:4317", nil) // nil → default 0.1
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -175,11 +186,11 @@ func TestSetupCustomSamplingRate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rate := tt.samplingRate
-			restore := setPlatformObs("http://localhost:4317", &rate)
+			restore := setPlatformObs(t, "http://localhost:4317", &rate)
 			defer restore()
 
 			ctx := context.Background()
-			shutdown, err := Setup(ctx, testConfig())
+			shutdown, _, err := Setup(ctx, testConfig())
 			if err != nil {
 				t.Fatalf("Setup() error = %v", err)
 			}
@@ -190,11 +201,11 @@ func TestSetupCustomSamplingRate(t *testing.T) {
 
 // TestSetupShutdown verifies shutdown functionality.
 func TestSetupShutdown(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -211,11 +222,11 @@ func TestSetupShutdown(t *testing.T) {
 
 // TestSetupShutdownTimeout verifies shutdown respects the caller's context deadline.
 func TestSetupShutdownTimeout(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -230,11 +241,11 @@ func TestSetupShutdownTimeout(t *testing.T) {
 func TestTracerProviderGlobalSet(t *testing.T) {
 	otel.SetTracerProvider(nil)
 
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -253,11 +264,11 @@ func TestTracerProviderGlobalSet(t *testing.T) {
 
 // TestPropagatorGlobalSet verifies W3C TraceContext propagator is set globally.
 func TestPropagatorGlobalSet(t *testing.T) {
-	restore := setPlatformObs("http://localhost:4317", nil)
+	restore := setPlatformObs(t, "http://localhost:4317", nil)
 	defer restore()
 
 	ctx := context.Background()
-	shutdown, err := Setup(ctx, testConfig())
+	shutdown, _, err := Setup(ctx, testConfig())
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -274,7 +285,7 @@ func TestPropagatorGlobalSet(t *testing.T) {
 // producing no stdout output in pod logs.
 func TestSpanExportWithDevelopment(t *testing.T) {
 	rate := 1.0
-	restore := setPlatformObs("", &rate) // No OTLP endpoint configured.
+	restore := setPlatformObs(t, "", &rate) // No OTLP endpoint configured.
 	defer restore()
 
 	ctx := context.Background()
@@ -282,9 +293,10 @@ func TestSpanExportWithDevelopment(t *testing.T) {
 		ServiceName:    "test-service",
 		ServiceVersion: "1.0.0",
 		Environment:    "development",
+		Logger:         logging.NewDevelopmentLogger(),
 	}
 
-	shutdown, err := Setup(ctx, cfg)
+	shutdown, _, err := Setup(ctx, cfg)
 	if err != nil {
 		t.Fatalf("Setup() error = %v", err)
 	}
@@ -361,5 +373,80 @@ func TestCreateNoOpProvider(t *testing.T) {
 
 	if err := shutdown(ctx); err != nil {
 		t.Errorf("shutdown() error = %v", err)
+	}
+}
+
+// The resource takes service.instance.id and other attributes from
+// OTEL_RESOURCE_ATTRIBUTES, and OTEL_SERVICE_NAME replaces the configured name.
+func TestNewResourceFromEnv(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1,k8s.pod.name=gateway-0,k8s.namespace.name=kora-system")
+	t.Setenv("OTEL_SERVICE_NAME", "renamed")
+
+	res, err := newResource(context.Background(), testConfig())
+	if err != nil {
+		t.Fatalf("newResource() error = %v", err)
+	}
+	attrs := res.Set()
+	for key, want := range map[attribute.Key]string{
+		semconv.ServiceInstanceIDKey: "pod-uid-1",
+		semconv.K8SPodNameKey:        "gateway-0",
+		semconv.K8SNamespaceNameKey:  "kora-system",
+		semconv.ServiceNameKey:       "renamed",
+		semconv.ServiceVersionKey:    "1.0.0",
+	} {
+		if got, _ := attrs.Value(key); got.AsString() != want {
+			t.Errorf("%s = %q, want %q", key, got.AsString(), want)
+		}
+	}
+}
+
+// Without the environment each process gets its own random service.instance.id.
+func TestNewResourceDefaultInstanceID(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "")
+	t.Setenv("OTEL_SERVICE_NAME", "")
+
+	ids := map[string]bool{}
+	for range 2 {
+		res, err := newResource(context.Background(), testConfig())
+		if err != nil {
+			t.Fatalf("newResource() error = %v", err)
+		}
+		id, ok := res.Set().Value(semconv.ServiceInstanceIDKey)
+		if !ok || id.AsString() == "" {
+			t.Fatal("resource has no service.instance.id")
+		}
+		ids[id.AsString()] = true
+		if name, _ := res.Set().Value(semconv.ServiceNameKey); name.AsString() != "test-service" {
+			t.Errorf("service.name = %q, want test-service", name.AsString())
+		}
+	}
+	if len(ids) != 2 {
+		t.Errorf("two resources share service.instance.id %v", ids)
+	}
+}
+
+// Setup without a logger is an error, not a later panic.
+func TestSetupRequiresLogger(t *testing.T) {
+	cfg := testConfig()
+	cfg.Logger = nil
+	if _, _, err := Setup(context.Background(), cfg); err == nil {
+		t.Error("Setup without a logger succeeded")
+	}
+}
+
+// A malformed OTEL_RESOURCE_ATTRIBUTES entry is skipped. The valid entries,
+// including service.instance.id, remain.
+func TestNewResourceMalformedAttributes(t *testing.T) {
+	t.Setenv("OTEL_RESOURCE_ATTRIBUTES", "service.instance.id=pod-uid-1,team=a,")
+	t.Setenv("OTEL_SERVICE_NAME", "")
+	res, err := newResource(context.Background(), testConfig())
+	if err != nil {
+		t.Fatalf("newResource() error = %v", err)
+	}
+	if id, _ := res.Set().Value(semconv.ServiceInstanceIDKey); id.AsString() != "pod-uid-1" {
+		t.Errorf("service.instance.id = %q, want pod-uid-1", id.AsString())
+	}
+	if name, _ := res.Set().Value(semconv.ServiceNameKey); name.AsString() != "test-service" {
+		t.Errorf("service.name = %q, want test-service", name.AsString())
 	}
 }

@@ -2,16 +2,14 @@ package identity
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -38,8 +36,8 @@ type AccountLinking struct {
 	ClientID      string `json:"client_id"`
 	EmailMatching bool   `json:"email_matching"`
 	// ExternalAccount is the outside account the integration connects: the
-	// GitHub owner, the Slack team id, the Plane workspace slug or the GitLab
-	// group path.
+	// GitHub owner, the Slack team id, the Plane workspace slug, the GitLab
+	// group path or the Atlassian site's cloudId.
 	ExternalAccount string `json:"external_account"`
 	AuthorizeURL    string `json:"authorize_url"`
 	TokenURL        string `json:"token_url"`
@@ -52,23 +50,19 @@ func (in RegisteredIntegration) ref() IntegrationRef {
 }
 
 // IntegrationRegistry reads the kora-integrations registry and the
-// kora-integration-secrets mount the operator writes. It re-reads the registry
-// when its modification time or size changes and reads a secret at each use.
-// A registry that fails to parse, or disappears, keeps the last good contents.
+// kora-integration-secrets mount the operator writes. It reads a secret at each
+// use, and a registry that fails to parse or disappears keeps its last good contents.
 type IntegrationRegistry struct {
-	path       string
+	file       *integrations.Registry[RegisteredIntegration]
 	secretsDir string
-	logger     logging.Logger
-
-	mu      sync.Mutex
-	modTime time.Time
-	size    int64
-	entries []RegisteredIntegration
 }
 
 // NewIntegrationRegistry returns the registry at path with secrets under secretsDir.
 func NewIntegrationRegistry(path, secretsDir string, logger logging.Logger) *IntegrationRegistry {
-	return &IntegrationRegistry{path: path, secretsDir: secretsDir, logger: logger}
+	return &IntegrationRegistry{secretsDir: secretsDir, file: integrations.NewRegistry[RegisteredIntegration](path, func(err error) {
+		logger.Error(context.Background(), "integration registry is unreadable, keeping the last good contents",
+			logging.Field{Key: "error", Value: err.Error()})
+	})}
 }
 
 // Get returns the tenant's integration with the name.
@@ -120,30 +114,6 @@ func (r *IntegrationRegistry) secret(in RegisteredIntegration, kind string) (str
 }
 
 func (r *IntegrationRegistry) load() []RegisteredIntegration {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.path == "" {
-		return nil
-	}
-	info, err := os.Stat(r.path)
-	if err != nil {
-		return r.entries
-	}
-	if !r.modTime.IsZero() && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
-		return r.entries
-	}
-	// A file that fails to parse is not read again until it changes.
-	r.modTime, r.size = info.ModTime(), info.Size()
-	var entries []RegisteredIntegration
-	data, err := os.ReadFile(r.path)
-	if err == nil {
-		err = json.Unmarshal(data, &entries)
-	}
-	if err != nil {
-		r.logger.Error(context.Background(), "integration registry is unreadable, keeping the last good contents",
-			logging.Field{Key: "path", Value: r.path}, logging.Field{Key: "error", Value: err.Error()})
-		return r.entries
-	}
-	r.entries = entries
+	entries, _ := r.file.Entries()
 	return entries
 }

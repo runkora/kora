@@ -1,4 +1,4 @@
-# GitHub, Slack, Plane and GitLab trigger sources and GitHub App connections exist only
+# GitHub, Slack, Plane, GitLab and Atlassian trigger sources, and GitHub App and Slack bot connections, exist only
 # as the children of an Integration. Admission refuses one that carries no controller
 # reference to an Integration of its own name. The operator also refuses one
 # that got in before this policy existed. The policy guards against a
@@ -36,7 +36,7 @@ spec:
       expression: has(object.metadata.deletionTimestamp)
   validations:
     - expression: >-
-        request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack', 'plane', 'gitlab']) ||
+        request.kind.kind != 'TriggerSource' || !(object.spec.provider in ['github', 'slack', 'plane', 'gitlab', 'atlassian']) ||
         variables.owned || variables.wasOwned || variables.deleting
       messageExpression: >-
         'A ' + object.spec.provider + ' TriggerSource is part of an Integration. Declare an Integration with spec.provider ' + object.spec.provider + '.'
@@ -44,6 +44,10 @@ spec:
         request.kind.kind != 'Connection' || object.spec.adapter != 'github_app' ||
         variables.owned || variables.wasOwned || variables.deleting
       message: A github_app Connection is part of an Integration. Declare an Integration with spec.provider github.
+    - expression: >-
+        request.kind.kind != 'Connection' || object.spec.adapter != 'slack_bot' ||
+        variables.owned || variables.wasOwned || variables.deleting
+      message: A slack_bot Connection is part of an Integration. Declare an Integration with spec.provider slack and spec.slack.botTokenRef.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"strings"
 
@@ -43,6 +44,9 @@ var (
 	// set on a server that is not the one an Integration projects beside that
 	// Connection. A hand-written server could send the token to any endpoint.
 	ErrMCPServerConnectionNotOwned = errors.New("spec.auth.connection is set only by an Integration")
+	// ErrMCPServerQueryNotOwned is returned for an endpoint with a query string
+	// that no Integration projects. Only a definition chooses such a query.
+	ErrMCPServerQueryNotOwned = errors.New("spec.endpoint carries a query string only when an Integration projects it")
 	// ErrMCPCredentialUnavailable is returned when a referenced Secret value
 	// cannot be used. The server stays registered and its calls fail closed.
 	ErrMCPCredentialUnavailable = errors.New("credential unavailable")
@@ -158,6 +162,37 @@ func checkAuthConnectionOwner(ctx context.Context, c client.Reader, srv *MCPServ
 	return nil
 }
 
+// checkIntegrationRules applies the rules that need the owning Integration:
+// a query string on the endpoint, then the same-owner rule.
+func checkIntegrationRules(ctx context.Context, c client.Reader, srv *MCPServer) error {
+	if err := checkEndpointQuery(ctx, c, srv); err != nil {
+		return err
+	}
+	return checkAuthConnectionOwner(ctx, c, srv)
+}
+
+// refusedByIntegrationRules reports whether err marks the server invalid,
+// as opposed to a failed read.
+func refusedByIntegrationRules(err error) bool {
+	return errors.Is(err, ErrMCPServerConnectionNotOwned) || errors.Is(err, ErrMCPServerQueryNotOwned)
+}
+
+// checkEndpointQuery accepts a query string only on the endpoint an
+// Integration projects for this server now.
+func checkEndpointQuery(ctx context.Context, c client.Reader, srv *MCPServer) error {
+	if u, err := url.Parse(srv.Spec.Endpoint); err != nil || u.RawQuery == "" {
+		return nil
+	}
+	_, want, err := projection(ctx, c, srv)
+	if err != nil {
+		return err
+	}
+	if want == nil || want.mcpServer == nil || want.mcpServer.Endpoint != srv.Spec.Endpoint {
+		return ErrMCPServerQueryNotOwned
+	}
+	return nil
+}
+
 // projectedConnection returns the Integration that projects conn with its
 // current spec, or nil. Only such a connection is minted from for an MCP
 // server, and only it may carry api_base_url.
@@ -168,7 +203,7 @@ func projectedConnection(ctx context.Context, c client.Reader, conn *Connection)
 	}
 	w, have := want.connection, conn.Spec
 	var wantConfig, haveConfig any
-	if json.Unmarshal(w.Config.Raw, &wantConfig) != nil || json.Unmarshal(rawConfig(have.Config), &haveConfig) != nil {
+	if json.Unmarshal(rawConfig(w.Config), &wantConfig) != nil || json.Unmarshal(rawConfig(have.Config), &haveConfig) != nil {
 		return nil, nil
 	}
 	if w.Adapter != have.Adapter || w.BaseHost != have.BaseHost || w.SecretRef != have.SecretRef ||

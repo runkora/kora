@@ -55,6 +55,8 @@ type ControllerConfig struct {
 	// OTLPEndpoint is the platform collector Claude Code exports to. Empty
 	// disables its telemetry.
 	OTLPEndpoint string
+	// OTLPProtocol is the OTLP protocol of OTLPEndpoint, passed to Claude Code.
+	OTLPProtocol string
 
 	// Landlock is the mode kora-session-runner applies to every run.
 	Landlock landlockmode.Mode
@@ -416,7 +418,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 			inferenceURL = fmt.Sprintf("%s/run/%s", strings.TrimRight(base, "/"), req.RunID)
 			extraEnv = append(extraEnv, "ANTHROPIC_BASE_URL="+inferenceURL)
 		}
-		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
+		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, c.cfg.OTLPProtocol, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
 		profile = &claudeProfile{cfg: ClaudeRunnerConfig{
 			Model:             req.Model,
 			SystemPrompt:      req.SystemPrompt,
@@ -812,7 +814,7 @@ func toolGatewayURLForRun(gatewayURL, runID string) string {
 // traces, metrics and events to the platform collector, with every turn a child
 // of the span in ctx. Empty when no endpoint is configured, matching the
 // platform services. See docs/adr/2026-09-18-agent-runtime-trace-propagation.md.
-func claudeTelemetryEnv(ctx context.Context, endpoint, runID, tenantID, agentID, agentSlug string) []string {
+func claudeTelemetryEnv(ctx context.Context, endpoint, protocol, runID, tenantID, agentID, agentSlug string) []string {
 	if endpoint == "" {
 		return nil
 	}
@@ -822,7 +824,7 @@ func claudeTelemetryEnv(ctx context.Context, endpoint, runID, tenantID, agentID,
 		"OTEL_TRACES_EXPORTER=otlp",
 		"OTEL_METRICS_EXPORTER=otlp",
 		"OTEL_LOGS_EXPORTER=otlp",
-		"OTEL_EXPORTER_OTLP_PROTOCOL=grpc",
+		"OTEL_EXPORTER_OTLP_PROTOCOL=" + protocol,
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + endpoint,
 		// ANTHROPIC_BASE_URL points at the inference gateway, and Claude Code
 		// only sends traceparent to a non-Anthropic base URL when told to.

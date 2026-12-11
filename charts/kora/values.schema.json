@@ -82,6 +82,24 @@
               "maximum": 1
             }
           }
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "exporter": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer"
+            },
+            "scraperNamespace": {
+              "type": "string"
+            },
+            "serviceMonitor": {
+              "type": "object"
+            }
+          }
         }
       }
     },

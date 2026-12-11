@@ -212,6 +212,7 @@ func (w *Worker) dispatch(ctx context.Context, p PendingDelivery, remaining []st
 		observability.TriggerDeliveryIDKey.String(p.DeliveryID),
 	))
 	defer span.End()
+	span.SetAttributes(sourceSpanAttributes(sourcesFromFields(p.Fields))...)
 
 	if err := w.repo.TouchPendingClaims(ctx, remaining); err != nil {
 		observability.RecordFailure(span, err, errClaimMaintenance)

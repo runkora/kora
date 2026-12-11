@@ -1,3 +1,2 @@
-otlpEndpoint: ""
 samplingRate: 1.0
 logFormat: console

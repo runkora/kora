@@ -55,7 +55,7 @@ func applySource(t *testing.T, sources *SourceService, provider, name, config, s
 }
 
 // integrationSource projects a source the way an Integration's TriggerSource is
-// applied. GitHub, Slack, Plane and GitLab sources exist only this way.
+// applied. GitHub, Slack, Plane, GitLab and Atlassian sources exist only this way.
 func integrationSource(t *testing.T, sources *SourceService, name, provider, secret string) *SourceResponse {
 	t.Helper()
 	id, res := applySource(t, sources, provider, name, "", secret)

@@ -27,6 +27,7 @@ const (
 	RunGuardrailPaused Type = "agents.run.guardrail_paused.v1"
 	RunMessageReceived Type = "agents.run.message_received.v1"
 	RunSummarized      Type = "agents.run.summarized.v1"
+	RunLinked          Type = "agents.run.linked.v1"
 
 	SandboxCreated  Type = "agents.sandbox.created.v1"
 	SandboxReplaced Type = "agents.sandbox.replaced.v1"
@@ -53,6 +54,7 @@ const (
 	SourceCreated     Type = "triggers.source.created.v1"
 	SourceUpdated     Type = "triggers.source.updated.v1"
 	SourceDeleted     Type = "triggers.source.deleted.v1"
+	FeedbackWrite     Type = "triggers.feedback.write.v1"
 
 	BudgetThresholdCrossed Type = "inference.budget.threshold_crossed.v1"
 	BudgetExceeded         Type = "inference.budget.exceeded.v1"
@@ -104,6 +106,7 @@ var catalog = map[Type]entry{
 	RunGuardrailPaused: {kind[RunPayload](), "The loop guard paused the run."},
 	RunMessageReceived: {kind[RunPayload](), "A person or a trigger sent the run a message."},
 	RunSummarized:      {kind[RunPayload](), "A run's task summary was set."},
+	RunLinked:          {kind[RunPayload](), "A run joined a link chain or gained outside objects."},
 
 	SandboxCreated:  {kind[SandboxPayload](), "A sandbox was provisioned for a run."},
 	SandboxReplaced: {kind[SandboxPayload](), "A run's sandbox was replaced with a different environment or image."},
@@ -130,6 +133,7 @@ var catalog = map[Type]entry{
 	SourceCreated:     {kind[SourcePayload](), "A webhook source was created."},
 	SourceUpdated:     {kind[SourcePayload](), "A webhook source was changed."},
 	SourceDeleted:     {kind[SourcePayload](), "A webhook source was deleted."},
+	FeedbackWrite:     {kind[FeedbackWritePayload](), "The state of a delivery's runs failed to write to the item the delivery came from."},
 
 	BudgetThresholdCrossed: {kind[BudgetPayload](), "Spend against a budget passed 50%, 80% or 100% of its limit."},
 	BudgetExceeded:         {kind[BudgetPayload](), "An exhausted budget refused a request."},

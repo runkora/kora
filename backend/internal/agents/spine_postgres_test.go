@@ -281,7 +281,7 @@ func TestPostgres_TriggerMessageExtendsTheChain(t *testing.T) {
 	ctx := context.Background()
 	first, deeper := uuid.NewString(), uuid.NewString()
 	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, StartedBy: &StartedByTrigger{TriggerID: "trg-a"}, CausedBy: first, ChainDepth: 1}
-	if _, err := r.CreateRun(ctx, run); err != nil {
+	if _, _, err := r.CreateRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []RunMessage{
@@ -289,7 +289,7 @@ func TestPostgres_TriggerMessageExtendsTheChain(t *testing.T) {
 		{RunID: run.ID, Content: "again", From: &StartedByTrigger{TriggerID: "trg-a"}, CausedBy: uuid.NewString(), ChainDepth: 2},
 		{RunID: run.ID, Content: "from a person"},
 	} {
-		if err := r.AppendRunMessage(ctx, m); err != nil {
+		if _, err := r.AppendRunMessage(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,7 +317,7 @@ func TestPostgres_AgentInheritedChain(t *testing.T) {
 	ctx := context.Background()
 	cause := uuid.NewString()
 	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, StartedBy: &StartedByTrigger{TriggerID: "trg-a"}, CausedBy: cause, ChainDepth: 2, TriggerIDs: []string{"trg-a", "trg-b"}}
-	if _, err := r.CreateRun(ctx, run); err != nil {
+	if _, _, err := r.CreateRun(ctx, run); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := r.GetRun(ctx, run.ID); !slices.Equal(got.TriggerIDs, []string{"trg-a", "trg-b"}) {
@@ -327,7 +327,7 @@ func TestPostgres_AgentInheritedChain(t *testing.T) {
 		{RunID: run.ID, Content: "from an agent", ChainDepth: 4, Triggers: []string{"trg-c", "trg-a"}},
 		{RunID: run.ID, Content: "from a shallower agent", ChainDepth: 1, Triggers: []string{"trg-d"}},
 	} {
-		if err := r.AppendRunMessage(ctx, m); err != nil {
+		if _, err := r.AppendRunMessage(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}

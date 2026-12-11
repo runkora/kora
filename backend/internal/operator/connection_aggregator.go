@@ -84,8 +84,11 @@ type connectionRegistryEntry struct {
 	CACert string `json:"ca_cert,omitempty"`
 
 	// Integration names the Integration that controls the Connection. The
-	// gateway mints a token for the tool-gateway only from such a connection.
+	// gateway's mint endpoint serves only such a connection.
 	Integration string `json:"integration,omitempty"`
+	// Provider is that Integration's spec.provider. The gateway keys the
+	// objects a run creates through the connection by it.
+	Provider string `json:"provider,omitempty"`
 	// Namespace is the Connection's namespace. The gateway may reach a Service
 	// there through a declared API base URL.
 	Namespace string `json:"namespace,omitempty"`
@@ -174,8 +177,9 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 			conn := &list.Items[j]
 
 			if standaloneConnection(conn) {
-				a.logger.Warn(ctx, "github_app connection is not part of an Integration, skipping",
+				a.logger.Warn(ctx, "connection has no Integration owner, skipping",
 					logging.Field{Key: "connection", Value: conn.Name},
+					logging.Field{Key: "adapter", Value: conn.Spec.Adapter},
 					logging.Field{Key: "namespace", Value: ns},
 				)
 				continue
@@ -215,16 +219,17 @@ func (a *ConnectionAggregator) collect(ctx context.Context, tenants []KoraTenant
 			}
 			secretData[secretRef] = material
 
-			integration, pins := "", map[string]string(nil)
+			integration, provider, pins := "", "", map[string]string(nil)
 			integ, err := projectedConnection(ctx, a.client, conn)
 			if err != nil {
 				return nil, nil, err
 			}
 			if integ != nil {
-				integration, pins = integ.Name, integ.Status.EndpointPins
+				integration, provider, pins = integ.Name, integ.Spec.Provider, integ.Status.EndpointPins
 			}
 			entries = append(entries, connectionRegistryEntry{
 				Integration:  integration,
+				Provider:     provider,
 				EndpointPins: pins,
 				Namespace:    ns,
 				TenantID:     tenantID,
@@ -335,11 +340,11 @@ func connectionSecretRef(tenant, name string) string {
 // path-traversal backstop.
 var dotRun = regexp.MustCompile(`\.{2,}`)
 
-// rawConfig returns the connection's adapter config as JSON, normalizing an
-// empty RawExtension to a "{}" object so the gateway always parses a valid
-// object.
+// rawConfig returns the connection's adapter config as JSON. An empty or null
+// config becomes "{}": the gateway always parses an object, and a projection
+// with no config matches the stored Connection.
 func rawConfig(ext runtime.RawExtension) json.RawMessage {
-	if len(ext.Raw) == 0 {
+	if len(ext.Raw) == 0 || string(ext.Raw) == "null" {
 		return json.RawMessage("{}")
 	}
 	return ext.Raw

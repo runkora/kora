@@ -13,3 +13,7 @@ reason = "elliptic has no fixed release. It is reached only through Storybook's 
 [[IgnoredVulns]]
 id = "GHSA-gcqx-w48m-w2h4"
 reason = "deepmerge has no fixed release. It is reached only through Storybook's webpack builder, a devDependency that is not part of the production build."
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+reason = "glob 7.2.3 has no fixed release in the 7.x line. It is reached only through Storybook and rimraf, devDependencies that are not part of the production build."

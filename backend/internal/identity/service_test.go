@@ -108,6 +108,29 @@ func xfccRequest(spiffeID string) *http.Request {
 	return r
 }
 
+func TestExchangeSVID_RefusesIngressGateway(t *testing.T) {
+	svc, _, _, _, _ := newFullTestService(t)
+
+	r := xfccRequest("spiffe://runkora.test/system/ingress-gateway")
+	resp, err := svc.ExchangeSVID(context.Background(), r)
+	if !errors.Is(err, ErrIngressGatewayPrincipal) {
+		t.Fatalf("err = %v, want ErrIngressGatewayPrincipal", err)
+	}
+	if resp != nil {
+		t.Errorf("expected no token, got %+v", resp)
+	}
+}
+
+func TestDelegationTokenForRun_RefusesIngressGateway(t *testing.T) {
+	svc, _, _, _, _ := newFullTestService(t)
+
+	r := xfccRequest("spiffe://runkora.test/system/ingress-gateway")
+	_, err := svc.DelegationTokenForRun(context.Background(), r, "run-1")
+	if !errors.Is(err, ErrIngressGatewayPrincipal) {
+		t.Fatalf("err = %v, want ErrIngressGatewayPrincipal", err)
+	}
+}
+
 func TestExchangeSVID_Success(t *testing.T) {
 	svc, sessions, _, _, _ := newFullTestService(t)
 

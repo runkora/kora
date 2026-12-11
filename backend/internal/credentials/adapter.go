@@ -94,9 +94,11 @@ type Connector interface {
 
 // StandaloneMinter is the optional Connector capability behind the egress
 // gateway's internal mint endpoint: a credential for the whole connection,
-// with no classified request to narrow it.
+// with no classified request to narrow it. A non-empty permissions map asks
+// for a narrower credential where the adapter can issue one; a permission
+// above the connection's ceiling returns ErrPermissionAboveCeiling.
 type StandaloneMinter interface {
-	MintStandalone(ctx context.Context) (Credential, error)
+	MintStandalone(ctx context.Context, permissions map[string]string) (Credential, error)
 }
 
 // RequestOwners is what a request names that can tie it to the upstream

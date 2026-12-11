@@ -20,7 +20,7 @@ func (a *slackAdapter) EventSummary(eventType string, doc any) *agentsclient.Run
 		verb = "replied in"
 	}
 	object := agentsclient.RunEventObject{Label: "Slack thread"}
-	if links := a.SourceLinks("", doc); len(links) > 0 {
+	if links := a.Objects("", doc); len(links) > 0 {
 		object.URL = links[0].URL
 	}
 	return &agentsclient.RunEventSummary{

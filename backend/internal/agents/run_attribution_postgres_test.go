@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -40,6 +41,7 @@ func testRunRepo(t *testing.T) (*PostgresRepository, string) {
 		_, _ = pool.Exec(ctx, `DELETE FROM event_outbox WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM events WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM runs WHERE tenant_id=$1`, tenant)
+		_, _ = pool.Exec(ctx, `DELETE FROM run_link_chains WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM agent_types WHERE tenant_id=$1`, tenant)
 		pool.Close()
 	})
@@ -83,7 +85,7 @@ func TestPostgres_RunTriggerAttribution(t *testing.T) {
 			DeliveryID:  "deliv-1",
 		},
 	}
-	if _, err := r.CreateRun(ctx, started); err != nil {
+	if _, _, err := r.CreateRun(ctx, started); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	got, err := r.GetRun(ctx, started.ID)
@@ -98,7 +100,7 @@ func TestPostgres_RunTriggerAttribution(t *testing.T) {
 	}
 
 	human := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "user-1"}
-	if _, err := r.CreateRun(ctx, human); err != nil {
+	if _, _, err := r.CreateRun(ctx, human); err != nil {
 		t.Fatalf("CreateRun(human): %v", err)
 	}
 	gotHuman, err := r.GetRun(ctx, human.ID)
@@ -141,7 +143,7 @@ func TestPostgres_RunTriggerAttribution_NoForeignKey(t *testing.T) {
 		ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "trigger:ghost",
 		StartedBy: &StartedByTrigger{TriggerID: "no-such-trigger", TriggerName: "Deleted trigger"},
 	}
-	if _, err := r.CreateRun(ctx, run); err != nil {
+	if _, _, err := r.CreateRun(ctx, run); err != nil {
 		t.Fatalf("CreateRun with an unknown trigger id must be accepted: %v", err)
 	}
 	got, err := r.GetRun(ctx, run.ID)
@@ -164,11 +166,11 @@ func TestPostgres_RunSources(t *testing.T) {
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 
 	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "trigger:t", Sources: []RunSource{srcSlack, srcPR}}
-	if _, err := r.CreateRun(ctx, run); err != nil {
+	if _, _, err := r.CreateRun(ctx, run); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
-	if err := r.AppendRunSources(ctx, run.ID, []RunSource{srcPR, srcRepo}); err != nil {
-		t.Fatalf("AppendRunSources: %v", err)
+	if linkErr, err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, TenantID: tenant, Content: "join", Sources: []RunSource{srcPR, srcRepo}}); err != nil || linkErr != nil {
+		t.Fatalf("AppendRunMessage: %v, link %v", err, linkErr)
 	}
 	got, err := r.GetRun(ctx, run.ID)
 	if err != nil {
@@ -179,13 +181,13 @@ func TestPostgres_RunSources(t *testing.T) {
 		t.Fatalf("sources = %+v, want %+v", got.Sources, want)
 	}
 	for i := range want {
-		if got.Sources[i] != want[i] {
+		if !reflect.DeepEqual(got.Sources[i], want[i]) {
 			t.Errorf("sources[%d] = %+v, want %+v", i, got.Sources[i], want[i])
 		}
 	}
 
 	none := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "user-1"}
-	if _, err := r.CreateRun(ctx, none); err != nil {
+	if _, _, err := r.CreateRun(ctx, none); err != nil {
 		t.Fatalf("CreateRun(none): %v", err)
 	}
 	gotNone, _ := r.GetRun(ctx, none.ID)
@@ -198,16 +200,17 @@ func TestPostgres_RunSources(t *testing.T) {
 		for j := range batch {
 			batch[j] = RunSource{Kind: srcPR.Kind, URL: fmt.Sprintf("https://example.com/%d/%d", i, j), Label: "x"}
 		}
-		if err := r.AppendRunSources(ctx, run.ID, batch); err != nil {
-			t.Fatalf("AppendRunSources(batch %d): %v", i, err)
+		if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, TenantID: tenant, Content: "join", Sources: batch}); err != nil {
+			t.Fatalf("AppendRunMessage(batch %d): %v", i, err)
 		}
 	}
 	capped, _ := r.GetRun(ctx, run.ID)
 	if len(capped.Sources) != maxRunSourcesPerRun {
 		t.Errorf("sources = %d, want capped at %d", len(capped.Sources), maxRunSourcesPerRun)
 	}
-	if err := r.AppendRunSources(ctx, uuid.NewString(), []RunSource{srcPR}); !errors.Is(err, ErrNotFound) {
-		t.Errorf("append to a missing run: err = %v, want ErrNotFound", err)
+	// A join names the run's tenant. A join with sources from another tenant is refused.
+	if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: none.ID, TenantID: "other-" + tenant, Content: "join", Sources: []RunSource{srcPR}}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("join across tenants: err = %v, want ErrNotFound", err)
 	}
 }
 
@@ -217,14 +220,14 @@ func TestPostgres_RunMessageSender(t *testing.T) {
 	ctx := context.Background()
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "user-1"}
-	if _, err := r.CreateRun(ctx, run); err != nil {
+	if _, _, err := r.CreateRun(ctx, run); err != nil {
 		t.Fatalf("CreateRun: %v", err)
 	}
 	sender := &MessageSender{ID: "user-1", Type: "USER", Name: "Dev User"}
-	if err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, Content: "from a person", Sender: sender}); err != nil {
+	if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, Content: "from a person", Sender: sender}); err != nil {
 		t.Fatalf("AppendRunMessage(person): %v", err)
 	}
-	if err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, Content: "from a trigger", From: &StartedByTrigger{TriggerID: "trig-1"}}); err != nil {
+	if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: run.ID, Content: "from a trigger", From: &StartedByTrigger{TriggerID: "trig-1"}}); err != nil {
 		t.Fatalf("AppendRunMessage(trigger): %v", err)
 	}
 	rows, err := r.pool.Query(ctx, `SELECT content, sender_id, sender_type, sender_name FROM run_messages WHERE run_id=$1 ORDER BY sequence_no`, run.ID)

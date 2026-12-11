@@ -1,86 +1,130 @@
 package observability
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
-// otlpTarget is the compatibility contract with the OpenTelemetry SDKs: the
-// scheme decides the transport, and an endpoint without one is rejected rather
-// than guessed at. Guessing either fails the handshake against a plaintext
-// collector or ships telemetry in the clear to a TLS one.
-func TestOTLPTarget(t *testing.T) {
-	cases := map[string]struct {
-		endpoint     string
-		wantAddr     string
-		wantInsecure bool
-		wantErr      bool
-	}{
-		"http is plaintext":       {"http://collector:4317", "collector:4317", true, false},
-		"https is TLS":            {"https://collector:4317", "collector:4317", false, false},
-		"trailing slash trimmed":  {"http://collector:55680/", "collector:55680", true, false},
-		"in-cluster service":      {"http://otel.observability.svc:4317", "otel.observability.svc:4317", true, false},
-		"no scheme rejected":      {"collector:4317", "", false, true},
-		"empty rejected":          {"", "", false, true},
-		"unknown scheme rejected": {"grpc://collector:4317", "", false, true},
-		"bare scheme rejected":    {"http://", "", false, true},
-		"bare scheme with slash":  {"https://", "", false, true},
-	}
-
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			addr, insecure, err := otlpTarget(c.endpoint)
-			if c.wantErr {
-				if err == nil {
-					t.Fatalf("otlpTarget(%q) = %q, want an error", c.endpoint, addr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if addr != c.wantAddr {
-				t.Errorf("addr = %q, want %q", addr, c.wantAddr)
-			}
-			if insecure != c.wantInsecure {
-				t.Errorf("insecure = %v, want %v", insecure, c.wantInsecure)
-			}
-		})
-	}
-}
-
-// The tenant collector falls back to the service's own endpoint, and
-// CollectorAuthority follows the tenant value when both are set.
-func TestTenantOTLPEndpoint(t *testing.T) {
+// CollectorAuthority is the host:port of an http or https endpoint, and empty otherwise.
+func TestCollectorAuthority(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	saved := *DefaultConfig
 	t.Cleanup(func() { *DefaultConfig = saved })
 
-	DefaultConfig.OTLPEndpoint = "http://own:4317"
+	for endpoint, want := range map[string]string{
+		"http://collector:4317":              "collector:4317",
+		"https://collector:4317/":            "collector:4317",
+		"http://otel.observability.svc:4317": "otel.observability.svc:4317",
+		"collector:4317":                     "",
+		"grpc://collector:4317":              "",
+		"":                                   "",
+	} {
+		DefaultConfig.TenantOTLPEndpoint = endpoint
+		if got := CollectorAuthority(); got != want {
+			t.Errorf("CollectorAuthority() with %q = %q, want %q", endpoint, got, want)
+		}
+	}
+}
+
+// The tenant collector falls back to the process's own OTEL_EXPORTER_OTLP_ENDPOINT.
+func TestTenantOTLPEndpoint(t *testing.T) {
+	saved := *DefaultConfig
+	t.Cleanup(func() { *DefaultConfig = saved })
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://own:4317")
+
 	DefaultConfig.TenantOTLPEndpoint = ""
 	if got := TenantOTLPEndpoint(); got != "http://own:4317" {
-		t.Errorf("TenantOTLPEndpoint() = %q, want the service's own endpoint", got)
+		t.Errorf("TenantOTLPEndpoint() = %q, want the process's own endpoint", got)
 	}
-
 	DefaultConfig.TenantOTLPEndpoint = "http://global:4317"
-	if got := CollectorAuthority(); got != "global:4317" {
-		t.Errorf("CollectorAuthority() = %q, want global:4317", got)
+	if got := TenantOTLPEndpoint(); got != "http://global:4317" {
+		t.Errorf("TenantOTLPEndpoint() = %q, want the rendered tenant endpoint", got)
 	}
 }
 
 func TestApplyGoSetEnv(t *testing.T) {
-	env := map[string]string{"KORA_OTLP_ENDPOINT": "http://collector:4317", "KORA_SAMPLING_RATE": "0.25"}
-	cfg := &ObservabilityConfig{OTLPEndpoint: "from-file"}
-	if err := applyGoSetEnv(cfg, func(k string) string { return env[k] }); err != nil {
+	cfg := &ObservabilityConfig{}
+	if err := applyGoSetEnv(cfg, func(k string) string { return map[string]string{"KORA_SAMPLING_RATE": "0.25"}[k] }); err != nil {
 		t.Fatalf("applyGoSetEnv() error: %v", err)
 	}
-	if cfg.OTLPEndpoint != "http://collector:4317" || cfg.SamplingRate == nil || *cfg.SamplingRate != 0.25 {
-		t.Errorf("got endpoint %q, sampling %v", cfg.OTLPEndpoint, cfg.SamplingRate)
-	}
-
-	unset := &ObservabilityConfig{OTLPEndpoint: "from-file"}
-	if err := applyGoSetEnv(unset, func(string) string { return "" }); err != nil || unset.OTLPEndpoint != "from-file" {
-		t.Errorf("unset env changed the file value: %q, %v", unset.OTLPEndpoint, err)
+	if cfg.SamplingRate == nil || *cfg.SamplingRate != 0.25 {
+		t.Errorf("sampling %v, want 0.25", cfg.SamplingRate)
 	}
 
 	bad := map[string]string{"KORA_SAMPLING_RATE": "most"}
 	if err := applyGoSetEnv(&ObservabilityConfig{}, func(k string) string { return bad[k] }); err == nil {
 		t.Error("a malformed KORA_SAMPLING_RATE must fail")
+	}
+}
+
+func TestParseMetricExporters(t *testing.T) {
+	tests := []struct {
+		value       string
+		want        MetricExporters
+		wantIgnored []string
+	}{
+		{value: "", want: MetricExporters{OTLP: true}},
+		{value: "  ", want: MetricExporters{OTLP: true}},
+		{value: "otlp", want: MetricExporters{OTLP: true}},
+		{value: "OTLP", want: MetricExporters{OTLP: true}},
+		{value: "prometheus", want: MetricExporters{Prometheus: true}},
+		{value: "Console", want: MetricExporters{Console: true}},
+		{value: "none", want: MetricExporters{}},
+		{value: "NONE", want: MetricExporters{}},
+		{value: "prometheus,otlp", want: MetricExporters{OTLP: true, Prometheus: true}},
+		{value: " otlp , Prometheus ", want: MetricExporters{OTLP: true, Prometheus: true}},
+		{value: "none,otlp", want: MetricExporters{OTLP: true}, wantIgnored: []string{"none"}},
+		{value: "none,statsd", want: MetricExporters{}, wantIgnored: []string{"statsd"}},
+		{value: "statsd", want: MetricExporters{OTLP: true}, wantIgnored: []string{"statsd"}},
+		{value: "prometheus, statsd", want: MetricExporters{Prometheus: true}, wantIgnored: []string{"statsd"}},
+		{value: "otlp,", want: MetricExporters{OTLP: true}},
+	}
+	for _, tt := range tests {
+		got, ignored := parseMetricExporters(tt.value)
+		if got != tt.want || !slices.Equal(ignored, tt.wantIgnored) {
+			t.Errorf("parseMetricExporters(%q) = %+v, ignored %q; want %+v, ignored %q", tt.value, got, ignored, tt.want, tt.wantIgnored)
+		}
+	}
+}
+
+// MetricExportersFromEnv reads OTEL_METRICS_EXPORTER and reports the names it ignores.
+func TestMetricExportersFromEnv(t *testing.T) {
+	t.Setenv("OTEL_METRICS_EXPORTER", "")
+	if got, ignored := MetricExportersFromEnv(); got != (MetricExporters{OTLP: true}) || ignored != nil {
+		t.Errorf("unset = %+v, ignored %q; want otlp", got, ignored)
+	}
+	t.Setenv("OTEL_METRICS_EXPORTER", "Prometheus")
+	if got, _ := MetricExportersFromEnv(); got != (MetricExporters{Prometheus: true}) {
+		t.Errorf("Prometheus = %+v", got)
+	}
+	t.Setenv("OTEL_METRICS_EXPORTER", "statsd")
+	if got, ignored := MetricExportersFromEnv(); got != (MetricExporters{OTLP: true}) || len(ignored) != 1 {
+		t.Errorf("statsd = %+v, ignored %q; want otlp and statsd ignored", got, ignored)
+	}
+}
+
+// The tenant protocol is grpc for the rendered tenant endpoint, and otherwise
+// follows the process's own protocol with the specification default.
+func TestTenantOTLPProtocol(t *testing.T) {
+	saved := *DefaultConfig
+	t.Cleanup(func() { *DefaultConfig = saved })
+
+	DefaultConfig.TenantOTLPEndpoint = "http://global:4317"
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	if got := TenantOTLPProtocol(); got != "grpc" {
+		t.Errorf("rendered endpoint: protocol = %q, want grpc", got)
+	}
+	DefaultConfig.TenantOTLPEndpoint = ""
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", " GRPC ")
+	if got := TenantOTLPProtocol(); got != "grpc" {
+		t.Errorf("own protocol = %q, want grpc", got)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "")
+	if got := TenantOTLPProtocol(); got != "http/protobuf" {
+		t.Errorf("unset protocol = %q, want the default http/protobuf", got)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json")
+	if got := TenantOTLPProtocol(); got != "http/protobuf" {
+		t.Errorf("unsupported protocol = %q, want the default http/protobuf", got)
 	}
 }

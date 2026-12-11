@@ -20,6 +20,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Chat Command Triggers](chat-command-triggers.md) | Approved | [chat-command-triggers](../adr/2026-10-20-chat-command-triggers.md) |
 | [Generic Webhook Source](generic-webhook-source.md) | Implemented | [generic-webhook-source](../adr/2026-10-27-generic-webhook-source.md) |
 | [Generic Webhook Attribution](generic-webhook-attribution.md) | Implemented | [generic-webhook-attribution](../adr/2026-11-23-generic-webhook-attribution.md) |
+| [Run Linking](run-linking.md) | Approved (Amended 2026-12-11) | [run-linking](../adr/2026-12-07-run-linking.md), [run-chain-view](../adr/2026-12-11-run-chain-view.md) |
 | [Agent Token Breakdown and Spend Card](agent-token-breakdown-and-spend-card.md) | Approved | [agent-token-breakdown-and-spend-card](../adr/2026-06-23-agent-token-breakdown-and-spend-card.md) |
 | [Credential Broker & Outbound Connections](credential-broker-and-outbound-connections.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
 | [Kubernetes Connection](kubernetes-connection.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
@@ -65,5 +66,6 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Runs Tab](runs-tab.md) | Approved | [runs-list-live-stream](../adr/2026-11-25-runs-list-live-stream.md) |
 | [Chat Page](chat-page.md) | Approved | [chat-page](../adr/2026-11-26-chat-page.md) |
 | [Integrations](integrations.md) | Approved | [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md), [integration-account-links-and-run-attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md) |
-| [Integration Providers](integration-providers.md) | Approved | [plane-integration](../adr/2026-12-02-plane-integration.md), [gitlab-integration](../adr/2026-12-03-gitlab-integration.md) |
+| [Integration Providers](integration-providers.md) | Approved | [plane-integration](../adr/2026-12-02-plane-integration.md), [gitlab-integration](../adr/2026-12-03-gitlab-integration.md), [atlassian-integration](../adr/2026-12-03-atlassian-integration.md) |
+| [Integration Feedback](integration-feedback.md) | Approved | [integration-feedback](../adr/2026-12-05-integration-feedback.md) |
 

@@ -1,0 +1,105 @@
+{
+  "events": {
+    "jira:issue_created": { "$ref": "#/definitions/issue_event" },
+    "jira:issue_updated": { "$ref": "#/definitions/issue_update_event" },
+    "jira:issue_deleted": { "$ref": "#/definitions/issue_event" },
+    "comment_created": { "$ref": "#/definitions/comment_event" },
+    "comment_updated": { "$ref": "#/definitions/comment_event" },
+    "comment_deleted": { "$ref": "#/definitions/comment_event" }
+  },
+  "definitions": {
+    "user": {
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string", "description": "Atlassian account id of the user" },
+        "displayName": { "type": "string", "description": "Display name of the user" },
+        "accountType": { "type": "string", "description": "Kind of account: atlassian, app or customer" }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "description": "The issue the event is about",
+      "properties": {
+        "id": { "type": "string", "description": "Numeric id of the issue" },
+        "key": { "type": "string", "description": "Key of the issue, such as KORA-12" },
+        "self": { "type": "string", "description": "REST URL of the issue" },
+        "fields": {
+          "type": "object",
+          "properties": {
+            "summary": { "type": "string", "description": "Summary of the issue" },
+            "description": { "type": "string", "description": "Description of the issue" },
+            "labels": { "type": "array", "items": { "type": "string" }, "description": "Labels on the issue" },
+            "issuetype": { "type": "object", "properties": { "name": { "type": "string", "description": "Issue type, such as Bug or Task" } } },
+            "status": { "type": "object", "properties": { "name": { "type": "string", "description": "Status of the issue, such as In Progress" } } },
+            "priority": { "type": "object", "properties": { "name": { "type": "string", "description": "Priority of the issue" } } },
+            "project": {
+              "type": "object",
+              "properties": {
+                "key": { "type": "string", "description": "Key of the project, such as KORA" },
+                "name": { "type": "string", "description": "Name of the project" }
+              }
+            },
+            "assignee": { "$ref": "#/definitions/user" },
+            "reporter": { "$ref": "#/definitions/user" }
+          }
+        }
+      }
+    },
+    "issue_event": {
+      "type": "object",
+      "properties": {
+        "webhookEvent": { "type": "string", "description": "Event type, such as jira:issue_created" },
+        "issue_event_type_name": { "type": "string", "description": "What happened to the issue, such as issue_generic or issue_assigned" },
+        "timestamp": { "type": "integer", "description": "Time of the event in milliseconds since the epoch" },
+        "user": { "$ref": "#/definitions/user" },
+        "issue": { "$ref": "#/definitions/issue" }
+      }
+    },
+    "issue_update_event": {
+      "type": "object",
+      "properties": {
+        "webhookEvent": { "type": "string", "description": "Event type, jira:issue_updated" },
+        "issue_event_type_name": { "type": "string", "description": "What happened to the issue, such as issue_generic or issue_assigned" },
+        "timestamp": { "type": "integer", "description": "Time of the event in milliseconds since the epoch" },
+        "user": { "$ref": "#/definitions/user" },
+        "issue": { "$ref": "#/definitions/issue" },
+        "changelog": {
+          "type": "object",
+          "description": "The fields the update changed",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": { "type": "string", "description": "Name of the changed field, such as status" },
+                  "fromString": { "type": "string", "description": "Value before the change" },
+                  "toString": { "type": "string", "description": "Value after the change" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "comment_event": {
+      "type": "object",
+      "properties": {
+        "webhookEvent": { "type": "string", "description": "Event type, such as comment_created" },
+        "timestamp": { "type": "integer", "description": "Time of the event in milliseconds since the epoch" },
+        "comment": {
+          "type": "object",
+          "description": "The comment",
+          "properties": {
+            "id": { "type": "string", "description": "Numeric id of the comment" },
+            "body": { "type": "string", "description": "Text of the comment" },
+            "self": { "type": "string", "description": "REST URL of the comment" },
+            "author": { "$ref": "#/definitions/user" },
+            "updateAuthor": { "$ref": "#/definitions/user" }
+          }
+        },
+        "issue": { "$ref": "#/definitions/issue" }
+      }
+    }
+  }
+}

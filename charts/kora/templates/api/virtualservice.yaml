@@ -96,6 +96,23 @@ spec:
         status: 404
         body:
           string: '{"code":"not_found","message":"not found"}'
+    # ── Identity XFCC-mesh-only paths: never reachable from the edge ─────────────
+    # /api/v1/identity/exchange and /api/v1/identity/delegation/run/ trust the XFCC
+    # header. For a request that enters through the public gateway that header
+    # carries the gateway's own SVID (system/ingress-gateway), so routing them
+    # here would let unauthenticated callers mint a SYSTEM platform token.
+    # In-mesh callers use service DNS and bypass this VirtualService. Must
+    # precede the /api/v1/identity/ rule below.
+    - match:
+        - uri:
+            prefix: /api/v1/identity/exchange
+        - uri:
+            prefix: /api/v1/identity/delegation/run/
+      {{- include "kora.edgeHeaders" . | nindent 6 }}
+      directResponse:
+        status: 404
+        body:
+          string: '{"code":"not_found","message":"not found"}'
     # ── Inbound webhooks → kora-triggers ──────────────────────────────────────
     # The path is unchanged from when triggers ran inside identity: every
     # registered webhook source posts here, so only the destination moves.

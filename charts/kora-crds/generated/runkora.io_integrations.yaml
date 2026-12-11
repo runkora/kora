@@ -37,7 +37,8 @@ spec:
       openAPIV3Schema:
         description: |-
           Integration connects the tenant whose namespace holds it to one GitHub
-          organization, one Slack workspace, one Plane workspace or one GitLab group. The operator projects it into a
+          organization, one Slack workspace, one Plane workspace, one GitLab group or
+          one Atlassian Cloud site. The operator projects it into a
           TriggerSource, a Connection and an MCPServer of the same name.
 
           See docs/adr/2026-12-01-integrations-contract-and-projection.md.
@@ -95,10 +96,61 @@ spec:
                 - clientId
                 - clientSecretRef
                 type: object
+              atlassian:
+                description: |-
+                  IntegrationAtlassian is one Atlassian Cloud site, reached with a service
+                  account's API key.
+                properties:
+                  apiKeyRef:
+                    description: |-
+                      APIKeyRef is the service account's API key. Agents, the tool gateway
+                      and identity call Atlassian with it.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                  cloudId:
+                    description: CloudID is the site's cloud id, a lower-case UUID.
+                    maxLength: 36
+                    minLength: 36
+                    type: string
+                  site:
+                    description: Site is the site's host, such as example-org.atlassian.net.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  webhookSecretRef:
+                    description: WebhookSecretRef is the secret set on the site's
+                      Jira admin webhooks.
+                    properties:
+                      key:
+                        minLength: 1
+                        type: string
+                      name:
+                        minLength: 1
+                        type: string
+                    required:
+                    - key
+                    - name
+                    type: object
+                required:
+                - apiKeyRef
+                - cloudId
+                - site
+                - webhookSecretRef
+                type: object
               displayName:
                 description: |-
                   DisplayName is the account label the console shows. It defaults to
-                  github.owner, plane.workspaceSlug or gitlab.group, and a Slack integration requires it.
+                  github.owner, plane.workspaceSlug, gitlab.group or atlassian.site, and a
+                  Slack integration requires it.
                 maxLength: 128
                 type: string
               endpoints:
@@ -115,6 +167,17 @@ spec:
                     type: string
                   oauthToken:
                     type: string
+                type: object
+              feedback:
+                description: |-
+                  Feedback writes the state of the runs a delivery started back to the
+                  item the event came from.
+                properties:
+                  enabled:
+                    default: true
+                    description: Enabled false writes nothing back to the outside
+                      system.
+                    type: boolean
                 type: object
               github:
                 description: IntegrationGitHub is a GitHub App installation on one
@@ -274,6 +337,7 @@ spec:
                 - slack
                 - plane
                 - gitlab
+                - atlassian
                 type: string
               slack:
                 description: IntegrationSlack is a Slack app installed in one workspace.
@@ -393,6 +457,8 @@ spec:
               rule: has(self.plane) == (self.provider == 'plane')
             - message: set spec.gitlab for the gitlab provider and for no other.
               rule: has(self.gitlab) == (self.provider == 'gitlab')
+            - message: set spec.atlassian for the atlassian provider and for no other.
+              rule: has(self.atlassian) == (self.provider == 'atlassian')
           status:
             description: IntegrationStatus is what the operator reports after projecting
               the children.

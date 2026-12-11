@@ -57,6 +57,7 @@ Category `agents.run`.
 | `agents.run.guardrail_paused.v1` | The loop guard paused the run. |
 | `agents.run.message_received.v1` | A person or a trigger sent the run a message. |
 | `agents.run.summarized.v1` | A run's task summary was set. |
+| `agents.run.linked.v1` | A run joined a link chain or gained outside objects. |
 
 ### Sandboxes
 
@@ -129,6 +130,14 @@ Category `triggers.source`.
 | `triggers.source.created.v1` | A webhook source was created. |
 | `triggers.source.updated.v1` | A webhook source was changed. |
 | `triggers.source.deleted.v1` | A webhook source was deleted. |
+
+### Integration feedback
+
+Category `triggers.feedback`.
+
+| Type | Recorded when |
+| --- | --- |
+| `triggers.feedback.write.v1` | The state of a delivery's runs failed to write to the item the delivery came from. |
 
 ### Budgets
 

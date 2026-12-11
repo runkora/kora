@@ -2,7 +2,7 @@
 #
 # The OPA Envoy plugin listens on :9191 for gRPC ext_authz CheckRequests from
 # the Istio IngressGateway. It fetches the cross-tenant bundle from the policy
-# service at startup and polls for updates every 30–60 seconds.
+# service at startup and polls for updates (opaGateway.bundlePolling).
 #
 # decision_logs.console: true emits per-request log lines that include the
 # allow decision and reason rule — picked up by the cluster's log aggregator.
@@ -24,8 +24,8 @@ data:
         service: policy-service
         resource: "/policy/bundles/gateway"
         polling:
-          min_delay_seconds: 30
-          max_delay_seconds: 60
+          min_delay_seconds: {{ .Values.opaGateway.bundlePolling.minDelaySeconds | int }}
+          max_delay_seconds: {{ .Values.opaGateway.bundlePolling.maxDelaySeconds | int }}
 
     plugins:
       envoy_ext_authz_grpc:

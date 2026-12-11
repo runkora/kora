@@ -56,10 +56,11 @@ const (
 var (
 	// ErrMCPServerNoEndpoint is returned when spec.endpoint is empty.
 	ErrMCPServerNoEndpoint = errors.New("spec.endpoint is required")
-	// ErrMCPServerBadEndpoint is returned for an endpoint that does not parse
-	// or carries userinfo or a query string. Credentials in the URL would reach
-	// logs and errors. The message never repeats the endpoint.
-	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no query string")
+	// ErrMCPServerBadEndpoint is returned for an endpoint that does not parse,
+	// carries userinfo or ends in an empty query. Credentials in the URL would
+	// reach logs and errors. The message never repeats the endpoint. A query
+	// string is checked with the owning Integration in checkEndpointQuery.
+	ErrMCPServerBadEndpoint = errors.New("spec.endpoint must be a URL with no userinfo and no empty query")
 	// ErrMCPServerBadTransport is returned for an unsupported transport.
 	ErrMCPServerBadTransport = errors.New("unsupported transport (only streamable-http)")
 	// ErrMCPServerForwardNotGlobal is returned when a tenant-namespaced CR sets
@@ -232,12 +233,12 @@ func (a *MCPServerAggregator) collect(ctx context.Context, nsToTenant map[string
 		return nil, fmt.Errorf("list MCPServers: %w", err)
 	}
 
-	// The same-owner rule reads the Connection, so it runs before the pure build.
+	// The Integration rules read the Integration and the Connection, so they run before the pure build.
 	servers, refused := make([]MCPServer, 0, len(list.Items)), []mcpServerSkip(nil)
 	for i := range list.Items {
 		srv := &list.Items[i]
-		switch err := checkAuthConnectionOwner(ctx, a.client, srv); {
-		case errors.Is(err, ErrMCPServerConnectionNotOwned):
+		switch err := checkIntegrationRules(ctx, a.client, srv); {
+		case refusedByIntegrationRules(err):
 			refused = append(refused, mcpServerSkip{srv.Name, srv.Namespace, err.Error()})
 		case err != nil:
 			return nil, fmt.Errorf("MCPServer %s/%s: %w", srv.Namespace, srv.Name, err)
@@ -291,7 +292,8 @@ type mcpServerSkip struct {
 // "" for kora-system, the owning tenant otherwise), validates the spec, and
 // returns the sorted registry entries plus the excluded servers (with reasons).
 // A server is excluded when its namespace has no active owning tenant
-// (orphaned/suspended) or its spec is invalid.
+// (orphaned/suspended) or its spec is invalid. The servers have passed
+// checkIntegrationRules.
 func buildMCPRegistry(servers []MCPServer, nsToTenant map[string]string) ([]mcpServerRegistryEntry, []mcpServerSkip) {
 	var entries []mcpServerRegistryEntry
 	var skipped []mcpServerSkip
@@ -373,6 +375,7 @@ func resolveTenantID(namespace string, nsToTenant map[string]string) (string, bo
 // validateMCPServerSpec checks an MCPServer spec against the name and namespace
 // it was applied under. It is the single source of truth for both the per-CR
 // Status the reconciler sets and the aggregator's include/exclude decision.
+// It accepts a query string. Every caller also runs checkIntegrationRules.
 func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if len(name) > maxLabelValueLength {
 		return ErrMCPServerNameTooLong
@@ -380,7 +383,7 @@ func validateMCPServerSpec(spec MCPServerSpec, name, namespace string) error {
 	if spec.Endpoint == "" {
 		return ErrMCPServerNoEndpoint
 	}
-	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery {
+	if u, err := url.Parse(spec.Endpoint); err != nil || u.User != nil || u.ForceQuery {
 		return ErrMCPServerBadEndpoint
 	}
 	if spec.Transport != "" && spec.Transport != transportStreamableHTTP {

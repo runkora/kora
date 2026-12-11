@@ -24,7 +24,9 @@ global:
   observability:
     # The collector's gRPC URL, e.g. http://otel-collector.observability.svc:4317.
     # The scheme sets the transport: http:// is plaintext, https:// is TLS.
-    # Empty exports no traces or metrics.
+    # Every workload gets it as OTEL_EXPORTER_OTLP_ENDPOINT with
+    # OTEL_EXPORTER_OTLP_PROTOCOL=grpc. A workload's extraEnv may set either
+    # instead. Empty exports no traces or metrics.
     otlpEndpoint: ""
     # Fraction of root traces sampled, 0.0 to 1.0.
     samplingRate: ""
@@ -41,14 +43,20 @@ global:
     # trace ID goes, e.g. a Grafana Explore URL. Empty shows no link.
     traceUrlTemplate: ""
 
-  # Prometheus /metrics scrape endpoint, shared by every instrumented
-  # component (see docs/adr/2026-10-06-prometheus-metrics-endpoints.md). No
-  # component overrides enabled or port today; every one of the 10
-  # internal/platform/metrics services inherits these two values as-is. Port
-  # 9464 is the OTel Prometheus-exporter convention, kept distinct from 9090,
-  # which allow-mesh-sidecar already uses for policy-gateway's ext_authz port.
+  # Metric export for every instrumented component (see
+  # docs/adr/2026-10-06-prometheus-metrics-endpoints.md).
   metrics:
-    enabled: true
+    # -- The metric exporters, rendered to each workload's OTEL_METRICS_EXPORTER:
+    # otlp, prometheus, console, none, or a comma-separated list such as
+    # prometheus,otlp. Names are case-insensitive. A service logs and ignores a
+    # name it does not support. otlp pushes to global.observability.otlpEndpoint.
+    # prometheus serves /metrics on global.metrics.port. The metrics port, the ServiceMonitors
+    # and the scrape NetworkPolicy render only when the list names prometheus.
+    # A workload's extraEnv may not set OTEL_METRICS_EXPORTER.
+    exporter: otlp
+    # The Prometheus /metrics port. 9464 is the OTel Prometheus-exporter
+    # convention, kept distinct from 9090, which allow-mesh-sidecar already
+    # uses for policy-gateway's ext_authz port.
     port: 9464
     # The namespace running a scraper that reaches into kora-system (e.g.
     # Prometheus / Prometheus Operator / Grafana Alloy). Empty opens no
@@ -62,6 +70,7 @@ global:
     # Opt-in Prometheus Operator ServiceMonitor per instrumented service.
     # Renders nothing unless the monitoring.coreos.com/v1 CRD is present on
     # the target cluster, so enabling this without the CRD installed is safe.
+    # Enabling it fails rendering unless exporter names prometheus.
     serviceMonitor:
       enabled: false
       interval: 30s
@@ -394,7 +403,7 @@ identity:
   oauthClientsConfigMap: kora-tenant-oauth-clients
   # -- Operator-owned integration registry ConfigMap; identity reads each integration's sign-in client from it.
   integrationsConfigMap: kora-integrations
-  # -- Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token, the Plane workspace API token or the GitLab service account token).
+  # -- Operator-owned Secret with each integration's sign-in client secret and bot token (the Slack bot token, the Plane workspace API token, the GitLab service account token or the Atlassian service account key).
   integrationSecretsSecret: kora-integration-secrets
   # -- Raw config merged last over the rendered config files, keyed by config
   # module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow
@@ -1099,6 +1108,8 @@ triggers:
     pullPolicy: ""
   # -- Operator-owned tenant registry ConfigMap; the service reads each tenant's authoring switch from it.
   tenantsConfigMap: kora-tenants
+  # -- Operator-owned integration registry ConfigMap; the service reads each integration's feedback switch, API URL and connection from it.
+  integrationsConfigMap: kora-integrations
   replicas: 1
   resources:
     requests:
@@ -1251,6 +1262,13 @@ opaGateway:
     digest: ""
     pullPolicy: ""
   replicas: 2
+  # The gateway bundle carries every tenant's grants, so a new tenant or grant
+  # is enforced at the edge only after the next poll.
+  bundlePolling:
+    # -- Shortest wait in seconds between polls of the gateway bundle.
+    minDelaySeconds: 15
+    # -- Longest wait in seconds between polls of the gateway bundle.
+    maxDelaySeconds: 30
   resources:
     requests:
       cpu: 100m

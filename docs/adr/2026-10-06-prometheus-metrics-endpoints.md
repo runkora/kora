@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-10-06-prometheus-metrics-endpoints.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted
+**Status:** Accepted (Amended 2026-12-08)
 **Date:** 2026-10-06
 **Deciders:** Platform Engineering
 **Technical Story:** [Prometheus Metrics Endpoints PRD](../prd/prometheus-metrics-endpoints.md)
@@ -73,7 +73,7 @@ This touches *How does it connect?* only incidentally (a new, unauthenticated-by
 
 ### Rationale
 
-This is the only option that gets both export paths from one instrument, matches the house style already established by `triggers/metrics.go`, and directly satisfies the "no collector required" requirement by construction: the `MeterProvider`'s reader set is built additively from independent conditions (OTLP endpoint configured? Prometheus metrics enabled?), so either, both, or neither can be true without special-casing.
+This is the only option that gets both export paths from one instrument, matches the house style already established by `triggers/metrics.go`, and directly satisfies the "no collector required" requirement by construction: the `MeterProvider`'s reader set is built additively from independent conditions (OTLP endpoint configured? `prometheus` named in the exporter list?), so either, both, or neither can be true without special-casing.
 
 ### Scrape path
 
@@ -109,14 +109,14 @@ No metric emitted under this ADR carries a tenant, principal, run or trigger ID 
 ## Implementation
 
 - New package `backend/internal/platform/metrics/` (`Config`, `Exporter`, `Bootstrap`), parallel to `internal/platform/observability/`. `Bootstrap` is the one entry point each `main.go` calls: `Setup` builds the OTel pipeline and the per-route middleware, `Meter`/`Middleware` expose them, and `Start`/`StopServer`/`Shutdown` own the dedicated metrics server's lifecycle, so the OTLP-reader-plus-Prometheus-reader plumbing is written once rather than copied into every binary.
-- `observability.SetupMetrics(ctx, cfg, extraReaders ...sdkmetric.Reader)`: additive signature change.
+- `observability.SetupMetrics(ctx, cfg, extraReaders ...sdkmetric.Reader)`: additive signature change. Amendment 1 changes it to `SetupMetrics(ctx, res, meterName, exporters, logger, extraReaders...)`.
 - New `backend/internal/platform/middleware/metrics.go`: `MetricsMiddleware(meter, serviceName)`. It must run *inside* `api.Mux`'s per-route dispatch, after `RoutePattern` has set the route on the request context, not in a binary's global `mw.MiddlewareChain(...)`, which wraps the Mux from outside, so a context value set inside the Mux's own dispatch is never visible to it. `api.Server` and `api.Mux` both take it via a `SetMetricsMiddleware` method.
 - Per-service `main.go` wiring goes through `platformmetrics.Bootstrap`: a dedicated `*http.Server` for `/metrics`, started/stopped beside the existing app server, using the port name `http-metrics` (per Istio's `http-`/`tcp-`/`grpc-` prefix requirement for Envoy listener generation), defaulting to port `9464`, not `9090`, which `charts/kora/templates/platform/netpols.yaml`'s `allow-mesh-sidecar` rule already uses for policy-gateway's ext_authz port. Shutdown uses `cfg.Metrics.ShutdownTimeout()`, independent of the service's own general shutdown timeout.
-- Helm: `global.metrics.{enabled,port,scraperNamespace,serviceMonitor}` default block (mirroring `global.observability`), rendered into each service's own `cmd/<service>` config module (`docs/adr/2026-10-06-rendered-service-config-files.md`) rather than an env var fan-out; per-service override is the generic `configOverrides` escape hatch that ADR already provides, not a dedicated chart key. Container + Service port entries are gated on `global.metrics.enabled`, so disabling it removes the advertised scrape surface along with the Go-side listener.
-- Two NetworkPolicy ingress rules in `netpols.yaml`, both gated on a new `global.metrics.scraperNamespace` value (empty by default, matching the existing `collectorNamespace` precedent): one scoped to `podSelector: {}` on port `9464`, rendered only when `global.metrics.enabled` is true, and one scoped to `app: kora-operator` on port `8080`, rendered unconditionally since the operator's controller-runtime metrics server isn't part of this feature's enable/disable switch. The two are separate rules, not one shared port list, because `8080` is also identity's and kora-agents' real API port: a single `podSelector: {}` rule naming it would have opened their application traffic to the scraper namespace too.
-- An opt-in `ServiceMonitor` template (`charts/kora/templates/platform/servicemonitors.yaml`), gated on a values flag, a live `Capabilities.APIVersions.Has "monitoring.coreos.com/v1"` check, and `global.metrics.enabled`, so enabling the flag without the CRD installed cannot break `helm template`/`install`, and disabling metrics takes the ServiceMonitor down with it. `prometheus.io/*` scrape annotations are rendered only for `operator` (sidecar injection disabled, so it has no other scrape path) and are omitted everywhere else; see Decision's "Scrape path" for why.
+- Helm: `global.metrics.{exporter,port,scraperNamespace,serviceMonitor}` default block (mirroring `global.observability`). `port` is rendered into each service's own `cmd/<service>` config module (`docs/adr/2026-10-06-rendered-service-config-files.md`). `exporter` is rendered to each workload's `OTEL_METRICS_EXPORTER` (Amendment 1). Container + Service port entries render only when `global.metrics.exporter` names `prometheus`. The advertised scrape surface matches the Go-side listener.
+- Two NetworkPolicy ingress rules in `netpols.yaml`, both gated on a new `global.metrics.scraperNamespace` value (empty by default, matching the existing `collectorNamespace` precedent): one scoped to `podSelector: {}` on port `9464`, rendered only when `global.metrics.exporter` names `prometheus`, and one scoped to `app: kora-operator` on port `8080`, rendered unconditionally since the operator's controller-runtime metrics server isn't part of this feature's enable/disable switch. The two are separate rules, not one shared port list, because `8080` is also identity's and kora-agents' real API port: a single `podSelector: {}` rule naming it would have opened their application traffic to the scraper namespace too.
+- An opt-in `ServiceMonitor` template (`charts/kora/templates/platform/servicemonitors.yaml`), gated on a values flag, a live `Capabilities.APIVersions.Has "monitoring.coreos.com/v1"` check, and `global.metrics.exporter` naming `prometheus`, so enabling the flag without the CRD installed cannot break `helm template`/`install`, and an exporter list without `prometheus` renders no ServiceMonitor. `prometheus.io/*` scrape annotations are rendered only for `operator` (sidecar injection disabled, so it has no other scrape path) and are omitted everywhere else; see Decision's "Scrape path" for why.
 - `triggers.authorizationPolicy.metricsScraperPrincipals`: a port-scoped `ALLOW` rule on `kora-triggers`'s `AuthorizationPolicy`, empty by default, naming the scraper's own mesh identity. Without it, `kora-triggers`'s existing allow-list (three named caller principals) rejects a metrics scrape the same as it rejects any other uninvited caller.
-- Rollout order: identity, kora-agents, inference-gateway, policy-gateway, policy-service, kora-triggers, egress-gateway, tool-gateway, kora-mcp, session-manager (Go-side only, disabled by default: no chart wiring scrapes it yet). `operator` gets chart-only wiring (it already has controller-runtime's own Prometheus metrics, always on, independent of `global.metrics.enabled`). `migrate`, the sandbox/shell/MCP/session-runner stack, and `identity-proxy` are excluded.
+- Rollout order: identity, kora-agents, inference-gateway, policy-gateway, policy-service, kora-triggers, egress-gateway, tool-gateway, kora-mcp, session-manager (Go-side only: it runs the exporters kora-agents passes it, and no chart wiring scrapes it). `operator` gets chart-only wiring (it already has controller-runtime's own Prometheus metrics, always on, independent of `global.metrics.exporter`). `migrate`, the sandbox/shell/MCP/session-runner stack, and `identity-proxy` are excluded.
 - Instrument names normalize a leading `orbit-` out of the configured service name before building `orbit.<name>....`. Some services configure `orbit-<name>` (e.g. `orbit-identity`), others just `<name>` (e.g. `policy-gateway`); without normalizing, the former would double up into `orbit_orbit_identity_...`.
 - The HTTP request duration histogram uses explicit seconds-scale bucket boundaries (Prometheus client_golang's conventional `DefBuckets`) rather than the OTel SDK's default, millisecond-tuned boundaries, which would otherwise collapse nearly every sub-5-second request into one bucket.
 
@@ -144,13 +144,25 @@ A precise "active users" metric is a known, separate gap: no `last_seen`/`last_a
 
 ### Success Metrics
 
-- `curl :9464/metrics` on every rolled-out service returns live OTel-fed series with `KORA_OTLP_ENDPOINT` unset.
+- `curl :9464/metrics` on every rolled-out service returns live OTel-fed series with `OTEL_METRICS_EXPORTER=prometheus` and no OTLP endpoint.
 - `make check` green with the new dependency.
 - `helm template` with `global.metrics.serviceMonitor.enabled=true` and the CRD absent renders no `ServiceMonitor` resources (guard holds).
 
 ### Monitoring
 
 - Standard `make redeploy` + `kubectl port-forward` + `curl` smoke test per service, documented in the PRD's acceptance criteria.
+
+---
+
+## Amendment 1 (2026-12-08): Exporter selection and resource identity
+
+A service exports metrics through the exporters named in `OTEL_METRICS_EXPORTER`: `otlp`, `prometheus`, `console`, `none`, or a comma-separated list. Names are case-insensitive. The default is `otlp`. A service logs and ignores a name it does not recognize. A value with no recognized name means `otlp`. `none` alone selects no exporter, and in a list it is ignored. The Prometheus listener starts only when `prometheus` is named.
+
+OTLP export reads the standard `OTEL_EXPORTER_OTLP_*` variables. They replace `KORA_OTLP_ENDPOINT`. A signal exports over OTLP only when an endpoint is set.
+
+Every service sets `service.instance.id` on its metrics and trace resource. A process without it in `OTEL_RESOURCE_ATTRIBUTES` gets a random UUID. Services read `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` as the OpenTelemetry SDK specification defines.
+
+The chart renders `OTEL_METRICS_EXPORTER` from `global.metrics.exporter`. It replaces `global.metrics.enabled`. The metrics port, the ServiceMonitors and the scrape NetworkPolicy render only when it names `prometheus`. Enabling the ServiceMonitors without `prometheus` fails rendering. A workload's `extraEnv` may not set `OTEL_METRICS_EXPORTER`. The chart sets `OTEL_EXPORTER_OTLP_ENDPOINT` from `global.observability.otlpEndpoint` with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`. It sets `service.instance.id` to the pod UID through `OTEL_RESOURCE_ATTRIBUTES`, with `k8s.pod.name` and `k8s.namespace.name`. A workload's own `OTEL_RESOURCE_ATTRIBUTES` is appended and may not set those keys. kora-agents and the operator set the same variables on the session-manager and identity-proxy containers they build. kora-agents passes its `OTEL_METRICS_EXPORTER` to the session-manager.
 
 ---
 
@@ -162,4 +174,4 @@ A precise "active users" metric is a known, separate gap: no `last_seen`/`last_a
 - [Envoy ext_proc Sidecar for Transparent Platform Token Injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md): identity-proxy's deferred `/metrics` gap
 - [Service Mesh and Network Enforcement Infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md): the mTLS posture Decision's "Scrape path" accounts for
 
-**Last Updated:** 2026-10-14
+**Last Updated:** 2026-12-08

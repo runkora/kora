@@ -39,6 +39,12 @@ spec:
           configMap:
             name: {{ .Values.triggers.tenantsConfigMap }}
             optional: true
+        # Operator-owned integration registry: each integration's feedback
+        # switch, API URL and connection. Optional for the same reason.
+        - name: integrations
+          configMap:
+            name: {{ .Values.triggers.integrationsConfigMap }}
+            optional: true
         {{- include "kora.redisCAVolume" . | nindent 8 }}
         {{- include "kora.extraVolumes" (dict "root" $ "name" "triggers") | nindent 8 }}
       containers:
@@ -48,12 +54,13 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
-            {{- include "kora.platformEnv" (dict "root" $ "name" "triggers" "keys" (list "DB_PASSWORD" "REDIS_PASSWORD" "KORA_TRIGGERS_ENCRYPTION_KEY")) | nindent 12 }}
+            {{- include "kora.telemetryEnv" (dict "root" $ "name" "triggers") | nindent 12 }}
+            {{- include "kora.platformEnv" (dict "root" $ "name" "triggers" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD" "KORA_TRIGGERS_ENCRYPTION_KEY")) | nindent 12 }}
           ports:
             - name: http
               containerPort: 8097
               protocol: TCP
-            {{- if .Values.global.metrics.enabled }}
+            {{- if include "kora.metricsPrometheus" $ }}
             - name: http-metrics
               containerPort: {{ .Values.global.metrics.port | default 9464 }}
               protocol: TCP
@@ -82,5 +89,8 @@ spec:
             {{- include "kora.redisCAVolumeMount" . | nindent 12 }}
             - name: tenants-config
               mountPath: /etc/kora
+              readOnly: true
+            - name: integrations
+              mountPath: /var/run/kora/integrations
               readOnly: true
             {{- include "kora.extraVolumeMounts" (dict "root" $ "name" "triggers") | nindent 12 }}
