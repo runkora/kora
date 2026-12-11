@@ -66,9 +66,10 @@ type openCodeProfile struct {
 // openCodeBinary is the OpenCode CLI in the session-manager image. It speaks ACP itself.
 const openCodeBinary = "opencode"
 
-// Command is `opencode acp --cwd workDir`.
-func (p *openCodeProfile) Command(workDir string) (string, []string) {
-	return openCodeBinary, []string{"acp", "--cwd", workDir}
+// Command is `opencode acp`. OpenCode 2 takes no --cwd: the process starts in
+// workDir and session/new names it.
+func (p *openCodeProfile) Command(string) (string, []string) {
+	return openCodeBinary, []string{"acp"}
 }
 
 // Prepare validates the config, writes the run's OpenCode files and returns the
@@ -134,13 +135,10 @@ func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpTool
 var _ acpProfile = (*openCodeProfile)(nil)
 
 // openCodeOfflineEnv turns off OpenCode's own calls home: the models.dev
-// catalog, update checks, sharing, provider auth plugins and LSP downloads.
+// catalog and update checks. The config turns sharing off.
 var openCodeOfflineEnv = []string{
 	"OPENCODE_DISABLE_MODELS_FETCH=1",
 	"OPENCODE_DISABLE_AUTOUPDATE=1",
-	"OPENCODE_DISABLE_SHARE=1",
-	"OPENCODE_DISABLE_DEFAULT_PLUGINS=1",
-	"OPENCODE_DISABLE_LSP_DOWNLOAD=1",
 }
 
 // openCodeWorkspaceEnv stops OpenCode loading config, plugins and tools from the
@@ -209,8 +207,20 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		"autoupdate": false,
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
-		// Both fetch from this container, outside the sandbox's egress policy.
-		"permission": map[string]string{"webfetch": "deny", "websearch": "deny"},
+		// Automations run prompts on a schedule, outside any run kora started.
+		"automations": false,
+		"permission": map[string]string{
+			// Both fetch from this container, outside the sandbox's egress policy.
+			"webfetch":  "deny",
+			"websearch": "deny",
+			// Code Mode runs model-written JavaScript in this container. Denying it
+			// also makes OpenCode offer the MCP tools directly.
+			"execute": "deny",
+			// The automation tools, by their namespaced names.
+			"automation*": "deny",
+			// Publishing sends files out of the run to OpenCode's own service.
+			"artifact_publish": "deny",
+		},
 	}
 	// Project config is off, which also drops the workspace AGENTS.md. Read as
 	// instructions it is text only. A missing file is skipped.

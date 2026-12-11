@@ -42,7 +42,7 @@ func TestOpenCodeProfile_Launch(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = r.Close() })
 
-	if want := []string{workDir, "opencode", "acp", "--cwd", workDir}; a.lastBin != cfg.WrapperPath || !slices.Equal(a.lastArgs, want) {
+	if want := []string{workDir, "opencode", "acp"}; a.lastBin != cfg.WrapperPath || !slices.Equal(a.lastArgs, want) {
 		t.Errorf("command = %s %v, want the wrapper and %v", a.lastBin, a.lastArgs, want)
 	}
 	env := map[string]string{}
@@ -160,7 +160,8 @@ func TestOpenCodeProfile_PrepareEnv(t *testing.T) {
 }
 
 // The config offers only the agent type's model through the gateway provider,
-// named after the brand, with sharing, updates and web tools off.
+// named after the brand, with sharing, updates, automations, Code Mode,
+// artifact publishing and web tools off.
 func TestOpenCodeConfig(t *testing.T) {
 	cfg := testOpenCodeProfile().cfg
 	cfg.Brand = brand.MustNew("Example")
@@ -175,6 +176,7 @@ func TestOpenCodeConfig(t *testing.T) {
 		SmallModel       string            `json:"small_model"`
 		Share            string            `json:"share"`
 		Autoupdate       *bool             `json:"autoupdate"`
+		Automations      *bool             `json:"automations"`
 		Permission       map[string]string `json:"permission"`
 		Experimental     struct {
 			MCPTimeout *float64 `json:"mcp_timeout"`
@@ -218,7 +220,10 @@ func TestOpenCodeConfig(t *testing.T) {
 	if got.Share != "disabled" || got.Autoupdate == nil || *got.Autoupdate {
 		t.Errorf("share, autoupdate = %q, %v; want disabled, false", got.Share, got.Autoupdate)
 	}
-	for _, tool := range []string{"webfetch", "websearch"} {
+	if got.Automations == nil || *got.Automations {
+		t.Errorf("automations = %v, want false", got.Automations)
+	}
+	for _, tool := range []string{"webfetch", "websearch", "execute", "automation*", "artifact_publish"} {
 		if got.Permission[tool] != "deny" {
 			t.Errorf("permission[%s] = %q, want deny", tool, got.Permission[tool])
 		}
