@@ -15,7 +15,7 @@ The operator already hands tenant settings to services through the `kora-tenants
 
 The operator does not render pool Deployments, StatefulSets, sandbox pods or capacity warming. kora-agents renders them (`backend/internal/agents/pool.go`). The operator renders per-tenant warmer DaemonSets for `SandboxImage` resources with install-wide placement (the warmer DaemonSet in `backend/internal/operator/sandboximage_controller.go`).
 
-The PRD records the answers to its earlier open questions as Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patches or operator rendering) below. Weighted claiming is in [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md). The request rate limit is in [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md).
+Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patches or operator rendering) below settle the technical choices the PRD leaves open. Weighted claiming is in [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md). The request rate limit is in [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md).
 
 ---
 
@@ -133,13 +133,11 @@ kora-agents applies the tenant placement and the operator renders no pool Deploy
 
 ### Decision 10: Usage in Status
 
-`KoraTenantStatus` gains `usage`, a map from limit name to `{used, limit, level, updatedAt}`.
-
-Each entry carries `used`, `limit`, `level` (0, 50, 80 or 100) and `updatedAt`.
+`KoraTenantStatus` gains `usage`, a map from limit name to `{used, limit, level, updatedAt}`, with `level` 0, 50, 80 or 100.
 
 kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at least once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
 
-A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint and refreshes it every 30 seconds. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
+A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status and a `configured` object with the tenant's `requestsPerMinute` and `sandboxSize`. The console view reads that endpoint and refreshes it every 30 seconds. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
 **Option A (chosen):** kora-agents is the single writer. It reads the trigger and role counts through service-authenticated endpoints, and only kora-agents needs `patch` on the status subresource.
 
