@@ -419,9 +419,14 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 }
 
 // ReplaceAgentType replaces the agent oldID with a new one for a recreated declared resource. The
-// request is validated before anything is touched. The old agent's k8s resources and runs then end,
-// and one transaction under the tenant's agents lock soft deletes its row and inserts the new one,
-// so a refusal or a failed insert keeps the stored agent and no concurrent create takes its place.
+// request is validated and the caller authorized before anything is touched. One transaction under
+// the tenant's agents lock then soft deletes the old row and inserts the new one, so a refusal or a
+// failed insert keeps the stored agent whole and no concurrent create takes its place. Only after
+// the commit does the old agent's k8s resources and runs end, and they end before the new agent
+// provisions: the two share a slug and so the names of those resources. A failure of that cleanup
+// is logged and does not fail the replacement, since the row is already replaced and the new
+// agent's provisioning applies over any resource left behind. A failed deprovision does not stop
+// the old agent's runs from ending and its delegations from being revoked.
 func (s *AgentTypeService) ReplaceAgentType(ctx context.Context, oldID string, req CreateAgentTypeRequest) (*AgentType, error) {
 	return s.createAgentType(ctx, req, oldID)
 }
@@ -506,12 +511,11 @@ func (s *AgentTypeService) createAgentType(ctx context.Context, req CreateAgentT
 		return nil, err
 	}
 
-	if replaceID == "" {
-		err = s.repo.CreateAgentType(ctx, at, s.agentsLimit(at.TenantID))
-	} else if err = s.teardownAgentType(ctx, span, replaceID); err == nil {
-		err = s.repo.ReplaceAgentType(ctx, replaceID, at, s.agentsLimit(at.TenantID))
-	}
+	old, err := s.checkReplaced(ctx, span, replaceID)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.storeAgentType(ctx, at, replaceID); err != nil {
 		if errors.Is(err, ErrSlugTaken) {
 			return nil, ErrSlugTaken
 		}
@@ -522,6 +526,9 @@ func (s *AgentTypeService) createAgentType(ctx context.Context, req CreateAgentT
 		return nil, fmt.Errorf("create agent type: %w", err)
 	}
 	span.SetAttributes(observability.AgentIDKey.String(at.ID))
+
+	// The replaced agent's resources go before the new agent provisions, which reuses their names.
+	s.endReplacedAgentType(ctx, span, old)
 
 	// Publish the new slug's scopes now. A trigger bound seconds after create
 	// needs agents:runs:<slug>:* in the vocabulary before provisioning ends.
@@ -542,6 +549,38 @@ func (s *AgentTypeService) createAgentType(ctx context.Context, req CreateAgentT
 		logging.Field{Key: "slug", Value: at.Slug},
 	)
 	return &at, nil
+}
+
+// checkReplaced loads the agent a replacement ends and checks the caller may delete it before
+// anything changes. It returns nil when replaceID is empty.
+func (s *AgentTypeService) checkReplaced(ctx context.Context, span trace.Span, replaceID string) (*AgentType, error) {
+	if replaceID == "" {
+		return nil, nil
+	}
+	return s.checkAgentTypeTeardown(ctx, span, replaceID)
+}
+
+// storeAgentType inserts the agent, or swaps it for the agent replaceID names when that is set.
+func (s *AgentTypeService) storeAgentType(ctx context.Context, at AgentType, replaceID string) error {
+	if replaceID == "" {
+		return s.repo.CreateAgentType(ctx, at, s.agentsLimit(at.TenantID))
+	}
+	return s.repo.ReplaceAgentType(ctx, replaceID, at, s.agentsLimit(at.TenantID))
+}
+
+// endReplacedAgentType removes the k8s resources and ends the runs of a replaced agent. The row is
+// already replaced, so a failure is logged and the new agent provisions over what is left.
+func (s *AgentTypeService) endReplacedAgentType(ctx context.Context, span trace.Span, old *AgentType) {
+	if old == nil {
+		return
+	}
+	if err := s.endAgentType(ctx, span, old, false); err != nil {
+		s.logger.Error(ctx, "end replaced agent type failed",
+			logging.Field{Key: "agent_type_id", Value: old.ID},
+			logging.Field{Key: "slug", Value: old.Slug},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }
 
 // activeAgentTypeLister lists the active agent types of every tenant.
@@ -954,10 +993,14 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	)
 	defer span.End()
 
-	if err := s.teardownAgentType(ctx, span, id); err != nil {
+	at, err := s.checkAgentTypeTeardown(ctx, span, id)
+	if err != nil {
 		return err
 	}
-	if err := s.repo.SoftDeleteAgentType(ctx, id); err != nil {
+	if err = s.endAgentType(ctx, span, at, true); err != nil {
+		return err
+	}
+	if err = s.repo.SoftDeleteAgentType(ctx, id); err != nil {
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
 	}
@@ -967,40 +1010,45 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	return nil
 }
 
-// teardownAgentType checks the caller, moves the agent to deleting, removes its k8s resources and
-// ends its unfinished runs. It leaves the row for the caller to soft delete, alone for a delete or in
-// the transaction of a replacement.
-func (s *AgentTypeService) teardownAgentType(ctx context.Context, span trace.Span, id string) error {
+// checkAgentTypeTeardown loads the agent and checks the caller may delete it, and changes nothing.
+func (s *AgentTypeService) checkAgentTypeTeardown(ctx context.Context, span trace.Span, id string) (*AgentType, error) {
 	at, err := s.repo.GetAgentType(ctx, id)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanGetAgentType)
-		return fmt.Errorf("get agent type: %w", err)
+		return nil, fmt.Errorf("get agent type: %w", err)
 	}
 	if at.TenantID != tenantFromContext(ctx) {
-		return ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err = s.authz.checkAgentTypeModeWrite(ctx, at.IdentityMode.OrDefault()); err != nil {
-		return err
+		return nil, err
 	}
 	if err = refuseAPIWrite(ctx, s.authoring, at.TenantID, at.Source); err != nil {
-		return err
+		return nil, err
 	}
 	if err = refuseDelegatedAutonomousWrite(ctx, *at); err != nil {
-		return err
+		return nil, err
 	}
 	span.SetAttributes(observability.AgentSlugKey.String(at.Slug))
+	return at, nil
+}
 
+// endAgentType moves the agent to deleting when moveToDeleting is set, removes its k8s resources and
+// ends its unfinished runs. It leaves the row for the caller to soft delete. A replacement soft
+// deletes the row first, so it passes false: the row is out of the active list and no pod binds to it.
+func (s *AgentTypeService) endAgentType(ctx context.Context, span trace.Span, at *AgentType, moveToDeleting bool) error {
+	id := at.ID
 	// Allow retrying a stuck deletion; skip state transition if already deleting.
 	// Also accept provisioning state — partially-created agent types must be deletable.
 	// The move and the deprovision each hold the agent lock. A scaler pass or a cold wake binds a pod only
 	// under that lock after it reads the agent as active, so the deprovision's pod list sees every pod bound
 	// before the move, and no pod is bound after it.
-	if at.State != AgentTypeStateDeleting {
+	if moveToDeleting && at.State != AgentTypeStateDeleting {
 		fromState := AgentTypeStateActive
 		if at.State == AgentTypeStateProvisioning {
 			fromState = AgentTypeStateProvisioning
 		}
-		err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
+		err := s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
 			return s.repo.SetAgentTypeState(ctx, id, fromState, AgentTypeStateDeleting)
 		})
 		if err != nil {
@@ -1010,25 +1058,32 @@ func (s *AgentTypeService) teardownAgentType(ctx context.Context, span trace.Spa
 	}
 
 	namespace := s.cfg.TenantNamespaceFn(at.TenantID)
-	err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
+	var deprovisionErr error
+	err := s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
 		return s.k8s.DeprovisionAgentType(ctx, *at, namespace)
 	})
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanDeprovisionK8sResources)
-		return fmt.Errorf("deprovision agent type k8s resources: %w", err)
+		deprovisionErr = fmt.Errorf("deprovision agent type k8s resources: %w", err)
+		// A delete leaves the agent deleting and fails, so a retry runs the whole teardown again. A
+		// replacement has no retry: its old row is already soft deleted. It must still end the runs
+		// and revoke the delegations of the old agent, and reports the deprovision error afterwards.
+		if moveToDeleting {
+			return deprovisionErr
+		}
 	}
 
 	// Runs and their history stay. Unfinished runs end here.
 	cancelled, err := s.runRepo.CancelRunsByAgentType(ctx, id)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanCancelRunsForAgentType)
-		return fmt.Errorf("cancel runs for agent type: %w", err)
+		return errors.Join(deprovisionErr, fmt.Errorf("cancel runs for agent type: %w", err))
 	}
 	for _, run := range cancelled {
 		s.cleanupCancelledRun(ctx, run, namespace)
 	}
 
-	return nil
+	return deprovisionErr
 }
 
 // cleanupCancelledRun records and publishes the run's terminal state, revokes its delegation and deletes its

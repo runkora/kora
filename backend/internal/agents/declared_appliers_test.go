@@ -317,9 +317,42 @@ func TestAgentApplierRecreatedResourceIsNotRefusedByTheLimit(t *testing.T) {
 	if _, err := a.Apply(ctx, item(t, "code-reviewer", "uid-newer", 1, agentSpec(), agentRefs)); err == nil {
 		t.Fatal("apply with a failing insert = nil error")
 	}
-	if _, err := repo.GetAgentType(ctx, res.ID); err != nil {
-		t.Errorf("stored agent after a failed replacement = %v, want it kept", err)
+	kept, err := repo.GetAgentType(ctx, res.ID)
+	if err != nil || kept.State == AgentTypeStateDeleting {
+		t.Errorf("stored agent after a failed replacement = %+v, %v, want it kept and not deleting", kept, err)
 	}
+	if got := writer.k8s.(*mockK8s).deprovisionedAgentTypes; len(got) != 1 || got[0] != old.ID {
+		t.Errorf("deprovisioned %v, want only the first replaced agent %s: a failed replacement tears nothing down", got, old.ID)
+	}
+}
+
+// The replaced agent shares its slug, so its k8s resources go before the new agent provisions and
+// only after the replacement commits. A cleanup that fails does not fail the replacement.
+func TestAgentApplierReplacementEndsTheOldAgentAfterTheSwapAndBeforeProvisioning(t *testing.T) {
+	ctx := context.Background()
+	a, repo, writer := newAgentApplier()
+	k8s := writer.k8s.(*mockK8s)
+	old, err := a.Apply(ctx, item(t, "code-reviewer", "uid-old", 1, agentSpec(), agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitActive(t, repo, old.ID)
+
+	provisionedBefore := len(k8s.provisionedAgentTypes)
+	var oldRowGone bool
+	k8s.onDeprovision = func() {
+		_, getErr := repo.GetAgentType(ctx, old.ID)
+		oldRowGone = errors.Is(getErr, ErrNotFound) && len(k8s.provisionedAgentTypes) == provisionedBefore
+	}
+	k8s.deprovisionAgentTypeErr = errors.New("api server unavailable")
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-new", 1, agentSpec(), agentRefs))
+	if err != nil || res.ID == "" || res.ID == old.ID {
+		t.Fatalf("apply with a failing cleanup = %+v, %v; want the replacement", res, err)
+	}
+	if !oldRowGone {
+		t.Error("the old agent was torn down before the swap committed or after the new agent provisioned")
+	}
+	waitActive(t, repo, res.ID)
 }
 
 func TestAgentApplierRefusals(t *testing.T) {
