@@ -4,7 +4,7 @@ import { LimitsPage } from './limits-page';
 import { MOCK_CONFIGURED, MOCK_USAGE } from './limits-mock-data';
 
 const meta: Meta<typeof LimitsPage> = {
-  title: 'App/Organisms/Limits/LimitsPage',
+  title: 'Pages/Limits',
   component: LimitsPage,
   decorators: [dashboardPage()],
   parameters: { layout: 'fullscreen' },
@@ -17,7 +17,7 @@ type Story = StoryObj<typeof LimitsPage>;
 /** One limit at each level: below 50%, 50%, 80% and at the limit, then the configured request rate and sandbox size cap. */
 export const Default: Story = {};
 
-/** A tenant that sets no limit has an empty map and no configured values. */
+/** Nothing reported and nothing configured. */
 export const NoLimits: Story = { args: { usage: {}, configured: {} } };
 
 /** A tenant that sets only the request rate and the size cap has no counted limit. */
