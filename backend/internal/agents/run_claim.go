@@ -59,7 +59,7 @@ func (r *PostgresRepository) SetUnplacedChargeCap(strides int) { r.unplacedCharg
 //     empty. V only moves forward. A tenant's effective vtime is GREATEST(stored, V), so a tenant that
 //     returns from idle with an old row, or has no row, starts at V and cannot bank credit.
 //   - live counts the runs that hold a pod once per agent, so the per-agent total is not a subquery per
-//     queued run. The total is advisory here, as it always was: the hard check runs under the agent lock at
+//     queued run. The total is advisory here: the hard check runs under the agent lock at
 //     placement.
 //   - flight counts a limited tenant's runs that hold a pod, and its claimed runs that are still pending,
 //     in two counts (inFlightSQL). The first follows idx_runs_tenant_live and the second
