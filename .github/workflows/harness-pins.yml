@@ -10,9 +10,16 @@ on:
 
 permissions: {}
 
+# One run at a time, so two runs never open two issues.
+concurrency:
+  group: harness-pins
+  cancel-in-progress: false
+
 jobs:
   check:
     name: Check harness pins
+    # Forks with Actions on would open the issue in the fork.
+    if: github.repository == 'runkora/kora'
     runs-on: ubuntu-latest
     permissions:
       contents: read

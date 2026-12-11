@@ -1,36 +1,52 @@
 #!/usr/bin/env bash
 # Compare the harness pins in backend/Dockerfile.session-manager with upstream
 # and keep one open issue listing the pins that are behind. Dependabot cannot
-# read a Dockerfile ARG, so these pins have no other update signal. codex is
-# compared with the version codex-acp's latest release locks, since the adapter
-# is generated against that CLI. With DRY_RUN=1 the script prints the issue body.
+# read a Dockerfile ARG, so these pins have no other update signal. codex must
+# equal the version codex-acp's latest release locks, since the adapter is
+# generated against that CLI. Every lookup must return a value: a failed one
+# stops the run, so an outage never closes the issue. With DRY_RUN=1 the script
+# prints the issue body.
 set -euo pipefail
 
 dockerfile=backend/Dockerfile.session-manager
 title="Harness pins behind upstream"
 
-pin() { sed -n "s/^ARG $1=//p" "$dockerfile"; }
-latest_tag() { gh release view --repo "$1" --json tagName --jq '.tagName | ltrimstr("v")'; }
+# pin prints the default of the one ARG named $1.
+pin() {
+  local values
+  values=$(sed -n "s/^ARG $1=//p" "$dockerfile")
+  [ "$(printf '%s\n' "$values" | grep -c .)" = 1 ] || { echo "expected one ARG $1 in $dockerfile" >&2; exit 1; }
+  printf '%s\n' "$values"
+}
+latest_tag() { gh release view --repo "$1" --json tagName --jq .tagName; }
 # newer reports whether $2 is a higher version than $1.
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$2" ]; }
+need() { [ -n "$2" ] || { echo "no value for $1" >&2; exit 1; }; }
 
-codex_acp_latest=$(latest_tag agentclientprotocol/codex-acp)
-codex_latest=$(gh api "repos/agentclientprotocol/codex-acp/contents/package-lock.json?ref=v${codex_acp_latest}" \
-  --jq '.content' | base64 -d | jq -r '.packages["node_modules/@openai/codex"].version')
+claude_acp_pin=$(pin CLAUDE_AGENT_ACP_VERSION)
+codex_acp_pin=$(pin CODEX_ACP_VERSION)
+codex_pin=$(pin CODEX_VERSION)
+claude_acp_tag=$(latest_tag agentclientprotocol/claude-agent-acp)
+codex_acp_tag=$(latest_tag agentclientprotocol/codex-acp)
+codex_locked=$(gh api -H 'Accept: application/vnd.github.raw' \
+  "repos/agentclientprotocol/codex-acp/contents/package-lock.json?ref=${codex_acp_tag}" |
+  jq -er '.packages["node_modules/@openai/codex"].version')
+for v in claude_acp_pin codex_acp_pin codex_pin claude_acp_tag codex_acp_tag codex_locked; do
+  need "$v" "${!v}"
+done
 
 rows=""
-check() {
-  local name=$1 pinned=$2 upstream=$3 url=$4
-  if newer "$pinned" "$upstream"; then
-    rows+="| ${name} | ${pinned} | [${upstream}](${url}) |"$'\n'
-  fi
-}
-check claude-agent-acp "$(pin CLAUDE_AGENT_ACP_VERSION)" "$(latest_tag agentclientprotocol/claude-agent-acp)" \
-  https://github.com/agentclientprotocol/claude-agent-acp/releases
-check codex-acp "$(pin CODEX_ACP_VERSION)" "$codex_acp_latest" https://github.com/agentclientprotocol/codex-acp/releases
-check codex "$(pin CODEX_VERSION)" "$codex_latest" "https://github.com/agentclientprotocol/codex-acp/blob/v${codex_acp_latest}/package-lock.json"
+if newer "$claude_acp_pin" "${claude_acp_tag#v}"; then
+  rows+="| claude-agent-acp | ${claude_acp_pin} | [${claude_acp_tag#v}](https://github.com/agentclientprotocol/claude-agent-acp/releases) |"$'\n'
+fi
+if newer "$codex_acp_pin" "${codex_acp_tag#v}"; then
+  rows+="| codex-acp | ${codex_acp_pin} | [${codex_acp_tag#v}](https://github.com/agentclientprotocol/codex-acp/releases) |"$'\n'
+fi
+if [ "$codex_pin" != "$codex_locked" ]; then
+  rows+="| codex | ${codex_pin} | [${codex_locked}](https://github.com/agentclientprotocol/codex-acp/blob/${codex_acp_tag}/package-lock.json) |"$'\n'
+fi
 
-existing=$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
+existing=$(gh issue list --state open --author app/github-actions --search "\"${title}\" in:title" --json number,title \
   --jq ".[] | select(.title == \"${title}\") | .number" | head -n1)
 
 if [ -z "$rows" ]; then
