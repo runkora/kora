@@ -31,19 +31,25 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 ---
 
+## Considered Options
+
+**Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
+
+**Option B (chosen):** A virtual time counter stored for each tenant. The shares are exact across ticks and replicas.
+
+**Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
+
+**Option D (rejected):** Option A ordered by recent claims taken from `runs.started_at`. It needs no table. The window has edge effects, and `started_at` lags the claim by one attempt.
+
+---
+
 ## Decision
 
 **Chosen Option:** Option B, persisted virtual time. Virtual time is a counter kept for each tenant that rises when the tenant claims a run, and the claim serves the lowest value first. A stride is the amount it rises for one claimed run. A tenant with a higher weight has a smaller stride and rises more slowly.
 
 ### Decision 1: Algorithm
 
-**Option A (rejected):** Stateless virtual time inside one claim, ordering by `(rn - 1) / weight` where `rn` ranks a tenant's runs by `created_at`. The shares are exact inside one call. A tick claims one or two runs, every tenant has `rn = 1`, and the tie falls to `created_at`. The tenant with the oldest head run wins every tick and starvation returns.
-
-**Option B (chosen):** Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at V share ties with an active tenant. The shares are exact across ticks and replicas. A weight change applies on the next claim.
-
-**Option C (rejected):** A round-robin cursor that gives each tenant `weight` consecutive claims. A weight of 3 claims three in a row and then one. The cursor breaks when tenants appear or leave between ticks.
-
-**Option D (rejected):** Option A ordered by recent claims taken from `runs.started_at`. It needs no table. The window has edge effects, and `started_at` lags the claim by one attempt.
+Each claimed run advances the tenant's virtual time by `stride = 1,000,000,000 / weight`. The claim orders eligible runs by `vtime + (rn - 1) * stride`, then by the tenant that claimed least recently, then by `created_at`. The tie-break by last claim lets a tenant with no state row or a tenant at V share ties with an active tenant. A weight change applies on the next claim.
 
 ### Decision 2: State
 
@@ -72,7 +78,7 @@ A row is one per tenant and no sweep prunes it. The CRD limits `weight` to 1000 
 
 The claim runs in one transaction:
 
-1. Set `lock_timeout` to two seconds and take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas. A lock timeout skips the tick and the next tick retries.
+1. Set `lock_timeout` to two seconds and take `pg_advisory_xact_lock(hashtext('run-claim'))`. The claim is one short statement at 1 Hz per replica. The lock removes batch skew between replicas. A lock timeout skips the tick and the next tick retries. The scheduler logs a skipped tick at Warn and counts it in `kora_agents_claim_skipped_total`.
 2. Select the eligible runs with the existing predicates. Drop a tenant whose `limit - in_flight` is zero or less, where `in_flight` is the live run count plus claimed runs that are still `pending`. Keep only the first `limit - in_flight` runs of a tenant. Order by virtual time, then least recent claim, then `created_at`, and limit to `$1`.
 3. Lock the picked ids with `FOR UPDATE SKIP LOCKED`, set `claimed_at`, and advance each tenant's `vtime` with an upsert to `GREATEST(previous_vtime, V) + stride * claimed_count`, using V for a missing row. The rebase to V keeps a returning tenant from banking credit while a stale stored value catches up.
 
@@ -94,9 +100,29 @@ type TenantClaimConfig struct {
 
 ### Decision 4: Release and the Hard Check
 
-A claim charges the tenant at claim time. `ReleaseRunClaim` (`backend/internal/agents`) keeps its signature and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at V. A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents`). The kept charge is capped at `unplacedChargeCap` strides above V, set as `agents.scheduling.unplacedChargeCap`. A tenant that cannot be placed ranks behind the tenants that can, and a recovered tenant waits for at most that many other claims. The cap has two criteria. First, an unplaceable tenant of equal weight does not reduce a healthy tenant below its fair share of claims. This protects a healthy tenant that has few runs due while an unplaceable tenant retries every poll interval. Second, a normal placement delay, such as a scale-up of up to the p90 pod ready time, does not cost the tenant its turn. One run that waits that long keeps its rank. The value follows from both: the larger of the worker slots (`workerConcurrency` times the replicas of kora-agents) and the p90 pod ready time divided by the poll interval, rounded up. With 16 worker slots on one replica, a 33 second p90 and a 1 second poll interval, that is 33, and 33 is the default. The process does not see the replica count. An install that runs more than two replicas raises the value to the worker slots in total. The worker slots term keeps the cap from binding when every contender has a deep backlog, and the pod ready term lets a run that waits through a scale-up recover. `ReclaimStaleRunClaims` (`backend/internal/agents/postgres.go`) refunds nothing, and the drift is bounded by the stale claim window. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error. A pending run that no worker has claimed waits in the queue for as long as capacity takes, and the stale-run reaper leaves it alone. The reaper fails a pending run only when its claim has gone stale. Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `backend/internal/agents/postgres.go`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
+#### Release
 
-The cap was measured on the local k3d cluster with one kora-agents replica and 16 worker slots. One tenant had a node selector that matched no node and was never placed. It kept 200 runs pending. A healthy tenant of equal weight ran next to it. The caps tried were 4, 8, 16, 33, 64 and 180. At every cap the healthy tenant started all 120 of its runs in 45 seconds. That matches the run with no unplaceable tenant present. Its start latency p90 stayed within 1.0 second for sparse runs and 22 to 28 seconds for a burst of 100. The burst figure is set by pod memory and does not follow the cap. The first criterion therefore does not choose a value. The lead of the unplaceable tenant over V stayed at or under 31 strides at every cap of 16 or more, about twice the 16 worker slots. Caps of 4 and 8 bound the lead and a cap of 16 bound it slightly. A cap of 33 and above never bound in these runs. The second criterion was not timed directly. A controlled delay of 10, 25 and 40 seconds needs a model turn, and the model credentials had expired. The arithmetic gives the result: one run kept through a delay of T seconds is charged T strides at a one second poll interval. A cap of 33 keeps the full charge of a delay up to the p90 pod ready time, and a smaller cap forgives part of a longer delay. The measurements did not cover unequal weights, two replicas or the capacity-wait case.
+A claim charges the tenant at claim time. `ReleaseRunClaim` (`backend/internal/agents`) keeps its signature and its claim-token check and `not_before` delay. The same statement subtracts the tenant's current stride from `vtime` and clamps the result at V. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error.
+
+A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents`). A tenant that cannot be placed ranks behind the tenants that can.
+
+#### Unplaced Charge Cap
+
+The kept charge is capped at `unplacedChargeCap` strides above V, set as `agents.scheduling.unplacedChargeCap`, and a recovered tenant waits for at most that many other claims. The cap has two criteria. First, an unplaceable tenant of equal weight does not reduce a healthy tenant below its fair share of claims. This protects a healthy tenant that has few runs due while an unplaceable tenant retries every poll interval. Second, a normal placement delay, such as a scale-up of up to the p90 pod ready time, does not cost the tenant its turn. One run that waits that long keeps its rank.
+
+The value follows from both: the larger of the worker slots (`workerConcurrency` times the replicas of kora-agents) and the p90 pod ready time divided by the poll interval, rounded up. With 16 worker slots on one replica, a 33 second p90 and a 1 second poll interval, that is 33, and 33 is the default. The process does not see the replica count. An install that runs more than two replicas raises the value to the worker slots in total. The worker slots term keeps the cap from binding when every contender has a deep backlog, and the pod ready term lets a run that waits through a scale-up recover. [Measured Cap](#appendix-measured-cap) records the runs behind the default.
+
+#### Reclaim
+
+`ReclaimStaleRunClaims` (`backend/internal/agents/postgres.go`) refunds nothing. A lost claim keeps its stride, and a run whose claim goes stale again is charged again. One stride of drift remains per reclaim, and the stale claim window does not limit how many reclaims a run has.
+
+#### Stale-Run Reaper
+
+The stale-run reaper keeps its behavior and takes the tenant limits as an argument, passed from the registry the way the claim receives them. It skips one case: an unclaimed pending run of a tenant that has a concurrent run limit and is at it, counted as the claim counts. A tenant stays in that case for one minute after one of its runs ends. The limit holds the run in the queue until a place frees. A pending run held back by an agent's own `max_concurrent_runs`, a run of a tenant below its limit, and every run of a tenant with no limit are reaped after the stale window as before.
+
+#### Placement
+
+Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` after the agent lock it already holds (`WithAgentLock`, `backend/internal/agents/postgres.go`) and refuses to start a run that would pass the tenant limit. The run returns to the queue.
 
 ### Decision 5: Threshold Events
 
@@ -131,6 +157,12 @@ The phase is one PR that passes `make check` alone and records a local `make tes
 ### Neutral
 
 *   `max_concurrent_runs` per agent keeps its meaning and applies together with the tenant limit.
+
+---
+
+## Appendix: Measured Cap
+
+The cap was measured on the local k3d cluster with one kora-agents replica and 16 worker slots. One tenant had a node selector that matched no node and was never placed. It kept 200 runs pending. A healthy tenant of equal weight ran next to it. The caps tried were 4, 8, 16, 33, 64 and 180. At every cap the healthy tenant started all 120 of its runs in 45 seconds. That matches the run with no unplaceable tenant present. Its start latency p90 stayed within 1.0 second for sparse runs and 22 to 28 seconds for a burst of 100. The burst figure is set by pod memory and does not follow the cap. The first criterion therefore does not choose a value. The lead of the unplaceable tenant over V stayed at or under 31 strides at every cap of 16 or more, about twice the 16 worker slots. Caps of 4 and 8 bound the lead and a cap of 16 bound it slightly. A cap of 33 and above never bound in these runs. The second criterion was not timed directly. A controlled delay of 10, 25 and 40 seconds needs a model turn, and the model credentials had expired. The arithmetic gives the result: one run kept through a delay of T seconds is charged T strides at a one second poll interval. A cap of 33 keeps the full charge of a delay up to the p90 pod ready time, and a smaller cap forgives part of a longer delay. The measurements did not cover unequal weights, two replicas or the capacity-wait case.
 
 ---
 
