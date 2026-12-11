@@ -31,6 +31,8 @@ updates:
 
   # The agent CLIs the session-manager image installs with npm ci. A new major
   # changes the runner protocol, so Dependabot moves minor and patch releases only.
+  # The ACP adapters and codex are Dockerfile ARGs, which Dependabot cannot read;
+  # .github/workflows/harness-pins.yml reports those.
   - package-ecosystem: npm
     directory: /backend/cmd/session-manager/agent-clis
     schedule:
