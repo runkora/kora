@@ -59,7 +59,7 @@ func RenderResourcesFor(cfg K8sProvisionerConfig, placements tenantPlacements, a
 		if err != nil {
 			return nil, err
 		}
-		if err := checkSplitPoolWorkspace(pool, pod, p.tenantPlacement(at.TenantID).selectsNodes()); err != nil {
+		if err := checkSplitPoolWorkspace(pool, pod, selectsNodes(p.tenantPlacement(at.TenantID))); err != nil {
 			return nil, err
 		}
 		out = append(out, &pod)
@@ -124,7 +124,7 @@ func (p *K8sProvisioner) checkSandboxPlacement(at AgentType, namespace string) e
 	if err != nil {
 		return err
 	}
-	return checkSplitPoolWorkspace(pool, pod, p.tenantPlacement(at.TenantID).selectsNodes())
+	return checkSplitPoolWorkspace(pool, pod, selectsNodes(p.tenantPlacement(at.TenantID)))
 }
 
 // checkSplitPoolWorkspace rejects patches that pin a sandbox and its
