@@ -632,6 +632,8 @@ type Run struct {
 	// LinkRunID is the run that emitted the event a trigger started this run for.
 	// CreateRun joins its link chain. It is not stored or serialized.
 	LinkRunID string `json:"-"`
+	// References are what the starting delivery's text cites. CreateRun links the objects the tenant holds.
+	References []RunReference `json:"-"`
 	// InitialMessage is the run's first message. Only a claimed run carries it, and
 	// the scheduling worker sends it when it creates the session.
 	InitialMessage string `json:"-"`
@@ -748,4 +750,6 @@ type RunMessage struct {
 	Sources  []RunSource
 	// LinkRunID is the run that emitted the event behind the message. The run joins its link chain.
 	LinkRunID string
+	// References are what the delivery's text cites.
+	References []RunReference
 }

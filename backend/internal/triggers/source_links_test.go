@@ -7,6 +7,7 @@ import (
 	"time"
 
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
 func TestAlertmanagerObjects(t *testing.T) {
@@ -42,7 +43,7 @@ func TestSourcesFromFields_IgnoresMalformed(t *testing.T) {
 		t.Errorf("got %+v, want none", got)
 	}
 	links := []agentsclient.RunSource{{Kind: "trigger", URL: "https://x.example", Label: "L"}}
-	if got := sourcesFromFields(map[string]string{metaSourceLinks: encodeSourceLinks(links)}); !reflect.DeepEqual(got, links) {
+	if got := sourcesFromFields(map[string]string{metaSourceLinks: encodeJSON(links)}); !reflect.DeepEqual(got, links) {
 		t.Errorf("round trip = %+v, want %+v", got, links)
 	}
 }
@@ -81,12 +82,40 @@ func TestIngest_SlackStartCarriesSourceLink(t *testing.T) {
 func TestJoinRun_SendsSources(t *testing.T) {
 	svc, deps := newTestService(t)
 	links := []agentsclient.RunSource{{Kind: "trigger", URL: "https://x.example/t", Label: "L"}}
-	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{linkRun: "r-0", linkAgent: "a"}, links, nil, nil); err != nil {
+	refs := []agentsclient.RunReference{{Provider: "atlassian", Ref: "KORA-12"}}
+	if err := svc.joinRun(context.Background(), Trigger{ID: "t-1", Name: "n"}, "tok", "run-1", "hello", "d-1", eventChain{linkRun: "r-0", linkAgent: "a"}, runLinks{sources: links, references: refs}, nil, nil); err != nil {
 		t.Fatalf("joinRun: %v", err)
 	}
 	deps.agents.mu.Lock()
 	defer deps.agents.mu.Unlock()
-	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) || deps.agents.messages[0].linkRunID != "r-0" || deps.agents.messages[0].linkAgent != "a" {
+	if len(deps.agents.messages) != 1 || !reflect.DeepEqual(deps.agents.messages[0].sources, links) || deps.agents.messages[0].linkRunID != "r-0" ||
+		deps.agents.messages[0].linkAgent != "a" || !reflect.DeepEqual(deps.agents.messages[0].references, refs) {
 		t.Errorf("messages = %+v, want one carrying %+v", deps.agents.messages, links)
+	}
+}
+
+// A GitHub pull request's branch and title cite a Jira key, which both key-shaped integrations offer.
+func TestDeliveryReferences(t *testing.T) {
+	def, ok := integrations.ByProvider("github")
+	if !ok {
+		t.Fatal("github is not registered")
+	}
+	doc := decodeBody([]byte(`{"pull_request":{"head":{"ref":"feat/KORA-12-retry"},"title":"KORA-12: retry, see KORA-12 and OPS-3"}}`))
+	got := deliveryReferences(def.Events.Adapter(), "pull_request", doc)
+	want := []agentsclient.RunReference{
+		{Provider: "atlassian", Ref: "KORA-12"},
+		{Provider: "plane", Ref: "KORA-12"},
+		{Provider: "atlassian", Ref: "OPS-3"},
+		{Provider: "plane", Ref: "OPS-3"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("references = %+v, want %+v", got, want)
+	}
+	if got := deliveryReferences(&genericAdapter{}, "x", doc); got != nil {
+		t.Errorf("an adapter with no text fields has references %+v", got)
+	}
+	fields := map[string]string{metaSourceRefs: encodeJSON(want)}
+	if got := linksFromFields(fields).references; !reflect.DeepEqual(got, want) {
+		t.Errorf("round trip = %+v", got)
 	}
 }

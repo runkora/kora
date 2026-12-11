@@ -78,7 +78,7 @@ func TestWorkerDispatchCarriesSources(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert delivery: %v", err)
 	}
-	links := encodeSourceLinks([]agentsclient.RunSource{{Kind: "trigger", URL: "https://acme.atlassian.net/browse/KORA-12", Label: "KORA-12",
+	links := encodeJSON([]agentsclient.RunSource{{Kind: "trigger", URL: "https://acme.atlassian.net/browse/KORA-12", Label: "KORA-12",
 		Object: &agentsclient.RunObject{Key: "atlassian:acme.atlassian.net/KORA-12", Kind: "issue", Ref: "KORA-12", Linkable: true}}})
 	svc.admit(fireCtx, trig, "d-1", map[string]string{metaSourceLinks: links})
 	fire.End()

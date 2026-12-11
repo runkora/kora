@@ -113,3 +113,10 @@ func TestWorkItem_Refused(t *testing.T) {
 		}
 	}
 }
+
+func TestReferences(t *testing.T) {
+	got := definition{}.References("fac/FAC-161-retry for FAC-161, ABCDEFGHIJKLM-1 and fac-2")
+	if !reflect.DeepEqual(got, []string{"FAC-161"}) {
+		t.Errorf("References = %v, want FAC-161 once", got)
+	}
+}

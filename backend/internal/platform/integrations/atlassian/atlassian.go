@@ -35,7 +35,7 @@ var (
 func init() {
 	d := definition{}
 	integrations.Register(integrations.Definition{
-		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d, Referencer: d,
 	})
 }
 

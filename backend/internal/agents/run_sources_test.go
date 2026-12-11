@@ -232,3 +232,29 @@ func TestSendMessage_LinkRun(t *testing.T) {
 		t.Errorf("person's link run: err = %v, want ErrInvalidChain", err)
 	}
 }
+
+func TestAuthorizeRunReferences(t *testing.T) {
+	ok := RunReference{Provider: RunSourceProviderAtlassian, Ref: "KORA-12"}
+	tooMany := make([]RunReference, agentsclient.MaxRunReferencesPerRequest+1)
+	for i := range tooMany {
+		tooMany[i] = ok
+	}
+	human := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeHuman, "user-1")
+	for name, tt := range map[string]struct {
+		ctx  context.Context
+		refs []RunReference
+		want error
+	}{
+		"none":             {human, nil, nil},
+		"service":          {serviceCtx(), []RunReference{ok}, nil},
+		"person refused":   {human, []RunReference{ok}, ErrRunSourcesRefused},
+		"too many":         {serviceCtx(), tooMany, ErrRunSourcesInvalid},
+		"no provider":      {serviceCtx(), []RunReference{{Ref: "KORA-1"}}, ErrRunSourcesInvalid},
+		"unknown provider": {serviceCtx(), []RunReference{{Provider: "jira", Ref: "KORA-1"}}, ErrRunSourcesInvalid},
+		"empty ref":        {serviceCtx(), []RunReference{{Provider: RunSourceProviderPlane, Ref: " "}}, ErrRunSourcesInvalid},
+	} {
+		if err := authorizeRunReferences(tt.ctx, tt.refs); !errors.Is(err, tt.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tt.want)
+		}
+	}
+}

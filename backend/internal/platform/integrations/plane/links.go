@@ -38,6 +38,15 @@ func workspaceURL(config map[string]any) (string, error) {
 	return strings.TrimRight(raw, "/"), nil
 }
 
+// workItemReference is a Plane work item key in text: a project identifier of
+// up to 12 uppercase letters and digits, and the item's number.
+var workItemReference = integrations.ReferencePattern(`[A-Z][A-Z0-9]{0,11}-[1-9][0-9]*`)
+
+// References finds Plane work item keys in text, such as FAC-161 in fac/FAC-161-retry.
+func (definition) References(text string) []string {
+	return integrations.MatchReferences(workItemReference, text)
+}
+
 // WorkItem is a Plane work item by its id in the workspace at workspaceURL.
 // ref is its <identifier>-<number>, such as FAC-161, or "" when unknown.
 func WorkItem(workspaceURL, id, ref string) (integrations.Object, bool) {

@@ -59,6 +59,40 @@ func (o RunObject) Provider() string {
 	return p
 }
 
+// RunReference is a short reference to an outside object that a delivery's
+// text cites, such as KORA-12 in a branch name.
+type RunReference struct {
+	Provider RunSourceProvider `json:"provider"`
+	Ref      string            `json:"ref"`
+}
+
+// maxInferredObjects bounds the held objects one request's references link.
+const maxInferredObjects = 3
+
+// authorizeRunReferences validates the references of a start or join request.
+// Like sources, only a SERVICE principal may send them.
+func authorizeRunReferences(ctx context.Context, refs []RunReference) error {
+	if len(refs) == 0 {
+		return nil
+	}
+	claims, ok := token.ClaimsFromContext(ctx)
+	if !ok || claims == nil || claims.Kora.PrincipalType != token.PrincipalTypeService {
+		return ErrRunSourcesRefused
+	}
+	if len(refs) > agentsclient.MaxRunReferencesPerRequest {
+		return fmt.Errorf("%w: at most %d references per request", ErrRunSourcesInvalid, agentsclient.MaxRunReferencesPerRequest)
+	}
+	for i, r := range refs {
+		switch {
+		case r.Provider == "" || !validSourceProvider(r.Provider):
+			return fmt.Errorf("%w: reference %d has unknown provider %q", ErrRunSourcesInvalid, i, r.Provider)
+		case strings.TrimSpace(r.Ref) == "" || utf8.RuneCountInString(r.Ref) > agentsclient.MaxRunObjectRefRunes:
+			return fmt.Errorf("%w: reference %d ref must be 1 to %d characters", ErrRunSourcesInvalid, i, agentsclient.MaxRunObjectRefRunes)
+		}
+	}
+	return nil
+}
+
 // RunSourceOrigin is how kora obtained a source.
 type RunSourceOrigin string
 
