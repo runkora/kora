@@ -43,3 +43,22 @@ func TestRunLinkPublishes(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkOrigin(t *testing.T) {
+	observed := srcPR
+	observed.Origin = RunSourceObserved
+	for _, tt := range []struct {
+		own  []RunSource
+		want RunSourceOrigin
+		ok   bool
+	}{
+		{nil, "", false},
+		{[]RunSource{srcPR, srcRepo}, RunSourceDirect, true},
+		{[]RunSource{observed}, RunSourceObserved, true},
+		{[]RunSource{srcPR, observed}, "", false},
+	} {
+		if got, ok := linkOrigin(tt.own); got != tt.want || ok != tt.ok {
+			t.Errorf("linkOrigin(%+v) = %q, %v, want %q, %v", tt.own, got, ok, tt.want, tt.ok)
+		}
+	}
+}

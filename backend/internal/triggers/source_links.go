@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"net/url"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
 	"github.com/runkora/kora/backend/internal/platform/integrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -154,4 +156,15 @@ func (a *genericAdapter) Objects(_ string, doc any) []integrations.LinkedSource 
 		out = append(out, integrations.LinkedSource{Kind: sourceKindTrigger, URL: link, Label: label})
 	}
 	return out
+}
+
+// sourceSpanAttributes describe the objects of a delivery's sources on a span.
+func sourceSpanAttributes(sources []agentsclient.RunSource) []attribute.KeyValue {
+	var objs []integrations.SpanObject
+	for _, s := range sources {
+		if o := s.Object; o != nil {
+			objs = append(objs, integrations.SpanObject{Key: o.Key, Kind: integrations.ObjectKind(o.Kind), Ref: o.Ref})
+		}
+	}
+	return integrations.SpanAttributes(objs)
 }

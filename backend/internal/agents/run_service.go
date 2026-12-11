@@ -925,6 +925,7 @@ func authorizeRunRecord(ctx context.Context, span trace.Span, sources []RunSourc
 		observability.RecordFailure(span, err, errSpanAuthorizeRunEvent)
 		return nil, err
 	}
+	span.SetAttributes(sourceSpanAttributes(sources)...)
 	return sources, nil
 }
 

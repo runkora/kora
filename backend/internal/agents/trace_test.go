@@ -152,3 +152,21 @@ func TestLinkFailure_StartAndJoinSucceed(t *testing.T) {
 		t.Errorf("SendMessage span status = %+v, want %q", s.Status(), errSpanLinkRun)
 	}
 }
+
+func TestStartRun_SpanCarriesSources(t *testing.T) {
+	rec := spanRecorder()
+	f, repo, _, _ := newTestService(t)
+	at := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+	pr := srcPR
+	pr.Object = &RunObject{Key: "github:github.com/o/r#12", Kind: RunSourcePullRequest, Linkable: true}
+	if _, err := f.run.StartRun(serviceCtx(), StartRunRequest{AgentTypeID: at.ID, TriggerID: "trig-1", Sources: []RunSource{pr}}); err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	attrs := map[string]string{}
+	for _, a := range endedSpan(t, rec, "agents.StartRun").Attributes() {
+		attrs[string(a.Key)] = a.Value.Emit()
+	}
+	if attrs["vcs.change.id"] != "12" || attrs["kora.source.keys"] != `["github:github.com/o/r#12"]` {
+		t.Errorf("StartRun attributes = %v", attrs)
+	}
+}
