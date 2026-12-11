@@ -327,9 +327,9 @@ func TestTriggersLimitReplacementIsAtomicAtTheLimit(t *testing.T) {
 	}
 }
 
-// A declared replacement cancels the stored trigger's waiting fires while its row still exists, so each is
-// recorded as cancelled and none is left for a worker to claim after the swap deleted the row.
-func TestDeclaredReplacementCancelsWaitingFiresBeforeTheSwap(t *testing.T) {
+// A declared replacement cancels the stored trigger's waiting fires once the swap has committed, so each is
+// recorded as cancelled and none is left for a worker to claim.
+func TestDeclaredReplacementCancelsWaitingFiresAfterTheSwap(t *testing.T) {
 	svc, deps := newTestService(t)
 	ctx := context.Background()
 	src := projectedSource(t, deps, "uid-s")
@@ -350,8 +350,11 @@ func TestDeclaredReplacementCancelsWaitingFiresBeforeTheSwap(t *testing.T) {
 	deps.repo.beforeReplace = func(oldID string) { waitingAtSwap = len(deps.repo.pendingFor(oldID)) }
 	mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
 
-	if waitingAtSwap != 0 {
-		t.Errorf("%d fires were still waiting when the row was swapped, want none", waitingAtSwap)
+	if waitingAtSwap == 0 {
+		t.Error("the waiting fires were cancelled before the swap, want after it commits")
+	}
+	if left := len(deps.repo.pendingFor(stored.ID)); left != 0 {
+		t.Errorf("%d fires still waiting after the swap, want none", left)
 	}
 	cancelled := 0
 	for _, id := range ids {
@@ -363,5 +366,33 @@ func TestDeclaredReplacementCancelsWaitingFiresBeforeTheSwap(t *testing.T) {
 	}
 	if cancelled == 0 {
 		t.Error("no waiting fire was recorded as cancelled")
+	}
+}
+
+// A replacement whose swap fails leaves the stored trigger and its waiting fires untouched.
+func TestDeclaredReplacementKeepsWaitingFiresWhenTheSwapFails(t *testing.T) {
+	svc, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	stored, err := deps.repo.GetDeclaredTrigger(ctx, testTenant, "review-on-pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := *stored
+	waiting.Overflow, waiting.MaxParallel, waiting.MaxQueueDepth = OverflowWait, 1, 32
+	enqueue(t, svc, deps, waiting, 3)
+	before := len(deps.repo.pendingFor(stored.ID))
+	if before == 0 {
+		t.Fatal("no fire is waiting")
+	}
+
+	deps.repo.createTriggerErr = errors.New("insert failed")
+	if res, applyErr := deps.triggers.Apply(ctx, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs)); applyErr == nil && res.Outcome == declarative.OutcomeProjected {
+		t.Fatalf("apply = %+v, want the insert failure", res)
+	}
+	if after := len(deps.repo.pendingFor(stored.ID)); after != before {
+		t.Errorf("%d fires waiting after a failed swap, want the %d it had", after, before)
 	}
 }
