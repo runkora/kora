@@ -259,6 +259,7 @@ func TestRegistryLeavesOutAnInvalidPlacement(t *testing.T) {
 }
 
 func TestPlacementRefusal(t *testing.T) {
+	thirty := int64(30)
 	for name, tc := range map[string]struct {
 		p    *declarative.Placement
 		want bool
@@ -268,6 +269,15 @@ func TestPlacementRefusal(t *testing.T) {
 		"key with space":       {&declarative.Placement{NodeSelector: map[string]string{"bad key": "a"}}, true},
 		"key with two slashes": {&declarative.Placement{NodeSelector: map[string]string{"a/b/c": "a"}}, true},
 		"value with space":     {&declarative.Placement{NodeSelector: map[string]string{"pool": "a b"}}, true},
+		"valid tolerations": {&declarative.Placement{Tolerations: []corev1.Toleration{
+			{Key: "pool", Operator: corev1.TolerationOpEqual, Value: "a", Effect: corev1.TaintEffectNoSchedule},
+			{Key: "pool", Operator: corev1.TolerationOpExists},
+			{Key: "pool", Effect: corev1.TaintEffectNoExecute, TolerationSeconds: &thirty},
+		}}, false},
+		"unknown operator":       {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Operator: "Foo"}}}, true},
+		"unknown effect":         {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Effect: "Never"}}}, true},
+		"exists with value":      {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Operator: corev1.TolerationOpExists, Value: "a"}}}, true},
+		"seconds without noexec": {&declarative.Placement{Tolerations: []corev1.Toleration{{Key: "pool", Effect: corev1.TaintEffectNoSchedule, TolerationSeconds: &thirty}}}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := placementRefusal(tc.p) != ""; got != tc.want {

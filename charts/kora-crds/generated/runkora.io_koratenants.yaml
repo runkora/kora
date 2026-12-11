@@ -259,7 +259,8 @@ spec:
                       NodeSelector selects the nodes the tenant's pods may run on. The CRD
                       bounds the size of each key and value; the operator checks that they
                       are valid label keys and values and reports a refusal in the tenant's
-                      PlacementValid condition.
+                      PlacementValid condition. A refusal covers the whole placement, and the
+                      operator checks the tolerations the same way.
                     maxProperties: 32
                     type: object
                     x-kubernetes-validations:
@@ -278,7 +279,8 @@ spec:
                     description: |-
                       Tolerations let the tenant's pods run on tainted nodes. Each one names
                       a key: a toleration with no key would tolerate every taint, including
-                      the taints that reserve nodes for other tenants.
+                      the taints that reserve nodes for other tenants. A key narrows a
+                      toleration to the taints with that key and nothing more.
                     items:
                       description: |-
                         The pod this Toleration is attached to tolerates any taint that matches
