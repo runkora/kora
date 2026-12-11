@@ -524,7 +524,7 @@ On 2026-12-11 the public Rekor v1 log (`rekor.sigstore.dev`) rejected uploads an
 
 *   The release scripts sign charts, images and release assets with a signing config from `cosign signing-config create --with-default-rekor-v2`. The scripts remove Rekor v1 from it. Every cosign signature goes to Rekor v2 and carries a timestamp from Sigstore's timestamp authority.
 *   Verifying a kora signature needs cosign 3 or later. The install guide already states that version. An older cosign or a policy controller without Rekor v2 support cannot verify these signatures.
-*   The provenance attestation still goes to Rekor v1. `actions/attest-build-provenance` signs with public Sigstore for a public repository and has no input to choose the log. When that step fails and Rekor v1 is unreachable, the release ships without `kora-<version>.intoto.jsonl` and logs a warning. Any other attest failure stops the release. Every asset still carries its cosign bundle.
+*   The provenance attestation still goes to Rekor v1. `actions/attest-build-provenance` signs with public Sigstore for a public repository and has no input to choose the log. When that step fails for any reason, the release ships without `kora-<version>.intoto.jsonl` and puts a warning in the job log and summary. Every asset still carries its cosign bundle. The accepted cost: a misconfiguration, such as a lost `attestations: write` permission, also ships without provenance and shows only as that warning.
 *   Each signing call retries after 30, 60 and 120 seconds when an upload is rejected.
 
 ---
