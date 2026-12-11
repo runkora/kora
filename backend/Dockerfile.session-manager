@@ -125,6 +125,13 @@ RUN ARCH=$(uname -m) && \
     mkdir /out && \
     install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex && \
     HOME=/tmp /out/codex debug models --bundled | jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' > /out/models.json
+# The build fails if a model whose shipped entry asks for code mode still gets
+# code mode's exec tool, and not exec_command, from the catalog above.
+RUN slug="$(HOME=/tmp /out/codex debug models --bundled | jq -r '[.models[] | select(.tool_mode != null)][0].slug // empty')" && \
+    if [ -n "$slug" ]; then \
+      HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null | \
+        jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)'; \
+    fi
 
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 # Alpine 3.24, the release the agent-clis stage is built on. Nothing here runs Node.js.
