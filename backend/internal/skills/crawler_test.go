@@ -109,6 +109,43 @@ func TestCrawl_ReadsMissingBlobsOnly(t *testing.T) {
 	}
 }
 
+// evictingBlobs answers HasBlobs from the store and loses the evict blobs
+// before GetBlobs, as Redis can between the two reads.
+type evictingBlobs struct {
+	*memStore
+	evict map[string]bool
+}
+
+func (e evictingBlobs) GetBlobs(ctx context.Context, tenantID string, files []manifestFile) ([]string, []bool, error) {
+	contents, found, err := e.memStore.GetBlobs(ctx, tenantID, files)
+	for i, f := range files {
+		if e.evict[f.SHA] {
+			contents[i], found[i] = "", false
+		}
+	}
+	return contents, found, err
+}
+
+// A held SKILL.md evicted between the check and the read is read again by its
+// SHA, and its skill stays.
+func TestCrawl_RereadsAnEvictedSkillMD(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"}
+	m := testMarketplace(t, "example", "m")
+	store := newMemStore()
+	if _, err := NewCrawler(repo(files), testLimits, discard()).Crawl(context.Background(), m, testSHA, store, 0); err != nil {
+		t.Fatal(err)
+	}
+	next := repo(files)
+	blobs := evictingBlobs{memStore: store, evict: map[string]bool{blobSHA(files["a/SKILL.md"]): true}}
+	list, err := NewCrawler(next, testLimits, discard()).Crawl(context.Background(), m, testSHA, blobs, 0)
+	if err != nil || len(list.Skills) != 1 || list.Skills[0].Content != files["a/SKILL.md"] {
+		t.Fatalf("crawl = %+v, %v, want the skill with its SKILL.md", list.Skills, err)
+	}
+	if want := []string{"a/SKILL.md"}; !slices.Equal(next.fetchedPaths(), want) {
+		t.Errorf("read %v, want %v", next.fetchedPaths(), want)
+	}
+}
+
 // Another tenant's blobs never satisfy a crawl: each tenant reads its own.
 func TestCrawl_TenantBlobsAreNotShared(t *testing.T) {
 	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"})

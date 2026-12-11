@@ -39,6 +39,7 @@ func TestApplyEnvOverrides_GatewayURLs(t *testing.T) {
 	env := map[string]string{
 		"KORA_INFERENCE_GATEWAY_URL": "http://kora-inference-gateway.kora-prod.svc.cluster.local",
 		"KORA_TOOL_GATEWAY_URL":      "http://kora-tool-gateway.kora-prod.svc.cluster.local",
+		"KORA_SKILLS_SERVICE_URL":    "http://kora-skills-service.kora-prod.svc.cluster.local:8098",
 	}
 	if err := applyEnvOverrides(cfg, func(k string) string { return env[k] }); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -48,6 +49,9 @@ func TestApplyEnvOverrides_GatewayURLs(t *testing.T) {
 	}
 	if got, want := cfg.ToolGateway.URL, env["KORA_TOOL_GATEWAY_URL"]; got != want {
 		t.Errorf("ToolGateway.URL = %q, want %q", got, want)
+	}
+	if got, want := cfg.SkillsService.URL, env["KORA_SKILLS_SERVICE_URL"]; got != want {
+		t.Errorf("SkillsService.URL = %q, want %q", got, want)
 	}
 }
 

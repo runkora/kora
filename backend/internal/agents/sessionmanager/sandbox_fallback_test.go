@@ -46,6 +46,7 @@ func sandboxTestController(t *testing.T) (*Controller, string) {
 		registry: reg,
 		logger:   discardLogger(),
 		cfg:      ControllerConfig{WorkspacesBasePath: workspaces, SelfPort: 8090},
+		skills:   newSkillStore(workspaces, nil, discardLogger()),
 	}
 	return c, workspaces
 }
@@ -82,6 +83,7 @@ func controllerWithNotifier(t *testing.T, n Notifier) (*Controller, string) {
 		registry: reg,
 		logger:   discardLogger(),
 		cfg:      ControllerConfig{WorkspacesBasePath: workspaces, SelfPort: 8090},
+		skills:   newSkillStore(workspaces, nil, discardLogger()),
 	}
 	return c, workspaces
 }

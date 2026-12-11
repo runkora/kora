@@ -829,12 +829,12 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 
 // grantAffected reports whether req changes a field compiled into the grant.
 func grantAffected(req UpdateAgentTypeRequest) bool {
-	return req.GrantScopes != nil || req.ModelID != nil || req.Budget != nil || req.Connectivity != nil || req.Connectors != nil || req.MCPTools != nil || req.Environments != nil
+	return req.GrantScopes != nil || req.ModelID != nil || req.Budget != nil || req.Connectivity != nil || req.Connectors != nil || req.MCPTools != nil || req.Environments != nil || req.Bundles != nil
 }
 
 // reconcileGrantIfNeeded re-reconciles the policy-service grant when grant
 // scopes, the model (which drives inference scopes), budget, the connectivity
-// posture, the connectors, or the governed MCP tool grants change (all
+// posture, the connectors, the governed MCP tool grants or the skill bundles change (all
 // compiled into the grant via EffectiveGrantScopes). Runs in background so
 // the update response is not delayed by a policy-service round-trip.
 func (s *AgentTypeService) reconcileGrantIfNeeded(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest, namespace string) {

@@ -18,7 +18,6 @@ import (
 //
 //	skills:{tenant}:epoch                           set while Redis holds the tenant's keys
 //	skills:{tenant}:blob:{blob sha}                 one zstd-compressed file
-//	skills:{tenant}:agent:{agent}:blobs             set of the blob SHAs run resolutions gave the agent
 //	skills:{tenant}:{slug}:head                     marketplaceHead, without TTL
 //	skills:{tenant}:{slug}:summaries:{sha}          []SkillSummary in path order
 //	skills:{tenant}:{slug}:bodies:{sha}             lowercased SKILL.md bodies in summaries order, NUL-separated
@@ -304,45 +303,6 @@ func (c *Cache) Unlock(ctx context.Context, m *Marketplace, sha string) error {
 		return fmt.Errorf("cache unlock: %w: %w", storage.ErrRedisUnavailable, err)
 	}
 	return nil
-}
-
-// RecordAgentBlobs adds shas to the blobs agent of the tenant may read, and
-// gives the set the content TTL.
-func (c *Cache) RecordAgentBlobs(ctx context.Context, tenantID, agent string, shas []string) error {
-	if len(shas) == 0 {
-		return nil
-	}
-	key := tenantKey(tenantID, "agent", agent, "blobs")
-	members := make([]any, len(shas))
-	for i, sha := range shas {
-		members[i] = sha
-	}
-	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.SAdd(ctx, key, members...)
-		p.PExpire(ctx, key, contentTTL)
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("cache record %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	return nil
-}
-
-// AgentHasBlobs reports which of shas a run resolution gave agent of the tenant.
-func (c *Cache) AgentHasBlobs(ctx context.Context, tenantID, agent string, shas []string) ([]bool, error) {
-	if len(shas) == 0 {
-		return nil, nil
-	}
-	key := tenantKey(tenantID, "agent", agent, "blobs")
-	members := make([]any, len(shas))
-	for i, sha := range shas {
-		members[i] = sha
-	}
-	got, err := c.redis.Client().SMIsMember(ctx, key, members...).Result()
-	if err != nil {
-		return nil, fmt.Errorf("cache check %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	return got, nil
 }
 
 // MarkEpoch sets the tenant's epoch and reports whether it was missing, which

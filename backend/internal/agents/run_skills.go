@@ -20,7 +20,7 @@ import (
 // runSkillResolver resolves an agent's bundles to the skills a run starts with.
 // The skills-service client implements it.
 type runSkillResolver interface {
-	ResolveRunSkills(ctx context.Context, tenantID, agent string, bundles []string) (skillsclient.RunSkills, error)
+	ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (skillsclient.RunSkills, error)
 }
 
 // SetSkillResolver starts each run with the skills of its agent's bundles.
@@ -53,7 +53,7 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 	if s.skills == nil || len(at.Bundles) == 0 {
 		return out
 	}
-	resolved, err := s.skills.ResolveRunSkills(ctx, at.TenantID, at.Slug, at.Bundles)
+	resolved, err := s.skills.ResolveRunSkills(ctx, at.TenantID, at.Bundles)
 	if err != nil {
 		s.logger.Warn(ctx, "skill resolution failed, the run starts with its agent's last skills",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
@@ -66,7 +66,8 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 	names := map[string]bool{}
 	for i, skill := range resolved.Skills {
 		if skill.Error == "" {
-			deliver := sessionmanager.SessionSkill{Name: skill.Name, Marketplace: skill.Marketplace, Path: skill.Path, Commit: skill.Commit, Files: sessionFiles(skill.Files)}
+			deliver := sessionmanager.SessionSkill{Name: skill.Name, Marketplace: skill.Marketplace, Path: skill.Path, Commit: skill.Commit,
+				Bundles: skill.Bundles, Files: sessionFiles(skill.Files)}
 			if skill.Error = skillRejection(deliver, names); skill.Error == "" {
 				names[skill.Name] = true
 				skill.Digest = manifestDigest(deliver.Files)

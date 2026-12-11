@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -116,14 +117,29 @@ func isTriggerFireScope(scope string) bool {
 	return err == nil && parsed.String() == id
 }
 
+// bundleSlug is a skill bundle slug: a DNS label, as skills-service requires.
+var bundleSlug = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// isBundleUseScope reports whether scope is skills:bundle:<slug>:use. Bundle
+// slugs are tenant data, so the vocabulary holds only skills:bundle:use and
+// grants accept the per-bundle form by shape, as per-trigger fire scopes.
+func isBundleUseScope(scope string) bool {
+	rest, ok := strings.CutPrefix(scope, "skills:bundle:")
+	if !ok {
+		return false
+	}
+	slug, ok := strings.CutSuffix(rest, ":use")
+	return ok && bundleSlug.MatchString(slug)
+}
+
 // validateScopes checks every scope against the vocabulary. A resource-qualified
 // connection scope is valid when its unqualified base is in the vocabulary.
-// For a grant, per-host egress and per-trigger fire scopes name data and are
-// checked by shape (ADR 2026-06-06, Amendment 2026-06-07). A role accepts them
-// only when registered in the vocabulary, as egress:connect is.
+// For a grant, per-host egress, per-trigger fire and per-bundle use scopes name
+// data and are checked by shape (ADR 2026-06-06, Amendment 2026-06-07). A role
+// accepts them only when registered in the vocabulary, as egress:connect is.
 func validateScopes(ctx context.Context, exists func(context.Context, string) (bool, error), scopes []string, grant bool) error {
 	for _, scope := range scopes {
-		if grant && (isStructurallyValidEgressScope(scope) || isTriggerFireScope(scope)) {
+		if grant && (isStructurallyValidEgressScope(scope) || isTriggerFireScope(scope) || isBundleUseScope(scope)) {
 			continue
 		}
 		ok, err := exists(ctx, scope)

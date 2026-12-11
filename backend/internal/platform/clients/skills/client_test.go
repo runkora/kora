@@ -50,31 +50,40 @@ func TestResolveRunSkills(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
-	got, err := c.ResolveRunSkills(context.Background(), "example", "review-bot", []string{"a"})
+	got, err := c.ResolveRunSkills(context.Background(), "example", []string{"a"})
 	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files[0].SHA != "s" || got.Bundles[0].Skills[0].Path != "p" {
 		t.Fatalf("ResolveRunSkills = %+v, %v", got, err)
 	}
-	if gotBody["tenant_id"] != "example" || gotBody["agent"] != "review-bot" {
+	if gotBody["tenant_id"] != "example" || gotBody["agent"] != nil {
 		t.Errorf("body = %v", gotBody)
 	}
 }
 
-// FetchBlobs sends no credential without a token source: on an agent pod the
-// identity-proxy adds it.
+// FetchBlobs sends no credential without a token source, under the run's
+// path: on an agent pod the identity-proxy adds the token and delegation.
 func TestFetchBlobs(t *testing.T) {
 	var auth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/internal/v1/blobs" {
+		switch {
+		case r.Method != http.MethodPost:
 			http.NotFound(w, r)
-			return
+		case r.URL.Path == "/run/denied/internal/v1/blobs":
+			w.WriteHeader(http.StatusForbidden)
+		case r.URL.Path == "/run/run-1/internal/v1/blobs":
+			auth = r.Header.Get("Authorization")
+			_, _ = io.WriteString(w, `{"blobs":{"s":"x"}}`)
+		default:
+			http.NotFound(w, r)
 		}
-		auth = r.Header.Get("Authorization")
-		_, _ = io.WriteString(w, `{"blobs":{"s":"x"}}`)
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, nil, logging.NewLoggerWithOutput(io.Discard))
-	got, err := c.FetchBlobs(context.Background(), BlobsRequest{Skills: []BlobSkill{{Marketplace: "m", Commit: "c", Path: "p", SHAs: []string{"s"}}}})
+	req := BlobsRequest{Bundles: []string{"a"}, Skills: []BlobSkill{{Marketplace: "m", Commit: "c", Path: "p", SHAs: []string{"s"}}}}
+	got, err := c.FetchBlobs(context.Background(), "run-1", req)
 	if err != nil || got["s"] != "x" || auth != "" {
 		t.Errorf("FetchBlobs = %v, %v, Authorization %q", got, err, auth)
+	}
+	if _, err := c.FetchBlobs(context.Background(), "denied", req); !errors.Is(err, ErrBundleForbidden) {
+		t.Errorf("403 = %v, want ErrBundleForbidden", err)
 	}
 }

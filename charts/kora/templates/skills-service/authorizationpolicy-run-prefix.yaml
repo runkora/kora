@@ -1,0 +1,26 @@
+{{- if .Values.platform.spiffe.enabled }}
+{{- /*
+Refuses run-prefixed paths other than the blob route, which session-manager
+calls under the run's path so the identity-proxy attaches its delegation.
+Path rules for unprefixed paths do not match a prefixed request.
+StripRunPrefix refuses encoded run paths.
+*/}}
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: kora-skills-service-run-prefix
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.skillsService.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kora.skillsService.selectorLabels" . | nindent 6 }}
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            ports: ["8098"]
+            paths: ["/run/*"]
+            notPaths: ["/run/{*}/internal/v1/blobs"]
+{{- end }}

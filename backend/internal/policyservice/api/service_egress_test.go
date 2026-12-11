@@ -82,6 +82,22 @@ func TestQualifiedConnectionScopeBase(t *testing.T) {
 	}
 }
 
+// The grant path accepts a per-bundle use scope whose slug is a DNS label.
+func TestIsBundleUseScope(t *testing.T) {
+	for scope, want := range map[string]bool{
+		"skills:bundle:pdf-tools:use": true,
+		"skills:bundle:use":           false,
+		"skills:bundle:PDF:use":       false,
+		"skills:bundle:a:b:use":       false,
+		"skills:bundle:pdf:read":      false,
+		"skills:bundles:pdf:use":      false,
+	} {
+		if got := isBundleUseScope(scope); got != want {
+			t.Errorf("isBundleUseScope(%q) = %v, want %v", scope, got, want)
+		}
+	}
+}
+
 // TestIsTriggerFireScope locks grant-path acceptance of per-trigger fire scopes.
 // Trigger ids are canonical UUIDs, so anything else is refused.
 func TestIsTriggerFireScope(t *testing.T) {

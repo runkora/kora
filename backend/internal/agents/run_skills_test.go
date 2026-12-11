@@ -17,11 +17,10 @@ type fakeSkillResolver struct {
 	res     skillsclient.RunSkills
 	err     error
 	bundles []string
-	agent   string
 }
 
-func (f *fakeSkillResolver) ResolveRunSkills(_ context.Context, _, agent string, bundles []string) (skillsclient.RunSkills, error) {
-	f.bundles, f.agent = bundles, agent
+func (f *fakeSkillResolver) ResolveRunSkills(_ context.Context, _ string, bundles []string) (skillsclient.RunSkills, error) {
+	f.bundles = bundles
 	return f.res, f.err
 }
 
@@ -63,11 +62,12 @@ func TestStartClaimed_DeliversSkills(t *testing.T) {
 		t.Fatalf("sessions = %d", len(sm.sessions))
 	}
 	got := sm.sessions[0].Skills
-	if len(got) != 1 || got[0].Name != "pdf" || got[0].Commit != "c1" || got[0].Path != "skills/pdf" || len(got[0].Files) != 2 || !got[0].Files[1].Executable || sm.sessions[0].SkillsUnavailable {
-		t.Errorf("session skills = %+v, want only the delivered pdf's manifest", got)
+	if len(got) != 1 || got[0].Name != "pdf" || got[0].Commit != "c1" || got[0].Path != "skills/pdf" || len(got[0].Files) != 2 || !got[0].Files[1].Executable ||
+		!slices.Equal(got[0].Bundles, []string{"review"}) || sm.sessions[0].SkillsUnavailable {
+		t.Errorf("session skills = %+v, want only the delivered pdf's manifest and bundles", got)
 	}
-	if !slices.Equal(resolver.bundles, []string{"review"}) || resolver.agent != repo.agentTypes["at-1"].Slug {
-		t.Errorf("resolved bundles = %v for agent %q, want the agent's slug", resolver.bundles, resolver.agent)
+	if !slices.Equal(resolver.bundles, []string{"review"}) {
+		t.Errorf("resolved bundles = %v, want the agent's", resolver.bundles)
 	}
 	stored := repo.runs[run.ID]
 	var record skillsclient.RunSkills

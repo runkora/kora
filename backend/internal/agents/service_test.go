@@ -110,6 +110,18 @@ func TestMCPToolScopes(t *testing.T) {
 	}
 }
 
+// Each assigned bundle compiles to its use scope in the agent's grant.
+func TestBundleScopes(t *testing.T) {
+	at := AgentType{GrantScopes: []string{"agents:types:read"}, Bundles: []string{"docs", "review"}}
+	want := []string{"skills:bundle:docs:use", "skills:bundle:review:use"}
+	if got := at.BundleScopes(); !slices.Equal(got, want) {
+		t.Errorf("BundleScopes = %v, want %v", got, want)
+	}
+	if got := at.EffectiveGrantScopes(); !slices.Equal(got, append([]string{"agents:types:read"}, want...)) {
+		t.Errorf("EffectiveGrantScopes = %v, want the grant scopes then the bundle scopes", got)
+	}
+}
+
 func TestCreateAgentType_DerivesInferenceScopesFromModel(t *testing.T) {
 	svc, _, _, _ := newTestService(t)
 	model := "anthropic/claude-sonnet-4-6"

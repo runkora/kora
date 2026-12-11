@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"reflect"
 	"slices"
 	"sync"
@@ -978,8 +979,11 @@ func TestService_TenantBudget(t *testing.T) {
 		t.Fatal("the head records no bytes")
 	}
 	svc.tenantBytes = size + size/2
-	if _, err := listOne(ctx, svc, "example", "b", "", 0, 10); !errors.Is(err, ErrGitHubFailure) {
-		t.Errorf("second Marketplace past the budget = %v, want ErrGitHubFailure", err)
+	for range 2 {
+		_, err := listOne(ctx, svc, "example", "b", "", 0, 10)
+		if !errors.Is(err, ErrMarketplaceTooLarge) || apiError(err).StatusCode != http.StatusInsufficientStorage {
+			t.Errorf("second Marketplace past the budget = %v, want ErrMarketplaceTooLarge as 507", err)
+		}
 	}
 	if _, ok := store.heads[cacheKey(b, "head")]; ok {
 		t.Error("a commit past the budget was stored")
@@ -1000,18 +1004,23 @@ func TestService_TenantBudget(t *testing.T) {
 }
 
 // A new commit shortens the life of the blobs only the commit it replaced
-// holds, and keeps the ones both hold.
+// holds, and keeps the ones it or another Marketplace of the tenant serves.
 func TestService_NewCommitSupersedesTheOld(t *testing.T) {
 	ctx := context.Background()
-	m := testMarketplace(t, "example", "team-skills")
-	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m)
+	m, sibling := testMarketplace(t, "example", "team-skills"), testMarketplace(t, "example", "more-skills")
+	svc, _, store := newServiceFor(sampleRepo(), time.Minute, m, sibling)
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	kept := manifestFile{SkillFileInfo: SkillFileInfo{Path: "kept.md"}, SHA: "kept"}
+	siblingHead := marketplaceHead{Source: sibling.source(), SHA: testSHA, SyncedAt: time.Now(), Limits: testLimits}
+	if err := store.SetCommit(ctx, sibling, siblingHead, []SkillSummary{{Path: "skills/x"}}, []string{""}, []skillManifest{{Files: []manifestFile{kept}}}); err != nil {
 		t.Fatal(err)
 	}
 	store.moveCommit(m, otherSHA)
 	store.mu.Lock()
 	old := store.manifests[cacheKey(m, "skill", otherSHA, "skills/pdf")]
-	old.Files = append(slices.Clone(old.Files), manifestFile{SkillFileInfo: SkillFileInfo{Path: "gone.md"}, SHA: "gone"})
+	old.Files = append(slices.Clone(old.Files), manifestFile{SkillFileInfo: SkillFileInfo{Path: "gone.md"}, SHA: "gone"}, kept)
 	store.manifests[cacheKey(m, "skill", otherSHA, "skills/pdf")] = old
 	store.mu.Unlock()
 	store.expire(m, func(*marketplaceHead) {})
@@ -1045,21 +1054,33 @@ func TestService_IngestLock(t *testing.T) {
 		t.Errorf("head = %s, want the previous commit kept", h.SHA)
 	}
 
+	// The winner stores its head while this replica waits.
 	fresh, freshCrawler, _ := newServiceFor(sampleRepo(), time.Minute, m)
 	fresh.cache = store
 	store.mu.Lock()
 	delete(store.heads, cacheKey(m, "head"))
 	store.mu.Unlock()
-	go func() {
-		time.Sleep(2 * lockWait)
-		list := skillList{marketplaceHead: marketplaceHead{Source: m.source(), SHA: testSHA}}
-		_ = store.SetCommit(ctx, m, list.marketplaceHead, nil, nil, nil)
-	}()
-	if _, err := fresh.serve(ctx, m); err != nil && !errors.Is(err, ErrGitHubFailure) {
-		t.Fatalf("waiting replica = %v", err)
+	store.lostLock = func() {
+		store.lostLock = nil
+		_ = store.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, nil, nil, nil)
 	}
-	if freshCrawler.crawls != 0 {
-		t.Errorf("waiting replica crawled %d times, want it to take the winner's head", freshCrawler.crawls)
+	if sv, err := fresh.serve(ctx, m); err != nil || sv.head.SHA != testSHA || freshCrawler.crawls != 0 {
+		t.Errorf("waiting replica = %s, %v after %d crawls, want the winner's head and no crawl", sv.head.SHA, err, freshCrawler.crawls)
+	}
+
+	// The winner gives up the lock without a head: the waiting replica crawls.
+	gaveUp, gaveUpCrawler, _ := newServiceFor(sampleRepo(), time.Minute, m)
+	gaveUp.cache = store
+	store.mu.Lock()
+	delete(store.heads, cacheKey(m, "head"))
+	store.locks[cacheKey(m, "lock", testSHA)] = true
+	store.mu.Unlock()
+	store.lostLock = func() {
+		store.lostLock = nil
+		_ = store.Unlock(ctx, m, testSHA)
+	}
+	if sv, err := gaveUp.serve(ctx, m); err != nil || sv.head.SHA != testSHA || gaveUpCrawler.crawls != 1 {
+		t.Errorf("after the holder gave up = %s, %v after %d crawls, want one crawl", sv.head.SHA, err, gaveUpCrawler.crawls)
 	}
 }
 
