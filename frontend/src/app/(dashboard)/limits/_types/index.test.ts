@@ -48,6 +48,11 @@ describe('usagePercent', () => {
 });
 
 describe('toConfiguredRows', () => {
+  it('says "request" for a rate of one', () => {
+    expect(toConfiguredRows({ requestsPerMinute: 1 })[0]?.value).toBe('1 request per minute');
+    expect(toConfiguredRows({ requestsPerMinute: 2 })[0]?.value).toBe('2 requests per minute');
+  });
+
   it('returns no rows when neither value is set', () => {
     expect(toConfiguredRows({})).toEqual([]);
     expect(toConfiguredRows({ sandboxSize: {} })).toEqual([]);

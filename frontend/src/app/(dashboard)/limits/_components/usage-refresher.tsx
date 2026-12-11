@@ -7,9 +7,7 @@
 
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-
-/** How often the route reloads its usage. The backend reporter writes about every 15 seconds. */
-export const USAGE_REFRESH_MS = 30_000;
+import { USAGE_REFRESH_MS } from '../constants';
 
 export function UsageRefresher({ intervalMs = USAGE_REFRESH_MS }: { intervalMs?: number }) {
   const router = useRouter();

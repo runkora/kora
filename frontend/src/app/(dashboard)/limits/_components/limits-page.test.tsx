@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@runkora/test-utils';
+import { USAGE_REFRESH_MS, USAGE_REPORT_MS } from '../constants';
 import { LimitsPage } from './limits-page';
 import { MOCK_CONFIGURED, MOCK_USAGE } from './limits-mock-data';
 
@@ -91,6 +92,31 @@ describe('LimitsPage', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the tenant limits');
     expect(screen.queryByText('No usage to show')).not.toBeInTheDocument();
+  });
+
+  it('states the refresh and report intervals from their constants', () => {
+    renderWithProviders(<LimitsPage usage={{}} configured={{}} error={null} />);
+    expect(
+      screen.getByText(
+        new RegExp(
+          `refreshed every ${USAGE_REFRESH_MS / 1000} seconds.*lag by up to ${USAGE_REPORT_MS / 1000} seconds`,
+        ),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a note beside the counts when a refresh failed', () => {
+    renderWithProviders(
+      <LimitsPage
+        usage={MOCK_USAGE}
+        configured={MOCK_CONFIGURED}
+        error={null}
+        refreshError="Could not load the tenant limits. Try again."
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Could not load the tenant limits');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('8 / 10')).toBeInTheDocument();
   });
 
   it('offers no way to change a limit', () => {
