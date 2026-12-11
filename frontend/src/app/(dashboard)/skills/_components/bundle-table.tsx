@@ -5,7 +5,7 @@
 import { useRouter } from 'next/navigation';
 import { Button, DataTable, EmptyState, Icon, Stack, Text, TruncatingBadge } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
-import { ClampedList } from '@runkora/components';
+import { ClampedList, ManagedInGitBadge } from '@runkora/components';
 import { relativeTime } from '@runkora/lib/relative-time';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { BundleSkill } from '@runkora/shared/api';
@@ -46,19 +46,20 @@ function columns(open: (b: BundleRow) => void): DataTableColumn<BundleRow>[] {
       sortable: true,
       sortAccessor: (b) => b.name,
       cell: (b) => (
-        <Stack gap="none" minWidth="none">
-          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-            <Text as="span" size="supporting" weight="emphasis" truncate>
-              {b.name}
-            </Text>
-            {isDeclared(b) && (
-              <Icon name="git-branch" size="2xs" color="subtle" label="Managed in git" />
-            )}
-          </Stack>
-          {b.description && (
-            <Text as="span" size="caption" color="muted" truncate>
-              {b.description}
-            </Text>
+        <Stack gap="tight" minWidth="none">
+          <Text as="span" size="supporting" weight="emphasis" truncate>
+            {b.name}
+          </Text>
+          {/* The badge leads the second line, so the name keeps the row's full width. */}
+          {(isDeclared(b) || b.description) && (
+            <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+              {isDeclared(b) && <ManagedInGitBadge repository={b.repository} />}
+              {b.description && (
+                <Text as="span" size="caption" color="muted" truncate>
+                  {b.description}
+                </Text>
+              )}
+            </Stack>
           )}
         </Stack>
       ),

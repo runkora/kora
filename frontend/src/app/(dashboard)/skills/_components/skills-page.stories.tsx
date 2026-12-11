@@ -1,7 +1,7 @@
 /** @tier 3 — skills-scoped. The Skills overview in each of its states, fetching later pages through the mocked BFF. */
 
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import type { MockRequest } from '@runkora/storybook/mock-api';
 import { BUNDLE_FIXTURES, bundlesPage } from './bundle-story-fixtures';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
@@ -57,7 +57,15 @@ const BUNDLES_TAB = {
 
 export const AllMarketplaces: Story = {};
 
-export const Bundles: Story = { parameters: BUNDLES_TAB };
+/** Office documents is declared in git: its row carries the managed-in-git badge with its repository. */
+export const Bundles: Story = {
+  parameters: BUNDLES_TAB,
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByText('Managed by github.com/example-org/kora-config'),
+    ).toBeVisible();
+  },
+};
 
 export const BundlesEmpty: Story = { parameters: BUNDLES_TAB, args: { initialBundles: [] } };
 
