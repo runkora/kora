@@ -33,8 +33,7 @@ func Level(used, max int64) int32 {
 		return percent(Levels[len(Levels)-1])
 	}
 	for i := len(Levels) - 1; i >= 0; i-- {
-		// Integer arithmetic keeps the test exact: use*100 >= level*max.
-		if used*100 >= int64(Levels[i])*max {
+		if atLevel(used, Levels[i], max) {
 			return percent(Levels[i])
 		}
 	}

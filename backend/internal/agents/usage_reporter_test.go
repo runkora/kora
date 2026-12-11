@@ -71,6 +71,10 @@ type fakeStatus struct {
 	reads   int
 	patches []usagePatch
 	patch   error
+	// failOnly limits readErr and patch to one tenant when it is set.
+	failOnly string
+	// readBlock and patchBlock make a call wait until its context ends, as a hung API call does.
+	readBlock, patchBlock bool
 }
 
 type usagePatch struct {
@@ -79,17 +83,34 @@ type usagePatch struct {
 	remove []string
 }
 
-func (f *fakeStatus) TenantUsage(_ context.Context, id string) (map[string]limits.Usage, error) {
+func (f *fakeStatus) TenantUsage(ctx context.Context, id string) (map[string]limits.Usage, error) {
+	f.mu.Lock()
+	f.reads++
+	block := f.readBlock
+	f.mu.Unlock()
+	if block {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.reads++
+	if f.failOnly != "" && f.failOnly != id {
+		return f.usage[id], nil
+	}
 	return f.usage[id], f.readErr
 }
 
-func (f *fakeStatus) PatchTenantUsage(_ context.Context, id string, set map[string]limits.Usage, remove []string) error {
+func (f *fakeStatus) PatchTenantUsage(ctx context.Context, id string, set map[string]limits.Usage, remove []string) error {
+	f.mu.Lock()
+	block := f.patchBlock
+	f.mu.Unlock()
+	if block {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.patch != nil {
+	if f.patch != nil && (f.failOnly == "" || f.failOnly == id) {
 		return f.patch
 	}
 	f.patches = append(f.patches, usagePatch{id, set, remove})
@@ -247,6 +268,15 @@ func TestUsageReporterRemovesKeysOfLimitsNoLongerSet(t *testing.T) {
 	if got := f.status.usage["acme"]; len(got) != 0 {
 		t.Errorf("status usage = %+v, want empty", got)
 	}
+	// One more pass reads the empty status and notes it. After that the tenant is not read within the heartbeat.
+	f.now = f.now.Add(time.Second)
+	f.pass()
+	reads := f.status.reads
+	f.now = f.now.Add(time.Second)
+	f.pass()
+	if f.status.reads != reads {
+		t.Errorf("status reads grew from %d to %d, want the tenant left unread within the heartbeat", reads, f.status.reads)
+	}
 }
 
 func TestUsageReporterLeavesTenantWithoutLimitsAlone(t *testing.T) {
@@ -289,6 +319,8 @@ func TestUsageReporterRemovesAStaleEntryOfATenantItHasNotSeen(t *testing.T) {
 	}
 }
 
+// A tenant whose status cannot be read or patched is logged, and the other tenant of the pass is still
+// reported.
 func TestUsageReporterFailuresDoNotStopThePass(t *testing.T) {
 	registry := usageRegistry{
 		"a-broken": {Agents: new(int32(10))},
@@ -296,22 +328,35 @@ func TestUsageReporterFailuresDoNotStopThePass(t *testing.T) {
 	}
 	f := newReporter(t, registry)
 	f.counts.n[limits.Agents] = 1
+	written := func() []string {
+		var out []string
+		for _, p := range f.status.patches {
+			out = append(out, p.tenant)
+		}
+		slices.Sort(out)
+		return out
+	}
 
-	// A status that cannot be read skips that tenant and goes on.
+	f.status.failOnly = "a-broken"
 	f.status.readErr = errors.New("api down")
 	f.pass()
-	if len(f.status.patches) != 0 {
-		t.Fatalf("patches = %d, want none while the status cannot be read", len(f.status.patches))
+	if got := written(); !slices.Equal(got, []string{"b-ok"}) {
+		t.Fatalf("written = %v, want only b-ok while a-broken cannot be read", got)
 	}
 	f.status.readErr = nil
 
-	// A failed patch is logged, and the next tenant is still written.
+	f.now = f.now.Add(usageHeartbeat)
 	f.status.patch = errors.New("forbidden")
 	f.pass()
+	if got := written(); !slices.Equal(got, []string{"b-ok", "b-ok"}) {
+		t.Fatalf("written = %v, want b-ok written again while the patch of a-broken fails", got)
+	}
+
 	f.status.patch = nil
+	f.now = f.now.Add(usageHeartbeat)
 	f.pass()
-	if len(f.status.patches) != 2 {
-		t.Errorf("patches = %d, want both tenants written once the patch works", len(f.status.patches))
+	if got := written(); !slices.Equal(got, []string{"a-broken", "b-ok", "b-ok", "b-ok"}) {
+		t.Errorf("written = %v, want a-broken written once its patch works", got)
 	}
 }
 
@@ -399,5 +444,46 @@ func TestUsageReporterSlowSourceDoesNotDelayOtherTenants(t *testing.T) {
 	}
 	if _, ok := f.status.usage["healthy"][limits.Agents]; !ok {
 		t.Errorf("usage = %+v, want the healthy tenant written", f.status.usage)
+	}
+}
+
+// The limits of one tenant are counted at the same time, so dead count sources cost the tenant one timeout.
+// The barrier releases only when every count of the tenant waits together, so a serial reporter would hold
+// the first count until its deadline and never reach the peak.
+func TestUsageReporterCountsATenantsLimitsConcurrently(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(5)), Triggers: new(int32(5)), Roles: new(int32(5))}})
+	barrier := newBarrierCount(3)
+	for _, name := range []string{limits.Agents, limits.Triggers, limits.Roles} {
+		f.reporter.counters[name] = barrier.count
+	}
+	f.reporter.countTimeout = 30 * time.Second
+
+	f.pass()
+
+	if barrier.peak != 3 {
+		t.Errorf("%d counts of one tenant waited at once, want 3", barrier.peak)
+	}
+}
+
+// A status read or patch that never answers ends at its deadline, fails that tenant for the pass and leaves
+// the other tenant reported. The fake blocks until its context ends, so the test sets no clock bound: a call
+// without a deadline would never return.
+func TestUsageReporterBoundsTheStatusCalls(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hang func(*fakeStatus)
+	}{
+		{"read", func(s *fakeStatus) { s.readBlock = true }},
+		{"patch", func(s *fakeStatus) { s.patchBlock = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(5))}})
+			f.reporter.statusTimeout = 20 * time.Millisecond
+			tc.hang(f.status)
+			f.pass()
+			if len(f.status.patches) != 0 {
+				t.Errorf("patches = %+v, want none from a hung status call", f.status.patches)
+			}
+		})
 	}
 }
