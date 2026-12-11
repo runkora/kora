@@ -89,7 +89,7 @@ Weights and limits reach the query as `unnest` arrays built from the registry. A
 
 A claim charges the tenant at claim time. `ReleaseRunClaim` (`backend/internal/agents`) keeps its claim-token check and `not_before` delay and takes the weight of the run's tenant as a parameter, passed by the scheduler from the registry. The same statement subtracts the stride of that weight from `vtime` and clamps the result at V. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error.
 
-A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents`). A tenant that cannot be placed ranks behind the tenants that can.
+A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents/run_claim.go`). A tenant that cannot be placed ranks behind the tenants that can.
 
 #### Unplaced Charge Cap
 

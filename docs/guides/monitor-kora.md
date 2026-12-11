@@ -66,8 +66,11 @@ The kora operator has no ServiceMonitor. It serves controller metrics on port 80
 | `kora_agents_wake_bound_duration_seconds` | Time from the bind of a cold agent's pool pod to its first successful bound check |
 | `kora_agents_wake_first_model_event_duration_seconds` | Time from the start of a cold wake to the run's first model event |
 | `kora_agents_bind_refused_total` | Pool pod binds that the API server refused as forbidden or invalid |
+| `kora_agents_claim_skipped_total` | Scheduler ticks that claimed nothing because the claim lock stayed busy |
 
 When `kora_agents_bind_refused_total` rises, check the `kora-agent-bind` and `kora-agents-pod-updates` ValidatingAdmissionPolicies.
+
+When `kora_agents_claim_skipped_total` rises steadily, queued runs are not starting. Look for a transaction that holds the claim lock.
 
 Policy decisions are not metrics yet. They are in the logs, traces and the console.
 

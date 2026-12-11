@@ -24,18 +24,59 @@ type claimTenant struct {
 }
 
 // claimFixture creates n tenants derived from the test's tenant, each with an agent type, and parks every
-// other tenant's queued runs and claim state. Runs of the tenants it creates are cleaned with the tenant.
+// other tenant's queued runs and claim state until the test ends. Runs of the tenants it creates are cleaned
+// with the tenant.
 func claimFixture(t *testing.T, n int) (*PostgresRepository, []claimTenant) {
 	t.Helper()
 	r, base := testRunRepo(t)
 	ctx := context.Background()
-	if _, err := r.pool.Exec(ctx, `UPDATE runs SET not_before = now() + interval '1 day'
-		WHERE state = 'pending' AND claimed_at IS NULL AND tenant_id NOT LIKE $1`, base+"%"); err != nil {
+	// The runs and rows set aside are put back when the test ends, so other tests that share the database
+	// see them as they were.
+	var parked []string
+	rows, err := r.pool.Query(ctx, `UPDATE runs SET not_before = now() + interval '1 day'
+		WHERE state = 'pending' AND claimed_at IS NULL AND tenant_id NOT LIKE $1 RETURNING id`, base+"%")
+	if err != nil {
 		t.Fatalf("park foreign runs: %v", err)
 	}
-	if _, err := r.pool.Exec(ctx, `DELETE FROM tenant_claim_state WHERE tenant_id NOT LIKE $1`, base+"%"); err != nil {
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		parked = append(parked, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	type stateRow struct {
+		tenant    string
+		vtime     int64
+		updatedAt time.Time
+	}
+	var saved []stateRow
+	rows, err = r.pool.Query(ctx, `DELETE FROM tenant_claim_state WHERE tenant_id NOT LIKE $1 RETURNING tenant_id, vtime, updated_at`, base+"%")
+	if err != nil {
 		t.Fatalf("clear foreign claim state: %v", err)
 	}
+	for rows.Next() {
+		var sr stateRow
+		if err := rows.Scan(&sr.tenant, &sr.vtime, &sr.updatedAt); err != nil {
+			t.Fatal(err)
+		}
+		saved = append(saved, sr)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `UPDATE runs SET not_before = not_before - interval '1 day' WHERE id = ANY($1)`, parked)
+		for _, sr := range saved {
+			_, _ = r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime, updated_at) VALUES ($1, $2, $3)
+				ON CONFLICT (tenant_id) DO NOTHING`, sr.tenant, sr.vtime, sr.updatedAt)
+		}
+	})
 	tenants := make([]claimTenant, n)
 	for i := range tenants {
 		id := base
@@ -314,7 +355,7 @@ func TestPostgres_ClaimStaleRowReturningTenantAlternates(t *testing.T) {
 		got = append(got, claimOne(t, r, nil))
 	}
 	for i := 1; i < len(got); i++ {
-		if got[i] == got[i-1] && i > 1 {
+		if got[i] == got[i-1] {
 			t.Fatalf("claims %v: tenants must alternate, not run in bursts", got)
 		}
 	}
@@ -512,8 +553,13 @@ func TestPostgres_UnplacedTenantDoesNotMonopolizeClaims(t *testing.T) {
 			}
 			// The kept charge is capped, so a recovered tenant owes the others a bounded number of claims.
 			clock := claimVTime(t, r, "")
-			if v := claimVTime(t, r, stuck.id); v > clock+tc.wantCap*strideUnit {
+			v := claimVTime(t, r, stuck.id)
+			if v > clock+tc.wantCap*strideUnit {
 				t.Fatalf("vtime %d is more than %d strides over the clock %d", v, tc.wantCap, clock)
+			}
+			// A refund would clamp the tenant to the clock, so a vtime above it shows the charge was kept.
+			if v <= clock {
+				t.Fatalf("vtime %d is not above the clock %d: the unplaced claims were refunded", v, clock)
 			}
 		})
 	}
@@ -536,5 +582,25 @@ func TestPostgres_ClaimSkipsTenantWithLimitZero(t *testing.T) {
 		if run.TenantID != tenants[1].id {
 			t.Fatalf("claimed a run of %q, the tenant at limit 0", run.TenantID)
 		}
+	}
+}
+
+// A claim that cannot take the claim lock within its wait claims nothing and reports errClaimLockBusy, so the
+// scheduler can count the skipped tick.
+func TestPostgres_ClaimReportsBusyLock(t *testing.T) {
+	r, tenants := claimFixture(t, 1)
+	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), time.Second)
+	ctx := context.Background()
+	holder, err := r.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Rollback(ctx) })
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('run-claim'))`); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := r.ClaimPendingRuns(ctx, 1, time.Now(), nil)
+	if !errors.Is(err, errClaimLockBusy) || len(runs) != 0 {
+		t.Fatalf("claim = %d runs, %v; want no runs and errClaimLockBusy", len(runs), err)
 	}
 }

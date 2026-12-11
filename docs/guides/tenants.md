@@ -98,7 +98,7 @@ spec:
     weight: 2
 ```
 
-`limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the one limit that never refuses: a run over it waits in the queue (see [Concurrent runs](#concurrent-runs-and-run-claiming)). A limit of `0` refuses every create of a counted resource. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
+`limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the one limit that never refuses: a run over it waits in the queue (see [Concurrent runs](#concurrent-runs-and-run-claiming)). On the other limits a value of `0` refuses every create, and a `concurrentRuns` of `0` queues every run and never starts one. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
 
 ### Count limits
 
@@ -164,7 +164,7 @@ kora checks the limit twice. The claim counts the tenant's live runs and its cla
 
 A claim that placement cannot place keeps its charge when no pod, agent total or tenant limit had room. `agents.scheduling.unplacedChargeCap` is the most strides of kept charge a tenant carries above the virtual clock. The default is `33`. A tenant whose runs cannot be placed waits behind the tenants that can, and one that recovers waits for at most that many claims of the others. Raise it when `agents.scheduling.workerConcurrency` times `agents.replicas` exceeds 33, or when pods take longer than 33 seconds to become Ready.
 
-The stale-run reaper fails an unclaimed pending run after the stale window. A pending unclaimed run of a tenant at its `concurrentRuns` limit is not reaped and stays queued until a place frees. Runs held by an agent's own `max_concurrent_runs`, runs of a tenant below its limit and runs of a tenant with no limit are reaped on the stale window.
+The stale-run reaper fails an unclaimed pending run after the stale window. A pending unclaimed run of a tenant at its `concurrentRuns` limit is not reaped and stays queued until a place frees. The same holds for one minute after a run of that tenant ends. Runs held by an agent's own `max_concurrent_runs`, runs of a tenant below its limit and runs of a tenant with no limit are reaped on the stale window.
 
 A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 

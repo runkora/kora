@@ -15,9 +15,9 @@ var errTenantAtRunLimit = errors.New("tenant is at its concurrent run limit")
 
 // tenantRunSource reports the registry's per-tenant scheduling weight and limits.
 type tenantRunSource interface {
+	limitSource
 	TenantIDs() []string
 	TenantWeight(tenantID string) int32
-	TenantLimits(tenantID string) (declarative.Limits, bool)
 }
 
 // tenantRunStore holds the tenant's concurrent run lock and count at placement.
@@ -55,7 +55,7 @@ func (s *RunService) claimConfigs() []TenantClaimConfig {
 	return out
 }
 
-// runLimit is the tenant's concurrent run limit, or nil when it sets none or no registry is installed.
+// runLimit is the tenant's concurrent run limit, or nil when it sets none or no run store is installed.
 func (s *RunService) runLimit(tenantID string) *int64 {
 	if s.tenantRunStore == nil {
 		return nil
