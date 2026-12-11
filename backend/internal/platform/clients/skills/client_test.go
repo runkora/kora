@@ -50,11 +50,11 @@ func TestResolveRunSkills(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
-	got, err := c.ResolveRunSkills(context.Background(), "example", []string{"a"})
+	got, err := c.ResolveRunSkills(context.Background(), "example", "review-bot", []string{"a"})
 	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files[0].SHA != "s" || got.Bundles[0].Skills[0].Path != "p" {
 		t.Fatalf("ResolveRunSkills = %+v, %v", got, err)
 	}
-	if gotBody["tenant_id"] != "example" {
+	if gotBody["tenant_id"] != "example" || gotBody["agent"] != "review-bot" {
 		t.Errorf("body = %v", gotBody)
 	}
 }

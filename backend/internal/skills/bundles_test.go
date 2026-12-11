@@ -232,7 +232,11 @@ func (*failingCatalog) resolveRun(context.Context, string, []SkillRef, int64) (m
 	return nil, errors.New("redis down")
 }
 
-func (*failingCatalog) blobs(context.Context, string, BlobsRequest, int64) (map[string]string, error) {
+func (*failingCatalog) recordRun(context.Context, string, string, []RunSkill) error {
+	return errors.New("redis down")
+}
+
+func (*failingCatalog) blobs(context.Context, string, string, BlobsRequest, int64) (map[string]string, error) {
 	return nil, errors.New("redis down")
 }
 

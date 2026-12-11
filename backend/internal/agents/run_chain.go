@@ -43,7 +43,7 @@ func inheritedChain(ctx context.Context, runs runGetter, targetRunID string) (ru
 		return runChain{}, nil
 	}
 	claims, _ := token.ClaimsFromContext(ctx)
-	chain, err := agentRunChain(ctx, runs, id, tenantFromContext(ctx), agentSlugFromClaims(claims))
+	chain, err := agentRunChain(ctx, runs, id, tenantFromContext(ctx), token.AgentSlug(claims))
 	if err != nil || chain.depth == 0 && len(chain.triggers) == 0 {
 		return runChain{}, err
 	}

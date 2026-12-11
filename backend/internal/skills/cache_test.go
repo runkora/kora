@@ -22,6 +22,7 @@ import (
 type respServer struct {
 	mu   sync.Mutex
 	vals map[string]string
+	sets map[string]map[string]bool
 	ttls map[string]time.Duration
 }
 
@@ -108,12 +109,32 @@ func (f *respServer) reply(args []string) string {
 		}
 		return "+OK\r\n"
 	case "PEXPIRE":
-		if _, ok := f.vals[args[1]]; !ok {
+		_, isVal := f.vals[args[1]]
+		_, isSet := f.sets[args[1]]
+		if !isVal && !isSet {
 			return ":0\r\n"
 		}
 		n, _ := strconv.Atoi(args[2])
 		f.ttls[args[1]] = time.Duration(n) * time.Millisecond
 		return ":1\r\n"
+	case "SADD":
+		if f.sets[args[1]] == nil {
+			f.sets[args[1]] = map[string]bool{}
+		}
+		for _, m := range args[2:] {
+			f.sets[args[1]][m] = true
+		}
+		return fmt.Sprintf(":%d\r\n", len(args)-2)
+	case "SMISMEMBER":
+		out := fmt.Sprintf("*%d\r\n", len(args)-2)
+		for _, m := range args[2:] {
+			if f.sets[args[1]][m] {
+				out += ":1\r\n"
+			} else {
+				out += ":0\r\n"
+			}
+		}
+		return out
 	default:
 		return "+OK\r\n"
 	}
@@ -152,7 +173,7 @@ func newTestCache(t *testing.T, failureTTL time.Duration) (*Cache, *respServer) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	fake := &respServer{vals: map[string]string{}, ttls: map[string]time.Duration{}}
+	fake := &respServer{vals: map[string]string{}, sets: map[string]map[string]bool{}, ttls: map[string]time.Duration{}}
 	go fake.serve(ln)
 	return newCacheAt(t, ln.Addr().(*net.TCPAddr).Port, failureTTL), fake
 }
@@ -274,6 +295,29 @@ func TestCache_TenantIsolation(t *testing.T) {
 	}
 	if set, _ := cache.MarkEpoch(ctx, other.TenantID); !set {
 		t.Error("tenant-b's epoch shares tenant-a's")
+	}
+}
+
+// The blobs given to an agent are kept per tenant and agent, for the content TTL.
+func TestCache_AgentBlobs(t *testing.T) {
+	ctx := context.Background()
+	cache, fake := newTestCache(t, time.Minute)
+	if err := cache.RecordAgentBlobs(ctx, "tenant-a", "bot", []string{testForms.SHA}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		tenant, agent string
+		want          bool
+	}{{"tenant-a", "bot", true}, {"tenant-a", "other-bot", false}, {"tenant-b", "bot", false}} {
+		got, err := cache.AgentHasBlobs(ctx, tc.tenant, tc.agent, []string{testForms.SHA, "missing"})
+		if err != nil || !slices.Equal(got, []bool{tc.want, false}) {
+			t.Errorf("%s/%s = %v, %v, want [%v false]", tc.tenant, tc.agent, got, err, tc.want)
+		}
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if got := fake.ttls["skills:tenant-a:agent:bot:blobs"]; got != contentTTL {
+		t.Errorf("agent blobs TTL = %v, want %v", got, contentTTL)
 	}
 }
 

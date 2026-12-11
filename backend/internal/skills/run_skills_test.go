@@ -124,11 +124,13 @@ func TestInternalRunSkills(t *testing.T) {
 	f := newBundleFixture(t, true, runBundles()...)
 	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
 	var got RunSkillsResponse
-	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{TenantID: "example", Bundles: []string{"a"}}, &got); code != http.StatusOK || len(got.Skills) != 2 {
+	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{TenantID: "example", Agent: "bot", Bundles: []string{"a"}}, &got); code != http.StatusOK || len(got.Skills) != 2 {
 		t.Errorf("kora-agents = %d %+v", code, got)
 	}
-	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{Bundles: []string{"a"}}, nil); code != http.StatusBadRequest {
-		t.Errorf("no tenant = %d", code)
+	for name, req := range map[string]RunSkillsRequest{"no tenant": {Agent: "bot", Bundles: []string{"a"}}, "no agent": {TenantID: "example", Bundles: []string{"a"}}} {
+		if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, req, nil); code != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", name, code)
+		}
 	}
 	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", human, RunSkillsRequest{TenantID: "example"}, nil); code != http.StatusForbidden {
 		t.Errorf("a person = %d, want 403", code)
@@ -140,8 +142,9 @@ func blobsFor(path string, shas ...string) BlobsRequest {
 	return BlobsRequest{Skills: []BlobSkill{{Marketplace: "team-skills", Commit: testSHA, Path: path, SHAs: shas}}}
 }
 
-// A blob is served only when the caller tenant's manifest of that skill lists
-// it. Another tenant's blob, a SHA another skill lists and a skill with no
+// A blob is served only when a run resolution gave it to the calling agent and
+// the caller tenant's manifest of that skill lists it. Another agent's blob,
+// another tenant's blob, a SHA another skill lists and a skill with no
 // manifest are not found, and the files together stay within the limit. A
 // blob Redis evicted is read again from GitHub by its SHA.
 func TestBlobs(t *testing.T) {
@@ -152,9 +155,25 @@ func TestBlobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	forms := blobSHA("forms")
-	got, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 0)
+	if _, err := svc.blobs(ctx, "tenant-a", "bot", blobsFor("skills/pdf", forms), 0); !errors.Is(err, ErrFileNotFound) {
+		t.Errorf("a blob no resolution gave = %v, want ErrFileNotFound", err)
+	}
+	resolved, err := svc.resolveRun(ctx, "tenant-a", []SkillRef{ref("skills/pdf")}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.recordRun(ctx, "tenant-a", "bot", []RunSkill{resolved[ref("skills/pdf")]}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.blobs(ctx, "tenant-a", "bot", blobsFor("skills/pdf", forms), 0)
 	if err != nil || got[forms] != "forms" {
 		t.Fatalf("own blob = %v, %v", got, err)
+	}
+	if _, err := svc.blobs(ctx, "tenant-a", "other-bot", blobsFor("skills/pdf", forms), 0); !errors.Is(err, ErrFileNotFound) {
+		t.Errorf("another agent of the tenant = %v, want ErrFileNotFound", err)
+	}
+	if err := store.RecordAgentBlobs(ctx, "tenant-b", "bot", []string{forms}); err != nil {
+		t.Fatal(err)
 	}
 	// tenant-b serves the same commit with a pdf skill that holds no forms.md.
 	pdfMD := manifestFile{SkillFileInfo: SkillFileInfo{Path: skillFileName, Size: 4}, SHA: blobSHA("body")}
@@ -171,11 +190,11 @@ func TestBlobs(t *testing.T) {
 		"an unknown commit":      {"tenant-a", BlobsRequest{Skills: []BlobSkill{{Marketplace: "team-skills", Commit: otherSHA, Path: "skills/pdf", SHAs: []string{forms}}}}},
 		"an unknown Marketplace": {"tenant-a", BlobsRequest{Skills: []BlobSkill{{Marketplace: "other", Commit: testSHA, Path: "skills/pdf", SHAs: []string{forms}}}}},
 	} {
-		if _, err := svc.blobs(ctx, tc.tenant, tc.req, 0); !errors.Is(err, ErrFileNotFound) {
+		if _, err := svc.blobs(ctx, tc.tenant, "bot", tc.req, 0); !errors.Is(err, ErrFileNotFound) {
 			t.Errorf("%s = %v, want ErrFileNotFound", name, err)
 		}
 	}
-	if _, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 4); !errors.Is(err, ErrBlobsTooLarge) {
+	if _, err := svc.blobs(ctx, "tenant-a", "bot", blobsFor("skills/pdf", forms), 4); !errors.Is(err, ErrBlobsTooLarge) {
 		t.Errorf("past the limit = %v, want ErrBlobsTooLarge", err)
 	}
 	twice := blobsFor("skills/pdf")
@@ -185,21 +204,27 @@ func TestBlobs(t *testing.T) {
 		many.Skills = append(many.Skills, BlobSkill{Marketplace: "team-skills", Commit: testSHA, Path: fmt.Sprint(i)})
 	}
 	for name, req := range map[string]BlobsRequest{"a skill named twice": twice, "too many skills": many} {
-		if _, err := svc.blobs(ctx, "tenant-a", req, 0); !errors.Is(err, ErrBlobsTooLarge) {
+		if _, err := svc.blobs(ctx, "tenant-a", "bot", req, 0); !errors.Is(err, ErrBlobsTooLarge) {
 			t.Errorf("%s = %v, want ErrBlobsTooLarge", name, err)
 		}
 	}
 	delete(store.blobs, tenantKey("tenant-a", "blob", forms))
-	if got, err := svc.blobs(ctx, "tenant-a", blobsFor("skills/pdf", forms), 0); err != nil || got[forms] != "forms" || crawler.fileFetches != 1 {
+	if got, err := svc.blobs(ctx, "tenant-a", "bot", blobsFor("skills/pdf", forms), 0); err != nil || got[forms] != "forms" || crawler.fileFetches != 1 {
 		t.Errorf("evicted blob = %v, %v after %d reads, want it read again by SHA", got, err, crawler.fileFetches)
 	}
 }
 
-// POST /internal/v1/blobs admits an agent and takes the tenant from its token:
-// another tenant's agent gets 404, a person or kora-agents gets 403.
+// POST /internal/v1/blobs admits an agent and takes the tenant and the agent
+// slug from its token: the agent a run resolution gave a file gets it, another
+// agent of the tenant or another tenant's agent gets 404, and a person or
+// kora-agents gets 403.
 func TestBlobRoute(t *testing.T) {
-	f := newBundleFixture(t, true)
-	agent := token.KoraClaims{TenantID: "example", PrincipalType: token.PrincipalTypeAgent}
+	f := newBundleFixture(t, true, runBundles()...)
+	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
+	if code := f.do(http.MethodPost, "/internal/v1/runs/skills", agents, RunSkillsRequest{TenantID: "example", Agent: "bot", Bundles: []string{"a"}}, nil); code != http.StatusOK {
+		t.Fatalf("resolution = %d", code)
+	}
+	agent := token.KoraClaims{TenantID: "example", PrincipalType: token.PrincipalTypeAgent, Claims: map[string]string{"spiffe_path": "/tenant/kora-tenant-example/agent/bot"}}
 	forms := blobSHA("forms")
 	var got BlobsResponse
 	if code := f.do(http.MethodPost, "/internal/v1/blobs", agent, blobsFor("skills/pdf", forms), &got); code != http.StatusOK || got.Blobs[forms] != "forms" {
@@ -209,12 +234,15 @@ func TestBlobRoute(t *testing.T) {
 	if code := f.do(http.MethodPost, "/internal/v1/blobs", agent, huge, nil); code < 400 || code >= 500 {
 		t.Errorf("a body past maxBlobsBody = %d, want a 4xx", code)
 	}
+	sibling := agent
+	sibling.Claims = map[string]string{"spiffe_path": "/tenant/kora-tenant-example/agent/other-bot"}
 	other := agent
 	other.TenantID = "other"
-	if code := f.do(http.MethodPost, "/internal/v1/blobs", other, blobsFor("skills/pdf", forms), nil); code != http.StatusNotFound {
-		t.Errorf("another tenant's agent = %d, want 404", code)
+	for name, claims := range map[string]token.KoraClaims{"another agent of the tenant": sibling, "another tenant's agent": other} {
+		if code := f.do(http.MethodPost, "/internal/v1/blobs", claims, blobsFor("skills/pdf", forms), nil); code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", name, code)
+		}
 	}
-	agents := token.KoraClaims{PrincipalType: token.PrincipalTypeSystem, DisplayName: AgentsComponent}
 	for name, claims := range map[string]token.KoraClaims{"a person": human, "kora-agents": agents} {
 		if code := f.do(http.MethodPost, "/internal/v1/blobs", claims, blobsFor("skills/pdf", forms), nil); code != http.StatusForbidden {
 			t.Errorf("%s = %d, want 403", name, code)
@@ -230,7 +258,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 	writing, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		first <- bs.ServeRun(context.Background(), "example", []string{"a"}, func(RunSkillsResponse) {
+		first <- bs.ServeRun(context.Background(), "example", "bot", []string{"a"}, func(RunSkillsResponse) {
 			close(writing)
 			<-release
 		})
@@ -239,7 +267,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 
 	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if err := bs.ServeRun(waiting, "example", []string{"a"}, func(RunSkillsResponse) {}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := bs.ServeRun(waiting, "example", "bot", []string{"a"}, func(RunSkillsResponse) {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("second run while the first writes = %v, want it to wait until its deadline", err)
 	}
 	close(release)
@@ -247,7 +275,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got RunSkillsResponse
-	if err := bs.ServeRun(context.Background(), "example", []string{"a"}, func(out RunSkillsResponse) { got = out }); err != nil || len(got.Skills) != 2 {
+	if err := bs.ServeRun(context.Background(), "example", "bot", []string{"a"}, func(out RunSkillsResponse) { got = out }); err != nil || len(got.Skills) != 2 {
 		t.Errorf("run after the slot is free = %d skills, %v", len(got.Skills), err)
 	}
 }

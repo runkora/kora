@@ -80,6 +80,7 @@ type memStore struct {
 	dropped    map[string]bool
 	locks      map[string]bool
 	epochs     map[string]bool
+	given      map[string]bool
 	refreshed  [][]string
 	superseded []string
 	indexReads int
@@ -90,7 +91,7 @@ func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
 		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{}, dropped: map[string]bool{},
-		locks: map[string]bool{}, epochs: map[string]bool{},
+		locks: map[string]bool{}, epochs: map[string]bool{}, given: map[string]bool{},
 	}
 }
 
@@ -232,6 +233,25 @@ func (s *memStore) MarkEpoch(_ context.Context, tenantID string) (bool, error) {
 	}
 	s.epochs[tenantID] = true
 	return true, nil
+}
+
+func (s *memStore) RecordAgentBlobs(_ context.Context, tenantID, agent string, shas []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sha := range shas {
+		s.given[tenantKey(tenantID, "agent", agent, sha)] = true
+	}
+	return nil
+}
+
+func (s *memStore) AgentHasBlobs(_ context.Context, tenantID, agent string, shas []string) ([]bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]bool, len(shas))
+	for i, sha := range shas {
+		out[i] = s.given[tenantKey(tenantID, "agent", agent, sha)]
+	}
+	return out, nil
 }
 
 // expire ages m's head past freshness and lets edit change it.

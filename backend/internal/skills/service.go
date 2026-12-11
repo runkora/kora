@@ -53,6 +53,8 @@ type skillStore interface {
 	Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error)
 	Unlock(ctx context.Context, m *Marketplace, sha string) error
 	MarkEpoch(ctx context.Context, tenantID string) (bool, error)
+	RecordAgentBlobs(ctx context.Context, tenantID, agent string, shas []string) error
+	AgentHasBlobs(ctx context.Context, tenantID, agent string, shas []string) ([]bool, error)
 	DropHead(ctx context.Context, m *Marketplace, ttl time.Duration) error
 	Dropped(ctx context.Context, m *Marketplace) (bool, error)
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
