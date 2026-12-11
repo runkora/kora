@@ -233,6 +233,12 @@ func TestStartClaimed(t *testing.T) {
 		{name: "a deleting agent fails the run",
 			setup:     func(e *startClaimedEnv) { e.repo.agentTypes["at-1"].State = AgentTypeStateDeleting },
 			wantState: RunStateFailed, wantErr: "The agent is being deleted."},
+		{name: "a failed agent fails the run",
+			setup: func(e *startClaimedEnv) {
+				e.repo.agentTypes["at-1"].State = AgentTypeStateFailed
+				e.repo.agentTypes["at-1"].ProvisionError = "boom"
+			},
+			wantState: RunStateFailed, wantErr: "The agent failed to provision: boom"},
 		{name: "a provisioning agent leaves the run queued",
 			setup:     func(e *startClaimedEnv) { e.repo.agentTypes["at-1"].State = AgentTypeStateProvisioning },
 			wantState: RunStatePending, wantReleased: 1},

@@ -152,10 +152,12 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
     active: 'healthy',
     provisioning: 'degraded',
     deleting: 'error',
+    failed: 'error',
   };
   const labelMap: Partial<Record<string, string>> = {
     provisioning: 'Provisioning',
     deleting: 'Deleting',
+    failed: 'Failed',
   };
 
   return (
@@ -164,6 +166,13 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
       {agent.state === 'provisioning' && (
         <Callout variant="info">
           Agent is being provisioned, this usually takes 30–60 seconds.
+        </Callout>
+      )}
+
+      {agent.state === 'failed' && (
+        <Callout variant="error">
+          Provisioning failed{agent.provisionError ? `: ${agent.provisionError}` : '.'} Delete the
+          agent to create it again.
         </Callout>
       )}
 

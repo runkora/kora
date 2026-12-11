@@ -206,11 +206,38 @@ func TestCreateAgentType_K8sFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error from CreateAgentType: %v", err)
 	}
-	// Background goroutine should delete the record on k8s failure.
+	// Background goroutine keeps the record, failed, with the error.
 	waitFor(t, time.Second, func() bool {
-		_, err := repo.GetAgentType(ctx, at.ID)
-		return errors.Is(err, ErrNotFound)
+		got, err := repo.GetAgentType(ctx, at.ID)
+		return err == nil && got.State == AgentTypeStateFailed
 	})
+	got, err := svc.GetAgentType(ctx, at.ID)
+	if err != nil {
+		t.Fatalf("GetAgentType of failed agent: %v", err)
+	}
+	if got.ProvisionError != "k8s unavailable" {
+		t.Errorf("ProvisionError = %q, want %q", got.ProvisionError, "k8s unavailable")
+	}
+}
+
+func TestDeleteAgentType_FailedAgent(t *testing.T) {
+	svc, repo, k8s, _ := newTestService(t)
+	k8s.provisionAgentTypeErr = errors.New("k8s unavailable")
+	ctx := context.Background()
+	at, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{TenantID: "t-1", Name: "Bot", Slug: "bot"})
+	if err != nil {
+		t.Fatalf("CreateAgentType: %v", err)
+	}
+	waitFor(t, time.Second, func() bool {
+		got, err := repo.GetAgentType(ctx, at.ID)
+		return err == nil && got.State == AgentTypeStateFailed
+	})
+	if err := svc.DeleteAgentType(ctx, at.ID); err != nil {
+		t.Fatalf("DeleteAgentType of failed agent: %v", err)
+	}
+	if _, err := svc.GetAgentType(ctx, at.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAgentType after delete = %v, want ErrNotFound", err)
+	}
 }
 
 // TestCreateAgentType_K8sFailure_DeprovisionCalled asserts that an async
@@ -231,8 +258,8 @@ func TestCreateAgentType_K8sFailure_DeprovisionCalled(t *testing.T) {
 
 	// Wait for the background goroutine to run the rollback path.
 	waitFor(t, time.Second, func() bool {
-		_, err := repo.GetAgentType(ctx, at.ID)
-		return errors.Is(err, ErrNotFound)
+		got, err := repo.GetAgentType(ctx, at.ID)
+		return err == nil && got.State == AgentTypeStateFailed
 	})
 
 	// DeprovisionAgentType must have been invoked on the same agent type.

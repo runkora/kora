@@ -25,6 +25,8 @@ type AgentTypeRepository interface {
 	UpdateAgentType(ctx context.Context, at AgentType) error
 	// SetAgentTypeState does a compare-and-swap: only updates if current state matches from.
 	SetAgentTypeState(ctx context.Context, id string, from, to AgentTypeState) error
+	// SetAgentTypeFailed moves a provisioning agent to failed and stores the error. It returns ErrConflict if the agent is not provisioning.
+	SetAgentTypeFailed(ctx context.Context, id, provisionError string) error
 	// DeleteAgentType removes the row of an agent type whose first provisioning failed.
 	DeleteAgentType(ctx context.Context, id string) error
 	// SoftDeleteAgentType removes the agent's environment links and marks it deleted.

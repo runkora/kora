@@ -47,6 +47,8 @@ export interface AgentTypeRow {
   /** Identity model: acts as itself (autonomous) or as the person who runs it (delegated). Immutable. */
   identityMode: AgentIdentityMode;
   state: AgentTypeState;
+  /** Why provisioning failed. Present only in the failed state. */
+  provisionError?: string;
   grantScopes: string[];
   /** Outbound egress posture (none / whitelist / open) + whitelist hosts. */
   connectivity: Connectivity;
@@ -150,6 +152,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     canRun: a.can_run ?? false,
     canEdit: a.can_edit ?? false,
     canDelete: a.can_delete ?? false,
+    provisionError: a.provision_error,
     declared: isDeclared(a),
     repository: a.repository,
   };
