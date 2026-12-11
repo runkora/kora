@@ -27,8 +27,8 @@ func TestKoraTenantRulesStayUnderTheCostLimit(t *testing.T) {
 	s, _ := structural(t, tenantCRDFile)
 	placement := s.Properties["spec"].Properties["placement"]
 	for name, prop := range map[string]*structuralschema.Structural{
-		"nodeSelector": ptr(placement.Properties["nodeSelector"]),
-		"tolerations":  ptr(placement.Properties["tolerations"]),
+		"nodeSelector": new(placement.Properties["nodeSelector"]),
+		"tolerations":  new(placement.Properties["tolerations"]),
 	} {
 		results, err := cel.Compile(prop, model.SchemaDeclType(prop, false), celconfig.PerCallLimit,
 			environment.MustBaseEnvSet(environment.DefaultCompatibilityVersion()), cel.NewExpressionsEnvLoader())
@@ -48,8 +48,6 @@ func TestKoraTenantRulesStayUnderTheCostLimit(t *testing.T) {
 		}
 	}
 }
-
-func ptr[T any](v T) *T { return &v }
 
 // TestKoraTenantPlacementRules runs the placement rules against objects: a
 // selector or toleration the API server would refuse at pod creation is

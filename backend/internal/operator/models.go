@@ -173,8 +173,8 @@ type KoraTenantStatus struct {
 	// +patchStrategy=merge
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 
-	// Usage reports the tenant's use of each limit, keyed by limit name. The
-	// services that count the resources write it, and the operator leaves it alone.
+	// Usage reports the tenant's use of each limit, keyed by limit name. kora-agents
+	// is the only writer, and the operator leaves it alone.
 	// +optional
 	Usage map[string]LimitUsage `json:"usage,omitempty"`
 }
