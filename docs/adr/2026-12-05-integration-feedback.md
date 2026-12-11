@@ -251,7 +251,7 @@ Failures follow these rules:
 *   No run state, run transition or dispatch waits on a write or reads its result.
 *   Each write logs the integration and the delivery, and never the token.
 
-A failed render records `triggers.feedback.write.v1` on the spine once per failure streak and reason. The delivery's feedback keeps the reason of the current streak, and a successful render clears it. The event carries the integration, the provider, the delivery and a reason from `unavailable`, `refused` and `mint_failed`. A successful render records no event.
+A failed render records `triggers.feedback.write.v1` on the spine once per failure streak and reason. The delivery's feedback keeps the reason of the current streak, and a successful render clears it. The event carries the integration, the provider, the delivery and a reason from `unavailable`, `refused` and `mint_failed`. For a `refused` or `unavailable` write that got a response, it also carries the provider's HTTP status. A successful render records no event.
 
 ### 5. GitHub
 
@@ -276,7 +276,7 @@ Every other event has no origin.
 
 **Reactions:** When the reaction's state changes, Render removes the reaction it added by the id in `State` and adds the new one. A removal that GitHub answers with 404 counts as success. `State` marks a reaction pending until its create answers. After a create whose answer was lost, the next render lists the item's reactions and removes the others by the App's bot. The reaction it creates names that bot.
 
-**Permissions:** `Feedback.Permissions` returns `statuses: write` for a status origin, `issues: write` for an issue, `pull_requests: write` for a review comment, and both `issues: write` and `pull_requests: write` for an issue comment, since an issue comment may be on a pull request. A failed write's `triggers.feedback.write.v1` event carries the provider's HTTP status. An App without `statuses: write` still writes reactions. The egress gateway lets `kora-triggers` mint only subsets of these three. The GitHub App needs these permissions, and no check runs permission or `check_run` event subscription. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
+**Permissions:** `Feedback.Permissions` returns `statuses: write` for a status origin, `issues: write` for an issue, `pull_requests: write` for a review comment, and both `issues: write` and `pull_requests: write` for an issue comment, since an issue comment may be on a pull request. An App without `statuses: write` still writes reactions. The egress gateway lets `kora-triggers` mint only subsets of these three. The GitHub App needs these permissions, and no check runs permission or `check_run` event subscription. An `Integration` that declares a `spec.github.permissions` ceiling must include them.
 
 ### 6. Slack
 
