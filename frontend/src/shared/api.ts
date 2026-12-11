@@ -1724,15 +1724,10 @@ export interface RunSkills {
     bundles: string[];
     /** The SHA-256 of the skill's manifest, for a delivered skill. */
     digest?: string;
-    /** A skill the run started with from its agent's last skills while they could not be loaded. */
-    stale?: boolean;
     /** Set for a skill not delivered, such as `marketplace_unavailable` or `duplicate_name`. */
     error?: string;
   }[];
-  /**
-   * `skills_unavailable` when the run's skills could not be loaded; it then started with its agent's
-   * last skills on that pod, listed as `stale`, or with none.
-   */
+  /** `skills_unavailable` when the run's skills could not be loaded; it then started with none. */
   error?: string;
 }
 

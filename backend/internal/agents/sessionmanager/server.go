@@ -304,9 +304,6 @@ type CreateSessionRequest struct {
 	// manifest. The runner copies them from the store where every harness reads
 	// them as a skills root.
 	Skills []SessionSkill `json:"skills"`
-	// SkillsUnavailable marks a run whose skills skills-service could not
-	// resolve; it starts with the agent's last skills.
-	SkillsUnavailable bool `json:"skills_unavailable"`
 }
 
 // SessionSkill and SkillFile are the wire form of a skill and its manifest,
@@ -390,7 +387,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	// The files a run's skills need are fetched before the session exists, so
 	// a skills-service that fails sends kora-agents to retry the start. A
 	// bundle the agent may not use fails the start.
-	skills, stale, err := c.skills.prepare(ctx, req.RunID, req.AgentSlug, req.Skills, req.SkillsUnavailable)
+	err := c.skills.prepare(ctx, req.RunID, req.Skills)
 	if errors.Is(err, skillsclient.ErrBundleForbidden) {
 		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
@@ -403,7 +400,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
-		Skills: skills, SkillStore: c.skills,
+		Skills: req.Skills, SkillStore: c.skills,
 	})
 
 	cfg := SessionConfig{
@@ -434,7 +431,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	api.JSON(ctx, w, c.logger, http.StatusCreated, smclient.CreateSessionResponse{RunID: req.RunID, StaleSkills: stale})
+	api.JSON(ctx, w, c.logger, http.StatusCreated, map[string]any{"run_id": req.RunID})
 }
 
 // profileFor is the ACP profile for the request's framework, the framework's

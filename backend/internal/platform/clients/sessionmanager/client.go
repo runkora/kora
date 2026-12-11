@@ -8,7 +8,7 @@
 //
 //	c := sessionmanager.NewClient(logger, identityClient.SelfTokenSource())
 //	pod := sessionmanager.PodAt(podIP, at.Slug, namespace)
-//	if _, err := c.CreateSession(ctx, pod, sessionmanager.CreateSessionRequest{...}); err != nil {
+//	if err := c.CreateSession(ctx, pod, sessionmanager.CreateSessionRequest{...}); err != nil {
 //	    return fmt.Errorf("create session: %w", err)
 //	}
 package sessionmanager
@@ -147,16 +147,6 @@ type CreateSessionRequest struct {
 	// Skills are the bundle skills the run starts with, in bundle order, each
 	// by its manifest. session-manager fetches the files it lacks.
 	Skills []SessionSkill `json:"skills,omitempty"`
-	// SkillsUnavailable marks a run whose skills skills-service could not
-	// resolve. session-manager starts it with the last skills its agent received.
-	SkillsUnavailable bool `json:"skills_unavailable,omitempty"`
-}
-
-// CreateSessionResponse is what session-manager answers a created session with.
-type CreateSessionResponse struct {
-	RunID string `json:"run_id"`
-	// StaleSkills are the skills a run marked SkillsUnavailable started with.
-	StaleSkills []SessionSkill `json:"stale_skills,omitempty"`
 }
 
 // SessionSkill is one skill a run starts with: its folder name, where it was
@@ -215,15 +205,15 @@ type RunGuardrails struct {
 
 // CreateSession starts a new agent subprocess on the target pod.
 // Returns ErrSessionConflict if a session for the same run ID already exists.
-func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRequest) (CreateSessionResponse, error) {
+func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRequest) error {
 	body, err := c.EncodeJSON(req)
 	if err != nil {
-		return CreateSessionResponse{}, fmt.Errorf("encode create session: %w", err)
+		return fmt.Errorf("encode create session: %w", err)
 	}
 
 	header, err := c.authorize(ctx, http.Header{"Content-Type": {"application/json"}})
 	if err != nil {
-		return CreateSessionResponse{}, err
+		return err
 	}
 
 	_, span, resp, err := c.Do(observability.WithTenant(observability.WithRun(ctx, req.RunID), req.TenantID), httpclient.Request{
@@ -231,21 +221,17 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 	})
 	defer span.End()
 	if err != nil {
-		return CreateSessionResponse{}, err
+		return err
 	}
 	defer resp.Body.Close() //nolint:errcheck
 
 	switch resp.StatusCode {
 	case http.StatusCreated:
-		var out CreateSessionResponse
-		if err := c.DecodeJSON(span, resp, &out); err != nil {
-			return CreateSessionResponse{}, err
-		}
-		return out, nil
+		return nil
 	case http.StatusConflict:
-		return CreateSessionResponse{}, c.HandleErrorResponse(span, resp, ErrSessionConflict)
+		return c.HandleErrorResponse(span, resp, ErrSessionConflict)
 	default:
-		return CreateSessionResponse{}, &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
+		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
 	}
 }
 

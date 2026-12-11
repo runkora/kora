@@ -27,13 +27,11 @@ type runSkillResolver interface {
 func (s *RunService) SetSkillResolver(r runSkillResolver) { s.skills = r }
 
 // runSkills is what a run starts with: the manifests to deliver, the record
-// kept on the run without manifests, the digest key of each delivered skill,
-// and whether skills-service could not answer.
+// kept on the run without manifests, and the digest key of each delivered skill.
 type runSkills struct {
-	deliver     []sessionmanager.SessionSkill
-	resolved    skillsclient.RunSkills
-	keys        []string
-	unavailable bool
+	deliver []sessionmanager.SessionSkill
+	record  json.RawMessage
+	keys    []string
 }
 
 // Why kora-agents records a run's skills as not delivered: skills-service did
@@ -43,11 +41,10 @@ const (
 	skillDuplicateName = "duplicate_name"
 )
 
-// resolveRunSkills resolves at's bundles. A failed call records
-// skills_unavailable, and session-manager starts the run with the last skills
-// its agent received. A skill session-manager would not write, for its name or
-// a file path, or for a name an earlier skill holds, is recorded as not
-// delivered with why.
+// resolveRunSkills resolves at's bundles. A failed call starts the run with no
+// skills and records skills_unavailable. A skill session-manager would not
+// write, for its name or a file path, or for a name an earlier skill holds, is
+// recorded as not delivered with why.
 func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID string) runSkills {
 	out := runSkills{keys: []string{}}
 	if s.skills == nil || len(at.Bundles) == 0 {
@@ -55,13 +52,13 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 	}
 	resolved, err := s.skills.ResolveRunSkills(ctx, at.TenantID, at.Bundles)
 	if err != nil {
-		s.logger.Warn(ctx, "skill resolution failed, the run starts with its agent's last skills",
+		s.logger.Warn(ctx, "skill resolution failed, the run starts without skills",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 		resolved = skillsclient.RunSkills{Bundles: []skillsclient.RunBundle{}, Skills: []skillsclient.RunSkill{}, Error: skillsUnavailable}
 		for _, slug := range at.Bundles {
 			resolved.Bundles = append(resolved.Bundles, skillsclient.RunBundle{Slug: slug, Skills: []skillsclient.SkillRef{}})
 		}
-		out.keys, out.unavailable = []string{skillsUnavailable}, true
+		out.keys = []string{skillsUnavailable}
 	}
 	names := map[string]bool{}
 	for i, skill := range resolved.Skills {
@@ -83,26 +80,8 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 		resolved.Skills[i] = skill
 	}
 	slices.Sort(out.keys)
-	out.resolved = resolved
-	return out
-}
-
-// record is the run's skills record, with the skills session-manager started
-// the run with from its agent's last skills marked stale.
-func (r runSkills) record(stale []sessionmanager.SessionSkill) json.RawMessage {
-	if r.resolved.Bundles == nil && len(stale) == 0 {
-		return nil
-	}
-	rec := r.resolved
-	rec.Skills = slices.Clone(rec.Skills)
-	for _, s := range stale {
-		rec.Skills = append(rec.Skills, skillsclient.RunSkill{
-			Marketplace: s.Marketplace, Path: s.Path, Name: s.Name, Commit: s.Commit, Bundles: []string{},
-			Digest: manifestDigest(s.Files), Stale: true,
-		})
-	}
-	// Marshal cannot fail: the record holds only strings, bools and slices of them.
-	out, _ := json.Marshal(rec)
+	// Marshal cannot fail: the record holds only strings, numbers and slices of them.
+	out.record, _ = json.Marshal(resolved)
 	return out
 }
 
