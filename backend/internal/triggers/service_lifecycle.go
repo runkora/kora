@@ -371,8 +371,8 @@ func applyEventCreate(t *Trigger, req CreateTriggerRequest) (err error) {
 // source's. Grants are removed if the create fails. A non-nil replaced is a stored trigger the new one
 // takes the place of: the repository deletes it and inserts the new row in one transaction under the
 // triggers lock, so the replacement adds no trigger, takes no admission and records no threshold, and a
-// failure leaves the stored trigger and its grants untouched. Its waiting fires and grants are retired once
-// the swap has committed.
+// failure leaves the stored trigger and its grants untouched. Its waiting fires are cancelled before the swap
+// and its grants revoked once the swap has committed.
 func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, principal string, scopes []string, replaced *Trigger) (_ *Trigger, err error) {
 	t.ID = uuid.NewString()
 	limit := s.triggersLimit(t.TenantID)
@@ -404,6 +404,9 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 	grants = append(grants, grantID)
 	t.GrantID = &grantID
 	if replaced != nil {
+		// The stored trigger's waiting fires are cancelled while its row exists, so each is recorded as
+		// cancelled and none is left for a worker to claim after the swap has deleted the row.
+		s.cancelWaitingFires(ctx, replaced)
 		err = s.repo.ReplaceTrigger(ctx, t.TenantID, replaced.ID, t, limit)
 	} else {
 		err = s.repo.CreateTrigger(ctx, t, limit)
@@ -413,7 +416,7 @@ func (s *TriggerService) provisionTrigger(ctx context.Context, t *Trigger, princ
 		return nil, err
 	}
 	if replaced != nil {
-		s.retireTrigger(ctx, replaced)
+		s.revokeTriggerGrants(ctx, replaced)
 	}
 	s.logger.Info(ctx, "trigger created",
 		logging.Field{Key: "trigger_id", Value: t.ID},
@@ -995,13 +998,22 @@ func (s *TriggerService) deleteTrigger(ctx context.Context, t *Trigger) error {
 
 // retireTrigger drops the trigger's waiting fires and revokes its grants. The row is the caller's.
 func (s *TriggerService) retireTrigger(ctx context.Context, t *Trigger) {
-	id := t.ID
+	s.cancelWaitingFires(ctx, t)
+	s.revokeTriggerGrants(ctx, t)
+}
+
+// cancelWaitingFires records the trigger's waiting fires as cancelled.
+func (s *TriggerService) cancelWaitingFires(ctx context.Context, t *Trigger) {
 	// Anything still waiting has nowhere to go. Record it as cancelled (not a failure) rather
 	// than letting it vanish: deleting a trigger with a backlog should be
 	// visible in the delivery history, not silent.
 	if s.admission != nil {
 		_, _ = s.admission.Cancel(ctx, *t, "the trigger was deleted while this fire was waiting")
 	}
+}
+
+// revokeTriggerGrants revokes the trigger's grants, best effort.
+func (s *TriggerService) revokeTriggerGrants(ctx context.Context, t *Trigger) {
 	var grantIDs []string
 	for _, gid := range []*string{t.GrantID, t.GrantIDSvc} {
 		if gid != nil {
@@ -1009,7 +1021,7 @@ func (s *TriggerService) retireTrigger(ctx context.Context, t *Trigger) {
 		}
 	}
 	deleteGrantsBestEffort(ctx, s.policy, s.logger, "failed to delete trigger grant",
-		grantIDs, logging.Field{Key: "trigger_id", Value: id})
+		grantIDs, logging.Field{Key: "trigger_id", Value: t.ID})
 }
 
 // afterEnabledChange runs the side effects of a toggle, AFTER the new state is

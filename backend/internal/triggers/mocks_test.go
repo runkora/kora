@@ -70,6 +70,8 @@ type mockRepository struct {
 	createLimits     []*int64 // the limit each create passed, in order
 	// countTriggersOverride, when set, is what CountTriggers reports in place of the stored count.
 	countTriggersOverride *int64
+	// beforeReplace runs at the start of each ReplaceTrigger, before the row swap.
+	beforeReplace func(oldID string)
 	// replaceLimits records the limit each ReplaceTrigger was given.
 	replaceLimits     []*int64
 	refusals          []*limits.ExceededError
@@ -382,7 +384,11 @@ func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger, limit *int
 func (m *mockRepository) ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error {
 	m.mu.Lock()
 	m.replaceLimits = append(m.replaceLimits, limit)
+	hook := m.beforeReplace
 	m.mu.Unlock()
+	if hook != nil {
+		hook(oldID)
+	}
 	// The real replacement is one transaction: a failed insert leaves the old row.
 	if m.createTriggerErr != nil {
 		return m.createTriggerErr

@@ -411,3 +411,42 @@ func TestTriggersLimitReplacementIsAtomicAtTheLimit(t *testing.T) {
 		t.Errorf("stored trigger after a failed replacement = %+v, %v, want it kept", kept, err)
 	}
 }
+
+// A declared replacement cancels the stored trigger's waiting fires while its row still exists, so each is
+// recorded as cancelled and none is left for a worker to claim after the swap deleted the row.
+func TestDeclaredReplacementCancelsWaitingFiresBeforeTheSwap(t *testing.T) {
+	svc, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	stored, err := deps.repo.GetDeclaredTrigger(ctx, testTenant, "review-on-pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := *stored
+	waiting.Overflow, waiting.MaxParallel, waiting.MaxQueueDepth = OverflowWait, 1, 32
+	ids := enqueue(t, svc, deps, waiting, 3)
+	if len(deps.repo.pendingFor(stored.ID)) == 0 {
+		t.Fatal("no fire is waiting")
+	}
+
+	var waitingAtSwap = -1
+	deps.repo.beforeReplace = func(oldID string) { waitingAtSwap = len(deps.repo.pendingFor(oldID)) }
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+
+	if waitingAtSwap != 0 {
+		t.Errorf("%d fires were still waiting when the row was swapped, want none", waitingAtSwap)
+	}
+	cancelled := 0
+	for _, id := range ids {
+		for _, run := range deps.repo.deliveryRunsFor(id) {
+			if run.Status == RunStatusCancelled {
+				cancelled++
+			}
+		}
+	}
+	if cancelled == 0 {
+		t.Error("no waiting fire was recorded as cancelled")
+	}
+}
