@@ -350,6 +350,9 @@ func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
 				t.Errorf("%s %q admitted", field, v)
 			}
 		}
+	}
+}
+
 // LimitOf reads one count limit, and a zero limit stays a limit.
 func TestLimitOf(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenants.yaml")
