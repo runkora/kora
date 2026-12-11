@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -177,7 +179,11 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	}
 	patchCtx, cancelPatch := context.WithTimeout(ctx, u.statusTimeout)
 	defer cancelPatch()
-	return u.status.PatchTenantUsage(patchCtx, tenantID, next, remove)
+	// A tenant without a KoraTenant has no status to write, so there is nothing to report.
+	if err := u.status.PatchTenantUsage(patchCtx, tenantID, next, remove); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
 }
 
 // countAll counts the tenant's limits at the same time, each under its own deadline, so several dead count
