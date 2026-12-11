@@ -38,6 +38,8 @@ func testClaudeProfile() *claudeProfile {
 // apierr.jsonl is a turn whose second model call the gateway rejected with a
 // 400 after the agent wrote text and ran echo hi. Each *.expected.json holds
 // the events the legacy stream-json runner gave for the same turn.
+// claude-agent-acp 0.117.0 with claude 2.1.341 sends the same shapes for the
+// same turn, and can also send a call's complete input on its first tool_call.
 const (
 	claudeTurnWire   = "testdata/acp/claude/turn.jsonl"
 	claudeSubWire    = "testdata/acp/claude/sub.jsonl"
