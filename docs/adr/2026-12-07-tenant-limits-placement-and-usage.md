@@ -17,19 +17,6 @@ The operator does not render pool Deployments, StatefulSets, sandbox pods or cap
 
 The PRD records the answers to its earlier open questions as Decisions 6 (sandbox size dimensions), 7 (`ResourceQuota`) and 8 (manifest patches or operator rendering) below. Weighted claiming is in [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md). The request rate limit is in [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md).
 
-### Goals
-
-*   An install operator sets every value through the `KoraTenant`.
-*   A refused action returns `LIMIT_EXCEEDED` and states the limit.
-*   A tenant that sets nothing behaves as it does today, except that run claiming shares capacity by weight whenever several tenants have pending runs.
-*   `KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits. Events fire at 50, 80 and 100 percent of those limits. The request rate and the sandbox size cap show as configured values with no usage and no events.
-
-### Non-Goals
-
-*   A write API or console form for any of these values.
-*   Soft limits, overage, and limits per agent or per principal.
-*   A namespace `ResourceQuota`.
-
 ---
 
 ## Decision
@@ -108,20 +95,7 @@ A declared resource over a limit maps to `OutcomeInvalid` in the applier with th
 
 `platform/api` gains `ErrCodeLimitExceeded = "LIMIT_EXCEEDED"` and a `platform/limits` package with the typed error and one writer.
 
-```go
-// ExceededError reports that an action would pass a tenant limit.
-type ExceededError struct {
-	Limit     string // "agents", "triggers", "roles", "concurrent_runs", "concurrent_sandboxes", "sandbox_size", "requests_per_minute"
-	Max       int64
-	Current   int64
-	Dimension string // the part of a limit that has several, such as "cpu"; empty for a count
-	// MaxText and CurrentText carry Max and Current as the quantity strings the tenant wrote, for a size limit.
-	MaxText, CurrentText string
-}
-
-func (e *ExceededError) Error() string
-func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, err *ExceededError)
-```
+`limits.ExceededError` carries the limit name (`agents`, `triggers`, `roles`, `concurrent_runs`, `concurrent_sandboxes`, `sandbox_size` or `requests_per_minute`), `Max` and `Current`, and for a size limit the `Dimension` (`cpu`, `memory` or `disk`) with `MaxText` and `CurrentText` as the quantity strings the tenant wrote. `limits.Write` renders it.
 
 The response is 403 with `{"code":"LIMIT_EXCEEDED","message":"the tenant limit of 20 agents is reached","details":{"limit":"agents","max":20,"current":20}}`. A size refusal adds `dimension`, `max_text` and `current_text` to the details. A count or size refusal is not transient. The request rate limit is transient and returns 429 under the same code (see [Tenant Request Rate Limit](2026-12-07-tenant-request-rate-limit.md)). Agent runtimes retry 429 and do not retry 403, the reason the budget refusal uses 403 (the `BUDGET_EXCEEDED` response in `backend/internal/inferencegw/controller.go`). The code is upper case to match `BUDGET_EXCEEDED`. The other `api.ErrCode*` constants are lower snake case, and the constant carries a comment that says why. The session-manager notifier (`backend/internal/agents/sessionmanager/notifier.go`) falls through to an unexpected-status error for a 403 today. The sandbox phase adds a `LIMIT_EXCEEDED` case that the notifier treats as terminal.
 
@@ -161,16 +135,9 @@ kora-agents applies the tenant placement and the operator renders no pool Deploy
 
 `KoraTenantStatus` gains `usage`, a map from limit name to `{used, limit, level, updatedAt}`.
 
-```go
-type LimitUsage struct {
-	Used      int64       `json:"used"`
-	Limit     int64       `json:"limit"`
-	Level     int32       `json:"level"` // 0, 50, 80 or 100
-	UpdatedAt metav1.Time `json:"updatedAt"`
-}
-```
+Each entry carries `used`, `limit`, `level` (0, 50, 80 or 100) and `updatedAt`.
 
-kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at most once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
+kora-agents is the single writer of `status.usage`. It counts agents, concurrent runs and concurrent sandboxes from its own tables and pods. kora-triggers and policy-service each serve a service-authenticated count endpoint (`GET /api/v1/internal/usage/triggers` and `GET /api/v1/internal/usage/roles`, restricted to the kora-agents system principal) that kora-agents reads through a typed client in `internal/platform/clients/`. kora-agents patches the status when a value or level changes and at least once a minute otherwise. Its ClusterRole gains `patch` on `koratenants/status` (it has `get` on `koratenants` today). Neither kora-triggers nor policy-service holds a Kubernetes client, and they gain no new RBAC. The operator's `GenerationChangedPredicate` means a status write does not requeue a reconcile.
 
 A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It returns the `usage` map from the tenant's `KoraTenant` status. The console view reads that endpoint and refreshes it every 30 seconds. The endpoint requires the `platform:limits:read` scope that the usage phase adds to the policy vocabulary and the route table.
 
@@ -194,22 +161,7 @@ A refusal aborts the create transaction. The `exceeded` event therefore publishe
 
 ## Implementation
 
-1. **Types and registry:** `Limits`, `Placement`, `Scheduling` and `LimitUsage`, regenerated CRD (`make generate`), registry entry and accessors, `platform/limits`, `ErrCodeLimitExceeded`, event catalog entries.
-2. **Placement:** per-tenant placement and pool size in kora-agents, the warmer DaemonSet placement in the operator.
-3. **Count limits:** agents, triggers and roles with the tenant lock and threshold events.
-4. **Sandbox limits:** sandbox count and size cap in kora-agents, and the `LIMIT_EXCEEDED` case in the session-manager notifier. The concurrent run limit ships with [Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md).
-5. **Weighted fair claiming:** see the claiming ADR.
-6. **Rate limit:** see the rate limit ADR.
-7. **Usage:** the count endpoints of kora-triggers and policy-service, the `status.usage` writer in kora-agents, `GET /api/v1/tenant/usage`, its scope, route and policy vocabulary entry, and RBAC.
-8. **Console and docs:** the read-only usage view, `docs/guides/tenants.md`, `docs/reference/events.md`.
-
-Each phase is one PR in the stack and passes `make check` alone.
-
----
-
-## Future Work
-
-Period quotas are a ceiling on total runs or total compute time per period, for example per month. Soft limits and overage are the later companion. Neither is part of this change. The `limits` block and `status.usage` are additive: a new limit is a new optional field in `limits` and a new key in `usage`, and an existing reader ignores both.
+One PR per phase of this stack, each passing `make check`. The phase order is the order of the decisions above.
 
 ---
 

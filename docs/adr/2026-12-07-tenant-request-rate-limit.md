@@ -17,16 +17,6 @@ A budget refusal is 403 `BUDGET_EXCEEDED` (the budget refusal in `controller.go`
 
 The repository has no rate limiter. The charts hold EnvoyFilters only for ext_proc, ext_authz and egress. The gateway holds a `storage.RedisClient` with a reachability probe (`main` in `cmd/inference-gateway`). The chart default is `inferenceGateway.replicas: 1` (`inferenceGateway.replicas` in `charts/kora/values.yaml`) and production runs two or more. The gateway does not read the `kora-tenants` registry.
 
-### Goals
-
-*   An install operator sets `limits.requestsPerMinute` on a `KoraTenant`.
-*   A tenant over its limit receives 429 with `Retry-After`. Other tenants are unaffected.
-*   A tenant with no limit is unaffected.
-
-### Non-Goals
-
-*   Tokens per minute, and limits per agent or per principal.
-
 ---
 
 ## Decision
@@ -78,12 +68,7 @@ The refusal is `ErrRateLimited`, a package-level sentinel, mapped in `inferenceE
 
 ## Implementation
 
-1. Add `limits.requestsPerMinute` handling to the registry accessor, the gateway registry, the chart mount and `tenantsPath`.
-2. Add the limiter, its fake-backed unit tests with an injected clock, and a Redis-gated atomicity test.
-3. Add `checkRateLimit` at the eight sites, the refusal metric, the 429 mapping and `Retry-After`.
-4. Document the limit in `docs/guides/tenants.md`.
-
-The phase is one PR and passes `make check` alone.
+One PR that passes `make check`.
 
 ---
 

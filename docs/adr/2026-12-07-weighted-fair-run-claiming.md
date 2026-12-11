@@ -19,17 +19,7 @@ The per-agent count in the claim is advisory. It does not count the rest of its 
 
 The design keeps a counter for each tenant, its virtual time. Virtual time rises by one stride, `1,000,000,000` divided by the tenant's weight, for each run the tenant claims, and the claim serves the lowest counter first.
 
-### Goals
-
-*   Tenants with pending runs receive claims in proportion to their integer weight. The default weight is 1.
-*   A tenant at its concurrent run limit is skipped.
-*   Runs inside a tenant claim in `created_at` order.
-*   A tenant that sets nothing claims as it does today when it is the only tenant with pending runs.
-
-### Non-Goals
-
-*   Priority classes beyond the weight.
-*   A refusal at `StartRun`. A run over the limit waits in the queue.
+A run over the tenant limit waits in the queue. `StartRun` does not refuse it.
 
 ---
 
@@ -91,19 +81,7 @@ The claim runs in one transaction:
 
 Weights and limits reach the query as `unnest` arrays built from the registry. A tenant missing from the arrays has weight 1 and no limit.
 
-```go
-// runQueue is the part of the repository the scheduler claims through.
-type runQueue interface {
-	ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error)
-}
-
-// TenantClaimConfig carries one tenant's share and ceiling into a claim.
-type TenantClaimConfig struct {
-	TenantID       string
-	Weight         int32
-	ConcurrentRuns *int32
-}
-```
+`ClaimPendingRuns` takes one config per tenant: its weight and its `ConcurrentRuns` limit.
 
 ### Decision 4: Release and the Hard Check
 
@@ -139,12 +117,7 @@ Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Pl
 
 ## Implementation
 
-1. Add the migration, `tenant_claim_state` access, and the registry accessors for weight and limit.
-2. Replace the claim query and the `runQueue` signature. Update `mocks_test.go`.
-3. Add the tenant lock and limit check at placement and the threshold event.
-4. Add `TestPostgres_*` cases in `run_claim_postgres_test.go`: equal weights alternate, weight 3 against 1 claims in a 3 to 1 ratio over many one-run claims, a tenant at its limit is skipped, a returning tenant does not bank credit, including one with a stale low row, FIFO holds inside a tenant, a released claim returns its stride, and concurrent claimers hand out no run twice.
-
-The phase is one PR that passes `make check` alone and records a local `make test-postgres` run in its description. CI skips the Postgres tests.
+One PR that passes `make check` and records a local `make test-postgres` run in its description. CI skips the Postgres tests.
 
 ---
 
