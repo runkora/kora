@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -246,6 +247,39 @@ func TestRunTraceParent(t *testing.T) {
 		}
 		if gotPath != "/internal/runs/run-1/trace-parent" || gotAuth != "Bearer tok" {
 			t.Errorf("status %d: request %s with %q", tc.status, gotPath, gotAuth)
+		}
+	}
+}
+
+func TestRecordRunObjects(t *testing.T) {
+	req := RecordRunObjectsRequest{Tenant: "t-1", Objects: []RunSource{{Kind: "pull_request", URL: "https://github.com/o/r/pull/1", Label: "PR #1",
+		Object: &RunObject{Key: "github:github.com/o/r#1", Kind: "pull_request", Linkable: true}}}}
+	for _, tc := range []struct {
+		status int
+		err    error
+	}{
+		{http.StatusAccepted, nil},
+		{http.StatusForbidden, ErrForbidden},
+		{http.StatusNotFound, ErrRunNotFound},
+		{http.StatusServiceUnavailable, ErrUpstreamUnavailable},
+		{http.StatusBadRequest, ErrUnexpectedStatus},
+	} {
+		var gotPath, gotAuth string
+		var got RecordRunObjectsRequest
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		err := NewClient(srv.URL, logging.NewLoggerWithOutput(io.Discard)).RecordRunObjects(context.Background(), "tok", "run-1", req)
+		srv.Close()
+		if !errors.Is(err, tc.err) || (tc.err == nil && err != nil) {
+			t.Errorf("status %d: err = %v, want %v", tc.status, err, tc.err)
+		}
+		if gotPath != "/internal/runs/run-1/objects" || gotAuth != "Bearer tok" || got.Tenant != "t-1" || len(got.Objects) != 1 {
+			t.Errorf("status %d: request %s with %q and %+v", tc.status, gotPath, gotAuth, got)
 		}
 	}
 }

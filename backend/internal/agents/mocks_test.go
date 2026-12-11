@@ -805,6 +805,17 @@ func (m *mockRepository) ListRunEvents(_ context.Context, runID string, afterSeq
 	return out, nil
 }
 
+func (m *mockRepository) LinkRunSources(_ context.Context, tenantID, runID string, sources []RunSource) (error, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.runs[runID]
+	if !ok || r.TenantID != tenantID {
+		return nil, ErrNotFound
+	}
+	r.Sources = mergeRunSources(r.Sources, sources)
+	return nil, nil
+}
+
 func (m *mockRepository) AppendRunMessage(_ context.Context, msg RunMessage) (error, error) {
 	if m.appendRunMessageErr != nil {
 		return nil, m.appendRunMessageErr

@@ -111,6 +111,9 @@ type RunRepository interface {
 	// AppendRunMessage records the message and links the run with the message's sources.
 	// A failed link is returned as linkErr with the message still recorded.
 	AppendRunMessage(ctx context.Context, m RunMessage) (linkErr error, err error)
+	// LinkRunSources adds sources to a run of the tenant and links it. A failed
+	// link is returned as linkErr with the sources still recorded.
+	LinkRunSources(ctx context.Context, tenantID, runID string, sources []RunSource) (linkErr error, err error)
 }
 
 // DraftRepository is the persistence interface for agent type draft operations.

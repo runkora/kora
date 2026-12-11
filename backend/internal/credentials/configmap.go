@@ -44,6 +44,8 @@ type registryEntry struct {
 	CACert    string          `json:"ca_cert,omitempty"`
 	// Integration is the Integration that projects the connection, or "".
 	Integration string `json:"integration,omitempty"`
+	// Provider is that Integration's provider, or "".
+	Provider string `json:"provider,omitempty"`
 	// Namespace is the namespace the Connection is declared in.
 	Namespace string `json:"namespace,omitempty"`
 	// EndpointPins is the verified address of each in-namespace Service host
@@ -295,6 +297,7 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 			Config:       e.Config,
 			CACert:       e.CACert,
 			Integration:  e.Integration,
+			Provider:     e.Provider,
 			Namespace:    e.Namespace,
 			EndpointPins: e.EndpointPins,
 		})
