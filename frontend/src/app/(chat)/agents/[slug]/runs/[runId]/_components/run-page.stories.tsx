@@ -111,9 +111,6 @@ export const LongChain: Story = {
   decorators: runStory([chainedRun('long')]),
 };
 
-/** A run in no chain reads no chain: the pane and the rail are unchanged. */
-export const NoChain: Story = Running;
-
 /** The chain's read failed: the run's own sessions still show, with the error beneath them. */
 export const ChainError: Story = {
   args: args(chainedRun({ failed: 500 })),

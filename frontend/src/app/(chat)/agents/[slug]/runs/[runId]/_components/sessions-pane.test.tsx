@@ -12,7 +12,9 @@ const run = {
   durationMs: 0,
 } as RunView;
 
-const earlier = [{ id: 'run-0', label: 'An earlier run', meta: '3h', running: false }];
+const earlier = [
+  { id: 'run-0', label: 'An earlier run', meta: '3h', running: false, failed: false },
+];
 
 const renderPane = (query: string) => {
   search.params = new URLSearchParams(query);
@@ -81,13 +83,19 @@ describe('SessionsPane chain', () => {
     search.params = new URLSearchParams();
   });
 
-  it('lists the chain in start order with the open run in place and its label aside', () => {
-    const runs = [chainRun('run-a', 'Classifier'), chainRun('run-1', 'Open run', true)];
+  it('lists the chain with the open run in place and its label aside', () => {
+    const runs = [
+      { ...chainRun('run-a', 'Classifier'), failed: true },
+      chainRun('run-1', 'Open run', true),
+    ];
     render(
       <SessionsPane
         run={run}
         rows={[]}
-        earlier={[...earlier, { id: 'run-a', label: 'Same run', meta: '1h', running: false }]}
+        earlier={[
+          ...earlier,
+          { id: 'run-a', label: 'Same run', meta: '1h', running: false, failed: false },
+        ]}
         earlierError={null}
         chain={{ runs, linkedBy: 'CON-355', error: null }}
       />,
@@ -100,6 +108,7 @@ describe('SessionsPane chain', () => {
     );
     // The open run is a row, not a link, and a chain run is not repeated under other runs.
     expect(screen.getByText('Open run').closest('a')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument();
     expect(screen.queryByText('Same run')).toBeNull();
     expect(screen.getByRole('link', { name: /An earlier run/ })).toBeInTheDocument();
   });

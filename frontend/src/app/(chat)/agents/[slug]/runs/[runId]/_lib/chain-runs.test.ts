@@ -13,11 +13,11 @@ const run = (id: string, created: string, over: Partial<RunWithAttribution> = {}
   }) as RunWithAttribution;
 
 describe('chainRunsOf', () => {
-  it('orders the runs by start and marks the open run', () => {
+  it('keeps the order the API returns and marks the open run', () => {
     const got = chainRunsOf(
       [
-        run('b', '2026-10-14T08:10:00Z'),
         run('a', '2026-10-14T08:05:00Z'),
+        run('b', '2026-10-14T08:10:00Z'),
         run('c', '2026-10-14T08:20:00Z'),
       ],
       'b',

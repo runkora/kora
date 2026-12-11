@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RunView } from '../_lib/run-view';
@@ -40,9 +40,13 @@ const chainRun = (i: number, current = false): ChainRun => ({
 });
 
 describe('RunRail chain', () => {
+  beforeEach(() => {
+    search.params = new URLSearchParams();
+  });
+
   it('names the run an inherited link came from and links to it', () => {
     render(<RunRail run={run} chain={[chainRun(0), chainRun(1, true)]} />);
-    expect(screen.getAllByRole('link', { name: 'Factory 0' })[0]).toHaveAttribute(
+    expect(screen.getAllByRole('link', { name: 'Factory 0, started 08:00' })[0]).toHaveAttribute(
       'href',
       '/agents/factory/runs/run-a',
     );
@@ -53,12 +57,11 @@ describe('RunRail chain', () => {
   it('keeps the Runs page filters on a chain link and marks a failed run', () => {
     search.params = new URLSearchParams('from=runs&runs=q%3Dbuild');
     render(<RunRail run={{ ...run, sources: [] }} chain={[chainRun(2), chainRun(1, true)]} />);
-    expect(screen.getByRole('link', { name: 'Factory 2' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Factory 2, started 08:02' })).toHaveAttribute(
       'href',
       '/agents/factory/runs/run-c?from=runs&runs=q%3Dbuild',
     );
     expect(screen.getByRole('img', { name: 'Failed' })).toBeInTheDocument();
-    search.params = new URLSearchParams();
   });
 
   it('shows five of the other runs, then all of them on request', async () => {

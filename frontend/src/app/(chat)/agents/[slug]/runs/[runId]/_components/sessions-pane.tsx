@@ -259,6 +259,7 @@ export function SessionsPane({
               label={r.label}
               meta={r.meta}
               running={r.running}
+              failed={r.failed}
               href={APP_ROUTES.agents.run(run.agent.slug, r.id, runsQuery)}
             />
           ))}

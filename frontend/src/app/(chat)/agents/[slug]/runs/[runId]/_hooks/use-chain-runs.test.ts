@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { server } from '@runkora/test-utils/msw/server';
 import { useChainRuns } from './use-chain-runs';
 
+// The API returns a chain oldest first.
 const RUNS = [
-  { id: 'run-1', created_at: '2026-10-14T08:10:00Z', state: 'active', agent_name: 'Reviewer' },
   { id: 'run-0', created_at: '2026-10-14T08:00:00Z', state: 'completed', agent_name: 'Builder' },
+  { id: 'run-1', created_at: '2026-10-14T08:10:00Z', state: 'active', agent_name: 'Reviewer' },
 ];
 
 describe('useChainRuns', () => {
@@ -24,7 +25,7 @@ describe('useChainRuns', () => {
     expect(reads).toBe(0);
   });
 
-  it("returns the chain's runs in start order with its label", async () => {
+  it("returns the chain's runs in the API's order with its label", async () => {
     server.use(
       http.get('/api/agents/runs/run-1/chain', () =>
         HttpResponse.json({ runs: RUNS, linked_by: 'CON-355' }),

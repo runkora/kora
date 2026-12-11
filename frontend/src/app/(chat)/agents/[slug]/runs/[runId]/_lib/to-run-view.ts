@@ -466,6 +466,8 @@ export interface EarlierRun {
   /** How long ago it started: "3h". */
   meta: string;
   running: boolean;
+  /** The run ended in failure. */
+  failed: boolean;
 }
 
 export function earlierRunsOf(runs: RunWithAttribution[]): EarlierRun[] {
@@ -474,5 +476,6 @@ export function earlierRunsOf(runs: RunWithAttribution[]): EarlierRun[] {
     label: r.summary || `Run ${r.id.slice(0, 8)}`,
     meta: relativeTime(r.created_at).replace(/ ago$/, ''),
     running: r.state === 'active' || r.state === 'starting',
+    failed: r.state === 'failed',
   }));
 }

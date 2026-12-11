@@ -161,12 +161,20 @@ function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   );
 }
 
-/** A run of the chain as a link to its page, named by its agent. It keeps the Runs page's filters. */
+/**
+ * A run of the chain as a link to its page, named by its agent. Its accessible name adds the start
+ * time to tell apart two runs of one agent. It keeps the Runs page's filters.
+ */
 function ChainRunLink({ run }: { run: ChainRun }) {
   const runsQuery = useRunsQuery();
   return (
     <Anchor asChild size="inherit">
-      <Link href={APP_ROUTES.agents.run(run.slug, run.id, runsQuery)}>{run.label}</Link>
+      <Link
+        href={APP_ROUTES.agents.run(run.slug, run.id, runsQuery)}
+        aria-label={`${run.label}, started ${run.meta}`}
+      >
+        {run.label}
+      </Link>
     </Anchor>
   );
 }
