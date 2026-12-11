@@ -23,7 +23,7 @@ const maxLinkChainRuns = 100
 
 // LinkChain is a run's link chain as the run page shows it.
 type LinkChain struct {
-	// Runs are the chain's runs the caller may read, oldest first. The open run is always one of them.
+	// Runs are the chain's runs the caller may read, oldest first, with their usage. The open run is always one of them.
 	Runs []Run `json:"runs"`
 	// LinkedBy is the label of the object the chain started from, nil when unknown.
 	LinkedBy *string `json:"linked_by"`
@@ -33,51 +33,60 @@ type LinkChain struct {
 type linkChainReader interface {
 	// linkChainRuns returns up to limit of the chain's runs in scope, oldest first, and the chain's label.
 	linkChainRuns(ctx context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error)
-	// GetRunRows returns the tenant's runs among ids as list rows.
-	GetRunRows(ctx context.Context, tenantID string, ids []string) ([]Run, error)
 }
 
 // SetLinkChainReader installs the storage the link chain read uses. When unset, the read is ErrNotFound.
 func (s *RunService) SetLinkChainReader(r linkChainReader) { s.chains = r }
 
-// LinkChain returns the runs of the run's link chain that the caller may read, under the run list's scope.
-// A run in no chain returns just that run.
+// LinkChain returns the runs of the run's link chain that the caller may read, under the run list's scope,
+// each with its usage. A run in no chain returns just that run.
 func (s *RunService) LinkChain(ctx context.Context, runID string) (LinkChain, error) {
 	ctx, span := agentsTracer.Start(ctx, "agents.LinkChain", trace.WithAttributes(observability.RunIDKey.String(runID)))
 	defer span.End()
 	if s.chains == nil {
 		return LinkChain{}, ErrNotFound
 	}
-	run, err := s.GetRun(ctx, runID)
+	run, _, err := s.loadRunForAction(ctx, runID, "read")
 	if err != nil {
 		return LinkChain{}, err
 	}
-	if run.LinkChainID == "" {
-		return LinkChain{Runs: []Run{*run}}, nil
+	out := LinkChain{Runs: []Run{*run}}
+	if run.LinkChainID != "" {
+		span.SetAttributes(observability.LinkChainIDKey.String(run.LinkChainID))
+		if out, err = s.readLinkChain(ctx, run); err != nil {
+			observability.RecordFailure(span, err, errSpanReadLinkChain)
+			return LinkChain{}, err
+		}
 	}
-	span.SetAttributes(observability.LinkChainIDKey.String(run.LinkChainID))
+	// One query covers the usage of every run, as on the run list.
+	ids := make([]string, len(out.Runs))
+	for i, r := range out.Runs {
+		ids[i] = r.ID
+	}
+	usage, err := s.repo.RunUsageTotals(ctx, run.TenantID, ids)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanReadLinkChain)
+		return LinkChain{}, fmt.Errorf("link chain usage: %w", err)
+	}
+	for i := range out.Runs {
+		out.Runs[i].Usage = usage[out.Runs[i].ID]
+	}
+	return out, nil
+}
+
+// readLinkChain reads the chain of run under the caller's run list scope.
+func (s *RunService) readLinkChain(ctx context.Context, run *Run) (LinkChain, error) {
 	scope, err := s.readableRunScope(ctx, run.TenantID)
 	if err != nil {
-		observability.RecordFailure(span, err, errSpanRunScope)
 		return LinkChain{}, err
 	}
 	runs, label, err := s.chains.linkChainRuns(ctx, run.TenantID, run.LinkChainID, scope, maxLinkChainRuns)
 	if err != nil {
-		observability.RecordFailure(span, err, errSpanReadLinkChain)
 		return LinkChain{}, err
 	}
-	// The open run stays in the chain past the cap, as a list row in start order.
+	// The open run stays in the chain past the cap, in start order.
 	if !slices.ContainsFunc(runs, func(r Run) bool { return r.ID == run.ID }) {
-		rows, err := s.chains.GetRunRows(ctx, run.TenantID, []string{run.ID})
-		if err != nil {
-			observability.RecordFailure(span, err, errSpanReadLinkChain)
-			return LinkChain{}, err
-		}
-		open := *run
-		if len(rows) == 1 {
-			open = rows[0]
-		}
-		runs = append(runs, open)
+		runs = append(runs, *run)
 		slices.SortStableFunc(runs, func(a, b Run) int {
 			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 		})

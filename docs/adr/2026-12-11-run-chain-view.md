@@ -50,7 +50,7 @@ The code the decision rests on:
 ### R1: Chain Read
 
 *   **R1-A (chosen):** `kora-agents` serves `GET /api/v1/runs/{id}/link-chain`. It checks the open run with the read check of `GET /api/v1/runs/{id}` and reads the chain's runs under `readableRunScope`.
-*   **R1-B (rejected):** Add a `link_chain` filter to `GET /api/v1/runs`. The list is newest first in cursor pages and carries no chain label. The page would need a second read for the open run's chain id.
+*   **R1-B (rejected):** Add a `link_chain` filter to `GET /api/v1/runs`. The list is newest first in cursor pages and carries no chain label.
 
 ### R2: Runs the Caller Cannot Read
 
@@ -70,10 +70,10 @@ The code the decision rests on:
 *   A run the caller cannot read returns 404.
 *   `runs` holds the chain's runs in the caller's tenant that the caller may read and that are not deleted. They are ordered by `created_at` and then `id`, oldest first, and capped at 100.
 *   `runs` always holds the open run. A run in no chain returns only the open run.
-*   Each run has the shape of a `GET /api/v1/runs` row.
-*   `linked_by` is the label of the first source of the chain's earliest run that is direct and has a linkable object. It is null when that run has no such source or the run is in no chain.
+*   Each run carries the run fields and the usage of a `GET /api/v1/runs` row.
+*   `linked_by` is the label of the first direct source with a linkable object on the chain's earliest run that is not deleted. It is null when that run has no such source or the run is in no chain.
 
-The chain's earliest run is read across the whole chain, including runs the caller cannot read. The label it returns is already an inherited source on every run of the chain.
+The chain's earliest run is read across the whole chain, including runs the caller cannot read but not deleted runs. The label it returns is already an inherited source on every run of the chain.
 
 The path uses `link-chain` to keep it apart from the internal event chain route.
 

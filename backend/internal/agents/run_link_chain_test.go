@@ -35,18 +35,6 @@ func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID
 	return out, f.label, nil
 }
 
-// GetRunRows returns the stored rows among ids, marked as list rows.
-func (f *fakeLinkChainReader) GetRunRows(_ context.Context, _ string, ids []string) ([]Run, error) {
-	var out []Run
-	for _, r := range f.runs {
-		if slices.Contains(ids, r.ID) {
-			r.CreatedByName = "row"
-			out = append(out, r)
-		}
-	}
-	return out, nil
-}
-
 // The chain read lists only the runs the caller may read under the run list's scope, and a
 // caller who cannot read the open run gets not found without a chain read.
 func TestLinkChain_Visibility(t *testing.T) {
@@ -93,9 +81,9 @@ func TestLinkChain_Visibility(t *testing.T) {
 func TestLinkChain_OpenRun(t *testing.T) {
 	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:read"}})
 	seedRun(t, repo, Run{ID: "alone", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted})
-	seedRun(t, repo, Run{ID: "late", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted, LinkChainID: "c1"})
 	reader := &fakeLinkChainReader{}
 	start := time.Now()
+	seedRun(t, repo, Run{ID: "late", TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted, LinkChainID: "c1", CreatedAt: start.Add(time.Hour)})
 	for i := range maxLinkChainRuns {
 		reader.runs = append(reader.runs, Run{ID: fmt.Sprintf("early-%03d", i), TenantID: "t1", AgentTypeID: "at-auto", LinkChainID: "c1", CreatedAt: start.Add(time.Duration(i) * time.Second)})
 	}
@@ -108,11 +96,30 @@ func TestLinkChain_OpenRun(t *testing.T) {
 		t.Errorf("LinkChain(alone) = %v, %v, read %v; want only the run", runIDs(got.Runs), err, reader.read)
 	}
 	got, err = svc.run.LinkChain(ctx, "late")
-	if err != nil || len(got.Runs) != maxLinkChainRuns+1 {
-		t.Fatalf("LinkChain(late) = %d runs, %v; want the cap and the open run", len(got.Runs), err)
+	if err != nil || len(got.Runs) != maxLinkChainRuns+1 || got.Runs[maxLinkChainRuns].ID != "late" {
+		t.Errorf("LinkChain(late) = %d runs, %v; want the cap and the open run last", len(got.Runs), err)
 	}
-	if open := got.Runs[maxLinkChainRuns]; open.ID != "late" || open.CreatedByName != "row" {
-		t.Errorf("open run = %+v, want the list row of late last", open)
+}
+
+// An open run the chain read leaves out lands in start order, and every run carries its usage.
+func TestLinkChain_OpenRunInOrder(t *testing.T) {
+	svc, repo, _, _ := newTestServiceWithEval(t, coversEvaluator{granted: []string{"agents:runs:read"}})
+	start := time.Now()
+	run := func(id string, minutes int) Run {
+		return Run{ID: id, TenantID: "t1", AgentTypeID: "at-auto", State: RunStateCompleted, LinkChainID: "c1",
+			CreatedAt: start.Add(time.Duration(minutes) * time.Minute)}
+	}
+	seedRun(t, repo, run("middle", 5))
+	repo.usage = map[string]RunUsage{"first": {CostUSD: 0.5}, "middle": {CostUSD: 0.25}}
+	// The fake returns the first and last runs only, as a read that leaves the open run out does.
+	svc.run.SetLinkChainReader(&fakeLinkChainReader{runs: []Run{run("first", 0), run("last", 10)}})
+
+	got, err := svc.run.LinkChain(patCtx("t1"), "middle")
+	if err != nil || !slices.Equal(runIDs(got.Runs), []string{"first", "middle", "last"}) {
+		t.Fatalf("LinkChain = %v, %v; want first, middle, last", runIDs(got.Runs), err)
+	}
+	if got.Runs[0].Usage.CostUSD != 0.5 || got.Runs[1].Usage.CostUSD != 0.25 || got.Runs[2].Usage.CostUSD != 0 {
+		t.Errorf("usage = %v, %v, %v; want each run's own", got.Runs[0].Usage, got.Runs[1].Usage, got.Runs[2].Usage)
 	}
 }
 
