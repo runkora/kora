@@ -138,8 +138,6 @@ kubectl get koratenant example -o jsonpath='{.status.usage}' | jq
 
 A tenant admin reads the same map with `GET /api/v1/tenant/usage`. The route needs `platform:limits:read`, and `platform-admin` holds it. The response also carries a `configured` object with the `requestsPerMinute` and `sandboxSize` values from the tenant's registry entry. A value the tenant does not set is left out.
 
-The Limits page in the console shows the usage map with a bar and a level badge for each limit, and lists the configured request rate and sandbox size cap as plain values below it. The page has no form.
-
 ```json
 {
   "usage": {
@@ -151,6 +149,8 @@ The Limits page in the console shows the usage map with a bar and a level badge 
   }
 }
 ```
+
+The Limits page in the console shows the usage map with a bar and a level badge for each limit, and lists the configured request rate and sandbox size cap as plain values below it. The page has no form.
 
 The usage map is empty when the tenant sets no limit, `kora-agents` has not written its usage yet, or the tenant is not active. A suspended tenant keeps its last `status.usage`, and the endpoint does not serve it. The status can lag the tables by up to 15 seconds. The refusal of a create is the exact check.
 
