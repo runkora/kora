@@ -147,7 +147,7 @@ ACP replaces the transport and the parsers. Sandbox confinement, per-run config 
 - **Codex:** `codex-acp` 2.13.0 wraps the Codex App Server.
     - The image build compiles `codex-acp` from the pinned v2.13.0 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.172.0, the version that `codex-acp` declares.
     - Codex 0.172 ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.
-    - `config.toml` names `/etc/codex/models.json`, the catalog codex ships with each model's `tool_mode` removed. The gpt-5.6 and gpt-6 entries ask for code mode only, and the Landlock wrapper does not let Codex run `codex-code-mode-host`.
+    - `config.toml` names `/etc/codex/models.json`, the catalog codex ships with each model's `tool_mode` removed. Every entry with `tool_mode: code_mode_only`, including gpt-5.6 and gpt-6, asks for code mode only, and the Landlock wrapper does not let Codex run `codex-code-mode-host`.
     - The profile writes `config.toml` into a kora-owned `CODEX_HOME` before every start. A workspace `.codex/config.toml` adds no servers.
     - The profile carries `KORA_INFERENCE_KEY`, the developer instructions in `config.toml` and `kora-shell` as passwd shell.
     - The profile declares no AIR client marker. `codex-acp` offers the session-failure capability only to AIR clients, and AIR hides subagent sessions (D5) and shell output. Codex warnings and terminal errors arrive as reply text.

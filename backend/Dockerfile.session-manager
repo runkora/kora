@@ -175,9 +175,10 @@ COPY --from=agent-clis /out/claude /out/opencode /usr/local/bin/
 RUN claude --version && opencode --version
 
 # Codex, its managed requirements and its model catalog. The catalog is the one
-# codex ships, minus each model's tool_mode: the gpt-5.6 and gpt-6 entries ask for
-# code mode only, which needs the codex-code-mode-host binary that Landlock does
-# not let codex-acp run. Without tool_mode every model gets the direct tools.
+# codex ships, minus each model's tool_mode. Every entry with tool_mode
+# code_mode_only, including gpt-5.6 and gpt-6, asks for code mode only, which
+# needs the codex-code-mode-host binary that Landlock does not let codex-acp
+# run. Without tool_mode every model gets the direct tools.
 COPY --from=codex /out/codex /usr/local/bin/codex
 COPY --from=codex /out/models.json /etc/codex/models.json
 COPY cmd/session-manager/agent-clis/codex-requirements.toml /etc/codex/requirements.toml
