@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -17,18 +18,19 @@ type fakeTenantRuns struct {
 	limits  map[string]declarative.Limits
 }
 
-func (f fakeTenantRuns) TenantIDs() []string {
-	var ids []string
+func (f fakeTenantRuns) TenantScheduling() []declarative.TenantScheduling {
+	ids := map[string]bool{}
 	for id := range f.weights {
-		ids = append(ids, id)
+		ids[id] = true
 	}
 	for id := range f.limits {
-		if _, ok := f.weights[id]; !ok {
-			ids = append(ids, id)
-		}
+		ids[id] = true
 	}
-	slices.Sort(ids)
-	return ids
+	var out []declarative.TenantScheduling
+	for _, id := range slices.Sorted(maps.Keys(ids)) {
+		out = append(out, declarative.TenantScheduling{ID: id, Weight: f.TenantWeight(id), Limits: f.limits[id]})
+	}
+	return out
 }
 
 func (f fakeTenantRuns) TenantWeight(id string) int32 {

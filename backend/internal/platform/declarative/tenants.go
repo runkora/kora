@@ -355,11 +355,38 @@ const DefaultTenantWeight int32 = 1
 // TenantWeight returns the tenant's scheduling weight, or
 // DefaultTenantWeight when the tenant, the registry or the field is missing.
 func (r *Registry) TenantWeight(tenantID string) int32 {
-	s := r.load()[tenantID].Scheduling
-	if s == nil || s.Weight == nil || *s.Weight < 1 {
+	return weightOf(r.load()[tenantID])
+}
+
+func weightOf(t tenant) int32 {
+	if t.Scheduling == nil || t.Scheduling.Weight == nil || *t.Scheduling.Weight < 1 {
 		return DefaultTenantWeight
 	}
-	return *s.Weight
+	return *t.Scheduling.Weight
+}
+
+// TenantScheduling is what the run claim reads about one active tenant: its weight and its limits.
+type TenantScheduling struct {
+	ID     string
+	Weight int32
+	Limits Limits
+}
+
+// TenantScheduling returns the weight and limits of every active tenant from one read of the registry, in
+// no particular order. Reading each tenant through TenantWeight and TenantLimits would stat the file once
+// per call, and a reload between the calls could pair a weight with another version's limits. The limits
+// are deep copies.
+func (r *Registry) TenantScheduling() []TenantScheduling {
+	tenants := r.load()
+	out := make([]TenantScheduling, 0, len(tenants))
+	for id, t := range tenants {
+		e := TenantScheduling{ID: id, Weight: weightOf(t)}
+		if t.Limits != nil {
+			e.Limits = *t.Limits.DeepCopy()
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // EventRetentionDays returns the retention of every active tenant that sets one.

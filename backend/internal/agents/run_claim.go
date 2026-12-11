@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
@@ -32,9 +30,17 @@ var errClaimLockBusy = errors.New("claim lock busy")
 const (
 	// claimLockWait bounds the wait for the claim lock. A claim that cannot get it skips the tick.
 	claimLockWait = "2s"
+	// claimLockKey names the advisory lock that serializes claims. Every replica takes it before it ranks the
+	// queue, so two claims never read the same pending runs.
+	claimLockKey = "run-claim"
 	// strideUnit is the virtual time one claim costs a tenant of weight 1. A tenant of weight w pays strideUnit/w.
 	// The registry limits the weight to 1000, so integer truncation stays under 0.0001 percent.
 	strideUnit int64 = 1_000_000_000
+	// vtimeRebaseAt is the clock value at which a claim subtracts the clock from every stored vtime. Virtual time
+	// only grows, and a weight 1 tenant adds strideUnit for each claim, so the BIGINT column would overflow after
+	// about 9.2 billion claims by one tenant. The rebase keeps every value far below that and changes no
+	// ordering, because a tenant's effective vtime is its distance above the clock.
+	vtimeRebaseAt int64 = 1 << 62
 )
 
 // claimStride is the virtual time a claim costs a tenant of the given weight.
@@ -42,23 +48,9 @@ func claimStride(weight int32) int64 {
 	return strideUnit / int64(max(weight, 1))
 }
 
-// TenantWeightSource reports the scheduling weight of a tenant, which ReleaseRunClaim needs to refund the
-// stride its claim charged.
-type TenantWeightSource interface {
-	TenantWeight(tenantID string) int32
-}
-
 // SetUnplacedChargeCap sets the most strides above V that the kept charge of an unplaced claim can leave a
-// tenant. A value below 1 keeps DefaultUnplacedChargeCap.
-func (r *PostgresRepository) SetUnplacedChargeCap(strides int) {
-	if strides >= 1 {
-		r.unplacedChargeCap = int64(strides)
-	}
-}
-
-// SetTenantWeights installs the source of the weights a released claim refunds. Without it a refund
-// uses weight 1.
-func (r *PostgresRepository) SetTenantWeights(src TenantWeightSource) { r.weights = src }
+// tenant. The caller passes a value of at least 1: the config refuses anything lower.
+func (r *PostgresRepository) SetUnplacedChargeCap(strides int) { r.unplacedChargeCap = int64(strides) }
 
 // claimQuery picks the runs to claim. $1 is the number of runs, $2 the claim time and $3, $4 and $5 are the
 // tenant ids, weights and limits. A tenant with no entry takes weight 1 and no limit.
@@ -70,9 +62,11 @@ func (r *PostgresRepository) SetTenantWeights(src TenantWeightSource) { r.weight
 //     queued run. The total is advisory here, as it always was: the hard check runs under the agent lock at
 //     placement.
 //   - flight counts a limited tenant's runs that hold a pod, and its claimed runs that are still pending,
-//     in two counts that each follow an index. ReapStaleRuns counts the same set in its held list, and the
-//     two must agree: a reaper that counts less fails runs the claim is holding back. exhausted lists the tenants whose room is used up, so ranking
-//     never reads the backlog of a tenant that cannot claim.
+//     in two counts (inFlightSQL). The first follows idx_runs_tenant_live and the second
+//     idx_runs_tenant_claimed, so neither reads the pending backlog. ReapStaleRuns builds its held count from
+//     the same text, and the two must agree: a reaper that counts less fails runs the claim is holding back.
+//     exhausted lists the tenants whose room is used up, so ranking never reads the backlog of a tenant that
+//     cannot claim.
 //   - due ranks each tenant's runs in created_at order and keeps the first $1 of each. One claim never
 //     takes more than $1 runs from a tenant, so the rest of a deep backlog stays out of the ordering.
 //   - tenants gives every tenant with a claimable run its room under the limit and its effective vtime.
@@ -96,16 +90,7 @@ var claimQuery = `
 	    SELECT agent_type_id, COUNT(*) AS n FROM runs WHERE state IN (` + "%[1]s" + `) GROUP BY agent_type_id
 	),
 	flight AS (
-	    SELECT tenant_id, SUM(n) AS n FROM (
-	        SELECT r.tenant_id, COUNT(*) AS n FROM runs r
-	        WHERE  r.tenant_id IN (SELECT tenant_id FROM cfg WHERE lim IS NOT NULL) AND r.state IN (` + "%[1]s" + `)
-	        GROUP  BY r.tenant_id
-	        UNION ALL
-	        SELECT r.tenant_id, COUNT(*) FROM runs r
-	        WHERE  r.tenant_id IN (SELECT tenant_id FROM cfg WHERE lim IS NOT NULL)
-	        AND    r.state = 'pending' AND r.claimed_at IS NOT NULL
-	        GROUP  BY r.tenant_id
-	    ) x GROUP BY tenant_id
+	    SELECT tenant_id, SUM(n) AS n FROM (` + "%[3]s" + `) x GROUP BY tenant_id
 	),
 	exhausted AS (
 	    SELECT c.tenant_id FROM cfg c LEFT JOIN flight f ON f.tenant_id = c.tenant_id
@@ -193,10 +178,10 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 	}
 	var out []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+claimLockWait+`'`); err != nil {
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '`+r.lockWait+`'`); err != nil {
 			return fmt.Errorf("set claim lock timeout: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('run-claim'))`); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, claimLockKey); err != nil {
 			return fmt.Errorf("take claim lock: %w", err)
 		}
 		rows, err := tx.Query(ctx, claimSQL, limit, claimToken(now), ids, weights, ceilings)
@@ -213,7 +198,17 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 			run.InitialMessage = msg
 			out = append(out, *run)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		if len(out) == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, rebaseClockSQL, vtimeRebaseAt); err != nil {
+			return fmt.Errorf("rebase virtual time: %w", err)
+		}
+		return nil
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == lockNotAvailable {
 		return nil, errClaimLockBusy
@@ -224,8 +219,43 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 	return out, nil
 }
 
-// claimSQL is claimQuery with the live states and the stride unit filled in.
-var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit)
+// claimSQL is claimQuery with the live states, the stride unit and the in-flight count filled in.
+var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit,
+	inFlightSQL(`SELECT tenant_id FROM cfg WHERE lim IS NOT NULL`, ""))
+
+// rebaseClockSQL subtracts the clock V from every stored vtime once V has reached $1, and leaves the table
+// alone before that. A tenant's effective vtime is GREATEST(stored, V), so a row below V becomes 0 and keeps its
+// meaning, and a row above V keeps its distance from V. It runs inside the claim lock after a claim, the
+// only moment V moves.
+const rebaseClockSQL = `
+	WITH base AS (SELECT vtime AS v FROM tenant_claim_state WHERE tenant_id = '' AND vtime >= $1)
+	UPDATE tenant_claim_state SET vtime = GREATEST(vtime - (SELECT v FROM base), 0)
+	WHERE  EXISTS (SELECT 1 FROM base)`
+
+// inFlightSQL counts, for each tenant that the subquery tenants selects, the runs that count against its
+// concurrent run limit: runs that hold a pod, and claimed runs that are still pending. The result has one row per
+// tenant and leg with the columns tenant_id and n, so the caller adds the legs up. A leg in extra is appended
+// to the two; each leg must not count a run another leg counts. The claim and the stale run reaper both build
+// their count from this text, so a change to what holds a tenant's slot changes both.
+func inFlightSQL(tenants, extra string) string {
+	legs := `
+	        SELECT tenant_id, COUNT(*) AS n FROM runs
+	        WHERE  tenant_id IN (` + tenants + `) AND state IN (` + liveRunSQLList() + `)
+	        GROUP  BY tenant_id
+	        UNION ALL
+	        SELECT tenant_id, COUNT(*) FROM runs
+	        WHERE  tenant_id IN (` + tenants + `) AND ` + claimedPendingSQL + `
+	        GROUP  BY tenant_id`
+	if extra != "" {
+		legs += "\n\t        UNION ALL\n" + extra
+	}
+	return legs
+}
+
+// claimedPendingSQL selects the runs that a claim has taken but placement has not started yet. They hold
+// a slot of the tenant's limit. idx_runs_tenant_claimed has this predicate, and
+// TestClaimedPendingPredicateMatchesTenantClaimedIndex fails when the two differ.
+const claimedPendingSQL = `state = 'pending' AND claimed_at IS NOT NULL`
 
 // DefaultUnplacedChargeCap is the default of agents.scheduling.unplacedChargeCap, the most strides above the
 // virtual clock V that the kept charges of unplaced claims can put a tenant. The ADR derives the value
@@ -233,10 +263,10 @@ var claimSQL = fmt.Sprintf(claimQuery, liveRunSQLList(), strideUnit)
 const DefaultUnplacedChargeCap = 33
 
 // ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore, and gives the tenant back
-// the stride the claim charged, never below the global clock V. Returns ErrConflict when the run is gone, has
-// moved on, or another worker holds it.
-func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	return r.releaseRunClaim(ctx, id, claimedAt, notBefore, false)
+// the stride of weight that the claim charged, never below the global clock V. The caller passes the weight
+// of the run's tenant. Returns ErrConflict when the run is gone, has moved on, or another worker holds it.
+func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error {
+	return r.releaseRunClaim(ctx, id, claimedAt, notBefore, weight, false)
 }
 
 // ReleaseUnplacedRunClaim is ReleaseRunClaim for a run that no pod, agent total or tenant limit could take.
@@ -244,11 +274,11 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 // whole backlog due on every poll, and it would take the claims the tenants that can be placed are owed. The
 // charge is capped at the unplaced charge cap strides above V, so the wait ends once the other tenants have
 // claimed that many runs.
-func (r *PostgresRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	return r.releaseRunClaim(ctx, id, claimedAt, notBefore, true)
+func (r *PostgresRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error {
+	return r.releaseRunClaim(ctx, id, claimedAt, notBefore, weight, true)
 }
 
-func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, keepCharge bool) error {
+func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32, keepCharge bool) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		var tenantID string
 		err := tx.QueryRow(ctx, `
@@ -264,10 +294,6 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 		if err != nil {
 			return fmt.Errorf("release run claim: %w", err)
 		}
-		weight := declarative.DefaultTenantWeight
-		if r.weights != nil {
-			weight = r.weights.TenantWeight(tenantID)
-		}
 		stride := claimStride(weight)
 		// One UPDATE locks the tenant's row. The claim charge is relative to the row it finds under that lock,
 		// so a concurrent charge and this refund compose in either order. The clamp is the clock row: V only
@@ -275,7 +301,7 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 		if keepCharge {
 			if _, err := tx.Exec(ctx, `
 				UPDATE tenant_claim_state SET vtime = LEAST(vtime, COALESCE((SELECT vtime FROM tenant_claim_state WHERE tenant_id = ''), 0) + $2::bigint * $3)
-				WHERE  tenant_id = $1`, tenantID, stride, cmp.Or(r.unplacedChargeCap, DefaultUnplacedChargeCap)); err != nil {
+				WHERE  tenant_id = $1`, tenantID, stride, r.unplacedChargeCap); err != nil {
 				return fmt.Errorf("cap unplaced claim charge: %w", err)
 			}
 			return nil

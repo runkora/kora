@@ -66,15 +66,15 @@ var ErrRunStarting = errors.New("run is starting")
 // PostgresRepository implements Repository. Its writes record their spine events in the same transaction.
 type PostgresRepository struct {
 	pool *storage.Pool
-	// weights supplies the weight a released claim refunds at; nil refunds at the default weight.
-	weights TenantWeightSource
-	// unplacedChargeCap is the cap of a kept claim charge in strides; zero takes DefaultUnplacedChargeCap.
+	// unplacedChargeCap is the cap of a kept claim charge in strides.
 	unplacedChargeCap int64
+	// lockWait bounds the wait for the claim lock; a test shortens it.
+	lockWait string
 }
 
 // NewPostgresRepository creates a repository backed by the given pool.
 func NewPostgresRepository(pool *storage.Pool) *PostgresRepository {
-	return &PostgresRepository{pool: pool}
+	return &PostgresRepository{pool: pool, unplacedChargeCap: DefaultUnplacedChargeCap, lockWait: claimLockWait}
 }
 
 // ── Agent Types ───────────────────────────────────────────────────────────────
@@ -1240,6 +1240,14 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 // backlog in the gap.
 const limitHoldGrace = time.Minute
 
+// reaperFlightSQL is the claim's in-flight count with a leg for the claimed runs that ended within the grace
+// ($6). That leg skips the states the other two legs count, so a run is counted once.
+var reaperFlightSQL = inFlightSQL(`SELECT tenant_id FROM cfg`, `
+	        SELECT tenant_id, COUNT(*) FROM runs
+	        WHERE  tenant_id IN (SELECT tenant_id FROM cfg) AND claimed_at IS NOT NULL AND completed_at >= $6
+	        AND    state NOT IN (`+liveRunSQLList()+`, 'pending')
+	        GROUP  BY tenant_id`)
+
 // ReapStaleRuns marks runs that have been stuck in transient states for longer
 // than staleDuration. A run is only reaped when neither runs.updated_at NOR its
 // most recent run_events row is newer than the cutoff — events act as a liveness
@@ -1277,18 +1285,18 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 		// claimQuery): runs that hold a pod plus claimed runs that are still pending. Claimed runs that ended within the grace
 		// still count, so a tenant that was at its limit until a run left is held while it waits for the claim that refills
 		// the slot, and a tenant below its limit is not held by a completion. A run the reaper ends was never claimed, so
-		// it does not extend the hold.
+		// it does not extend the hold. The legs come from inFlightSQL, so the count reads each index once for all
+		// limited tenants and not once per tenant.
 		reaped, err = r.endRuns(ctx, `
 			WITH cfg AS (
 			    SELECT * FROM unnest($4::text[], $5::int[]) AS c(tenant_id, lim)
 			),
+			flight AS (
+			    SELECT tenant_id, SUM(n) AS n FROM (`+reaperFlightSQL+`) x GROUP BY tenant_id
+			),
 			held AS (
-			    SELECT c.tenant_id FROM cfg c
-			    WHERE  c.lim <= (SELECT COUNT(*) FROM runs o
-			                     WHERE  o.tenant_id = c.tenant_id
-			                     AND    (o.state IN (`+liveRunSQLList()+`)
-			                          OR (o.state = 'pending' AND o.claimed_at IS NOT NULL)
-			                          OR (o.claimed_at IS NOT NULL AND o.completed_at >= $6)))
+			    SELECT c.tenant_id FROM cfg c LEFT JOIN flight f ON f.tenant_id = c.tenant_id
+			    WHERE  c.lim <= COALESCE(f.n, 0)
 			)
 			UPDATE runs
 			SET state = CASE

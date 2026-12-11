@@ -535,7 +535,7 @@ func (m *mockRepository) QueueRun(_ context.Context, runID string, _ time.Time) 
 }
 
 // ReleaseRunClaim returns the run to pending and counts the release.
-func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time) error {
+func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time, _ int32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.runs[id]
@@ -548,8 +548,8 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 }
 
 // ReleaseUnplacedRunClaim is ReleaseRunClaim in the mock, and counts the release as one that kept the charge.
-func (m *mockRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+func (m *mockRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore, weight); err != nil {
 		return err
 	}
 	m.mu.Lock()

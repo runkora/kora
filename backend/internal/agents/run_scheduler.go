@@ -50,8 +50,8 @@ var (
 type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
 	ClaimPendingRuns(ctx context.Context, limit int, now time.Time, tenants []TenantClaimConfig) ([]Run, error)
-	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
-	ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error
+	ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
@@ -172,7 +172,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	}
 	at, pod := placed.at, placed.pod
 	if err := s.growPlaced(ctx, placed); err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("grow agent pod %s: %w", pod, err))
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, fmt.Errorf("grow agent pod %s: %w", pod, err))
 		return
 	}
 
@@ -181,12 +181,12 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	access := s.briefAccess(ctx, *at, run.ID)
 	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName())
 	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest); err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, err)
 		return
 	}
 	target, err := s.boundPlaced(ctx, placed)
 	if err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, err)
 		return
 	}
 	err = s.sm.CreateSession(ctx, target, s.sessionRequest(run, *at, access))
@@ -197,7 +197,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		// Sessions are keyed by run ID, so a conflict means an earlier attempt landed. Its digest stays.
 	case isRetryableSessionError(err) || ctx.Err() != nil:
 		s.closeSession(ctx, target, run.ID)
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
 		return
 	default:
 		s.closeSession(ctx, target, run.ID)
@@ -211,7 +211,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
 			// Terminated while the session was created.
 		case closed:
-			s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("set run active: %w", err))
+			s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, fmt.Errorf("set run active: %w", err))
 		default:
 			// A retry on another pod would leave two live sessions for one run.
 			s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent pod did not confirm the run.")
@@ -308,7 +308,7 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		return placement{}, false
 	}
 	if err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("get agent type: %w", err))
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, fmt.Errorf("get agent type: %w", err))
 		return placement{}, false
 	}
 	// The agent can change while the run waits. Re-check what the start depends on.
@@ -321,7 +321,7 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("The agent did not finish provisioning within %s.", s.provisionBudget()))
 			return placement{}, false
 		}
-		s.releaseStart(ctx, span, run.ID, claimedAt, errAgentProvisioning)
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, errAgentProvisioning)
 		return placement{}, false
 	}
 	namespace := s.cfg.TenantNamespaceFn(at.TenantID)
@@ -349,10 +349,10 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	case !errors.Is(err, errNoReadyPod):
 		// Full pods, the agent's total and the tenant's run limit keep the run queued with no time limit.
 		if isCapacityWait(err) {
-			s.releaseUnplaced(ctx, span, run.ID, claimedAt, err)
+			s.releaseUnplaced(ctx, span, run.ID, run.TenantID, claimedAt, err)
 			return
 		}
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, err)
 		return
 	}
 	// Only a run with no Ready pod is charged the start budget. Provisioning time is not part of it.
@@ -363,7 +363,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	if time.Since(budgetStart) > s.startBudget() {
 		waits, waitErr := s.waitsPastBudget(ctx, at, namespace)
 		if waitErr != nil {
-			s.releaseStart(ctx, span, run.ID, claimedAt, waitErr)
+			s.releaseStart(ctx, span, run.ID, run.TenantID, claimedAt, waitErr)
 			return
 		}
 		if !waits {
@@ -380,7 +380,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 			err = fmt.Errorf("ensure agent infrastructure: %w", provErr)
 		}
 	}
-	s.releaseUnplaced(ctx, span, run.ID, claimedAt, err)
+	s.releaseUnplaced(ctx, span, run.ID, run.TenantID, claimedAt, err)
 }
 
 // isCapacityWait reports whether err means the run waits for room: full pods, the agent's total or the
@@ -764,24 +764,25 @@ func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark f
 
 // releaseStart returns a claimed run to the queue after a transient failure. The tenant gets the claim
 // charge back.
-func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
-	s.releaseClaim(ctx, span, runID, claimedAt, cause, s.queue.ReleaseRunClaim)
+func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID, tenantID string, claimedAt time.Time, cause error) {
+	s.releaseClaim(ctx, span, runID, tenantID, claimedAt, cause, s.queue.ReleaseRunClaim)
 }
 
 // releaseUnplaced returns a claimed run to the queue after no pod, agent total or tenant limit could take it.
 // The tenant keeps the claim charge, so a tenant that cannot be placed does not re-claim its backlog on every
 // poll ahead of the tenants that can.
-func (s *RunService) releaseUnplaced(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
-	s.releaseClaim(ctx, span, runID, claimedAt, cause, s.queue.ReleaseUnplacedRunClaim)
+func (s *RunService) releaseUnplaced(ctx context.Context, span trace.Span, runID, tenantID string, claimedAt time.Time, cause error) {
+	s.releaseClaim(ctx, span, runID, tenantID, claimedAt, cause, s.queue.ReleaseUnplacedRunClaim)
 }
 
 // releaseClaim records the failed attempt on its span and hands the run back through release, which decides
-// whether the claim charge is refunded.
-func (s *RunService) releaseClaim(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error,
-	release func(ctx context.Context, id string, claimedAt, notBefore time.Time) error) {
+// whether the claim charge is refunded. The release gets the weight of the run's tenant, the weight the claim
+// charged.
+func (s *RunService) releaseClaim(ctx context.Context, span trace.Span, runID, tenantID string, claimedAt time.Time, cause error,
+	release func(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error) {
 	observability.RecordFailure(span, cause, errStartReleased)
 	ctx = context.WithoutCancel(ctx)
-	if err := release(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
+	if err := release(ctx, runID, claimedAt, time.Now().Add(s.pollInterval()), s.tenantWeight(tenantID)); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 		return

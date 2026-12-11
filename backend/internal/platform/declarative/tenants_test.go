@@ -113,6 +113,29 @@ func TestRegistryLimitsPlacementAndWeight(t *testing.T) {
 	}
 }
 
+// TenantScheduling pairs each active tenant's weight with its limits from one read, and hands out copies.
+func TestRegistryTenantScheduling(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+
+	got := map[string]TenantScheduling{}
+	for _, e := range r.TenantScheduling() {
+		got[e.ID] = e
+	}
+	acme, ok := got["acme"]
+	if !ok || acme.Weight != 5 || acme.Limits.ConcurrentRuns == nil || *acme.Limits.ConcurrentRuns != 0 {
+		t.Fatalf("acme = %+v, %v; want weight 5 and a concurrent run limit of 0", acme, ok)
+	}
+	if beta, ok := got["beta"]; !ok || beta.Weight != DefaultTenantWeight || beta.Limits.ConcurrentRuns != nil {
+		t.Errorf("beta = %+v, %v; want the default weight and no limit", beta, ok)
+	}
+	*acme.Limits.ConcurrentRuns = 9
+	if l, _ := r.TenantLimits("acme"); *l.ConcurrentRuns != 0 {
+		t.Error("changing a returned limit changed the registry")
+	}
+}
+
 func TestRegistryLimitsFailOpen(t *testing.T) {
 	for name, path := range map[string]string{"unset": "", "missing": filepath.Join(t.TempDir(), "missing.yaml")} {
 		r := NewRegistry(path)
