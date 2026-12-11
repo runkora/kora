@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
@@ -34,41 +33,60 @@ func TestExceededError(t *testing.T) {
 	}
 }
 
-func TestWrite_RequestRateIs429(t *testing.T) {
-	rec := httptest.NewRecorder()
-	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), &ExceededError{Limit: RequestsPerMinute, Max: 600, Current: 600})
-
-	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, want 429", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "LIMIT_EXCEEDED") {
-		t.Errorf("body = %s", rec.Body.String())
-	}
-}
-
+// TestWrite holds the status, message and details of each kind of refusal: a count is 403, a request
+// rate is 429, and a size refusal adds the dimension and the quantity strings.
 func TestWrite(t *testing.T) {
-	rec := httptest.NewRecorder()
-	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), &ExceededError{Limit: Agents, Max: 20, Current: 20})
-
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-	var body struct {
-		Code    string         `json:"code"`
-		Message string         `json:"message"`
-		Details map[string]any `json:"details"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Code != "LIMIT_EXCEEDED" || api.ErrCodeLimitExceeded != "LIMIT_EXCEEDED" {
-		t.Errorf("code = %q", body.Code)
-	}
-	if body.Message != "the tenant limit of 20 agents is reached" {
-		t.Errorf("message = %q", body.Message)
-	}
-	if body.Details["limit"] != "agents" || body.Details["max"] != float64(20) || body.Details["current"] != float64(20) {
-		t.Errorf("details = %v", body.Details)
+	for name, tc := range map[string]struct {
+		err     *ExceededError
+		status  int
+		message string
+		details map[string]any
+	}{
+		"count": {
+			err:     &ExceededError{Limit: Agents, Max: 20, Current: 20},
+			status:  http.StatusForbidden,
+			message: "the tenant limit of 20 agents is reached",
+			details: map[string]any{"limit": "agents", "max": float64(20), "current": float64(20)},
+		},
+		"request rate": {
+			err:     &ExceededError{Limit: RequestsPerMinute, Max: 600, Current: 600},
+			status:  http.StatusTooManyRequests,
+			message: "the tenant limit of 600 requests per minute is reached",
+			details: map[string]any{"limit": "requests_per_minute", "max": float64(600)},
+		},
+		"size": {
+			err:     &ExceededError{Limit: SandboxSize, Dimension: "memory", Max: 4 << 30, Current: 8 << 30, MaxText: "4Gi", CurrentText: "8Gi"},
+			status:  http.StatusForbidden,
+			message: "the tenant sandbox size limit for memory is 4Gi, and 8Gi is above it",
+			details: map[string]any{"limit": "sandbox_size", "dimension": "memory", "max_text": "4Gi", "current_text": "8Gi"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.err.Error(); got != tc.message {
+				t.Errorf("Error() = %q, want %q", got, tc.message)
+			}
+			rec := httptest.NewRecorder()
+			Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), tc.err)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			var body struct {
+				Code    string         `json:"code"`
+				Message string         `json:"message"`
+				Details map[string]any `json:"details"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Code != "LIMIT_EXCEEDED" || api.ErrCodeLimitExceeded != "LIMIT_EXCEEDED" || body.Message != tc.message {
+				t.Errorf("code and message = %q %q", body.Code, body.Message)
+			}
+			for k, want := range tc.details {
+				if body.Details[k] != want {
+					t.Errorf("details[%s] = %v, want %v (details %v)", k, body.Details[k], want, body.Details)
+				}
+			}
+		})
 	}
 }
 
@@ -169,24 +187,5 @@ func TestRecordRefusal(t *testing.T) {
 	}
 	if !RecordRefusal(t.Context(), logger, nil, "acme", refusal) {
 		t.Error("a nil recorder still reports the refusal")
-	}
-}
-
-func TestExceededError_Dimension(t *testing.T) {
-	err := &ExceededError{Limit: SandboxSize, Dimension: "memory", Max: 4 << 30, Current: 8 << 30, MaxText: "4Gi", CurrentText: "8Gi"}
-	if got, want := err.Error(), "the tenant sandbox size limit for memory is 4Gi, and 8Gi is above it"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
-	}
-
-	rec := httptest.NewRecorder()
-	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), err)
-	var body struct {
-		Details map[string]any `json:"details"`
-	}
-	if jerr := json.Unmarshal(rec.Body.Bytes(), &body); jerr != nil {
-		t.Fatal(jerr)
-	}
-	if body.Details["dimension"] != "memory" || body.Details["max_text"] != "4Gi" || body.Details["current_text"] != "8Gi" || body.Details["limit"] != "sandbox_size" {
-		t.Errorf("details = %v", body.Details)
 	}
 }

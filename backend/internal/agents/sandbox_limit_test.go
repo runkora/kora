@@ -114,24 +114,6 @@ func podExists(t *testing.T, c *fake.Clientset, name string) bool {
 	return err == nil
 }
 
-func TestSandboxLimit_AtTheLimitRefuses(t *testing.T) {
-	p, client := provisionerWith(limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodPending))
-	probe := &guardProbe{}
-
-	created, _, err := createUnderLimit(t, p, probe.limit(2))
-
-	exceeded, ok := errors.AsType[*limits.ExceededError](err)
-	if !ok || exceeded.Limit != limits.ConcurrentSandboxes || exceeded.Max != 2 || exceeded.Current != 2 {
-		t.Fatalf("err = %v, want concurrent_sandboxes 2 of 2", err)
-	}
-	if created || podExists(t, client, "sandbox-run-1") {
-		t.Error("a refused provision created the pod")
-	}
-	if probe.holds != 1 {
-		t.Errorf("lock holds = %d, want 1", probe.holds)
-	}
-}
-
 func TestSandboxLimit_BelowTheLimitCreatesUnderTheLock(t *testing.T) {
 	p, client := provisionerWith(limitPod("sandbox-a", corev1.PodRunning))
 	probe := &guardProbe{}
@@ -153,51 +135,63 @@ func TestSandboxLimit_BelowTheLimitCreatesUnderTheLock(t *testing.T) {
 	}
 }
 
-func TestSandboxLimit_PodsThatHoldNothingDoNotCount(t *testing.T) {
+// TestSandboxLimit_CountsLivePods holds what counts against the limit and what is exempt from it. An
+// "own pod" row has a live pod of the run's name, the retry of a run that already holds a place.
+func TestSandboxLimit_CountsLivePods(t *testing.T) {
 	headroom := limitPod("headroom", corev1.PodRunning)
 	headroom.Labels = map[string]string{"runkora.io/role": "headroom"}
-	p, _ := provisionerWith(
-		limitPod("done", corev1.PodSucceeded),
-		limitPod("failed", corev1.PodFailed),
-		terminatingPod("going"),
-		headroom,
-		limitPod("live", corev1.PodRunning),
-	)
-
-	created, before, err := createUnderLimit(t, p, (&guardProbe{}).limit(2))
-	if err != nil || !created || before != 1 {
-		t.Fatalf("created %v before %d err %v: only the live pod counts", created, before, err)
-	}
-}
-
-func TestSandboxLimit_RetryOfAnExistingPodIsExempt(t *testing.T) {
-	own := limitPod("sandbox-run-1", corev1.PodRunning)
-	p, _ := provisionerWith(own, limitPod("sandbox-a", corev1.PodRunning))
-
-	// The tenant holds two live pods, its own run's among them, and the limit is two.
-	created, _, err := createUnderLimit(t, p, (&guardProbe{}).limit(2))
-	if err != nil || created {
-		t.Fatalf("created %v err %v, want the live pod reused", created, err)
-	}
-
-	// Another run's retry is not exempt at the limit.
-	p, _ = provisionerWith(limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning))
-	if _, _, err = createUnderLimit(t, p, (&guardProbe{}).limit(2)); !errors.Is(err, limits.ErrLimitExceeded) {
-		t.Errorf("err = %v, want a refusal", err)
-	}
-}
-
-// A dead pod of the run's name does not count, so the tenant at its limit still gets the successor.
-func TestSandboxLimit_ReplaceAtTheLimitPasses(t *testing.T) {
-	for name, old := range map[string]*corev1.Pod{
-		"terminating": terminatingPod("sandbox-run-1"),
-		"failed":      limitPod("sandbox-run-1", corev1.PodFailed),
+	for _, tc := range []struct {
+		name        string
+		pods        []*corev1.Pod
+		max         int64
+		unset       bool
+		wantCreated bool
+		wantBefore  int64
+		refused     bool
+		wantCurrent int64 // the live count the refusal reports
+	}{
+		{name: "at the limit refuses", pods: []*corev1.Pod{limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodPending)}, max: 2, refused: true, wantCurrent: 2},
+		{name: "another run's retry is not exempt", pods: []*corev1.Pod{limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning)}, max: 2, refused: true, wantCurrent: 2},
+		{name: "a limit of zero refuses every sandbox", max: 0, refused: true},
+		{
+			name: "pods that hold nothing do not count", max: 2, wantCreated: true, wantBefore: 1,
+			pods: []*corev1.Pod{
+				limitPod("done", corev1.PodSucceeded), limitPod("failed", corev1.PodFailed),
+				terminatingPod("going"), headroom, limitPod("live", corev1.PodRunning),
+			},
+		},
+		{name: "the run's own live pod is reused", pods: []*corev1.Pod{limitPod("sandbox-run-1", corev1.PodRunning), limitPod("sandbox-a", corev1.PodRunning)}, max: 2, wantBefore: 1},
+		{name: "a terminating pod of the run's name is replaced at the limit", pods: []*corev1.Pod{terminatingPod("sandbox-run-1"), limitPod("sandbox-a", corev1.PodRunning)}, max: 2, wantCreated: true, wantBefore: 1},
+		{name: "a failed pod of the run's name is replaced at the limit", pods: []*corev1.Pod{limitPod("sandbox-run-1", corev1.PodFailed), limitPod("sandbox-a", corev1.PodRunning)}, max: 2, wantCreated: true, wantBefore: 1},
+		{name: "no limit takes no lock", pods: []*corev1.Pod{limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning)}, unset: true, wantCreated: true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			p, _ := provisionerWith(old, limitPod("sandbox-a", corev1.PodRunning))
-			created, before, err := createUnderLimit(t, p, (&guardProbe{}).limit(2))
-			if err != nil || !created || before != 1 {
-				t.Fatalf("created %v before %d err %v, want the replacement admitted", created, before, err)
+		t.Run(tc.name, func(t *testing.T) {
+			p, client := provisionerWith(tc.pods...)
+			probe := &guardProbe{}
+			var limit *SandboxLimit
+			if !tc.unset {
+				limit = probe.limit(tc.max)
+			}
+			created, before, err := createUnderLimit(t, p, limit)
+
+			if tc.refused {
+				exceeded, ok := errors.AsType[*limits.ExceededError](err)
+				if !ok || exceeded.Limit != limits.ConcurrentSandboxes || exceeded.Max != tc.max || exceeded.Current != tc.wantCurrent {
+					t.Fatalf("err = %v, want concurrent_sandboxes %d of %d", err, tc.wantCurrent, tc.max)
+				}
+				if created || podExists(t, client, "sandbox-run-1") {
+					t.Error("a refused provision created the pod")
+				}
+				if probe.holds != 1 {
+					t.Errorf("lock holds = %d, want 1", probe.holds)
+				}
+				return
+			}
+			if err != nil || created != tc.wantCreated || before != tc.wantBefore {
+				t.Fatalf("created %v before %d err %v, want created %v before %d", created, before, err, tc.wantCreated, tc.wantBefore)
+			}
+			if tc.unset && (probe.holds != 0 || !podExists(t, client, "sandbox-run-1")) {
+				t.Errorf("an unset limit held the lock %d times or did not create the pod", probe.holds)
 			}
 		})
 	}
@@ -310,22 +304,6 @@ func TestSandboxLimit_ReplaceHoldsTheSlotWhileTheOldPodTerminates(t *testing.T) 
 	}
 	if !insideAtCreate {
 		t.Error("the successor was created outside the tenant lock")
-	}
-}
-
-func TestSandboxLimit_UnsetTakesNoLock(t *testing.T) {
-	p, client := provisionerWith(limitPod("sandbox-a", corev1.PodRunning), limitPod("sandbox-b", corev1.PodRunning))
-	created, before, err := createUnderLimit(t, p, nil)
-	if err != nil || !created || before != 0 || !podExists(t, client, "sandbox-run-1") {
-		t.Fatalf("created %v before %d err %v, want a plain create", created, before, err)
-	}
-}
-
-// A limit of 0 refuses every sandbox.
-func TestSandboxLimit_ZeroRefusesAll(t *testing.T) {
-	p, _ := provisionerWith()
-	if _, _, err := createUnderLimit(t, p, (&guardProbe{}).limit(0)); !errors.Is(err, limits.ErrLimitExceeded) {
-		t.Fatalf("err = %v, want a refusal", err)
 	}
 }
 

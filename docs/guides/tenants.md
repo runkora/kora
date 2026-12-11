@@ -136,15 +136,7 @@ kora counts the tenant's sandbox pods when a run asks for a sandbox. Finished an
 - Provisions of one tenant take turns. A replace of a live sandbox holds the tenant's turn until the new pod exists, up to a minute, and the tenant's other provisions wait. [Sandboxes](../architecture/sandboxes.md) describes the lock.
 - The refusal is `403` with `LIMIT_EXCEEDED`, and no retryable status. The agent reads the message as the tool error. The session-manager neither retries the provision nor marks the sandbox lost.
 
-`sandboxSize` takes a `cpu`, `memory` and `disk` quantity, and a dimension you leave out stays at the install-wide maximum. An environment above a cap is refused when you create or update it, through the API and in git alike. The refusal names the dimension:
-
-```json
-{
-  "code": "LIMIT_EXCEEDED",
-  "message": "the tenant sandbox size limit for memory is 4Gi, and 8Gi is above it",
-  "details": { "limit": "sandbox_size", "dimension": "memory", "max_text": "4Gi", "current_text": "8Gi" }
-}
-```
+`sandboxSize` takes a `cpu`, `memory` and `disk` quantity, and a dimension you leave out stays at the install-wide maximum. An environment above a cap is refused when you create or update it, through the API and in git alike. The refusal is `LIMIT_EXCEEDED` and names the dimension. Its `details` hold `limit` (`sandbox_size`), `dimension`, `max_text` and `current_text`, for example `memory`, `4Gi` and `8Gi`.
 
 A declared environment over a cap reports the `Invalid` outcome with that message. An environment saved before you lowered the cap stays as it is, and a run that asks for a sandbox in it is refused at provision with the same error until you edit the environment or raise the cap. That includes the built-in default environment when its size is above the cap.
 
