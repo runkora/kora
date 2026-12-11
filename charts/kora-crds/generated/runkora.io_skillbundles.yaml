@@ -87,6 +87,7 @@ spec:
                   - path
                   type: object
                 maxItems: 50
+                minItems: 1
                 type: array
                 x-kubernetes-list-map-keys:
                 - marketplace
@@ -94,6 +95,7 @@ spec:
                 x-kubernetes-list-type: map
             required:
             - name
+            - skills
             type: object
           status:
             description: |-

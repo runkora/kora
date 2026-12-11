@@ -179,6 +179,8 @@ func TestBundleService_CreateValidates(t *testing.T) {
 	}{
 		{"bad slug", CreateBundleRequest{Slug: "Not_A_Slug", Name: "B"}, ErrInvalidBundle},
 		{"no name", CreateBundleRequest{Slug: "b"}, ErrInvalidBundle},
+		{"no skills", CreateBundleRequest{Slug: "b", Name: "B"}, ErrInvalidBundle},
+		{"empty skills", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{}}, ErrInvalidBundle},
 		{"long description", CreateBundleRequest{Slug: "b", Name: "B", Description: strings.Repeat("x", maxBundleDescription+1)}, ErrInvalidBundle},
 		{"repeated skill", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/pdf"), ref("skills/pdf")}}, ErrInvalidBundle},
 		{"dot path", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/../pdf")}}, ErrInvalidBundle},
@@ -449,6 +451,11 @@ func TestBundleApplier(t *testing.T) {
 	if res, _ := a.Apply(context.Background(), bad); res.Outcome != declarative.OutcomeInvalid {
 		t.Errorf("invalid spec = %+v", res)
 	}
+	empty := item
+	empty.Spec = spec(`{"name":"Review","skills":[]}`)
+	if res, _ := a.Apply(context.Background(), empty); res.Outcome != declarative.OutcomeInvalid {
+		t.Errorf("no skills = %+v, want Invalid", res)
+	}
 	unknown := item
 	unknown.Spec = spec(`{"name":"Review","skills":[{"marketplace":"later","path":"skills/pdf"}]}`)
 	if res, _ := a.Apply(context.Background(), unknown); res.Outcome != declarative.OutcomePending {
@@ -521,11 +528,17 @@ func TestBundleAPI_Contract(t *testing.T) {
 		t.Errorf("POST checked %+v, want skills:bundles:write", in)
 	}
 	var apiErr api.APIError
-	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "review", Name: "Again"}, &apiErr); code != http.StatusConflict || apiErr.Code != api.ErrCodeResourceExists {
+	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "review", Name: "Again", Skills: []SkillRef{ref("skills/pdf")}}, &apiErr); code != http.StatusConflict || apiErr.Code != api.ErrCodeResourceExists {
 		t.Errorf("POST of a taken slug = %d %+v", code, apiErr)
 	}
 	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "x", Name: "X", Skills: []SkillRef{{Marketplace: "other", Path: "a"}}}, &apiErr); code != http.StatusBadRequest {
 		t.Errorf("POST with an unknown marketplace = %d %+v", code, apiErr)
+	}
+	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "x", Name: "X"}, &apiErr); code != http.StatusBadRequest || apiErr.Message != "invalid bundle: a bundle holds at least one skill" {
+		t.Errorf("POST with no skills = %d %+v", code, apiErr)
+	}
+	if code := f.do(http.MethodPatch, "/v1/bundles/review", human, map[string]any{"skills": []SkillRef{}}, &apiErr); code != http.StatusBadRequest {
+		t.Errorf("PATCH removing every skill = %d %+v", code, apiErr)
 	}
 
 	var list ListBundlesResponse
