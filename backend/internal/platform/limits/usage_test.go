@@ -15,29 +15,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-func TestLevel(t *testing.T) {
-	for _, tc := range []struct {
-		used, max int64
-		want      int32
-	}{
-		{0, 10, 0},
-		{4, 10, 0},
-		{5, 10, 50},
-		{7, 10, 50},
-		{8, 10, 80},
-		{9, 10, 80},
-		{10, 10, 100},
-		{12, 10, 100},
-		{0, 0, 100},
-		{1, 3, 0},
-		{2, 3, 50},
-	} {
-		if got := Level(tc.used, tc.max); got != tc.want {
-			t.Errorf("Level(%d, %d) = %d, want %d", tc.used, tc.max, got, tc.want)
-		}
-	}
-}
-
 // TestLevelFollowsLevels holds Level to the thresholds the limit events fire
 // at: the level reported is the highest level Crossed reports from zero use,
 // and it follows a change of Levels without a second edit.
