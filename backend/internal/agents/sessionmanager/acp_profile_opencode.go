@@ -96,7 +96,7 @@ func (p *openCodeProfile) Prepare(workDir string) ([]string, error) {
 		return nil, err
 	}
 	// The platform's values last, so ExtraEnv cannot override them.
-	env := append(append(append([]string{}, p.cfg.ExtraEnv...), openCodeOfflineEnv...), openCodeWorkspaceEnv...)
+	env := append(append(append(append([]string{}, p.cfg.ExtraEnv...), openCodeOfflineEnv...), openCodeWorkspaceEnv...), openCodeClaudeCodeEnv...)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(config))
 	return append(env, homeEnv...), nil
 }
@@ -112,8 +112,12 @@ func (p *openCodeProfile) SessionParams(workDir string) acpSessionParams {
 	return acpSessionParams{CWD: workDir, MCPServers: servers}
 }
 
-// ClassifyError reads the budget denial from the text of OpenCode's internal
-// error, e.g. "Internal error: Forbidden: budget exceeded: ...".
+// ClassifyError reads the budget denial from the text of OpenCode 1's internal
+// error, e.g. "Internal error: Forbidden: budget exceeded: ...". OpenCode 2
+// reports any 403 from the gateway as -32000 "Authentication required:
+// provider authentication required" without the body. The gateway answers a
+// budget stop and a policy denial with 403 alike, so that error stays
+// unclassified and the run ends with runner_error.
 func (p *openCodeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	if e := turn.RPCErr; e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message) {
 		return acpTurnVerdict{Code: events.RunErrorBudgetExhausted}
@@ -145,6 +149,10 @@ var openCodeOfflineEnv = []string{
 	"OPENCODE_DISABLE_DEFAULT_PLUGINS=1",
 	"OPENCODE_DISABLE_LSP_DOWNLOAD=1",
 }
+
+// openCodeClaudeCodeEnv stops OpenCode 2 loading skills from a workspace
+// .claude directory and CLAUDE.md as instructions.
+var openCodeClaudeCodeEnv = []string{"OPENCODE_DISABLE_CLAUDE_CODE=1", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1"}
 
 // openCodeWorkspaceEnv stops OpenCode loading config, plugins and tools from the
 // workspace. Their commands and code would run in the agent pod.

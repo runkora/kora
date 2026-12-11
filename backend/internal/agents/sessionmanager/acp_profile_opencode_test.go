@@ -53,7 +53,7 @@ func TestOpenCodeProfile_Launch(t *testing.T) {
 	if env["OPENCODE_DISABLE_PROJECT_CONFIG"] != "1" || env["HOME"] != runfs.ConfigDir(workDir) || env["WORKSPACE"] != "/w" {
 		t.Errorf("env PROJECT_CONFIG=%q HOME=%q WORKSPACE=%q", env["OPENCODE_DISABLE_PROJECT_CONFIG"], env["HOME"], env["WORKSPACE"])
 	}
-	for _, name := range []string{"MODELS_FETCH", "AUTOUPDATE", "SHARE", "DEFAULT_PLUGINS", "LSP_DOWNLOAD"} {
+	for _, name := range []string{"MODELS_FETCH", "AUTOUPDATE", "SHARE", "DEFAULT_PLUGINS", "LSP_DOWNLOAD", "PROJECT_CONFIG", "CLAUDE_CODE", "CLAUDE_CODE_SKILLS"} {
 		if env["OPENCODE_DISABLE_"+name] != "1" {
 			t.Errorf("env OPENCODE_DISABLE_%s = %q, want 1", name, env["OPENCODE_DISABLE_"+name])
 		}
@@ -312,10 +312,13 @@ func TestOpenCodeProfile_ClassifyError(t *testing.T) {
 		turn acpTurnEnd
 		want string
 	}{
-		// The gateway's 403 as OpenCode 1.19.5 reports it (spike run ocO1).
+		// The gateway's budget 403 as OpenCode 1.19.5 reports it (spike run ocO1).
 		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32603, Message: "Internal error: Forbidden: budget exceeded: a spending ceiling for this principal or run has been reached"}}, "budget_exhausted"},
 		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32603, Message: "Internal error: API Error: 500"}}, ""},
 		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32000, Message: "budget exceeded"}}, ""},
+		// The same 403 as OpenCode 2.5.1 reports it: the body is dropped, so it
+		// cannot be told from a policy denial and is not classified.
+		{acpTurnEnd{RPCErr: &acp.RequestError{Code: -32000, Message: "Authentication required: provider authentication required"}}, ""},
 		{acpTurnEnd{StopReason: acp.StopReasonEndTurn}, ""},
 	}
 	for _, tc := range tests {

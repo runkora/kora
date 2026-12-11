@@ -252,7 +252,8 @@ func hasACPInput(v any) bool {
 }
 
 // acpToolOutput is a tool's output as text, and whether a shell command exited
-// non-zero. OpenCode's rawOutput wins over content blocks.
+// non-zero. OpenCode 1's rawOutput.output wins over content blocks; for
+// OpenCode 2 the content blocks hold the output and rawOutput only the exit code.
 func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
 	var parts []string
 	for _, c := range content {

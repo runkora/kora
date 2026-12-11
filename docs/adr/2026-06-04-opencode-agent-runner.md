@@ -25,7 +25,7 @@ OpenCode exposes two programmatic modes: `opencode serve` (HTTP server with REST
 
 ## Decision
 
-**OpenCode runs as a persistent `opencode acp` subprocess started in `<workDir>`**, one process per session. OpenCode 1 took `--cwd <workDir>`, and OpenCode 2 rejects that flag. The runner communicates with it over bidirectional JSON-RPC 2.0 JSONL on stdin/stdout, receives `session/update` notifications for token-level text streaming, and routes all outbound LLM calls through the kora inference gateway via a written `opencode.json` config file.
+**OpenCode runs as a persistent `opencode acp` subprocess started in `<workDir>`**, one process per session. The runner communicates with it over bidirectional JSON-RPC 2.0 JSONL on stdin/stdout, receives `session/update` notifications for token-level text streaming, and routes all outbound LLM calls through the kora inference gateway via a written `opencode.json` config file.
 
 ---
 
@@ -37,7 +37,7 @@ OpenCode exposes two programmatic modes: `opencode serve` (HTTP server with REST
 opencode acp
 ```
 
-`--cwd` sets the working directory for the session. OpenCode reads `opencode.json` from this directory for provider configuration (see LLM Routing below). One persistent process per session, retained across all turns — the same structural model as Claude Code and Codex.
+The process starts in the session's working directory. OpenCode reads `opencode.json` from this directory for provider configuration (see LLM Routing below). One persistent process per session is retained across all turns, the same structural model as Claude Code and Codex.
 
 #### Wire Protocol
 
@@ -271,13 +271,7 @@ When the session layer SIGINTs the subprocess and the subprocess exits, `session
 
 ## Container Requirements
 
-OpenCode is a Node.js application installed via npm, compatible with the existing `node:22-alpine` base:
-
-```dockerfile
-RUN npm install -g @opencode/cli@2
-```
-
-No base image change is required.
+The image installs `@opencode/cli` with `npm ci --ignore-scripts` from the lockfile in `backend/cmd/session-manager/agent-clis` and copies the per-platform musl binary into the runtime image. See [acp-agent-harness-protocol](2026-11-07-acp-agent-harness-protocol.md).
 
 ---
 
