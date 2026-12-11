@@ -20,6 +20,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Chat Command Triggers](chat-command-triggers.md) | Approved | [chat-command-triggers](../adr/2026-10-20-chat-command-triggers.md) |
 | [Generic Webhook Source](generic-webhook-source.md) | Implemented | [generic-webhook-source](../adr/2026-10-27-generic-webhook-source.md) |
 | [Generic Webhook Attribution](generic-webhook-attribution.md) | Implemented | [generic-webhook-attribution](../adr/2026-11-23-generic-webhook-attribution.md) |
+| [Run Linking](run-linking.md) | Approved (Amended 2026-12-11) | [run-linking](../adr/2026-12-07-run-linking.md), [run-chain-view](../adr/2026-12-11-run-chain-view.md) |
 | [Agent Token Breakdown and Spend Card](agent-token-breakdown-and-spend-card.md) | Approved | [agent-token-breakdown-and-spend-card](../adr/2026-06-23-agent-token-breakdown-and-spend-card.md) |
 | [Credential Broker & Outbound Connections](credential-broker-and-outbound-connections.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
 | [Kubernetes Connection](kubernetes-connection.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |

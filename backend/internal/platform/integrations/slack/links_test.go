@@ -4,10 +4,10 @@ import (
 	"reflect"
 	"testing"
 
-	agentsclient "github.com/runkora/kora/backend/internal/platform/clients/agents"
+	"github.com/runkora/kora/backend/internal/platform/integrations"
 )
 
-func TestSlackSourceLinks(t *testing.T) {
+func TestSlackObjects(t *testing.T) {
 	a := &slackAdapter{}
 	const base = "https://app.slack.com/client/T1/C1/thread/"
 	tests := []struct {
@@ -20,17 +20,24 @@ func TestSlackSourceLinks(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := a.SourceLinks("mention", slackChatDoc(t, tc.payload))
+			got := a.Objects("mention", slackChatDoc(t, tc.payload))
 			if tc.want == "" {
 				if len(got) != 0 {
 					t.Fatalf("links = %+v, want none", got)
 				}
 				return
 			}
-			want := []agentsclient.RunSource{{Kind: "trigger", URL: tc.want, Label: "Slack thread", Provider: "slack"}}
+			obj := Thread("T1", "C1", "1700000000.000100")
+			want := []integrations.LinkedSource{{Kind: "trigger", URL: tc.want, Label: "Slack thread", Provider: "slack", Object: &obj}}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("links = %+v, want %+v", got, want)
 			}
 		})
+	}
+}
+
+func TestThreadKey(t *testing.T) {
+	if got := Thread("T1", "C1", "1700000000.000100").Key(); got != "slack:T1/C1/1700000000.000100" {
+		t.Errorf("key = %s", got)
 	}
 }

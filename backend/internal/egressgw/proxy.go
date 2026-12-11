@@ -26,6 +26,7 @@ type ProxyHandler struct {
 	broker     *Broker
 	transports *TransportCache // upstream forward transport, keyed per-connection CA trust
 	brand      productNamer    // names the product in the denial message the agent reads
+	objects    *ObjectReporter // reports the objects runs create, nil for none
 	logger     logging.Logger
 }
 
@@ -37,9 +38,11 @@ type productNamer interface {
 // NewProxyHandler constructs a ProxyHandler. transport is the base transport for
 // the forward leg, cloned per connection that declares its own CA. Every
 // transport handed to the proxy is traced, so spans cover each forwarded call.
-// brand supplies the product name denial messages read.
-func NewProxyHandler(broker *Broker, transport *http.Transport, brand productNamer, logger logging.Logger) *ProxyHandler {
-	return &ProxyHandler{broker: broker, transports: NewTransportCache(transport), brand: brand, logger: logger}
+// brand supplies the product name denial messages read. objects reports the
+// branches, pull requests and merge requests runs create, and nil reports none
+// (docs/adr/2026-12-07-run-linking.md, T5).
+func NewProxyHandler(broker *Broker, transport *http.Transport, brand productNamer, objects *ObjectReporter, logger logging.Logger) *ProxyHandler {
+	return &ProxyHandler{broker: broker, transports: NewTransportCache(transport), brand: brand, objects: objects, logger: logger}
 }
 
 // Transports exposes the handler's TransportCache so the owning binary can
@@ -107,10 +110,16 @@ func (p *ProxyHandler) forward(w http.ResponseWriter, r *http.Request, upstream 
 		return
 	}
 
+	claims, _ := token.ClaimsFromContext(r.Context())
+	var obs *observation
+	if claims != nil {
+		obs = p.objects.observe(r.Context(), r, d, upstream.Host, claims.Kora.TenantID, attestedRunID(claims))
+	}
 	rp := &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(upstream)
+			pr.Out.Body = obs.teeRequest(pr.Out.Body)
 			// Tools expect their original Host (e.g. github.com), not the
 			// gateway's. SetXForwarded would publish the agent pod's IP, which
 			// is not useful to the upstream, so it is suppressed.
@@ -149,6 +158,7 @@ func (p *ProxyHandler) forward(w http.ResponseWriter, r *http.Request, upstream 
 				)
 				return errFallbackRefused
 			}
+			obs.watch(resp)
 			return p.explainWorkflowRefusal(resp)
 		},
 		ErrorHandler: func(rw http.ResponseWriter, req *http.Request, err error) {

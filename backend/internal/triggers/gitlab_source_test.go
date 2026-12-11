@@ -66,7 +66,8 @@ func TestIngest_GitLabSource(t *testing.T) {
 	}
 	drainPending(t, svc, deps.repo)
 	call, ok := deps.agents.lastCall()
-	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/merge_requests/12", Label: "example-org/platform!12", Provider: "gitlab"}}
+	want := []agentsclient.RunSource{{Kind: "trigger", URL: "https://gitlab.example.org/example-org/platform/-/merge_requests/12", Label: "example-org/platform!12", Provider: "gitlab",
+		Object: &agentsclient.RunObject{Key: "gitlab:gitlab.example.org/example-org/platform!12", Kind: "pull_request", Linkable: true}}}
 	if !ok || !reflect.DeepEqual(call.sources, want) {
 		t.Errorf("start sources = %+v (started %v), want %+v", call.sources, ok, want)
 	}

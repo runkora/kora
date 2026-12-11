@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/platform/integrations"
@@ -195,17 +196,20 @@ func TestSiteURL(t *testing.T) {
 	}
 }
 
-func TestSourceLinks(t *testing.T) {
+func TestObjects(t *testing.T) {
 	a := sourceAdapter(t)
 	var doc any
 	_ = json.Unmarshal([]byte(commentCreated), &doc)
-	links := a.SourceLinks("comment_created", doc)
+	links := a.Objects("comment_created", doc)
 	if len(links) != 1 || links[0].URL != "https://example-org.atlassian.net/browse/KORA-12" || links[0].Label != "KORA-12" || links[0].Provider != Provider {
-		t.Errorf("SourceLinks = %+v", links)
+		t.Fatalf("Objects = %+v", links)
+	}
+	if obj := links[0].Object; obj == nil || obj.Key() != "atlassian:example-org.atlassian.net/KORA-12" || obj.Ref != "KORA-12" || !obj.Linkable {
+		t.Errorf("object = %+v", obj)
 	}
 	_ = json.Unmarshal([]byte(`{"issue":{"key":"KORA-12/../x"}}`), &doc)
-	if links := a.SourceLinks("jira:issue_updated", doc); links != nil {
-		t.Errorf("SourceLinks for a bad key = %+v", links)
+	if links := a.Objects("jira:issue_updated", doc); links != nil {
+		t.Errorf("Objects for a bad key = %+v", links)
 	}
 }
 
@@ -214,5 +218,17 @@ func TestSchemaEvents(t *testing.T) {
 	got := slices.Sorted(maps.Keys(schemaEvents))
 	if !slices.Equal(got, want) {
 		t.Errorf("schema events = %v, want %v", got, want)
+	}
+}
+
+func TestReferences(t *testing.T) {
+	got := definition{}.References("feat/KORA-12-retry: fixes KORA-12, A-1, kora-13, xKORA-14 and X1-2")
+	if !slices.Equal(got, []string{"KORA-12", "X1-2"}) {
+		t.Errorf("References = %v, want KORA-12 and X1-2 once each", got)
+	}
+	for text, want := range map[string]string{"feat/KORA-12_retry": "KORA-12", "feat_OPS-3": "OPS-3", "OPS-4/OPS-5": "OPS-4,OPS-5", "ABC-1a": ""} {
+		if got := strings.Join(definition{}.References(text), ","); got != want {
+			t.Errorf("References(%q) = %q, want %q", text, got, want)
+		}
 	}
 }

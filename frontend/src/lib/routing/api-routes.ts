@@ -519,6 +519,9 @@ export const ApiRoute = {
     /** GET: the run's grade per Grader; none until the run has ended. */
     grades: (runId: string): `${typeof API_BASE}/agents/runs/${string}/grades` =>
       `${API_BASE}/agents/runs/${runId}/grades`,
+    /** GET: the runs of the run's link chain the caller may read, oldest first. */
+    chain: (runId: string): `${typeof API_BASE}/agents/runs/${string}/chain` =>
+      `${API_BASE}/agents/runs/${encodeURIComponent(runId)}/chain`,
   },
 
   /**

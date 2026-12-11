@@ -18,6 +18,7 @@ import type {
   EffectiveAccessPreviewRequest,
   GraderDetail,
   RunGradesResponse,
+  RunLinkChainResponse,
   RunsPage,
 } from '@runkora/shared/api';
 
@@ -133,6 +134,17 @@ export async function fetchRunGrades(
 ): Promise<RunGradesResponse | undefined> {
   return request<RunGradesResponse>(
     `/api/v1/runs/${encodeURIComponent(runId)}/grades`,
+    accessToken,
+  );
+}
+
+/** The runs of the run's link chain the caller may read. kora-agents applies the run list's visibility rules. */
+export async function fetchRunLinkChain(
+  accessToken: string,
+  runId: string,
+): Promise<RunLinkChainResponse | undefined> {
+  return request<RunLinkChainResponse>(
+    `/api/v1/runs/${encodeURIComponent(runId)}/link-chain`,
     accessToken,
   );
 }

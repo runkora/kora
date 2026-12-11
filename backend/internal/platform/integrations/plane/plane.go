@@ -37,7 +37,7 @@ var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 func init() {
 	d := definition{}
 	integrations.Register(integrations.Definition{
-		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d,
+		Provider: Provider, Validator: d, Events: d, Credentials: d, Tools: d, Accounts: d, Referencer: d,
 	})
 }
 

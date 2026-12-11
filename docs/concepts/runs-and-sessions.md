@@ -63,7 +63,11 @@ Terminating a live run ends it as `terminated`, and a run that already ended kee
 
 ## Run sources
 
-A run started by a [trigger](../guides/create-a-trigger.md) links back to the event that started it, such as a GitHub pull request, a Slack message or an Alertmanager alert. When the event has them, the links also cover the pull request, repository and branch. When a trigger sends another event to the same run, that event's links are added. A run started by a person or through the API has no links.
+A run started by a [trigger](../guides/create-a-trigger.md) links back to the event that started it, such as a GitHub pull request, a Slack message or an Alertmanager alert. When the event has them, the links also cover the pull request, repository and branch. When a trigger sends another event to the same run, that event's links are added.
+
+A run also gains links from what it does. A branch or pull request the run creates is recorded as `observed`, and a Jira or Plane key in a branch name or title that another run already holds is recorded as `inferred`. Runs that share an outside object form a chain, and each run in it shows the other runs' links as `inherited`, with the run each came from. A run started by a person or through the API has only the links it gains this way.
+
+The run page lists the chain's runs that the reader can open, oldest first, and names the run each inherited link came from.
 
 Only kora can add links to a run.
 

@@ -2,9 +2,11 @@
 
 /**
  * @tier 3 — run-page-scoped. The run page's right rail: the people involved, the run's links,
- * what it runs on, what it spent and its grades.
+ * the other runs of its link chain, what it runs on, what it spent and its grades.
  */
 
+import { useState } from 'react';
+import Link from 'next/link';
 import {
   Anchor,
   Avatar,
@@ -18,7 +20,8 @@ import {
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
-import { sourceIcon } from '@runkora/components';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
 import {
   ENDED,
   harnessLabel,
@@ -28,10 +31,13 @@ import {
   type RunView,
 } from '../_lib/run-view';
 import { branchName, LINE } from '../_lib/run-styles';
+import type { ChainRun } from '../_lib/chain-runs';
 import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
 import { SystemMark } from './trigger-event';
+import { useRunsQuery } from '../_hooks/use-runs-query';
+import { RunMark } from './run-mark';
 
 function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
   return (
@@ -144,26 +150,114 @@ function PeopleStack({ run }: { run: RunView }) {
 
 // ── Links ────────────────────────────────────────────────────────────────────
 
-function Links({ run }: { run: RunView }) {
+function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   if (!run.sources.length) return null;
   return (
     <Stack gap="cozy">
       <Label>Links</Label>
       {run.sources.map((src) => (
-        <Stack key={src.url} direction="horizontal" align="center" gap="snug">
-          <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
-          <Text size="supporting" truncate>
-            {/* A source URL is recorded data; only an http(s) one becomes a link. */}
-            {isSafeUrl(src.url) ? (
-              <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
-                {branchName(src.label)}
-              </Anchor>
-            ) : (
-              branchName(src.label)
-            )}
+        <LinkRow key={sourceKey(src)} src={src} chain={chain} />
+      ))}
+    </Stack>
+  );
+}
+
+/**
+ * A run of the chain as a link to its page, named by its agent. Its accessible name adds the start
+ * time to tell apart two runs of one agent. It keeps the Runs page's filters.
+ */
+function ChainRunLink({ run }: { run: ChainRun }) {
+  const runsQuery = useRunsQuery();
+  return (
+    <Anchor asChild size="inherit">
+      <Link
+        href={APP_ROUTES.agents.run(run.slug, run.id, runsQuery)}
+        aria-label={`${run.label}, started ${run.meta}`}
+      >
+        {run.label}
+      </Link>
+    </Anchor>
+  );
+}
+
+/**
+ * One link with its origin. An inherited one names the agent of the run it came from when the
+ * chain holds that run, and otherwise shows the run's full id.
+ */
+function LinkRow({
+  src,
+  chain,
+}: {
+  src: RunView['sources'][number];
+  chain: Map<string, ChainRun>;
+}) {
+  const from = src.origin === 'inherited' && src.from_run ? chain.get(src.from_run) : undefined;
+  const origin = sourceOrigin(src, true);
+  return (
+    <Stack direction="horizontal" align="start" gap="snug">
+      <Icon name={sourceIcon(src)} size="2xs" color="subtle" label="" />
+      <Stack gap="none" minWidth="none">
+        <Text size="supporting" truncate>
+          {/* A source URL is recorded data; only an http(s) one becomes a link. */}
+          {isSafeUrl(src.url) ? (
+            <Anchor href={src.url} target="_blank" rel="noopener noreferrer">
+              {branchName(src.label)}
+            </Anchor>
+          ) : (
+            branchName(src.label)
+          )}
+        </Text>
+        {from ? (
+          <Text size="caption" color="subtle" truncate>
+            Linked from <ChainRunLink run={from} />
+          </Text>
+        ) : (
+          origin && (
+            <Text size="caption" color="subtle" truncate>
+              {origin}
+            </Text>
+          )
+        )}
+      </Stack>
+    </Stack>
+  );
+}
+
+/** How many of the chain's other runs show before "Show all". */
+const SHOWN = 5;
+
+/** The chain's other runs in the order they started: the first few, then the rest on request. */
+function LinkedRuns({ runs }: { runs: ChainRun[] }) {
+  const [all, setAll] = useState(false);
+  const others = runs.filter((r) => !r.current);
+  if (!others.length) return null;
+  const shown = all ? others : others.slice(0, SHOWN);
+  return (
+    <Stack gap="cozy">
+      <Label aside={`${runs.length} in chain`}>Linked runs</Label>
+      {shown.map((r) => (
+        <Stack key={r.id} direction="horizontal" align="center" gap="snug">
+          <RunMark running={r.running} failed={r.failed} />
+          <Text size="supporting" truncate style={{ flex: 1, minWidth: 0 }}>
+            <ChainRunLink run={r} />
+          </Text>
+          <Text size="caption" color="subtle" tabular>
+            {r.meta}
           </Text>
         </Stack>
       ))}
+      {others.length > SHOWN && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setAll(!all)}
+          style={{ justifyContent: 'flex-start', paddingInline: 0, height: 'auto' }}
+        >
+          <Text size="caption" color="muted">
+            {all ? 'Show fewer' : `Show all ${others.length}`}
+          </Text>
+        </Button>
+      )}
     </Stack>
   );
 }
@@ -306,10 +400,20 @@ function Grades({ run }: { run: RunView }) {
 }
 
 /**
- * The rail: everyone involved, links, runtime, spend and grades. As a sheet it
- * fills the panel it opens in instead of standing beside the thread.
+ * The rail: everyone involved, links, the chain's other runs, runtime, spend and grades. As a
+ * sheet it fills the panel it opens in instead of standing beside the thread.
  */
-export function RunRail({ run, sheet }: { run: RunView; sheet?: boolean }) {
+export function RunRail({
+  run,
+  sheet,
+  chain = [],
+}: {
+  run: RunView;
+  sheet?: boolean;
+  /** The runs of the run's link chain, the open run included. */
+  chain?: ChainRun[];
+}) {
+  const byId = new Map(chain.map((r) => [r.id, r]));
   return (
     <Stack
       gap="loose"
@@ -325,7 +429,8 @@ export function RunRail({ run, sheet }: { run: RunView; sheet?: boolean }) {
       }}
     >
       <PeopleStack run={run} />
-      <Links run={run} />
+      <Links run={run} chain={byId} />
+      <LinkedRuns runs={chain} />
       <RunsOn run={run} />
       <Spend run={run} />
       <Grades run={run} />

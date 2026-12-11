@@ -55,7 +55,11 @@ releases:
     # Waits on istio-cni so SPIRE's agents land on nodes whose CNI plugin is in
     # place. A pod scheduled during the CNI install gap gets no network sandbox.
     needs: [spire-system/spire-crds, istio-system/istio-cni]
-    values: [values/spire.yaml]
+    values:
+      - values/spire.yaml
+      {{- range (.Values | get "spireValuesFiles" list) }}
+      - {{ . }}
+      {{- end }}
     set:
       - name: global.spire.trustDomain
         value: {{ .Values.trustDomain }}

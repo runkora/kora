@@ -57,6 +57,7 @@ Category `agents.run`.
 | `agents.run.guardrail_paused.v1` | The loop guard paused the run. |
 | `agents.run.message_received.v1` | A person or a trigger sent the run a message. |
 | `agents.run.summarized.v1` | A run's task summary was set. |
+| `agents.run.linked.v1` | A run joined a link chain or gained outside objects. |
 
 ### Sandboxes
 

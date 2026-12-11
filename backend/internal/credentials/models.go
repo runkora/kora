@@ -61,6 +61,8 @@ type Connection struct {
 	// Integration names the Integration that projects this connection. It is
 	// empty for a standalone connection.
 	Integration string `json:"integration,omitempty"`
+	// Provider is that Integration's provider, such as github or gitlab, or "".
+	Provider string `json:"provider,omitempty"`
 	// Namespace is the Kubernetes namespace the connection is declared in.
 	Namespace string `json:"namespace,omitempty"`
 	// EndpointPins maps each in-namespace Service host the connection's

@@ -27,6 +27,7 @@ const (
 	RunGuardrailPaused Type = "agents.run.guardrail_paused.v1"
 	RunMessageReceived Type = "agents.run.message_received.v1"
 	RunSummarized      Type = "agents.run.summarized.v1"
+	RunLinked          Type = "agents.run.linked.v1"
 
 	SandboxCreated  Type = "agents.sandbox.created.v1"
 	SandboxReplaced Type = "agents.sandbox.replaced.v1"
@@ -105,6 +106,7 @@ var catalog = map[Type]entry{
 	RunGuardrailPaused: {kind[RunPayload](), "The loop guard paused the run."},
 	RunMessageReceived: {kind[RunPayload](), "A person or a trigger sent the run a message."},
 	RunSummarized:      {kind[RunPayload](), "A run's task summary was set."},
+	RunLinked:          {kind[RunPayload](), "A run joined a link chain or gained outside objects."},
 
 	SandboxCreated:  {kind[SandboxPayload](), "A sandbox was provisioned for a run."},
 	SandboxReplaced: {kind[SandboxPayload](), "A run's sandbox was replaced with a different environment or image."},
