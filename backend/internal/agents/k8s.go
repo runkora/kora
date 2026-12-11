@@ -588,7 +588,7 @@ func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, 
 	}
 	replaced := dead
 	if err = admit(false); err != nil {
-		return false, false, 0, err
+		return created, grew, before, err
 	}
 	if dead != nil {
 		return false, false, 0, fmt.Errorf("%w: sandbox pod %s was replaced again while this call waited", errSandboxUnusable, pod.Name)
