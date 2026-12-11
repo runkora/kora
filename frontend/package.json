@@ -103,7 +103,8 @@
       "minimatch@<11": "^11.0.1",
       "minimatch@11": "^11.0.8",
       "glob@14": "^14.0.6",
-      "cross-spawn@7": "^7.1.0"
+      "cross-spawn@7": "^7.1.0",
+      "css-what@<8.1.0": "^8.1.0"
     }
   },
   "engines": {
