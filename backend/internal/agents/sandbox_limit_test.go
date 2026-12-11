@@ -77,9 +77,34 @@ func provisionerWith(pods ...*corev1.Pod) (*K8sProvisioner, *fake.Clientset) {
 
 func createUnderLimit(t *testing.T, p *K8sProvisioner, limit *SandboxLimit) (bool, int64, error) {
 	t.Helper()
+	created, _, before, err := createGrowing(t, p, limit)
+	return created, before, err
+}
+
+// createGrowing is createUnderLimit that also reports whether the tenant holds one more sandbox.
+func createGrowing(t *testing.T, p *K8sProvisioner, limit *SandboxLimit) (created, grew bool, before int64, err error) {
+	t.Helper()
 	pod := limitPod("sandbox-run-1", corev1.PodPending)
 	pod.Namespace = limitNamespace
 	return p.createSandboxPod(t.Context(), trace.SpanFromContext(t.Context()), "run-1", pod, limitNamespace, limit)
+}
+
+// A replace of the run's own pod swaps one sandbox for another, so it records no threshold crossing,
+// and a first sandbox does.
+func TestSandboxLimit_ReplaceDoesNotGrowTheTenant(t *testing.T) {
+	replacing := (&guardProbe{}).limit(3)
+	replacing.ReplaceExisting = true
+	p, _ := provisionerWith(limitPod("sandbox-run-1", corev1.PodRunning), limitPod("sandbox-a", corev1.PodRunning))
+	created, grew, _, err := createGrowing(t, p, replacing)
+	if err != nil || !created || grew {
+		t.Fatalf("replace: created %v grew %v err %v, want a create that does not grow the tenant", created, grew, err)
+	}
+
+	p, _ = provisionerWith(limitPod("sandbox-a", corev1.PodRunning))
+	created, grew, _, err = createGrowing(t, p, (&guardProbe{}).limit(3))
+	if err != nil || !created || !grew {
+		t.Fatalf("first sandbox: created %v grew %v err %v, want a create that grows the tenant", created, grew, err)
+	}
 }
 
 func podExists(t *testing.T, c *fake.Clientset, name string) bool {
@@ -479,6 +504,19 @@ func TestEnvironmentSizeCap_EachDimension(t *testing.T) {
 	}
 	if _, err := limitedEnvironmentService(declarative.SandboxSizeCap{CPU: "2"}).CreateEnvironment(ctx, EnvironmentRequest{Name: "mem", Size: EnvironmentSize{Memory: "12Gi"}}); err != nil {
 		t.Errorf("a dimension without a cap: %v", err)
+	}
+}
+
+// A size the request omits comes from the tenant's default, clamped to its cap, so a cap below the install
+// default does not refuse a request that wrote no size.
+func TestEnvironmentSizeCap_OmittedSizeFollowsTheClampedDefault(t *testing.T) {
+	ctx := withTenantCtx(t.Context(), "t-1")
+	env, err := limitedEnvironmentService(declarative.SandboxSizeCap{CPU: "1", Memory: "2Gi"}).CreateEnvironment(ctx, EnvironmentRequest{Name: "plain"})
+	if err != nil {
+		t.Fatalf("omitted size under a cap below the install default: %v", err)
+	}
+	if env.Size.CPU != "1" || env.Size.Memory != "2Gi" || env.Size.Disk != testSizes.Default.Disk {
+		t.Errorf("size = %+v, want the default clamped to the cap", env.Size)
 	}
 }
 

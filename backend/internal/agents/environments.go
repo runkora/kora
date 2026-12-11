@@ -421,6 +421,8 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 	}
 }
 
+// fromRequest builds the environment a request describes. A size dimension the request omits comes from the
+// tenant's default, which is clamped to its size cap, so a tenant is never refused for a size it did not write.
 func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentRequest) Environment {
 	connectors := req.Connectors
 	if connectors == nil {
@@ -438,7 +440,7 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 		Name:         strings.TrimSpace(req.Name),
 		Description:  req.Description,
 		SandboxImage: image,
-		Size:         req.Size.withDefaults(s.cfg.EnvironmentSizes.Default),
+		Size:         req.Size.withDefaults(s.SizesFor(tenantID).Default),
 		EgressHosts:  trimNonEmpty(req.EgressHosts),
 		Connectors:   connectors,
 	}
