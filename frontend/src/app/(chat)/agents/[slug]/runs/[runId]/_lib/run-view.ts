@@ -239,7 +239,10 @@ export interface RunSkillView {
   path: string;
   /** Null when the skill was not delivered. */
   commit: string | null;
-  /** Why the skill was not delivered: `marketplace_unavailable` or `too_large`. */
+  /**
+   * Why the skill was not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`,
+   * `invalid_name`, `invalid_path` or `duplicate_name`.
+   */
   reason?: string;
 }
 
