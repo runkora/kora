@@ -555,7 +555,8 @@ func (p *K8sProvisioner) ProvisionSandbox(ctx context.Context, run Run, agentTyp
 // reports whether this call started it. Under a limit it takes the tenant's sandbox lock around the
 // count and the create, and before is the count of the tenant's other live sandbox pods then.
 // grew reports that the tenant holds one more sandbox than before the call. A replace of the run's own
-// pod, live or dead, swaps one sandbox for another and passes no threshold the old pod had not.
+// live pod swaps one sandbox for another and passes no threshold the old pod had not. A dead pod holds
+// no capacity, so its successor adds a sandbox to the count and grew is true.
 // The lock covers the pod list and the API writes. Waiting for a dead pod of the same name to
 // disappear takes up to a minute, so it happens between two holds of the lock. A replace of the
 // run's live pod is the exception: it holds the lock until the old pod is gone and the successor
@@ -589,7 +590,7 @@ func (p *K8sProvisioner) createSandboxPod(ctx context.Context, span trace.Span, 
 	if dead != nil {
 		return false, false, 0, fmt.Errorf("%w: sandbox pod %s was replaced again while this call waited", errSandboxUnusable, pod.Name)
 	}
-	return created, false, before, p.sandboxOOMError(replaced, pod)
+	return created, grew, before, p.sandboxOOMError(replaced, pod)
 }
 
 // admitAndCreateSandboxPod runs under the tenant's sandbox lock. It counts the tenant's other live

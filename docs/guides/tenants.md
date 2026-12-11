@@ -138,7 +138,7 @@ kora counts the tenant's sandbox pods when a run asks for a sandbox. Finished an
 
 `sandboxSize` takes a `cpu`, `memory` and `disk` quantity, and a dimension you leave out stays at the install-wide maximum. An environment above a cap is refused when you create or update it, through the API and in git alike. The refusal is `LIMIT_EXCEEDED` and names the dimension. Its `details` hold `limit` (`sandbox_size`), `dimension`, `max_text` and `current_text`, for example `memory`, `4Gi` and `8Gi`.
 
-A declared environment over a cap reports the `Invalid` outcome with that message. An environment saved before you lowered the cap stays as it is, and a run that asks for a sandbox in it is refused at provision with the same error until you edit the environment or raise the cap. That includes the built-in default environment when its size is above the cap.
+A declared environment over a cap reports the `Invalid` outcome with that message. An environment saved before you lowered the cap stays as it is, and a run that asks for a sandbox in it is refused at provision with the same error until you edit the environment or raise the cap.
 
 `GET /api/v1/environment-sizes` returns the default and maximum size for the calling tenant. Each maximum dimension is the smaller of the tenant's cap and the install-wide maximum, and the default size is lowered to that maximum. The console size picker reads it.
 
