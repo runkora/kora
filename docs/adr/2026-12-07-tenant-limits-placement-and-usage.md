@@ -71,7 +71,7 @@ The types live in `backend/internal/platform/declarative/tenants.go` beside `Bud
 
 The operator copies the three blocks into the `kora-tenants` registry entry. `declarative.Registry` gains `TenantLimits`, `TenantPlacement` and `TenantWeight` accessors. Each consumer declares a narrow unexported interface for the accessor it calls.
 
-The operator leaves the whole `placement` out of the entry when a node selector key or value is not a valid label, or a toleration has an unknown operator or effect, an `Exists` operator with a value, an empty key without `Exists`, a key that is not a valid label key, an `Equal` value that is not a valid label value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition of the tenant, and the tenant keeps the install-wide placement.
+The operator leaves the whole `placement` out of the entry when a node selector key or value is not a valid label, or a toleration has an unknown operator or effect, an `Exists` operator with a value, an empty key, a key that is not a valid label key, an `Equal` value that is not a valid label value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition of the tenant, and the tenant keeps the install-wide placement.
 
 **Option A (chosen):** The registry ConfigMap. The mechanism exists, needs no database, no new RBAC and no network call, and every enforcing service already holds a registry. The staleness bound is ConfigMap propagation, about one minute.
 

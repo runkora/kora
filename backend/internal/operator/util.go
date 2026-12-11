@@ -121,15 +121,15 @@ func placementRefusal(p *declarative.Placement) string {
 }
 
 // tolerationRefusal applies the pod validation rules to one toleration: the
-// operator and effect come from fixed sets, an empty key needs Exists, an Equal
+// operator and effect come from fixed sets, a key is required, an Equal
 // value is a valid label value, Exists takes no value, and tolerationSeconds
 // only goes with NoExecute.
 func tolerationRefusal(t *corev1.Toleration) string {
+	if t.Key == "" {
+		return "a toleration needs a key"
+	}
 	switch t.Operator {
 	case "", corev1.TolerationOpEqual:
-		if t.Key == "" {
-			return "an empty key needs operator Exists"
-		}
 		if errs := validation.IsValidLabelValue(t.Value); len(errs) > 0 {
 			return fmt.Sprintf("value %q is not a valid label value: %s", t.Value, errs[0])
 		}
@@ -145,10 +145,8 @@ func tolerationRefusal(t *corev1.Toleration) string {
 	default:
 		return fmt.Sprintf("effect %q is not NoSchedule, PreferNoSchedule or NoExecute", t.Effect)
 	}
-	if t.Key != "" {
-		if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
-			return fmt.Sprintf("key %q is not a valid label key: %s", t.Key, errs[0])
-		}
+	if errs := validation.IsQualifiedName(t.Key); len(errs) > 0 {
+		return fmt.Sprintf("key %q is not a valid label key: %s", t.Key, errs[0])
 	}
 	if t.TolerationSeconds != nil && t.Effect != corev1.TaintEffectNoExecute {
 		return "tolerationSeconds needs effect NoExecute"
