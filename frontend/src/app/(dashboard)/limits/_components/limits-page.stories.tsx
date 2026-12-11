@@ -30,3 +30,8 @@ export const LoadError: Story = {
 export const NoAccess: Story = {
   args: { usage: null, configured: {}, error: 'You do not have access to the tenant limits.' },
 };
+
+/** A refresh failed after counts loaded: the last counts stay and a note says so. */
+export const RefreshFailed: Story = {
+  args: { refreshError: 'Could not load the tenant limits. Try again.' },
+};

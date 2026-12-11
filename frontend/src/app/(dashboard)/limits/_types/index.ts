@@ -97,7 +97,7 @@ export function toConfiguredRows(configured: TenantConfiguredLimitsRaw): Configu
       name: 'requests_per_minute',
       label: 'Request rate',
       description: 'Inference requests the tenant may send in one minute.',
-      value: `${configured.requestsPerMinute} requests per minute`,
+      value: `${configured.requestsPerMinute} ${configured.requestsPerMinute === 1 ? 'request' : 'requests'} per minute`,
     });
   }
   const size = configured.sandboxSize;

@@ -19,6 +19,7 @@ import {
 } from '@runkora/hades';
 import type { TenantConfiguredLimitsRaw, TenantLimitUsageRaw } from '@runkora/shared/api';
 import { fmtDateTime } from '@runkora/utils/format';
+import { USAGE_REFRESH_MS, USAGE_REPORT_MS } from '../constants';
 import { toConfiguredRows, toLimitRows } from '../_types';
 import type { ConfiguredRow, LimitLevel, LimitRow } from '../_types';
 
@@ -42,8 +43,10 @@ export interface LimitsPageProps {
   usage: Record<string, TenantLimitUsageRaw> | null;
   /** The request rate and the sandbox size cap the tenant sets. Empty when it sets neither. */
   configured: TenantConfiguredLimitsRaw;
-  /** A sentence for a load that failed. */
+  /** A sentence for a load that failed with nothing to show. */
   error: string | null;
+  /** A sentence for a refresh that failed while the last good counts are shown. */
+  refreshError?: string | null;
 }
 
 function ConfiguredLimit({ row }: { row: ConfiguredRow }) {
@@ -97,7 +100,7 @@ function LimitCard({ row }: { row: LimitRow }) {
   );
 }
 
-export function LimitsPage({ usage, configured, error }: LimitsPageProps) {
+export function LimitsPage({ usage, configured, error, refreshError = null }: LimitsPageProps) {
   const rows = usage === null ? [] : toLimitRows(usage);
   const configuredRows = toConfiguredRows(configured);
 
@@ -107,8 +110,9 @@ export function LimitsPage({ usage, configured, error }: LimitsPageProps) {
         <Heading variant="section">Limits</Heading>
         <Text size="supporting" color="muted">
           What the tenant uses of each limit it has. An install operator sets limits on the
-          KoraTenant. The counts are a snapshot, refreshed every 30 seconds while the page is open,
-          and they can lag by up to 15 seconds. A refused create is the exact check.
+          KoraTenant. The counts are a snapshot, refreshed every {USAGE_REFRESH_MS / 1000} seconds
+          while the page is open, and they can lag by up to {USAGE_REPORT_MS / 1000} seconds. A
+          refused create is the exact check.
         </Text>
       </Stack>
 
@@ -116,6 +120,13 @@ export function LimitsPage({ usage, configured, error }: LimitsPageProps) {
         <Alert variant="error" role="alert">
           <Icon name="alert-circle" size="sm" />
           <Text size="caption">{error}</Text>
+        </Alert>
+      )}
+
+      {refreshError !== null && (
+        <Alert variant="warning" role="status">
+          <Icon name="alert-circle" size="sm" />
+          <Text size="caption">{refreshError} Showing the last counts that loaded.</Text>
         </Alert>
       )}
 
@@ -142,7 +153,7 @@ export function LimitsPage({ usage, configured, error }: LimitsPageProps) {
       {configuredRows.length > 0 && (
         <Stack gap="cozy">
           <Stack gap="tight" maxWidth="prose">
-            <Heading variant="section">Configured values</Heading>
+            <Heading variant="subsection">Configured values</Heading>
             <Text size="supporting" color="muted">
               These have no running total, so each shows its value and no use.
             </Text>
