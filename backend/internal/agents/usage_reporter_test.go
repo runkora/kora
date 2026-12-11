@@ -337,32 +337,65 @@ func TestUsageReporterFailedCountKeepsTheEntry(t *testing.T) {
 	}
 }
 
-// slowCount never answers until its context ends.
-func slowCount(ctx context.Context, _ string) (int64, error) {
-	<-ctx.Done()
-	return 0, ctx.Err()
+// barrierCount stands in for a source that does not answer. A call waits until
+// every tenant that counts on the source is waiting at once, or until its own
+// deadline, so the pass can only finish early if the counts ran concurrently.
+type barrierCount struct {
+	want     int
+	mu       sync.Mutex
+	inflight int
+	peak     int
+	released chan struct{}
+	once     sync.Once
+}
+
+func newBarrierCount(want int) *barrierCount {
+	return &barrierCount{want: want, released: make(chan struct{})}
+}
+
+func (b *barrierCount) count(ctx context.Context, _ string) (int64, error) {
+	b.mu.Lock()
+	b.inflight++
+	b.peak = max(b.peak, b.inflight)
+	if b.inflight == b.want {
+		b.once.Do(func() { close(b.released) })
+	}
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.inflight--
+		b.mu.Unlock()
+	}()
+
+	select {
+	case <-b.released:
+		return 0, errors.New("the source did not answer")
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 }
 
 // A source that does not answer delays only the tenants that wait on it: the others are written in the same
-// pass, and the slow tenants fail at the count deadline instead of one after another.
+// pass, and the slow tenants wait on the source at the same time instead of one after another. The barrier
+// releases only when all of them are waiting together, so the test needs no wall-clock bound: a serial pass
+// would hold the first count until its deadline and never reach the peak.
 func TestUsageReporterSlowSourceDoesNotDelayOtherTenants(t *testing.T) {
+	slow := []string{"a", "b", "c", "d", "e", "f"}
 	registry := usageRegistry{}
-	for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+	for _, id := range slow {
 		registry[id] = declarative.Limits{Triggers: new(int32(5))}
 	}
 	registry["healthy"] = declarative.Limits{Agents: new(int32(5))}
 	f := newReporter(t, registry)
 	f.counts.n[limits.Agents] = 1
-	f.reporter.counters[limits.Triggers] = slowCount
-	f.reporter.countTimeout = 200 * time.Millisecond
+	barrier := newBarrierCount(len(slow))
+	f.reporter.counters[limits.Triggers] = barrier.count
+	f.reporter.countTimeout = 30 * time.Second
 
-	start := time.Now()
 	f.pass()
-	elapsed := time.Since(start)
 
-	// Serial reporting would take six deadlines.
-	if elapsed > 600*time.Millisecond {
-		t.Errorf("pass took %s, want the slow tenants to wait their deadlines at once", elapsed)
+	if barrier.peak != len(slow) {
+		t.Errorf("%d slow counts waited at once, want %d", barrier.peak, len(slow))
 	}
 	if _, ok := f.status.usage["healthy"][limits.Agents]; !ok {
 		t.Errorf("usage = %+v, want the healthy tenant written", f.status.usage)

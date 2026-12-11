@@ -38,6 +38,35 @@ func TestLevel(t *testing.T) {
 	}
 }
 
+// TestLevelFollowsLevels holds Level to the thresholds the limit events fire
+// at: the level reported is the highest level Crossed reports from zero use,
+// and it follows a change of Levels without a second edit.
+func TestLevelFollowsLevels(t *testing.T) {
+	for max := int64(1); max <= 40; max++ {
+		for used := int64(0); used <= 2*max; used++ {
+			var want int32
+			if crossed := Crossed(0, used, max); len(crossed) > 0 {
+				want = int32(crossed[len(crossed)-1])
+			}
+			if got := Level(used, max); got != want {
+				t.Errorf("Level(%d, %d) = %d, Crossed from zero reaches %d", used, max, got, want)
+			}
+		}
+	}
+
+	prev := Levels
+	t.Cleanup(func() { Levels = prev })
+	Levels = [...]int{10, 40, 100}
+	for _, tc := range []struct {
+		used, max int64
+		want      int32
+	}{{0, 10, 0}, {1, 10, 10}, {3, 10, 10}, {4, 10, 40}, {9, 10, 40}, {10, 10, 100}, {0, 0, 100}} {
+		if got := Level(tc.used, tc.max); got != tc.want {
+			t.Errorf("Level(%d, %d) = %d with the levels 10, 40 and 100, want %d", tc.used, tc.max, got, tc.want)
+		}
+	}
+}
+
 // principalFromHeader stands in for token verification: X-Test-Principal holds "TYPE/name".
 var principalFromHeader = mw.NewMiddleware(func(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
