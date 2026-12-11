@@ -26,6 +26,9 @@ const (
 	acpInitializeTimeout = 30 * time.Second
 	acpCloseGrace        = 5 * time.Second
 	acpSteeringMethod    = "_session/steering"
+	// acpUnhandledMessagePrefix starts the stderr line claude-agent-acp writes
+	// for an SDK message it drops.
+	acpUnhandledMessagePrefix = "Unexpected case:"
 	// acpEventBuffer matches the Claude runner's event channel; the outbox
 	// absorbs bursts beyond it.
 	acpEventBuffer = 64
@@ -249,11 +252,17 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 }
 
 // logStderr logs the adapter's stderr, the only trace a crashed adapter leaves.
+// A dropped SDK message is not a failure, so its line logs at Debug.
 func (r *acpRunner) logStderr(stderr io.Reader) {
 	sc := bufio.NewScanner(stderr)
 	sc.Buffer(nil, maxAgentLineBytes)
 	for sc.Scan() {
-		if line := sc.Text(); line != "" {
+		line := sc.Text()
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, acpUnhandledMessagePrefix):
+			r.log.Debug(r.ctx, "agent subprocess stderr", r.fields(logging.Field{Key: "line", Value: line})...)
+		default:
 			r.log.Error(r.ctx, "agent subprocess stderr", r.fields(logging.Field{Key: "line", Value: line})...)
 		}
 	}
@@ -641,9 +650,11 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 	res, err := acp.SendRequest[struct {
 		Outcome string `json:"outcome"`
 	}](conn, ctx, acpSteeringMethod, map[string]any{
-		"sessionId":    sid,
-		"prompt":       []acp.ContentBlock{acp.TextBlock(text)},
-		"idleBehavior": "promptRequired",
+		"sessionId": sid,
+		"prompt":    []acp.ContentBlock{acp.TextBlock(text)},
+		// Both adapters read the opt-in from _meta. Without it a steer that
+		// arrives after the turn ended starts a turn kora never sees.
+		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
 	})
 	if err != nil {
 		return fmt.Errorf("steer: %w", err)

@@ -586,17 +586,17 @@ func TestACPRunner_MidTurnSendSteers(t *testing.T) {
 			prompt(t, r, "one")
 			a.waitMethod("session/prompt")
 			prompt(t, r, "redirect")
+			params := a.waitMethod(acpSteeringMethod).Params
 			var steer struct {
-				SessionID    string `json:"sessionId"`
-				IdleBehavior string `json:"idleBehavior"`
-				Prompt       []struct {
+				SessionID string `json:"sessionId"`
+				Prompt    []struct {
 					Text string `json:"text"`
 				} `json:"prompt"`
 			}
-			if err := json.Unmarshal(a.waitMethod(acpSteeringMethod).Params, &steer); err != nil {
+			if err := json.Unmarshal(params, &steer); err != nil {
 				t.Fatal(err)
 			}
-			if steer.SessionID != "sess-1" || steer.IdleBehavior != "promptRequired" || len(steer.Prompt) != 1 || steer.Prompt[0].Text != "redirect" {
+			if steer.SessionID != "sess-1" || steeringIdleBehavior(t, params) != "promptRequired" || len(steer.Prompt) != 1 || steer.Prompt[0].Text != "redirect" {
 				t.Errorf("steering params = %+v", steer)
 			}
 			close(release)
@@ -710,14 +710,21 @@ func TestACPRunner_UnexpectedExit(t *testing.T) {
 }
 
 // A promptRequired outcome that arrives after the turn ended starts a new turn
-// with the message, since no turn is left to drain the queue.
+// with the message, since no turn is left to drain the queue. The fake answers
+// as claude-agent-acp and codex-acp do on an idle session: promptRequired only
+// when the request opts in under _meta.steering, and otherwise a turn of its
+// own that the runner never sees.
 func TestACPRunner_SteeringAfterTurnEndedStartsTurn(t *testing.T) {
 	a := newFakeACPAgent(t)
 	a.initMeta = map[string]any{"steering": map[string]any{"supported": true}}
 	answer := make(chan struct{})
-	a.onRequest[acpSteeringMethod] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+	a.onRequest[acpSteeringMethod] = func(a *fakeACPAgent, id, params json.RawMessage) {
 		<-answer
-		a.respond(id, map[string]any{"outcome": "promptRequired"})
+		outcome := "startedNewTurn"
+		if steeringIdleBehavior(t, params) == "promptRequired" {
+			outcome = "promptRequired"
+		}
+		a.respond(id, map[string]any{"outcome": outcome})
 	}
 	release := make(chan struct{})
 	n := 0
@@ -780,6 +787,7 @@ func TestACPRunner_LogsStderrAndUsage(t *testing.T) {
 	for i := range 2000 {
 		a.stderr += fmt.Sprintf("trace line %04d\n", i)
 	}
+	a.stderr += "Unexpected case: {\"type\":\"system\",\"subtype\":\"ui_invalidate\"}\n"
 	a.stderr += "adapter crashed: boom\n"
 	a.stderrAtExit = true
 	var buf syncBuffer
@@ -790,6 +798,9 @@ func TestACPRunner_LogsStderrAndUsage(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "agent subprocess stderr") || !strings.Contains(out, "adapter crashed: boom") {
 		t.Errorf("stderr not logged:\n%s", out)
+	}
+	if got := stderrLevels(t, out); got["adapter crashed: boom"] != "error" || got["trace line 0000"] != "error" || got[`Unexpected case: {"type":"system","subtype":"ui_invalidate"}`] != "debug" {
+		t.Errorf("stderr levels = %v", got)
 	}
 	if strings.Contains(out, "stderr scan error") {
 		t.Errorf("stderr read cut short:\n%.500s", out)
@@ -1095,4 +1106,38 @@ func TestACPRunner_LogStderrDrainsAfterScanError(t *testing.T) {
 		t.Fatal("stderr write blocked after the scan error")
 	}
 	_ = pw.Close()
+}
+
+// steeringIdleBehavior reads the idle behaviour a _session/steering request
+// opts into, from _meta.steering where both adapters look for it.
+func steeringIdleBehavior(t *testing.T, params json.RawMessage) string {
+	t.Helper()
+	var p struct {
+		Meta struct {
+			Steering struct {
+				IdleBehavior string `json:"idleBehavior"`
+			} `json:"steering"`
+		} `json:"_meta"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		t.Fatal(err)
+	}
+	return p.Meta.Steering.IdleBehavior
+}
+
+// stderrLevels maps each logged stderr line to its log level.
+func stderrLevels(t *testing.T, out string) map[string]string {
+	t.Helper()
+	levels := map[string]string{}
+	for l := range strings.SplitSeq(out, "\n") {
+		var e struct {
+			Level   string `json:"level"`
+			Message string `json:"message"`
+			Line    string `json:"line"`
+		}
+		if json.Unmarshal([]byte(l), &e) == nil && e.Message == "agent subprocess stderr" {
+			levels[e.Line] = e.Level
+		}
+	}
+	return levels
 }
