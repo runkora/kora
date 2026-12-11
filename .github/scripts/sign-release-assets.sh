@@ -3,8 +3,10 @@
 # cosign, and writes each Sigstore bundle next to it as <file>.sigstore.json:
 # the name `cosign verify-blob --bundle` takes and OpenSSF Scorecard looks for.
 set -euo pipefail
+# shellcheck source=.github/scripts/cosign-retry.sh
+source "$(dirname "$0")/cosign-retry.sh"
 cd "${1:?asset directory}"
 
 for f in *; do
-  cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}" > /dev/null
+  cosign_retry sign-blob --yes --bundle "${f}.sigstore.json" "${f}" > /dev/null
 done
