@@ -128,15 +128,7 @@ To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit
 
 `requestsPerMinute` caps the inference requests one tenant sends through the inference gateway in a minute. It counts every model call (chat completions, messages, responses, embeddings and System One), whoever in the tenant sends it. A tenant with no limit set is never counted.
 
-A request over the limit is refused with `429`, the code `LIMIT_EXCEEDED` and a `Retry-After` header in whole seconds, the time left in the current minute:
-
-```json
-{
-  "code": "LIMIT_EXCEEDED",
-  "message": "the tenant request rate limit of 600 requests per minute has been reached; retry after the Retry-After interval",
-  "details": { "limit": "requests_per_minute", "max": 600 }
-}
-```
+A request over the limit is refused with `429`, the code `LIMIT_EXCEEDED` and a `Retry-After` header in whole seconds, the time left in the current minute. The `details` hold `limit` (`requests_per_minute`) and `max`.
 
 The `/v1/messages` endpoint returns the Anthropic error shape with the type `rate_limit_error`. The refusal comes before the budget check and before any model call, and writes no usage row. A budget refusal is a `403`, and this one is a `429`. The agent runtimes retry a `429` after the `Retry-After` interval.
 
