@@ -6,6 +6,10 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/runkora/kora/backend/internal/platform/crdtest"
 )
 
 const registryYAML = `version: v1
@@ -17,6 +21,13 @@ tenants:
     apiAuthoring: Disabled
     budget: {limitUSD: 1000, resetCadence: monthly}
     events: {retentionDays: 90}
+    limits: {agents: 20, concurrentRuns: 0, sandboxSize: {memory: 4Gi}}
+    placement:
+      nodeSelector: {pool: a}
+      tolerations: [{key: dedicated, operator: Exists}]
+      poolSize: 2
+      warming: {enabled: false}
+    scheduling: {weight: 5}
   - id: beta
     state: active
     apiAuthoring: Enabled
@@ -65,6 +76,87 @@ func TestRegistry(t *testing.T) {
 	}
 	if err := r.Err(); err != nil {
 		t.Errorf("Err() = %v", err)
+	}
+}
+
+func TestRegistryLimitsPlacementAndWeight(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+
+	l, ok := r.TenantLimits("acme")
+	if !ok || l.Agents == nil || *l.Agents != 20 || l.ConcurrentRuns == nil || *l.ConcurrentRuns != 0 ||
+		l.Triggers != nil || l.SandboxSize == nil || l.SandboxSize.Memory != "4Gi" {
+		t.Errorf("TenantLimits(acme) = %+v, %v", l, ok)
+	}
+	p, ok := r.TenantPlacement("acme")
+	if !ok || p.NodeSelector["pool"] != "a" || len(p.Tolerations) != 1 || p.Tolerations[0].Key != "dedicated" ||
+		p.PoolSize == nil || *p.PoolSize != 2 || p.Warming == nil || *p.Warming.Enabled {
+		t.Errorf("TenantPlacement(acme) = %+v, %v", p, ok)
+	}
+	if got := r.TenantWeight("acme"); got != 5 {
+		t.Errorf("TenantWeight(acme) = %d, want 5", got)
+	}
+	for _, id := range []string{"beta", "unknown"} {
+		if _, ok := r.TenantLimits(id); ok {
+			t.Errorf("TenantLimits(%q) reported a limit", id)
+		}
+		if _, ok := r.TenantPlacement(id); ok {
+			t.Errorf("TenantPlacement(%q) reported a placement", id)
+		}
+		if got := r.TenantWeight(id); got != 1 {
+			t.Errorf("TenantWeight(%q) = %d, want the default 1", id, got)
+		}
+	}
+}
+
+func TestRegistryLimitsFailOpen(t *testing.T) {
+	for name, path := range map[string]string{"unset": "", "missing": filepath.Join(t.TempDir(), "missing.yaml")} {
+		r := NewRegistry(path)
+		if _, ok := r.TenantLimits("acme"); ok || r.TenantWeight("acme") != 1 {
+			t.Errorf("%s: a registry with no file must apply no limit", name)
+		}
+	}
+	bad := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, bad, "tenants: [", time.Unix(1, 0))
+	r := NewRegistry(bad)
+	if _, ok := r.TenantLimits("acme"); ok {
+		t.Error("an unreadable registry must apply no limit")
+	}
+	if _, ok := r.TenantPlacement("acme"); ok || r.TenantWeight("acme") != 1 {
+		t.Error("an unreadable registry must apply no placement and the default weight")
+	}
+}
+
+func TestRegistryLimitsReloadAndKeepLastGood(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+	if l, _ := r.TenantLimits("acme"); l.Agents == nil || *l.Agents != 20 {
+		t.Fatal("acme starts at 20 agents")
+	}
+
+	writeRegistry(t, path, "tenants:\n  - {id: acme, state: active, limits: {agents: 3}, scheduling: {weight: 9}}\n", time.Unix(2, 0))
+	if l, _ := r.TenantLimits("acme"); *l.Agents != 3 || r.TenantWeight("acme") != 9 {
+		t.Error("a changed file is re-read")
+	}
+
+	writeRegistry(t, path, "tenants: [", time.Unix(3, 0))
+	if l, ok := r.TenantLimits("acme"); !ok || *l.Agents != 3 || r.TenantWeight("acme") != 9 {
+		t.Error("a parse failure keeps the last good limits")
+	}
+}
+
+// TestRegistryLimitsAreCopies holds that a caller changing the limits it was
+// given does not change what the next caller reads.
+func TestRegistryLimitsAreCopies(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
+	r := NewRegistry(path)
+	l, _ := r.TenantLimits("acme")
+	*l.Agents = 999
+	if again, _ := r.TenantLimits("acme"); *again.Agents != 20 {
+		t.Errorf("agents = %d after a caller changed its copy, want 20", *again.Agents)
 	}
 }
 
@@ -181,5 +273,47 @@ tenants:
 	}
 	if got, ok := r.TenantForNamespace("dup-ns"); ok {
 		t.Errorf("other duplicates must still fail closed, got %q", got)
+	}
+}
+
+// TestKoraTenantCRDSandboxSizeQuantities holds the pattern on the sandbox size
+// cap to the quantities the Kubernetes parser accepts, so a value the cap
+// reads at sizing time is never refused at apply time and a value such as 4GB
+// is refused at apply time and not at sizing time.
+func TestKoraTenantCRDSandboxSizeQuantities(t *testing.T) {
+	schema := crdtest.Schema(t, "generated/runkora.io_koratenants.yaml")
+	size := crdtest.Prop(crdtest.Prop(crdtest.Prop(schema, "spec"), "limits"), "sandboxSize")
+	if size == nil {
+		t.Fatal("the KoraTenant CRD has no spec.limits.sandboxSize")
+	}
+
+	for _, v := range []string{"2", "500m", "4Gi", "10Gi", "1.5", "0.5Gi", "1e3", "128974848", "129e6", "100M"} {
+		if _, err := resource.ParseQuantity(v); err != nil {
+			t.Fatalf("%q is not a Kubernetes quantity: %v", v, err)
+		}
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err != nil {
+				t.Errorf("%s %q refused: %v", field, v, err)
+			}
+		}
+	}
+	for _, v := range []string{"4GB", "4 Gi", "abc", "1.5.2", "4gi", "0x10"} {
+		if _, err := resource.ParseQuantity(v); err == nil {
+			t.Fatalf("%q parses as a Kubernetes quantity, so it does not belong in the refused list", v)
+		}
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
+				t.Errorf("%s %q admitted", field, v)
+			}
+		}
+	}
+	// A negative cap parses as a quantity but would refuse every sandbox, so
+	// the CRD refuses it as well.
+	for _, v := range []string{"-4Gi", "-1", "+4Gi"} {
+		for _, field := range []string{"cpu", "memory", "disk"} {
+			if err := crdtest.Validate(t, size, map[string]any{field: v}); err == nil {
+				t.Errorf("%s %q admitted", field, v)
+			}
+		}
 	}
 }

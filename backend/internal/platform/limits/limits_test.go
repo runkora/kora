@@ -1,0 +1,119 @@
+package limits
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+)
+
+func TestExceededError(t *testing.T) {
+	err := fmt.Errorf("create agent: %w", &ExceededError{Limit: ConcurrentRuns, Max: 20, Current: 20})
+	if !errors.Is(err, ErrLimitExceeded) {
+		t.Error("a wrapped ExceededError matches ErrLimitExceeded")
+	}
+	var exceeded *ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Max != 20 {
+		t.Errorf("errors.As = %+v", exceeded)
+	}
+	if got, want := exceeded.Error(), "the tenant limit of 20 concurrent runs is reached"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if errors.Is(errors.New("other"), ErrLimitExceeded) {
+		t.Error("an unrelated error does not match")
+	}
+}
+
+func TestWrite_RequestRateIs429(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), &ExceededError{Limit: RequestsPerMinute, Max: 600, Current: 600})
+
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "LIMIT_EXCEEDED") {
+		t.Errorf("body = %s", rec.Body.String())
+	}
+}
+
+func TestWrite(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Write(t.Context(), rec, logging.NewLoggerWithOutput(io.Discard), &ExceededError{Limit: Agents, Max: 20, Current: 20})
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	var body struct {
+		Code    string         `json:"code"`
+		Message string         `json:"message"`
+		Details map[string]any `json:"details"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Code != "LIMIT_EXCEEDED" || api.ErrCodeLimitExceeded != "LIMIT_EXCEEDED" {
+		t.Errorf("code = %q", body.Code)
+	}
+	if body.Message != "the tenant limit of 20 agents is reached" {
+		t.Errorf("message = %q", body.Message)
+	}
+	if body.Details["limit"] != "agents" || body.Details["max"] != float64(20) || body.Details["current"] != float64(20) {
+		t.Errorf("details = %v", body.Details)
+	}
+}
+
+func TestCrossed(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		before, after, max int64
+		want               []int
+	}{
+		{"below every level", 0, 4, 10, nil},
+		{"first level", 4, 5, 10, []int{50}},
+		{"exactly at a level", 7, 8, 10, []int{80}},
+		{"last level", 9, 10, 10, []int{100}},
+		{"several levels in one change", 0, 10, 10, []int{50, 80, 100}},
+		{"staying at a level", 5, 5, 10, nil},
+		{"falling crosses nothing", 10, 3, 10, nil},
+		{"above the limit", 10, 11, 10, nil},
+		{"a small limit", 0, 1, 1, []int{50, 80, 100}},
+		{"a limit of 0 has no levels", 0, 1, 0, nil},
+		{"a negative limit has no levels", 0, 1, -1, nil},
+		{"integer exactness", 79, 80, 100, []int{80}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Crossed(tc.before, tc.after, tc.max); !slices.Equal(got, tc.want) {
+				t.Errorf("Crossed(%d, %d, %d) = %v, want %v", tc.before, tc.after, tc.max, got, tc.want)
+			}
+		})
+	}
+}
+
+// The event payload names the limits that have a running total and the same
+// levels as this package. SandboxSize and RequestsPerMinute are left out
+// because only a refusal names them, and no event is published for it.
+func TestNamesMatchEventEnums(t *testing.T) {
+	names := []string{Agents, Triggers, Roles, ConcurrentRuns, ConcurrentSandboxes}
+	got := events.Enum("limit_name")
+	slices.Sort(names)
+	slices.Sort(got)
+	if !slices.Equal(names, got) {
+		t.Errorf("limit_name enum = %v, want %v", got, names)
+	}
+	var levels []string
+	for _, l := range Levels {
+		levels = append(levels, fmt.Sprint(l))
+	}
+	if !slices.Equal(levels, events.Enum("limit_level")) {
+		t.Errorf("limit_level enum = %v, want %v", events.Enum("limit_level"), levels)
+	}
+}

@@ -190,6 +190,13 @@ const (
 	// Use with TooManyRequestsError for rate limits and at-capacity resources.
 	ErrCodeTooManyRequests = "too_many_requests"
 
+	// ErrCodeLimitExceeded indicates the action would pass a limit set on the
+	// tenant. It is upper case on purpose: it matches BUDGET_EXCEEDED, the
+	// other refusal that clients read as a hard stop, where the rest of these
+	// codes are lower snake case. Use with ForbiddenError for a count or size
+	// limit and TooManyRequestsError for the request rate.
+	ErrCodeLimitExceeded = "LIMIT_EXCEEDED"
+
 	// ErrCodePayloadTooLarge indicates the request body exceeded the endpoint's
 	// configured size ceiling (http.MaxBytesReader). Use with PayloadTooLargeError.
 	ErrCodePayloadTooLarge = "payload_too_large"

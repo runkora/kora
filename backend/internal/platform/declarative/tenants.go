@@ -1,7 +1,8 @@
 // Package declarative holds the contract between the operator and the services
 // that own declarative resources: the items the operator applies, the
 // endpoints a service serves for them, the refusals of API writes and the
-// tenant registry services read for the authoring switch and the tenant budget.
+// tenant registry services read for the authoring switch, the tenant budget,
+// limits, placement and scheduling weight.
 //
 // See docs/adr/2026-10-24-declarative-resources.md.
 package declarative
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -40,6 +42,132 @@ type Events struct {
 	RetentionDays int `json:"retentionDays,omitempty"`
 }
 
+// Limits holds the hard ceilings of one tenant. It is declared on KoraTenant.
+// A field that is unset applies no limit, and a value of 0 refuses every
+// create. See docs/adr/2026-12-07-tenant-limits-placement-and-usage.md.
+//
+// +kubebuilder:object:generate=true
+type Limits struct {
+	// Agents is the most agents the tenant may have. Deleted agents do not count.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Agents *int32 `json:"agents,omitempty"`
+
+	// Triggers is the most triggers the tenant may have.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Triggers *int32 `json:"triggers,omitempty"`
+
+	// Roles is the most roles the tenant may define. Reserved roles do not count.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	Roles *int32 `json:"roles,omitempty"`
+
+	// ConcurrentRuns is the most runs the tenant may have holding a pod at one time.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ConcurrentRuns *int32 `json:"concurrentRuns,omitempty"`
+
+	// ConcurrentSandboxes is the most sandbox pods the tenant may have running at one time.
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	ConcurrentSandboxes *int32 `json:"concurrentSandboxes,omitempty"`
+
+	// SandboxSize bounds the size of one sandbox. It applies together with the
+	// install-wide maximum, and the smaller value wins.
+	// +optional
+	SandboxSize *SandboxSizeCap `json:"sandboxSize,omitempty"`
+
+	// RequestsPerMinute is the most inference gateway requests the tenant may
+	// make in one minute.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	RequestsPerMinute *int32 `json:"requestsPerMinute,omitempty"`
+}
+
+// SandboxSizeCap bounds one sandbox. Each value is a Kubernetes quantity, and
+// an unset value leaves that dimension at the install-wide maximum. The
+// pattern on each field is the one the Kubernetes API publishes for its
+// quantity type without the leading sign, because a cap is never negative. A
+// value such as 4GB or -4Gi is refused when the tenant is applied and not when
+// a sandbox is first sized.
+//
+// +kubebuilder:object:generate=true
+type SandboxSizeCap struct {
+	// CPU is the most CPU one sandbox may use, for example 2 or 500m.
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +optional
+	CPU string `json:"cpu,omitempty"`
+
+	// Memory is the most memory one sandbox may use, for example 4Gi.
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +optional
+	Memory string `json:"memory,omitempty"`
+
+	// Disk is the most disk one sandbox may use, for example 20Gi.
+	// +kubebuilder:validation:Pattern=`^(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$`
+	// +optional
+	Disk string `json:"disk,omitempty"`
+}
+
+// Placement steers the tenant's agent pool pods and sandbox pods. It is
+// declared on KoraTenant. An unset field keeps the install-wide value.
+//
+// +kubebuilder:object:generate=true
+type Placement struct {
+	// NodeSelector selects the nodes the tenant's pods may run on. The CRD
+	// bounds the size of each key and value; the operator checks that they
+	// are valid label keys and values and reports a refusal in the tenant's
+	// PlacementValid condition. A refusal covers the whole placement, and the
+	// operator checks the tolerations the same way.
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, size(k) > 0 && size(k) <= 317 && size(self[k]) <= 63)",message="nodeSelector keys must be 1 to 317 characters and values at most 63."
+	// +optional
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+
+	// Tolerations let the tenant's pods run on tainted nodes. Each one names
+	// a key: a toleration with no key would tolerate every taint, including
+	// the taints that reserve nodes for other tenants. The key limits
+	// a toleration to taints with that key, and the tenant chooses it.
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:XValidation:rule="self.all(t, has(t.key) && size(t.key) > 0)",message="every toleration must set a key."
+	// +optional
+	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+
+	// PoolSize is the number of pool pods kept for the tenant's agents.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000
+	// +optional
+	PoolSize *int32 `json:"poolSize,omitempty"`
+
+	// Warming configures the sandbox image warmers of the tenant.
+	// +optional
+	Warming *Warming `json:"warming,omitempty"`
+}
+
+// Warming configures the per-tenant sandbox image warmers.
+//
+// +kubebuilder:object:generate=true
+type Warming struct {
+	// Enabled turns the tenant's image warmers on or off. Warmers run when it is unset.
+	// +optional
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// Scheduling holds the tenant's share of run claims. It is declared on
+// KoraTenant. See docs/adr/2026-12-07-weighted-fair-run-claiming.md.
+//
+// +kubebuilder:object:generate=true
+type Scheduling struct {
+	// Weight is the tenant's share of run claims relative to other tenants.
+	// A tenant with weight 2 claims twice as often as one with weight 1 when
+	// both have runs waiting. The default is 1.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	// +optional
+	Weight *int32 `json:"weight,omitempty"`
+}
+
 // tenant is one entry of the registry file the operator writes. Only the
 // fields services read are decoded.
 type tenant struct {
@@ -50,8 +178,11 @@ type tenant struct {
 	Budget       *Budget `json:"budget"`
 	// NamespaceRefused is set for a tenant the operator refused for a namespace
 	// conflict. It does not own the namespace it names.
-	NamespaceRefused bool    `json:"namespaceRefused"`
-	Events           *Events `json:"events"`
+	NamespaceRefused bool        `json:"namespaceRefused"`
+	Events           *Events     `json:"events"`
+	Limits           *Limits     `json:"limits"`
+	Placement        *Placement  `json:"placement"`
+	Scheduling       *Scheduling `json:"scheduling"`
 }
 
 // Registry reads the kora-tenants registry the operator writes. It re-reads
@@ -136,6 +267,42 @@ func (r *Registry) TenantBudget(tenantID string) (Budget, bool) {
 		return Budget{}, false
 	}
 	return *b, true
+}
+
+// TenantLimits returns the limits declared on the tenant's KoraTenant. It
+// reports false for an unknown tenant, a tenant that sets none, and a registry
+// that has never been read, so a registry fault never blocks a create. A
+// registry that fails to parse after a good read keeps serving the last good
+// limits. The result is a deep copy, so a caller may change it freely.
+func (r *Registry) TenantLimits(tenantID string) (Limits, bool) {
+	l := r.load()[tenantID].Limits
+	if l == nil {
+		return Limits{}, false
+	}
+	return *l.DeepCopy(), true
+}
+
+// TenantPlacement returns the placement declared on the tenant's KoraTenant,
+// with the same reporting as TenantLimits.
+func (r *Registry) TenantPlacement(tenantID string) (Placement, bool) {
+	p := r.load()[tenantID].Placement
+	if p == nil {
+		return Placement{}, false
+	}
+	return *p.DeepCopy(), true
+}
+
+// DefaultTenantWeight is the scheduling weight of a tenant that sets none.
+const DefaultTenantWeight int32 = 1
+
+// TenantWeight returns the tenant's scheduling weight, or
+// DefaultTenantWeight when the tenant, the registry or the field is missing.
+func (r *Registry) TenantWeight(tenantID string) int32 {
+	s := r.load()[tenantID].Scheduling
+	if s == nil || s.Weight == nil || *s.Weight < 1 {
+		return DefaultTenantWeight
+	}
+	return *s.Weight
 }
 
 // EventRetentionDays returns the retention of every active tenant that sets one.

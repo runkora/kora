@@ -83,6 +83,18 @@ type KoraTenantSpec struct {
 	// Events configures the tenant's events. See docs/adr/2026-11-06-event-spine.md.
 	// +optional
 	Events *declarative.Events `json:"events,omitempty"`
+
+	// Limits are hard ceilings on the tenant. An unset limit applies no ceiling.
+	// +optional
+	Limits *declarative.Limits `json:"limits,omitempty"`
+
+	// Placement steers the tenant's agent pool pods and sandbox pods.
+	// +optional
+	Placement *declarative.Placement `json:"placement,omitempty"`
+
+	// Scheduling sets the tenant's share of run claims.
+	// +optional
+	Scheduling *declarative.Scheduling `json:"scheduling,omitempty"`
 }
 
 // SecretRef is a reference to a Kubernetes Secret.
@@ -160,6 +172,29 @@ type KoraTenantStatus struct {
 	// +patchMergeKey=type
 	// +patchStrategy=merge
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// Usage reports the tenant's use of each limit, keyed by limit name. kora-agents
+	// is the only writer, and the operator leaves it alone.
+	// +optional
+	Usage map[string]LimitUsage `json:"usage,omitempty"`
+}
+
+// LimitUsage is the tenant's use of one limit.
+//
+// +kubebuilder:object:generate=true
+type LimitUsage struct {
+	// Used is the current count or measure.
+	Used int64 `json:"used"`
+
+	// Limit is the ceiling the value was measured against.
+	Limit int64 `json:"limit"`
+
+	// Level is the highest threshold reached: 0, 50, 80 or 100 percent of the limit.
+	// +kubebuilder:validation:Enum=0;50;80;100
+	Level int32 `json:"level"`
+
+	// UpdatedAt is when the value was last written.
+	UpdatedAt metav1.Time `json:"updatedAt"`
 }
 
 // Tenant status condition types.
@@ -168,6 +203,7 @@ const (
 	ConditionRegistryUpdated        = "RegistryUpdated"
 	ConditionPrerequisitesSatisfied = "PrerequisitesSatisfied"
 	ConditionEmailDomainsValid      = "EmailDomainsValid"
+	ConditionPlacementValid         = "PlacementValid"
 )
 
 // Tenant phase values.

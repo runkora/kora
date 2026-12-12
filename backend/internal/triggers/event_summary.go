@@ -283,6 +283,8 @@ var platformEventVerbs = map[string]string{
 	"tenant_budget.deleted":    "removed the tenant budget",
 	"budget.exceeded":          "exceeded budget",
 	"budget.threshold_crossed": "crossed a threshold of budget",
+	"limit.exceeded":           "hit a tenant limit on",
+	"limit.threshold_crossed":  "crossed a threshold of tenant limit",
 	"resource.failed":          "failed to apply resource",
 	"delegation.issued":        "delegated to",
 	"integration_link.created": "linked an account in",
@@ -342,6 +344,11 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 		e.Object.Label = resolvePath(doc, "data.entity.integration")
 		if p := linkProviders[resolvePath(doc, "data.entity.provider")]; p != "" {
 			e.Verb = strings.Replace(verb, "an account", "a "+p+" account", 1)
+		}
+	case "limit":
+		// The subject reads limits/<name>, so the limit's own name is the clearer object.
+		if l := resolvePath(doc, "data.entity.limit"); l != "" {
+			e.Object.Label = words(l)
 		}
 	default:
 		if n := resolvePath(doc, "data.entity.name"); n != "" {

@@ -254,6 +254,25 @@ func TestPlatformEventSummary_TerminatedRunHasNoTone(t *testing.T) {
 	}
 }
 
+// A tenant limit event names the limit in words, not the limits/<name> subject.
+func TestPlatformEventSummary_NamesTheLimit(t *testing.T) {
+	for eventType, wantVerb := range map[string]string{
+		"tenant.limit.exceeded.v1":          "hit a tenant limit on",
+		"tenant.limit.threshold_crossed.v1": "crossed a threshold of tenant limit",
+	} {
+		envelope := `{"id":"e1","type":"` + eventType + `","subject":"limits/concurrent_runs","koraprincipaltype":"SYSTEM",
+			"data":{"entity":{"limit":"concurrent_runs","level":80,"used":8,"max":10}}}`
+		var head eventHead
+		if err := json.Unmarshal([]byte(envelope), &head); err != nil {
+			t.Fatal(err)
+		}
+		got := platformEventSummary(head, decodeBody([]byte(envelope)))
+		if got == nil || got.Verb != wantVerb || got.Object.Label != "concurrent runs" {
+			t.Errorf("%s summary = %+v, want verb %q on %q", eventType, got, wantVerb, "concurrent runs")
+		}
+	}
+}
+
 // Each platform event type reads as a sentence; an unknown one falls back.
 func TestPlatformEventVerbs(t *testing.T) {
 	for eventType, want := range map[string]string{
