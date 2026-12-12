@@ -104,6 +104,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB) *htt
 	service := example.NewService(logger, repo)
 	controller := example.NewController(logger, service)
 
+	// Middleware order: Tracing (provides context) → Logging (uses trace context).
 	return apiServer.Server(
 		ctx,
 		ec.Current.Server.Port,

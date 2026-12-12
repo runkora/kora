@@ -13,11 +13,9 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
-// Postgres integration tests for the example repository. The example tables
-// are not part of the product schema, so cmd/migrate does not create them and
-// `make test-postgres` does not run these. They run only when
-// KORA_EXAMPLE_TEST_DB_URL points at a database where cmd/example/migrations
-// has been applied by hand; otherwise they skip.
+// The example schema is separate from the product schema. These tests skip
+// when KORA_EXAMPLE_TEST_DB_URL is unset or empty. A configured database must
+// be reachable and have cmd/example/migrations applied or the tests fail.
 //
 //	KORA_EXAMPLE_TEST_DB_URL='postgres://kora:kora@localhost:5432/kora?sslmode=disable' \
 //	  go test ./internal/example/ -run Postgres

@@ -1,20 +1,20 @@
 # Keeping agent changes correct from spec to production
 
-Audit of local main at `95262447` · 12 December 2026
+Audit · 12 December 2026
 
 **Start by making existing tests run where they matter.** A migration can pass the local test selection without exercising its consumer. The factory can get a green backend job without exercising the database. Even a passing test named for burst coalescing says nothing about how many reloads occurred. The first milestone is to catch those three mistakes with deliberately broken changes.
 
 ## Evidence and limits
 
-I traced the repository instructions, four checked-in skills, local example prompt, Go and TypeScript code, test selection, hooks and Actions. I ran `bash scripts/check-scope.sh` with one temporary untracked file at a time in a clean linked worktree, removing each before the next. These are observed selections, excluding always-on version and secret checks.
+I traced the repository instructions, the checked-in skills, local example prompt, Go and TypeScript code, test selection, hooks and Actions. I ran `bash scripts/check-scope.sh` with one temporary untracked file at a time in a clean linked worktree, removing each before the next. These are the selections before the architecture checks were added, excluding always-on version and secret checks.
 
 | Probe | Selected locally |
 | --- | --- |
-| Go file under backend/internal/platform/storage | Backend, Go tests for storage and policyservice/bundle |
+| Go file under backend/internal/platform/storage | Backend, Go tests for storage and policyservice/bundle. This path now selects tests/architecture too. |
 | SQL file under backend/cmd/kora-agents/migrations | Backend and docs, Go tests only for cmd/kora-agents/migrations |
 | YAML file under .github/workflows | No additional group |
 
-`git grep -h '^func TestPostgres_' -- backend` found 238 declarations, including three example tests with separate setup. This counts source declarations, not successful executions. No production prompt export, historical failure rates, cluster runs or latency traces were used. Timing risks below are source findings, not measured flakes. The factory stages follow `README.md`. Proposed checks and thresholds are acceptance criteria, not current capabilities.
+Use `git grep -h '^func TestPostgres_' -- backend` to inventory database tests. The [example tests](../../backend/internal/example/postgres_test.go) use separate setup. Declarations alone cannot show which tests ran. No production prompt export, historical failure rates, cluster runs or latency traces were used. Timing risks below are source findings, not measured flakes. The factory stages follow `README.md`. Proposed checks and thresholds are acceptance criteria, not current capabilities.
 
 ## Delivery order
 
@@ -54,15 +54,13 @@ Separate the event/timer loop in `backend/internal/identity/service.go` from fil
 
 **Verify** require one reload after a burst, zero after cancellation with an armed timer, and two for separated bursts. Disable the callback and then invoke it twice. Each mutation must fail. Repeat with -race -shuffle=on -count=100 and record the seed.
 
-### D · Repair the example agents copy · Low · Access
+### D · Keep the reference feature safe to copy · Low · Access
 
-**Implemented in this worktree.** The service uses a two-method interface and the binary wires the controller. Local example tests cover outer transaction rollback.
+Accepting the full repository forces test doubles to implement unrelated writes. Using a raw pool also teaches callers to bypass the transaction in the context. The [reference service](../../backend/internal/example/service.go) takes only the methods it calls. The [binary](../../backend/cmd/example/main.go) wires the repository, service and controller.
 
-`docs/contributing/backend-golden-path.md` directs readers to `backend/internal/example/{handlers,service,postgres}.go`. The constructors accept Repository despite the consumer-interface rule. The raw pgx pool is a misleading template for event producers, which need transaction-aware storage. The example has its own schema and is outside the product event path.
+Keep the [backend guide](backend-golden-path.md) aligned by linking to the implementation. Use the [transaction-aware pool](../../backend/internal/platform/storage/pool.go) for writes. The example has its own schema and does not publish product events.
 
-Make the example service take its actual methods and the controller take only what it calls. Show the production storage and event pattern alongside the example using `backend/internal/triggers/outcomes.go` and `backend/internal/platform/storage/pool.go`. Label example-only setup and remove duplicated snippets where a symbol link suffices.
-
-**Verify** compile a minimal fake, add an unrelated method to the wiring union in a fixture and confirm the fake still builds. Demonstrate that rollback leaves no outbox row in the production example using A.
+**Verify** that the [service fake](../../backend/internal/example/service_test.go) still builds when the wiring union grows. Run `TestPostgres_WritesJoinOuterTransaction` locally to check that both profile and batch writes roll back with the caller.
 
 ### E · Give the factory test results it can act on · Medium · All three
 
@@ -78,9 +76,9 @@ Have a trusted runner consume Go JSON, Vitest results and scenario exit codes. S
 
 **Partially implemented.** The [architecture tests](../../backend/tests/architecture/boundaries_test.go) cover production imports and direct Repository parameters at feature roots. Ruleguard covers raw pools in the example. Alias resolution and standard HTTP helpers remain follow-up work.
 
-`AGENTS.md` describes mechanical enforcement more broadly than `.golangci.yml` and `rules/kora_rules.go` provide. A literal http.Client matcher does not express all ways to initiate HTTP. A blanket folder ban would also reject the documented egress gateway dependency on credentials in `backend/internal/egressgw/upstreamtransport.go` and `docs/code-organization.md`.
+The rules in `.golangci.yml` and `rules/kora_rules.go` cover specific imports and call patterns. A literal http.Client matcher does not express all ways to initiate HTTP. A blanket folder ban would also reject the documented egress gateway dependency on credentials in `backend/internal/egressgw/upstreamtransport.go` and `docs/code-organization.md`.
 
-Use go/analysis with type information for production imports and union parameters. Permit same-feature subpackages, platform dependencies, explicit egress-to-credentials imports and composition in cmd. Reject reverse platform imports. After D, flag feature Repository union parameters by type identity, including aliases. Check standard HTTP helper calls and DefaultClient use outside approved transports. Exercise actual pinned lint configuration against positive and negative fixtures in a separate tools module, including path exclusions. Start new diagnostics in report mode.
+Use go/analysis with type information for production imports and union parameters. Permit same-feature subpackages, platform dependencies, explicit egress-to-credentials imports and composition in cmd. Reject reverse platform imports. Flag feature Repository union parameters by type identity, including aliases. Check standard HTTP helper calls and DefaultClient use outside approved transports. Exercise actual pinned lint configuration against positive and negative fixtures in a separate tools module, including path exclusions. Start new diagnostics in report mode.
 
 **Verify** seed a sibling feature import, platform back edge, aliased union and http.Get. Assert diagnostic and suggested replacement for each. Keep egress wiring, typed clients, comments containing import paths and narrow interfaces green. Removing a rule must break its fixture.
 
@@ -102,7 +100,7 @@ Keep the wire format. Normalize API and declared inputs through one validated co
 
 ### I · Shorten instructions and make review evidence explicit · Low · All three
 
-`AGENTS.md` is 43,586 bytes at this revision. Its binary table omits egress-gateway and tool-gateway listed in `docs/code-organization.md`. `CLAUDE.md` already delegates to it. Keep that single entry point.
+The binary table in `AGENTS.md` omits egress-gateway and tool-gateway listed in `docs/code-organization.md`. `CLAUDE.md` already delegates to it. Keep that single entry point.
 
 | Source | Remove or automate | Retain as judgment |
 | --- | --- | --- |
