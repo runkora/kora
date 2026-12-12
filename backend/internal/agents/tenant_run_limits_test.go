@@ -89,64 +89,47 @@ func TestPollQueue_PassesTenantConfigs(t *testing.T) {
 	}
 }
 
-// A tenant at its concurrent run limit has its run released and queued, with no refusal and no failure.
-func TestStartClaimed_TenantAtRunLimitStaysQueued(t *testing.T) {
-	f, repo, _, sm := schedulerService(t)
-	f.run.SetTenantRuns(fakeTenantRuns{limits: map[string]declarative.Limits{"t1": {ConcurrentRuns: new(int32(2))}}}, repo)
-	repo.tenantLive = 2
-	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
-	if err != nil {
-		t.Fatalf("StartRun: %v", err)
-	}
-	claimed, claimedAt := claimRun(repo, run.ID)
-	f.run.startClaimed(context.Background(), claimed, claimedAt)
+// A claimed run starts under its tenant's lock when the tenant is below its concurrent run limit. At the limit
+// the run is released and queued, with no refusal and no failure, and the release keeps the claim charge so the
+// capacity wait is not refunded. A tenant with no run limit takes no lock and counts nothing.
+func TestStartClaimed_TenantRunLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		registry     fakeTenantRuns
+		live         int64
+		wantState    RunState
+		wantReleased int
+		wantSessions int
+		wantLocks    []string
+	}{
+		{"at the limit stays queued", fakeTenantRuns{limits: map[string]declarative.Limits{"t1": {ConcurrentRuns: new(int32(2))}}}, 2, RunStatePending, 1, 0, []string{"t1"}},
+		{"below the limit starts under the lock", fakeTenantRuns{limits: map[string]declarative.Limits{"t1": {ConcurrentRuns: new(int32(2))}}}, 1, RunStateActive, 0, 1, []string{"t1"}},
+		{"no limit takes no lock", fakeTenantRuns{weights: map[string]int32{"t1": 2}}, 0, RunStateActive, 0, 1, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo, _, sm := schedulerService(t)
+			f.run.SetTenantRuns(tc.registry, repo)
+			repo.tenantLive = tc.live
+			run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
+			if err != nil {
+				t.Fatalf("StartRun: %v", err)
+			}
+			claimed, claimedAt := claimRun(repo, run.ID)
+			f.run.startClaimed(context.Background(), claimed, claimedAt)
 
-	if got := repo.runs[run.ID].State; got != RunStatePending {
-		t.Errorf("state = %s, want pending", got)
-	}
-	if repo.released != 1 || len(sm.sessions) != 0 {
-		t.Errorf("released=%d sessions=%d, want 1 0", repo.released, len(sm.sessions))
-	}
-	if repo.keptCharge != 1 {
-		t.Errorf("releases that kept the claim charge = %d, want the capacity wait to keep it", repo.keptCharge)
-	}
-	if !slices.Equal(repo.tenantLocks, []string{"t1"}) {
-		t.Errorf("tenant locks = %v, want one for t1", repo.tenantLocks)
-	}
-}
-
-// Below its limit a tenant's run starts under the tenant's lock.
-func TestStartClaimed_TenantBelowRunLimitStarts(t *testing.T) {
-	f, repo, _, sm := schedulerService(t)
-	f.run.SetTenantRuns(fakeTenantRuns{limits: map[string]declarative.Limits{"t1": {ConcurrentRuns: new(int32(2))}}}, repo)
-	repo.tenantLive = 1
-	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
-	if err != nil {
-		t.Fatalf("StartRun: %v", err)
-	}
-	claimed, claimedAt := claimRun(repo, run.ID)
-	f.run.startClaimed(context.Background(), claimed, claimedAt)
-
-	if got := repo.runs[run.ID].State; got != RunStateActive || len(sm.sessions) != 1 {
-		t.Errorf("state = %s, sessions = %d, want active and 1", got, len(sm.sessions))
-	}
-	if !slices.Equal(repo.tenantLocks, []string{"t1"}) {
-		t.Errorf("tenant locks = %v, want one for t1", repo.tenantLocks)
-	}
-}
-
-// A tenant with no run limit takes no lock and counts nothing.
-func TestStartClaimed_NoRunLimitTakesNoTenantLock(t *testing.T) {
-	f, repo, _, _ := schedulerService(t)
-	f.run.SetTenantRuns(fakeTenantRuns{weights: map[string]int32{"t1": 2}}, repo)
-	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	claimed, claimedAt := claimRun(repo, run.ID)
-	f.run.startClaimed(context.Background(), claimed, claimedAt)
-	if len(repo.tenantLocks) != 0 {
-		t.Errorf("locks = %v, want none", repo.tenantLocks)
+			if got := repo.runs[run.ID].State; got != tc.wantState {
+				t.Errorf("state = %s, want %s", got, tc.wantState)
+			}
+			if repo.released != tc.wantReleased || len(sm.sessions) != tc.wantSessions {
+				t.Errorf("released=%d sessions=%d, want %d %d", repo.released, len(sm.sessions), tc.wantReleased, tc.wantSessions)
+			}
+			if repo.keptCharge != tc.wantReleased {
+				t.Errorf("releases that kept the claim charge = %d, want %d", repo.keptCharge, tc.wantReleased)
+			}
+			if !slices.Equal(repo.tenantLocks, tc.wantLocks) {
+				t.Errorf("tenant locks = %v, want %v", repo.tenantLocks, tc.wantLocks)
+			}
+		})
 	}
 }
 
