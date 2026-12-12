@@ -14,6 +14,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	si "github.com/runkora/kora/backend/internal/platform/sandboximages/v1alpha1"
@@ -50,6 +51,7 @@ type mockRepository struct {
 	nextSeqNo  int64
 
 	createAgentTypeErr   error
+	createLimits         []*int64 // the limit each create passed, in order
 	getAgentTypeErr      error
 	listAgentTypesErr    error
 	setAgentTypeStateErr error
@@ -98,7 +100,7 @@ func newMockRepository() *mockRepository {
 	}
 }
 
-func (m *mockRepository) CreateAgentType(_ context.Context, at AgentType) error {
+func (m *mockRepository) CreateAgentType(_ context.Context, at AgentType, limit *int64) error {
 	if m.createAgentTypeErr != nil {
 		return m.createAgentTypeErr
 	}
@@ -107,6 +109,18 @@ func (m *mockRepository) CreateAgentType(_ context.Context, at AgentType) error 
 	key := at.TenantID + ":" + at.Slug
 	if _, ok := m.slugIndex[key]; ok {
 		return ErrSlugTaken
+	}
+	m.createLimits = append(m.createLimits, limit)
+	if limit != nil {
+		live := int64(0)
+		for _, other := range m.agentTypes {
+			if other.TenantID == at.TenantID {
+				live++
+			}
+		}
+		if live >= *limit {
+			return &limits.ExceededError{Limit: limits.Agents, Max: *limit, Current: live}
+		}
 	}
 	cp := at
 	m.agentTypes[at.ID] = &cp
@@ -270,6 +284,17 @@ func (m *mockRepository) DeleteAgentType(_ context.Context, id string) error {
 	delete(m.slugIndex, at.TenantID+":"+at.Slug)
 	delete(m.agentTypes, id)
 	return nil
+}
+
+// ReplaceAgentType keeps the old agent when the insert fails, as the transaction does, and takes no admission.
+func (m *mockRepository) ReplaceAgentType(ctx context.Context, oldID string, at AgentType, _ *int64) error {
+	if m.createAgentTypeErr != nil {
+		return m.createAgentTypeErr
+	}
+	if err := m.SoftDeleteAgentType(ctx, oldID); err != nil {
+		return err
+	}
+	return m.CreateAgentType(ctx, at, nil)
 }
 
 func (m *mockRepository) SoftDeleteAgentType(_ context.Context, id string) error {

@@ -254,6 +254,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		MaxConcurrentRuns: cfg.Agents.MaxConcurrentRuns,
 		TenantNamespaceFn: cfg.TenantNamespace,
 	}, logger)
+	atSvc.SetTenantLimits(tenants, repo)
 
 	// A change to a tenant's placement in the registry re-renders that tenant's pools. ApplyAll covers startup.
 	go agents.NewPlacementWatcher(tenants, repo, k8s, cfg.TenantNamespace, logger).Start(ctx)

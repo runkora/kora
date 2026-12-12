@@ -19,6 +19,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
@@ -74,7 +75,20 @@ func NewPostgresRepository(pool *storage.Pool) *PostgresRepository {
 
 // ── Agent Types ───────────────────────────────────────────────────────────────
 
-func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) error {
+// CountTenantAgents counts the tenant's live agents, the rows the agents limit admits a create
+// against. A deleted agent does not count.
+func (r *PostgresRepository) CountTenantAgents(ctx context.Context, tenantID string) (int64, error) {
+	var n int64
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM agent_types WHERE tenant_id = $1 AND deleted_at IS NULL`, tenantID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count tenant agents: %w", err)
+	}
+	return n, nil
+}
+
+// CreateAgentType inserts an agent type. A non-nil limit is the most live agents the tenant may have:
+// the create takes the tenant's lock, counts the live agents and returns a *limits.ExceededError when
+// the count has reached it. Drafts are payload rows and do not count.
+func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, limit *int64) error {
 	if at.ID == "" {
 		at.ID = uuid.NewString()
 	}
@@ -88,8 +102,14 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		return fmt.Errorf("marshal connectors: %w", mErr)
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		err := limits.Admit(ctx, r.pool, at.TenantID, limits.Agents, limit, func(ctx context.Context) (int64, error) {
+			return r.CountTenantAgents(ctx, at.TenantID)
+		})
+		if err != nil {
+			return err
+		}
 		// max_concurrent_runs_per_pod mirrors max_concurrent_runs for N-1 binaries until a contract step drops it.
-		_, err := tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, `
 			INSERT INTO agent_types
 				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, max_concurrent_runs_per_pod, idle_timeout_secs)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18::jsonb,$19,$20,NULLIF($21, ''),$22,NULLIF($23, ''),$9,$24)`,
@@ -113,6 +133,29 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 		}
 		return events.Publish(ctx, r.pool, agentEvent(events.AgentCreated, *created, nil))
 	})
+}
+
+// ReplaceAgentType soft deletes oldID and inserts the replacement in one transaction, taking the tenant's
+// agents lock first under a limit and holding it to the commit, as ReplaceTrigger does. The insert adds no
+// agent, so it takes no admission.
+func (r *PostgresRepository) ReplaceAgentType(ctx context.Context, oldID string, at AgentType, limit *int64) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if limit != nil {
+			if err := limits.Lock(ctx, r.pool, at.TenantID, limits.Agents); err != nil {
+				return err
+			}
+		}
+		if err := r.SoftDeleteAgentType(ctx, oldID); err != nil {
+			return err
+		}
+		return r.CreateAgentType(ctx, at, nil)
+	})
+}
+
+// RecordLimitExceeded records that the agents limit refused a create. It runs outside the
+// refused transaction, which rolled back.
+func (r *PostgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
+	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
 }
 
 // writeAgentEnvironments replaces an agent's environment links.

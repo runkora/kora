@@ -16,6 +16,7 @@ import (
 	identityclient "github.com/runkora/kora/backend/internal/platform/clients/identity"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
@@ -337,7 +338,20 @@ func decodeEventConfig(t *Trigger, raw []byte) error {
 	return nil
 }
 
-func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) error {
+// CountTriggers counts the tenant's triggers without a lock.
+func (r *postgresRepository) CountTriggers(ctx context.Context, tenantID string) (int64, error) {
+	var n int64
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM triggers WHERE tenant_id = $1`, tenantID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count triggers: %w", err)
+	}
+	return n, nil
+}
+
+// CreateTrigger inserts a trigger. With a limit it takes the tenant's lock first, counts every
+// trigger row of the tenant (trigger sources do not count) and refuses once the count has reached
+// the limit. The limit lock
+// comes before the name lock, so creates cannot deadlock on the two.
+func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error {
 	condJSON, err := json.Marshal(t.MatchCondition)
 	if err != nil {
 		return fmt.Errorf("marshal match condition: %w", err)
@@ -353,10 +367,16 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) erro
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if err := claimTriggerName(ctx, tx, t); err != nil {
+		err := limits.Admit(ctx, r.pool, t.TenantID, limits.Triggers, limit, func(ctx context.Context) (int64, error) {
+			return r.CountTriggers(ctx, t.TenantID)
+		})
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if err = claimTriggerName(ctx, tx, t); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `
 			INSERT INTO triggers
 				(id, tenant_id, kind, target_kind, source_id, name, agent_type_id, agent_slug, event_type,
 				 match_condition, prompt_template, kind_config, principal_id, grant_id, grant_id_svc, enabled,
@@ -371,7 +391,7 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) erro
 			t.DedupeEnabled, t.AutopauseEnabled, cmp.Or(t.Source, declarative.SourceAPI), storage.NullIfZero(t.ResourceUID), storage.NullIfZero(t.Repository), t.IdleTimeout); err != nil {
 			return fmt.Errorf("create trigger: %w", err)
 		}
-		if err := writeRoute(ctx, tx, t); err != nil {
+		if err = writeRoute(ctx, tx, t); err != nil {
 			return err
 		}
 		created, err := r.lockTrigger(ctx, t.TenantID, t.ID)
@@ -380,6 +400,29 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger) erro
 		}
 		return publishTrigger(ctx, r.pool, events.TriggerCreated, created)
 	})
+}
+
+// ReplaceTrigger deletes a trigger and inserts its replacement in one transaction. Under a limit the
+// tenant's triggers lock is taken before the delete and held to the commit, so the place the delete
+// frees cannot go to a concurrent create. The insert takes no admission: it adds no trigger.
+func (r *postgresRepository) ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if limit != nil {
+			if err := limits.Lock(ctx, r.pool, tenantID, limits.Triggers); err != nil {
+				return err
+			}
+		}
+		if err := r.DeleteTrigger(ctx, tenantID, oldID); err != nil {
+			return err
+		}
+		return r.CreateTrigger(ctx, t, nil)
+	})
+}
+
+// RecordLimitExceeded records that the triggers limit refused a create. It runs outside the
+// refused transaction, which rolled back.
+func (r *postgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
+	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
 }
 
 // lockTrigger reads a trigger and locks its row until the transaction ends.

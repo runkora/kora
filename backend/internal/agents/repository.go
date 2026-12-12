@@ -8,7 +8,14 @@ import (
 
 // AgentTypeRepository is the persistence interface for agent type operations.
 type AgentTypeRepository interface {
-	CreateAgentType(ctx context.Context, at AgentType) error
+	// CreateAgentType inserts an agent type. A non-nil limit is the most live agents the tenant may
+	// have; reaching it returns a *limits.ExceededError.
+	CreateAgentType(ctx context.Context, at AgentType, limit *int64) error
+	// ReplaceAgentType soft deletes oldID and inserts at in one transaction. Under a limit the tenant's
+	// agents lock is taken first and held to the commit, so the place the delete frees cannot go to a
+	// concurrent create. The insert adds no agent and takes no admission, so a lowered limit does not
+	// refuse the replacement. A failure keeps the old agent.
+	ReplaceAgentType(ctx context.Context, oldID string, at AgentType, limit *int64) error
 	// GetAgentType, GetAgentTypeBySlug, ListAgentTypes and ListAgentTypesByEnvironment leave out deleted agent types.
 	GetAgentType(ctx context.Context, id string) (*AgentType, error)
 	// GetAgentTypeWithDeleted and ListAgentTypesWithDeleted include deleted agent types. Run reads use them.

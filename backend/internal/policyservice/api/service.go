@@ -14,6 +14,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
@@ -163,6 +165,7 @@ type Service struct {
 	grantRepo        grants.Repository
 	vocabRepo        vocabulary.Repository
 	roleRepo         roles.Repository
+	tenantLimits     limitSource
 	tenantBudgetRepo tenantbudget.Repository
 	bundleSrv        *bundle.Server
 	tenants          tenantLister
@@ -581,6 +584,23 @@ func expandScopeFamily(allVocab []*vocabulary.ScopeEntry, scopeSet map[string]st
 	}
 }
 
+// limitSource reports the limits a tenant's KoraTenant sets.
+type limitSource interface {
+	TenantLimits(tenantID string) (declarative.Limits, bool)
+}
+
+// SetTenantLimits installs the source of the roles limit. Without it a role write applies no limit.
+func (s *Service) SetTenantLimits(src limitSource) { s.tenantLimits = src }
+
+// rolesLimit is the tenant's roles limit, or nil when it sets none.
+func (s *Service) rolesLimit(tenantID string) *roles.Limit {
+	max := declarative.LimitOf(s.tenantLimits, tenantID, func(l declarative.Limits) *int32 { return l.Roles })
+	if max == nil {
+		return nil
+	}
+	return &roles.Limit{Max: *max, Exclude: bundle.ReservedRoleNames}
+}
+
 // UpsertRole creates or replaces the scope mapping for a role within a tenant.
 // Scopes are validated as for grants, except that per-host and connector egress
 // scopes stay agent grants: a role holds only egress scopes registered in the
@@ -593,7 +613,10 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 		return nil, err
 	}
 	entry := &roles.RoleEntry{TenantID: tenantID, Role: role, Scopes: scopes, Budget: budget}
-	if err := s.roleRepo.Upsert(ctx, entry); err != nil {
+	if err := s.roleRepo.Upsert(ctx, entry, s.rolesLimit(tenantID)); err != nil {
+		if limits.RecordRefusal(ctx, s.logger, s.roleRepo, tenantID, err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("upsert role: %w", err)
 	}
 	s.recordWrite(tenantID)

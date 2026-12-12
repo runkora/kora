@@ -320,6 +320,25 @@ func (r *Registry) TenantLimits(tenantID string) (Limits, bool) {
 	return *l.DeepCopy(), true
 }
 
+// LimitSource reports the limits a tenant's KoraTenant sets.
+type LimitSource interface {
+	TenantLimits(tenantID string) (Limits, bool)
+}
+
+// LimitOf returns the limit that pick selects from the tenant's limits, or nil
+// when src is nil or the tenant sets none. A create path takes nil as no limit.
+func LimitOf(src LimitSource, tenantID string, pick func(Limits) *int32) *int64 {
+	if src == nil {
+		return nil
+	}
+	l, _ := src.TenantLimits(tenantID)
+	v := pick(l)
+	if v == nil {
+		return nil
+	}
+	return new(int64(*v))
+}
+
 // TenantPlacement returns the placement declared on the tenant's KoraTenant,
 // with the same reporting as TenantLimits.
 func (r *Registry) TenantPlacement(tenantID string) (Placement, bool) {

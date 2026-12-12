@@ -18,7 +18,7 @@ func TestPostgres_DeclaredGraders(t *testing.T) {
 	r, tenant := testEnvironmentRepo(t)
 	ctx := context.Background()
 	at := testAgentType(tenant)
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	v1, v2 := "test-"+uuid.NewString(), "test-"+uuid.NewString()

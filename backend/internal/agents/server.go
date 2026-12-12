@@ -16,6 +16,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/policy"
@@ -206,6 +207,11 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 		if errors.Is(err, ErrSlugTaken) {
 			apiErr := api.ConflictError(api.ErrCodeResourceExists, "slug already taken for this tenant", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
+		var exceeded *limits.ExceededError
+		if errors.As(err, &exceeded) {
+			limits.Write(ctx, w, c.logger, exceeded)
 			return
 		}
 		if invalidAgentTypeField(err) {

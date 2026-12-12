@@ -193,6 +193,31 @@ func (p *K8sProvisioner) AgentPods(ctx context.Context, at AgentType, namespace 
 	return p.sortAgentPods(pods, namespace), nil
 }
 
+// OrphanedAgentPods lists the bound pods in the workload cache whose agent type is not in active. A pod of the
+// agent StatefulSet an earlier release ran and a pod already terminating are left out, and the cache holds
+// no pool or sandbox pod.
+func (p *K8sProvisioner) OrphanedAgentPods(active map[string]bool) ([]orphanPod, error) {
+	informer := p.workloads.Core().V1().Pods()
+	if !informer.Informer().HasSynced() {
+		return nil, nil
+	}
+	notStatefulSet, _ := labels.NewRequirement(statefulSetPodLabel, selection.DoesNotExist, nil)
+	cached, err := informer.Lister().List(labels.NewSelector().Add(*notStatefulSet))
+	if err != nil {
+		return nil, fmt.Errorf("read cached bound pods: %w", err)
+	}
+	var orphans []orphanPod
+	for _, pod := range cached {
+		if id := pod.Labels[agentTypeLabel]; id != "" && !active[id] && pod.DeletionTimestamp == nil {
+			orphans = append(orphans, orphanPod{Namespace: pod.Namespace, Name: pod.Name, AgentTypeID: id})
+		}
+	}
+	return orphans, nil
+}
+
+// orphanPod is a bound pod whose agent is not active.
+type orphanPod struct{ Namespace, Name, AgentTypeID string }
+
 // LiveAgentPods lists the agent's bound pods from the API server. The scaler reads them before it removes a
 // pod, as the cache can miss a pod that started terminating.
 func (p *K8sProvisioner) LiveAgentPods(ctx context.Context, at AgentType, namespace string) (agentPods, error) {

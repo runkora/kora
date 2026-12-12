@@ -293,11 +293,73 @@ func TestAgentApplierRecreatedResourceIsANewAgent(t *testing.T) {
 	}
 }
 
+// A recreated resource replaces its agent without adding one, so a limit the tenant is already
+// at or over does not refuse it, and a failed replacement keeps the stored agent.
+func TestAgentApplierRecreatedResourceIsNotRefusedByTheLimit(t *testing.T) {
+	ctx := context.Background()
+	a, repo, writer := newAgentApplier()
+	old, err := a.Apply(ctx, item(t, "code-reviewer", "uid-old", 1, agentSpec(), agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitActive(t, repo, old.ID)
+	writer.SetTenantLimits(fakeLimits{applierTenant: {Agents: new(int32(0))}}, &fakeRefusals{})
+
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-new", 1, agentSpec(), agentRefs))
+	if err != nil || res.Outcome != declarative.OutcomeProjected || res.ID == "" || res.ID == old.ID {
+		t.Fatalf("apply = %+v, %v; want the replacement projected under a limit of 0", res, err)
+	}
+	if _, err := repo.GetAgentType(ctx, res.ID); err != nil {
+		t.Errorf("replacement agent = %v, want it stored", err)
+	}
+
+	repo.createAgentTypeErr = errors.New("insert failed")
+	if _, err := a.Apply(ctx, item(t, "code-reviewer", "uid-newer", 1, agentSpec(), agentRefs)); err == nil {
+		t.Fatal("apply with a failing insert = nil error")
+	}
+	kept, err := repo.GetAgentType(ctx, res.ID)
+	if err != nil || kept.State == AgentTypeStateDeleting {
+		t.Errorf("stored agent after a failed replacement = %+v, %v, want it kept and not deleting", kept, err)
+	}
+	if got := writer.k8s.(*mockK8s).deprovisionedAgentTypes; len(got) != 1 || got[0] != old.ID {
+		t.Errorf("deprovisioned %v, want only the first replaced agent %s: a failed replacement tears nothing down", got, old.ID)
+	}
+}
+
+// The replaced agent shares its slug, so its k8s resources go before the new agent provisions and
+// only after the replacement commits. A cleanup that fails does not fail the replacement.
+func TestAgentApplierReplacementEndsTheOldAgentAfterTheSwapAndBeforeProvisioning(t *testing.T) {
+	ctx := context.Background()
+	a, repo, writer := newAgentApplier()
+	k8s := writer.k8s.(*mockK8s)
+	old, err := a.Apply(ctx, item(t, "code-reviewer", "uid-old", 1, agentSpec(), agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitActive(t, repo, old.ID)
+
+	provisionedBefore := len(k8s.provisionedAgentTypes)
+	var oldRowGone bool
+	k8s.onDeprovision = func() {
+		_, getErr := repo.GetAgentType(ctx, old.ID)
+		oldRowGone = errors.Is(getErr, ErrNotFound) && len(k8s.provisionedAgentTypes) == provisionedBefore
+	}
+	k8s.deprovisionAgentTypeErr = errors.New("api server unavailable")
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-new", 1, agentSpec(), agentRefs))
+	if err != nil || res.ID == "" || res.ID == old.ID {
+		t.Fatalf("apply with a failing cleanup = %+v, %v; want the replacement", res, err)
+	}
+	if !oldRowGone {
+		t.Error("the old agent was torn down before the swap committed or after the new agent provisioned")
+	}
+	waitActive(t, repo, res.ID)
+}
+
 func TestAgentApplierRefusals(t *testing.T) {
 	ctx := context.Background()
 	t.Run("name conflict", func(t *testing.T) {
 		a, repo, writer := newAgentApplier()
-		if err := repo.CreateAgentType(ctx, AgentType{ID: "a1", TenantID: applierTenant, Slug: "code-reviewer", Source: declarative.SourceAPI}); err != nil {
+		if err := repo.CreateAgentType(ctx, AgentType{ID: "a1", TenantID: applierTenant, Slug: "code-reviewer", Source: declarative.SourceAPI}, nil); err != nil {
 			t.Fatal(err)
 		}
 		res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs))
@@ -344,7 +406,7 @@ func TestAgentApplierDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitActive(t, repo, declared.ID)
-	if err := repo.CreateAgentType(ctx, AgentType{ID: "a2", TenantID: applierTenant, Slug: "dash", Source: declarative.SourceAPI}); err != nil {
+	if err := repo.CreateAgentType(ctx, AgentType{ID: "a2", TenantID: applierTenant, Slug: "dash", Source: declarative.SourceAPI}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"code-reviewer", "dash", "absent"} {

@@ -227,7 +227,7 @@ Category `tenant.limit`.
 
 | Type | Recorded when |
 | --- | --- |
-| `tenant.limit.threshold_crossed.v1` | Use of a tenant limit passed 50%, 80% or 100% of the limit. |
+| `tenant.limit.threshold_crossed.v1` | The level of use of a tenant limit rose to 50%, 80% or 100% of the limit. |
 | `tenant.limit.exceeded.v1` | A tenant limit refused an action. |
 
 ### Declared resources

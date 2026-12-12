@@ -42,6 +42,15 @@ describe('writeErrorMessage', () => {
     expect(writeErrorMessage(403, body)).toMatch(/This tenant is managed in git/);
   });
 
+  it('shows the message of a tenant limit refusal, which names the limit', () => {
+    const body = {
+      code: 'LIMIT_EXCEEDED',
+      message: 'the tenant limit of 20 agents is reached',
+      details: { limit: 'agents', max: 20, current: 20 },
+    };
+    expect(writeErrorMessage(403, body)).toBe('the tenant limit of 20 agents is reached');
+  });
+
   it('falls back to the API message, then the status', () => {
     expect(writeErrorMessage(400, { code: 'invalid', message: 'bad name' })).toBe('bad name');
     expect(writeErrorMessage(500, null)).toBe('Request failed (500)');

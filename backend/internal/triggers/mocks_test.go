@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -64,8 +65,16 @@ type mockRepository struct {
 	seenDeliv  map[string]bool         // source_id|provider_delivery_id → seen (dedup)
 	replayKeys map[string]replayKeyRow // source_id|body_hash → what was seen
 
-	createSourceErr   error
-	createTriggerErr  error
+	createSourceErr  error
+	createTriggerErr error
+	createLimits     []*int64 // the limit each create passed, in order
+	// countTriggersOverride, when set, is what CountTriggers reports in place of the stored count.
+	countTriggersOverride *int64
+	// beforeReplace runs at the start of each ReplaceTrigger, before the row swap.
+	beforeReplace func(oldID string)
+	// replaceLimits records the limit each ReplaceTrigger was given.
+	replaceLimits     []*int64
+	refusals          []*limits.ExceededError
 	insertDeliveryErr error
 	listTriggersErr   error
 
@@ -319,12 +328,48 @@ func (m *mockRepository) UpdateDeclaredTrigger(_ context.Context, t *Trigger) er
 	return nil
 }
 
-func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger) error {
+func (m *mockRepository) RecordLimitExceeded(_ context.Context, _ string, e *limits.ExceededError) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.refusals = append(m.refusals, e)
+	return nil
+}
+
+// CountTriggers counts the tenant's stored triggers, or returns countTriggersOverride when a test sets it
+// to stand for a count that races with another create.
+func (m *mockRepository) CountTriggers(_ context.Context, tenantID string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.countTriggersOverride != nil {
+		return *m.countTriggersOverride, nil
+	}
+	n := int64(0)
+	for _, other := range m.triggers {
+		if other.TenantID == tenantID {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger, limit *int64) error {
 	if m.createTriggerErr != nil {
 		return m.createTriggerErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.createLimits = append(m.createLimits, limit)
+	if limit != nil {
+		live := int64(0)
+		for _, other := range m.triggers {
+			if other.TenantID == t.TenantID {
+				live++
+			}
+		}
+		if live >= *limit {
+			return &limits.ExceededError{Limit: limits.Triggers, Max: *limit, Current: live}
+		}
+	}
 	cp := *t
 	// The database stamps these; the mock must too, or code that reasons about
 	// a trigger's age (grant propagation) sees every trigger as ancient.
@@ -334,6 +379,24 @@ func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger) error {
 	}
 	m.triggers[t.ID] = &cp
 	return nil
+}
+
+func (m *mockRepository) ReplaceTrigger(ctx context.Context, tenantID, oldID string, t *Trigger, limit *int64) error {
+	m.mu.Lock()
+	m.replaceLimits = append(m.replaceLimits, limit)
+	hook := m.beforeReplace
+	m.mu.Unlock()
+	if hook != nil {
+		hook(oldID)
+	}
+	// The real replacement is one transaction: a failed insert leaves the old row.
+	if m.createTriggerErr != nil {
+		return m.createTriggerErr
+	}
+	if err := m.DeleteTrigger(ctx, tenantID, oldID); err != nil {
+		return err
+	}
+	return m.CreateTrigger(ctx, t, nil)
 }
 
 func (m *mockRepository) GetTrigger(_ context.Context, tenantID, id string) (*Trigger, error) {

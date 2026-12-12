@@ -62,7 +62,7 @@ func seedModeAgentType(t *testing.T, repo *mockRepository, mode IdentityMode) Ag
 		MCPTools:     []string{},
 		State:        AgentTypeStateActive,
 	}
-	if err := repo.CreateAgentType(context.Background(), at); err != nil {
+	if err := repo.CreateAgentType(context.Background(), at, nil); err != nil {
 		t.Fatalf("seed agent type: %v", err)
 	}
 	return at
