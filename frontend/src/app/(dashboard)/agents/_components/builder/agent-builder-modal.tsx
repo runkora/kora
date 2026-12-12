@@ -24,6 +24,7 @@ import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
 import { FRAMEWORK_LABELS } from '../motif/framework-cards';
 import { StepIdentity } from './step-identity';
 import { StepBehaviour } from './step-behaviour';
+import { StepSkills } from './step-skills';
 import { StepTools } from './step-tools';
 import { StepGuardrails } from './step-guardrails';
 import { StepReview } from './step-review';
@@ -127,15 +128,20 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
           )}
           {step === 2 && (
             <Wizard.Step>
-              <StepTools />
+              <StepSkills />
             </Wizard.Step>
           )}
           {step === 3 && (
             <Wizard.Step>
-              <StepGuardrails />
+              <StepTools />
             </Wizard.Step>
           )}
           {step === 4 && (
+            <Wizard.Step>
+              <StepGuardrails />
+            </Wizard.Step>
+          )}
+          {step === 5 && (
             <Wizard.Step>
               <StepReview />
             </Wizard.Step>

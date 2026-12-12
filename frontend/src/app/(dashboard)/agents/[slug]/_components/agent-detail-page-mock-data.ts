@@ -32,6 +32,7 @@ import type { AgentTypeRow, RunRow } from '../../_types';
 import type { Period } from '../../_lib/spend';
 import { mockOverview } from './agent-overview-mock-data';
 import { graderFleet, type GraderFleet } from './agent-grades-mock-data';
+import { BUNDLE_FIXTURES } from '../../../skills/_components/bundle-story-fixtures';
 
 // Mock data for the agent detail stories.
 
@@ -151,6 +152,7 @@ function detailRoutes(
     // The pickers label a connection or server from an Integration with its account.
     'GET /api/integrations': { data: listOf(DEFAULT_INTEGRATIONS) },
     'GET /api/agents/environments': { data: ENVIRONMENTS },
+    'GET /api/skills/bundles': { data: BUNDLE_FIXTURES },
     'GET /api/triggers': {
       data: {
         triggers: TRIGGERS.filter((t) => t.agent_type_id === agent.id),

@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — run-page-scoped. The run page's right rail: the people involved, the run's links,
- * the other runs of its link chain, what it runs on, what it spent and its grades.
+ * the other runs of its link chain, what it runs on, the skills it started with, what it spent and its grades.
  */
 
 import { useState } from 'react';
@@ -11,23 +11,30 @@ import {
   Anchor,
   Avatar,
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Icon,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Stack,
   Text,
+  type IconColor,
   type IconName,
 } from '@runkora/hades';
 import { isSafeUrl } from '@runkora/lib/safe-url';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import { sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
+import { MarketplaceBadge, sourceIcon, sourceKey, sourceOrigin } from '@runkora/components';
+import { plural as countOf } from '@runkora/utils';
 import {
   ENDED,
   harnessLabel,
   participantsOf,
   tokensLine,
   type Participant,
+  type RunBundleView,
+  type RunSkillView,
   type RunView,
 } from '../_lib/run-view';
 import { branchName, LINE } from '../_lib/run-styles';
@@ -39,7 +46,7 @@ import { SystemMark } from './trigger-event';
 import { useRunsQuery } from '../_hooks/use-runs-query';
 import { RunMark } from './run-mark';
 
-export function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
+function Label({ children, aside }: { children: React.ReactNode; aside?: string }) {
   return (
     <Stack direction="horizontal" justify="between" align="center">
       <Text size="caption" color="subtle">
@@ -66,7 +73,7 @@ function Mark({ p }: { p: Participant }) {
 const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '');
 
 /** People as an overlapping row of marks that opens to how each took part. */
-export function PeopleStack({ run }: { run: RunView }) {
+function PeopleStack({ run }: { run: RunView }) {
   const ps = participantsOf(run);
   if (!ps.length) return null;
   const count = (k: Participant['kind']) => ps.filter((p) => p.kind === k && !p.outside).length;
@@ -150,7 +157,7 @@ export function PeopleStack({ run }: { run: RunView }) {
 
 // ── Links ────────────────────────────────────────────────────────────────────
 
-export function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
+function Links({ run, chain }: { run: RunView; chain: Map<string, ChainRun> }) {
   if (!run.sources.length) return null;
   return (
     <Stack gap="cozy">
@@ -309,15 +316,23 @@ function Access({ actions }: { actions: string[] }) {
 }
 
 /** An icon centred on the first line of the text beside it, whatever that text's size. */
-function LeadIcon({ name }: { name: IconName }) {
+function LeadIcon({
+  name,
+  color = 'subtle',
+  label = '',
+}: {
+  name: IconName;
+  color?: IconColor;
+  label?: string;
+}) {
   return (
     <Stack align="center" justify="center" shrink style={{ height: 20, width: 14 }}>
-      <Icon name={name} size="2xs" color="subtle" label="" />
+      <Icon name={name} size="2xs" color={color} label={label} />
     </Stack>
   );
 }
 
-export function RunsOn({ run }: { run: RunView }) {
+function RunsOn({ run }: { run: RunView }) {
   const r = run.record;
   const [provider, model] = run.model.includes('/') ? run.model.split('/') : ['', run.model];
   const image = r?.sandbox?.image.split('/').pop() ?? '';
@@ -369,7 +384,155 @@ export function RunsOn({ run }: { run: RunView }) {
   );
 }
 
-export function Spend({ run }: { run: RunView }) {
+// ── Skills: the bundles the run started with ────────────────────────────────
+
+/** Distinct skills across bundles: a skill in two bundles reaches the run once. */
+function skillCounts(bundles: RunBundleView[]) {
+  const all = new Map(
+    bundles.flatMap((b) => b.skills.map((s) => [`${s.marketplace}:${s.path}`, s] as const)),
+  );
+  const missing = [...all.values()].filter((s) => !s.commit).length;
+  return { total: all.size, delivered: all.size - missing };
+}
+
+/** The warning mark, in a box the width of the rail's lead icons so titles beside it align. */
+function NotDeliveredMark() {
+  return <LeadIcon name="triangle-alert" color="status-degraded" label="Not delivered" />;
+}
+
+/** Why a skill was not delivered, from the reason the run recorded. */
+export function notDeliveredReason(s: RunSkillView): string {
+  switch (s.reason) {
+    case 'marketplace_unavailable':
+      return `Not delivered: ${s.marketplace} unreachable`;
+    case 'skill_unavailable':
+      return "Not delivered: the skill's files could not be read";
+    case 'too_large':
+      return "Not delivered: the run's skills passed the size limit";
+    case 'invalid_name':
+      return 'Not delivered: invalid skill name';
+    case 'invalid_path':
+      return 'Not delivered: invalid file path in the skill';
+    case 'duplicate_name':
+      return 'Not delivered: another skill has the same name';
+    default:
+      return 'Not delivered';
+  }
+}
+
+/** A skill: its name, then its Marketplace and commit, or why it was not delivered. */
+function SkillRow({ s }: { s: RunSkillView }) {
+  return (
+    <Stack direction="horizontal" align="start" gap="snug">
+      {s.commit ? <Stack shrink style={{ width: 14 }} /> : <NotDeliveredMark />}
+      <Stack grow minWidth="none" gap="tight">
+        <Text size="supporting" truncate>
+          {s.name}
+        </Text>
+        <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
+          <Stack shrink={false}>
+            <MarketplaceBadge name={s.marketplace} />
+          </Stack>
+          {s.commit && (
+            <Text as="span" size="caption" color="subtle" mono>
+              {s.commit.slice(0, 7)}
+            </Text>
+          )}
+        </Stack>
+        {!s.commit && (
+          <Text size="caption" color="muted">
+            {notDeliveredReason(s)}
+          </Text>
+        )}
+      </Stack>
+    </Stack>
+  );
+}
+
+/** One bundle, collapsed unless a skill in it was not delivered. */
+function BundleGroup({ b }: { b: RunBundleView }) {
+  const { total, delivered } = skillCounts([b]);
+  const [open, setOpen] = useState(delivered < total);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="tile" fullWidth>
+          <Stack direction="horizontal" align="center" gap="snug" grow minWidth="none">
+            <Stack shrink align="center" style={{ width: 14 }}>
+              <Icon
+                name="chevron-right"
+                size="2xs"
+                color="subtle"
+                rotate={open ? 90 : 0}
+                label=""
+              />
+            </Stack>
+            <Stack grow minWidth="none">
+              <Text as="span" size="supporting" align="start" truncate>
+                {b.name}
+              </Text>
+            </Stack>
+            {delivered < total && <NotDeliveredMark />}
+            <Text as="span" size="caption" color="subtle" tabular>
+              {delivered < total ? `${delivered} of ${total}` : total}
+            </Text>
+          </Stack>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <Stack gap="cozy" paddingTop="cozy">
+          {b.skills.map((s) => (
+            <SkillRow key={`${s.marketplace}:${s.path}`} s={s} />
+          ))}
+        </Stack>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** "7 skills" when every skill arrived, "5 of 7 skills" when some did not. */
+export function deliveredLabel(bundles: RunBundleView[]): string {
+  const { total, delivered } = skillCounts(bundles);
+  const all = countOf(total, 'skill', 'skills');
+  return delivered === total ? all : `${delivered} of ${all}`;
+}
+
+function Skills({ run }: { run: RunView }) {
+  const bundles = run.record?.bundles ?? [];
+  if (!bundles.length) return null;
+  // The run started with no skills: its bundles are listed by name, with nothing to open.
+  if (run.record?.skillsUnavailable) {
+    return (
+      <Stack gap="cozy">
+        <Label>Skills</Label>
+        <Stack direction="horizontal" align="start" gap="snug">
+          <NotDeliveredMark />
+          <Text size="caption" color="muted">
+            Skills could not be loaded for this run
+          </Text>
+        </Stack>
+        {bundles.map((b) => (
+          <Stack key={b.slug} direction="horizontal" align="center" gap="snug">
+            <Stack shrink style={{ width: 14 }} />
+            <Text size="supporting" truncate>
+              {b.name}
+            </Text>
+          </Stack>
+        ))}
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap="cozy">
+      <Label aside={deliveredLabel(bundles)}>Skills</Label>
+      {bundles.map((b) => (
+        <BundleGroup key={b.slug} b={b} />
+      ))}
+    </Stack>
+  );
+}
+
+function Spend({ run }: { run: RunView }) {
   const r = run.record;
   if (!r) return null;
   return (
@@ -389,7 +552,7 @@ export function Spend({ run }: { run: RunView }) {
 }
 
 /** The run's grades, read once it has ended. */
-export function Grades({ run }: { run: RunView }) {
+function Grades({ run }: { run: RunView }) {
   const ctx = useRunContext();
   const grades = useRunGrades(
     run.id,
@@ -432,6 +595,7 @@ export function RunRail({
       <Links run={run} chain={byId} />
       <LinkedRuns runs={chain} />
       <RunsOn run={run} />
+      <Skills run={run} />
       <Spend run={run} />
       <Grades run={run} />
     </Stack>

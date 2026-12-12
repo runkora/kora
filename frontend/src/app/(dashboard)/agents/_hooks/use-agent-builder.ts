@@ -4,7 +4,7 @@
 // the store's state + actions must satisfy the AgentBuilderStateShape interface.
 //
 // The agent builder's state machine (docs/adr/2026-07-17-agent-builder.md §3):
-// owns the draft lifecycle, the five-step navigation, per-step validity,
+// owns the draft lifecycle, the step navigation, per-step validity,
 // per-catalogue load status, and submission. Step components consume this via
 // AgentBuilderProvider and never fetch.
 
@@ -26,6 +26,7 @@ import type {
   McpCatalogTool,
   McpServer,
   ModelObject,
+  SkillBundle,
 } from '@runkora/shared/api';
 import {
   createAgentType,
@@ -36,6 +37,7 @@ import {
   fetchEnvironments,
   fetchMcpCatalogue,
   fetchModels,
+  fetchSkillBundles,
   updateDraft,
 } from '../_services/agents-api';
 import {
@@ -55,6 +57,7 @@ export type SaveStatus = 'unsaved' | 'saving' | 'saved' | 'error';
 export const BUILDER_STEPS = [
   { key: 'identity', title: 'Identity', sub: 'Name & owner', icon: 'user' },
   { key: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
+  { key: 'skills', title: 'Skills', sub: 'Skill bundles', icon: 'library' },
   {
     key: 'tools',
     title: 'Tools & access',
@@ -82,6 +85,8 @@ export interface BuilderFields extends LoopGuardrailValues {
   systemPrompt: string;
   framework: AgentFramework;
   modelId: string;
+  /** Slugs of the skill bundles to assign. */
+  bundles: string[];
   mcpTools: string[];
   connectors: Connector[];
   connectivityMode: ConnectivityMode;
@@ -104,8 +109,9 @@ export interface BuilderCatalogues {
   mcpServers: McpServer[];
   mcpCatalog: McpCatalogTool[];
   environments: Environment[];
-  status: Record<'models' | 'connections' | 'mcp' | 'environments', LoadStatus>;
-  errors: Partial<Record<'models' | 'connections' | 'mcp' | 'environments', string>>;
+  bundles: SkillBundle[];
+  status: Record<'models' | 'connections' | 'mcp' | 'environments' | 'bundles', LoadStatus>;
+  errors: Partial<Record<'models' | 'connections' | 'mcp' | 'environments' | 'bundles', string>>;
 }
 
 /**
@@ -156,6 +162,7 @@ const EMPTY_FIELDS: BuilderFields = {
   systemPrompt: '',
   framework: 'claude-code',
   modelId: '',
+  bundles: [],
   mcpTools: [],
   connectors: [],
   connectivityMode: 'none',
@@ -212,6 +219,7 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     system_prompt: fields.systemPrompt || undefined,
     framework: fields.framework,
     model_id: fields.modelId || undefined,
+    bundles: fields.bundles,
     mcp_tools: fields.mcpTools,
     connectors: fields.connectors,
     connectivity: { mode: fields.connectivityMode, hosts },
@@ -238,6 +246,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     systemPrompt: payload.system_prompt ?? '',
     framework: payload.framework ?? 'claude-code',
     modelId: payload.model_id ?? '',
+    bundles: payload.bundles ?? [],
     mcpTools: payload.mcp_tools ?? [],
     connectors: payload.connectors ?? [],
     connectivityMode: payload.connectivity?.mode ?? 'none',
@@ -290,6 +299,7 @@ export function useAgentBuilder(params: {
     mcpServers: [],
     mcpCatalog: [],
     environments: [],
+    bundles: [],
     // Mount is open: the catalogues start loading immediately, so the
     // initial status is 'loading' rather than set from inside the effect.
     status: {
@@ -297,6 +307,7 @@ export function useAgentBuilder(params: {
       connections: 'loading',
       mcp: 'loading',
       environments: 'loading',
+      bundles: 'loading',
     },
     errors: {},
   });
@@ -395,6 +406,14 @@ export function useAgentBuilder(params: {
         environments: data,
         status: { ...c.status, environments: error ? 'error' : 'success' },
         errors: { ...c.errors, environments: error ?? undefined },
+      })),
+    );
+    void fetchSkillBundles().then(({ data, error }) =>
+      setCatalogues((c) => ({
+        ...c,
+        bundles: data,
+        status: { ...c.status, bundles: error ? 'error' : 'success' },
+        errors: { ...c.errors, bundles: error ?? undefined },
       })),
     );
   }, []);
@@ -587,6 +606,12 @@ export function useAgentBuilder(params: {
     setSubmitError(null);
     const payload = toPayload(fieldsRef.current, stepRef.current);
     delete payload._builder;
+    // A draft can name a bundle deleted since; the section cannot show it, so it is dropped here.
+    if (catalogues.status.bundles === 'success') {
+      payload.bundles = payload.bundles?.filter((slug) =>
+        catalogues.bundles.some((b) => b.slug === slug),
+      );
+    }
     const { agentType, error } = await createAgentType(payload as CreateAgentTypeRequest);
     if (error || !agentType) {
       setSubmitting(false);
@@ -600,7 +625,7 @@ export function useAgentBuilder(params: {
     }
     setCreated(agentType);
     setSubmitting(false);
-  }, [submitting, createBlockers]);
+  }, [submitting, createBlockers, catalogues.status.bundles, catalogues.bundles]);
 
   const saveNow = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);

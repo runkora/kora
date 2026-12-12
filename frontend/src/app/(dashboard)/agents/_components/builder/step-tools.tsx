@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — agents-scoped. Builder step 3: MCP tool tree, connections, egress, environments. */
+/** @tier 3 — agents-scoped. Builder step 4: MCP tool tree, connections, egress, environments. */
 
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, SectionHeading, Separator, Stack, Text } from '@runkora/hades';

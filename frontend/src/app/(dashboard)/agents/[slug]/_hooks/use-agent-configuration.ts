@@ -20,12 +20,14 @@ import type {
   McpCatalogTool,
   McpServer,
   ModelObject,
+  SkillBundle,
 } from '@runkora/shared/api';
 import {
   fetchConnections,
   fetchEnvironments,
   fetchMcpCatalogue,
   fetchModels,
+  fetchSkillBundles,
 } from '../../_services/agents-api';
 import type { LoadStatus } from '../../_hooks/use-agent-builder';
 import {
@@ -83,6 +85,7 @@ interface ConfigurationBaseline {
   connectivityMode: ConnectivityMode;
   connectivityHosts: string;
   environments: AgentEnvironment[];
+  bundles: string[];
   maxConcurrentRuns: string;
   loopGuardrails: LoopGuardrailValues;
   budgetLimitUSD: string;
@@ -102,6 +105,7 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
     connectivityMode: agent?.connectivity?.mode ?? 'none',
     connectivityHosts: (agent?.connectivity?.hosts ?? []).join('\n'),
     environments: agent?.environments ?? [],
+    bundles: agent?.bundles ?? [],
     maxConcurrentRuns: String(agent?.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS),
     loopGuardrails: loopGuardrailValues(agent?.guardrails),
     budgetLimitUSD: agent?.budget?.limit_usd ? String(agent.budget.limit_usd) : '',
@@ -129,6 +133,7 @@ export function useAgentConfiguration() {
   );
   const [connectivityHosts, setConnectivityHosts] = useState(initial.connectivityHosts);
   const [environments, setEnvironments] = useState<AgentEnvironment[]>(initial.environments);
+  const [bundles, setBundles] = useState<string[]>(initial.bundles);
   const [maxConcurrentRuns, setMaxConcurrentRuns] = useState(initial.maxConcurrentRuns);
   const [loopGuardrails, setLoopGuardrails] = useState<LoopGuardrailValues>(initial.loopGuardrails);
   const setLoopGuardrail = useCallback(
@@ -154,8 +159,13 @@ export function useAgentConfiguration() {
     status: LoadStatus;
     error: string | null;
   }>({ data: [], status: 'loading', error: null });
+  const [bundleCatalogue, setBundleCatalogue] = useState<{
+    data: SkillBundle[] | null;
+    error: string | null;
+  }>({ data: null, error: null });
 
   useEffect(() => {
+    void fetchSkillBundles().then(({ data, error }) => setBundleCatalogue({ data, error }));
     void fetchModels().then(({ data, error }) => {
       setModels(data);
       setModelsError(error);
@@ -207,6 +217,7 @@ export function useAgentConfiguration() {
     connectivityMode !== savedBaseline.connectivityMode ||
     connectivityHosts !== savedBaseline.connectivityHosts ||
     environmentsKey(environments) !== environmentsKey(savedBaseline.environments) ||
+    sortedJson(bundles) !== sortedJson(savedBaseline.bundles) ||
     maxConcurrentRuns !== savedBaseline.maxConcurrentRuns ||
     JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) ||
     budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
@@ -260,6 +271,8 @@ export function useAgentConfiguration() {
       connectors,
       connectivity: { mode: connectivityMode, hosts },
       environments,
+      // Sent only when changed: kora-agents checks each added slug against skills-service.
+      ...(sortedJson(bundles) !== sortedJson(savedBaseline.bundles) ? { bundles } : {}),
       ...(budgetChanged
         ? {
             budget: {
@@ -303,6 +316,7 @@ export function useAgentConfiguration() {
       connectivityMode,
       connectivityHosts,
       environments,
+      bundles,
       maxConcurrentRuns,
       loopGuardrails,
       budgetLimitUSD,
@@ -324,6 +338,7 @@ export function useAgentConfiguration() {
     connectivityMode,
     connectivityHosts,
     environments,
+    bundles,
     maxConcurrentRuns,
     loopGuardrails,
     budgetLimitUSD,
@@ -344,6 +359,7 @@ export function useAgentConfiguration() {
     setConnectivityMode(savedBaseline.connectivityMode);
     setConnectivityHosts(savedBaseline.connectivityHosts);
     setEnvironments(savedBaseline.environments);
+    setBundles(savedBaseline.bundles);
     setMaxConcurrentRuns(savedBaseline.maxConcurrentRuns);
     setLoopGuardrails(savedBaseline.loopGuardrails);
     setBudgetLimitUSD(savedBaseline.budgetLimitUSD);
@@ -393,6 +409,8 @@ export function useAgentConfiguration() {
     setConnectivityHosts,
     environments,
     setEnvironments,
+    bundles,
+    setBundles,
     maxConcurrentRuns,
     setMaxConcurrentRuns,
     loopGuardrails,
@@ -411,6 +429,7 @@ export function useAgentConfiguration() {
     mcpCatalog,
     mcpError,
     environmentCatalogue,
+    bundleCatalogue,
     // effective access
     effectiveAccess,
     accessError,

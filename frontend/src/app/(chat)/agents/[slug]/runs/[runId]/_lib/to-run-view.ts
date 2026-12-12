@@ -9,6 +9,7 @@ import type {
   RunBudgetStop,
   RunEventSummary,
   RunSender,
+  RunSkills,
   RunSource,
   RunWithAttribution,
 } from '@runkora/shared/api';
@@ -28,6 +29,7 @@ import {
   type Entry,
   type Plan,
   type QueuedMessage,
+  type RunBundleView,
   type RunView,
   type TriggerEventSummary,
   type TriggerOrigin,
@@ -394,6 +396,26 @@ function firstLineOf(turns: RunChatState['turns'], run: RunWithAttribution | nul
   return `${atWord.length >= TITLE_MAX / 2 ? atWord.slice(0, TITLE_MAX) : line.slice(0, TITLE_MAX)}…`;
 }
 
+/** The run's bundles with each skill's commit, or null for a skill that was not delivered. */
+export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
+  if (!skills) return [];
+  const byKey = new Map(skills.skills.map((s) => [`${s.marketplace}:${s.path}`, s]));
+  return skills.bundles.map((b) => ({
+    name: b.name || b.slug,
+    slug: b.slug,
+    skills: b.skills.map((ref) => {
+      const s = byKey.get(`${ref.marketplace}:${ref.path}`);
+      return {
+        name: s?.name || ref.path.split('/').pop()!,
+        marketplace: ref.marketplace,
+        path: ref.path,
+        commit: s && !s.error && s.commit ? s.commit : null,
+        ...(s?.error ? { reason: s.error } : {}),
+      };
+    }),
+  }));
+}
+
 /**
  * The run page's view of the run. A live run's elapsed time is left at zero; the page sets it
  * from the clock, so a tick does not rebuild the transcript.
@@ -443,6 +465,8 @@ export function toRunView(s: UseRunReturn): RunView {
               connection: c.connection,
               actions: c.actions,
             })),
+            bundles: runBundles(run.skills),
+            skillsUnavailable: run.skills?.error === 'skills_unavailable',
           },
         }
       : {}),

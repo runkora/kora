@@ -5,7 +5,82 @@ import type { HumanTurn, ToolCall, Turn } from '../_types';
 import { triggerEventOf } from '../_components/trigger-event';
 import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
 import { stateLabel } from '../_components/run-header';
-import { acpCallOf, earlierRunsOf, entriesOf, toRunView } from './to-run-view';
+import { acpCallOf, earlierRunsOf, entriesOf, runBundles, toRunView } from './to-run-view';
+import { deliveredLabel, notDeliveredReason } from '../_components/run-rail';
+
+describe('runBundles', () => {
+  const skills = {
+    bundles: [
+      {
+        slug: 'review',
+        name: 'Review',
+        skills: [
+          { marketplace: 'team', path: 'skills/pdf' },
+          { marketplace: 'partner', path: 'skills/tdd' },
+        ],
+      },
+      { slug: 'docs', name: 'Docs', skills: [{ marketplace: 'team', path: 'skills/pdf' }] },
+    ],
+    skills: [
+      { marketplace: 'team', path: 'skills/pdf', name: 'pdf', commit: 'abc1234def', bundles: [] },
+      { marketplace: 'partner', path: 'skills/tdd', bundles: [], error: 'marketplace_unavailable' },
+    ],
+  };
+
+  it('gives each skill its commit, or none when it was not delivered', () => {
+    expect(runBundles(skills)[0]!.skills).toEqual([
+      { name: 'pdf', marketplace: 'team', path: 'skills/pdf', commit: 'abc1234def' },
+      {
+        name: 'tdd',
+        marketplace: 'partner',
+        path: 'skills/tdd',
+        commit: null,
+        reason: 'marketplace_unavailable',
+      },
+    ]);
+    expect(runBundles(undefined)).toEqual([]);
+  });
+
+  it('says why each skill was not delivered', () => {
+    const skill = { name: 'tdd', marketplace: 'partner', path: 'skills/tdd', commit: null };
+    expect(notDeliveredReason({ ...skill, reason: 'marketplace_unavailable' })).toBe(
+      'Not delivered: partner unreachable',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'too_large' })).toBe(
+      "Not delivered: the run's skills passed the size limit",
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'skill_unavailable' })).toBe(
+      "Not delivered: the skill's files could not be read",
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'invalid_name' })).toBe(
+      'Not delivered: invalid skill name',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'invalid_path' })).toBe(
+      'Not delivered: invalid file path in the skill',
+    );
+    expect(notDeliveredReason({ ...skill, reason: 'duplicate_name' })).toBe(
+      'Not delivered: another skill has the same name',
+    );
+    expect(notDeliveredReason(skill)).toBe('Not delivered');
+    expect(notDeliveredReason({ ...skill, reason: 'something_new' })).toBe('Not delivered');
+  });
+
+  it('names a bundle by its slug when the run could not load its skills', () => {
+    const unavailable = {
+      bundles: [{ slug: 'code-review-kit', skills: [] }],
+      skills: [],
+      error: 'skills_unavailable',
+    };
+    expect(runBundles(unavailable)).toEqual([
+      { name: 'code-review-kit', slug: 'code-review-kit', skills: [] },
+    ]);
+  });
+
+  it('counts a skill in two bundles once', () => {
+    expect(deliveredLabel(runBundles(skills))).toBe('1 of 2 skills');
+    expect(deliveredLabel(runBundles(skills).slice(1))).toBe('1 skill');
+  });
+});
 
 const RUN = {
   id: 'run-1',

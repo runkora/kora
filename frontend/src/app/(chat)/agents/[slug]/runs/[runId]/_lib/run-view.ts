@@ -226,6 +226,30 @@ interface RunRecord {
   cachedTokens: number;
   sandbox?: { image: string; environment: string };
   connectors: { connection: string; actions: string[] }[];
+  /** The bundles the run started with, in the agent's order. */
+  bundles: RunBundleView[];
+  /** The run's skills could not be loaded, so it started with none; the bundles carry no skills. */
+  skillsUnavailable: boolean;
+}
+
+/** A skill delivered to the run, at the commit its Marketplace resolved to when the run started. */
+export interface RunSkillView {
+  name: string;
+  marketplace: string;
+  path: string;
+  /** Null when the skill was not delivered. */
+  commit: string | null;
+  /**
+   * Why the skill was not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`,
+   * `invalid_name`, `invalid_path` or `duplicate_name`.
+   */
+  reason?: string;
+}
+
+export interface RunBundleView {
+  name: string;
+  slug: string;
+  skills: RunSkillView[];
 }
 
 // ── Steps from ACP calls ─────────────────────────────────────────────────────
