@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -43,12 +44,23 @@ type usageStatus interface {
 	PatchTenantUsage(ctx context.Context, tenantID string, set map[string]limits.Usage, remove []string) error
 }
 
+// usageEvents records the threshold event of a limit whose level rose.
+type usageEvents interface {
+	PublishLimitThreshold(ctx context.Context, tenantID, name string, u limits.Usage) error
+}
+
 // UsageReporter is the single writer of status.usage on KoraTenant
 // (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
 // For each tenant that sets a count limit it counts the use of the limit and
 // merge-patches the entry. It reads the status first, so a restart, a second
 // replica or a hand edit never leaves a stale entry behind. The operator
 // requeues no reconcile for a status write.
+//
+// It also publishes tenant.limit.threshold_crossed.v1. After a patch it compares the level of each entry
+// with the level the status held before, and records one event for the new level of each entry whose level
+// rose. A pass that finds the level unchanged records none, and neither does a heartbeat write or a level that
+// falls. The event is best effort: a failed publish is logged and not retried. It arrives up to one pass
+// after the use changed, and a use that rises and falls within one pass records none.
 //
 // requests_per_minute has no entry. The inference gateway counts it in
 // one-minute windows in Redis and keeps no total to read, and the sandbox size
@@ -59,6 +71,7 @@ type UsageReporter struct {
 	// triggers and roles from the services that own them.
 	counters map[string]limits.Counter
 	status   usageStatus
+	events   usageEvents
 	locker   usageLocker
 	logger   logging.Logger
 	now      func() time.Time
@@ -83,8 +96,8 @@ type usageLocker interface {
 // NewUsageReporter builds a reporter. Start runs it. A non-nil locker lets one replica report at a time: the
 // others wait and take over within a pass interval when the holder's lock is lost. A nil locker reports on
 // every call to Start.
-func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, locker usageLocker, logger logging.Logger) *UsageReporter {
-	return &UsageReporter{tenants: tenants, counters: counters, status: status, locker: locker, logger: logger, now: time.Now, countTimeout: usageCountTimeout, statusTimeout: usageStatusTimeout, empty: map[string]time.Time{}}
+func NewUsageReporter(tenants usageTenants, counters map[string]limits.Counter, status usageStatus, events usageEvents, locker usageLocker, logger logging.Logger) *UsageReporter {
+	return &UsageReporter{tenants: tenants, counters: counters, status: status, events: events, locker: locker, logger: logger, now: time.Now, countTimeout: usageCountTimeout, statusTimeout: usageStatusTimeout, empty: map[string]time.Time{}}
 }
 
 // Start reports every usageReportInterval until ctx ends. A replica that holds the lock runs a pass at once.
@@ -228,10 +241,33 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	patchCtx, cancelPatch := context.WithTimeout(ctx, u.statusTimeout)
 	defer cancelPatch()
 	// A tenant without a KoraTenant, or a cluster without the CRD, has no status to write, so there is nothing to report.
-	if err := u.status.PatchTenantUsage(patchCtx, tenantID, next, remove); err != nil && !apierrors.IsNotFound(err) && !isNoKindMatchError(err) {
+	err = u.status.PatchTenantUsage(patchCtx, tenantID, next, remove)
+	if apierrors.IsNotFound(err) || isNoKindMatchError(err) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
+	u.publishRises(ctx, tenantID, current, next)
 	return nil
+}
+
+// publishRises records the threshold event of each entry whose level is above the level the status held, which is 0
+// for an entry the status lacked. It runs after the patch, so a failed patch repeats no event at the next pass.
+func (u *UsageReporter) publishRises(ctx context.Context, tenantID string, current, next map[string]limits.Usage) {
+	for _, name := range slices.Sorted(maps.Keys(next)) {
+		n := next[name]
+		if n.Level <= current[name].Level {
+			continue
+		}
+		if err := u.events.PublishLimitThreshold(ctx, tenantID, name, n); err != nil {
+			u.logger.Warn(ctx, "usage.threshold_event_failed",
+				logging.Field{Key: "tenant_id", Value: tenantID},
+				logging.Field{Key: "limit", Value: name},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+		}
+	}
 }
 
 // countAll counts the tenant's limits at the same time, each under its own deadline, so several dead count

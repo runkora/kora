@@ -156,6 +156,11 @@ func (r *PostgresRepository) ReplaceAgentType(ctx context.Context, oldID string,
 	})
 }
 
+// PublishLimitThreshold records that the level of a tenant's limit rose. The usage reporter calls it.
+func (r *PostgresRepository) PublishLimitThreshold(ctx context.Context, tenantID, name string, u limits.Usage) error {
+	return limits.PublishThreshold(ctx, r.pool, tenantID, name, u)
+}
+
 // RecordLimitExceeded records that the agents limit refused a create. It runs outside the
 // refused transaction, which rolled back.
 func (r *PostgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
