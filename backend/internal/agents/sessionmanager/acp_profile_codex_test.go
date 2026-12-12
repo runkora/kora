@@ -340,16 +340,7 @@ func TestCodexReplay_MatchesExpected(t *testing.T) {
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Errorf("events differ from turn.expected.json.\ngot:\n%s\nwant:\n%s", gotJSON, wantJSON)
 	}
-	var uses []ToolUsePayload
-	var results []ToolResultPayload
-	for _, ev := range got {
-		switch ev.Type {
-		case EventTypeToolUse:
-			uses = append(uses, payloadOf[ToolUsePayload](t, ev))
-		case EventTypeToolResult:
-			results = append(results, payloadOf[ToolResultPayload](t, ev))
-		}
-	}
+	uses, results := toolCalls(t, got)
 	if len(uses) != 3 || uses[0].Name != "commandExecution" || uses[2].Name != "mcp__tools__ping" ||
 		results[0].Content != "hi\n" || results[1].Content != "Exit code 1\nls: /nonexistent-s4: No such file or directory\n" ||
 		!results[1].IsError || results[2].Content != "pong from tools" || results[2].IsError {

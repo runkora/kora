@@ -464,3 +464,19 @@ func payloadOf[T any](t *testing.T, ev Event) T {
 	}
 	return v
 }
+
+// toolCalls splits a run's events into its tool_use and tool_result payloads.
+func toolCalls(t *testing.T, evs []Event) ([]ToolUsePayload, []ToolResultPayload) {
+	t.Helper()
+	var uses []ToolUsePayload
+	var results []ToolResultPayload
+	for _, ev := range evs {
+		switch ev.Type {
+		case EventTypeToolUse:
+			uses = append(uses, payloadOf[ToolUsePayload](t, ev))
+		case EventTypeToolResult:
+			results = append(results, payloadOf[ToolResultPayload](t, ev))
+		}
+	}
+	return uses, results
+}

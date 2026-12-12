@@ -110,16 +110,7 @@ func claudeComparable(t *testing.T, evs []Event) string {
 // tool_use with that input and its result.
 func TestClaudeReplay_InputOnFirstToolCall(t *testing.T) {
 	got, _, _ := replayClaudeACP(t, readWire(t, claudeFirstInputWire))
-	var uses []ToolUsePayload
-	var results []ToolResultPayload
-	for _, ev := range got {
-		switch ev.Type {
-		case EventTypeToolUse:
-			uses = append(uses, payloadOf[ToolUsePayload](t, ev))
-		case EventTypeToolResult:
-			results = append(results, payloadOf[ToolResultPayload](t, ev))
-		}
-	}
+	uses, results := toolCalls(t, got)
 	if len(uses) != 1 || uses[0].Name != "Bash" || string(uses[0].Input) != `{"command":"echo hi","description":"Print hi"}` {
 		t.Errorf("tool_use = %+v", uses)
 	}
