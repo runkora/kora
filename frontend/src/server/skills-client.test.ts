@@ -6,7 +6,13 @@ vi.mock('@runkora/server/config', () => ({
 }));
 
 import { ApiError } from './api-error';
-import { fetchSkill, fetchSkillFile, fetchSkills } from './skills-client';
+import {
+  deleteBundle,
+  fetchSkill,
+  fetchSkillFile,
+  fetchSkills,
+  updateBundle,
+} from './skills-client';
 
 function stubFetch(response: Response) {
   const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
@@ -97,5 +103,31 @@ describe('skills-client', () => {
     await expect(fetchSkill('token-a', 'team-skills', 'skills/pdf')).rejects.toMatchObject(
       new ApiError(502, 'marketplace_unavailable', 'Unavailable.'),
     );
+  });
+
+  it('sends a bundle change as a JSON PATCH to the encoded slug', async () => {
+    const fetchMock = stubFetch(Response.json({ slug: 'code-review' }));
+
+    await updateBundle('token-a', 'code-review', { skills: [] });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://skills-service.test/v1/bundles/code-review');
+    expect(init.method).toBe('PATCH');
+    expect(init.body).toBe('{"skills":[]}');
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
+  });
+
+  it('reads a deleted bundle’s 204 as no body', async () => {
+    const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+    await expect(deleteBundle('token-a', 'code-review')).resolves.toBeUndefined();
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+  });
+
+  it('reads a dot segment slug as not found without a request', async () => {
+    const fetchMock = stubFetch(Response.json({}));
+
+    await expect(deleteBundle('token-a', '..')).rejects.toMatchObject({ status: 404 });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

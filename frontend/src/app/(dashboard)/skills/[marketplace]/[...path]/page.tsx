@@ -1,11 +1,11 @@
-// RSC: loads one skill by its folder path, with its Marketplace for the Synced row.
+// RSC: loads one skill by its folder path, the Marketplaces, and the bundles for its Bundles card.
 
 import Link from 'next/link';
 import { Button, EmptyState, Icon, Stack } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { loadMarketplaces, loadSkill } from '../../_services/skills-server';
+import { loadBundles, loadMarketplaces, loadSkill } from '../../_services/skills-server';
 import { browseQuery, decodeParam, toBrowse } from '../../_types';
 import { SkillDetail } from './_components/skill-detail';
 import { LoadErrorAlert } from '../../_components/load-error-alert';
@@ -21,12 +21,17 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
   const marketplace = decodeParam(route.marketplace);
   const path = route.path.map(decodeParam).join('/');
   const session = await getSession();
-  const [result, marketplaces] = isSessionValid(session)
+  const [result, marketplaces, bundles] = isSessionValid(session)
     ? await Promise.all([
         loadSkill(session.accessToken, marketplace, path),
         loadMarketplaces(session.accessToken),
+        loadBundles(session.accessToken),
       ])
-    : [{ ok: false as const, status: 401, message: loadErrorMessage(401, 'this skill') }, null];
+    : [
+        { ok: false as const, status: 401, message: loadErrorMessage(401, 'this skill') },
+        null,
+        null,
+      ];
   const overview = `${APP_ROUTES.skills.root}${browseQuery(toBrowse(query))}`;
 
   return (
@@ -46,6 +51,9 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
           marketplace={
             marketplaces?.ok ? marketplaces.data.find((m) => m.slug === marketplace) : undefined
           }
+          marketplaces={marketplaces?.ok ? marketplaces.data : []}
+          bundles={bundles?.ok ? bundles.data : []}
+          bundlesError={bundles && !bundles.ok ? bundles.message : undefined}
         />
       ) : result.status === 404 ? (
         <EmptyState

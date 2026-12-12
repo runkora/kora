@@ -120,6 +120,9 @@ export const APP_ROUTES = {
     /** A skill is addressed by its folder path; each segment is encoded on its own. */
     skill: (slug: string, path: string) =>
       `/skills/${encodeURIComponent(slug)}/${path.split('/').map(encodeURIComponent).join('/')}` as const,
+    /** The Skills page open on its Bundles tab. */
+    bundles: '/skills?tab=bundles',
+    bundle: (slug: string) => `/skills/bundles/${encodeURIComponent(slug)}` as const,
   },
 
   // ── Policy ───────────────────────────────────────────────────────────────

@@ -416,6 +416,8 @@ export interface AgentType {
   budget?: AgentBudget;
   /** Attached environments. None means the agent runs on the kora base image. */
   environments?: AgentEnvironment[];
+  /** Slugs of the skill bundles assigned to the agent, in slug order. */
+  bundles?: string[];
   /** Whether the caller may start a run of this agent. Set on reads. */
   can_run?: boolean;
   /** Whether the caller may change this agent. Set on reads. */
@@ -1702,6 +1704,61 @@ export interface Skill {
 export interface SkillFile {
   path: string;
   content: string;
+}
+
+/** A skill in a bundle, by its Marketplace slug and folder path. */
+export interface BundleSkillRef {
+  marketplace: string;
+  path: string;
+}
+
+/**
+ * A skill of a bundle as GET /v1/bundles returns it. `skill` is null and `commit` empty while the
+ * skill's Marketplace cannot be read. A skill the Marketplace no longer serves is left out.
+ */
+export interface BundleSkill extends BundleSkillRef {
+  skill: SkillSummary | null;
+  /** The Marketplace's `owner/repo`. */
+  repository: string;
+  ref: string;
+  /** The commit a run would get now. */
+  commit: string;
+}
+
+/** GET /v1/bundles/{slug}. A `crd` bundle is declared in git and refuses API writes. */
+export interface SkillBundle {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  skills: BundleSkill[];
+  source: ResourceSource;
+  repository?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * GET /v1/bundles, in slug order. The API's `failures` are left out: a skill whose Marketplace
+ * cannot be read says so on its own row.
+ */
+export interface SkillBundleList {
+  bundles: SkillBundle[];
+}
+
+/** POST /v1/bundles. */
+export interface CreateBundleRequest {
+  slug: string;
+  name: string;
+  description: string;
+  skills: BundleSkillRef[];
+}
+
+/** PATCH /v1/bundles/{slug}. A missing field is left unchanged; `skills` replaces the list. */
+export interface UpdateBundleRequest {
+  name?: string;
+  description?: string;
+  skills?: BundleSkillRef[];
 }
 
 // ---------------------------------------------------------------------------

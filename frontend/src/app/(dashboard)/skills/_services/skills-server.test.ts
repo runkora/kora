@@ -2,15 +2,93 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@runkora/server/api-error';
 
-const { fetchSkills } = vi.hoisted(() => ({ fetchSkills: vi.fn() }));
+const { fetchSkills, fetchBundles, agentsGet } = vi.hoisted(() => ({
+  fetchSkills: vi.fn(),
+  fetchBundles: vi.fn(),
+  agentsGet: vi.fn(),
+}));
 vi.mock('@runkora/server/skills-client', () => ({
   fetchMarketplaces: vi.fn(),
   fetchSkill: vi.fn(),
   fetchSkillFile: vi.fn(),
   fetchSkills,
+  fetchBundles,
+  fetchBundle: vi.fn(),
 }));
+vi.mock('@runkora/server/agents-client', () => ({ agentsClient: () => ({ get: agentsGet }) }));
 
-import { loadSkills } from './skills-server';
+import { loadBundleAgents, loadBundles, loadSkills } from './skills-server';
+
+describe('loadBundles', () => {
+  const bundles = { bundles: [{ slug: 'a' }, { slug: 'b' }] };
+
+  it('counts the agents each bundle is assigned to', async () => {
+    fetchBundles.mockResolvedValue(bundles);
+    agentsGet.mockResolvedValue({
+      agent_types: [{ bundles: ['a', 'b'] }, { bundles: ['a'] }, {}],
+    });
+
+    const result = await loadBundles('token');
+
+    expect(result).toEqual({
+      ok: true,
+      data: [
+        { slug: 'a', agentCount: 2 },
+        { slug: 'b', agentCount: 1 },
+      ],
+    });
+  });
+
+  it('loads the bundles without counts when the agents cannot be read', async () => {
+    fetchBundles.mockResolvedValue(bundles);
+    agentsGet.mockRejectedValue(new ApiError(503, 'unavailable', 'down'));
+
+    const result = await loadBundles('token');
+
+    expect(result.ok && result.data.map((b) => b.agentCount)).toEqual([null, null]);
+  });
+});
+
+describe('loadBundleAgents', () => {
+  const agent = (i: number) => ({
+    id: `id-${i}`,
+    name: `Agent ${i}`,
+    slug: `a-${i}`,
+    state: 'active',
+  });
+  const runsOf = (path: string) =>
+    path.includes('id-0')
+      ? { runs: [{ created_at: '2026-12-01T00:00:00Z' }] }
+      : path.includes('id-1')
+        ? Promise.reject(new ApiError(500, 'internal', 'boom'))
+        : { runs: [] };
+
+  it('reads the newest run of the agents shown first, and of no others', async () => {
+    agentsGet.mockReset();
+    agentsGet.mockImplementation((path: string) =>
+      path.startsWith('/api/v1/agent-types')
+        ? Promise.resolve({ agent_types: Array.from({ length: 10 }, (_, i) => agent(i)) })
+        : Promise.resolve(runsOf(path)),
+    );
+
+    const result = await loadBundleAgents('token', 'code-review');
+
+    expect(agentsGet).toHaveBeenCalledWith('/api/v1/agent-types?bundle=code-review');
+    expect(agentsGet).toHaveBeenCalledTimes(1 + 8);
+    const lastRuns = result.ok ? result.data.map((a) => a.lastRunAt) : [];
+    expect(lastRuns.slice(0, 3)).toEqual(['2026-12-01T00:00:00Z', undefined, null]);
+    expect(lastRuns.slice(8)).toEqual([undefined, undefined]);
+  });
+
+  it('fails when the agents cannot be read', async () => {
+    agentsGet.mockReset();
+    agentsGet.mockRejectedValue(new ApiError(403, 'forbidden', 'no'));
+
+    const result = await loadBundleAgents('token', 'code-review');
+
+    expect(result).toMatchObject({ ok: false, status: 403 });
+  });
+});
 
 const browse = { marketplace: 'team-skills', favourites: false, search: 'pdf', page: 3 };
 

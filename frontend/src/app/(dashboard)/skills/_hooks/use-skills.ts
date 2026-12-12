@@ -43,7 +43,8 @@ export interface SkillsStateShape {
   retry(): void;
 }
 
-const SEARCH_DEBOUNCE_MS = 300;
+/** How long a search waits after the last keystroke; the bundle wizard's catalog search uses it too. */
+export const SEARCH_DEBOUNCE_MS = 300;
 
 /** The browse values in the address bar, or null during the server render and off the overview. */
 function browseFromLocation(): SkillsBrowse | null {

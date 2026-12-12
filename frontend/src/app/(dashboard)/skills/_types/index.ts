@@ -1,6 +1,85 @@
-import type { Marketplace, SkillSummary } from '@runkora/shared/api';
+import type {
+  AgentTypeState,
+  BundleSkill,
+  BundleSkillRef,
+  Marketplace,
+  SkillBundle,
+  SkillSummary,
+} from '@runkora/shared/api';
 import type { UserPreferences } from '../../_preferences/preferences.schema';
 import { APP_ROUTES } from '@runkora/lib/routing';
+
+/** A bundle with the number of agents it is assigned to, or null when the agents could not be read. */
+export interface BundleRow extends SkillBundle {
+  agentCount: number | null;
+}
+
+/**
+ * An agent a bundle is assigned to. `lastRunAt` is null when it has never run, and undefined when it
+ * was not read: past the agents the page shows first, or when the read failed.
+ */
+export interface BundleAgent {
+  name: string;
+  slug: string;
+  state: AgentTypeState;
+  lastRunAt?: string | null;
+}
+
+/** The items a list of bundles or agents shows before "+N more". */
+export const SHOWN_FIRST = 8;
+
+/** Creating, changing and deleting bundles needs this scope; reading them needs only skills:read. */
+export const BUNDLES_WRITE_SCOPE = 'skills:bundles:write';
+
+export type SkillsTab = 'catalog' | 'bundles';
+
+/** The Skills page tab a URL names: `?tab=bundles`, or the Catalog. */
+export const toTab = (tab: unknown): SkillsTab => (tab === 'bundles' ? 'bundles' : 'catalog');
+
+/** A bundle declared in git changes only in git. */
+export const isDeclared = (bundle: { source: string }) => bundle.source === 'crd';
+
+/** The longest slug skills-service takes: a DNS label. */
+export const MAX_BUNDLE_SLUG = 63;
+
+const SLUG_PATTERN = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+
+/** Typed slug text as far as it can be a slug: lowercase letters, digits and hyphens. */
+export function slugText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .slice(0, MAX_BUNDLE_SLUG);
+}
+
+/** The slug a name suggests, with no hyphen at either end. */
+export function slugFromName(name: string): string {
+  return slugText(name.replace(/[^A-Za-z0-9]+/g, '-'))
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export const isBundleSlug = (slug: string) => SLUG_PATTERN.test(slug);
+
+/** The refs of a bundle's skills, as a write sends them. */
+export const bundleRefs = (skills: BundleSkillRef[]): BundleSkillRef[] =>
+  skills.map(({ marketplace, path }) => ({ marketplace, path }));
+
+/** A bundle skill's title, or its folder name while its Marketplace cannot be read. */
+export const bundleSkillTitle = (s: BundleSkill) => s.skill?.title ?? s.path.split('/').pop()!;
+
+/** A catalog skill as a bundle skill, at the commit its Marketplace serves. */
+export function toBundleSkill(skill: SkillSummary, marketplaces: Marketplace[]): BundleSkill {
+  const m = marketplaces.find((x) => x.slug === skill.marketplace);
+  return {
+    marketplace: skill.marketplace,
+    path: skill.path,
+    skill,
+    repository: m?.repository ?? skill.marketplace,
+    ref: m?.ref ?? '',
+    commit: m?.commit ?? '',
+  };
+}
 
 /** The shortest search skills-service applies; the page uses the same rule. */
 export const MIN_SEARCH_LENGTH = 3;

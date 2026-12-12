@@ -32,6 +32,11 @@ createServer((req, res) => {
   }
   if (!url.pathname.startsWith('/v1/')) return json(404, { code: 'not_found' });
   if (url.pathname === '/v1/marketplaces') return json(200, { marketplaces: MARKETPLACES });
+  // The tenant holds no skill bundles, so the Bundles tab and a skill's Bundles card load empty.
+  if (url.pathname === '/v1/bundles') return json(200, { bundles: [] });
+  if (url.pathname.startsWith('/v1/bundles/')) {
+    return json(404, { code: 'not_found', message: 'Bundle not found.' });
+  }
 
   if (url.pathname === '/v1/marketplaces/skills') {
     const slug = url.searchParams.get('marketplace') ?? '';

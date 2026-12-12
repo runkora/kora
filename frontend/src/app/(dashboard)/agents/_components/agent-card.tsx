@@ -19,18 +19,7 @@ import { ManagedInGitBadge, PermissionHint, StatusBadge } from '@runkora/compone
 import { fmtUsd } from '@runkora/utils';
 import type { AgentTypeUsage } from '@runkora/shared/api';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import type { AgentListRow } from '../_types';
-
-const STATUS: Record<string, 'healthy' | 'degraded' | 'error'> = {
-  active: 'healthy',
-  provisioning: 'degraded',
-  deleting: 'error',
-};
-
-const STATUS_LABEL: Partial<Record<string, string>> = {
-  provisioning: 'Provisioning',
-  deleting: 'Deleting',
-};
+import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, type AgentListRow } from '../_types';
 
 export interface AgentCardProps {
   agent: AgentListRow;
@@ -86,8 +75,8 @@ export function AgentCard({
         }
         action={
           <StatusBadge
-            status={STATUS[agent.state] ?? 'unknown'}
-            label={STATUS_LABEL[agent.state]}
+            status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
+            label={AGENT_STATE_LABEL[agent.state]}
           />
         }
         divider

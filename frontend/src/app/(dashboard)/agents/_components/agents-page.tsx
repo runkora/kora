@@ -39,7 +39,7 @@ import { AgentsSpendCard } from './agents-spend-card';
 import { RunningNowCard } from './running-now-card';
 import { DEFAULT_PERIOD, PERIOD_OPTIONS, PERIOD_TEXT } from '../_lib/spend';
 import type { Period } from '../_lib/spend';
-import { formatRelativeTime } from '../_types';
+import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, formatRelativeTime } from '../_types';
 import type { AgentListRow } from '../_types';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -53,17 +53,6 @@ function agentTypeMatchesSearch(row: AgentListRow, q: string): boolean {
     row.framework.toLowerCase().includes(lower)
   );
 }
-
-const statusMap: Record<string, 'healthy' | 'degraded' | 'error'> = {
-  active: 'healthy',
-  provisioning: 'degraded',
-  deleting: 'error',
-};
-
-const labelMap: Partial<Record<string, string>> = {
-  provisioning: 'Provisioning',
-  deleting: 'Deleting',
-};
 
 const frameworkVariantMap: Record<string, 'default' | 'outline' | 'secondary'> = {
   'claude-code': 'default',
@@ -222,7 +211,10 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
         locked: true,
         cell: (row) => (
           <Stack direction="horizontal" align="center" gap="tight" wrap>
-            <StatusBadge status={statusMap[row.state] ?? 'unknown'} label={labelMap[row.state]} />
+            <StatusBadge
+              status={AGENT_STATE_STATUS[row.state] ?? 'unknown'}
+              label={AGENT_STATE_LABEL[row.state]}
+            />
             {row.identityMode === 'delegated' && (
               <Badge variant="default" size="sm">
                 Delegated

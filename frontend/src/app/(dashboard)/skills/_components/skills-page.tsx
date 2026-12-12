@@ -1,14 +1,38 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The overview: header, Marketplace and Favourites chips, search and results. */
+/** @tier 3 — skills-scoped. The Skills page: the Catalog tab's chips, search and results, and the Bundles tab. */
 
 import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { Button, EmptyState, Input, PageSectionHeader, Stack, Text } from '@runkora/hades';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  Input,
+  PageSectionHeader,
+  Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Text,
+} from '@runkora/hades';
 import { FilterChip, ViewToggle, type ViewMode } from '@runkora/components';
 import { APP_ROUTES } from '@runkora/lib/routing';
+import { useHasScope } from '../../_components/permissions-provider';
+import { useBundlesContext } from '../_context/bundles-context';
 import { useSkillsContext } from '../_context/skills-context';
-import { MIN_SEARCH_LENGTH, searchLength } from '../_types';
+import {
+  BUNDLES_WRITE_SCOPE,
+  MIN_SEARCH_LENGTH,
+  browseQuery,
+  searchLength,
+  toTab,
+  type SkillsTab,
+} from '../_types';
+import { BundleTable } from './bundle-table';
+import { BundleWizard } from './bundle-wizard';
 import { SkillGrid } from './skill-grid';
 import { SkillList } from './skill-list';
 import { SkillsPagination } from './skills-pagination';
@@ -29,6 +53,12 @@ const getServerDesktop = () => false;
 
 export function SkillsPage() {
   const { marketplaces, browse } = useSkillsContext();
+  const { bundles } = useBundlesContext();
+  const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
+  const router = useRouter();
+  // The URL holds the tab; Next syncs replaceState into useSearchParams without a server request.
+  const tab = toTab(useSearchParams()?.get('tab'));
+  const [creating, setCreating] = useState(false);
   const known = !browse.marketplace || marketplaces.some((m) => m.slug === browse.marketplace);
   const counts = marketplaces.map((m) => m.skillCount);
   // Every Marketplace's skills, or null while any list is still unread.
@@ -36,45 +66,66 @@ export function SkillsPage() {
     ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
     : null;
 
+  // The address keeps the tab, and the Catalog's browse values, so a reload or Back returns here.
+  const selectTab = (next: SkillsTab) => {
+    window.history.replaceState(
+      null,
+      '',
+      next === 'bundles'
+        ? APP_ROUTES.skills.bundles
+        : `${APP_ROUTES.skills.root}${browseQuery(browse)}`,
+    );
+  };
+  const newBundle = (
+    <Button size="sm" onClick={() => setCreating(true)}>
+      <Icon name="plus" size="xs" />
+      New bundle
+    </Button>
+  );
+
   return (
     <Stack gap="comfortable">
-      <Stack gap="none">
-        <PageSectionHeader
-          title="Skills"
-          description="Find a skill for a job, read what it does and see where it comes from."
+      <PageSectionHeader
+        title="Skills"
+        action={tab === 'bundles' && canWrite && bundles.length > 0 ? newBundle : undefined}
+      />
+      <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
+        <TabsList>
+          <TabsTrigger value="catalog">Catalog</TabsTrigger>
+          <TabsTrigger value="bundles">Bundles</TabsTrigger>
+        </TabsList>
+        <TabsContent value="catalog">
+          <Stack gap="comfortable">
+            {marketplaces.length === 0 ? (
+              <NoMarketplaces />
+            ) : !known ? (
+              <EmptyState
+                icon="box"
+                title="Marketplace not found"
+                description="No Marketplace matches this address."
+                action={
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={APP_ROUTES.skills.root}>Show all skills</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <Browse allSkills={allSkills} />
+            )}
+          </Stack>
+        </TabsContent>
+        <TabsContent value="bundles">
+          <BundleTable newBundle={canWrite ? newBundle : undefined} />
+        </TabsContent>
+      </Tabs>
+      {creating && (
+        <BundleWizard
+          marketplaces={marketplaces}
+          onClose={() => setCreating(false)}
+          onSaved={(b) => router.push(APP_ROUTES.skills.bundle(b.slug))}
         />
-        {marketplaces.length > 0 && <Summary allSkills={allSkills} />}
-      </Stack>
-
-      {marketplaces.length === 0 ? (
-        <NoMarketplaces />
-      ) : !known ? (
-        <EmptyState
-          icon="box"
-          title="Marketplace not found"
-          description="No Marketplace matches this address."
-          action={
-            <Button asChild variant="outline" size="sm">
-              <Link href={APP_ROUTES.skills.root}>Show all skills</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <Browse allSkills={allSkills} />
       )}
     </Stack>
-  );
-}
-
-/** "74 skills from 3 Marketplaces", or the Marketplace count while any list is still unread. */
-function Summary({ allSkills }: { allSkills: number | null }) {
-  const { marketplaces } = useSkillsContext();
-  const sources = plural(marketplaces.length, 'Marketplace');
-  const text = allSkills === null ? sources : `${plural(allSkills, 'skill')} from ${sources}`;
-  return (
-    <Text size="supporting" color="muted">
-      {text}
-    </Text>
   );
 }
 
