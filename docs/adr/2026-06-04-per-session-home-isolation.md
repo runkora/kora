@@ -251,7 +251,7 @@ Option 4. The layout is defined once, in `internal/agents/sandbox/runfs`, and us
 | `$HOME` | `/workspaces/{runID}/.runhome` | Same path (inside the workspace mount) |
 | `$TMPDIR` | `/workspaces/.tmp/{runID}`, read-write under Landlock | Same path, `subPath: .tmp/{runID}`; also mounted at `/tmp` for tools that ignore `TMPDIR` |
 | `/tmp` | Denied by Landlock in both runner paths | The run's `$TMPDIR` |
-| Run config (`/workspaces/.runconfig/{runID}`) | Read-only under Landlock; holds OpenCode's instructions file | Not mounted |
+| Run config (`/workspaces/.runconfig/{runID}`) | Read-only under Landlock; holds OpenCode's instructions file | Not mounted, except its skills folder, mounted read-only ([Skill Bundles](2026-11-26-skill-bundles.md)) |
 | Installs and caches | `NPM_CONFIG_PREFIX` and `PYTHONUSERBASE` at `~/.local`, `NPM_CONFIG_CACHE=~/.npm`, `PIP_CACHE_DIR=~/.cache/pip`, `PIP_BREAK_SYSTEM_PACKAGES=1`, `GOPATH=~/go`, `GOCACHE=~/.cache/go-build`, `CARGO_HOME=~/.cargo` | Same |
 | `PATH` | The pod's `PATH`, then `/usr/local/go/bin`, `/usr/local/cargo/bin`, `~/.local/bin`, `~/go/bin`, `~/.cargo/bin` | The image's `PATH`, then the same directories |
 

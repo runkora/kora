@@ -144,7 +144,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Alertmanager Webhook Adapter](2026-07-21-alertmanager-webhook-adapter.md) — `Accepted (curated fields and sub-decision 3 superseded in part 2026-09-29)` · 2026-07-21
 - [Delegated Agent Identity](2026-07-23-delegated-agent-identity.md) — `Accepted` · 2026-07-23
 - [Hades Wizard Component](2026-08-03-terra-wizard-component.md) — `Proposed` · 2026-08-03
-- [Agent Skills](2026-08-17-agent-skills.md) — `Accepted` · 2026-08-17
+- [Agent Skills](2026-08-17-agent-skills.md) — `Accepted, amended by Skill Bundles` · 2026-08-17
 - [Owner References for Agents and Sandboxes](2026-09-06-owner-references-for-agents-and-sandboxes.md) — `Proposed` · 2026-09-06
 - [Authenticated Sandbox Exec and Runner Isolation Parity](2026-09-18-sandbox-exec-trust-boundary.md) — `Accepted (Amended 2026-10-31: Amendment 1 Accepted)` · 2026-09-18
 - [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) — `Accepted` · 2026-09-28
@@ -157,6 +157,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Graders](2026-11-19-graders.md) — `Proposed` · 2026-11-19
 - [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) — `Accepted` · 2026-11-23
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-11-26)` · 2026-11-25
+- [Skill Bundles](2026-11-26-skill-bundles.md) — `Accepted` · 2026-11-26
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
@@ -305,7 +306,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-07-23 | [Delegated Agent Identity](2026-07-23-delegated-agent-identity.md) | Accepted | — |
 | 2026-07-28 | [OAuth2 Web-Redirect Clients: GitOps Pre-Registration via an OAuthClient CRD](2026-07-28-oauth2-web-redirect-clients.md) | Accepted | — |
 | 2026-08-03 | [Hades Wizard Component](2026-08-03-terra-wizard-component.md) | Proposed | — |
-| 2026-08-17 | [Agent Skills](2026-08-17-agent-skills.md) | Accepted | — |
+| 2026-08-17 | [Agent Skills](2026-08-17-agent-skills.md) | Accepted, amended by Skill Bundles | — |
 | 2026-09-06 | [Owner References for Agents and Sandboxes](2026-09-06-owner-references-for-agents-and-sandboxes.md) | Proposed | — |
 | 2026-06-29 | [MCP Server Registration & Introspection](2026-06-29-mcp-server-registration-and-introspection.md) | Accepted (Amended 2026-11-02) | — |
 | 2026-07-24 | [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) | Accepted | — |
@@ -374,6 +375,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-23 | [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) | Accepted | — |
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-11-26) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
+| 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |
