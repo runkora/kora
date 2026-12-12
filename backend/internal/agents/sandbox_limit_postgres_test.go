@@ -3,7 +3,6 @@ package agents
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -39,7 +38,7 @@ func TestPostgres_SandboxLimitLock(t *testing.T) {
 				mu.Lock()
 				pods++
 				mu.Unlock()
-				return r.RecordSandboxCrossed(ctx, tenant, current, max)
+				return nil
 			})
 			switch {
 			case err == nil:
@@ -56,17 +55,9 @@ func TestPostgres_SandboxLimitLock(t *testing.T) {
 	if admitted.Load() != max || refused.Load() != attempts-max {
 		t.Errorf("admitted %d and refused %d of %d, want %d and %d", admitted.Load(), refused.Load(), attempts, max, attempts-max)
 	}
-	types, payloads := limitEvents(t, r, tenant)
-	levels := make([]int, len(payloads))
-	for i, p := range payloads {
-		levels[i] = p.Level
-		if types[i] != events.LimitThresholdCrossed || p.Limit != limits.ConcurrentSandboxes || p.Max != max {
-			t.Errorf("event %d = %s %+v", i, types[i], p)
-		}
-	}
-	// 2 of 4 is 50% and 4 of 4 is both 80% and 100%: the exact count makes each level fire once.
-	if !slices.Equal(levels, []int{50, 80, 100}) {
-		t.Errorf("threshold levels = %v, want [50 80 100]", levels)
+	// Admission records no threshold event, whatever level the count reached.
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after the provisions, want none", len(types))
 	}
 
 	// The refusal event records once a minute.
@@ -76,7 +67,7 @@ func TestPostgres_SandboxLimitLock(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if types, _ = limitEvents(t, r, tenant); len(types) != 4 || types[3] != events.LimitExceeded {
-		t.Errorf("events = %v, want three thresholds and one exceeded", types)
+	if types, _ := limitEvents(t, r, tenant); len(types) != 1 || types[0] != events.LimitExceeded {
+		t.Errorf("events = %v, want one exceeded", types)
 	}
 }

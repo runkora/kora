@@ -8,7 +8,6 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/limits"
-	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // limitSource reports the limits a tenant's KoraTenant sets.
@@ -17,13 +16,11 @@ type limitSource interface {
 }
 
 // sandboxLimiter holds the tenant's concurrent sandbox limit. The lock is a database
-// transaction, and the threshold events publish in transactions of their own.
+// transaction.
 type sandboxLimiter interface {
 	limits.Recorder
 	// WithSandboxLock runs fn holding the tenant's concurrent sandbox lock until fn returns.
 	WithSandboxLock(ctx context.Context, tenantID string, fn func(ctx context.Context) error) error
-	// RecordSandboxCrossed records the threshold events that one more sandbox passes.
-	RecordSandboxCrossed(ctx context.Context, tenantID string, before, max int64) error
 }
 
 // SetTenantLimits installs the source of the tenant's sandbox limits and the store that
@@ -49,11 +46,6 @@ func (s *RunService) sandboxLimit(tenantID string) *SandboxLimit {
 			defer release()
 			return s.sandboxLimiter.WithSandboxLock(ctx, tenantID, fn)
 		},
-		Crossed: func(ctx context.Context, before int64) {
-			if err := s.sandboxLimiter.RecordSandboxCrossed(ctx, tenantID, before, *max); err != nil {
-				s.logLimitEventFailed(ctx, err)
-			}
-		},
 	}
 }
 
@@ -75,8 +67,7 @@ func (s *RunService) holdSandboxSlot(ctx context.Context, tenantID string) (rele
 
 // recordSandboxRefusal records the exceeded event of a provision the limit refused. A refused replacement
 // leaves the run its old sandbox, so the environment recorded for the attempt goes back to the one the run
-// had. A start that fails after admission keeps the target. The thresholds of a pod the call created are
-// recorded by SandboxLimit.Crossed, right after the create. None of it fails the call.
+// had. A start that fails after admission keeps the target. None of it fails the call.
 func (s *RunService) recordSandboxRefusal(ctx context.Context, run *Run, limit *SandboxLimit, switching bool, err error) {
 	if limit == nil {
 		return
@@ -87,14 +78,6 @@ func (s *RunService) recordSandboxRefusal(ctx context.Context, run *Run, limit *
 	if switching {
 		s.restoreRunEnvironment(ctx, run)
 	}
-}
-
-// logLimitEventFailed logs a limit event that could not be recorded.
-func (s *RunService) logLimitEventFailed(ctx context.Context, err error) {
-	s.logger.Warn(ctx, "limit.event_failed",
-		logging.Field{Key: "limit", Value: limits.ConcurrentSandboxes},
-		logging.Field{Key: "error", Value: err.Error()},
-	)
 }
 
 // sandboxSizeRefusal checks the size of the run's next sandbox against the tenant's cap. An

@@ -921,8 +921,6 @@ type mockK8s struct {
 	provisionKubeClusters []kubeconfig.Cluster
 	provisionSpec         SandboxSpec
 	provisionReused       bool
-	// provisionCreatedThenFailed makes a failing provision report that it created the pod first.
-	provisionCreatedThenFailed bool
 	// podEnv and podLive describe the run's sandbox pod for SandboxEnvironment.
 	podEnv  string
 	podLive bool
@@ -1050,10 +1048,6 @@ func (m *mockK8s) ProvisionSandbox(ctx context.Context, _ Run, _, _ string, spec
 	m.provisionKubeClusters = spec.KubeClusters
 	m.provisionSpec = spec
 	m.provisionSandboxCalls++
-	// The real provision records the crossing right after the create, before it waits for the pod.
-	if spec.Limit != nil && spec.Limit.Crossed != nil && !m.provisionReused && (m.provisionSandboxErr == nil || m.provisionCreatedThenFailed) {
-		spec.Limit.Crossed(ctx, 0)
-	}
 	if m.provisionSandboxErr != nil {
 		return Sandbox{}, m.provisionSandboxErr
 	}
