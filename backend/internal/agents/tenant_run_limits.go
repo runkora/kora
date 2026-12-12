@@ -25,11 +25,9 @@ type tenantRunSource interface {
 // The calls join the transaction of the agent lock the scheduler holds.
 type tenantRunStore interface {
 	// AdmitTenantRun takes the tenant's concurrent run lock until the transaction in ctx ends, counts the
-	// tenant's runs that hold a pod, idle runs included, and returns that count. It returns a
-	// *limits.ExceededError when the count has reached max.
-	AdmitTenantRun(ctx context.Context, tenantID string, max *int64) (before int64, err error)
-	// RecordRunsCrossed records the threshold events that one more run passes.
-	RecordRunsCrossed(ctx context.Context, tenantID string, before, ceiling int64) error
+	// tenant's runs that hold a pod, idle runs included. It returns a *limits.ExceededError when the count
+	// has reached max.
+	AdmitTenantRun(ctx context.Context, tenantID string, max *int64) error
 }
 
 // SetTenantRuns installs the registry that supplies tenant weights and run limits to the claim, and the
@@ -73,27 +71,15 @@ func (s *RunService) runLimit(tenantID string) *int64 {
 
 // admitTenantRun runs under the agent lock. It takes the tenant's run lock after it, counts the tenant's
 // live runs and returns errTenantAtRunLimit when the count has reached the limit, so the run stays queued.
-// It returns the count the run starts from, which recordTenantRun needs, and nil for a tenant without a limit.
-func (s *RunService) admitTenantRun(ctx context.Context, tenantID string) (before int64, limit *int64, err error) {
-	limit = s.runLimit(tenantID)
-	if limit == nil {
-		return 0, nil, nil
-	}
-	before, err = s.tenantRunStore.AdmitTenantRun(ctx, tenantID, limit)
-	if errors.Is(err, limits.ErrLimitExceeded) {
-		return 0, nil, errTenantAtRunLimit
-	}
-	if err != nil {
-		return 0, nil, err
-	}
-	return before, limit, nil
-}
-
-// recordTenantRun publishes the threshold events of a run that has just started, in the placement
-// transaction so they commit with the assignment.
-func (s *RunService) recordTenantRun(ctx context.Context, tenantID string, before int64, limit *int64) error {
+// A tenant without a limit is admitted with no lock.
+func (s *RunService) admitTenantRun(ctx context.Context, tenantID string) error {
+	limit := s.runLimit(tenantID)
 	if limit == nil {
 		return nil
 	}
-	return s.tenantRunStore.RecordRunsCrossed(ctx, tenantID, before, *limit)
+	err := s.tenantRunStore.AdmitTenantRun(ctx, tenantID, limit)
+	if errors.Is(err, limits.ErrLimitExceeded) {
+		return errTenantAtRunLimit
+	}
+	return err
 }

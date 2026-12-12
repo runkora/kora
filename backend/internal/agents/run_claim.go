@@ -325,7 +325,7 @@ func (r *PostgresRepository) releaseRunClaim(ctx context.Context, id string, cla
 // AdmitTenantRun takes the tenant's concurrent run lock until the transaction in ctx ends, then counts the
 // tenant's runs that hold a pod and refuses at max. Placement takes it after the agent lock, so the order is
 // always agent then tenant.
-func (r *PostgresRepository) AdmitTenantRun(ctx context.Context, tenantID string, max *int64) (int64, error) {
+func (r *PostgresRepository) AdmitTenantRun(ctx context.Context, tenantID string, max *int64) error {
 	return limits.Admit(ctx, r.pool, tenantID, limits.ConcurrentRuns, max, func(ctx context.Context) (int64, error) {
 		return r.CountTenantLiveRuns(ctx, tenantID)
 	})
@@ -339,9 +339,4 @@ func (r *PostgresRepository) CountTenantLiveRuns(ctx context.Context, tenantID s
 		return 0, fmt.Errorf("count tenant live runs: %w", err)
 	}
 	return n, nil
-}
-
-// RecordRunsCrossed records the threshold events that one more run passes, in the transaction of ctx.
-func (r *PostgresRepository) RecordRunsCrossed(ctx context.Context, tenantID string, before, ceiling int64) error {
-	return limits.PublishCrossed(ctx, r.pool, tenantID, limits.ConcurrentRuns, before, &ceiling)
 }

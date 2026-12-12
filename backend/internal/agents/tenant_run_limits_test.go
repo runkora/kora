@@ -104,8 +104,8 @@ func TestStartClaimed_TenantAtRunLimitStaysQueued(t *testing.T) {
 	if got := repo.runs[run.ID].State; got != RunStatePending {
 		t.Errorf("state = %s, want pending", got)
 	}
-	if repo.released != 1 || len(sm.sessions) != 0 || len(repo.runCrossed) != 0 {
-		t.Errorf("released=%d sessions=%d crossed=%v, want 1 0 none", repo.released, len(sm.sessions), repo.runCrossed)
+	if repo.released != 1 || len(sm.sessions) != 0 {
+		t.Errorf("released=%d sessions=%d, want 1 0", repo.released, len(sm.sessions))
 	}
 	if repo.keptCharge != 1 {
 		t.Errorf("releases that kept the claim charge = %d, want the capacity wait to keep it", repo.keptCharge)
@@ -115,8 +115,8 @@ func TestStartClaimed_TenantAtRunLimitStaysQueued(t *testing.T) {
 	}
 }
 
-// Below its limit a tenant's run starts and the threshold events of the new count are recorded.
-func TestStartClaimed_TenantBelowRunLimitStartsAndRecords(t *testing.T) {
+// Below its limit a tenant's run starts under the tenant's lock.
+func TestStartClaimed_TenantBelowRunLimitStarts(t *testing.T) {
 	f, repo, _, sm := schedulerService(t)
 	f.run.SetTenantRuns(fakeTenantRuns{limits: map[string]declarative.Limits{"t1": {ConcurrentRuns: new(int32(2))}}}, repo)
 	repo.tenantLive = 1
@@ -130,8 +130,8 @@ func TestStartClaimed_TenantBelowRunLimitStartsAndRecords(t *testing.T) {
 	if got := repo.runs[run.ID].State; got != RunStateActive || len(sm.sessions) != 1 {
 		t.Errorf("state = %s, sessions = %d, want active and 1", got, len(sm.sessions))
 	}
-	if len(repo.runCrossed) != 1 || repo.runCrossed[0] != [2]int64{1, 2} {
-		t.Errorf("recorded thresholds from %v, want one call with before 1, max 2", repo.runCrossed)
+	if !slices.Equal(repo.tenantLocks, []string{"t1"}) {
+		t.Errorf("tenant locks = %v, want one for t1", repo.tenantLocks)
 	}
 }
 
@@ -145,8 +145,8 @@ func TestStartClaimed_NoRunLimitTakesNoTenantLock(t *testing.T) {
 	}
 	claimed, claimedAt := claimRun(repo, run.ID)
 	f.run.startClaimed(context.Background(), claimed, claimedAt)
-	if len(repo.tenantLocks) != 0 || len(repo.runCrossed) != 0 {
-		t.Errorf("locks = %v, crossed = %v, want none", repo.tenantLocks, repo.runCrossed)
+	if len(repo.tenantLocks) != 0 {
+		t.Errorf("locks = %v, want none", repo.tenantLocks)
 	}
 }
 
