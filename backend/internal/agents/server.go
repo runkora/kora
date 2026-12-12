@@ -213,6 +213,11 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
 		}
+		if errors.Is(err, ErrBundlesUnavailable) {
+			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+			return
+		}
 		if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
 			// 403 with the explicit reason: the message names the missing
 			// scopes and, for a mode refusal, the identity model's stakes.
@@ -262,12 +267,18 @@ func (c *Controller) handleListAgentTypes(w http.ResponseWriter, r *http.Request
 		err   error
 	)
 	switch {
+	case query.Has("ids") && query.Has("bundle"):
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, "ids and bundle cannot be combined", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
 	case query.Has("ids"):
 		types, err = c.agentTypes.ListAgentTypesByIDs(withCallerBearerFrom(ctx, r), splitIDs(query.Get("ids")), withAccess)
 	case withAccess:
 		apiErr := api.ValidationError(api.ErrCodeInvalidField, "include=effective_access needs ids", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
+	case query.Has("bundle"):
+		types, err = c.agentTypes.ListAgentTypesByBundle(withCallerBearerFrom(ctx, r), query.Get("bundle"))
 	default:
 		types, err = c.agentTypes.ListAgentTypes(withCallerBearerFrom(ctx, r))
 	}
@@ -367,6 +378,11 @@ func (c *Controller) handleUpdateAgentType(w http.ResponseWriter, r *http.Reques
 		if invalidAgentTypeField(err) || errors.Is(err, ErrIdentityModeImmutable) {
 			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
+		if errors.Is(err, ErrBundlesUnavailable) {
+			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 			return
 		}
 		if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
@@ -1231,7 +1247,7 @@ type sandboxEnvironmentRequest struct {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrUnknownBundle, ErrTooManyBundles} {
 		if errors.Is(err, target) {
 			return true
 		}

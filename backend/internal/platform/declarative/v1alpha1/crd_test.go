@@ -173,3 +173,12 @@ func TestSchemaRejections(t *testing.T) {
 		})
 	}
 }
+
+// The Agent CRD caps bundles at MaxAgentBundles, the limit the API applies too.
+func TestAgentBundlesMaxItems(t *testing.T) {
+	spec := crdtest.Child(crdtest.Child(crdtest.Schema(t, "generated/runkora.io_agents.yaml"), "properties"), "spec")
+	bundles := crdtest.Child(crdtest.Child(spec, "properties"), "bundles")
+	if got := fmt.Sprint(bundles["maxItems"]); got != fmt.Sprint(MaxAgentBundles) {
+		t.Errorf("bundles maxItems = %s, want %d", got, MaxAgentBundles)
+	}
+}

@@ -84,6 +84,10 @@ type AgentTypeService struct {
 	pubsub *PubSub
 	// authoring can lock a tenant to its declarative resources.
 	authoring authoringSwitch
+	// bundles lists the tenant's skill bundles; nil skips the bundle checks.
+	bundles bundleSlugSource
+	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
+	bundleAgents agentsByBundle
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -419,10 +423,14 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 
 	// Mode-qualified authorization AFTER defaulting: an omitted mode defaults
 	// to autonomous, which must not slip past the higher-privilege check.
-	if err := s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
+	if err = s.authz.checkAgentTypeModeWrite(ctx, validated.identityMode); err != nil {
 		return nil, err
 	}
-	if err := refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
+	if err = refuseAPIWrite(ctx, s.authoring, req.TenantID, declarative.SourceAPI); err != nil {
+		return nil, err
+	}
+	bundles, err := s.checkBundles(ctx, req.TenantID, req.Bundles, nil)
+	if err != nil {
 		return nil, err
 	}
 
@@ -460,6 +468,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		Connectors:        req.Connectors,
 		MCPTools:          mcpTools,
 		Environments:      validated.environments,
+		Bundles:           bundles,
 		Guardrails:        guardrailsOrDefault(req.Guardrails),
 		MaxConcurrentRuns: maxRuns,
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
@@ -613,6 +622,7 @@ func (s *AgentTypeService) GetAgentType(ctx context.Context, id string) (*AgentT
 	}
 	withAccess := []AgentType{*at}
 	s.setCallerAccess(ctx, withAccess)
+	s.liveBundles(ctx, at.TenantID, withAccess)
 	at = &withAccess[0]
 
 	// Enrich with the budget carried by the agent's grant — the grant is the
@@ -647,6 +657,7 @@ func (s *AgentTypeService) ListAgentTypes(ctx context.Context) ([]AgentType, err
 		return nil, err
 	}
 	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
 	return types, nil
 }
 
@@ -674,6 +685,7 @@ func (s *AgentTypeService) ListAgentTypesByIDs(ctx context.Context, ids []string
 		return nil, err
 	}
 	s.setCallerAccess(ctx, types)
+	s.liveBundles(ctx, tenantID, types)
 	if !withAccess {
 		return types, nil
 	}
@@ -761,6 +773,9 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
 	}
+	if err = s.applyBundleUpdate(ctx, at, req.Bundles); err != nil {
+		return nil, err
+	}
 
 	applyAgentTypeUpdates(at, req)
 	if d, ok := declaredFromContext(ctx); ok {
@@ -803,6 +818,11 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	if !declared {
 		s.reconcileGrantIfNeeded(ctx, at, req, namespace)
 	}
+
+	// The response reads like a GET, without the slugs of deleted bundles.
+	out := []AgentType{*at}
+	s.liveBundles(ctx, at.TenantID, out)
+	at = &out[0]
 
 	return at, nil
 }

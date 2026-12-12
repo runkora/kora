@@ -75,6 +75,8 @@ type CreateAgentTypeRequest struct {
 	Guardrails *Guardrails `json:"guardrails"`
 	// Budget is applied to the agent's policy grant (nil = no budget).
 	Budget *AgentBudget `json:"budget"`
+	// Bundles assigns skill bundles by slug. Each must be a bundle of the tenant.
+	Bundles []string `json:"bundles"`
 }
 
 type UpdateAgentTypeRequest struct {
@@ -102,6 +104,9 @@ type UpdateAgentTypeRequest struct {
 	// Environments replaces the attached environments. nil leaves them unchanged.
 	// An empty list leaves the built-in default.
 	Environments *[]AgentEnvironment `json:"environments"`
+	// Bundles replaces the assigned skill bundles. nil leaves them unchanged and
+	// an empty list clears them.
+	Bundles *[]string `json:"bundles"`
 	// IdentityMode is accepted only to be validated: the identity model is
 	// immutable after creation, so any value other than the current one is
 	// rejected with ErrIdentityModeImmutable. nil/empty = untouched.
