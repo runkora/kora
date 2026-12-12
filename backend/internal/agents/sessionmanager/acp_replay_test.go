@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// openCodeTurnWire is one turn recorded from opencode 1.19.5 over ACP: an ls,
+// openCodeTurnWire is one turn recorded from opencode 2.5.1 over ACP: an ls,
 // a cat of a missing file that exits 1, and the reply. Paths and the session id
-// are shortened.
+// are shortened, and only session/update lines are kept. turn.expected.json is
+// the runner's events for it, checked by hand: no legacy runner runs OpenCode 2.
 const openCodeTurnWire = "testdata/acp/opencode/turn.jsonl"
 
 func readWire(t *testing.T, path string) [][]byte {
@@ -49,8 +50,8 @@ func readGolden(t *testing.T, path string) string {
 }
 
 // The recorded turn gives the events in turn.expected.json, payloads included:
-// the shell call is named bash, and the failed command's result is
-// "Exit code 1" and an error.
+// the shell call is named shell, and the failed command's result ends in
+// OpenCode's "Exit code: 1" and is an error, read from rawOutput.metadata.exit.
 func TestOpenCodeReplay_MatchesExpected(t *testing.T) {
 	got := replayOpenCodeACP(t, readWire(t, openCodeTurnWire))
 	gotJSON, _ := json.MarshalIndent(got, "", "  ")

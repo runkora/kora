@@ -66,9 +66,10 @@ type openCodeProfile struct {
 // openCodeBinary is the OpenCode CLI in the session-manager image. It speaks ACP itself.
 const openCodeBinary = "opencode"
 
-// Command is `opencode acp --cwd workDir`.
-func (p *openCodeProfile) Command(workDir string) (string, []string) {
-	return openCodeBinary, []string{"acp", "--cwd", workDir}
+// Command is `opencode acp`. OpenCode 2 takes no --cwd: the process starts in
+// workDir and session/new names it.
+func (p *openCodeProfile) Command(string) (string, []string) {
+	return openCodeBinary, []string{"acp"}
 }
 
 // Prepare validates the config, writes the run's OpenCode files and returns the
@@ -95,7 +96,7 @@ func (p *openCodeProfile) Prepare(workDir string) ([]string, error) {
 		return nil, err
 	}
 	// The platform's values last, so ExtraEnv cannot override them.
-	env := append(append(append([]string{}, p.cfg.ExtraEnv...), openCodeOfflineEnv...), openCodeWorkspaceEnv...)
+	env := append(append(append(append([]string{}, p.cfg.ExtraEnv...), openCodeOfflineEnv...), openCodeWorkspaceEnv...), openCodeClaudeCodeEnv...)
 	env = append(env, "OPENCODE_CONFIG_CONTENT="+string(config))
 	return append(env, homeEnv...), nil
 }
@@ -111,8 +112,12 @@ func (p *openCodeProfile) SessionParams(workDir string) acpSessionParams {
 	return acpSessionParams{CWD: workDir, MCPServers: servers}
 }
 
-// ClassifyError reads the budget denial from the text of OpenCode's internal
-// error, e.g. "Internal error: Forbidden: budget exceeded: ...".
+// ClassifyError reads the budget denial from the text of OpenCode 1's internal
+// error, e.g. "Internal error: Forbidden: budget exceeded: ...". OpenCode 2
+// reports any 403 from the gateway as -32000 "Authentication required:
+// provider authentication required" without the body. The gateway answers a
+// budget stop and a policy denial with 403 alike, so that error stays
+// unclassified and the run ends with runner_error.
 func (p *openCodeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	if e := turn.RPCErr; e != nil && e.Code == acpInternalErrorCode && isBudgetExceededMessage(e.Message) {
 		return acpTurnVerdict{Code: events.RunErrorBudgetExhausted}
@@ -124,6 +129,10 @@ func (p *openCodeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 func (p *openCodeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 
 // AdapterSignal reads nothing: OpenCode sends no retry or background-work signals.
+// OpenCode 2's shell tool takes background: true, and no permission or config
+// key turns it off. When such a command ends after the turn, OpenCode 2 takes a
+// turn of its own and sends only its agent_message_chunk, with no turn end, so
+// the run stays active (2.5.1).
 func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 
 // ToolView is the default: OpenCode's titles and rawOutput are what kora records.
@@ -135,6 +144,8 @@ var _ acpProfile = (*openCodeProfile)(nil)
 
 // openCodeOfflineEnv turns off OpenCode's own calls home: the models.dev
 // catalog, update checks, sharing, provider auth plugins and LSP downloads.
+// OpenCode 2 reads only the first two; the config turns sharing off. The rest
+// stay in case a later release reads them again.
 var openCodeOfflineEnv = []string{
 	"OPENCODE_DISABLE_MODELS_FETCH=1",
 	"OPENCODE_DISABLE_AUTOUPDATE=1",
@@ -142,6 +153,10 @@ var openCodeOfflineEnv = []string{
 	"OPENCODE_DISABLE_DEFAULT_PLUGINS=1",
 	"OPENCODE_DISABLE_LSP_DOWNLOAD=1",
 }
+
+// openCodeClaudeCodeEnv stops OpenCode 2 loading skills from a workspace
+// .claude directory and CLAUDE.md as instructions.
+var openCodeClaudeCodeEnv = []string{"OPENCODE_DISABLE_CLAUDE_CODE=1", "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1"}
 
 // openCodeWorkspaceEnv stops OpenCode loading config, plugins and tools from the
 // workspace. Their commands and code would run in the agent pod.
@@ -209,8 +224,20 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		"autoupdate": false,
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
-		// Both fetch from this container, outside the sandbox's egress policy.
-		"permission": map[string]string{"webfetch": "deny", "websearch": "deny"},
+		// Automations run prompts on a schedule, outside any run kora started.
+		"automations": false,
+		"permission": map[string]string{
+			// Both fetch from this container, outside the sandbox's egress policy.
+			"webfetch":  "deny",
+			"websearch": "deny",
+			// Code Mode runs model-written JavaScript in this container. Denying it
+			// also makes OpenCode offer the MCP tools directly.
+			"execute": "deny",
+			// The automation tools, by their namespaced names.
+			"automation*": "deny",
+			// Publishing sends files out of the run to OpenCode's own service.
+			"artifact_publish": "deny",
+		},
 	}
 	// Project config is off, which also drops the workspace AGENTS.md. Read as
 	// instructions it is text only. A missing file is skipped.

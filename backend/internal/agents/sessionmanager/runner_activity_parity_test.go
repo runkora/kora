@@ -25,7 +25,8 @@ type paritySubject struct {
 }
 
 // openCodeACPSubject is the OpenCode profile on the acpRunner, fed the update
-// shapes OpenCode sends over ACP.
+// shapes OpenCode 1 sends over ACP. OpenCode 2's shapes are covered by the
+// replay of testdata/acp/opencode.
 func openCodeACPSubject() paritySubject {
 	turn := func(t *testing.T, script func(a *fakeACPAgent, id json.RawMessage)) []Event {
 		a := newFakeACPAgent(t)
