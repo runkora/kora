@@ -81,7 +81,7 @@ A registry that becomes unreadable keeps its last good contents and the limits l
 
 ### Decision 3: Enforcement Point and Atomicity
 
-Each create path takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/'||kind))`, counts the live rows, compares, inserts and publishes the threshold event in one `storage.WithTransaction`. In a create path the tenant lock is the first lock taken. At run placement the order is the agent lock and then the tenant lock. The service resolves the limit from the registry before the transaction and passes it to the repository method. The repository method returns a typed `*limits.ExceededError`.
+Each create path takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/'||kind))`, counts the live rows, compares and inserts in one `storage.WithTransaction`. In a create path the tenant lock is the first lock taken. At run placement the order is the agent lock and then the tenant lock. The service resolves the limit from the registry before the transaction and passes it to the repository method. The repository method returns a typed `*limits.ExceededError`.
 
 *   **Agents:** `AgentTypeService.CreateAgentType` (`backend/internal/agents/agent_type_service.go`) is the one path for API and declared creates, and the count is `tenant_id = $1 AND deleted_at IS NULL`. `AgentTypeService.ReplaceAgentType` is the second path, used by the declared applier to recreate an agent: it soft deletes the old row and inserts the new one in one transaction, takes the agents lock first when a limit applies, and takes no admission. A lowered limit does not refuse the replacement. Drafts are payload rows and do not count.
 *   **Triggers:** `postgresRepository.CreateTrigger` (`backend/internal/triggers/postgres.go`) holds the check. `provisionTrigger` creates policy grants before the insert and already rolls them back when the insert fails. The count is every trigger row of the tenant. Trigger sources do not count.
@@ -149,7 +149,7 @@ A tenant admin reads usage through `GET /api/v1/tenant/usage` on kora-agents. It
 
 The catalog in `platform/events` gains `tenant.limit.threshold_crossed.v1` and `tenant.limit.exceeded.v1`. Both carry a `LimitPayload` with `limit`, `level`, `used` and `max`, modeled on `BudgetPayload` (`platform/events/payloads.go`). The `level` values are `50`, `80` and `100`. The `limit` enum holds `agents`, `triggers`, `roles`, `concurrent_runs` and `concurrent_sandboxes`. The sandbox size cap and the request rate are configured values with no running total. Their refusals return the 403 or 429 body of Decision 4 and publish no event.
 
-The threshold event publishes inside the create transaction under the tenant lock. A level is a percent of the limit. A level is crossed when the count before the create is below it and the count after is at or above it, with the level taken as `level * max / 100` rounded up. A create adds one row and a limit small enough that the row passes several levels records one event per level, lowest first. The lock makes creates exact against each other. Deletes of agents, triggers and roles do not take the tenant lock. Crossings are computed on creates only, and a delete publishes none. A delete that commits between the count and the insert of a create can hide a crossing. Run slots and sandbox pods are released outside a database transaction, and a release can race a claim or a pod create and hide one in the same way. The `level` in `status.usage` is derived from the current count on every write and corrects the miss. The event needs no `PublishOnce` key. A tenant that falls below 80 and climbs again fires again. A tenant that already sits at or above a level when its limit is set gets no event for that level until its use falls below the level and rises again. The level in `status.usage` still reports it.
+The usage reporter of Decision 10 publishes the threshold event ([Amendment](#amendment-threshold-events-from-the-usage-reporter)). A level is a percent of the limit, taken as `level * max / 100` rounded up. Each pass compares the level it computes for a limit with the level stored in the `status.usage` entry, and records one event for the new level when it is higher. A jump from 0 to 80 records one event for 80. A pass that finds the level unchanged records nothing, and neither does the heartbeat write or a level that falls. A missing entry counts as level 0. The reporter publishes after the status patch succeeds. A failed patch is retried at the next pass and repeats no event. Publishing is best effort: a failure is logged and the event is not retried. The event reaches the log up to one pass interval after the use changes, and a use that rises and falls within one pass records none. The `level` in `status.usage` is always current. A tenant that falls below 80 and climbs again records 80 again. A limit set while use already sits at a level records that level once on the first pass. The create paths and run placement publish no threshold event.
 
 A refusal aborts the create transaction. The `exceeded` event therefore publishes in a separate short transaction with `PublishOnce` and a key of tenant, limit and UTC minute. A tenant that retries a refused create records at most one event a minute.
 
@@ -169,11 +169,12 @@ One PR per phase of this stack, each passing `make check`. The phase order is th
 
 *   A tenant with no limit set keeps today's behavior outside run claiming.
 *   Declared and API creates share one check per resource.
-*   The count and the threshold event commit together or not at all.
+*   The create paths take the lock, count and insert, and publish no threshold event.
 
 ### Negative
 
 *   A change to a limit takes about one minute to reach a service.
+*   A threshold event can arrive one pass interval after the use changed, and a use that crosses a level and falls back within one pass records none.
 *   A pod that never becomes Ready still counts against the sandbox limit until it ends. The lock is released before `waitForPodReady`.
 *   kora-agents needs `patch` on the tenant status subresource.
 
@@ -190,3 +191,15 @@ None at this time.
 *   [Run Scheduling](2026-10-12-run-scheduling.md)
 *   [Agent Cold Tier](2026-11-22-agent-cold-tier.md)
 *   [Run Claiming and Rate Limit ADRs](2026-12-07-weighted-fair-run-claiming.md), [rate limit](2026-12-07-tenant-request-rate-limit.md)
+
+---
+
+## Amendment: Threshold Events from the Usage Reporter
+
+Decision 11 first published the threshold event inside each create transaction, under the tenant lock. The usage reporter now publishes it, and the create paths and run placement publish none.
+
+The reporter counts every limit on each pass and reads the stored level of each entry. It publishes `tenant.limit.threshold_crossed.v1` when the level it computes is higher than the stored level, with the payload `limit`, `level`, `used` and `max` and the subject `limits/<name>`. It records one event for the new level and none for the levels it skipped. It records nothing when the level is unchanged or falls. The heartbeat write repeats no event: only a change of level against the stored status publishes. One replica reports at a time under a session lock. That makes one publisher.
+
+The change is a simplification. One code path covers every limit, and the concurrent sandbox limit has no database row to commit an event with. The create paths keep the lock and the count the refusal needs. They lose the `before` count, the growth tracking and the follow-up publish that only the event used. The `tenant.limit.exceeded.v1` refusal is unchanged: it publishes outside the refused transaction with `PublishOnce`, once a minute for each tenant and limit, and the check that refuses stays exact under the lock.
+
+The event is now a notification. It arrives up to one reporter interval after the use changed. A use that rises past a level and falls back within one pass records no event. The reporter accepts both.
