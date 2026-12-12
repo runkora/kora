@@ -131,7 +131,7 @@ RUN ARCH=$(uname -m) && \
 RUN HOME=/tmp /out/codex debug models --bundled > /tmp/models.json && \
     jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' /tmp/models.json > /out/models.json && \
     slugs="$(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json)" && \
-    [ -n "$slugs" ] && \
+    { [ -n "$slugs" ] || { echo "no codex catalog entry sets tool_mode: nothing for the guard to check" >&2; exit 1; }; } && \
     for slug in $slugs; do \
       HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null > /tmp/prompt.json && \
       jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' /tmp/prompt.json >/dev/null || \
