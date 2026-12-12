@@ -45,6 +45,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -284,6 +285,9 @@ func initController(
 	return []platformapi.Controller{
 		triggers.NewController(svc, sources, lifecycle, auth, policyEval, routeScopes(), tc.Current.Server.BasePath, logger),
 		declared,
+		// kora-agents reads the trigger count into the tenant's usage status
+		// (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+		limits.NewUsageController(limits.Triggers, repo.CountTriggers, auth, logger),
 	}, scopeClient, nil
 }
 

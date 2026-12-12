@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -24,8 +25,10 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	usageclient "github.com/runkora/kora/backend/internal/platform/clients/usage"
 	"github.com/runkora/kora/backend/internal/platform/config"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -202,19 +205,31 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *stor
 	return db, rc, nil
 }
 
+// errPlatformURLRequired reports a service URL the platform section must set.
+var errPlatformURLRequired = errors.New("platform url is required")
+
+// requirePlatformURLs refuses to start without the policy service, events and triggers URLs, because an
+// empty one silently disables grant management, the run streams or the triggers count of the usage status.
+func requirePlatformURLs(policyServiceURL, eventsURL, triggersURL string) error {
+	for _, u := range []struct{ key, value string }{
+		{"platform.policyServiceURL", policyServiceURL},
+		{"platform.eventsURL", eventsURL},
+		{"platform.triggersURL", triggersURL},
+	} {
+		if u.value == "" {
+			return fmt.Errorf("%s: %w", u.key, errPlatformURLRequired)
+		}
+	}
+	return nil
+}
+
 func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, blocklist mw.JTIBlocklist, eval policy.Evaluator, idClient *identityclient.Client, selfToken func(context.Context) (string, error), metrics *platformmetrics.Bootstrap, b brand.Brand) (*http.Server, *agents.PostgresRepository, *agents.AgentTypeService, *agents.RunService, *agents.DraftService, *agents.Scaler, error) {
 	apiServer := api.NewAPI(ctx, logger)
 
 	cfg := agentsConfig.Current
 
-	// Required for the same reason as the identity service. An empty value used
-	// to mean "skip grant management", so agent types would provision with no
-	// grants written, and initScopeRegistration returned nil, so this service
-	// never published its routes. Under fail-closed Layer 1 enforcement an
-	// unregistered route denies every request, so a blank string took out both
-	// grant management and the entire agents API, silently.
-	if cfg.Platform.PolicyServiceURL == "" {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("platform.policyServiceURL is required")
+	if err := requirePlatformURLs(cfg.Platform.PolicyServiceURL, cfg.Platform.EventsURL, cfg.Platform.TriggersURL); err != nil {
+		return nil, nil, nil, nil, nil, nil, err
 	}
 	pc := policyclient.NewClient(cfg.Platform.PolicyServiceURL, selfToken, logger)
 
@@ -314,9 +329,6 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	}, logger)
 
 	// Each replica reads the run changes of every tenant for the run streams open on it.
-	if cfg.Platform.EventsURL == "" {
-		return nil, nil, nil, nil, nil, nil, fmt.Errorf("platform.eventsURL is required")
-	}
 	feed := agents.NewRunFeed(eventsclient.NewClient(cfg.Platform.EventsURL, selfToken, logger), repo, logger)
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
@@ -330,6 +342,20 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// Read-only integration list and detail, from the registry the operator renders.
 	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger)
 	integrationController := agents.NewIntegrationController(integrationSvc, verifier, eval, agentRoutes(), cfg.Server.BasePath, logger)
+
+	// kora-agents is the single writer of status.usage on each tenant's KoraTenant, and serves
+	// it back to the tenant's admins (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+	usageCounters := map[string]limits.Counter{
+		limits.Agents:         repo.CountTenantAgents,
+		limits.ConcurrentRuns: repo.CountTenantLiveRuns,
+		limits.ConcurrentSandboxes: func(ctx context.Context, tenantID string) (int64, error) {
+			return k8s.CountLiveSandboxes(ctx, cfg.TenantNamespace(tenantID))
+		},
+		limits.Triggers: usageclient.NewClient(cfg.Platform.TriggersURL, limits.Triggers, selfToken, logger).Count,
+		limits.Roles:    usageclient.NewClient(cfg.Platform.PolicyServiceURL, limits.Roles, selfToken, logger).Count,
+	}
+	go agents.NewUsageReporter(tenants, usageCounters, k8s, repo, storage.NewSessionLocker(db.Pool()), logger).Start(ctx)
+	usageController := agents.NewTenantUsageController(k8s, tenants, mw.AuthMiddleware(verifier, logger), eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.
@@ -385,6 +411,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		controller,
 		catalogController,
 		integrationController,
+		usageController,
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader).WithEvents(pool),
 	)
 	scaler := agents.NewScaler(repo, k8s, sm, agents.ScalerConfig{
@@ -522,6 +549,8 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
 		// Integrations are declared resources. The list and detail are the only routes.
 		{PathPrefix: "/api/v1/integrations", Method: "GET", RequiredScope: "platform:integrations:read"},
+		// The tenant's use of each limit it sets, read from the status of its KoraTenant.
+		{PathPrefix: "/api/v1/tenant/usage", Method: "GET", RequiredScope: "platform:limits:read"},
 		// Starting a run is authenticated-only at the route layer, on the same
 		// reasoning as the agent-type writes above: the scope that governs it is
 		// per-agent (agents:runs:{slug}:write), and the slug comes from the agent
@@ -576,6 +605,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
+		{Scope: "platform:limits:read", ResourceType: "platform", PathSegments: []string{"limits"}, Action: "read", Description: "View the tenant's use of each limit it sets"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,

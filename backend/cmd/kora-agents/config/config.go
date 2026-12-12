@@ -68,6 +68,9 @@ type Config struct {
 		// EventsURL is the base URL of kora-events, whose internal stream carries
 		// the run changes the run list stream serves.
 		EventsURL string `yaml:"eventsURL"`
+		// TriggersURL is the base URL of kora-triggers, which counts the tenant's
+		// triggers for the usage status.
+		TriggersURL string `yaml:"triggersURL"`
 	} `yaml:"platform"`
 
 	Policy PolicyConfig `yaml:"policy"`

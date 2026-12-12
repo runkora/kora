@@ -126,3 +126,35 @@ func TestRoleApplierMapsALimitRefusalToInvalid(t *testing.T) {
 func (r *limitedRoles) GetByRole(context.Context, string, string) (*roles.RoleEntry, error) {
 	return nil, roles.ErrRoleNotFound
 }
+
+// countingRoles answers CountByTenant and records the roles it was asked to leave out.
+type countingRoles struct {
+	roles.Repository
+	n       int
+	err     error
+	tenant  string
+	exclude []string
+}
+
+func (r *countingRoles) CountByTenant(_ context.Context, tenantID string, exclude []string) (int, error) {
+	r.tenant, r.exclude = tenantID, exclude
+	return r.n, r.err
+}
+
+func TestCountRolesLeavesOutReservedRoles(t *testing.T) {
+	repo := &countingRoles{n: 3}
+	got, err := limitedRoleService(t, repo, nil).CountRoles(context.Background(), "t1")
+	if err != nil || got != 3 {
+		t.Fatalf("CountRoles = %d, %v, want 3", got, err)
+	}
+	if repo.tenant != "t1" || !slices.Equal(repo.exclude, bundle.ReservedRoleNames) {
+		t.Errorf("counted tenant %q excluding %v, want t1 excluding the reserved roles", repo.tenant, repo.exclude)
+	}
+}
+
+func TestCountRolesFailure(t *testing.T) {
+	repo := &countingRoles{err: errors.New("db down")}
+	if _, err := limitedRoleService(t, repo, nil).CountRoles(context.Background(), "t1"); err == nil {
+		t.Error("CountRoles returned no error for a failed count")
+	}
+}

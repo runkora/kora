@@ -66,6 +66,15 @@ rules:
   - apiGroups: ["runkora.io"]
     resources: ["koratenants"]
     verbs: ["get"]
+  # kora-agents writes the tenant's use of each limit into status.usage
+  # (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md, Decision 10).
+  # Kubernetes RBAC cannot limit a patch to one status field, and resourceNames
+  # cannot list tenants that do not exist yet, so the grant covers the whole
+  # status of every tenant. The operator holds the same patch for the tenant's
+  # conditions. Only kora-agents writes status.usage.
+  - apiGroups: ["runkora.io"]
+    resources: ["koratenants/status"]
+    verbs: ["patch"]
   # A SandboxImage's validation and pinned digest decide the image a sandbox runs.
   - apiGroups: ["runkora.io"]
     resources: ["sandboximages"]

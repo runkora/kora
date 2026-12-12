@@ -1,0 +1,201 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token"
+)
+
+// usageByTenant serves the usage of each tenant and records the tenants it was asked for.
+type usageByTenant struct {
+	usage map[string]map[string]limits.Usage
+	asked []string
+	err   error
+}
+
+func (u *usageByTenant) TenantUsage(_ context.Context, tenantID string) (map[string]limits.Usage, error) {
+	u.asked = append(u.asked, tenantID)
+	return u.usage[tenantID], u.err
+}
+
+// limitsReadEvaluator allows platform:limits:read to the callers whose subject is in holders.
+type limitsReadEvaluator struct {
+	allowAllEvaluator
+	holders map[string]bool
+}
+
+func (e limitsReadEvaluator) Check(_ context.Context, in policy.CheckInput) (policy.Result, error) {
+	scope := in.ResourceType + ":" + strings.Join(in.PathSegments, ":") + ":" + in.Action
+	return policy.Result{Allow: scope == "platform:limits:read" && in.Claims != nil && e.holders[in.Claims.Subject]}, nil
+}
+
+// claimsFromHeaders stands in for token verification: X-Tenant and X-Subject name the caller.
+var claimsFromHeaders = mw.NewMiddleware(func(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tenant := r.Header.Get("X-Tenant"); tenant != "" || r.Header.Get("X-Subject") != "" {
+			claims := &token.PlatformClaims{Kora: token.KoraClaims{TenantID: tenant, PrincipalType: token.PrincipalTypeHuman}}
+			claims.Subject = r.Header.Get("X-Subject")
+			r = r.WithContext(token.WithClaims(r.Context(), claims))
+		}
+		next.ServeHTTP(w, r)
+	})
+})
+
+var usageRoutes = []routescopes.RouteScope{{PathPrefix: "/api/v1/tenant/usage", Method: "GET", RequiredScope: "platform:limits:read"}}
+
+func usageServer(t *testing.T, reader tenantUsageReader) *httptest.Server {
+	t.Helper()
+	return usageServerFor(t, reader, limitstest.Limits{"acme": {}, "other": {}})
+}
+
+func usageServerFor(t *testing.T, reader tenantUsageReader, tenants limitstest.Limits) *httptest.Server {
+	t.Helper()
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	eval := limitsReadEvaluator{holders: map[string]bool{"admin": true}}
+	c := NewTenantUsageController(reader, tenants, claimsFromHeaders, eval, usageRoutes, "", logger)
+	srv := httptest.NewServer(api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "", nil, c).Handler)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func getTenantUsage(t *testing.T, srv *httptest.Server, tenant, subject string) (int, map[string]map[string]limits.Usage) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/tenant/usage", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tenant != "" {
+		req.Header.Set("X-Tenant", tenant)
+	}
+	req.Header.Set("X-Subject", subject)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		Usage map[string]limits.Usage `json:"usage"`
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(raw, &body)
+	return resp.StatusCode, map[string]map[string]limits.Usage{"usage": body.Usage}
+}
+
+// getTenantUsageRaw returns the status and the trimmed body of the usage request of an admin of the tenant.
+func getTenantUsageRaw(t *testing.T, srv *httptest.Server, tenant string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/tenant/usage", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Tenant", tenant)
+	req.Header.Set("X-Subject", "admin")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(raw))
+}
+
+func TestTenantUsageAdminReadsOwnTenant(t *testing.T) {
+	updated := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	reader := &usageByTenant{usage: map[string]map[string]limits.Usage{
+		"acme":  {limits.Agents: {Used: 8, Limit: 10, Level: 80, UpdatedAt: updated}},
+		"other": {limits.Agents: {Used: 1, Limit: 2, Level: 50, UpdatedAt: updated}},
+	}}
+	srv := usageServer(t, reader)
+
+	code, body := getTenantUsage(t, srv, "acme", "admin")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	got, ok := body["usage"][limits.Agents]
+	if !ok || got.Used != 8 || got.Limit != 10 || got.Level != 80 || !got.UpdatedAt.Equal(updated) {
+		t.Errorf("usage = %+v, want the agents entry of acme", body["usage"])
+	}
+	if len(body["usage"]) != 1 {
+		t.Errorf("usage has %d entries, want only the caller's tenant's", len(body["usage"]))
+	}
+	if len(reader.asked) != 1 || reader.asked[0] != "acme" {
+		t.Errorf("read tenants %v, want only the tenant in the token", reader.asked)
+	}
+}
+
+// A tenant that is not active in the registry has no usage to read, whatever its KoraTenant status still holds.
+func TestTenantUsageOfATenantNotInTheRegistryIsEmpty(t *testing.T) {
+	reader := &usageByTenant{usage: map[string]map[string]limits.Usage{
+		"suspended": {limits.Agents: {Used: 8, Limit: 10, Level: 80}},
+	}}
+	srv := usageServer(t, reader)
+	code, body := getTenantUsage(t, srv, "suspended", "admin")
+	if code != http.StatusOK || len(body["usage"]) != 0 {
+		t.Fatalf("status %d usage %v, want 200 and an empty map", code, body["usage"])
+	}
+	if len(reader.asked) != 0 {
+		t.Errorf("read the status of %v, want no read for a tenant outside the registry", reader.asked)
+	}
+}
+
+func TestTenantUsageNonAdminIsRefused(t *testing.T) {
+	reader := &usageByTenant{}
+	srv := usageServer(t, reader)
+	if code, _ := getTenantUsage(t, srv, "acme", "member"); code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", code)
+	}
+	if len(reader.asked) != 0 {
+		t.Errorf("a refused caller read %v", reader.asked)
+	}
+}
+
+// The configured object carries the request rate and the sandbox size cap from the tenant's registry
+// entry, next to the usage map. A limit the tenant does not set is left out, and another tenant's
+// values never appear.
+func TestTenantUsageReportsConfiguredLimits(t *testing.T) {
+	tenants := limitstest.Limits{
+		"acme": {
+			Agents:            new(int32(10)),
+			RequestsPerMinute: new(int32(600)),
+			SandboxSize:       &declarative.SandboxSizeCap{CPU: "2", Memory: "4Gi"},
+		},
+		"other": {RequestsPerMinute: new(int32(5))},
+		"bare":  {Agents: new(int32(3))},
+	}
+	srv := usageServerFor(t, &usageByTenant{}, tenants)
+	for tenant, want := range map[string]string{
+		"acme": `{"usage":{},"configured":{"requestsPerMinute":600,"sandboxSize":{"cpu":"2","memory":"4Gi"}}}`,
+		"bare": `{"usage":{},"configured":{}}`,
+	} {
+		if code, got := getTenantUsageRaw(t, srv, tenant); code != http.StatusOK || got != want {
+			t.Errorf("%s: got %d %s, want 200 %s", tenant, code, got, want)
+		}
+	}
+}
+
+func TestTenantUsageNeedsATenantAndAReadableStatus(t *testing.T) {
+	srv := usageServer(t, &usageByTenant{})
+	if code, _ := getTenantUsage(t, srv, "", "admin"); code != http.StatusUnauthorized {
+		t.Errorf("a token with no tenant: status = %d, want 401", code)
+	}
+	failing := usageServer(t, &usageByTenant{err: errors.New("api down")})
+	if code, _ := getTenantUsage(t, failing, "acme", "admin"); code != http.StatusInternalServerError {
+		t.Errorf("an unreadable status: status = %d, want 500", code)
+	}
+}

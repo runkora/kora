@@ -98,6 +98,9 @@ func Write(ctx context.Context, w http.ResponseWriter, logger logging.Logger, er
 // Levels are the percentages of a limit at which a threshold event fires.
 var Levels = [...]int{50, 80, 100}
 
+// atLevel reports whether used has reached level percent of max, in integer arithmetic.
+func atLevel(used int64, level int, max int64) bool { return used*100 >= int64(level)*max }
+
 // Crossed returns the levels that a change in use from before to after
 // passes, lowest first. A level is crossed when before is under it and after
 // is at or over it, so use that stays at a level does not cross it again and
@@ -109,8 +112,7 @@ func Crossed(before, after, max int64) []int {
 	}
 	var crossed []int
 	for _, level := range Levels {
-		// Integer arithmetic keeps the test exact: use*100 >= level*max.
-		if before*100 < int64(level)*max && after*100 >= int64(level)*max {
+		if !atLevel(before, level, max) && atLevel(after, level, max) {
 			crossed = append(crossed, level)
 		}
 	}

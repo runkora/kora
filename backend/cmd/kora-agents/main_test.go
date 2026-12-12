@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,28 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 )
+
+func TestRequirePlatformURLs(t *testing.T) {
+	if err := requirePlatformURLs("http://policy", "http://events", "http://triggers"); err != nil {
+		t.Fatalf("all set: %v", err)
+	}
+	for _, tc := range []struct {
+		name                     string
+		policy, events, triggers string
+		key                      string
+	}{
+		{"policy", "", "http://events", "http://triggers", "platform.policyServiceURL"},
+		{"events", "http://policy", "", "http://triggers", "platform.eventsURL"},
+		{"triggers", "http://policy", "http://events", "", "platform.triggersURL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := requirePlatformURLs(tc.policy, tc.events, tc.triggers)
+			if !errors.Is(err, errPlatformURLRequired) || !strings.Contains(err.Error(), tc.key) {
+				t.Errorf("err = %v, want %s required", err, tc.key)
+			}
+		})
+	}
+}
 
 // stubSlugLister is the whole repository surface scope registration uses.
 type stubSlugLister struct {
@@ -167,5 +191,26 @@ func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
 		if !ok || got != "platform:integrations:read" {
 			t.Errorf("GET %s resolves to %q (matched %v), want platform:integrations:read", path, got, ok)
 		}
+	}
+}
+
+// The tenant usage read needs the limits read scope, which the registration declares so that
+// platform-admin, which holds every scope in the vocabulary, holds it.
+func TestTenantUsageRouteNeedsLimitsRead(t *testing.T) {
+	got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/tenant/usage")
+	if !ok || got != "platform:limits:read" {
+		t.Errorf("GET /api/v1/tenant/usage resolves to %q (matched %v), want platform:limits:read", got, ok)
+	}
+	if _, ok := mw.ResolveRequiredScope(agentRoutes(), "POST", "/api/v1/tenant/usage"); ok {
+		t.Error("POST /api/v1/tenant/usage matches a route, want none: the usage is read-only")
+	}
+	declared := false
+	for _, s := range agentScopes(nil) {
+		if s.Scope == "platform:limits:read" {
+			declared = true
+		}
+	}
+	if !declared {
+		t.Error("platform:limits:read is not declared in the scope vocabulary")
 	}
 }

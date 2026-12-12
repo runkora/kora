@@ -100,3 +100,103 @@ func TestChartPoolSizeBounds(t *testing.T) {
 		t.Errorf("size 0: render err = %v, want it accepted", err)
 	}
 }
+
+// kora-agents writes the tenant's use of each limit into the status of its KoraTenant. Its role holds patch on
+// the status subresource and get on the resource, and no verb on the spec. Patch on the subresource reaches every
+// status field, the operator's phase and conditions included, which the ADR accepts
+// (docs/adr/2026-12-07-tenant-limits-placement-and-usage.md).
+func TestChartAgentsClusterRolePatchesKoraTenantStatus(t *testing.T) {
+	if got := agentsClusterRoleVerbs(t, "runkora.io", "koratenants/status"); !slices.Equal(got, []string{"patch"}) {
+		t.Errorf("koratenants/status verbs = %v, want [patch]", got)
+	}
+	if got := agentsClusterRoleVerbs(t, "runkora.io", "koratenants"); !slices.Equal(got, []string{"get"}) {
+		t.Errorf("koratenants verbs = %v, want [get]", got)
+	}
+}
+
+// authPolicyRule is the part of an Istio AuthorizationPolicy rule the caller tests read.
+type authPolicyRule struct {
+	From []struct {
+		Source struct {
+			Principals    []string `json:"principals"`
+			NotPrincipals []string `json:"notPrincipals"`
+		} `json:"source"`
+	} `json:"from"`
+	To []struct {
+		Operation struct {
+			Paths []string `json:"paths"`
+		} `json:"operation"`
+	} `json:"to"`
+}
+
+// authPolicyRules renders the chart with the mesh policies on and returns the rules of the named
+// AuthorizationPolicy.
+func authPolicyRules(t *testing.T, name string) []authPolicyRule {
+	t.Helper()
+	out := renderChart(t, "platform:\n  spiffe:\n    enabled: true\n")
+	for doc := range strings.SplitSeq(out, "\n---\n") {
+		if !strings.Contains(doc, "kind: AuthorizationPolicy\n") || !strings.Contains(doc, "  name: "+name+"\n") {
+			continue
+		}
+		var policy struct {
+			Spec struct {
+				Rules []authPolicyRule `json:"rules"`
+			} `json:"spec"`
+		}
+		if err := yaml.Unmarshal([]byte(doc), &policy); err != nil {
+			t.Fatal(err)
+		}
+		return policy.Spec.Rules
+	}
+	t.Fatalf("AuthorizationPolicy %s is not rendered", name)
+	return nil
+}
+
+// ruleAdmits reports whether the rule lists the principal as a caller.
+func (r authPolicyRule) ruleAdmits(principal string) bool {
+	for _, f := range r.From {
+		if slices.ContainsFunc(f.Source.Principals, func(p string) bool { return strings.HasSuffix(p, principal) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// policy-service refuses its usage count endpoint to every principal but kora-agents. The triggers caller
+// allow-list admits kora-agents to the usage count path only: a rule that lists it beside the blanket
+// callers would let it reach every triggers route.
+func TestChartUsageCountCallers(t *testing.T) {
+	// A request through the kora MCP carries a /run/{run_id} prefix that the services strip, so the deny rule names
+	// the suffix form of each count path as well.
+	for app, name := range map[string]string{"kora-policy-service": "roles", "kora-triggers": "triggers"} {
+		rules := authPolicyRules(t, app+"-usage-counts")
+		want := []string{"/api/v1/internal/usage/*", "*/api/v1/internal/usage/" + name}
+		if len(rules) != 1 || len(rules[0].To) != 1 || !slices.Equal(rules[0].To[0].Operation.Paths, want) {
+			t.Errorf("%s usage count rules = %+v, want one rule on paths %v", app, rules, want)
+			continue
+		}
+		if np := rules[0].From[0].Source.NotPrincipals; len(np) != 1 || !strings.HasSuffix(np[0], "/system/kora-agents") {
+			t.Errorf("%s usage count rule refuses all but %v, want kora-agents", app, np)
+		}
+	}
+
+	const agents = "/system/kora-agents"
+	var scoped bool
+	for _, rule := range authPolicyRules(t, "kora-triggers-callers") {
+		if !rule.ruleAdmits(agents) {
+			continue
+		}
+		if len(rule.To) == 0 {
+			t.Fatalf("a triggers rule admits kora-agents on every path: %+v", rule)
+		}
+		for _, to := range rule.To {
+			if !slices.Equal(to.Operation.Paths, []string{"/api/v1/internal/usage/*"}) {
+				t.Errorf("a triggers rule admits kora-agents on paths %v, want only the usage count path", to.Operation.Paths)
+			}
+		}
+		scoped = true
+	}
+	if !scoped {
+		t.Error("no triggers rule admits kora-agents to the usage count path")
+	}
+}
