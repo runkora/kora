@@ -143,6 +143,26 @@ func claimVTime(t *testing.T, r *PostgresRepository, tenant string) int64 {
 	return v
 }
 
+// waitForClaimStateLock blocks until another session waits on a lock of a statement that names
+// tenant_claim_state, which is the claim or the refund queued behind the transaction the test holds open.
+func waitForClaimStateLock(t *testing.T, r *PostgresRepository) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting bool
+		if err := r.pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%tenant_claim_state%' AND query NOT LIKE '%pg_stat_activity%')`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no statement waited on the tenant's claim state row")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // interleave seeds the tenants' runs so created_at alternates between them, the first tenant first.
 func interleave(t *testing.T, r *PostgresRepository, tenants []claimTenant, each int) {
 	t.Helper()
@@ -281,21 +301,26 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 		tenants[1].id, tenants[0].id); err != nil {
 		t.Fatal(err)
 	}
-	claimedAt := time.Now()
-	runs, err := r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("claim: runs=%d err=%v", len(runs), err)
-	}
 	const stride = 250_000_000
-	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000+stride {
-		t.Fatalf("vtime after the claim = %d, want %d", got, 5_000_000_000+stride)
+	// claimAndRelease claims one run and releases it, and holds the vtime after each.
+	claimAndRelease := func(afterClaim, afterRelease int64) {
+		t.Helper()
+		claimedAt := time.Now()
+		runs, err := r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs)
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("claim: runs=%d err=%v", len(runs), err)
+		}
+		if got := claimVTime(t, r, tenants[0].id); got != afterClaim {
+			t.Fatalf("vtime after the claim = %d, want %d", got, afterClaim)
+		}
+		if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 4); err != nil {
+			t.Fatalf("ReleaseRunClaim: %v", err)
+		}
+		if got := claimVTime(t, r, tenants[0].id); got != afterRelease {
+			t.Fatalf("vtime after the release = %d, want %d", got, afterRelease)
+		}
 	}
-	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 4); err != nil {
-		t.Fatalf("ReleaseRunClaim: %v", err)
-	}
-	if got := claimVTime(t, r, tenants[0].id); got != 5_000_000_000 {
-		t.Fatalf("vtime after the release = %d, want the stride refunded to 5000000000", got)
-	}
+	claimAndRelease(5_000_000_000+stride, 5_000_000_000)
 
 	// A refund never goes below the global clock V.
 	if _, err := r.pool.Exec(ctx, `INSERT INTO tenant_claim_state (tenant_id, vtime) VALUES ('', 100)
@@ -305,19 +330,7 @@ func TestPostgres_ReleaseRunClaimRefundsStride(t *testing.T) {
 	if _, err := r.pool.Exec(ctx, `UPDATE tenant_claim_state SET vtime = 100 WHERE tenant_id = $1`, tenants[0].id); err != nil {
 		t.Fatal(err)
 	}
-	claimedAt = time.Now()
-	if runs, err = r.ClaimPendingRuns(ctx, 1, claimedAt, cfgs); err != nil || len(runs) != 1 {
-		t.Fatalf("second claim: runs=%d err=%v", len(runs), err)
-	}
-	if got := claimVTime(t, r, tenants[0].id); got != 100+stride {
-		t.Fatalf("vtime after the second claim = %d, want %d", got, 100+stride)
-	}
-	if err := r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 4); err != nil {
-		t.Fatal(err)
-	}
-	if got := claimVTime(t, r, tenants[0].id); got != 100 {
-		t.Fatalf("vtime after the refund = %d, want 100", got)
-	}
+	claimAndRelease(100+stride, 100)
 }
 
 // A tenant that returns with a stale low row must not bank credit: the clock V lifts its effective vtime,
@@ -458,20 +471,7 @@ func TestPostgres_ClaimChargeKeepsAConcurrentRefund(t *testing.T) {
 		done <- err
 	}()
 	// The claim has read the old row and now waits on the refund's lock.
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var waiting bool
-		if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%tenant_claim_state%')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the claim never waited on the tenant's row")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForClaimStateLock(t, r)
 	if err := refund.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -519,20 +519,7 @@ func TestPostgres_ReleaseRunClaimAfterAConcurrentRebase(t *testing.T) {
 	go func() {
 		done <- r.ReleaseRunClaim(ctx, runs[0].ID, claimedAt, time.Now().UTC().Add(-time.Second), 1)
 	}()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var waiting bool
-		if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%tenant_claim_state%' AND query NOT LIKE '%pg_stat_activity%')`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the refund never waited on the tenant's row")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitForClaimStateLock(t, r)
 	if err := rebase.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
