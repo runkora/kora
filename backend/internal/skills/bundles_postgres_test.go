@@ -148,13 +148,6 @@ func TestPostgres_DeclaredBundles(t *testing.T) {
 		if err != nil || len(listed) != 1 || listed[0].Name != "gitops" || listed[0].UID != "u1" {
 			t.Errorf("declared = %+v, %v", listed, err)
 		}
-		paths, err := r.BundledPaths(ctx, tenant, "team-skills")
-		if err != nil || !slices.Equal(paths, []string{"skills/docx", "skills/pdf"}) {
-			t.Errorf("bundled paths = %v, %v, want each once", paths, err)
-		}
-		if paths, _ := r.BundledPaths(ctx, "other-"+tenant, "team-skills"); len(paths) != 0 {
-			t.Errorf("another tenant's paths = %v", paths)
-		}
 		slugs, err := r.BundleSlugs(ctx, tenant)
 		if err != nil || !slices.Equal(slugs, []string{"api", "gitops"}) {
 			t.Errorf("slugs = %v, %v", slugs, err)

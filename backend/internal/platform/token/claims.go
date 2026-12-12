@@ -5,6 +5,8 @@
 package token
 
 import (
+	"strings"
+
 	jwt "github.com/golang-jwt/jwt/v5"
 )
 
@@ -88,4 +90,22 @@ type KoraClaims struct {
 	// It is used as the grant principal_id in OPA evaluation, since sub holds
 	// the issuing user's OIDC subject for attribution purposes.
 	PatID string `json:"pat_id,omitempty"`
+}
+
+// AgentSlug is the agent-type slug of an agent principal's signed claims. The
+// agent's SPIFFE identity is spiffe://<trust-domain>/tenant/<namespace>/agent/<slug>;
+// the identity service records the full path as Claims["spiffe_path"] and
+// surfaces the final segment as DisplayName. Both are signed; the path segment
+// wins. "" means no agent slug, which callers treat as a deny.
+func AgentSlug(claims *PlatformClaims) string {
+	if claims == nil {
+		return ""
+	}
+	if sp := claims.Kora.Claims["spiffe_path"]; sp != "" {
+		segs := strings.Split(strings.Trim(sp, "/"), "/")
+		if n := len(segs); n >= 2 && segs[n-2] == "agent" {
+			return segs[n-1]
+		}
+	}
+	return claims.Kora.DisplayName
 }

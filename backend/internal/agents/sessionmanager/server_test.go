@@ -36,7 +36,7 @@ func newBareController(t *testing.T, cfg ControllerConfig) *Controller {
 	t.Helper()
 	logger := logging.NewLoggerWithOutput(io.Discard)
 	// nil registry — these tests never reach registry.Create, so it's safe.
-	return &Controller{logger: logger, cfg: cfg}
+	return &Controller{logger: logger, cfg: cfg, skills: newSkillStore(t.TempDir(), nil, logger)}
 }
 
 // ── unsupported framework error code ──────────────────────────────────────────

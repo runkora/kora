@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
-	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 )
 
 // Bundle skill delivery (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
@@ -26,11 +26,12 @@ type skippedSkill struct {
 var errSkillsRootLink = errors.New("skills root is a symlink")
 
 // writeRunSkills replaces the run's skills root with skills, each in its own
-// folder. Folders are 0700, since the agent and sandbox pods run as the same user;
-// files keep their Marketplace mode, 0755 for an executable and 0644 otherwise. A skill
-// whose name is not one path element, or with a file path outside its folder,
-// is not written; of two skills with one name the first is.
-func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, error) {
+// folder, every file copied from the store with its Marketplace mode, 0755 for
+// an executable and 0644 otherwise. Folders are 0700, since the agent and
+// sandbox pods run as the same user. A skill whose name is not one path
+// element, or with a file path outside its folder, is not written; of two
+// skills with one name the first is.
+func writeRunSkills(workDir string, skills []SessionSkill, store *skillStore) ([]skippedSkill, error) {
 	dir := runfs.SkillsDir(workDir)
 	for _, p := range []string{runfs.ConfigDir(workDir), dir} {
 		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -64,7 +65,7 @@ func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, erro
 	for _, s := range skills {
 		reason := skillRejection(s, written)
 		if reason == "" {
-			reason = writeSkill(root, s)
+			reason = copySkill(root, s, store)
 		}
 		if reason != "" {
 			skipped = append(skipped, skippedSkill{name: s.Name, reason: reason})
@@ -78,7 +79,7 @@ func writeRunSkills(workDir string, skills []SessionSkill) ([]skippedSkill, erro
 // skillRejection is why s cannot be written, or "". It applies the client's
 // SessionSkill.Check rule, which kora-agents also applies before it records a run's skills.
 func skillRejection(s SessionSkill, written map[string]bool) string {
-	if err := (smclient.SessionSkill{Name: s.Name, Files: s.Files}).Check(); err != nil {
+	if err := s.Check(); err != nil {
 		return err.Error()
 	}
 	if written[s.Name] {
@@ -87,23 +88,40 @@ func skillRejection(s SessionSkill, written map[string]bool) string {
 	return ""
 }
 
-// writeSkill writes every file of s under its folder, or returns why it could not.
-func writeSkill(root *os.Root, s SessionSkill) string {
+// copySkill copies every file of s from the store under its folder, through
+// root so no path leaves it, or returns why it could not. Each run gets its
+// own copy, so a run that changes a file changes only its own.
+func copySkill(root *os.Root, s SessionSkill, store *skillStore) string {
 	folder := filepath.Join(skillsClaudeDir, s.Name)
-	for path, content := range s.Files {
-		target := filepath.Join(folder, path)
+	now := time.Now()
+	for _, f := range s.Files {
+		target := filepath.Join(folder, f.Path)
 		if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return errorReason(root.RemoveAll(folder), fmt.Errorf("create folder for %q: %w", path, err))
+			return errorReason(root.RemoveAll(folder), fmt.Errorf("create folder for %q: %w", f.Path, err))
 		}
-		mode := os.FileMode(0o644)
-		if slices.Contains(s.Executable, path) {
-			mode = 0o755
+		src := store.blobPath(f)
+		data, err := os.ReadFile(src)
+		if err == nil && gitblob.SHA(data) != f.SHA {
+			err = fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 		}
-		if err := root.WriteFile(target, []byte(content), mode); err != nil {
-			return errorReason(root.RemoveAll(folder), fmt.Errorf("write %q: %w", path, err))
+		if err == nil {
+			err = root.WriteFile(target, data, fileMode(f))
 		}
+		if err != nil {
+			return errorReason(root.RemoveAll(folder), fmt.Errorf("copy %q: %w", f.Path, err))
+		}
+		// The time of the last copy keeps the file from the store's sweep.
+		_ = os.Chtimes(src, now, now)
 	}
 	return ""
+}
+
+// fileMode is the mode of a skill file in a run folder: its Marketplace mode.
+func fileMode(f SkillFile) os.FileMode {
+	if f.Executable {
+		return 0o755
+	}
+	return 0o644
 }
 
 // errorReason joins a write failure with any failure to remove the partial folder.

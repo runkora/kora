@@ -1,14 +1,17 @@
 package skills
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	ghclient "github.com/runkora/kora/backend/internal/platform/clients/github"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -22,8 +25,15 @@ func crawlNames(l skillList) []string {
 	return out
 }
 
-// A crawl resolves the ref once and reads the tree and every file at that
-// commit. Skills are identified by folder and come back in path order.
+// crawl reads g into a new store for the tenant "example".
+func crawl(t *testing.T, g githubReader, limits Limits) (skillList, error) {
+	t.Helper()
+	return NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, newMemStore(), 0)
+}
+
+// A crawl reads the tree and every file of every skill at the commit, stores
+// them under the tenant by blob SHA, and returns the skills in path order,
+// each file list starting with SKILL.md.
 func TestCrawl(t *testing.T) {
 	g := repo(map[string]string{
 		"SKILL.md":                    skillMD("root", "at the root", ""),
@@ -40,29 +50,364 @@ func TestCrawl(t *testing.T) {
 	})
 	m := testMarketplace(t, "example", "team-skills")
 	m.Ref = "main"
+	store := newMemStore()
 
-	g.treeTag = `W/"tree"`
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m, testSHA, "")
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m, testSHA, store, 0)
 	if err != nil {
 		t.Fatalf("Crawl: %v", err)
 	}
-	if list.SHA != testSHA || list.TreeETag != g.treeTag || list.SkillCount != len(list.Skills) {
-		t.Errorf("SHA %q tree ETag %q count %d, want the commit, the tree's ETag and the skill count", list.SHA, list.TreeETag, list.SkillCount)
+	if list.SHA != testSHA || list.SkillCount != len(list.Skills) {
+		t.Errorf("SHA %q count %d, want the commit and the skill count", list.SHA, list.SkillCount)
 	}
 	if want := []string{"other/pdf=pdf", "skills/Alpha=Alpha", "skills/pdf=pdf", "skills/pdf/nested=nested"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
 	pdf := list.Skills[slices.IndexFunc(list.Skills, func(s skillRecord) bool { return s.Path == "skills/pdf" })]
-	if want := []SkillFileInfo{{Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}; !slices.Equal(pdf.Files, want) {
-		t.Errorf("pdf files = %v, want text files relative to the folder, nested skill's files excluded", pdf.Files)
+	want := []SkillFileInfo{{Path: skillFileName, Size: int64(len(g.files["skills/pdf/SKILL.md"]))}, {Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}
+	if !slices.Equal(infos(pdf.Files), want) {
+		t.Errorf("pdf files = %v, want SKILL.md then text files relative to the folder, nested skill's files excluded", pdf.Files)
+	}
+	if pdf.Files[1].SHA != blobSHA("ref") || pdf.Files[2].SHA != blobSHA("print()") {
+		t.Errorf("pdf files = %v, want each file's blob SHA from the tree", pdf.Files)
 	}
 	if !strings.Contains(pdf.Content, "Use pypdf.") {
 		t.Errorf("content = %q, want the full SKILL.md", pdf.Content)
 	}
-	for _, p := range g.fetchedPaths() {
-		if !strings.HasSuffix(p, "/SKILL.md") {
-			t.Errorf("crawl fetched %s, want only SKILL.md files", p)
+	if got, ok := store.blobs[tenantKey("example", "blob", blobSHA("print()"))]; !ok || got != "print()" {
+		t.Errorf("stored run.py = %q, %v, want it under the tenant's blob key", got, ok)
+	}
+	if slices.Contains(g.fetchedPaths(), "README.md") || slices.Contains(g.fetchedPaths(), "skills/pdf/logo.png") {
+		t.Errorf("fetched %v, want only skill files", g.fetchedPaths())
+	}
+}
+
+// A crawl reads only the files the tenant lacks: a second commit that changes
+// one file reads that one.
+func TestCrawl_ReadsMissingBlobsOnly(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1", "a/two.md": "2"}
+	g := repo(files)
+	m := testMarketplace(t, "example", "m")
+	store := newMemStore()
+	c := NewCrawler(g, testLimits, discard())
+	if _, err := c.Crawl(context.Background(), m, testSHA, store, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(g.fetchedPaths()); got != 3 {
+		t.Fatalf("first crawl read %d files, want 3", got)
+	}
+	files["a/two.md"] = "changed"
+	next := repo(files)
+	list, err := NewCrawler(next, testLimits, discard()).Crawl(context.Background(), m, testSHA, store, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a/two.md"}; !slices.Equal(next.fetchedPaths(), want) {
+		t.Errorf("second crawl read %v, want %v", next.fetchedPaths(), want)
+	}
+	if list.Skills[0].Content != files["a/SKILL.md"] {
+		t.Errorf("content = %q, want SKILL.md read from the store", list.Skills[0].Content)
+	}
+}
+
+// evictingBlobs answers HasBlobs from the store and loses the evict blobs
+// before GetBlobs, as Redis can between the two reads.
+type evictingBlobs struct {
+	*memStore
+	evict map[string]bool
+}
+
+func (e evictingBlobs) GetBlobs(ctx context.Context, tenantID string, files []manifestFile) ([]string, []bool, error) {
+	contents, found, err := e.memStore.GetBlobs(ctx, tenantID, files)
+	for i, f := range files {
+		if e.evict[f.SHA] {
+			contents[i], found[i] = "", false
 		}
+	}
+	return contents, found, err
+}
+
+// A held SKILL.md evicted between the check and the read is read again by its
+// SHA, and its skill stays.
+func TestCrawl_RereadsAnEvictedSkillMD(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"}
+	m := testMarketplace(t, "example", "m")
+	store := newMemStore()
+	if _, err := NewCrawler(repo(files), testLimits, discard()).Crawl(context.Background(), m, testSHA, store, 0); err != nil {
+		t.Fatal(err)
+	}
+	next := repo(files)
+	blobs := evictingBlobs{memStore: store, evict: map[string]bool{blobSHA(files["a/SKILL.md"]): true}}
+	list, err := NewCrawler(next, testLimits, discard()).Crawl(context.Background(), m, testSHA, blobs, 0)
+	if err != nil || len(list.Skills) != 1 || list.Skills[0].Content != files["a/SKILL.md"] {
+		t.Fatalf("crawl = %+v, %v, want the skill with its SKILL.md", list.Skills, err)
+	}
+	if want := []string{"a/SKILL.md"}; !slices.Equal(next.fetchedPaths(), want) {
+		t.Errorf("read %v, want %v", next.fetchedPaths(), want)
+	}
+}
+
+// Another tenant's blobs never satisfy a crawl: each tenant reads its own.
+func TestCrawl_TenantBlobsAreNotShared(t *testing.T) {
+	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"})
+	store := newMemStore()
+	c := NewCrawler(g, testLimits, discard())
+	if _, err := c.Crawl(context.Background(), testMarketplace(t, "tenant-a", "m"), testSHA, store, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Crawl(context.Background(), testMarketplace(t, "tenant-b", "m"), testSHA, store, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(g.fetchedPaths()); got != 4 {
+		t.Errorf("two tenants read %d files, want each to read both", got)
+	}
+}
+
+// More missing files than maxBlobReads are read from one tarball.
+func TestCrawl_ReadsATarballForManyFiles(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}
+	for i := range maxBlobReads {
+		files[fmt.Sprintf("a/f%02d.md", i)] = fmt.Sprint(i)
+	}
+	g := repo(files)
+	store := newMemStore()
+	limits := Limits{FilesPerSkill: 100}
+	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.tarballs != 1 || len(g.fetchedPaths()) != 0 {
+		t.Errorf("tarballs %d, blob reads %d, want one tarball and no blob reads", g.tarballs, len(g.fetchedPaths()))
+	}
+	if len(list.Skills) != 1 || len(list.Skills[0].Files) != maxBlobReads+1 || len(store.blobs) != maxBlobReads+1 {
+		t.Errorf("skills %d, files %d, stored %d, want every file", len(list.Skills), len(list.Skills[0].Files), len(store.blobs))
+	}
+}
+
+// tarGitHub serves a fixed archive in place of the repository's.
+type tarGitHub struct {
+	*fakeGitHub
+	archive func() io.Reader
+}
+
+func (g tarGitHub) GetTarball(_ context.Context, _, _, _, _ string, read func(io.Reader) error) error {
+	return read(g.archive())
+}
+
+// The tarball parser reads only regular entries at a wanted path below the
+// top folder, with the tree's size and blob SHA. A traversal path, a link or
+// an entry at the top level is never read. A wanted file the archive lacks,
+// or holds with other content, as export-ignore, eol and export-subst
+// attributes make it, is read by its SHA instead.
+func TestCrawl_TarballParserLimits(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}
+	for i := range maxBlobReads {
+		files[fmt.Sprintf("a/f%02d.md", i)] = fmt.Sprint(i)
+	}
+	entries := func(edit func(map[string]string)) map[string]string {
+		out := map[string]string{}
+		for p, c := range files {
+			out["top/"+p] = c
+		}
+		edit(out)
+		return out
+	}
+	for name, tc := range map[string]struct {
+		archive func() io.Reader
+		reads   int
+		wantErr error
+	}{
+		"valid with hostile extras": {archive: func() io.Reader {
+			return tarball(entries(func(e map[string]string) {
+				e["top/../a/f00.md"] = "evil"
+				e["a/f01.md"] = "no top folder"
+				e["top/a/unlisted.md"] = "not in the tree"
+			}), []*tar.Header{
+				{Name: "pax_global_header", Typeflag: tar.TypeXGlobalHeader, PAXRecords: map[string]string{"comment": testSHA}},
+				{Name: "top/a/f02.md", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"},
+				{Name: "top/a/f04.md", Typeflag: tar.TypeLink, Linkname: "top/a/f05.md"},
+				{Name: "top/a/f06.md", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3},
+			})
+		}},
+		"missing file": {archive: func() io.Reader {
+			return tarball(entries(func(e map[string]string) { delete(e, "top/a/f03.md") }), nil)
+		}, reads: 1},
+		"oversized entry": {archive: func() io.Reader {
+			return tarball(entries(func(e map[string]string) { e["top/a/f03.md"] = "far longer than the tree says" }), nil)
+		}, reads: 1},
+		"content mismatch": {archive: func() io.Reader {
+			return tarball(entries(func(e map[string]string) { e["top/a/f03.md"] = "x" }), nil)
+		}, reads: 1},
+		"not gzip": {archive: func() io.Reader { return strings.NewReader("plain") }, wantErr: io.ErrUnexpectedEOF},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := tarGitHub{fakeGitHub: repo(files), archive: tc.archive}
+			store := newMemStore()
+			list, err := NewCrawler(g, Limits{FilesPerSkill: 100}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
+			if tc.wantErr == nil {
+				if err != nil || len(list.Skills) != 1 || store.blobs[tenantKey("example", "blob", blobSHA("3"))] != "3" || len(g.fetchedPaths()) != tc.reads {
+					t.Fatalf("Crawl = %v, %v after %d blob reads, want every file, %d read by SHA", list.Skills, err, len(g.fetchedPaths()), tc.reads)
+				}
+				for key, v := range store.blobs {
+					if v == "evil" || v == "no top folder" || v == "not in the tree" {
+						t.Errorf("stored %s = %q from a hostile entry", key, v)
+					}
+				}
+				return
+			}
+			if err == nil || (!errors.Is(err, tc.wantErr) && tc.wantErr != io.ErrUnexpectedEOF) {
+				t.Errorf("Crawl = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// The archive bounds count only the skill files a crawl wants: entries outside
+// the skill folders never trip them, a stream past archiveCeiling times
+// ArchiveBytes is abandoned, and wanted files past ArchiveBytes are too. The
+// files an abandoned archive did not yield are read one by one, up to
+// FallbackReads; past it the crawl fails without reading them.
+func TestCrawl_ArchiveBounds(t *testing.T) {
+	files := map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}
+	for i := range maxBlobReads {
+		files[fmt.Sprintf("a/f%02d.md", i)] = fmt.Sprint(i)
+	}
+	valid := map[string]string{}
+	for p, c := range files {
+		valid["top/"+p] = c
+	}
+	// 1 GiB of zeros outside the skill folders gzips to about 1 MiB.
+	bomb := func() io.Reader {
+		pr, pw := io.Pipe()
+		go func() {
+			zw := gzip.NewWriter(pw)
+			tw := tar.NewWriter(zw)
+			_ = tw.WriteHeader(&tar.Header{Name: "top/zeros", Typeflag: tar.TypeReg, Size: 1 << 30})
+			zero := make([]byte, 1<<20)
+			for range 1 << 10 {
+				if _, err := tw.Write(zero); err != nil {
+					break
+				}
+			}
+			_ = pw.CloseWithError(errors.New("abandoned"))
+		}()
+		return pr
+	}
+	padding := func() io.Reader {
+		extra := make([]*tar.Header, maxArchiveEntries+1)
+		for i := range extra {
+			extra[i] = &tar.Header{Name: fmt.Sprintf("top/pad/%d", i), Typeflag: tar.TypeReg}
+		}
+		return tarball(valid, extra)
+	}
+	// Empty entries outside the skill folders, past the cap on every entry.
+	flood := func() io.Reader {
+		extra := make([]*tar.Header, maxArchiveEntries*archiveCeiling+1)
+		for i := range extra {
+			extra[i] = &tar.Header{Name: "top/pad", Typeflag: tar.TypeReg}
+		}
+		return tarball(valid, extra)
+	}
+	for _, tc := range []struct {
+		name          string
+		archive       func() io.Reader
+		archiveBytes  int64
+		fallbackReads int
+		reads         int
+		wantErr       error
+	}{
+		{name: "padding past the entry bound", archive: padding, archiveBytes: 64 << 20, fallbackReads: 100},
+		{name: "entry flood with no byte bound", archive: flood, fallbackReads: 100, reads: maxBlobReads + 1},
+		{name: "decompression bomb", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 100, reads: maxBlobReads + 1},
+		{name: "skill files past ArchiveBytes", archive: func() io.Reader { return tarball(valid, nil) }, archiveBytes: 1, fallbackReads: 100, reads: maxBlobReads + 1},
+		{name: "fallback past FallbackReads", archive: bomb, archiveBytes: 1 << 20, fallbackReads: 10, wantErr: errArchiveLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := tarGitHub{fakeGitHub: repo(files), archive: tc.archive}
+			limits := Limits{FilesPerSkill: 100, ArchiveBytes: tc.archiveBytes, FallbackReads: tc.fallbackReads}
+			list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, newMemStore(), 0)
+			if got := len(g.fetchedPaths()); got != tc.reads {
+				t.Errorf("blob reads = %d, want %d", got, tc.reads)
+			}
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Errorf("Crawl = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || len(list.Skills) != 1 || len(list.Skills[0].Files) != maxBlobReads+1 {
+				t.Errorf("Crawl = %v, %v, want every file", list.Skills, err)
+			}
+		})
+	}
+}
+
+// slowTreeGitHub holds every tree read of the repository "slow" until release.
+type slowTreeGitHub struct {
+	*fakeGitHub
+	entered, release chan struct{}
+}
+
+func (g slowTreeGitHub) GetTree(ctx context.Context, token, owner, repo, sha, etag string) ([]ghclient.TreeEntry, string, error) {
+	if repo == "slow" {
+		g.entered <- struct{}{}
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return nil, "", ctx.Err()
+		}
+	}
+	return g.fakeGitHub.GetTree(ctx, token, owner, repo, sha, etag)
+}
+
+// A tenant whose crawl holds its slot makes its own next crawl wait, while
+// another tenant's crawl runs.
+func TestCrawl_TenantIngestSlots(t *testing.T) {
+	g := slowTreeGitHub{fakeGitHub: repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	c := NewCrawler(g, testLimits, discard())
+	slow := testMarketplace(t, "tenant-a", "slow")
+	slow.Repo = "slow"
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Crawl(context.Background(), slow, testSHA, newMemStore(), 0)
+		done <- err
+	}()
+	<-g.entered
+
+	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.Crawl(waiting, testMarketplace(t, "tenant-a", "m"), testSHA, newMemStore(), 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("tenant-a's second crawl = %v, want it to wait for the slot", err)
+	}
+	if _, err := c.Crawl(context.Background(), testMarketplace(t, "tenant-b", "m"), testSHA, newMemStore(), 0); err != nil {
+		t.Errorf("tenant-b's crawl = %v, want it to run while tenant-a waits", err)
+	}
+	close(g.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The stream ceiling holds with no archiveBytes and never overflows.
+func TestStreamCeiling(t *testing.T) {
+	for in, want := range map[int64]int64{0: maxArchiveStream, 1 << 20: archiveCeiling << 20, 1 << 62: maxArchiveStream} {
+		if got := streamCeiling(in); got != want {
+			t.Errorf("streamCeiling(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+// A commit whose files pass the tenant's budget is refused before any is read.
+func TestCrawl_TenantBudget(t *testing.T) {
+	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"})
+	size := int64(len(g.files["a/SKILL.md"]) + 1)
+	c := NewCrawler(g, testLimits, discard())
+	m := testMarketplace(t, "example", "m")
+	if _, err := c.Crawl(context.Background(), m, testSHA, newMemStore(), size-1); !errors.Is(err, errTenantBudget) || len(g.fetchedPaths()) != 0 {
+		t.Errorf("over budget = %v after %d reads, want errTenantBudget and none", err, len(g.fetchedPaths()))
+	}
+	list, err := c.Crawl(context.Background(), m, testSHA, newMemStore(), size)
+	if err != nil || list.Bytes != size {
+		t.Errorf("within budget = %d bytes, %v, want %d", list.Bytes, err, size)
 	}
 }
 
@@ -80,10 +425,6 @@ func TestResolveCommit(t *testing.T) {
 	if _, _, err := c.ResolveCommit(context.Background(), m, etag); !errors.Is(err, ghclient.ErrNotModified) {
 		t.Errorf("ResolveCommit with the current ETag = %v, want ErrNotModified", err)
 	}
-	g.treeTag = `"t1"`
-	if _, err := c.Crawl(context.Background(), m, testSHA, `"t1"`); !errors.Is(err, ghclient.ErrNotModified) || len(g.fetchedPaths()) != 0 {
-		t.Errorf("Crawl with the current tree ETag = %v after %d fetches, want ErrNotModified and none", err, len(g.fetchedPaths()))
-	}
 }
 
 func TestCrawl_Limits(t *testing.T) {
@@ -98,17 +439,15 @@ func TestCrawl_Limits(t *testing.T) {
 		"c/SKILL.md":   skillMD("c", "C.", ""),
 		"big/SKILL.md": skillMD("big", "Big.", big),
 	})
-	limits := Limits{SkillsPerMarketplace: 2, FilesPerSkill: 2, BytesPerFile: 1000}
-
-	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, Limits{SkillsPerMarketplace: 2, FilesPerSkill: 2, BytesPerFile: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"a=a", "b=b"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want the first two folders; big skipped for size", crawlNames(list))
 	}
-	if want := []SkillFileInfo{{Path: "one.md", Size: 1}, {Path: "three.md", Size: 1}}; !slices.Equal(list.Skills[0].Files, want) {
-		t.Errorf("files = %v, want two, huge.md skipped for size", list.Skills[0].Files)
+	if want := []string{skillFileName, "one.md", "three.md"}; !slices.Equal(paths(list.Skills[0].Files), want) {
+		t.Errorf("files = %v, want SKILL.md and two, huge.md skipped for size", list.Skills[0].Files)
 	}
 	if slices.Contains(g.fetchedPaths(), "big/SKILL.md") {
 		t.Error("an oversized SKILL.md was fetched")
@@ -126,20 +465,19 @@ func TestCrawl_SkillMdBudgetAndNoCap(t *testing.T) {
 		"a/two.md":   "2",
 	})
 	budget := int64(len(g.files["a/SKILL.md"]) + len(g.files["c/SKILL.md"]))
-	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: budget}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, Limits{SkillMdBytesPerMarketplace: budget})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"a=a", "c=c"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v: b passes the budget, c still fits", crawlNames(list), want)
 	}
-	if len(list.Skills[0].Files) != 2 {
-		t.Errorf("files = %v, want both with no file cap", list.Skills[0].Files)
+	if len(list.Skills[0].Files) != 3 {
+		t.Errorf("files = %v, want SKILL.md and both with no file cap", list.Skills[0].Files)
 	}
 }
 
-// A symbolic link is never read: its tree size is the link path, while the
-// contents API returns the target.
+// A symbolic link is never read: its tree size is the link path.
 func TestCrawl_SkipsSymlinks(t *testing.T) {
 	g := repo(map[string]string{
 		"real/SKILL.md": skillMD("real", "Real.", ""),
@@ -155,14 +493,14 @@ func TestCrawl_SkipsSymlinks(t *testing.T) {
 		}
 	}
 	var logs bytes.Buffer
-	list, err := NewCrawler(g, testLimits, logging.NewLoggerWithOutput(&logs)).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := NewCrawler(g, testLimits, logging.NewLoggerWithOutput(&logs)).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, newMemStore(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"real=real"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
-	if want := []SkillFileInfo{{Path: "notes.md", Size: 5}}; !slices.Equal(list.Skills[0].Files, want) {
+	if want := []string{skillFileName, "notes.md"}; !slices.Equal(paths(list.Skills[0].Files), want) {
 		t.Errorf("files = %v, want the symlinked file left out", list.Skills[0].Files)
 	}
 	if slices.Contains(g.fetchedPaths(), "link/SKILL.md") || !strings.Contains(logs.String(), "SKILL.md is a symbolic link") {
@@ -170,35 +508,22 @@ func TestCrawl_SkipsSymlinks(t *testing.T) {
 	}
 }
 
-// A failed fetch is retried once, except a missing file or a rate limit.
-func TestCrawl_RetriesAFailedFetchOnce(t *testing.T) {
-	g := repo(map[string]string{
-		"flaky/SKILL.md":   skillMD("flaky", "F.", ""),
-		"missing/SKILL.md": skillMD("missing", "M.", ""),
-	})
-	g.failOnce = map[string]error{
-		"flaky/SKILL.md":   ghclient.ErrUnexpectedStatus,
-		"missing/SKILL.md": ghclient.ErrNotFound,
+// A failed read fails the crawl, and the next crawl reads only what the
+// failed one did not store.
+func TestCrawl_FailedReadFailsTheCrawl(t *testing.T) {
+	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "a/one.md": "1"})
+	g.failOnce = map[string]error{"a/one.md": ghclient.ErrUnavailable}
+	m := testMarketplace(t, "example", "m")
+	store := newMemStore()
+	c := NewCrawler(g, testLimits, discard())
+	if _, err := c.Crawl(context.Background(), m, testSHA, store, 0); !errors.Is(err, ghclient.ErrUnavailable) {
+		t.Fatalf("Crawl = %v, want ErrUnavailable", err)
 	}
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
-	if err != nil {
+	if _, err := c.Crawl(context.Background(), m, testSHA, store, 0); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"flaky=flaky"}; !slices.Equal(crawlNames(list), want) {
-		t.Errorf("skills = %v, want %v: flaky retried, missing not", crawlNames(list), want)
-	}
-	count := map[string]int{}
-	for _, p := range g.fetchedPaths() {
-		count[p]++
-	}
-	if count["flaky/SKILL.md"] != 2 || count["missing/SKILL.md"] != 1 {
-		t.Errorf("fetches = %v, want flaky twice and missing once", count)
-	}
-
-	g = repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})
-	g.failOnce = map[string]error{"a/SKILL.md": fmt.Errorf("%w: %w", ghclient.ErrUnavailable, ghclient.ErrRateLimited)}
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, ""); !errors.Is(err, ghclient.ErrRateLimited) || len(g.fetchedPaths()) != 1 {
-		t.Errorf("rate limit = %v after %d fetches, want no retry", err, len(g.fetchedPaths()))
+	if count := len(g.fetchedPaths()); count > 3 {
+		t.Errorf("fetches = %v, want the stored SKILL.md not read again", g.fetchedPaths())
 	}
 }
 
@@ -212,42 +537,50 @@ func TestCrawl_SkippedNestedSkillKeepsItsFiles(t *testing.T) {
 	})
 	limits := testLimits
 	limits.SkillsPerMarketplace = 1
-	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"skills/a=a"}; !slices.Equal(crawlNames(list), want) {
 		t.Fatalf("skills = %v, want %v", crawlNames(list), want)
 	}
-	if want := []SkillFileInfo{{Path: "notes.md", Size: 7}}; !slices.Equal(list.Skills[0].Files, want) {
+	if want := []string{skillFileName, "notes.md"}; !slices.Equal(paths(list.Skills[0].Files), want) {
 		t.Errorf("files = %v, want %v: b's file must not reach a", list.Skills[0].Files, want)
 	}
 }
 
-// Content that is not text is the same on every crawl, so it does not make
-// the list partial. A failed download does.
-func TestCrawl_PartialOnlyForDownloadsThatMayPass(t *testing.T) {
+// Content that is not UTF-8 text is left out: a SKILL.md skips its skill, a
+// supporting file is dropped from the manifest. Neither is stored.
+func TestCrawl_LeavesOutContentThatIsNotText(t *testing.T) {
 	g := repo(map[string]string{
-		"a/SKILL.md": skillMD("a", "A.", ""),
-		"b/SKILL.md": "---\nname: b\n\x00",
+		"a/SKILL.md":   skillMD("a", "A.", ""),
+		"a/data.json":  "\x00\x01",
+		"a/notes.md":   "notes",
+		"b/SKILL.md":   "---\nname: b\n\x00",
+		"b/readme.txt": "b",
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
-	if err != nil || list.Partial {
-		t.Errorf("binary SKILL.md = partial %v, %v, want a complete list", list.Partial, err)
+	store := newMemStore()
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
-	g = repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "b/SKILL.md": skillMD("b", "B.", "")})
-	g.failOnce = map[string]error{"b/SKILL.md": ghclient.ErrNotFound}
-	if list, err = NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, ""); err != nil || !list.Partial {
-		t.Errorf("failed download = partial %v, %v, want partial", list.Partial, err)
+	if want := []string{"a=a"}; !slices.Equal(crawlNames(list), want) {
+		t.Errorf("skills = %v, want %v", crawlNames(list), want)
+	}
+	if want := []string{skillFileName, "notes.md"}; !slices.Equal(paths(list.Skills[0].Files), want) {
+		t.Errorf("files = %v, want %v", list.Skills[0].Files, want)
+	}
+	if _, ok := store.blobs[tenantKey("example", "blob", blobSHA("\x00\x01"))]; ok {
+		t.Error("binary content was stored")
 	}
 }
 
-// An outage aborts the crawl; a broken skill is only skipped.
+// An outage aborts the crawl.
 func TestCrawl_Errors(t *testing.T) {
 	m := testMarketplace(t, "example", "m")
 	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})
 	g.fetchErr = ghclient.ErrUnavailable
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m, testSHA, ""); !errors.Is(err, ghclient.ErrUnavailable) {
+	if _, err := crawl(t, g, testLimits); !errors.Is(err, ghclient.ErrUnavailable) {
 		t.Errorf("Crawl = %v, want ErrUnavailable", err)
 	}
 
@@ -258,32 +591,64 @@ func TestCrawl_Errors(t *testing.T) {
 	}
 
 	noKey := &Marketplace{TenantID: "example", Marketplace: m.Marketplace}
-	if _, err := NewCrawler(repo(nil), testLimits, discard()).Crawl(context.Background(), noKey, testSHA, ""); !errors.Is(err, ErrCredentialUnavailable) {
+	if _, err := NewCrawler(repo(nil), testLimits, discard()).Crawl(context.Background(), noKey, testSHA, newMemStore(), 0); !errors.Is(err, ErrCredentialUnavailable) {
 		t.Errorf("Crawl without a key = %v, want ErrCredentialUnavailable", err)
 	}
 }
 
-// A skill is read whole at the commit. A file that is missing, not text, or
-// longer than its tree size is left out; an outage fails the read.
-func TestFetchSkill(t *testing.T) {
-	g := repo(map[string]string{
-		"skills/pdf/SKILL.md": "body", "skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01",
-		"skills/pdf/long.md": "longer than the tree says",
-	})
+// A blob is read by SHA, and content that does not hash to it is refused.
+func TestFetchBlob(t *testing.T) {
+	g := repo(map[string]string{"skills/pdf/a.md": "a"})
 	c := NewCrawler(g, testLimits, discard())
 	m := testMarketplace(t, "example", "m")
-	skill := indexedSkill{SkillSummary: SkillSummary{Path: "skills/pdf"}, Size: 4, Files: []SkillFileInfo{
-		{Path: "a.md", Size: 1}, {Path: "bin.json", Size: 2}, {Path: "long.md", Size: 4}, {Path: "gone.md", Size: 1},
-	}}
-
-	got, err := c.FetchSkill(context.Background(), m, testSHA, skill)
-	if err != nil || got.Content != "body" || !maps.Equal(got.Files, map[string]string{"a.md": "a"}) || got.Skill.Path != "skills/pdf" {
-		t.Errorf("FetchSkill = %+v, %v, want SKILL.md and a.md only", got, err)
+	f := manifestFile{SkillFileInfo: SkillFileInfo{Path: "a.md", Size: 1}, SHA: blobSHA("a")}
+	if got, err := c.FetchBlob(context.Background(), m, f); err != nil || string(got) != "a" {
+		t.Errorf("FetchBlob = %q, %v", got, err)
+	}
+	g.files["skills/pdf/a.md"] = "b"
+	if _, err := c.FetchBlob(context.Background(), m, manifestFile{SkillFileInfo: f.SkillFileInfo, SHA: blobSHA("b") + "0"}); !errors.Is(err, ghclient.ErrNotFound) {
+		t.Errorf("FetchBlob of an unknown SHA = %v, want ErrNotFound", err)
 	}
 	g.fetchErr = ghclient.ErrUnavailable
-	if _, err := c.FetchSkill(context.Background(), m, testSHA, skill); !errors.Is(err, ghclient.ErrUnavailable) {
-		t.Errorf("FetchSkill during an outage = %v, want ErrUnavailable", err)
+	if _, err := c.FetchBlob(context.Background(), m, f); !errors.Is(err, ghclient.ErrUnavailable) {
+		t.Errorf("FetchBlob during an outage = %v, want ErrUnavailable", err)
 	}
+}
+
+// mismatchGitHub answers every blob read with other content.
+type mismatchGitHub struct{ *fakeGitHub }
+
+func (mismatchGitHub) GetBlob(context.Context, string, string, string, string, int64) ([]byte, error) {
+	return []byte("x"), nil
+}
+
+func TestCrawl_RefusesABlobThatDoesNotMatchItsSHA(t *testing.T) {
+	g := mismatchGitHub{repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})}
+	if _, err := crawl(t, g, testLimits); !errors.Is(err, errBlobMismatch) {
+		t.Errorf("Crawl = %v, want errBlobMismatch", err)
+	}
+	f := manifestFile{SkillFileInfo: SkillFileInfo{Size: 1}, SHA: blobSHA("a")}
+	if _, err := NewCrawler(g, testLimits, discard()).FetchBlob(context.Background(), testMarketplace(t, "example", "m"), f); !errors.Is(err, errBlobMismatch) {
+		t.Errorf("FetchBlob = %v, want errBlobMismatch", err)
+	}
+}
+
+// infos drops the blob SHAs of files.
+func infos(files []manifestFile) []SkillFileInfo {
+	out := make([]SkillFileInfo, len(files))
+	for i, f := range files {
+		out[i] = f.SkillFileInfo
+	}
+	return out
+}
+
+// paths lists the paths of files.
+func paths(files []manifestFile) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = f.Path
+	}
+	return out
 }
 
 func TestIsTextPath(t *testing.T) {
@@ -303,7 +668,7 @@ func TestCrawl_DedupesSkillsAcrossRoots(t *testing.T) {
 		".agents/skills/pdf/SKILL.md": skillMD("pdf", "From agents.", ""),
 		".claude/skills/pdf/SKILL.md": skillMD("pdf", "From claude, differs.", "more"),
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, testLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +689,7 @@ func TestCrawl_DedupeSkillsRootAgainstDotFolder(t *testing.T) {
 		".claude/skills/pdf/SKILL.md": skillMD("pdf", "Claude.", ""),
 		"other/pdf/SKILL.md":          skillMD("pdf", "Other.", ""),
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, testLimits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +705,7 @@ func TestCrawl_DuplicatesDoNotCountTowardLimit(t *testing.T) {
 		".claude/skills/a/SKILL.md": skillMD("a", "A.", ""),
 		"skills/b/SKILL.md":         skillMD("b", "B.", ""),
 	})
-	list, err := NewCrawler(g, Limits{SkillsPerMarketplace: 2}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, Limits{SkillsPerMarketplace: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +723,7 @@ func TestCrawl_DedupeOnlyKeptCopiesUnderSkillsRoots(t *testing.T) {
 		".agents/skills/big/SKILL.md": skillMD("big", "Big.", strings.Repeat("x", 200)),
 		".claude/skills/big/SKILL.md": skillMD("big", "Small.", ""),
 	})
-	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: 150}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
+	list, err := crawl(t, g, Limits{SkillMdBytesPerMarketplace: 150})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,9 +19,9 @@ const (
 // ReservedRoleNames lists every reserved role in the order the roles API shows them.
 var ReservedRoleNames = []string{PlatformAdminRole, ViewerRole, UserRole, BuilderRole, OperatorRole, FinOpsRole}
 
-// Each tier holds the tier below it. Model, connection and MCP tool scopes
-// stay out: tenants add those as their own roles. egress:connect lets an
-// operator give the autonomous agents they create open internet access.
+// Each tier holds the tier below it. Model, connection, MCP tool and skill
+// bundle scopes stay out: tenants add those as their own roles. egress:connect
+// lets an operator give the autonomous agents they create open internet access.
 var (
 	viewerScopes = []string{
 		"agents:types:read",

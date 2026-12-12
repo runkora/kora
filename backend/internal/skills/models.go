@@ -74,55 +74,49 @@ type SkillFileContent struct {
 type marketplaceHead struct {
 	Source string `json:"source"`
 	SHA    string `json:"sha"`
-	// SyncedAt is when the commit was last read or confirmed unchanged.
-	SyncedAt time.Time `json:"syncedAt"`
-	// Limits are the crawl limits the commit was read with. Partial marks a
-	// SKILL.md whose download failed; a limit skip is not partial, since other
-	// limits already force a crawl.
+	// SyncedAt is when the commit was last read or confirmed unchanged, and
+	// CrawledAt when it was last read, which names the crawl in memory.
+	SyncedAt  time.Time `json:"syncedAt"`
+	CrawledAt time.Time `json:"crawledAt"`
+	// Limits are the crawl limits the commit was read with.
 	Limits     Limits `json:"limits"`
-	Partial    bool   `json:"partial,omitempty"`
 	SkillCount int    `json:"skillCount"`
-	// RefETag and TreeETag make the next check conditional, so an unchanged
-	// Marketplace costs a 304.
-	RefETag  string `json:"refETag,omitempty"`
-	TreeETag string `json:"treeETag,omitempty"`
+	// Bytes is the size of the commit's distinct skill files, which count
+	// against the tenant's bytesPerTenant.
+	Bytes int64 `json:"bytes"`
+	// RefETag makes the next check conditional, so an unchanged Marketplace
+	// costs a 304.
+	RefETag string `json:"refETag,omitempty"`
+	// RefreshedAt is when the commit's content keys were last given a full TTL.
+	RefreshedAt time.Time `json:"refreshedAt"`
 }
 
 // skillList is one crawl of a Marketplace, before it is split into the
-// cache's head, index and search entries.
+// cache's head, summaries, bodies and manifests.
 type skillList struct {
 	marketplaceHead
 	Skills []skillRecord
 }
 
-// indexedSkill is one skill in a Marketplace's index: its list fields, the
-// size of its SKILL.md and its supporting files, without content.
-type indexedSkill struct {
-	SkillSummary
-	Size  int64           `json:"size"`
-	Files []SkillFileInfo `json:"files,omitempty"`
+// skillManifest is one skill at one commit as cached in Redis: its files,
+// SKILL.md first, each stored under its Git blob.
+type skillManifest struct {
+	Files []manifestFile `json:"files"`
 }
 
-// bytes is the size of every file of the skill, an estimate of its cached size.
-func (s indexedSkill) bytes() int64 {
-	n := s.Size
-	for _, f := range s.Files {
+// size is the bytes of the skill's files, SKILL.md included.
+func (m skillManifest) size() int64 {
+	var n int64
+	for _, f := range m.Files {
 		n += f.Size
 	}
 	return n
 }
 
-// skillContent is every file of one skill at one commit, as cached in Redis.
-// Files holds each supporting file by path; one that is not text or is over
-// its size is absent. Limits are the crawl limits of the index it was read
-// from, so a crawl of the same commit under other limits reads it again.
-type skillContent struct {
-	Limits  Limits            `json:"limits"`
-	Skill   indexedSkill      `json:"skill"`
-	Content string            `json:"content"`
-	Files   map[string]string `json:"files,omitempty"`
-	// Bundled marks an entry charged to the bundle budget rather than the browse budget.
-	Bundled bool `json:"bundled,omitempty"`
+// manifestFile is one file of a skill and the Git blob that holds its content.
+type manifestFile struct {
+	SkillFileInfo
+	SHA string `json:"sha"`
 }
 
 // SkillFileInfo is one supporting file of a skill, its path relative to the
@@ -135,8 +129,7 @@ type SkillFileInfo struct {
 }
 
 // skillRecord is one crawled skill. Content is the full SKILL.md, used for the
-// index and search. Files are the supporting files, fetched with the skill on
-// first request.
+// manifest and search. Files are the supporting files, fetched on first use.
 type skillRecord struct {
 	Path        string   `json:"path"`
 	Name        string   `json:"name"`
@@ -148,8 +141,8 @@ type skillRecord struct {
 	ManualOnly  bool     `json:"manualOnly,omitempty"`
 	Content     string   `json:"content"`
 	// BodyStart is where the text after the frontmatter starts in Content.
-	BodyStart int             `json:"bodyStart"`
-	Files     []SkillFileInfo `json:"files,omitempty"`
+	BodyStart int            `json:"bodyStart"`
+	Files     []manifestFile `json:"files,omitempty"`
 }
 
 // crawlFailure is a failed crawl as cached in Redis.
@@ -161,4 +154,6 @@ type crawlFailure struct {
 	// Transient marks an outage, timeout or rate limit, during which a stale
 	// list may still be served.
 	Transient bool `json:"transient,omitempty"`
+	// OverBudget marks a commit past the tenant's skill storage budget.
+	OverBudget bool `json:"overBudget,omitempty"`
 }

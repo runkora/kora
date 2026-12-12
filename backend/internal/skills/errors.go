@@ -25,6 +25,10 @@ var (
 	// ErrGitHubFailure means GitHub could not serve the request (502).
 	ErrGitHubFailure = errors.New("github failure")
 
+	// ErrMarketplaceTooLarge means the Marketplace's commit would take the
+	// tenant past its skill storage budget (507).
+	ErrMarketplaceTooLarge = errors.New("marketplace exceeds the tenant's skill storage budget")
+
 	// ErrInvalidPage means offset or limit is not a valid number (400).
 	ErrInvalidPage = errors.New("invalid offset or limit")
 

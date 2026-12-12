@@ -2,11 +2,17 @@ package skills
 
 import (
 	"context"
-	"maps"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
 // The run resolution API (docs/adr/2026-11-26-skill-bundles.md, Decision 5).
@@ -26,7 +32,7 @@ type RunSkillsRequest struct {
 }
 
 // RunSkillsResponse lists each bundle of the request that exists, with its
-// skills, and each distinct skill once with its content.
+// skills, and each distinct skill once with its manifest.
 type RunSkillsResponse struct {
 	Bundles []RunBundle `json:"bundles"`
 	Skills  []RunSkill  `json:"skills"`
@@ -39,27 +45,35 @@ type RunBundle struct {
 	Skills []SkillRef `json:"skills"`
 }
 
-// RunSkill is one skill a run starts with. Files maps each path in the skill
-// folder to its content, SKILL.md included, and Executable lists the paths
-// with mode 100755. A skill not delivered carries Error and no files.
+// RunSkill is one skill a run starts with. Files is its manifest: each file of
+// the skill folder, SKILL.md first, with its size, mode and Git blob SHA. A
+// skill not delivered carries Error and no files.
 type RunSkill struct {
-	Marketplace string            `json:"marketplace"`
-	Path        string            `json:"path"`
-	Name        string            `json:"name,omitempty"`
-	Commit      string            `json:"commit,omitempty"`
-	Bundles     []string          `json:"bundles"`
-	Files       map[string]string `json:"files,omitempty"`
-	Executable  []string          `json:"executable,omitempty"`
-	Error       string            `json:"error,omitempty"`
+	Marketplace string         `json:"marketplace"`
+	Path        string         `json:"path"`
+	Name        string         `json:"name,omitempty"`
+	Commit      string         `json:"commit,omitempty"`
+	Bundles     []string       `json:"bundles"`
+	Files       []manifestFile `json:"files,omitempty"`
+	Error       string         `json:"error,omitempty"`
 }
 
-// size is the uncompressed bytes of the skill's files.
-func (s RunSkill) size() int64 {
-	var n int64
-	for _, body := range s.Files {
-		n += int64(len(body))
+// ServeRun resolves the bundles of a run and passes the result to write within
+// one of runResolutions slots, so the response is held in memory by at most
+// that many requests at once.
+func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error {
+	if s.runSlots != nil {
+		if err := s.runSlots.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer s.runSlots.Release(1)
 	}
-	return n
+	out, err := s.ResolveRun(ctx, tenantID, slugs)
+	if err != nil {
+		return err
+	}
+	write(out)
+	return nil
 }
 
 // ResolveRun resolves the bundles of a run to their skills. A missing bundle,
@@ -86,11 +100,10 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 			holders[ref] = append(holders[ref], b.Slug)
 		}
 	}
-	resolved, err := s.catalog.resolveRun(ctx, tenantID, refs)
+	resolved, err := s.catalog.resolveRun(ctx, tenantID, refs, s.runs.SkillBytes)
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
-	s.capRunSkills(refs, resolved)
 	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
 	for _, ref := range refs {
 		if skill, ok := resolved[ref]; ok {
@@ -110,31 +123,30 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 	return out, nil
 }
 
-// capRunSkills marks too_large each skill, in refs order, that would take the run past runSkillBytes.
-func (s *BundleService) capRunSkills(refs []SkillRef, resolved map[SkillRef]RunSkill) {
-	var total int64
-	for _, ref := range refs {
-		skill, ok := resolved[ref]
-		if !ok || skill.Error != "" {
-			continue
-		}
-		if size := skill.size(); over(total+size, s.runSkillBytes) {
-			skill.Files, skill.Executable, skill.Error = nil, nil, skillTooLarge
-			resolved[ref] = skill
-		} else {
-			total += size
-		}
-	}
-}
+// errManifestMissing is a skill whose manifest was evicted before its commit's summaries.
+var errManifestMissing = errors.New("skill manifest not cached")
 
 // resolveRun reads every file of each ref at its Marketplace's served commit,
-// from the cache or else from GitHub. A ref whose Marketplace or own read fails
-// is marked marketplace_unavailable or skill_unavailable. Redis failing fails the call.
-func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]RunSkill, error) {
+// from the cache or else from GitHub. A ref whose Marketplace or own read
+// fails is marked marketplace_unavailable or skill_unavailable. Sizes come from
+// the manifests, so a ref that would take the run past limit bytes, in refs
+// order, is too_large before any file is read. Redis failing fails the call.
+func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillRef, limit int64) (map[SkillRef]RunSkill, error) {
 	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
-	indexes, errs := s.readIndexes(ctx, ms, false)
+	indexes, errs := s.readIndexes(ctx, ms)
 	out := make(map[SkillRef]RunSkill, len(refs))
+	manifests := make(map[SkillRef]*skillManifest, len(refs))
 	for i, m := range ms {
+		var paths []string
+		var got []*skillManifest
+		if errs[i] == nil {
+			for _, ref := range byMarketplace[m.Slug] {
+				if _, ok := indexes[i].cat.find(ref.Path); ok {
+					paths = append(paths, ref.Path)
+				}
+			}
+			indexes[i], got, errs[i] = s.readManifests(ctx, m, indexes[i], paths)
+		}
 		if err := errs[i]; err != nil {
 			if !isMarketplaceFailure(err) {
 				return nil, err
@@ -144,51 +156,223 @@ func (s *Service) resolveRun(ctx context.Context, tenantID string, refs []SkillR
 			}
 			continue
 		}
-		head := indexes[i].head
-		for _, indexed := range indexes[i].index {
-			ref := SkillRef{Marketplace: m.Slug, Path: indexed.Path}
-			if !slices.Contains(byMarketplace[m.Slug], ref) {
-				continue
-			}
-			content, err := s.bundledContent(ctx, m, head, indexed)
-			switch {
-			case err != nil && !isMarketplaceFailure(err):
-				return nil, err
-			case err != nil:
-				s.logBundleFailure(ctx, "failed to read a skill for a run", m, indexed.Path, err)
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Error: skillUnavailable}
-			default:
-				files := map[string]string{skillFileName: content.Content}
-				maps.Copy(files, content.Files)
-				var executable []string
-				for _, f := range content.Skill.Files {
-					if _, ok := files[f.Path]; ok && f.Executable {
-						executable = append(executable, f.Path)
-					}
-				}
-				out[ref] = RunSkill{Marketplace: m.Slug, Path: indexed.Path, Name: indexed.Name, Commit: head.SHA, Files: files, Executable: executable}
-			}
+		for j, p := range paths {
+			ref := SkillRef{Marketplace: m.Slug, Path: p}
+			summary, _ := indexes[i].cat.find(p)
+			out[ref] = RunSkill{Marketplace: m.Slug, Path: p, Name: summary.Name, Commit: indexes[i].head.SHA}
+			manifests[ref] = got[j]
+		}
+	}
+
+	s.capRun(ctx, tenantID, refs, manifests, limit, out)
+	for ref, skill := range out {
+		if skill.Error == "" {
+			skill.Files = manifests[ref].Files
+			out[ref] = skill
 		}
 	}
 	return out, nil
 }
 
-// bundledContent is every file of a bundled skill at head, from the cache or a
-// shared fill against the bundle budget.
-func (s *Service) bundledContent(ctx context.Context, m *Marketplace, head marketplaceHead, skill indexedSkill) (skillContent, error) {
-	cached, ok, err := s.cache.GetSkill(ctx, m, head.SHA, skill.Path)
+// capRun marks, in refs order, each resolved skill whose manifest is missing
+// skill_unavailable and each that would take the run past limit bytes too_large.
+func (s *Service) capRun(ctx context.Context, tenantID string, refs []SkillRef, manifests map[SkillRef]*skillManifest, limit int64, out map[SkillRef]RunSkill) {
+	var total int64
+	for _, ref := range refs {
+		skill, ok := out[ref]
+		if !ok || skill.Error != "" {
+			continue
+		}
+		switch man := manifests[ref]; {
+		case man == nil:
+			s.logger.Warn(ctx, "failed to read a skill for a run", logging.Field{Key: "tenant", Value: tenantID},
+				logging.Field{Key: "marketplace", Value: ref.Marketplace}, logging.Field{Key: "path", Value: ref.Path},
+				logging.Field{Key: "error", Value: errManifestMissing.Error()})
+			skill.Commit, skill.Error = "", skillUnavailable
+		case over(total+man.size(), limit):
+			skill.Commit, skill.Error = "", skillTooLarge
+		default:
+			total += man.size()
+			continue
+		}
+		out[ref] = skill
+	}
+}
+
+// BlobsRequest is the body of POST /internal/v1/blobs: the bundles a run
+// starts with and, per skill of them, the commit and folder its manifest was
+// resolved at and the blob SHAs wanted. A skill may want no SHAs: the request
+// still checks the run may use it.
+type BlobsRequest struct {
+	Bundles []string    `json:"bundles"`
+	Skills  []BlobSkill `json:"skills"`
+}
+
+// BlobSkill names the files wanted of one skill by blob SHA.
+type BlobSkill struct {
+	Marketplace string   `json:"marketplace"`
+	Commit      string   `json:"commit"`
+	Path        string   `json:"path"`
+	SHAs        []string `json:"shas"`
+}
+
+// BlobsResponse maps each requested blob SHA to its content.
+type BlobsResponse struct {
+	Blobs map[string]string `json:"blobs"`
+}
+
+var (
+	// ErrBlobsTooLarge is a blob request past runSkillBytes, maxBlobSkills or
+	// the bundles one agent holds.
+	ErrBlobsTooLarge = errors.New("the request names more files, skills or bundles than one run holds")
+	// ErrInvalidBlobsRequest is a blob request that names one skill at one commit twice.
+	ErrInvalidBlobsRequest = errors.New("the request names a skill twice")
+	// ErrBundleForbidden is a blob request naming a bundle the caller may not use.
+	ErrBundleForbidden = errors.New("the agent may not use this skill bundle")
+)
+
+const (
+	// maxBlobSkills is the most skills one blob request names: a run's bundles
+	// hold at most this many.
+	maxBlobSkills = 500
+	// maxBlobsBody bounds the body of a blob request.
+	maxBlobsBody = 1 << 20
+)
+
+// checkBlobsRequest refuses a request past maxBlobSkills or the bundles one
+// agent holds, or that names one skill at one commit twice.
+func checkBlobsRequest(req BlobsRequest) error {
+	if len(req.Skills) > maxBlobSkills || len(req.Bundles) > v1alpha1.MaxAgentBundles {
+		return fmt.Errorf("%w: %d skills, %d bundles", ErrBlobsTooLarge, len(req.Skills), len(req.Bundles))
+	}
+	seen := map[[3]string]bool{}
+	for _, want := range req.Skills {
+		key := [3]string{want.Marketplace, want.Commit, want.Path}
+		if seen[key] {
+			return fmt.Errorf("%w: %s at %s", ErrInvalidBlobsRequest, want.Path, want.Commit)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
+// blobs returns the content of each SHA req names of the tenant. A SHA is
+// served only when the tenant's manifest of that skill at that commit lists
+// it; any other, another tenant's included, is ErrFileNotFound. A Marketplace
+// that fails closed fails the request. The files together stay within limit.
+func (s *Service) blobs(ctx context.Context, tenantID string, req BlobsRequest, limit int64) (map[string]string, error) {
+	if err := checkBlobsRequest(req); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	checked := map[string]bool{}
+	var total int64
+	for _, want := range req.Skills {
+		m, ok := s.registry.Find(tenantID, want.Marketplace)
+		if !ok {
+			return nil, ErrFileNotFound
+		}
+		if !checked[m.Slug] {
+			if _, err := s.head(ctx, m); err != nil {
+				return nil, err
+			}
+			checked[m.Slug] = true
+		}
+		files, err := s.listedFiles(ctx, m, want)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			if total += f.Size; over(total, limit) {
+				return nil, ErrBlobsTooLarge
+			}
+		}
+		contents, errs, err := s.readFiles(ctx, m, files)
+		if err != nil {
+			return nil, err
+		}
+		for i, f := range files {
+			if errs[i] != nil {
+				return nil, errs[i]
+			}
+			out[f.SHA] = contents[i]
+		}
+	}
+	return out, nil
+}
+
+// listedFiles returns the files want names, each of which the tenant's
+// manifest of that skill at that commit must list.
+func (s *Service) listedFiles(ctx context.Context, m *Marketplace, want BlobSkill) ([]manifestFile, error) {
+	manifests, err := s.cache.GetManifests(ctx, m, want.Commit, []string{want.Path})
 	if err != nil {
-		return skillContent{}, err
+		return nil, err
 	}
-	if ok && cached.Limits == head.Limits {
-		return cached, nil
+	if manifests[0] == nil {
+		return nil, fmt.Errorf("%w: no manifest of %s at %s", ErrFileNotFound, want.Path, want.Commit)
 	}
-	return s.fillShared(ctx, m, head, skill, true)
+	listed := map[string]manifestFile{}
+	for _, f := range manifests[0].Files {
+		listed[f.SHA] = f
+	}
+	files := make([]manifestFile, 0, len(want.SHAs))
+	for _, sha := range want.SHAs {
+		f, ok := listed[sha]
+		if !ok {
+			return nil, fmt.Errorf("%w: %s is not in the manifest", ErrFileNotFound, sha)
+		}
+		files = append(files, f)
+	}
+	return files, nil
+}
+
+// ServeBlobs reads the files req names of the tenant and passes them to write
+// within one of runResolutions slots, so at most that many requests hold
+// their files at once. The caller has checked the run may use each bundle req
+// names; a skill none of them holds is ErrFileNotFound.
+func (s *BundleService) ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error {
+	if s.runSlots != nil {
+		if err := s.runSlots.Acquire(ctx, 1); err != nil {
+			return err
+		}
+		defer s.runSlots.Release(1)
+	}
+	if err := s.checkHeld(ctx, tenantID, req); err != nil {
+		return err
+	}
+	blobs, err := s.catalog.blobs(ctx, tenantID, req, s.runs.SkillBytes)
+	if err != nil {
+		return err
+	}
+	write(BlobsResponse{Blobs: blobs})
+	return nil
+}
+
+// checkHeld refuses a skill that no bundle req names holds.
+func (s *BundleService) checkHeld(ctx context.Context, tenantID string, req BlobsRequest) error {
+	all, err := s.store.ListBundles(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	held := map[SkillRef]bool{}
+	for _, b := range all {
+		if slices.Contains(req.Bundles, b.Slug) {
+			for _, ref := range b.Skills {
+				held[ref] = true
+			}
+		}
+	}
+	for _, want := range req.Skills {
+		if !held[SkillRef{Marketplace: want.Marketplace, Path: want.Path}] {
+			return fmt.Errorf("%w: no bundle of the request holds %s", ErrFileNotFound, want.Path)
+		}
+	}
+	return nil
 }
 
 // runSkillResolver resolves a run's bundles. *BundleService implements it.
 type runSkillResolver interface {
-	ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error)
+	ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error
 }
 
 // handleRunSkills resolves the bundles of a run that kora-agents is starting.
@@ -201,10 +385,99 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 		api.ErrorResponse(r.Context(), w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id is required.", nil), nil)
 		return
 	}
-	out, err := c.runs.ResolveRun(r.Context(), req.TenantID, req.Bundles)
+	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Bundles, func(out RunSkillsResponse) {
+		api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
+	})
 	if err != nil {
 		respondError(w, r, c.logger, err)
+	}
+}
+
+// blobServer reads the files of a run's skills. *BundleService implements it.
+type blobServer interface {
+	ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error
+}
+
+// BlobController serves POST /internal/v1/blobs to session-manager at a run's
+// start. It verifies the platform token the agent pod's identity-proxy
+// injects, admits only an agent principal, and checks skills:bundle:<slug>:use
+// for each bundle the request names, as the tool-gateway checks an MCP tool's
+// scope. The tenant comes from the token, never the request.
+type BlobController struct {
+	blobs      blobServer
+	eval       policy.Evaluator
+	middleware mw.MiddlewareHandler
+	logger     logging.Logger
+}
+
+// NewBlobController verifies the platform token and any delegation with
+// verifier and revoked, and checks bundle scopes with eval.
+func NewBlobController(blobs blobServer, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker, logger logging.Logger) *BlobController {
+	return &BlobController{
+		blobs: blobs,
+		eval:  eval,
+		middleware: mw.MiddlewareChain(
+			mw.AuthMiddlewareWithRevocation(verifier, revoked, logger),
+			mw.DelegationMiddlewareWithBlocklist(logger, verifier, revoked),
+		),
+		logger: logger,
+	}
+}
+
+// GroupedBy leaves paths explicit in Boot.
+func (c *BlobController) GroupedBy() string { return "" }
+
+// Middleware verifies the platform token and the run's delegation.
+func (c *BlobController) Middleware() mw.MiddlewareHandler { return c.middleware }
+
+// Boot registers the blob route.
+func (c *BlobController) Boot(mux *api.Mux) {
+	mux.Handle("POST /internal/v1/blobs", c.handleBlobs)
+}
+
+func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
+	claims, ok := token.ClaimsFromContext(r.Context())
+	if !ok || claims.Kora.PrincipalType != token.PrincipalTypeAgent || claims.Kora.TenantID == "" {
+		api.ErrorResponse(r.Context(), w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "Only an agent reads skill files.", nil), nil)
 		return
 	}
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
+	var req BlobsRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxBlobsBody)
+	if !api.DecodeJSON(r.Context(), r, w, c.logger, &req) {
+		return
+	}
+	err := checkBlobsRequest(req)
+	if err == nil {
+		err = c.authorize(r.Context(), claims, req.Bundles)
+	}
+	if err == nil {
+		err = c.blobs.ServeBlobs(r.Context(), claims.Kora.TenantID, req, func(out BlobsResponse) {
+			api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
+		})
+	}
+	if err != nil {
+		respondError(w, r, c.logger, err)
+	}
+}
+
+// authorize checks skills:bundle:<slug>:use for each bundle. A delegated run
+// holds a bundle only when its delegator does too.
+func (c *BlobController) authorize(ctx context.Context, claims *token.PlatformClaims, bundles []string) error {
+	for _, slug := range bundles {
+		res, err := c.eval.Check(ctx, policy.CheckInput{
+			Claims:       claims,
+			Delegation:   policy.DelegationFromContext(ctx),
+			ResourceType: "skills",
+			PathSegments: []string{"bundle", slug},
+			Action:       "use",
+			RunID:        mw.RunIDFromContext(ctx),
+		})
+		if err != nil {
+			return fmt.Errorf("check skill bundle %s: %w", slug, err)
+		}
+		if !res.Allow {
+			return fmt.Errorf("%w: %s (%s)", ErrBundleForbidden, slug, res.Reason)
+		}
+	}
+	return nil
 }

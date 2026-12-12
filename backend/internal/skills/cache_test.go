@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -15,17 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runkora/kora/backend/internal/platform/marketplace"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // respServer answers the RESP commands the cache uses and records each key's
-// TTL, like the fake in internal/platform/storage.
+// TTL, like the fake in internal/platform/storage. A TTL of 0 is no expiry.
 type respServer struct {
-	mu     sync.Mutex
-	vals   map[string]string
-	hashes map[string]map[string]string
-	ttls   map[string]time.Duration
+	mu   sync.Mutex
+	vals map[string]string
+	sets map[string]map[string]bool
+	ttls map[string]time.Duration
 }
 
 func (f *respServer) serve(ln net.Listener) {
@@ -64,84 +62,82 @@ func (f *respServer) reply(args []string) string {
 			return "$-1\r\n"
 		}
 		return bulk(v)
-	case "SET":
-		old, existed := f.vals[args[1]]
-		f.vals[args[1]] = args[2]
-		f.ttls[args[1]] = 0
-		get := false
-		for i := 3; i < len(args); i++ {
-			switch strings.ToUpper(args[i]) {
-			case "GET":
-				get = true
-			case "EX", "PX":
-				n, _ := strconv.Atoi(args[i+1])
-				unit := time.Second
-				if strings.EqualFold(args[i], "PX") {
-					unit = time.Millisecond
-				}
-				f.ttls[args[1]] = time.Duration(n) * unit
-				i++
+	case "MGET":
+		out := fmt.Sprintf("*%d\r\n", len(args)-1)
+		for _, key := range args[1:] {
+			if v, ok := f.vals[key]; ok {
+				out += bulk(v)
+			} else {
+				out += "$-1\r\n"
 			}
 		}
-		switch {
-		case !get:
-			return "+OK\r\n"
-		case existed:
-			return bulk(old)
-		default:
-			return "$-1\r\n"
-		}
-	case "HGET":
-		v, ok := f.hashes[args[1]][args[2]]
-		if !ok {
-			return "$-1\r\n"
-		}
-		return bulk(v)
-	case "HSET":
-		f.hash(args[1])[args[2]] = args[3]
-		return ":1\r\n"
-	case "HDEL":
-		for _, field := range args[2:] {
-			delete(f.hashes[args[1]], field)
-		}
-		return fmt.Sprintf(":%d\r\n", len(args)-2)
-	case "HKEYS":
-		keys := slices.Sorted(maps.Keys(f.hashes[args[1]]))
-		out := fmt.Sprintf("*%d\r\n", len(keys))
-		for _, k := range keys {
-			out += bulk(k)
-		}
 		return out
-	case "HINCRBY":
-		n, _ := strconv.Atoi(args[3])
-		v, _ := strconv.Atoi(f.hash(args[1])[args[2]])
-		f.hashes[args[1]][args[2]] = strconv.Itoa(v + n)
-		return fmt.Sprintf(":%d\r\n", v+n)
+	case "EXISTS":
+		n := 0
+		for _, key := range args[1:] {
+			if _, ok := f.vals[key]; ok {
+				n++
+			}
+		}
+		return fmt.Sprintf(":%d\r\n", n)
+	case "DEL":
+		n := 0
+		for _, key := range args[1:] {
+			if _, ok := f.vals[key]; ok {
+				delete(f.vals, key)
+				delete(f.ttls, key)
+				n++
+			}
+		}
+		return fmt.Sprintf(":%d\r\n", n)
+	case "SETNX":
+		if _, ok := f.vals[args[1]]; ok {
+			return ":0\r\n"
+		}
+		f.vals[args[1]], f.ttls[args[1]] = args[2], 0
+		return ":1\r\n"
+	case "SET":
+		if _, ok := f.vals[args[1]]; ok && slices.ContainsFunc(args[3:], func(a string) bool { return strings.EqualFold(a, "NX") }) {
+			return "$-1\r\n"
+		}
+		f.vals[args[1]], f.ttls[args[1]] = args[2], 0
+		for i := 3; i < len(args)-1; i++ {
+			if unit, ok := map[string]time.Duration{"EX": time.Second, "PX": time.Millisecond}[strings.ToUpper(args[i])]; ok {
+				n, _ := strconv.Atoi(args[i+1])
+				f.ttls[args[1]] = time.Duration(n) * unit
+			}
+		}
+		return "+OK\r\n"
 	case "PEXPIRE":
 		_, isVal := f.vals[args[1]]
-		_, isHash := f.hashes[args[1]]
-		if !isVal && !isHash {
+		_, isSet := f.sets[args[1]]
+		if !isVal && !isSet {
 			return ":0\r\n"
 		}
 		n, _ := strconv.Atoi(args[2])
 		f.ttls[args[1]] = time.Duration(n) * time.Millisecond
 		return ":1\r\n"
-	case "PTTL":
-		ttl, ok := f.ttls[args[1]]
-		if !ok || ttl == 0 {
-			return ":-1\r\n"
+	case "SADD":
+		if f.sets[args[1]] == nil {
+			f.sets[args[1]] = map[string]bool{}
 		}
-		return fmt.Sprintf(":%d\r\n", ttl.Milliseconds())
+		for _, m := range args[2:] {
+			f.sets[args[1]][m] = true
+		}
+		return fmt.Sprintf(":%d\r\n", len(args)-2)
+	case "SMISMEMBER":
+		out := fmt.Sprintf("*%d\r\n", len(args)-2)
+		for _, m := range args[2:] {
+			if f.sets[args[1]][m] {
+				out += ":1\r\n"
+			} else {
+				out += ":0\r\n"
+			}
+		}
+		return out
 	default:
 		return "+OK\r\n"
 	}
-}
-
-func (f *respServer) hash(key string) map[string]string {
-	if f.hashes[key] == nil {
-		f.hashes[key] = map[string]string{}
-	}
-	return f.hashes[key]
 }
 
 func readRESP(rd *bufio.Reader) ([]string, error) {
@@ -170,23 +166,19 @@ func readRESP(rd *bufio.Reader) ([]string, error) {
 }
 
 // newTestCache returns a Cache on a fake Redis, and the fake.
-func newTestCache(t *testing.T, ttl, failureTTL time.Duration, fileBudget ...int64) (*Cache, *respServer) {
+func newTestCache(t *testing.T, failureTTL time.Duration) (*Cache, *respServer) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	fake := &respServer{vals: map[string]string{}, hashes: map[string]map[string]string{}, ttls: map[string]time.Duration{}}
+	fake := &respServer{vals: map[string]string{}, sets: map[string]map[string]bool{}, ttls: map[string]time.Duration{}}
 	go fake.serve(ln)
-	c := newCacheAt(t, ln.Addr().(*net.TCPAddr).Port, ttl, failureTTL)
-	if len(fileBudget) > 0 {
-		c.fileBudget = fileBudget[0]
-	}
-	return c, fake
+	return newCacheAt(t, ln.Addr().(*net.TCPAddr).Port, failureTTL), fake
 }
 
-func newCacheAt(t *testing.T, port int, ttl, failureTTL time.Duration) *Cache {
+func newCacheAt(t *testing.T, port int, failureTTL time.Duration) *Cache {
 	t.Helper()
 	cfg := &storage.RedisConfig{Host: "127.0.0.1", Port: port, MaxRetries: -1, DialTimeoutSeconds: 1, ReadTimeoutSeconds: 1, WriteTimeoutSeconds: 1, PoolSize: 2}
 	rc, err := storage.NewRedis(context.Background(), cfg, discard())
@@ -194,36 +186,44 @@ func newCacheAt(t *testing.T, port int, ttl, failureTTL time.Duration) *Cache {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rc.Close() })
-	return NewCache(rc, ttl, failureTTL, 0, 0)
+	return NewCache(rc, failureTTL)
 }
 
-var testIndex = []indexedSkill{{SkillSummary: SkillSummary{Path: "skills/pdf", Name: "pdf"}, Size: 4, Files: []SkillFileInfo{{Path: "forms.md", Size: 5}}}}
+var (
+	testSummaries = []SkillSummary{{Path: "skills/pdf", Name: "pdf"}}
+	testSkillMD   = manifestFile{SkillFileInfo: SkillFileInfo{Path: skillFileName, Size: 4}, SHA: blobSHA("body")}
+	testForms     = manifestFile{SkillFileInfo: SkillFileInfo{Path: "forms.md", Size: 5}, SHA: blobSHA("forms")}
+	testManifests = []skillManifest{{Files: []manifestFile{testSkillMD, testForms}}}
+)
 
-// Each entry has its own key under the tenant, the commit's entries keep the
-// commit retention, and the skill key holds every file compressed.
+// Each entry has its own key under the tenant. The head has no TTL, content
+// keys have the content TTL, and manifests and blobs are compressed.
 func TestCache_KeysAndTTLs(t *testing.T) {
 	ctx := context.Background()
-	cache, fake := newTestCache(t, time.Hour, time.Minute)
+	cache, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")
 
+	// A crawl stores its blobs for pendingTTL; storing the commit gives the
+	// blobs its manifests list the content TTL, and leaves any other pending.
+	stray := blobSHA("stray")
+	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), stray: []byte("stray")}, pendingTTL); err != nil {
+		t.Fatal(err)
+	}
 	head := marketplaceHead{Source: m.source(), SHA: testSHA, SkillCount: 1, RefETag: `"r"`}
-	search := map[string][]string{"skills/pdf": {"pdf", "pdf", "", "use pypdf"}}
-	if err := cache.SetCrawl(ctx, m, head, testIndex, search); err != nil {
+	if err := cache.SetCommit(ctx, m, head, testSummaries, []string{"use pypdf"}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.SetFailure(ctx, m, crawlFailure{Source: m.source(), Transient: true}); err != nil {
 		t.Fatal(err)
 	}
-	skill := skillContent{Skill: testIndex[0], Content: "body", Files: map[string]string{"forms.md": "forms"}}
-	if err := cache.SetSkill(ctx, m, testSHA, "skills/pdf", skill); err != nil {
-		t.Fatal(err)
-	}
 
 	want := map[string]time.Duration{
-		"skills:tenant-a:team-skills:head":                             commitRetention * time.Hour,
-		"skills:tenant-a:team-skills:index:" + testSHA:                 commitRetention * time.Hour,
-		"skills:tenant-a:team-skills:search:" + testSHA:                commitRetention * time.Hour,
-		"skills:tenant-a:team-skills:skill:" + testSHA + ":skills/pdf": commitRetention * time.Hour,
+		"skills:tenant-a:blob:" + testForms.SHA:                        contentTTL,
+		"skills:tenant-a:blob:" + stray:                                pendingTTL,
+		"skills:tenant-a:team-skills:head":                             0,
+		"skills:tenant-a:team-skills:summaries:" + testSHA:             contentTTL,
+		"skills:tenant-a:team-skills:bodies:" + testSHA:                contentTTL,
+		"skills:tenant-a:team-skills:skill:" + testSHA + ":skills/pdf": contentTTL,
 		"skills:tenant-a:team-skills:failure":                          time.Minute,
 	}
 	fake.mu.Lock()
@@ -235,45 +235,163 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	if len(fake.ttls) != len(want) {
 		t.Errorf("keys = %v, want only the tenant-scoped keys", fake.ttls)
 	}
-	if v := fake.vals["skills:tenant-a:team-skills:skill:"+testSHA+":skills/pdf"]; strings.Contains(v, "forms") {
-		t.Error("the skill key is not compressed")
+	for _, key := range []string{"team-skills:skill:" + testSHA + ":skills/pdf", "blob:" + testForms.SHA} {
+		if v := fake.vals["skills:tenant-a:"+key]; !strings.HasPrefix(v, "\x28\xb5\x2f\xfd") {
+			t.Errorf("%s is not zstd-compressed", key)
+		}
 	}
 	fake.mu.Unlock()
 
 	if got, ok, err := cache.GetHead(ctx, m); err != nil || !ok || got != head {
 		t.Errorf("GetHead = %+v, %v, %v", got, ok, err)
 	}
-	if got, ok, err := cache.GetIndex(ctx, m, testSHA); err != nil || !ok || len(got) != 1 || got[0].Size != 4 || len(got[0].Files) != 1 {
-		t.Errorf("GetIndex = %+v, %v, %v", got, ok, err)
+	if got, ok, err := cache.GetCatalog(ctx, m, testSHA); err != nil || !ok || len(got.skills) != 1 || got.skills[0].Name != "pdf" || !slices.Equal(got.bodies, []string{"use pypdf"}) {
+		t.Errorf("GetCatalog = %+v, %v, %v", got, ok, err)
 	}
-	if got, ok, err := cache.GetSearch(ctx, m, testSHA); err != nil || !ok || got["skills/pdf"][3] != "use pypdf" {
-		t.Errorf("GetSearch = %+v, %v, %v", got, ok, err)
+	got, err := cache.GetManifests(ctx, m, testSHA, []string{"skills/pdf", "skills/missing"})
+	if err != nil || len(got) != 2 || got[0] == nil || !slices.Equal(got[0].Files, testManifests[0].Files) || got[1] != nil {
+		t.Errorf("GetManifests = %+v, %v", got, err)
 	}
-	if got, ok, err := cache.GetSkill(ctx, m, testSHA, "skills/pdf"); err != nil || !ok || got.Content != "body" || got.Files["forms.md"] != "forms" {
-		t.Errorf("GetSkill = %+v, %v, %v", got, ok, err)
+	missing := manifestFile{SHA: "missing"}
+	contents, found, err := cache.GetBlobs(ctx, m.TenantID, []manifestFile{testForms, missing})
+	if err != nil || !slices.Equal(contents, []string{"forms", ""}) || !slices.Equal(found, []bool{true, false}) {
+		t.Errorf("GetBlobs = %q, %v, %v", contents, found, err)
+	}
+	if held, err := cache.HasBlobs(ctx, m.TenantID, []string{testForms.SHA, "missing"}); err != nil || !slices.Equal(held, []bool{true, false}) {
+		t.Errorf("HasBlobs = %v, %v", held, err)
 	}
 	if f, ok, err := cache.GetFailure(ctx, m); err != nil || !ok || !f.Transient {
 		t.Errorf("GetFailure = %+v, %v, %v", f, ok, err)
 	}
+}
 
+// A tenant reads none of another tenant's keys, the same blob SHA included.
+func TestCache_TenantIsolation(t *testing.T) {
+	ctx := context.Background()
+	cache, _ := newTestCache(t, time.Minute)
+	m := testMarketplace(t, "tenant-a", "team-skills")
+	if err := cache.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms")}, contentTTL); err != nil {
+		t.Fatal(err)
+	}
 	other := testMarketplace(t, "tenant-b", "team-skills")
 	if _, ok, _ := cache.GetHead(ctx, other); ok {
 		t.Error("another tenant read tenant-a's head")
 	}
+	if _, found, _ := cache.GetBlobs(ctx, other.TenantID, []manifestFile{testForms}); found[0] {
+		t.Error("another tenant read tenant-a's blob")
+	}
+	if held, _ := cache.HasBlobs(ctx, other.TenantID, []string{testForms.SHA}); held[0] {
+		t.Error("another tenant holds tenant-a's blob")
+	}
+}
+
+// One replica takes an ingest lock at a time, until it releases it.
+func TestCache_Lock(t *testing.T) {
+	ctx := context.Background()
+	cache, fake := newTestCache(t, time.Minute)
+	m := testMarketplace(t, "tenant-a", "team-skills")
+	if ok, err := cache.Lock(ctx, m, testSHA, time.Minute); err != nil || !ok {
+		t.Fatalf("first Lock = %v, %v", ok, err)
+	}
+	if ok, _ := cache.Lock(ctx, m, testSHA, time.Minute); ok {
+		t.Error("a second Lock took a held lock")
+	}
+	fake.mu.Lock()
+	if got := fake.ttls[cacheKey(m, "lock", testSHA)]; got != time.Minute {
+		t.Errorf("lock TTL = %v, want 1m", got)
+	}
+	fake.mu.Unlock()
+	if err := cache.Unlock(ctx, m, testSHA); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := cache.Lock(ctx, m, testSHA, time.Minute); !ok {
+		t.Error("Lock after Unlock failed")
+	}
+}
+
+// Refresh gives a commit's content keys and the blobs its manifests list a
+// full content TTL.
+func TestCache_Refresh(t *testing.T) {
+	ctx := context.Background()
+	c, fake := newTestCache(t, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	for key := range fake.ttls {
+		if fake.ttls[key] > 0 {
+			fake.ttls[key] = time.Minute
+		}
+	}
+	fake.mu.Unlock()
+	if err := c.Refresh(ctx, m, testSHA, []string{"skills/pdf"}); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, key := range []string{
+		cacheKey(m, "summaries", testSHA), cacheKey(m, "bodies", testSHA), cacheKey(m, "skill", testSHA, "skills/pdf"),
+		tenantKey(m.TenantID, "blob", testForms.SHA), tenantKey(m.TenantID, "blob", testSkillMD.SHA),
+	} {
+		if got := fake.ttls[key]; got != contentTTL {
+			t.Errorf("%s TTL = %v, want %v", key, got, contentTTL)
+		}
+	}
+}
+
+// Supersede shortens a replaced commit's keys and the blobs the new commit
+// does not hold to supersededTTL.
+func TestCache_Supersede(t *testing.T) {
+	ctx := context.Background()
+	c, fake := newTestCache(t, time.Minute)
+	m := testMarketplace(t, "example", "team-skills")
+	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Supersede(ctx, m, testSHA, []string{"skills/pdf"}, map[string]bool{testForms.SHA: true}); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for key, want := range map[string]time.Duration{
+		cacheKey(m, "summaries", testSHA):              supersededTTL,
+		cacheKey(m, "skill", testSHA, "skills/pdf"):    supersededTTL,
+		tenantKey(m.TenantID, "blob", testSkillMD.SHA): supersededTTL,
+		tenantKey(m.TenantID, "blob", testForms.SHA):   contentTTL,
+	} {
+		if got := fake.ttls[key]; got != want {
+			t.Errorf("%s TTL = %v, want %v", key, got, want)
+		}
+	}
 }
 
 func TestCache_CorruptEntryIsAMiss(t *testing.T) {
-	cache, fake := newTestCache(t, time.Hour, time.Minute)
+	cache, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")
 	fake.mu.Lock()
-	fake.vals["skills:tenant-a:team-skills:index:sha"] = "{not json"
-	fake.vals["skills:tenant-a:team-skills:skill:sha:p"] = "not gzip"
+	fake.vals["skills:tenant-a:team-skills:summaries:sha"] = "{not json"
+	fake.vals["skills:tenant-a:team-skills:skill:sha:p"] = "not zstd"
+	fake.vals["skills:tenant-a:blob:b"] = "not zstd"
 	fake.mu.Unlock()
-	if _, ok, err := cache.GetIndex(context.Background(), m, "sha"); ok || err != nil {
-		t.Errorf("corrupt index = %v, %v, want a miss", ok, err)
+	ctx := context.Background()
+	if _, ok, err := cache.GetCatalog(ctx, m, "sha"); ok || err != nil {
+		t.Errorf("corrupt summaries = %v, %v, want a miss", ok, err)
 	}
-	if _, ok, err := cache.GetSkill(context.Background(), m, "sha", "p"); ok || err != nil {
-		t.Errorf("corrupt skill = %v, %v, want a miss", ok, err)
+	if got, err := cache.GetManifests(ctx, m, "sha", []string{"p"}); err != nil || got[0] != nil {
+		t.Errorf("corrupt manifest = %v, %v, want a miss", got, err)
+	}
+	if _, found, err := cache.GetBlobs(ctx, m.TenantID, []manifestFile{{SHA: "b"}}); err != nil || found[0] {
+		t.Errorf("corrupt blob = %v, %v, want a miss", found, err)
 	}
 }
 
@@ -284,193 +402,59 @@ func TestCache_RedisErrorIsWrapped(t *testing.T) {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
-	cache := newCacheAt(t, port, time.Hour, time.Minute)
+	cache := newCacheAt(t, port, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")
+	ctx := context.Background()
 
-	if _, _, err := cache.GetHead(context.Background(), m); !errors.Is(err, storage.ErrRedisUnavailable) {
+	if _, _, err := cache.GetHead(ctx, m); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("GetHead with Redis down = %v, want ErrRedisUnavailable", err)
 	}
-	if _, _, err := cache.GetSkill(context.Background(), m, "sha", "p"); !errors.Is(err, storage.ErrRedisUnavailable) {
-		t.Errorf("GetSkill with Redis down = %v, want ErrRedisUnavailable", err)
+	if _, err := cache.GetManifests(ctx, m, "sha", []string{"p"}); !errors.Is(err, storage.ErrRedisUnavailable) {
+		t.Errorf("GetManifests with Redis down = %v, want ErrRedisUnavailable", err)
 	}
-	if err := cache.SetCrawl(context.Background(), m, marketplaceHead{}, nil, nil); !errors.Is(err, storage.ErrRedisUnavailable) {
-		t.Errorf("SetCrawl with Redis down = %v, want ErrRedisUnavailable", err)
+	if _, _, err := cache.GetBlobs(ctx, m.TenantID, []manifestFile{testForms}); !errors.Is(err, storage.ErrRedisUnavailable) {
+		t.Errorf("GetBlobs with Redis down = %v, want ErrRedisUnavailable", err)
 	}
-}
-
-// Skills count their stored bytes against the commit's budget in the head. A
-// skill over it is not cached, and a cached skill expires with the head.
-func TestCache_SkillBudget(t *testing.T) {
-	ctx := context.Background()
-	m := &Marketplace{TenantID: "example", Marketplace: marketplace.Marketplace{Slug: "team-skills"}}
-	skills := map[string]skillContent{
-		"a": {Content: strings.Repeat("a", 10)},
-		"b": {Content: "b", Files: map[string]string{"x.md": "x"}},
-		"c": {Content: "c"},
+	if err := cache.SetCommit(ctx, m, marketplaceHead{}, nil, nil, nil); !errors.Is(err, storage.ErrRedisUnavailable) {
+		t.Errorf("SetCommit with Redis down = %v, want ErrRedisUnavailable", err)
 	}
-	size := func(path string) int64 {
-		data, err := gzipJSON(skills[path])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return int64(len(data))
-	}
-	c, fake := newTestCache(t, time.Hour, time.Minute, size("a")+size("c"))
-
-	for _, path := range []string{"a", "b", "c"} {
-		if err := c.SetSkill(ctx, m, "sha", path, skills[path]); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for path, want := range map[string]bool{"a": true, "b": false, "c": true} {
-		if _, ok, _ := c.GetSkill(ctx, m, "sha", path); ok != want {
-			t.Errorf("%s cached = %v, want %v", path, ok, want)
-		}
-	}
-	head := cacheKey(m, "head")
-	fake.mu.Lock()
-	if got := fake.hashes[head][budgetField("sha")]; got != strconv.FormatInt(size("a")+size("c"), 10) {
-		t.Errorf("budget used = %s, want the stored bytes of a and c", got)
-	}
-	fake.ttls[head] = 10 * time.Minute
-	fake.mu.Unlock()
-
-	if fits, err := c.Fits(ctx, m, "sha", 1, false); err != nil || fits {
-		t.Errorf("Fits on a spent budget = %v, %v, want false", fits, err)
-	}
-	if fits, err := c.Fits(ctx, m, "other", 1, false); err != nil || !fits {
-		t.Errorf("Fits on another commit = %v, %v, want true", fits, err)
-	}
-
-	// A skill filled twice, as by two replicas, is counted once.
-	c.fileBudget = 1 << 20
-	for range 2 {
-		if err := c.SetSkill(ctx, m, "sha", "late", skills["c"]); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if got := fake.ttls[cacheKey(m, "skill", "sha", "late")]; got != 10*time.Minute {
-		t.Errorf("skill TTL = %v, want the head's remaining 10m", got)
-	}
-	if got := fake.hashes[head][budgetField("sha")]; got != strconv.FormatInt(size("a")+2*size("c"), 10) {
-		t.Errorf("budget used = %s, want the refilled skill counted once", got)
+	if _, err := cache.Lock(ctx, m, "sha", time.Minute); !errors.Is(err, storage.ErrRedisUnavailable) {
+		t.Errorf("Lock with Redis down = %v, want ErrRedisUnavailable", err)
 	}
 }
 
-// An unchanged commit resets the retention of its index, search and skill
-// keys. A head for a new commit drops the old commit's budget.
-func TestCache_KeepCommitResetsRetention(t *testing.T) {
+func TestCache_CatalogBodies(t *testing.T) {
 	ctx := context.Background()
-	c, fake := newTestCache(t, time.Hour, time.Minute, 1<<20)
+	c, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
 	head := marketplaceHead{Source: m.source(), SHA: testSHA}
-	if err := c.SetCrawl(ctx, m, head, testIndex, map[string][]string{}); err != nil {
+	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SetSkill(ctx, m, testSHA, "skills/pdf", skillContent{Content: "body"}); err != nil {
-		t.Fatal(err)
+	if got, ok, err := c.GetCatalog(ctx, m, testSHA); err != nil || !ok || got.bodies == nil {
+		t.Errorf("GetCatalog with an empty body = %+v, %v, %v, want its bodies", got, ok, err)
 	}
 	fake.mu.Lock()
-	keys := []string{cacheKey(m, "head"), cacheKey(m, "index", testSHA), cacheKey(m, "search", testSHA), cacheKey(m, "skill", testSHA, "skills/pdf")}
-	for _, key := range keys {
-		fake.ttls[key] = time.Minute
-	}
+	delete(fake.vals, cacheKey(m, "bodies", testSHA))
 	fake.mu.Unlock()
-
-	if err := c.KeepCommit(ctx, m, head, []indexedSkill{testIndex[0], {SkillSummary: SkillSummary{Path: "skills/uncached"}}}); err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	for _, key := range keys {
-		if got := fake.ttls[key]; got != commitRetention*time.Hour {
-			t.Errorf("%s TTL = %v, want the commit retention", key, got)
-		}
-	}
-	if _, ok := fake.ttls[cacheKey(m, "skill", testSHA, "skills/uncached")]; ok {
-		t.Error("an uncached skill key was created")
-	}
-	if fake.hashes[cacheKey(m, "head")][budgetField(testSHA)] == "" {
-		t.Error("an unchanged commit lost its budget")
-	}
-	fake.ttls[cacheKey(m, "skill", testSHA, "skills/pdf")] = time.Minute
-	fake.mu.Unlock()
-
-	// A crawl of the same commit keeps its skills as long as their counter.
-	if err := c.SetCrawl(ctx, m, head, testIndex, map[string][]string{}); err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	if got := fake.ttls[cacheKey(m, "skill", testSHA, "skills/pdf")]; got != commitRetention*time.Hour {
-		t.Errorf("skill TTL after a crawl of the same commit = %v, want the commit retention", got)
-	}
-	fake.mu.Unlock()
-
-	if err := c.SetCrawl(ctx, m, marketplaceHead{Source: m.source(), SHA: "new"}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if fields := slices.Sorted(maps.Keys(fake.hashes[cacheKey(m, "head")])); !slices.Equal(fields, []string{headState}) {
-		t.Errorf("head fields = %v, want the old commit's budget dropped", fields)
+	if got, ok, err := c.GetCatalog(ctx, m, testSHA); err != nil || !ok || got.bodies != nil {
+		t.Errorf("GetCatalog without bodies = %+v, %v, %v, want none", got, ok, err)
 	}
 }
 
-// Bundled skills count against their own budget, apart from browsed skills,
-// and a commit no longer served has its bundled keys shortened.
-func TestCache_BundleBudget(t *testing.T) {
+// A dropped head is gone until a crawl stores one again.
+func TestCache_DropHead(t *testing.T) {
 	ctx := context.Background()
+	c, _ := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
-	skill := skillContent{Content: strings.Repeat("a", 10)}
-	data, err := gzipJSON(skillContent{Content: skill.Content, Bundled: true})
-	if err != nil {
+	head := marketplaceHead{Source: m.source(), SHA: testSHA}
+	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	c, fake := newTestCache(t, time.Hour, time.Minute, 1)
-	c.bundleBudget = int64(len(data))
-
-	if fits, err := c.Fits(ctx, m, "sha", int64(len(data)), true); err != nil || !fits {
-		t.Errorf("bundled Fits with a spent browse budget = %v, %v, want true", fits, err)
-	}
-	for _, path := range []string{"a", "b"} {
-		if err := c.SetBundledSkill(ctx, m, "sha", path, skill); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, ok, _ := c.GetSkill(ctx, m, "sha", "a"); !ok {
-		t.Error("a bundled skill within the bundle budget was not cached")
-	}
-	if _, ok, _ := c.GetSkill(ctx, m, "sha", "b"); ok {
-		t.Error("a bundled skill past the bundle budget was cached")
-	}
-	if fits, err := c.Fits(ctx, m, "sha", 1, true); err != nil || fits {
-		t.Errorf("bundled Fits on a spent bundle budget = %v, %v, want false", fits, err)
-	}
-	fake.mu.Lock()
-	if got := fake.hashes[cacheKey(m, "head")][budgetField("sha")]; got != "" {
-		t.Errorf("browse budget = %q, want bundled skills kept off it", got)
-	}
-	fake.mu.Unlock()
-
-	// A browsed fill that replaces a bundled entry refunds the bundle counter.
-	c.fileBudget = 1 << 20
-	if err := c.SetSkill(ctx, m, "sha", "a", skill); err != nil {
+	if err := c.DropHead(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	fake.mu.Lock()
-	browse, bundle := fake.hashes[cacheKey(m, "head")][budgetField("sha")], fake.hashes[cacheKey(m, "head")][bundleBudgetField("sha")]
-	fake.mu.Unlock()
-	if browse == "" || bundle != "0" {
-		t.Errorf("after a browsed refill: browse %q, bundle %q, want the bytes moved to the browse counter", browse, bundle)
-	}
-
-	if err := c.ExpireSkills(ctx, m, "sha", []string{"a"}, staleCommitTTL); err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	if got := fake.ttls[cacheKey(m, "skill", "sha", "a")]; got != staleCommitTTL {
-		t.Errorf("expired skill TTL = %v, want %v", got, staleCommitTTL)
+	if _, ok, _ := c.GetHead(ctx, m); ok {
+		t.Error("the dropped head is still cached")
 	}
 }

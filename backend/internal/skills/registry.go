@@ -58,9 +58,9 @@ func (m *Marketplace) source() string {
 	return fmt.Sprintf("%s %s/%s@%s app %s/%d", listShape, m.Owner, m.Repo, m.Ref, m.AppID, m.InstallationID)
 }
 
-// listShape marks the cached head and index shape. Bump it on any change to
-// marketplaceHead or indexedSkill, so older cached commits are crawled again.
-const listShape = "v5"
+// listShape marks the cached head, summaries and manifest shape. Bump it on
+// any change to them, so older cached commits are crawled again.
+const listShape = "v7"
 
 // Token returns an installation token that reads only this repository.
 func (m *Marketplace) Token(ctx context.Context) (string, error) {
@@ -99,6 +99,17 @@ func (r *Registry) Marketplaces(tenantID string) []*Marketplace {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.byTenant[tenantID]
+}
+
+// All returns every tenant's Marketplaces.
+func (r *Registry) All() []*Marketplace {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*Marketplace
+	for _, ms := range r.byTenant {
+		out = append(out, ms...)
+	}
+	return out
 }
 
 // Find returns the tenant's Marketplace with this slug.

@@ -26,13 +26,15 @@ import (
 
 type fakeEvaluator struct {
 	policy.Evaluator
-	allow  bool
+	allow bool
+	// denied refuses a check on these paths, joined with ":", whatever allow says.
+	denied map[string]bool
 	inputs []policy.CheckInput
 }
 
 func (f *fakeEvaluator) Check(_ context.Context, input policy.CheckInput) (policy.Result, error) {
 	f.inputs = append(f.inputs, input)
-	return policy.Result{Allow: f.allow}, nil
+	return policy.Result{Allow: f.allow && !f.denied[strings.Join(input.PathSegments, ":")]}, nil
 }
 
 type noBlocklist struct{}

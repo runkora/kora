@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -101,11 +103,11 @@ type bundleStore interface {
 	DeleteBundle(ctx context.Context, tenantID, slug string) error
 }
 
-// bundleCatalog describes, fills and resolves the skills bundles reference. *Service implements it.
+// bundleCatalog describes and resolves the skills bundles reference. *Service implements it.
 type bundleCatalog interface {
 	describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error)
-	fillBundled(ctx context.Context, tenantID string, refs []SkillRef)
-	resolveRun(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]RunSkill, error)
+	resolveRun(ctx context.Context, tenantID string, refs []SkillRef, limit int64) (map[SkillRef]RunSkill, error)
+	blobs(ctx context.Context, tenantID string, req BlobsRequest, limit int64) (map[string]string, error)
 }
 
 // BundleService serves a tenant's skill bundles.
@@ -114,16 +116,28 @@ type BundleService struct {
 	registry marketplaceFinder
 	catalog  bundleCatalog
 	logger   logging.Logger
-	// runSkillBytes caps the file bytes of the skills one run starts with. Zero is no cap.
-	runSkillBytes int64
-	// background runs the fill after a write. Tests run it in place.
-	background func(func())
+	runs     RunLimits
+	// runSlots bounds concurrent run resolutions; nil is no bound.
+	runSlots *semaphore.Weighted
+}
+
+// RunLimits bound the run resolution API. Zero is no cap.
+type RunLimits struct {
+	// SkillBytes caps the file bytes of the skills one run starts with.
+	SkillBytes int64
+	// Resolutions caps concurrent resolutions, so a burst of run starts queues
+	// instead of holding every response in memory at once.
+	Resolutions int64
 }
 
 // NewBundleService returns a BundleService that checks Marketplaces against
-// registry, reads skills through catalog and caps a run's skills at runSkillBytes.
-func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, runSkillBytes int64, logger logging.Logger) *BundleService {
-	return &BundleService{store: store, registry: registry, catalog: catalog, runSkillBytes: runSkillBytes, logger: logger, background: func(f func()) { go f() }}
+// registry, reads skills through catalog and resolves runs within runs.
+func NewBundleService(store bundleStore, registry marketplaceFinder, catalog bundleCatalog, runs RunLimits, logger logging.Logger) *BundleService {
+	s := &BundleService{store: store, registry: registry, catalog: catalog, runs: runs, logger: logger}
+	if runs.Resolutions > 0 {
+		s.runSlots = semaphore.NewWeighted(runs.Resolutions)
+	}
+	return s
 }
 
 // ListBundles returns the tenant's bundles in slug order with their skills.
@@ -156,7 +170,7 @@ func (s *BundleService) GetBundle(ctx context.Context, tenantID, slug string) (B
 	return s.describeOne(ctx, *b)
 }
 
-// CreateBundle stores a new API bundle and fills its skills.
+// CreateBundle stores a new API bundle.
 func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req CreateBundleRequest) (BundleView, error) {
 	b := Bundle{TenantID: tenantID, Slug: req.Slug, Name: req.Name, Description: req.Description, Skills: nonNilRefs(req.Skills), Source: declarative.SourceAPI}
 	if err := s.validate(b); err != nil {
@@ -166,11 +180,10 @@ func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req C
 	if err != nil {
 		return BundleView{}, err
 	}
-	s.fill(ctx, tenantID, created.Skills)
 	return s.writtenView(ctx, *created), nil
 }
 
-// UpdateBundle changes an API bundle and fills the skills it adds. The fields
+// UpdateBundle changes an API bundle. The fields
 // merge under the row lock. Only the Marketplaces of added skills are checked.
 // A declared bundle is refused with declarative.ErrManagedByResource.
 func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string, req UpdateBundleRequest) (BundleView, error) {
@@ -194,7 +207,6 @@ func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string,
 	if err != nil {
 		return BundleView{}, err
 	}
-	s.fill(ctx, tenantID, addedRefs(before, updated.Skills))
 	return s.writtenView(ctx, *updated), nil
 }
 
@@ -239,15 +251,6 @@ func (s *BundleService) describeOne(ctx context.Context, b Bundle) (BundleView, 
 	v := view(b, described)
 	v.Failures = failures(failed)
 	return v, nil
-}
-
-// fill caches refs at their served commits after the write, free of the request.
-func (s *BundleService) fill(ctx context.Context, tenantID string, refs []SkillRef) {
-	if len(refs) == 0 {
-		return
-	}
-	ctx = context.WithoutCancel(ctx)
-	s.background(func() { s.catalog.fillBundled(ctx, tenantID, refs) })
 }
 
 // view builds the API bundle. A skill described as absent is left out.

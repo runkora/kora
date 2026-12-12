@@ -18,6 +18,8 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	identityproxyclient "github.com/runkora/kora/backend/internal/platform/clients/identityproxy"
+	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -73,6 +75,10 @@ type ControllerConfig struct {
 
 	// Token reports whether the pod's identity-proxy holds a platform token for GET /health/bound.
 	Token tokenReader
+
+	// SkillFiles fetches the files of a run's skills from skills-service. Nil
+	// starts a run with the skills the store already holds files for.
+	SkillFiles blobFetcher
 }
 
 // tokenReader reports whether the pod's identity-proxy holds a platform token.
@@ -97,6 +103,8 @@ type Controller struct {
 	// there is no unauthenticated mode.
 	verifier *token.Verifier
 	registry *Registry
+	// skills holds the files of the skills this pod's runs start with.
+	skills *skillStore
 }
 
 // NewController creates a session-manager HTTP controller.
@@ -111,6 +119,7 @@ func NewController(logger logging.Logger, cfg ControllerConfig, registry *Regist
 		cfg:      cfg,
 		verifier: verifier,
 		registry: registry,
+		skills:   newSkillStore(cfg.WorkspacesBasePath, cfg.SkillFiles, logger),
 	}
 }
 
@@ -291,18 +300,18 @@ type CreateSessionRequest struct {
 	// Triggered marks a run a trigger started. A turn that errors with no
 	// output fails such a run, until a person messages it.
 	Triggered bool `json:"triggered"`
-	// Skills are the bundle skills the run starts with, in bundle order. The
-	// runner writes them where every harness reads them as a skills root.
+	// Skills are the bundle skills the run starts with, in bundle order, by
+	// manifest. The runner copies them from the store where every harness reads
+	// them as a skills root.
 	Skills []SessionSkill `json:"skills"`
 }
 
-// SessionSkill is the wire form of one skill: its name and each file by path
-// in the skill folder, and the paths to write executable.
-type SessionSkill struct {
-	Name       string            `json:"name"`
-	Files      map[string]string `json:"files"`
-	Executable []string          `json:"executable,omitempty"`
-}
+// SessionSkill and SkillFile are the wire form of a skill and its manifest,
+// shared with the client, which owns the rule that checks them.
+type (
+	SessionSkill = smclient.SessionSkill
+	SkillFile    = smclient.SkillFile
+)
 
 // RunGuardrails is the wire form of a run's guardrails.
 type RunGuardrails struct {
@@ -375,9 +384,23 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
+	// The files a run's skills need are fetched before the session exists, so
+	// a skills-service that fails sends kora-agents to retry the start. A
+	// bundle the agent may not use fails the start.
+	err := c.skills.prepare(ctx, req.RunID, req.Skills)
+	if errors.Is(err, skillsclient.ErrBundleForbidden) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
+	if err != nil {
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the run's skill files could not be fetched", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return
+	}
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
-		Skills: req.Skills,
+		Skills: req.Skills, SkillStore: c.skills,
 	})
 
 	cfg := SessionConfig{

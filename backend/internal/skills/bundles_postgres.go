@@ -220,21 +220,6 @@ func (r *BundlePostgres) ListDeclaredBundles(ctx context.Context, tenantID strin
 	return out, nil
 }
 
-// BundledPaths returns the paths the tenant's bundles reference in marketplace.
-func (r *BundlePostgres) BundledPaths(ctx context.Context, tenantID, marketplace string) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT s->>'path' FROM skill_bundles b, jsonb_array_elements(b.skills) s
-		WHERE b.tenant_id = $1 AND s->>'marketplace' = $2 ORDER BY 1`, tenantID, marketplace)
-	if err != nil {
-		return nil, fmt.Errorf("query bundled skill paths: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("read bundled skill paths: %w", err)
-	}
-	return out, nil
-}
-
 // BundleSlugs returns the slugs of the tenant's bundles in order.
 func (r *BundlePostgres) BundleSlugs(ctx context.Context, tenantID string) ([]string, error) {
 	rows, err := r.pool.Query(ctx, `SELECT slug FROM skill_bundles WHERE tenant_id = $1 ORDER BY slug`, tenantID)

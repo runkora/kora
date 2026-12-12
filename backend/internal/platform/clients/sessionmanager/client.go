@@ -17,16 +17,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
+	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
 )
@@ -145,16 +144,29 @@ type CreateSessionRequest struct {
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Triggered marks a run a trigger started.
 	Triggered bool `json:"triggered,omitempty"`
-	// Skills are the bundle skills the run starts with, in bundle order.
+	// Skills are the bundle skills the run starts with, in bundle order, each
+	// by its manifest. session-manager fetches the files it lacks.
 	Skills []SessionSkill `json:"skills,omitempty"`
 }
 
-// SessionSkill is one skill a run starts with. Files maps each path in the
-// skill folder to its content; the paths in Executable are written executable.
+// SessionSkill is one skill a run starts with: its folder name, where it was
+// resolved, the run's bundles that hold it, and its manifest.
 type SessionSkill struct {
-	Name       string            `json:"name"`
-	Files      map[string]string `json:"files"`
-	Executable []string          `json:"executable,omitempty"`
+	Name        string      `json:"name"`
+	Marketplace string      `json:"marketplace"`
+	Path        string      `json:"path"`
+	Commit      string      `json:"commit"`
+	Bundles     []string    `json:"bundles,omitempty"`
+	Files       []SkillFile `json:"files"`
+}
+
+// SkillFile is one file of a skill: its path in the skill folder, size, mode
+// and Git blob SHA.
+type SkillFile struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	SHA        string `json:"sha"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
 // Why session-manager does not write a skill. Each message is the reason code
@@ -165,14 +177,15 @@ var (
 )
 
 // Check is why session-manager would not write s, or nil: its name must be one
-// path element and each file path must stay inside the skill folder.
+// path element, each file path must stay inside the skill folder, and each
+// file must name a Git blob SHA.
 func (s SessionSkill) Check() error {
 	if s.Name == "." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
 		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
 	}
-	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
-		if !filepath.IsLocal(path) {
-			return fmt.Errorf("%w: file %q is outside the skill folder", ErrSkillPath, path)
+	for _, f := range s.Files {
+		if !filepath.IsLocal(f.Path) || !gitblob.ID.MatchString(f.SHA) {
+			return fmt.Errorf("%w: file %q is outside the skill folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}
 	return nil

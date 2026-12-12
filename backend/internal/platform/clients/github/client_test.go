@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,11 +12,11 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-func TestGetRawContent(t *testing.T) {
+func TestGetBlob(t *testing.T) {
 	t.Run("returns the file content", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/repos/org/repo/contents/skills/skill-name/SKILL.md" || r.URL.Query().Get("ref") != "main" {
-				t.Errorf("request = %s, want the SKILL.md at ref main", r.URL)
+			if r.URL.Path != "/repos/org/repo/git/blobs/abc123" {
+				t.Errorf("request = %s, want the blob", r.URL)
 			}
 			if r.Header.Get("Authorization") != "Bearer test-token" {
 				t.Errorf("Authorization = %q, want the bearer token", r.Header.Get("Authorization"))
@@ -24,12 +25,12 @@ func TestGetRawContent(t *testing.T) {
 		}))
 		defer server.Close()
 
-		got, err := NewClient(server.URL, logging.NewLogger()).GetRawContent(context.Background(), "test-token", "org", "repo", "main", "skills/skill-name/SKILL.md", 1024)
+		got, err := NewClient(server.URL, logging.NewLogger()).GetBlob(context.Background(), "test-token", "org", "repo", "abc123", 1024)
 		if err != nil {
-			t.Fatalf("GetRawContent: %v", err)
+			t.Fatalf("GetBlob: %v", err)
 		}
 		if string(got) != "file content" {
-			t.Errorf("GetRawContent = %q, want %q", got, "file content")
+			t.Errorf("GetBlob = %q, want %q", got, "file content")
 		}
 	})
 
@@ -88,9 +89,9 @@ func TestGetRawContent(t *testing.T) {
 			}))
 			defer server.Close()
 
-			_, err := NewClient(server.URL, logging.NewLogger()).GetRawContent(context.Background(), "test-token", "org", "repo", "main", "SKILL.md", 1024)
+			_, err := NewClient(server.URL, logging.NewLogger()).GetBlob(context.Background(), "test-token", "org", "repo", "SKILL.md", 1024)
 			if !errors.Is(err, ErrUnexpectedStatus) {
-				t.Fatalf("GetRawContent error = %v, want wrapped ErrUnexpectedStatus", err)
+				t.Fatalf("GetBlob error = %v, want wrapped ErrUnexpectedStatus", err)
 			}
 			if got := errors.Is(err, ErrUnavailable); got != tt.wantUnavailable {
 				t.Errorf("errors.Is(err, ErrUnavailable) = %v, want %v; err = %v", got, tt.wantUnavailable, err)
@@ -107,11 +108,11 @@ func TestGetRawContent(t *testing.T) {
 		}))
 		defer server.Close()
 		client := NewClient(server.URL, logging.NewLogger())
-		if _, err := client.GetRawContent(context.Background(), "t", "org", "repo", "main", "f", 4); !errors.Is(err, ErrTooLarge) {
-			t.Errorf("GetRawContent over the limit = %v, want ErrTooLarge", err)
+		if _, err := client.GetBlob(context.Background(), "t", "org", "repo", "f", 4); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("GetBlob over the limit = %v, want ErrTooLarge", err)
 		}
-		if got, err := client.GetRawContent(context.Background(), "t", "org", "repo", "main", "f", 5); err != nil || string(got) != "12345" {
-			t.Errorf("GetRawContent at the limit = %q, %v", got, err)
+		if got, err := client.GetBlob(context.Background(), "t", "org", "repo", "f", 5); err != nil || string(got) != "12345" {
+			t.Errorf("GetBlob at the limit = %q, %v", got, err)
 		}
 	})
 
@@ -119,9 +120,9 @@ func TestGetRawContent(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 		server.Close() // every call to the closed server fails with a network error
 
-		_, err := NewClient(server.URL, logging.NewLogger()).GetRawContent(context.Background(), "test-token", "org", "repo", "main", "SKILL.md", 1024)
+		_, err := NewClient(server.URL, logging.NewLogger()).GetBlob(context.Background(), "test-token", "org", "repo", "SKILL.md", 1024)
 		if !errors.Is(err, ErrUnavailable) {
-			t.Errorf("GetRawContent error = %v, want wrapped ErrUnavailable", err)
+			t.Errorf("GetBlob error = %v, want wrapped ErrUnavailable", err)
 		}
 	})
 
@@ -131,14 +132,50 @@ func TestGetRawContent(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := NewClient(server.URL, logging.NewLogger()).GetRawContent(ctx, "test-token", "org", "repo", "main", "SKILL.md", 1024)
+		_, err := NewClient(server.URL, logging.NewLogger()).GetBlob(ctx, "test-token", "org", "repo", "SKILL.md", 1024)
 		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("GetRawContent error = %v, want context.Canceled", err)
+			t.Fatalf("GetBlob error = %v, want context.Canceled", err)
 		}
 		if errors.Is(err, ErrUnavailable) {
-			t.Errorf("GetRawContent error = %v, want no ErrUnavailable for a canceled call", err)
+			t.Errorf("GetBlob error = %v, want no ErrUnavailable for a canceled call", err)
 		}
 	})
+}
+
+// GetTarball follows GitHub's redirect to the archive, streams it to read with
+// no client timeout, maps a missing repository to ErrNotFound and wraps a
+// failed read in ErrArchive.
+func TestGetTarball(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/repos/org/repo/tarball/abc", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("Authorization = %q, want the bearer token", r.Header.Get("Authorization"))
+		}
+		http.Redirect(w, r, "/download/abc.tar.gz", http.StatusFound)
+	})
+	mux.HandleFunc("/download/abc.tar.gz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("archive"))
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	c := NewClient(server.URL, logging.NewLogger())
+
+	var got string
+	err := c.GetTarball(context.Background(), "test-token", "org", "repo", "abc", func(r io.Reader) error {
+		b, err := io.ReadAll(r)
+		got = string(b)
+		return err
+	})
+	if err != nil || got != "archive" {
+		t.Errorf("GetTarball = %q, %v, want the redirected archive", got, err)
+	}
+	if err := c.GetTarball(context.Background(), "test-token", "org", "repo", "missing", func(io.Reader) error { return nil }); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing ref = %v, want ErrNotFound", err)
+	}
+	broken := errors.New("bad gzip")
+	if err := c.GetTarball(context.Background(), "test-token", "org", "repo", "abc", func(io.Reader) error { return broken }); !errors.Is(err, ErrArchive) || !errors.Is(err, broken) {
+		t.Errorf("failed read = %v, want ErrArchive wrapping the read error", err)
+	}
 }
 
 func TestGetTree(t *testing.T) {
@@ -279,7 +316,7 @@ func TestRateLimitIsDistinguished(t *testing.T) {
 			}
 			w.WriteHeader(tc.status)
 		}))
-		_, err := NewClient(server.URL, logging.NewLogger()).GetRawContent(context.Background(), "t", "o", "r", "main", "f", 10)
+		_, err := NewClient(server.URL, logging.NewLogger()).GetBlob(context.Background(), "t", "o", "r", "f", 10)
 		server.Close()
 		if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrRateLimited) != tc.rateLimited {
 			t.Errorf("status %d: err = %v, want unavailable with rateLimited %v", tc.status, err, tc.rateLimited)
