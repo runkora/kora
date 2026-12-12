@@ -195,6 +195,13 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	if err != nil {
 		return nil, nil, fmt.Errorf("usage metrics: %w", err)
 	}
+	// A tenant's requests per minute limit comes from the kora-tenants registry
+	// the chart mounts; the registry reloads when the file changes.
+	limiter, err := inferencegw.NewRedisRequestLimiter(redis, logger).WithMeter(metrics.Meter())
+	if err != nil {
+		return nil, nil, fmt.Errorf("rate limit metrics: %w", err)
+	}
+	svc.WithRateLimit(declarative.NewRegistry(igc.Current.Kubernetes.TenantsPath), limiter)
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	// Shared revoked-JTI blocklist: rejects revoked delegation tokens at the
