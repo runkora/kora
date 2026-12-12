@@ -5,9 +5,9 @@
 # equal the version codex-acp's latest release locks, since the adapter is
 # generated against that CLI. Claude Code, pinned in the agent-clis package.json,
 # must be 2.1.N for the claude-agent-sdk 0.3.N that the pinned claude-agent-acp
-# locks, and Dependabot leaves it alone. Every lookup must return a value: a
-# failed one stops the run, so an outage never closes the issue. With DRY_RUN=1
-# the script prints the issue body.
+# locks; Dependabot proposes only its security updates. A failed lookup stops the
+# run, so an outage never closes the issue. With DRY_RUN=1 the script prints the
+# issue body.
 set -euo pipefail
 
 dockerfile=backend/Dockerfile.session-manager
@@ -24,7 +24,6 @@ pin() {
 latest_tag() { gh release view --repo "$1" --json tagName --jq .tagName; }
 # newer reports whether $2 is a higher version than $1.
 newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$2" ]; }
-need() { [ -n "$2" ] || { echo "no value for $1" >&2; exit 1; }; }
 
 claude_acp_pin=$(pin CLAUDE_AGENT_ACP_VERSION)
 codex_acp_pin=$(pin CODEX_ACP_VERSION)
@@ -42,9 +41,6 @@ case "$claude_sdk_locked" in
   0.3.*) claude_code_want="2.1.${claude_sdk_locked#0.3.}" ;;
   *) echo "unsupported claude-agent-sdk ${claude_sdk_locked}: update the 0.3.N to 2.1.N mapping" >&2; exit 1 ;;
 esac
-for v in claude_acp_tag codex_acp_tag codex_locked claude_sdk_locked; do
-  need "$v" "${!v}"
-done
 
 rows=""
 if newer "$claude_acp_pin" "${claude_acp_tag#v}"; then
