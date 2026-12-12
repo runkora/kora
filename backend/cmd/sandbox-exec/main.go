@@ -73,7 +73,7 @@ func main() {
 		grpc.StreamInterceptor(requireExecTokenStream(execToken)),
 		grpc.UnaryInterceptor(requireExecTokenUnary(execToken)),
 	)
-	execpb.RegisterExecServiceServer(srv, &execServer{})
+	execpb.RegisterExecServiceServer(srv, &execServer{skills: newSkillAnnouncer(os.Getenv("WORKSPACE"))})
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGTERM, syscall.SIGINT)
@@ -122,6 +122,7 @@ func requireExecTokenUnary(want string) grpc.UnaryServerInterceptor {
 
 type execServer struct {
 	execpb.UnimplementedExecServiceServer
+	skills *skillAnnouncer
 }
 
 func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStreamingServer[execpb.ExecuteResponse]) error {
@@ -138,6 +139,15 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	}
 	cmd.Env = append(commandEnv(os.Environ()), filterEnv(req.Env)...)
 
+	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
+	out := &lockedSender{send: stream.Send}
+	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	if err := s.skills.sendHeld(out.sendText); err != nil {
+		return err
+	}
+	// Only the command's own output counts toward the size that holds the next announcement.
+	out.written = 0
+
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return fmt.Errorf("stdout pipe: %w", err)
@@ -151,8 +161,6 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		return fmt.Errorf("start: %w", err)
 	}
 
-	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
-	out := &lockedSender{send: stream.Send}
 	done := make(chan error, 2)
 	go streamPipe(out, stdout, func(b []byte) *execpb.ExecuteResponse {
 		return &execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: b}}
@@ -174,6 +182,14 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		if errors.As(err, &exitErr) {
 			exitCode = exitErr.ExitCode()
 		} else {
+			return err
+		}
+	}
+
+	// Repository skills the command brought in follow its output (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	// An interrupted command announces nothing, so its skills follow the next command.
+	if stream.Context().Err() == nil {
+		if err := out.sendText(s.skills.announce(out.written)); err != nil {
 			return err
 		}
 	}
@@ -249,12 +265,24 @@ func filterEnv(env []string) []string {
 type lockedSender struct {
 	mu   sync.Mutex
 	send func(*execpb.ExecuteResponse) error
+	// written counts the stdout and stderr bytes sent. Execute resets it after the held
+	// announcement and reads it once the pipes are done.
+	written int
 }
 
 func (l *lockedSender) Send(r *execpb.ExecuteResponse) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.written += len(r.GetStdout()) + len(r.GetStderr())
 	return l.send(r)
+}
+
+// sendText sends text as stdout, and nothing when it is empty.
+func (l *lockedSender) sendText(text string) error {
+	if text == "" {
+		return nil
+	}
+	return l.Send(&execpb.ExecuteResponse{Output: &execpb.ExecuteResponse_Stdout{Stdout: []byte(text)}})
 }
 
 func streamPipe(stream *lockedSender, r interface{ Read([]byte) (int, error) }, wrap func([]byte) *execpb.ExecuteResponse, done chan<- error) {
