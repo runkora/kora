@@ -86,6 +86,12 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 A bundle holds up to 50 skills. kora caches every bundled skill when the bundle adds it and when its marketplace moves to a new commit, up to `bundleCacheBytesPerMarketplace` per commit. The bundled skills of the commit served before are dropped 15 minutes after the new commit is read.
 
+### Skills in runs
+
+Assign bundles to an agent (see [Create an agent](create-an-agent.md)). Every run of the agent starts with the skills of its bundles at the commit each marketplace serves when the run starts. A skill held by two bundles is delivered once. Claude Code, Codex and OpenCode list the skills from the first turn. The sandbox sees them read-only at the same path, so a skill's scripts run there like any command.
+
+A skill whose marketplace or files cannot be read when the run starts is not delivered, and the run starts with the rest. When skills-service cannot answer, the run starts with no skills. A skill whose name is not a plain folder name, with a file outside its folder, or whose name an earlier skill already holds, is not delivered. A run starts with up to `skills.runSkillBytes` of skill files, 8 MiB by default and no cap at `0`. Set it in the chart under `skillsService.configOverrides` with the module `cmd/skills-service` (see [Service configuration](install-on-kubernetes.md#service-configuration)). Files are counted in bundle order and then skill order, and a skill that would pass the cap is not delivered. A file committed as executable (mode `100755`) is written executable, so a script runs as `./scripts/check.sh`. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or an `error` for one not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`, `invalid_name`, `invalid_path` or `duplicate_name`. When skills-service could not answer, `skills` lists the bundles with no skills and carries `"error": "skills_unavailable"`.
+
 ## Limits
 
 Platform teams can cap how much of each repository kora reads with `skillsService.limits` in the chart. Skills and files over a limit are skipped and logged. Setting a limit to `0` removes it.

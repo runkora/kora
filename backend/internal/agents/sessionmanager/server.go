@@ -291,6 +291,17 @@ type CreateSessionRequest struct {
 	// Triggered marks a run a trigger started. A turn that errors with no
 	// output fails such a run, until a person messages it.
 	Triggered bool `json:"triggered"`
+	// Skills are the bundle skills the run starts with, in bundle order. The
+	// runner writes them where every harness reads them as a skills root.
+	Skills []SessionSkill `json:"skills"`
+}
+
+// SessionSkill is the wire form of one skill: its name and each file by path
+// in the skill folder, and the paths to write executable.
+type SessionSkill struct {
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
 }
 
 // RunGuardrails is the wire form of a run's guardrails.
@@ -366,6 +377,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
+		Skills: req.Skills,
 	})
 
 	cfg := SessionConfig{

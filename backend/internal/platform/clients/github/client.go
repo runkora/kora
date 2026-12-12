@@ -134,6 +134,9 @@ type TreeEntry struct {
 // the link path and the contents API returns the target.
 const SymlinkMode = "120000"
 
+// ExecutableMode is the tree mode of an executable file.
+const ExecutableMode = "100755"
+
 // maxTreeBytes bounds a tree response. A larger tree returns ErrTreeTruncated.
 const maxTreeBytes = 16 << 20
 

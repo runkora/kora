@@ -607,6 +607,10 @@ type Run struct {
 	// AgentConfig is the sha256 hex digest of the agent's effective config when the run started
 	// (docs/adr/2026-11-19-graders.md). Nil for a run that never reached a session attempt.
 	AgentConfig *string `json:"agent_config"`
+	// Skills are the bundles and skills the run started with, each skill with its
+	// commit or why it was not delivered, without file content. Nil before the
+	// run's session is created (docs/adr/2026-11-26-skill-bundles.md, Decision 8).
+	Skills json.RawMessage `json:"skills,omitempty"`
 	// IdentityMode is the agent type's identity model, denormalized onto run
 	// reads (repository queries join agent_types) so every run surface can show
 	// the governance posture — and attribute created_by accordingly — without a

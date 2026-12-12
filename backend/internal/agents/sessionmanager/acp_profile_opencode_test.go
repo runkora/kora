@@ -164,12 +164,16 @@ func TestOpenCodeProfile_PrepareEnv(t *testing.T) {
 func TestOpenCodeConfig(t *testing.T) {
 	cfg := testOpenCodeProfile().cfg
 	cfg.Brand = brand.MustNew("Example")
-	data, err := openCodeConfig(cfg, t.TempDir())
+	workDir := t.TempDir()
+	data, err := openCodeConfig(cfg, workDir)
 	if err != nil {
 		t.Fatalf("openCodeConfig: %v", err)
 	}
 
 	var got struct {
+		Skills struct {
+			Paths []string `json:"paths"`
+		} `json:"skills"`
 		EnabledProviders []string          `json:"enabled_providers"`
 		Model            string            `json:"model"`
 		SmallModel       string            `json:"small_model"`
@@ -188,6 +192,9 @@ func TestOpenCodeConfig(t *testing.T) {
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatalf("unmarshal config: %v", err)
+	}
+	if want := filepath.Join(runfs.SkillsDir(workDir), ".agents", "skills"); len(got.Skills.Paths) != 1 || got.Skills.Paths[0] != want {
+		t.Errorf("skills.paths = %v, want [%s]", got.Skills.Paths, want)
 	}
 	if got.Experimental.MCPTimeout == nil || *got.Experimental.MCPTimeout != 720000 {
 		t.Errorf("experimental.mcp_timeout = %v, want 720000 (ms)", got.Experimental.MCPTimeout)

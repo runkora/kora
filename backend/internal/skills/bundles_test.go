@@ -165,7 +165,7 @@ func newBundleService(t *testing.T, rows ...Bundle) (*BundleService, *memBundles
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
 	store := newMemBundles(rows...)
 	catalog := &bundleCatalogFor{Service: svc}
-	bs := NewBundleService(store, svc.registry, catalog, discard())
+	bs := NewBundleService(store, svc.registry, catalog, 0, discard())
 	bs.background = inPlace
 	return bs, store, catalog
 }
@@ -260,10 +260,14 @@ func (*failingCatalog) describe(context.Context, string, []SkillRef) (map[SkillR
 	return nil, nil, errors.New("redis down")
 }
 
+func (*failingCatalog) resolveRun(context.Context, string, []SkillRef) (map[SkillRef]RunSkill, error) {
+	return nil, errors.New("redis down")
+}
+
 // A write that commits answers with its skills even when they cannot be described.
 func TestBundleService_WriteSucceedsWhenDescribeFails(t *testing.T) {
 	svc, _, _ := newTestService(t, sampleRepo(), testMarketplace(t, "example", "team-skills"))
-	bs := NewBundleService(newMemBundles(), svc.registry, &failingCatalog{}, discard())
+	bs := NewBundleService(newMemBundles(), svc.registry, &failingCatalog{}, 0, discard())
 	bs.background = inPlace
 	got, err := bs.CreateBundle(context.Background(), "example", CreateBundleRequest{Slug: "b", Name: "B", Skills: []SkillRef{ref("skills/pdf")}})
 	if err != nil || len(got.Skills) != 1 || got.Skills[0].Path != "skills/pdf" || got.Skills[0].Skill != nil || got.Skills[0].Repository != "example-org/skills" {
@@ -490,7 +494,7 @@ func newBundleFixture(t *testing.T, allow bool, rows ...Bundle) *bundleFixture {
 	eval := &fakeEvaluator{allow: allow}
 	server := api.NewAPI(context.Background(), discard()).Server(context.Background(), 0, "/", nil,
 		NewBundleController(discard(), bs, signer.verifier, eval, noBlocklist{}),
-		NewInternalController(store, signer.verifier, discard()))
+		NewInternalController(store, bs, signer.verifier, discard()))
 	return &bundleFixture{t: t, handler: server.Handler, eval: eval, signer: signer}
 }
 

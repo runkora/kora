@@ -14,6 +14,7 @@ import (
 
 	acp "github.com/coder/acp-go-sdk"
 
+	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -102,9 +103,13 @@ func (p *codexProfile) ClientCapabilities() map[string]any {
 	return map[string]any{"subagents": map[string]any{}}
 }
 
-// SessionParams declares the gateway MCP servers and switches off the approval review.
+// SessionParams declares the gateway MCP servers, switches off the approval
+// review and adds the run's skills root, whose .agents/skills Codex reads.
 func (p *codexProfile) SessionParams(workDir string) acpSessionParams {
-	return acpSessionParams{CWD: workDir, MCPServers: acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers), Mode: codexFullAccessMode}
+	return acpSessionParams{
+		CWD: workDir, MCPServers: acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers), Mode: codexFullAccessMode,
+		AdditionalDirectories: []string{runfs.SkillsDir(workDir)},
+	}
 }
 
 // codexError is codex-acp's session_info_update._meta.codex.error.
@@ -495,6 +500,10 @@ unified_exec = false
 shell_snapshot = false
 # The curated plugin sync clones github.com/openai/plugins at start.
 plugins = false
+# A skill cannot install the MCP servers it declares, and no hook runs: either
+# would execute on this pod instead of the sandbox.
+skill_mcp_dependency_install = false
+hooks = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {

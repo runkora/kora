@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -33,5 +34,27 @@ func TestBundleSlugs(t *testing.T) {
 	status = http.StatusForbidden
 	if _, err := c.BundleSlugs(context.Background(), "example"); !errors.Is(err, ErrUnexpectedStatus) {
 		t.Errorf("403 = %v, want ErrUnexpectedStatus", err)
+	}
+}
+
+func TestResolveRunSkills(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/internal/v1/runs/skills" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = io.WriteString(w, `{"bundles":[{"slug":"a","name":"A","skills":[{"marketplace":"m","path":"p"}]}],
+			"skills":[{"marketplace":"m","path":"p","name":"pdf","commit":"c","bundles":["a"],"files":{"SKILL.md":"x"}}]}`)
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
+	got, err := c.ResolveRunSkills(context.Background(), "example", []string{"a"})
+	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files["SKILL.md"] != "x" || got.Bundles[0].Skills[0].Path != "p" {
+		t.Fatalf("ResolveRunSkills = %+v, %v", got, err)
+	}
+	if gotBody["tenant_id"] != "example" {
+		t.Errorf("body = %v", gotBody)
 	}
 }

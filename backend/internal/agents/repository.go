@@ -78,8 +78,8 @@ type RunRepository interface {
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
 	// InitRunAgentConfig records the digest of the agent config a start attempt sends, when none is set.
 	InitRunAgentConfig(ctx context.Context, runID, digest string) error
-	// SetRunAgentConfig replaces the digest with that of the session a start attempt created.
-	SetRunAgentConfig(ctx context.Context, runID, digest string) error
+	// SetRunAgentConfig replaces the digest and the skills with those of the session a start attempt created.
+	SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error
 	// TerminateRun ends a live run as terminated and marks the run deleted. It returns the run.
 	TerminateRun(ctx context.Context, id string) (*Run, error)
 	// CancelRunsByAgentType moves every unfinished run of an agent type to a terminal state and

@@ -17,9 +17,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
@@ -141,6 +145,37 @@ type CreateSessionRequest struct {
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Triggered marks a run a trigger started.
 	Triggered bool `json:"triggered,omitempty"`
+	// Skills are the bundle skills the run starts with, in bundle order.
+	Skills []SessionSkill `json:"skills,omitempty"`
+}
+
+// SessionSkill is one skill a run starts with. Files maps each path in the
+// skill folder to its content; the paths in Executable are written executable.
+type SessionSkill struct {
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
+}
+
+// Why session-manager does not write a skill. Each message is the reason code
+// kora-agents records on the run.
+var (
+	ErrSkillName = errors.New("invalid_name")
+	ErrSkillPath = errors.New("invalid_path")
+)
+
+// Check is why session-manager would not write s, or nil: its name must be one
+// path element and each file path must stay inside the skill folder.
+func (s SessionSkill) Check() error {
+	if s.Name == "." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
+		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
+	}
+	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
+		if !filepath.IsLocal(path) {
+			return fmt.Errorf("%w: file %q is outside the skill folder", ErrSkillPath, path)
+		}
+	}
+	return nil
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's
