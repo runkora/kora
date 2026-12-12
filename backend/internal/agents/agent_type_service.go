@@ -90,11 +90,6 @@ type AgentTypeService struct {
 	refusals     limits.Recorder
 }
 
-// limitSource reports the limits a tenant's KoraTenant sets.
-type limitSource interface {
-	TenantLimits(tenantID string) (declarative.Limits, bool)
-}
-
 // SetTenantLimits installs the source of the agents limit and the recorder of its
 // refusal events. Without it a create applies no limit.
 func (s *AgentTypeService) SetTenantLimits(src limitSource, refusals limits.Recorder) {

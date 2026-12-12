@@ -1044,7 +1044,7 @@ func (m *mockK8s) LivePod(_ context.Context, _ AgentType, _ string, _ time.Durat
 	return m.livePod, m.livePodErr
 }
 
-func (m *mockK8s) ProvisionSandbox(_ context.Context, _ Run, _, _ string, spec SandboxSpec) (Sandbox, error) {
+func (m *mockK8s) ProvisionSandbox(ctx context.Context, _ Run, _, _ string, spec SandboxSpec) (Sandbox, error) {
 	m.provisionKubeClusters = spec.KubeClusters
 	m.provisionSpec = spec
 	m.provisionSandboxCalls++

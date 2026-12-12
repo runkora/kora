@@ -1165,6 +1165,11 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 	}
 	sandbox, err := c.runs.ProvisionSandbox(ctx, id, req.Environment, req.Replace)
 	if err != nil {
+		// A limit refusal is 403, never 503: the session-manager retries a 503, and the limit will not lift on a retry.
+		if exceeded, ok := errors.AsType[*limits.ExceededError](err); ok {
+			limits.Write(ctx, w, c.logger, exceeded)
+			return
+		}
 		if c.writeEnvironmentChoiceError(ctx, w, err) {
 			return
 		}

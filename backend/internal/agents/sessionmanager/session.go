@@ -578,7 +578,7 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 		// The error names in-cluster addresses, and anyone who can read the run reads the event.
 		// A refused environment choice keeps its message for the agent.
 		msg := "sandbox provisioning failed"
-		if errors.Is(err, ErrEnvironmentRejected) {
+		if sandboxRefused(err) {
 			msg = err.Error()
 		}
 		if reason := unschedulableReason(err); reason != "" {
@@ -741,8 +741,8 @@ func (reg *Registry) provision(ctx context.Context, s *session, environment stri
 		return sandbox, nil
 	}
 	// A closed or replaced session is not evidence the sandbox is gone. A
-	// refused environment choice leaves the sandbox as it was.
-	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) {
+	// refused environment choice or a tenant limit leaves the sandbox as it was.
+	if runCtx.Err() != nil || sandboxRefused(err) {
 		return Sandbox{}, err
 	}
 	if !reg.markSandboxLost(context.WithoutCancel(ctx), s, attempts, sandboxLostCause(err), epoch) {
