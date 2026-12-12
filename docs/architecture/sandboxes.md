@@ -31,6 +31,10 @@ Co-located schedules each sandbox onto the node of its agent runtime pod. Separa
 | Separate pool | `ReadWriteMany` workspace and `agents.workloads.sandbox` placement | On its own node pool |
 | Sandbox mount | `sandboxMount.enabled: true` | Either of the above, with its working folder on local disk |
 
+### Tenant placement
+
+A `KoraTenant` can add a node selector and tolerations in `placement`. `kora-agents` applies them to the agent runtime pods and the sandboxes of that tenant, after `agents.workloads` and before manifest patches. Over `ReadWriteOnce` storage a sandbox stays on the node of its agent runtime pod and takes the tolerations only. See [Tenants](../guides/tenants.md#limits-placement-and-scheduling) for the full rule.
+
 ### Co-located
 
 Co-located is the default mode. It fits clusters without shared storage, and agents with small sandboxes that can share a node with their agent runtime pod. It runs on the `ReadWriteOnce` block storage every managed cluster provides, with fast file access and no extra setup. kora also supports fast network storage in separate pool mode, but it takes more work to set up and is not available on every cluster.
@@ -66,7 +70,7 @@ A cold sandbox waits for its image to pull and, in a pool that scales to zero, f
 | Image warming | The image to pull | A DaemonSet per tenant and warm image, and disk on every sandbox node |
 | Capacity warming | A node to boot | The idle nodes held open as headroom |
 
-Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images.
+Image warming keeps a sandbox image pulled on every sandbox node. Setting `warm` on a `SandboxImage`, or `agents.sandboxImages.warmBase` for `kora-base`, runs a DaemonSet that pulls the image. Its pods also pull the istio-proxy, identity-proxy and opa sidecar images. The DaemonSet runs on the nodes the tenant's `placement` selects, and a tenant that sets `placement.warming.enabled: false` runs none.
 
 Capacity warming holds sandbox nodes open. With `agents.sandboxWarming.mode: capacity`, kora runs placeholder pods at priority -10. Placeholders reserve a default-size sandbox. Setting `agents.sandboxWarming.resources` to a larger reservation allows you to warm nodes for environments that exceed the default. A new sandbox can preempt a placeholder and start straight away. The evicted placeholder goes pending, and the cluster autoscaler then boots a new node ready for the next sandbox. `agents.sandboxWarming.replicas` sets how many warm nodes you require as headroom.
 

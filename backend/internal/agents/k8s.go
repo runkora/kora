@@ -178,6 +178,8 @@ type K8sProvisioner struct {
 	retiredAccounts sync.Map
 	// metrics counts the binds an admission policy refused. Nil records nothing.
 	metrics *Metrics
+	// placements supplies each tenant's placement and pool size. Nil leaves every tenant on the install-wide values.
+	placements tenantPlacements
 }
 
 // SetMetrics installs the instrument set that counts refused binds.
@@ -701,6 +703,15 @@ func (p *K8sProvisioner) buildSandboxPod(run Run, agentTypeSlug, namespace strin
 	sandbox := p.cfg.Workloads.ForSandbox()
 	sandbox.applyToPodMeta(&pod.ObjectMeta)
 	sandbox.applyToPodSpec(&pod.Spec)
+	// Over ReadWriteOnce storage the sandbox is pinned to its session-manager
+	// pod's node when the pod is created, so the tenant node selector is
+	// skipped and only the tolerations apply. The tenant's selector reaches a
+	// sandbox only where the workspace can cross nodes.
+	if p.cfg.Workspace.crossesNodes() {
+		applyPlacementToPodSpec(p.tenantPlacement(run.TenantID), &pod.Spec)
+	} else {
+		applyPlacementTolerations(p.tenantPlacement(run.TenantID), &pod.Spec)
+	}
 
 	return pod, nil
 }
@@ -1908,6 +1919,7 @@ func (p *K8sProvisioner) buildSessionManagerStatefulSet(at AgentType, namespace 
 
 	sessionManager.applyToPodMeta(&ss.Spec.Template.ObjectMeta)
 	sessionManager.applyToPodSpec(&ss.Spec.Template.Spec)
+	applyPlacementToPodSpec(p.tenantPlacement(at.TenantID), &ss.Spec.Template.Spec)
 	p.cfg.Workspace.applyToClaim(&ss.Spec.VolumeClaimTemplates[0])
 
 	return ss
