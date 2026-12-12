@@ -39,6 +39,8 @@ type Metrics struct {
 	runDuration metric.Float64Histogram
 	// bindRefused counts the binds an admission policy refused.
 	bindRefused metric.Int64Counter
+	// claimSkipped counts the ticks whose claim could not take the claim lock.
+	claimSkipped metric.Int64Counter
 	// wakeBound is the time from a cold wake's bind to the pod's first 200 on the bound check.
 	wakeBound metric.Float64Histogram
 	// wakeFirstModelEvent is the time from the start of a cold wake to the run's first model event.
@@ -72,6 +74,14 @@ func NewMetrics(meter metric.Meter) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create bind-refused counter: %w", err)
 	}
+	claimSkipped, err := meter.Int64Counter(
+		"kora.agents.claim.skipped",
+		metric.WithDescription("Scheduler ticks that claimed nothing because the claim lock stayed busy"),
+		metric.WithUnit("{tick}"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create claim-skipped counter: %w", err)
+	}
 	wakeBound, err := meter.Float64Histogram(
 		"kora.agents.wake.bound.duration",
 		metric.WithDescription("Time from the bind of a cold agent's pool pod to its first 200 on the bound check"),
@@ -90,7 +100,7 @@ func NewMetrics(meter metric.Meter) (*Metrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create wake first-model-event histogram: %w", err)
 	}
-	return &Metrics{runs: runs, runDuration: duration, bindRefused: bindRefused, wakeBound: wakeBound,
+	return &Metrics{runs: runs, runDuration: duration, bindRefused: bindRefused, claimSkipped: claimSkipped, wakeBound: wakeBound,
 		wakeFirstModelEvent: firstModelEvent}, nil
 }
 
@@ -108,6 +118,14 @@ func (m *Metrics) recordWakeBound(ctx context.Context, d time.Duration) {
 		return
 	}
 	m.wakeBound.Record(ctx, d.Seconds())
+}
+
+// recordClaimSkipped counts a tick whose claim could not take the claim lock.
+func (m *Metrics) recordClaimSkipped(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	m.claimSkipped.Add(ctx, 1)
 }
 
 // recordBindRefused counts a bind the API server refused.

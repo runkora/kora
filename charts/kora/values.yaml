@@ -718,6 +718,8 @@ agents:
     scalerConcurrency: 4
     # -- Seconds between polls for pending runs, and before a run with no free pod is tried again.
     pollIntervalSecs: 1
+    # -- Strides above the virtual clock that the claims a tenant could not place can leave it. A stride is the virtual time one claimed run costs a tenant, and virtual time is the counter that orders tenants when runs are claimed. The kept charge of an unplaced claim is capped here, so a tenant whose runs cannot be placed waits behind the tenants that can, and a tenant that recovers is owed at most this many claims to them. The default is the larger of twice the worker slots of all replicas (`workerConcurrency` times `agents.replicas`, 16 by default) and the p90 pod ready time in poll intervals (33 seconds over 1), which is 33. Raise it when twice `workerConcurrency` times `agents.replicas` is above 33, or when pods take longer than 33 seconds to become Ready.
+    unplacedChargeCap: 33
     # -- Seconds a run may stay pending with no agent pod Ready or coming up before it fails. A run waiting for a pod that is not Ready yet, for room on a Ready pod or for its agent's total of concurrent runs does not fail.
     startBudgetSecs: 180
     # -- Seconds a run may wait for its agent to finish provisioning before it fails.

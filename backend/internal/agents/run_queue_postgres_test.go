@@ -30,7 +30,7 @@ func queueRun(t *testing.T, r *PostgresRepository, tenant, agentTypeID string, c
 // claimOwn claims runs at now and keeps only this test's tenant, since the queue is shared.
 func claimOwn(t *testing.T, r *PostgresRepository, tenant string, now time.Time) []Run {
 	t.Helper()
-	runs, err := r.ClaimPendingRuns(context.Background(), 1000, now)
+	runs, err := r.ClaimPendingRuns(context.Background(), 1000, now, nil)
 	if err != nil {
 		t.Fatalf("ClaimPendingRuns: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestPostgres_ClaimPendingRunsConcurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			for {
-				runs, err := r.ClaimPendingRuns(context.Background(), 3, time.Now())
+				runs, err := r.ClaimPendingRuns(context.Background(), 3, time.Now(), nil)
 				if err != nil {
 					t.Errorf("ClaimPendingRuns: %v", err)
 					return
@@ -130,10 +130,10 @@ func TestPostgres_ReleaseRunClaim(t *testing.T) {
 	if err := r.AssignPod(ctx, id, claimedAt, "pool-b"); err != nil {
 		t.Fatalf("AssignPod: %v", err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt.Add(time.Second), past); !errors.Is(err, ErrConflict) {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt.Add(time.Second), past, 1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("release with another claim token: err = %v, want ErrConflict", err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt, time.Now().UTC().Add(time.Hour)); err != nil {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt, time.Now().UTC().Add(time.Hour), 1); err != nil {
 		t.Fatalf("ReleaseRunClaim: %v", err)
 	}
 	run, err := r.GetRun(ctx, id)
@@ -154,7 +154,7 @@ func TestPostgres_ReleaseRunClaim(t *testing.T) {
 	if err := r.SetRunState(ctx, id, RunStatePending, RunStateFailed); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.ReleaseRunClaim(ctx, id, claimedAt, past); !errors.Is(err, ErrConflict) {
+	if err := r.ReleaseRunClaim(ctx, id, claimedAt, past, 1); !errors.Is(err, ErrConflict) {
 		t.Fatalf("release of a failed run: err = %v, want ErrConflict", err)
 	}
 }
@@ -228,22 +228,142 @@ func TestPostgres_AssignPodFencedByClaim(t *testing.T) {
 	}
 }
 
-// The reaper fails a run that stayed pending past the stale window.
+// The reaper fails a run whose claim stayed pending past the stale window.
 func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	ctx := context.Background()
 	id := queueRun(t, r, tenant, at.ID, time.Now().Add(-time.Hour), nil)
-	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '1 hour', updated_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	reaped, err := r.ReapStaleRuns(ctx, time.Minute, 0)
+	reaped, err := r.ReapStaleRuns(ctx, time.Minute, 0, nil)
 	if err != nil {
 		t.Fatalf("ReapStaleRuns: %v", err)
 	}
 	run, _ := r.GetRun(ctx, id)
 	if !slices.ContainsFunc(reaped, func(x Run) bool { return x.ID == id && x.State == RunStateFailed }) || run.State != RunStateFailed {
 		t.Errorf("reaped %v, state %s, want %s failed", reaped, run.State, id)
+	}
+}
+
+// ageRun sets a run's state and moves its last update into the past.
+func ageRun(t *testing.T, r *PostgresRepository, id, state string, age time.Duration) {
+	t.Helper()
+	if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = $2, updated_at = now() - make_interval(secs => $3) WHERE id = $1`, id, state, age.Seconds()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// reapState runs the reaper with the given tenant limits and returns the state of each run.
+func reapState(t *testing.T, r *PostgresRepository, tenants []TenantClaimConfig, ids ...string) map[string]RunState {
+	t.Helper()
+	if _, err := r.ReapStaleRuns(context.Background(), time.Minute, 0, tenants); err != nil {
+		t.Fatalf("ReapStaleRuns: %v", err)
+	}
+	out := map[string]RunState{}
+	for _, id := range ids {
+		run, err := r.GetRun(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[id] = run.State
+	}
+	return out
+}
+
+// An unclaimed pending run of a tenant that sits at its concurrent run limit waits for a slot and is
+// not reaped. The same run of a tenant below its limit, or with no limit, is reaped after the stale
+// window as it is on an install that sets no tenant limits.
+func TestPostgres_ReapLeavesRunHeldByTenantLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limit *int32
+		want  RunState
+	}{
+		"at the limit":    {new(int32(1)), RunStatePending},
+		"below the limit": {new(int32(2)), RunStateFailed},
+		"no limit":        {nil, RunStateFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, tenant := testRunRepo(t)
+			at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+			running := queueRun(t, r, tenant, at.ID, time.Now().Add(-3*time.Hour), nil)
+			ageRun(t, r, running, "active", time.Second)
+			waiting := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+			ageRun(t, r, waiting, "pending", 2*time.Hour)
+			if _, err := r.pool.Exec(context.Background(), `INSERT INTO run_events (run_id, event_type, payload, created_at) VALUES ($1, 'text', '{}', now())`, running); err != nil {
+				t.Fatal(err)
+			}
+
+			got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: tc.limit}}, running, waiting)
+			if got[waiting] != tc.want || got[running] != RunStateActive {
+				t.Errorf("states = %v, want the waiting run %s and the running run active", got, tc.want)
+			}
+		})
+	}
+}
+
+// A tenant at its limit has a gap between a run ending and the claim that refills the slot. A sweep in
+// the gap leaves the backlog alone when a run of the tenant ended within the grace, and fails it as before
+// when the last run ended earlier. A tenant below its limit is not held by a recent completion.
+func TestPostgres_ReapLeavesBacklogWhileFreedSlotIsRefilled(t *testing.T) {
+	for name, tc := range map[string]struct {
+		endedAgo time.Duration
+		limit    int32
+		want     RunState
+	}{
+		"a run ended within the grace":             {time.Second, 1, RunStatePending},
+		"the last run ended long ago":              {time.Hour, 1, RunStateFailed},
+		"a run ended within the grace below limit": {time.Second, 2, RunStateFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, tenant := testRunRepo(t)
+			at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+			ended := queueRun(t, r, tenant, at.ID, time.Now().Add(-3*time.Hour), nil)
+			if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = 'completed', claimed_at = now() - interval '3 hours', completed_at = now() - make_interval(secs => $2) WHERE id = $1`, ended, tc.endedAgo.Seconds()); err != nil {
+				t.Fatal(err)
+			}
+			waiting := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+			ageRun(t, r, waiting, "pending", 2*time.Hour)
+
+			got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(tc.limit)}}, waiting)
+			if got[waiting] != tc.want {
+				t.Errorf("waiting run is %s, want %s", got[waiting], tc.want)
+			}
+		})
+	}
+}
+
+// A run that waits behind its agent's own max_concurrent_runs is reaped after the stale window, with a
+// tenant limit that it is below and with none, and a claimed run of a tenant at its limit is reaped too.
+func TestPostgres_ReapKeepsMainBehaviorOutsideTenantLimit(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	if _, err := r.pool.Exec(context.Background(), `UPDATE agent_types SET max_concurrent_runs = 1 WHERE id = $1`, at.ID); err != nil {
+		t.Fatal(err)
+	}
+	running := queueRun(t, r, tenant, at.ID, time.Now().Add(-3*time.Hour), nil)
+	ageRun(t, r, running, "active", time.Second)
+	if _, err := r.pool.Exec(context.Background(), `INSERT INTO run_events (run_id, event_type, payload, created_at) VALUES ($1, 'text', '{}', now())`, running); err != nil {
+		t.Fatal(err)
+	}
+	queuedBehindAgent := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+	ageRun(t, r, queuedBehindAgent, "pending", 2*time.Hour)
+
+	// The tenant limit of 5 leaves room, so only the agent's own cap holds the run back.
+	got := reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(int32(5))}}, queuedBehindAgent)
+	if got[queuedBehindAgent] != RunStateFailed {
+		t.Errorf("run queued behind the agent cap is %s, want failed", got[queuedBehindAgent])
+	}
+
+	claimed := queueRun(t, r, tenant, at.ID, time.Now().Add(-2*time.Hour), nil)
+	ageRun(t, r, claimed, "pending", 2*time.Hour)
+	if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET claimed_at = now() - interval '2 hours' WHERE id = $1`, claimed); err != nil {
+		t.Fatal(err)
+	}
+	got = reapState(t, r, []TenantClaimConfig{{TenantID: tenant, Weight: 1, ConcurrentRuns: new(int32(1))}}, claimed)
+	if got[claimed] != RunStateFailed {
+		t.Errorf("claimed run of a tenant at its limit is %s, want failed", got[claimed])
 	}
 }
 
@@ -267,8 +387,11 @@ func TestPostgres_ReapSilentActiveRun(t *testing.T) {
 	freshActive := mk("active", 5*time.Minute)
 	pendingYoung := mk("pending", 20*time.Minute)
 	pendingOld := mk("pending", 40*time.Minute)
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '40 minutes' WHERE id = $1`, pendingOld); err != nil {
+		t.Fatal(err)
+	}
 
-	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute); err != nil {
+	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute, nil); err != nil {
 		t.Fatalf("ReapStaleRuns: %v", err)
 	}
 	for id, want := range map[string]RunState{

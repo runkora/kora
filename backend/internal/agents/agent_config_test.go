@@ -170,6 +170,9 @@ func TestStartClaimed_AgentConfigWriteFailureReleases(t *testing.T) {
 	if repo.runs[run.ID].State != RunStatePending || repo.released != 1 || len(sm.sessions) != 0 {
 		t.Errorf("state=%s released=%d sessions=%d, want pending, 1, 0", repo.runs[run.ID].State, repo.released, len(sm.sessions))
 	}
+	if repo.keptCharge != 0 {
+		t.Errorf("a transient failure kept the claim charge %d times, want it refunded", repo.keptCharge)
+	}
 }
 
 // A failed write after the session exists keeps the start and the digest stored before the session.

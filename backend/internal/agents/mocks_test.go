@@ -71,6 +71,16 @@ type mockRepository struct {
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
+	// keptCharge counts the releases that kept the claim charge, a subset of released.
+	keptCharge int
+	// claimErr is returned by ClaimPendingRuns when set.
+	claimErr error
+	// claimTenants is the tenant configs of the latest claim.
+	claimTenants []TenantClaimConfig
+	// tenantLive and tenantLocks stand for the tenant run limit's store: the live count it checks against
+	// and the tenants locked.
+	tenantLive  int64
+	tenantLocks []string
 	// reclaims counts stale-claim sweeps.
 	reclaims int
 	// agentLock stands in for the agent's advisory lock, and agentLockHeld reports whether it is held.
@@ -524,7 +534,7 @@ func (m *mockRepository) QueueRun(_ context.Context, runID string, _ time.Time) 
 }
 
 // ReleaseRunClaim returns the run to pending and counts the release.
-func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time) error {
+func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time.Time, _ int32) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.runs[id]
@@ -536,11 +546,26 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
-// ClaimPendingRuns returns the queued runs that are still pending. It keeps no
-// claim, so a run returned once comes back until it leaves pending.
-func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time) ([]Run, error) {
+// ReleaseUnplacedRunClaim is ReleaseRunClaim in the mock, and counts the release as one that kept the charge.
+func (m *mockRepository) ReleaseUnplacedRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time, weight int32) error {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore, weight); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.keptCharge++
+	return nil
+}
+
+// ClaimPendingRuns returns the queued runs that are still pending. It keeps no
+// claim, so a run returned once comes back until it leaves pending.
+func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time, tenants []TenantClaimConfig) ([]Run, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.claimTenants = tenants
+	if m.claimErr != nil {
+		return nil, m.claimErr
+	}
 	var out []Run
 	for _, id := range m.queued {
 		if r := m.runs[id]; r != nil && r.State == RunStatePending && len(out) < limit {
@@ -761,7 +786,7 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	return fn(ctx)
 }
 
-func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration) (reaped []Run, err error) {
+func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration, _ []TenantClaimConfig) (reaped []Run, err error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}
@@ -1392,7 +1417,7 @@ func startAndSchedule(ctx context.Context, svc *RunService, req StartRunRequest)
 		return nil, err
 	}
 	now := time.Now()
-	claimed, err := svc.queue.ClaimPendingRuns(ctx, 100, now)
+	claimed, err := svc.queue.ClaimPendingRuns(ctx, 100, now, svc.claimConfigs())
 	if err != nil {
 		return nil, err
 	}
@@ -1512,4 +1537,12 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 	cp := r
 	repo.runs[r.ID] = &cp
 	return r
+}
+
+// AdmitTenantRun records the lock the real one takes and refuses at the live count the test set.
+func (m *mockRepository) AdmitTenantRun(_ context.Context, tenantID string, max *int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tenantLocks = append(m.tenantLocks, tenantID)
+	return limits.Check(limits.ConcurrentRuns, *max, m.tenantLive)
 }

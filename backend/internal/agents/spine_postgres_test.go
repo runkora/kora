@@ -252,10 +252,10 @@ func TestPostgres_BulkRunUpdatesRecordAnEventPerRun(t *testing.T) {
 
 	stale := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
 	reapedID := queueRun(t, r, tenant, stale.ID, time.Now(), nil)
-	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '1 hour' WHERE id = $1`, reapedID); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '1 hour', updated_at = now() - interval '1 hour' WHERE id = $1`, reapedID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ReapStaleRuns(ctx, time.Minute, 0); err != nil {
+	if _, err := r.ReapStaleRuns(ctx, time.Minute, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 

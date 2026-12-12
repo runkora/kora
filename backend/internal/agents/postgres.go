@@ -66,11 +66,15 @@ var ErrRunStarting = errors.New("run is starting")
 // PostgresRepository implements Repository. Its writes record their spine events in the same transaction.
 type PostgresRepository struct {
 	pool *storage.Pool
+	// unplacedChargeCap is the cap of a kept claim charge in strides.
+	unplacedChargeCap int64
+	// lockWait bounds the wait for the claim lock; a test shortens it.
+	lockWait string
 }
 
 // NewPostgresRepository creates a repository backed by the given pool.
 func NewPostgresRepository(pool *storage.Pool) *PostgresRepository {
-	return &PostgresRepository{pool: pool}
+	return &PostgresRepository{pool: pool, unplacedChargeCap: DefaultUnplacedChargeCap, lockWait: claimLockWait}
 }
 
 // ── Agent Types ───────────────────────────────────────────────────────────────
@@ -861,66 +865,12 @@ func (r *PostgresRepository) AssignPod(ctx context.Context, runID string, claime
 	})
 }
 
-// ClaimPendingRuns claims up to limit due pending runs, oldest first, with SKIP LOCKED.
-// A run of an agent at its total of live runs is left for a later claim.
-// The claim time now is the token that AssignPod and ReleaseRunClaim check.
-func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
-	rows, err := r.pool.Query(ctx, `
-		WITH claimed AS (
-		    UPDATE runs SET claimed_at = $2, updated_at = $2
-		    WHERE id IN (
-		        SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
-		        WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
-		        AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
-		        ORDER  BY q.created_at
-		        LIMIT  $1
-		        FOR UPDATE OF q SKIP LOCKED)
-		    RETURNING id, initial_message)
-		SELECT `+runColumns+`, c.initial_message
-		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id JOIN claimed c ON c.id = r.id
-		ORDER BY r.created_at`,
-		limit, claimToken(now))
-	if err != nil {
-		return nil, fmt.Errorf("claim pending runs: %w", err)
-	}
-	defer rows.Close()
-	var out []Run
-	for rows.Next() {
-		var msg string
-		run, err := scanRun(rows, &msg)
-		if err != nil {
-			return nil, err
-		}
-		run.InitialMessage = msg
-		out = append(out, *run)
-	}
-	return out, rows.Err()
-}
-
 // QueueRun makes a pending run claimable from notBefore. Returns ErrConflict when
 // the run is gone or has left pending.
 func (r *PostgresRepository) QueueRun(ctx context.Context, runID string, notBefore time.Time) error {
 	tag, err := r.pool.Exec(ctx, `UPDATE runs SET not_before = $2 WHERE id = $1 AND state = 'pending'`, runID, notBefore)
 	if err != nil {
 		return fmt.Errorf("queue run: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrConflict
-	}
-	return nil
-}
-
-// ReleaseRunClaim returns a run claimed at claimedAt to the queue until notBefore.
-// Returns ErrConflict when the run is gone, has moved on, or another worker holds it.
-func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
-	tag, err := r.pool.Exec(ctx, `
-		UPDATE runs SET state = 'pending', pod_name = NULL, started_at = NULL,
-		       claimed_at = NULL, not_before = $3, updated_at = $4
-		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
-		id, claimToken(claimedAt), notBefore, time.Now().UTC(),
-	)
-	if err != nil {
-		return fmt.Errorf("release run claim: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrConflict
@@ -1285,6 +1235,19 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 	return locked, err
 }
 
+// limitHoldGrace is how long after a claimed run of a limited tenant ended the reaper still treats the tenant as at its
+// limit. The scheduler fills a freed slot on its next tick, and the reaper must not fail the tenant's queued
+// backlog in the gap.
+const limitHoldGrace = time.Minute
+
+// reaperFlightSQL is the claim's in-flight count with a leg for the claimed runs that ended within the grace
+// ($6). That leg skips the states the other two legs count, so a run is counted once.
+var reaperFlightSQL = inFlightSQL(`SELECT tenant_id FROM cfg`, `
+	        SELECT tenant_id, COUNT(*) FROM runs
+	        WHERE  tenant_id IN (SELECT tenant_id FROM cfg) AND claimed_at IS NOT NULL AND completed_at >= $6
+	        AND    state NOT IN (`+liveRunSQLList()+`, 'pending')
+	        GROUP  BY tenant_id`)
+
 // ReapStaleRuns marks runs that have been stuck in transient states for longer
 // than staleDuration. A run is only reaped when neither runs.updated_at NOR its
 // most recent run_events row is newer than the cutoff — events act as a liveness
@@ -1293,18 +1256,48 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 // reaped runs in their new terminal state, each with its event recorded.
 //
 //   - active / starting → failed (session-manager died mid-turn)
-//   - pending → failed (never queued, or no scheduler took it)
+//   - pending → failed (never queued, or no scheduler took it). The one exception is an
+//     unclaimed pending run of a tenant in tenants that has a concurrent run limit and is
+//     at it, or was at it until a claimed run of the tenant ended within limitHoldGrace: the limit
+//     holds that run in the queue until a slot frees, and the claim that fills the freed slot
+//     comes on the next scheduler tick, so a sweep that lands between the two must not fail the
+//     backlog. A run queued behind an agent's own max_concurrent_runs, and every run of a tenant
+//     with no limit, is reaped after the stale window.
 //   - idle → completed  (session-manager died after a clean turn; idle timeout
 //     never fired because the pod restarted)
-func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
+func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration, tenants []TenantClaimConfig) ([]Run, error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}
 	now := time.Now().UTC()
+	var limited []string
+	var ceilings []int32
+	for _, t := range tenants {
+		if t.ConcurrentRuns != nil {
+			limited = append(limited, t.TenantID)
+			ceilings = append(ceilings, *t.ConcurrentRuns)
+		}
+	}
 	var reaped []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
+		// held lists the tenants at their concurrent run limit, counted as the claim's flight count does (see
+		// claimQuery): runs that hold a pod plus claimed runs that are still pending. Claimed runs that ended within the grace
+		// still count, so a tenant that was at its limit until a run left is held while it waits for the claim that refills
+		// the slot, and a tenant below its limit is not held by a completion. A run the reaper ends was never claimed, so
+		// it does not extend the hold. The legs come from inFlightSQL, so the count reads each index once for all
+		// limited tenants and not once per tenant.
 		reaped, err = r.endRuns(ctx, `
+			WITH cfg AS (
+			    SELECT * FROM unnest($4::text[], $5::int[]) AS c(tenant_id, lim)
+			),
+			flight AS (
+			    SELECT tenant_id, SUM(n) AS n FROM (`+reaperFlightSQL+`) x GROUP BY tenant_id
+			),
+			held AS (
+			    SELECT c.tenant_id FROM cfg c LEFT JOIN flight f ON f.tenant_id = c.tenant_id
+			    WHERE  c.lim <= COALESCE(f.n, 0)
+			)
 			UPDATE runs
 			SET state = CASE
 				WHEN state IN ('active','starting','pending') THEN 'failed'
@@ -1313,13 +1306,14 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			completed_at = $1,
 			updated_at   = $1
 			WHERE state IN ('active','starting','pending','idle')
+			  AND NOT (state = 'pending' AND claimed_at IS NULL AND tenant_id IN (SELECT tenant_id FROM held))
 			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e
 			      WHERE e.run_id = runs.id
 			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration), now.Add(-activeSilence))
+			now, now.Add(-staleDuration), now.Add(-activeSilence), limited, ceilings, now.Add(-limitHoldGrace))
 		return err
 	})
 	if err != nil {
