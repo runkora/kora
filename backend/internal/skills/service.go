@@ -52,9 +52,7 @@ type skillStore interface {
 	GetManifests(ctx context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error)
 	Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error)
 	Unlock(ctx context.Context, m *Marketplace, sha string) error
-	MarkEpoch(ctx context.Context, tenantID string) (bool, error)
-	DropHead(ctx context.Context, m *Marketplace, ttl time.Duration) error
-	Dropped(ctx context.Context, m *Marketplace) (bool, error)
+	DropHead(ctx context.Context, m *Marketplace) error
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
 	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
 }
@@ -80,9 +78,6 @@ type Service struct {
 	flights     singleflight.Group
 	// catalogs holds recent crawls decoded, so a list does not decode the index again.
 	catalogs *catalogCache
-	// lastHeads holds the head each Marketplace last served, by head key, so
-	// a Redis that lost it still answers while it is read again.
-	lastHeads sync.Map
 	// nextChecks holds when the check loop next checks each Marketplace, by head key.
 	nextChecks map[string]time.Time
 	// background runs a check behind a request. Tests run it in place.
@@ -445,7 +440,6 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	}
 	cached = cached && head.Source == m.source()
 	if cached {
-		s.lastHeads.Store(cacheKey(m, "head"), head)
 		// The check loop checks within 1.2 freshFor; a request checks only
 		// once it falls behind.
 		if time.Since(head.SyncedAt) < s.freshFor*3/2 {
@@ -464,11 +458,6 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 		}
 		return served{}, f.err()
 	}
-	if !cached {
-		if head, cached, err = s.lastHead(ctx, m); err != nil {
-			return served{}, err
-		}
-	}
 	// Past the grace, or never read, the request waits for the check, so a
 	// revoked credential or repository stops being served within the grace.
 	if !cached || time.Since(head.SyncedAt) >= s.freshFor+staleGrace {
@@ -476,21 +465,6 @@ func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	}
 	s.checkBehind(ctx, m, head)
 	return served{head: head}, nil
-}
-
-// lastHead returns the head this replica last served for m after Redis lost
-// it, unless any replica has dropped the commit since. The caller has found
-// no failure recorded.
-func (s *Service) lastHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error) {
-	last, ok := s.lastHeads.Load(cacheKey(m, "head"))
-	if !ok || last.(marketplaceHead).Source != m.source() {
-		return marketplaceHead{}, false, nil
-	}
-	dropped, err := s.cache.Dropped(ctx, m)
-	if err != nil || dropped {
-		return marketplaceHead{}, false, err
-	}
-	return last.(marketplaceHead), true, nil
 }
 
 // checkBehind checks head in the background, so a person is served the
@@ -523,8 +497,7 @@ const (
 )
 
 // Run checks every Marketplace once per freshFor, with jitter, until ctx
-// ends. A tenant whose epoch Redis lost has every Marketplace checked at once,
-// which reads them again while replicas serve the heads they hold in memory.
+// ends.
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(checkTick)
 	defer ticker.Stop()
@@ -541,26 +514,18 @@ func (s *Service) Run(ctx context.Context) {
 // checkDue checks each Marketplace whose next check has come.
 func (s *Service) checkDue(ctx context.Context) {
 	now := time.Now()
-	lost := map[string]bool{}
 	var g errgroup.Group
 	g.SetLimit(loopChecks)
 	for _, m := range s.registry.All() {
-		if _, seen := lost[m.TenantID]; !seen {
-			set, err := s.cache.MarkEpoch(ctx, m.TenantID)
-			if err != nil {
-				s.logger.Warn(ctx, "failed to read the skill cache epoch", logging.Field{Key: "tenant", Value: m.TenantID}, logging.Field{Key: "error", Value: err.Error()})
-			}
-			lost[m.TenantID] = set
-		}
 		key := cacheKey(m, "head")
 		next, scheduled := s.nextChecks[key]
 		switch {
-		case !scheduled && !lost[m.TenantID]:
+		case !scheduled:
 			// A first check lands anywhere in the interval, so replicas started
 			// together spread their checks.
 			s.nextChecks[key] = now.Add(rand.N(s.freshFor)) // #nosec G404 -- check jitter is not security-sensitive
 			continue
-		case !lost[m.TenantID] && now.Before(next):
+		case now.Before(next):
 			continue
 		}
 		s.nextChecks[key] = now.Add(s.freshFor * time.Duration(80+rand.IntN(41)) / 100) // #nosec G404 -- check jitter is not security-sensitive
@@ -579,9 +544,6 @@ func (s *Service) checkNow(ctx context.Context, m *Marketplace) {
 	}
 	head, cached, err := s.cache.GetHead(ctx, m)
 	cached = cached && head.Source == m.source()
-	if err == nil && !cached {
-		head, cached, err = s.lastHead(ctx, m)
-	}
 	if err == nil {
 		_, err = s.check(ctx, m, head, cached)
 	}
@@ -942,10 +904,9 @@ func (s *Service) crawlFailed(ctx context.Context, m *Marketplace, err error) er
 	}
 	// A refused credential or a missing repository drops the served commit at
 	// once on every replica, so nothing serves it again once the failure record
-	// expires. The mark outlives any replica's last head.
+	// expires.
 	if f.Credential || f.NotFound {
-		s.lastHeads.Delete(cacheKey(m, "head"))
-		if cacheErr := s.cache.DropHead(ctx, m, s.freshFor+staleGrace); cacheErr != nil {
+		if cacheErr := s.cache.DropHead(ctx, m); cacheErr != nil {
 			s.logger.Warn(ctx, "failed to drop the served commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
 		}
 	}
