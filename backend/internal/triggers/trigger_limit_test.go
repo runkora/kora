@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -159,16 +158,9 @@ func TestPostgres_TriggerLimit(t *testing.T) {
 			t.Fatalf("create %s below the limit: %v", n, err)
 		}
 	}
-	types, payloads := limitEvents(t, r, tenant)
-	var levels []int
-	for i, p := range payloads {
-		levels = append(levels, p.Level)
-		if types[i] != events.LimitThresholdCrossed || p.Limit != limits.Triggers || p.Max != 5 {
-			t.Errorf("event %d = %s %+v", i, types[i], p)
-		}
-	}
-	if !slices.Equal(levels, []int{50, 80, 100}) {
-		t.Errorf("threshold levels = %v, want [50 80 100]", levels)
+	// A create records no threshold event, at the 50, 80 and 100 percent boundaries included.
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after the creates, want none", len(types))
 	}
 
 	err := r.CreateTrigger(ctx, limitTrigger(tenant, "f"), max)
@@ -179,8 +171,8 @@ func TestPostgres_TriggerLimit(t *testing.T) {
 	if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 5 {
 		t.Errorf("%d triggers, want 5", len(list))
 	}
-	if types, _ = limitEvents(t, r, tenant); len(types) != 3 {
-		t.Errorf("%d limit events after a refusal, want the 3 thresholds", len(types))
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after a refusal, want none", len(types))
 	}
 
 	for range 3 {
@@ -188,8 +180,8 @@ func TestPostgres_TriggerLimit(t *testing.T) {
 			t.Fatalf("RecordLimitExceeded: %v", err)
 		}
 	}
-	types, payloads = limitEvents(t, r, tenant)
-	if len(types) != 4 || types[3] != events.LimitExceeded || payloads[3].Used != 5 {
+	types, payloads := limitEvents(t, r, tenant)
+	if len(types) != 1 || types[0] != events.LimitExceeded || payloads[0].Used != 5 {
 		t.Errorf("events after three refusals = %v %+v, want one exceeded event", types, payloads)
 	}
 
@@ -218,8 +210,8 @@ func TestPostgres_TriggerLimitConcurrentCreates(t *testing.T) {
 	if list, _ := r.ListTriggers(context.Background(), tenant, ""); len(list) != max {
 		t.Errorf("%d triggers stored, want %d", len(list), max)
 	}
-	if _, payloads := limitEvents(t, r, tenant); len(payloads) != 3 {
-		t.Errorf("%d threshold events, want 3", len(payloads))
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events, want none", len(types))
 	}
 }
 

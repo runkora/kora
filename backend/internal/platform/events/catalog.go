@@ -141,7 +141,7 @@ var catalog = map[Type]entry{
 	BudgetThresholdCrossed: {kind[BudgetPayload](), "Spend against a budget passed 50%, 80% or 100% of its limit."},
 	BudgetExceeded:         {kind[BudgetPayload](), "An exhausted budget refused a request."},
 
-	LimitThresholdCrossed: {kind[LimitPayload](), "Use of a tenant limit passed 50%, 80% or 100% of the limit."},
+	LimitThresholdCrossed: {kind[LimitPayload](), "The level of use of a tenant limit rose to 50%, 80% or 100% of the limit."},
 	LimitExceeded:         {kind[LimitPayload](), "A tenant limit refused an action."},
 
 	SessionCreated:   {kind[SessionPayload](), "A person signed in."},

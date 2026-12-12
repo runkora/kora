@@ -349,7 +349,7 @@ func (r *postgresRepository) CountTriggers(ctx context.Context, tenantID string)
 
 // CreateTrigger inserts a trigger. With a limit it takes the tenant's lock first, counts every
 // trigger row of the tenant (trigger sources do not count) and refuses once the count has reached
-// the limit. The threshold events of the new count record in the same transaction. The limit lock
+// the limit. The limit lock
 // comes before the name lock, so creates cannot deadlock on the two.
 func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limit *int64) error {
 	condJSON, err := json.Marshal(t.MatchCondition)
@@ -367,7 +367,7 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limi
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		before, err := limits.Admit(ctx, r.pool, t.TenantID, limits.Triggers, limit, func(ctx context.Context) (int64, error) {
+		err := limits.Admit(ctx, r.pool, t.TenantID, limits.Triggers, limit, func(ctx context.Context) (int64, error) {
 			return r.CountTriggers(ctx, t.TenantID)
 		})
 		if err != nil {
@@ -398,10 +398,7 @@ func (r *postgresRepository) CreateTrigger(ctx context.Context, t *Trigger, limi
 		if err != nil {
 			return err
 		}
-		if err = publishTrigger(ctx, r.pool, events.TriggerCreated, created); err != nil {
-			return err
-		}
-		return limits.PublishCrossed(ctx, r.pool, t.TenantID, limits.Triggers, before, limit)
+		return publishTrigger(ctx, r.pool, events.TriggerCreated, created)
 	})
 }
 

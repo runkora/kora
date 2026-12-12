@@ -147,7 +147,7 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry, limit
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, used, err := r.admit(ctx, entry, limit)
+		before, err := r.admit(ctx, entry, limit)
 		if err != nil {
 			return err
 		}
@@ -171,39 +171,27 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry, limit
 			return fmt.Errorf("upsert role: %w", err)
 		}
 		entry.ID, entry.CreatedAt, entry.Source = after.ID, after.CreatedAt, after.Source
-		return r.publishAdmitted(ctx, entry.TenantID, before, after, used, limit)
+		return publishWrite(ctx, r.pool, before, after)
 	})
 }
 
 // admit reads the stored role and, under the tenant's role limit, counts the stored roles and refuses
 // a role that does not exist yet when they fill it. The lock comes before the read so two writes of
-// one new role queue, and the second finds the first and replaces it. used is the count a new role
-// starts from, 0 for a replace.
-func (r *postgresRepository) admit(ctx context.Context, entry *RoleEntry, limit *Limit) (before *RoleEntry, used int64, err error) {
+// one new role queue, and the second finds the first and replaces it.
+func (r *postgresRepository) admit(ctx context.Context, entry *RoleEntry, limit *Limit) (before *RoleEntry, err error) {
 	if limit != nil {
 		if err = limits.Lock(ctx, r.pool, entry.TenantID, limits.Roles); err != nil {
-			return nil, 0, err
+			return nil, err
 		}
 	}
 	if before, err = r.existing(ctx, entry.TenantID, entry.Role); err != nil || before != nil || limit == nil {
-		return before, 0, err
+		return before, err
 	}
 	count, err := r.CountByTenant(ctx, entry.TenantID, limit.Exclude)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
-	return nil, int64(count), limits.Check(limits.Roles, limit.Max, int64(count))
-}
-
-// publishAdmitted records the write and, for a new role under a limit, the threshold events of the new count.
-func (r *postgresRepository) publishAdmitted(ctx context.Context, tenantID string, before, after *RoleEntry, used int64, limit *Limit) error {
-	if err := publishWrite(ctx, r.pool, before, after); err != nil {
-		return err
-	}
-	if before != nil || limit == nil {
-		return nil
-	}
-	return limits.PublishCrossed(ctx, r.pool, tenantID, limits.Roles, used, &limit.Max)
+	return nil, limits.Check(limits.Roles, limit.Max, int64(count))
 }
 
 // RecordLimitExceeded records that the roles limit refused a write. It runs outside the refused
@@ -242,13 +230,13 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 			return fmt.Errorf("drop renamed declared role: %w", err)
 		}
 		// A rename replaces a role it just dropped, so it adds none: it takes no admission, which a limit
-		// lowered below the current count would refuse, and it publishes no threshold. The conflict clause
+		// lowered below the current count would refuse. The conflict clause
 		// below still keeps another holder's role.
 		admitted := limit
 		if dropped > 0 {
 			admitted = nil
 		}
-		before, used, err := r.admit(ctx, entry, admitted)
+		before, err := r.admit(ctx, entry, admitted)
 		if err != nil {
 			return err
 		}
@@ -276,7 +264,7 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 			return fmt.Errorf("upsert declared role: %w", err)
 		}
 		entry.ID, entry.CreatedAt, entry.Source = after.ID, after.CreatedAt, after.Source
-		return r.publishAdmitted(ctx, entry.TenantID, before, after, used, admitted)
+		return publishWrite(ctx, r.pool, before, after)
 	})
 }
 

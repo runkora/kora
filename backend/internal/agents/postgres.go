@@ -87,8 +87,7 @@ func (r *PostgresRepository) CountTenantAgents(ctx context.Context, tenantID str
 
 // CreateAgentType inserts an agent type. A non-nil limit is the most live agents the tenant may have:
 // the create takes the tenant's lock, counts the live agents and returns a *limits.ExceededError when
-// the count has reached it. Drafts are payload rows and do not count. The threshold events of the new
-// count record in the same transaction.
+// the count has reached it. Drafts are payload rows and do not count.
 func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, limit *int64) error {
 	if at.ID == "" {
 		at.ID = uuid.NewString()
@@ -103,7 +102,7 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, 
 		return fmt.Errorf("marshal connectors: %w", mErr)
 	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		before, err := limits.Admit(ctx, r.pool, at.TenantID, limits.Agents, limit, func(ctx context.Context) (int64, error) {
+		err := limits.Admit(ctx, r.pool, at.TenantID, limits.Agents, limit, func(ctx context.Context) (int64, error) {
 			return r.CountTenantAgents(ctx, at.TenantID)
 		})
 		if err != nil {
@@ -132,16 +131,13 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType, 
 		if err != nil {
 			return err
 		}
-		if err = events.Publish(ctx, r.pool, agentEvent(events.AgentCreated, *created, nil)); err != nil {
-			return err
-		}
-		return limits.PublishCrossed(ctx, r.pool, at.TenantID, limits.Agents, before, limit)
+		return events.Publish(ctx, r.pool, agentEvent(events.AgentCreated, *created, nil))
 	})
 }
 
 // ReplaceAgentType soft deletes oldID and inserts the replacement in one transaction, taking the tenant's
 // agents lock first under a limit and holding it to the commit, as ReplaceTrigger does. The insert adds no
-// agent, so it takes no admission and publishes no threshold crossing.
+// agent, so it takes no admission.
 func (r *PostgresRepository) ReplaceAgentType(ctx context.Context, oldID string, at AgentType, limit *int64) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		if limit != nil {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -48,8 +47,9 @@ func TestPostgres_RoleLimit(t *testing.T) {
 			t.Fatalf("create %s below the limit: %v", role, err)
 		}
 	}
-	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); !slices.Equal(got, []int{50, 80, 100}) {
-		t.Errorf("threshold levels = %v, want [50 80 100]", got)
+	// A create records no threshold event, at the 50, 80 and 100 percent boundaries included.
+	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 0 {
+		t.Errorf("%d threshold events after the creates, want none", len(got))
 	}
 
 	err := repo.Upsert(ctx, newRole(tenant, "f"), limit)
@@ -61,14 +61,11 @@ func TestPostgres_RoleLimit(t *testing.T) {
 		t.Errorf("%d rows stored, want 6", n)
 	}
 
-	// An update of a stored role is never refused and records no threshold event.
+	// An update of a stored role is never refused.
 	updated := newRole(tenant, "a")
 	updated.Scopes = []string{"agents:read", "runs:read"}
 	if err := repo.Upsert(ctx, updated, limit); err != nil {
 		t.Errorf("update at the limit: %v", err)
-	}
-	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 3 {
-		t.Errorf("%d threshold events after a refusal and an update, want 3", len(got))
 	}
 
 	for range 3 {
@@ -149,7 +146,7 @@ func TestPostgres_RoleLimitConcurrentCreates(t *testing.T) {
 	if n, _ := repo.CountByTenant(context.Background(), tenant, nil); n != max {
 		t.Errorf("%d roles stored, want %d", n, max)
 	}
-	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 3 {
-		t.Errorf("%d threshold events, want 3", len(got))
+	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 0 {
+		t.Errorf("%d threshold events, want none", len(got))
 	}
 }
