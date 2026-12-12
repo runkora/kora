@@ -126,7 +126,7 @@ To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit
 
 ### Usage
 
-`status.usage` on the `KoraTenant` reports the tenant's use of each count limit it sets. Each entry holds `used`, `limit`, `level` and `updatedAt`. `level` is the highest of `0`, `50`, `80` and `100` that `used` has reached of `limit`. A limit of `0` reports level `100` and raises no threshold event.
+`status.usage` on the `KoraTenant` reports the tenant's use of each count limit it sets. Each entry holds `used`, `limit`, `level` and `updatedAt`. `level` is the highest of `0`, `50`, `80` and `100` that `used` has reached of `limit`. A limit of `0` reports level `100`.
 
 ```bash
 kubectl get koratenant example -o jsonpath='{.status.usage}' | jq

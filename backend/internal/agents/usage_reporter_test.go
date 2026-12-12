@@ -120,19 +120,42 @@ func (f *fakeStatus) PatchTenantUsage(ctx context.Context, id string, set map[st
 	return nil
 }
 
+// fakeUsageEvents records the threshold events the reporter publishes, and fails when err is set.
+type fakeUsageEvents struct {
+	mu     sync.Mutex
+	events []usageEvent
+	err    error
+}
+
+type usageEvent struct {
+	tenant, limit string
+	usage         limits.Usage
+}
+
+func (f *fakeUsageEvents) PublishLimitThreshold(_ context.Context, tenantID, name string, u limits.Usage) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	f.events = append(f.events, usageEvent{tenantID, name, u})
+	return nil
+}
+
 var usageStart = time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 
 type reporterFixture struct {
 	reporter *UsageReporter
 	counts   *fakeCounts
 	status   *fakeStatus
+	events   *fakeUsageEvents
 	now      time.Time
 }
 
 func newReporter(t *testing.T, registry usageRegistry) *reporterFixture {
 	t.Helper()
-	f := &reporterFixture{counts: &fakeCounts{n: map[string]int64{}, fail: map[string]bool{}}, status: &fakeStatus{}, now: usageStart}
-	f.reporter = NewUsageReporter(registry, f.counts.counters(), f.status, nil, logging.NewLoggerWithOutput(io.Discard))
+	f := &reporterFixture{counts: &fakeCounts{n: map[string]int64{}, fail: map[string]bool{}}, status: &fakeStatus{}, events: &fakeUsageEvents{}, now: usageStart}
+	f.reporter = NewUsageReporter(registry, f.counts.counters(), f.status, f.events, nil, logging.NewLoggerWithOutput(io.Discard))
 	f.reporter.now = func() time.Time { return f.now }
 	return f
 }
@@ -174,6 +197,110 @@ func TestUsageReporterWritesEachSetLimit(t *testing.T) {
 	}
 	if f.counts.tenant != "acme" {
 		t.Errorf("counts asked about tenant %q, want acme", f.counts.tenant)
+	}
+}
+
+// A pass publishes one event for each level a limit rises to, and nothing while the level holds, on a heartbeat
+// write or when it falls.
+func TestUsageReporterPublishesOneEventPerLevelChange(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+	step := func(used int64) {
+		f.counts.n[limits.Agents] = used
+		f.now = f.now.Add(time.Second)
+		f.pass()
+	}
+	levels := func() []int32 {
+		var out []int32
+		for _, e := range f.events.events {
+			if e.tenant != "acme" || e.limit != limits.Agents || e.usage.Limit != 10 {
+				t.Errorf("event = %+v, want acme, agents, max 10", e)
+			}
+			out = append(out, e.usage.Level)
+		}
+		return out
+	}
+
+	step(2)
+	if len(f.events.events) != 0 {
+		t.Fatalf("events at level 0 = %v, want none", levels())
+	}
+	step(5)
+	step(6)
+	step(8)
+	step(10)
+	if got := levels(); !slices.Equal(got, []int32{50, 80, 100}) {
+		t.Fatalf("levels = %v, want 50, 80, 100", got)
+	}
+	if last := f.events.events[2].usage; last.Used != 10 {
+		t.Errorf("last event = %+v, want used 10", last)
+	}
+
+	// The same level again, a count change inside it and a heartbeat write publish nothing.
+	step(10)
+	f.now = f.now.Add(usageHeartbeat)
+	f.pass()
+	step(9)
+	if got := levels(); len(got) != 3 {
+		t.Errorf("levels = %v, want no event for an unchanged or a falling level", got)
+	}
+
+	// A level that fell and climbs again publishes again.
+	step(8)
+	step(10)
+	if got := levels(); !slices.Equal(got, []int32{50, 80, 100, 100}) {
+		t.Errorf("levels = %v, want the climb back to 100 published", got)
+	}
+}
+
+// A jump over several levels publishes one event, for the level reached. An entry the status lacks starts at 0.
+func TestUsageReporterPublishesOneEventForAJump(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+	f.counts.n[limits.Agents] = 8
+	f.pass()
+	if len(f.events.events) != 1 || f.events.events[0].usage.Level != 80 {
+		t.Fatalf("events = %+v, want one for level 80", f.events.events)
+	}
+}
+
+// A patch that fails publishes nothing, and the next pass publishes once. A publish that fails is logged and the
+// pass goes on.
+func TestUsageReporterPublishesAfterThePatch(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+	f.counts.n[limits.Agents] = 5
+	f.status.patch = errors.New("api down")
+	f.pass()
+	if len(f.events.events) != 0 {
+		t.Fatalf("events = %+v after a failed patch, want none", f.events.events)
+	}
+	f.status.patch = nil
+	f.pass()
+	if len(f.events.events) != 1 {
+		t.Fatalf("events = %+v, want one at the next pass", f.events.events)
+	}
+
+	f.events.err = errors.New("outbox down")
+	f.counts.n[limits.Agents] = 8
+	f.now = f.now.Add(time.Second)
+	f.pass()
+	if got := f.status.usage["acme"][limits.Agents].Level; got != 80 {
+		t.Errorf("stored level = %d, want 80 written although the publish failed", got)
+	}
+	f.events.err = nil
+	f.now = f.now.Add(time.Second)
+	f.pass()
+	if len(f.events.events) != 1 {
+		t.Errorf("events = %+v, want the failed publish not retried", f.events.events)
+	}
+}
+
+// A missing KoraTenant has no status to hold the level, so nothing is published for it.
+func TestUsageReporterPublishesNothingWithoutAKoraTenant(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(10))}})
+	f.counts.n[limits.Agents] = 8
+	f.status.patch = apierrors.NewNotFound(schema.GroupResource{Resource: "koratenants"}, "acme")
+	f.pass()
+	if len(f.events.events) != 0 {
+		t.Errorf("events = %+v, want none", f.events.events)
 	}
 }
 

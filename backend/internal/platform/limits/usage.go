@@ -2,12 +2,15 @@ package limits
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // Usage is the tenant's use of one limit, as kora-agents writes it into the
@@ -36,6 +39,19 @@ func Level(used, max int64) int32 {
 		return 0
 	}
 	return percent(crossed[len(crossed)-1])
+}
+
+// PublishThreshold records that the level of a limit rose to u.Level. It runs
+// outside any transaction, and the usage reporter is its only caller.
+func PublishThreshold(ctx context.Context, pool *storage.Pool, tenantID, name string, u Usage) error {
+	err := events.Publish(ctx, pool, events.Event{
+		Type: events.LimitThresholdCrossed, Tenant: tenantID, Subject: "limits/" + name,
+		Entity: events.LimitPayload{Limit: name, Level: int(u.Level), Used: u.Used, Max: u.Limit},
+	})
+	if err != nil {
+		return fmt.Errorf("record %s limit threshold: %w", name, err)
+	}
+	return nil
 }
 
 // percent narrows a level to the int32 of the usage status. A level is a
