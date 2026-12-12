@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 // Postgres integration tests for the example repository. The example tables
@@ -31,10 +34,10 @@ func testRepo(t *testing.T) *PostgresRepository {
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		t.Skipf("database unreachable: %v", err)
+		t.Fatalf("database unreachable: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	return NewPostgresRepository(pool)
+	return NewPostgresRepository(storage.NewPool(pool))
 }
 
 func newTestUser() *User {
@@ -88,5 +91,36 @@ func TestPostgres_CreateUserWithProfile(t *testing.T) {
 	}
 	if _, err := r.GetUserByID(ctx, u.ID); err != nil {
 		t.Errorf("user should exist after transactional insert: %v", err)
+	}
+}
+
+func TestPostgres_WritesJoinOuterTransaction(t *testing.T) {
+	r := testRepo(t)
+	ctx := t.Context()
+	first, second := newTestUser(), newTestUser()
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(context.Background(), `DELETE FROM users WHERE id IN ($1, $2)`, first.ID, second.ID)
+	})
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := r.CreateUserWithProfile(ctx, first, &Profile{UserID: first.ID, Name: "Ada"}); err != nil {
+			return err
+		}
+		if err := r.CreateUsers(ctx, []*User{second}); err != nil {
+			return err
+		}
+		for _, user := range []*User{first, second} {
+			if _, err := r.GetUserByID(ctx, user.ID); err != nil {
+				return err
+			}
+		}
+		return ErrUserExists
+	})
+	if !errors.Is(err, ErrUserExists) {
+		t.Fatalf("transaction: %v", err)
+	}
+	for _, user := range []*User{first, second} {
+		if _, err := r.GetUserByID(ctx, user.ID); !errors.Is(err, ErrUserNotFound) {
+			t.Errorf("after rollback %s: %v", user.ID, err)
+		}
 	}
 }
