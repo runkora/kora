@@ -12,8 +12,7 @@ import (
 // silentLogger returns a logger that discards output, so tests stay quiet.
 func silentLogger() logging.Logger { return logging.NewLoggerWithOutput(io.Discard) }
 
-// fakeRepo is an in-memory Repository for unit-testing the Service without a
-// database. This is the pattern a new feature copies to test its own service.
+// fakeRepo implements just the service’s two storage operations.
 type fakeRepo struct {
 	users     map[string]*User
 	createErr error // when set, CreateUser returns it (e.g. ErrDuplicateKey)
@@ -39,9 +38,6 @@ func (f *fakeRepo) CreateUser(_ context.Context, u *User) error {
 	f.users[u.ID] = u
 	return nil
 }
-
-func (f *fakeRepo) CreateUserWithProfile(_ context.Context, _ *User, _ *Profile) error { return nil }
-func (f *fakeRepo) CreateUsers(_ context.Context, _ []*User) error                     { return nil }
 
 func TestServiceEcho(t *testing.T) {
 	tests := []struct {

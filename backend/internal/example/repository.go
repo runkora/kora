@@ -14,14 +14,10 @@ var (
 	ErrDuplicateKey = errors.New("duplicate key violation")
 )
 
-// Repository is the storage contract for the example feature.
-//
-// Feature code depends on this interface, never on a concrete implementation.
-// That split is what lets the Service be unit-tested against an in-memory fake
-// (see service_test.go) while production wires in PostgresRepository.
+// Repository combines the storage capabilities for binary wiring.
+// Each consumer declares its own interface alongside the code that uses it.
 type Repository interface {
-	GetUserByID(ctx context.Context, id string) (*User, error)
-	CreateUser(ctx context.Context, user *User) error
+	userStore
 	CreateUserWithProfile(ctx context.Context, user *User, profile *Profile) error
 	CreateUsers(ctx context.Context, users []*User) error
 }

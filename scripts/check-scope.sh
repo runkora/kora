@@ -68,6 +68,11 @@ while IFS= read -r path; do
     backend/*/*) packages="$packages $(package_dir "$path")" ;;
     backend/*) alltests=$path ;;
   esac
+  # Architecture tests parse production sources across feature packages.
+  case "$path" in
+    backend/internal/*_test.go) ;;
+    backend/internal/*.go) packages="$packages ./tests/architecture" ;;
+  esac
   # The bundle test parses the scope declarations in every backend source file.
   case "$path" in
     backend/*_test.go) ;;

@@ -91,7 +91,7 @@ make check-all         # every check, unscoped: tidy-check, generate-check, fmt-
 make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatting, go.mod and go fix
 ```
 
-`make check` is fast and partial. A commit that passes it can still fail CI. It runs the Go tests of the packages that hold a changed file, without `-race` or coverage. It does not run the tests of the packages that import them. fix-check, deadcode and the `-race` test of every package run in CI and `make check-all` only. A change to `go.mod`, `go.sum` or a file at the root of `backend/` runs every package's tests.
+`make check` is fast and partial. A commit that passes it can still fail CI. It runs Go tests for changed packages without `-race` or coverage. Production Go changes under `backend/internal` also select the architecture and policy bundle tests. It does not run the tests of the packages that import them. fix-check, deadcode and the `-race` test of every package run in CI and `make check-all` only. A change to `go.mod`, `go.sum` or a file at the root of `backend/` runs every package's tests.
 
 `make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every group. So does a branch with no changes or no merge base. The Go test cache ignores files outside `backend/`. A change to `charts/`, `deploy/` or another file a backend test reads runs the Go tests uncached. `make check-all` always runs them uncached. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6). deadcode, docs-check, secrets, frontend-lint and frontend-type-check skip when their inputs match an earlier run on this machine, in any clone, that passed (secrets: that completed). `scripts/check-cache.sh` keeps the markers in `$XDG_CACHE_HOME/kora-check`, by default `~/.cache/kora-check`. vitest runs only the tests that import a changed module, and every test when a setup file, config, the lockfile or a non-module file changes. `make check-all` uses no markers.
 
@@ -99,7 +99,7 @@ make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatt
 
 ## Key Conventions
 
-An agent **must** follow these conventions when modifying this codebase. Each convention is enforced by a linting rule; violations will fail `make check`.
+An agent **must** follow these conventions when modifying this codebase. Run `make check` for automated feedback and review the design constraints below.
 
 ### Data & Storage
 
@@ -132,12 +132,12 @@ An agent **must** follow these conventions when modifying this codebase. Each co
 
 ### Code Structure
 
-- **Cross-cutting code lives in `internal/platform/`**: Feature packages must not import each other.
+- **Cross-cutting code lives in `internal/platform/`**: Feature packages must not import each other. The egress gateway owns both `egressgw` and `credentials`, so the former may import the latter directly.
 - **ADR before implementation**: Significant architectural decisions require an ADR in `docs/adr/` before code is written.
 
 ## Automated Enforcement
 
-All conventions above are mechanically enforced. Do not add inline `//nolint` directives; exceptions are managed centrally via path-scoped exclusions in `.golangci.yml`.
+Lint and [architecture tests](backend/tests/architecture/boundaries_test.go) enforce the rules described in [rules/README.md](rules/README.md). Review whether consumer interfaces contain only the methods used. Do not add inline `//nolint` directives; exceptions are managed centrally via path-scoped exclusions in `.golangci.yml`.
 
 **Tier 1: AST rules** (`rules/kora_rules.go`, enforced via `gocritic/ruleguard`):
 
@@ -298,7 +298,7 @@ When implementing kora components:
 - **Credential Brokering**: Never expose raw credentials to agents; use scoped, temporary access
 - **Identity Context**: Carry identity context through the entire execution chain via `context.Context`
 - **Repository Pattern**: Define repository interfaces in feature packages, implement with PostgreSQL in the same package
-- **A component takes the interface it calls, never the union**: a feature's full `Repository` exists for wiring, so `main.go` can construct one thing. It must not appear as a parameter type. Each component declares the narrowest interface listing exactly the methods it uses, next to the component, unexported. The Postgres implementation satisfies them without being told.
+- **A component takes the interface it calls, never the union**: a feature's full `Repository` exists for wiring, so `main.go` can construct one thing. It must not appear as a parameter type. Each component declares the narrowest interface listing exactly the methods it uses, next to the component, unexported. The Postgres implementation satisfies them without being told. See [the reference service](backend/internal/example/service.go) and [its binary wiring](backend/cmd/example/main.go).
 
   This is the difference between a 15-line fake and a 1,200-line one, and it is why test-support files grow without bound: a constructor that asks for a 56-method union forces every test that builds it to implement all 56, whatever the test is about. `internal/triggers/outcomes.go` is the worked example: it writes outcome rows and calls two of `DeliveryStore`'s twelve methods, so it declares those two.
 
