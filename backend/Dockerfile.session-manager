@@ -126,10 +126,13 @@ RUN ARCH=$(uname -m) && \
     install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex
 # The catalog codex ships, without tool_mode. The build fails if any model whose
 # shipped entry asks for code mode still gets code mode's exec tool, and not
-# exec_command, from that catalog.
+# exec_command, from that catalog. It also fails if no entry sets tool_mode,
+# which would leave nothing to check.
 RUN HOME=/tmp /out/codex debug models --bundled > /tmp/models.json && \
     jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' /tmp/models.json > /out/models.json && \
-    for slug in $(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json); do \
+    slugs="$(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json)" && \
+    [ -n "$slugs" ] && \
+    for slug in $slugs; do \
       HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null > /tmp/prompt.json && \
       jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' /tmp/prompt.json >/dev/null || \
         { echo "codex still offers code mode for ${slug}" >&2; exit 1; }; \

@@ -5,9 +5,8 @@
 # Landlock wrapper does not let Codex run.
 model_catalog_json = "/etc/codex/models.json"
 
-# Since
-# codex 0.172 only a managed requirement can turn unified exec off; config.toml's
-# features.unified_exec is ignored. Unified exec runs a persistent shell session
+# Since codex 0.172 only a managed requirement can turn unified exec off;
+# config.toml's features.unified_exec is ignored. Unified exec runs a persistent shell session
 # whose startup script names the resolved shell by path, which means nothing once
 # kora-shell forwards the command into the sandbox. With it off, Codex's
 # exec_command runs one self-contained command per call, the shape kora-shell
