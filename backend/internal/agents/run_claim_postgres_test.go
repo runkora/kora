@@ -417,11 +417,10 @@ func TestPostgres_AdmitTenantRun(t *testing.T) {
 		}
 	}
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.AdmitTenantRun(ctx, tenants[0].id, new(int64(3)))
-		if err != nil || before != 2 {
-			t.Errorf("admit under the limit = %d, %v, want 2 and no error", before, err)
+		if err := r.AdmitTenantRun(ctx, tenants[0].id, new(int64(3))); err != nil {
+			t.Errorf("admit under the limit: err = %v, want none", err)
 		}
-		_, err = r.AdmitTenantRun(ctx, tenants[0].id, new(int64(2)))
+		err := r.AdmitTenantRun(ctx, tenants[0].id, new(int64(2)))
 		if !errors.Is(err, limits.ErrLimitExceeded) {
 			t.Errorf("admit at the limit: err = %v, want a limit refusal", err)
 		}

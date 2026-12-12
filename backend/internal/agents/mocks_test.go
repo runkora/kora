@@ -77,10 +77,9 @@ type mockRepository struct {
 	claimErr error
 	// claimTenants is the tenant configs of the latest claim.
 	claimTenants []TenantClaimConfig
-	// tenantLive, runCrossed and tenantLocks stand for the tenant run limit's store: the live count it returns,
-	// the thresholds recorded and the tenants locked.
+	// tenantLive and tenantLocks stand for the tenant run limit's store: the live count it checks against
+	// and the tenants locked.
 	tenantLive  int64
-	runCrossed  [][2]int64
 	tenantLocks []string
 	// reclaims counts stale-claim sweeps.
 	reclaims int
@@ -1541,16 +1540,9 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 }
 
 // AdmitTenantRun records the lock the real one takes and refuses at the live count the test set.
-func (m *mockRepository) AdmitTenantRun(_ context.Context, tenantID string, max *int64) (int64, error) {
+func (m *mockRepository) AdmitTenantRun(_ context.Context, tenantID string, max *int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tenantLocks = append(m.tenantLocks, tenantID)
-	return m.tenantLive, limits.Check(limits.ConcurrentRuns, *max, m.tenantLive)
-}
-
-func (m *mockRepository) RecordRunsCrossed(_ context.Context, _ string, before, ceiling int64) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.runCrossed = append(m.runCrossed, [2]int64{before, ceiling})
-	return nil
+	return limits.Check(limits.ConcurrentRuns, *max, m.tenantLive)
 }

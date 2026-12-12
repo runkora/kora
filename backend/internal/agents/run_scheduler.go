@@ -430,8 +430,7 @@ func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time
 		if counts.atTotal(at.MaxConcurrentRuns) {
 			return errAgentAtTotal
 		}
-		before, limit, err := s.admitTenantRun(ctx, run.TenantID)
-		if err != nil {
+		if err = s.admitTenantRun(ctx, run.TenantID); err != nil {
 			return err
 		}
 		// Another start or the scaler may have bound a pod since the cache was read.
@@ -449,7 +448,7 @@ func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time
 		if err := s.placement.AssignPod(ctx, run.ID, claimedAt, pod); err != nil {
 			return err
 		}
-		return s.recordTenantRun(ctx, run.TenantID, before, limit)
+		return nil
 	})
 	if err != nil {
 		return "", time.Time{}, err
@@ -658,8 +657,7 @@ func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.T
 	if counts.atTotal(at.MaxConcurrentRuns) {
 		return agentPod{}, errAgentAtTotal
 	}
-	before, limit, err := s.admitTenantRun(ctx, run.TenantID)
-	if err != nil {
+	if err = s.admitTenantRun(ctx, run.TenantID); err != nil {
 		return agentPod{}, err
 	}
 	starting, err := s.placement.StartingRunsPerPod(ctx, at.ID, time.Now().Add(-s.cfg.StartingRunWindow))
@@ -682,7 +680,7 @@ func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.T
 	if err := s.placement.AssignPod(ctx, run.ID, claimedAt, pod.Name); err != nil {
 		return agentPod{}, err
 	}
-	return pod, s.recordTenantRun(ctx, run.TenantID, before, limit)
+	return pod, nil
 }
 
 // podWaker grows a warm agent pod before a run is sent to it (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 3).
