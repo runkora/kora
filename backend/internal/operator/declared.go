@@ -43,7 +43,7 @@ type DeclaredClient interface {
 
 // DeclaredClients holds one client per owning service.
 type DeclaredClients struct {
-	Agents, Triggers, PolicyService, InferenceGateway DeclaredClient
+	Agents, Triggers, PolicyService, InferenceGateway, SkillsService DeclaredClient
 }
 
 // prepared is what the operator's own checks decide about a resource before

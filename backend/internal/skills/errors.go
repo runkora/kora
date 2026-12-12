@@ -27,4 +27,17 @@ var (
 
 	// ErrInvalidPage means offset or limit is not a valid number (400).
 	ErrInvalidPage = errors.New("invalid offset or limit")
+
+	// ErrInvalidBundle means a bundle's fields fail validation (400).
+	ErrInvalidBundle = errors.New("invalid bundle")
+
+	// ErrUnknownMarketplace means a bundle names a Marketplace the tenant does
+	// not have (400).
+	ErrUnknownMarketplace = errors.New("the tenant has no marketplace")
+
+	// ErrBundleNotFound means the tenant has no bundle with this slug (404).
+	ErrBundleNotFound = errors.New("bundle not found")
+
+	// ErrBundleExists means the tenant already has a bundle with this slug (409).
+	ErrBundleExists = errors.New("bundle already exists")
 )

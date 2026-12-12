@@ -1,0 +1,25 @@
+{{- if .Values.platform.spiffe.enabled }}
+# The internal bundle routes answer for any tenant. Only kora-agents may call
+# them. Istio adds the spiffe:// prefix to principals.
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: kora-skills-service-internal
+  namespace: {{ include "kora.systemNamespace" . }}
+  labels:
+    {{- include "kora.skillsService.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "kora.skillsService.selectorLabels" . | nindent 6 }}
+  action: DENY
+  rules:
+    - to:
+        - operation:
+            ports: ["8098"]
+            paths: ["/internal/v1/*"]
+      from:
+        - source:
+            notPrincipals:
+              - "{{ include "kora.trustDomain" . }}/system/kora-agents"
+{{- end }}

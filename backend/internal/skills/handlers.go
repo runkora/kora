@@ -9,6 +9,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/policy"
@@ -16,7 +17,14 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-const skillsReadScope = "skills:read"
+// Scopes skills-service owns.
+const (
+	skillsReadScope    = "skills:read"
+	bundlesWriteScope  = "skills:bundles:write"
+	apiPrefix          = "/v1"
+	marketplacesPrefix = apiPrefix + "/marketplaces"
+	bundlesPrefix      = apiPrefix + "/bundles"
+)
 
 // Error codes in skills-service responses.
 const (
@@ -44,52 +52,55 @@ type Controller struct {
 
 // NewController protects every route with authentication, delegation and the
 // skills:read scope.
-func NewController(
-	logger logging.Logger,
-	service skillReader,
-	verifier *token.Verifier,
-	eval policy.Evaluator,
-	revoked mw.RevocationChecker,
-	basePath string,
-) *Controller {
-	if verifier == nil || eval == nil || revoked == nil {
-		panic("skills controller requires a token verifier, policy evaluator and JTI blocklist")
-	}
-	if basePath == "/" {
-		basePath = ""
-	}
-	return &Controller{
-		service: service,
-		logger:  logger,
-		middleware: mw.MiddlewareChain(
-			mw.AuthMiddlewareWithRevocation(verifier, revoked, logger),
-			mw.DelegationMiddlewareWithBlocklist(logger, verifier, revoked),
-			mw.ScopeEnforcementMiddleware(eval, Routes(basePath), basePath, logger),
-		),
-	}
+func NewController(logger logging.Logger, service skillReader, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker) *Controller {
+	return &Controller{service: service, logger: logger, middleware: publicMiddleware(logger, verifier, eval, revoked)}
 }
 
-// Routes declares the scope every route requires.
-func Routes(basePath string) []routescopes.RouteScope {
-	return []routescopes.RouteScope{{
-		PathPrefix:    strings.TrimRight(basePath, "/") + "/marketplaces",
-		Method:        http.MethodGet,
-		RequiredScope: skillsReadScope,
-	}}
+// publicMiddleware authenticates the caller, applies delegation and enforces
+// the scope Routes declares for the route.
+func publicMiddleware(logger logging.Logger, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker) mw.MiddlewareHandler {
+	if verifier == nil || eval == nil || revoked == nil {
+		panic("skills controllers require a token verifier, policy evaluator and JTI blocklist")
+	}
+	return mw.MiddlewareChain(
+		mw.AuthMiddlewareWithRevocation(verifier, revoked, logger),
+		mw.DelegationMiddlewareWithBlocklist(logger, verifier, revoked),
+		mw.ScopeEnforcementMiddleware(eval, Routes(), "", logger),
+	)
+}
+
+// Routes declares the scope every public route requires.
+func Routes() []routescopes.RouteScope {
+	return []routescopes.RouteScope{
+		{PathPrefix: marketplacesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
+		{PathPrefix: bundlesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
+		{PathPrefix: bundlesPrefix, Method: http.MethodPost, RequiredScope: bundlesWriteScope},
+		{PathPrefix: bundlesPrefix, Method: http.MethodPatch, RequiredScope: bundlesWriteScope},
+		{PathPrefix: bundlesPrefix, Method: http.MethodDelete, RequiredScope: bundlesWriteScope},
+	}
 }
 
 // Scopes declares the scope vocabulary skills-service owns.
 func Scopes() []routescopes.ScopeDeclaration {
-	return []routescopes.ScopeDeclaration{{
-		Scope:        skillsReadScope,
-		ResourceType: "skills",
-		Action:       "read",
-		Description:  "Browse skill Marketplaces and read skills",
-	}}
+	return []routescopes.ScopeDeclaration{
+		{
+			Scope:        skillsReadScope,
+			ResourceType: "skills",
+			Action:       "read",
+			Description:  "Browse skill Marketplaces, read skills and read skill bundles",
+		},
+		{
+			Scope:        bundlesWriteScope,
+			ResourceType: "skills",
+			PathSegments: []string{"bundles"},
+			Action:       "write",
+			Description:  "Create, change and delete skill bundles",
+		},
+	}
 }
 
-// GroupedBy leaves paths explicit in Boot; the server supplies the base path.
-func (c *Controller) GroupedBy() string { return "" }
+// GroupedBy puts the routes under the public API prefix.
+func (c *Controller) GroupedBy() string { return apiPrefix }
 
 // Middleware returns the auth, delegation and scope chain.
 func (c *Controller) Middleware() mw.MiddlewareHandler { return c.middleware }
@@ -104,20 +115,20 @@ func (c *Controller) Boot(mux *api.Mux) {
 }
 
 func (c *Controller) handleListMarketplaces(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
 	marketplaces, err := c.service.ListMarketplaces(r.Context(), tenantID)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, ListMarketplacesResponse{Marketplaces: marketplaces})
 }
 
 func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
@@ -125,7 +136,7 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	offset, okOffset := parseInt(query.Get("offset"), 0, 0)
 	limit, okLimit := parseInt(query.Get("limit"), defaultLimit, 1)
 	if !okOffset || !okLimit {
-		c.respondError(w, r, ErrInvalidPage)
+		respondError(w, r, c.logger, ErrInvalidPage)
 		return
 	}
 	q := SkillQuery{Marketplace: query.Get("marketplace"), Search: query.Get("search"), Offset: offset, Limit: min(limit, maxLimit)}
@@ -141,7 +152,7 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	page, failed, err := c.service.ListSkills(r.Context(), tenantID, q)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	for _, f := range failed {
@@ -153,24 +164,24 @@ func (c *Controller) handleListSkills(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Controller) handleGetSkill(w http.ResponseWriter, r *http.Request) {
-	tenantID, ok := c.tenantID(w, r)
+	tenantID, ok := tenantOf(w, r, c.logger)
 	if !ok {
 		return
 	}
 	path := r.PathValue("path")
 	if !isSkillPath(path) {
-		c.respondError(w, r, ErrSkillNotFound)
+		respondError(w, r, c.logger, ErrSkillNotFound)
 		return
 	}
 	if query := r.URL.Query(); query.Has("file") {
 		file := query.Get("file")
 		if !isSkillPath(file) {
-			c.respondError(w, r, ErrFileNotFound)
+			respondError(w, r, c.logger, ErrFileNotFound)
 			return
 		}
 		content, err := c.service.GetSkillFile(r.Context(), tenantID, r.PathValue("slug"), path, file)
 		if err != nil {
-			c.respondError(w, r, err)
+			respondError(w, r, c.logger, err)
 			return
 		}
 		api.JSON(r.Context(), w, c.logger, http.StatusOK, content)
@@ -178,7 +189,7 @@ func (c *Controller) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	skill, err := c.service.GetSkill(r.Context(), tenantID, r.PathValue("slug"), path)
 	if err != nil {
-		c.respondError(w, r, err)
+		respondError(w, r, c.logger, err)
 		return
 	}
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, skill)
@@ -206,23 +217,27 @@ func parseInt(raw string, def, floor int) (int, bool) {
 	return n, err == nil && n >= floor
 }
 
-// tenantID returns the tenant of the verified platform token.
-func (c *Controller) tenantID(w http.ResponseWriter, r *http.Request) (string, bool) {
+// tenantOf returns the tenant of the verified platform token.
+func tenantOf(w http.ResponseWriter, r *http.Request, logger logging.Logger) (string, bool) {
 	claims, ok := token.ClaimsFromContext(r.Context())
 	if !ok || claims == nil || claims.Kora.TenantID == "" {
-		api.ErrorResponse(r.Context(), w, c.logger, api.UnauthorizedError(api.ErrCodeUnauthorized, "tenant-scoped platform token required", nil), nil)
+		api.ErrorResponse(r.Context(), w, logger, api.UnauthorizedError(api.ErrCodeUnauthorized, "tenant-scoped platform token required", nil), nil)
 		return "", false
 	}
 	return claims.Kora.TenantID, true
 }
 
-func (c *Controller) respondError(w http.ResponseWriter, r *http.Request, err error) {
-	// A caller that went away gets no response.
+// respondError answers err with its status. A write to a declared bundle is a
+// 409, and a caller that went away gets no response.
+func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger, err error) {
 	if r.Context().Err() != nil {
-		c.logger.Debug(r.Context(), "skills request cancelled", logging.Field{Key: "error", Value: err.Error()})
+		logger.Debug(r.Context(), "skills request cancelled", logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
-	api.ErrorResponse(r.Context(), w, c.logger, apiError(err), err)
+	if declarative.WriteRefusal(r.Context(), w, logger, err) {
+		return
+	}
+	api.ErrorResponse(r.Context(), w, logger, apiError(err), err)
 }
 
 // apiError maps an error to its status, code and product message.
@@ -230,6 +245,12 @@ func apiError(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
+	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace):
+		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
+	case errors.Is(err, ErrBundleNotFound):
+		return api.NotFoundError(codeNotFound, "Bundle not found.", nil)
+	case errors.Is(err, ErrBundleExists):
+		return api.ConflictError(api.ErrCodeResourceExists, "A bundle with this slug already exists.", nil)
 	case errors.Is(err, ErrMarketplaceNotFound):
 		return api.NotFoundError(codeNotFound, "Marketplace not found.", nil)
 	case errors.Is(err, ErrRepositoryNotFound):

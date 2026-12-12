@@ -20,6 +20,7 @@ import (
 	eventsMigrations "github.com/runkora/kora/backend/cmd/kora-events/migrations"
 	triggersMigrations "github.com/runkora/kora/backend/cmd/kora-triggers/migrations"
 	policyMigrations "github.com/runkora/kora/backend/cmd/policy-service/migrations"
+	skillsMigrations "github.com/runkora/kora/backend/cmd/skills-service/migrations"
 	toolGatewayMigrations "github.com/runkora/kora/backend/cmd/tool-gateway/migrations"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/observability"
@@ -38,6 +39,7 @@ var sources = map[string]fs.FS{
 	"kora-events":       eventsMigrations.FS,
 	"kora-triggers":     triggersMigrations.FS,
 	"policy-service":    policyMigrations.FS,
+	"skills-service":    skillsMigrations.FS,
 	"tool-gateway":      toolGatewayMigrations.FS,
 }
 

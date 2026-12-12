@@ -25,7 +25,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `kora-agents` | Agent control plane: agent-type registry, run/session lifecycle, event streaming, k8s orchestration | `8080` (in-cluster); metrics `9464` | ✅ |
 | `kora-triggers` | Triggers: inbound webhook ingestion, trigger management API, cron scheduler, manual fire | `8097`; metrics `9464` | ✅ |
 | `kora-events` | Event spine: relays `event_outbox` into the event log, serves the event read API and streams, and deletes expired events, backed by `internal/koraevents` | `8099`; metrics `9464` | ✅ |
-| `skills-service` | Agent Skills: serves each tenant's skill Marketplaces from GitHub repositories with a Redis cache, backed by `internal/skills` | `8098` (`/v1`); metrics `9464` | none |
+| `skills-service` | Agent Skills: serves each tenant's skill Marketplaces from GitHub repositories with a Redis cache, and the tenant's skill bundles, backed by `internal/skills` | `8098` (`/v1`, `/internal`); metrics `9464` | ✅ |
 | `session-manager` | Per-tenant pool of pods, each bound to one agent, that runs each run's agent harness (Claude Code, Codex or OpenCode) over ACP; workspace + idle lifecycle | `8090`; metrics `9464` (Go-side only, no chart wiring: there is no `charts/kora/templates/session-manager/`, so no Service port, scrape annotation, or NetworkPolicy allowance) | none |
 | `operator` | Kubernetes operator: reconciles Tenant/Platform CRDs, renders Helm/Istio, mutating pod webhook (injects the identity-proxy sidecar), projects declared resources into their owning services, projects each `Integration` into its trigger source, connection and MCP server | health `8081`, webhook `9443` | none |
 | `identity-proxy` | Envoy `ext_proc` gRPC sidecar: injects platform Bearer tokens into agent outbound calls (SPIFFE→JWT exchange) | unix socket; health `9090` | none |
@@ -57,7 +57,7 @@ A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheu
 | `credentials` | JIT credential broker behind `egress-gateway`; `adapters/` (`githubapp`, `k8sbearer`, `apikey`, `slackbot`, and the non-registrable `passthrough`) + `resolvers/` ([jit-credential-brokering-egress-gateway](adr/2026-06-06-jit-credential-brokering-egress-gateway.md)) |
 | `toolgateway` | Governed MCP/tool gateway behind `tool-gateway`: server catalog, MCP controller, OAuth controller, introspector ([MCP / Tool Gateway ADRs](adr/README.md#mcp--tool-gateway)) |
 | `koraevents` | The event log behind `kora-events`: outbox relay, read API, public and internal streams, retention sweep ([event spine ADR](adr/2026-11-06-event-spine.md)) |
-| `skills` | Agent Skills behind `skills-service`: Marketplace registry, per-Marketplace GitHub App tokens, crawler, Redis cache, in-memory search and the Marketplace API ([agent skills ADR](adr/2026-08-17-agent-skills.md)) |
+| `skills` | Agent Skills behind `skills-service`: Marketplace registry, per-Marketplace GitHub App tokens, crawler, Redis cache, in-memory search, the Marketplace API, and skill bundles with their API, declared applier and fills ([agent skills ADR](adr/2026-08-17-agent-skills.md), [skill bundles ADR](adr/2026-11-26-skill-bundles.md)) |
 | `errors` | Nothing yet: an empty placeholder directory. |
 
 > `internal/errors` is an intentional empty placeholder (a `git`-tracked directory with no Go files).
@@ -84,7 +84,7 @@ kora/
 │   │   ├── kora-agents/              # ... owns tables (migrations/)
 │   │   ├── kora-triggers/            # ... owns tables (migrations/)
 │   │   ├── kora-events/              # event log; owns tables (migrations/)
-│   │   ├── skills-service/           # Agent Skills (no DB; Redis cache)
+│   │   ├── skills-service/           # Agent Skills; Redis cache, owns tables (migrations/)
 │   │   ├── session-manager/          # config only
 │   │   ├── operator/                 # K8s operator (controller-runtime)
 │   │   ├── identity-proxy/           # ext_proc sidecar

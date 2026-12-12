@@ -272,6 +272,13 @@
                 "null"
               ],
               "minimum": 0
+            },
+            "bundleCacheBytesPerMarketplace": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
             }
           }
         }

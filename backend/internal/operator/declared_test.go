@@ -104,15 +104,16 @@ func newHarness(t *testing.T, objs ...client.Object) *harness {
 		&acme,
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kora-tenant-acme"}},
 	}
-	statusTypes := []client.Object{&dv1.VirtualModel{}, &dv1.Environment{}, &dv1.Agent{}, &dv1.TriggerSource{}, &dv1.Trigger{}, &dv1.PolicyRole{}, &dv1.Grader{}}
+	statusTypes := []client.Object{&dv1.VirtualModel{}, &dv1.Environment{}, &dv1.Agent{}, &dv1.TriggerSource{}, &dv1.Trigger{}, &dv1.PolicyRole{}, &dv1.Grader{}, &dv1.SkillBundle{}}
 	c := fake.NewClientBuilder().WithScheme(NewScheme()).WithObjects(append(base, objs...)...).WithStatusSubresource(statusTypes...).Build()
 	h := &harness{c: c, clients: map[string]*fakeDeclared{}, recs: map[string]*DeclaredReconciler{}}
-	for _, svc := range []string{"agents", "triggers", "policy", "inference"} {
+	for _, svc := range []string{"agents", "triggers", "policy", "inference", "skills"} {
 		h.clients[svc] = &fakeDeclared{declared: map[string][]declarative.Declared{}}
 	}
 	recs := NewDeclaredReconcilers(c, c, DeclaredClients{
 		Agents: h.clients["agents"], Triggers: h.clients["triggers"],
 		PolicyService: h.clients["policy"], InferenceGateway: h.clients["inference"],
+		SkillsService: h.clients["skills"],
 	}, logging.NewLoggerWithOutput(io.Discard))
 	for _, r := range recs {
 		h.recs[r.kind.kind] = r
@@ -267,6 +268,38 @@ func TestGraderReferences(t *testing.T) {
 	}
 	if reqs := h.recs[declarative.KindGraders].enqueueModelUsers(&dv1.GraderList{}, graderModel)(context.Background(), vm); len(reqs) != 1 || reqs[0].Name != "g" {
 		t.Errorf("a model change enqueues %v, want g", reqs)
+	}
+}
+
+// A SkillBundle is sent to skills-service once each Marketplace it names is a
+// SkillMarketplace in its namespace.
+func TestSkillBundleReferences(t *testing.T) {
+	ns := "kora-tenant-acme"
+	market := &SkillMarketplace{ObjectMeta: meta0(ns, "team-skills", 0)}
+	b := &dv1.SkillBundle{ObjectMeta: meta0(ns, "review", 0), Spec: dv1.SkillBundleSpec{Name: "Review", Skills: []dv1.SkillBundleSkill{
+		{Marketplace: "team-skills", Path: "skills/pdf"}, {Marketplace: "team-skills", Path: "skills/docx"},
+	}}}
+	missing := &dv1.SkillBundle{ObjectMeta: meta0(ns, "other", 0), Spec: dv1.SkillBundleSpec{Name: "Other", Skills: []dv1.SkillBundleSkill{
+		{Marketplace: "ghost", Path: "skills/a"}, {Marketplace: "team-skills", Path: "skills/a"},
+	}}}
+	h := newHarness(t, market, b, missing)
+
+	h.reconcile(t, declarative.KindSkillBundles, b)
+	if got := h.clients["skills"].last(t); got.Name != "review" || got.TenantID != "acme" {
+		t.Errorf("item = %+v", got)
+	}
+	if ready := declaredCondition(t, b, condReady); ready.Status != metav1.ConditionTrue || b.Status.ID != "id-review" {
+		t.Errorf("status = %+v", b.Status)
+	}
+	h.reconcile(t, declarative.KindSkillBundles, missing)
+	if c := declaredCondition(t, missing, condResolvedRefs); c.Message != `SkillMarketplace "ghost" not found or not Ready.` {
+		t.Errorf("ResolvedRefs = %+v", c)
+	}
+	if n := len(h.clients["skills"].applied); n != 1 {
+		t.Errorf("applied %d, want only the resolved bundle", n)
+	}
+	if reqs := h.recs[declarative.KindSkillBundles].kind.watches[0].mapper(context.Background(), market); len(reqs) != 2 {
+		t.Errorf("a SkillMarketplace change enqueues %v, want both bundles", reqs)
 	}
 }
 
@@ -586,6 +619,7 @@ func TestNewDeclaredReconcilers_WatchesByKind(t *testing.T) {
 		declarative.KindTriggerSources: {"*v1.Secret", "*operator.Integration"},
 		declarative.KindTriggers:       {"*v1alpha1.Agent", "*v1alpha1.TriggerSource", "*operator.Integration", "*v1alpha1.VirtualModel"},
 		declarative.KindGraders:        {"*v1alpha1.Agent", "*v1alpha1.VirtualModel"},
+		declarative.KindSkillBundles:   {"*operator.SkillMarketplace"},
 	}
 	for kind, r := range h.recs {
 		var got []string
