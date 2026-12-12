@@ -71,7 +71,7 @@ Platform teams can cap how much of each repository kora reads with `skillsServic
 | `filesPerSkill` | 500 | Files listed per skill |
 | `bytesPerFile` | 128 KiB | The size of one file |
 | `skillMdBytesPerMarketplace` | 8 MiB | Every `SKILL.md` in a marketplace together |
-| `fileCacheBytesPerMarketplace` | 32 MiB | Files cached per marketplace. Files past it are still served, without caching |
+| `fileCacheBytesPerMarketplace` | 32 MiB | Browsed skills cached per marketplace commit. A skill past it is still served, without caching |
 
 kora caches each marketplace for 12 hours, then checks whether its branch has a new commit. It only reads the repository again when it does.
 
