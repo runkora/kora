@@ -282,16 +282,7 @@ const (
 // A codex-acp 2.13.0 command call gives the tool_use with its command and the
 // output from terminal_output_delta.
 func TestCodexReplay_Call213(t *testing.T) {
-	var uses []ToolUsePayload
-	var results []ToolResultPayload
-	for _, ev := range replayCodexACP(t, readWire(t, codexCall213Wire)) {
-		switch ev.Type {
-		case EventTypeToolUse:
-			uses = append(uses, payloadOf[ToolUsePayload](t, ev))
-		case EventTypeToolResult:
-			results = append(results, payloadOf[ToolResultPayload](t, ev))
-		}
-	}
+	uses, results := toolCalls(t, replayCodexACP(t, readWire(t, codexCall213Wire)))
 	if len(uses) != 1 || uses[0].Name != "commandExecution" || string(uses[0].Input) != `{"command":"echo hi","cwd":"/w"}` {
 		t.Errorf("tool_use = %+v", uses)
 	}
