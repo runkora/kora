@@ -150,6 +150,8 @@ A tenant admin reads the same map with `GET /api/v1/tenant/usage`. The route nee
 }
 ```
 
+The Limits page in the console shows the usage map with a bar and a level badge for each limit, and lists the configured request rate and sandbox size cap as plain values below it. The page has no form.
+
 The usage map is empty when the tenant sets no limit, `kora-agents` has not written its usage yet, or the tenant is not active. A suspended tenant keeps its last `status.usage`, and the endpoint does not serve it. The status can lag the tables by up to 15 seconds. The refusal of a create is the exact check.
 
 The `kora-agents` ClusterRole holds `patch` on `koratenants/status` for this. `kora-triggers` and `kora-policy-service` serve the counts at `/api/v1/internal/usage/triggers` and `/api/v1/internal/usage/roles`. Only `kora-agents` may call them, the edge does not route them, and each takes the tenant as the `tenant_id` query parameter.
