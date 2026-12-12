@@ -32,40 +32,20 @@ func Check(name string, max, current int64) error {
 
 // Admit is the check a create path makes inside its transaction, before the
 // insert: it takes the tenant's lock, counts the rows with count and refuses
-// when the count has reached max. A nil max is no limit: Admit takes no lock,
-// runs no count and returns 0. It returns the count the insert starts from,
-// which PublishCrossed needs after the insert.
-func Admit(ctx context.Context, pool *storage.Pool, tenantID, name string, max *int64, count func(ctx context.Context) (int64, error)) (int64, error) {
-	if max == nil {
-		return 0, nil
-	}
-	if err := Lock(ctx, pool, tenantID, name); err != nil {
-		return 0, err
-	}
-	current, err := count(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("count %s: %w", name, err)
-	}
-	return current, Check(name, *max, current)
-}
-
-// PublishCrossed records a threshold event for each level that one more row
-// passes, in the create transaction so the events commit or roll back with the
-// row. before is the count Admit returned. It does nothing without a limit.
-func PublishCrossed(ctx context.Context, pool *storage.Pool, tenantID, name string, before int64, max *int64) error {
+// when the count has reached max. A nil max is no limit: Admit takes no lock
+// and runs no count.
+func Admit(ctx context.Context, pool *storage.Pool, tenantID, name string, max *int64, count func(ctx context.Context) (int64, error)) error {
 	if max == nil {
 		return nil
 	}
-	for _, level := range Crossed(before, before+1, *max) {
-		err := events.Publish(ctx, pool, events.Event{
-			Type: events.LimitThresholdCrossed, Tenant: tenantID, Subject: "limits/" + name,
-			Entity: events.LimitPayload{Limit: name, Level: level, Used: before + 1, Max: *max},
-		})
-		if err != nil {
-			return fmt.Errorf("record %s limit threshold: %w", name, err)
-		}
+	if err := Lock(ctx, pool, tenantID, name); err != nil {
+		return err
 	}
-	return nil
+	current, err := count(ctx)
+	if err != nil {
+		return fmt.Errorf("count %s: %w", name, err)
+	}
+	return Check(name, *max, current)
 }
 
 // PublishExceeded records that a limit refused an action. A refusal aborts

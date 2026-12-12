@@ -122,7 +122,7 @@ The console shows the message. A declared resource over a limit reports the `Inv
 
 Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset applies no limit, and neither does a registry that cannot be read or has not loaded an entry for the tenant yet.
 
-To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time use passed 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers` or `limits/roles` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. Use that falls and climbs again records the thresholds again.
+To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers` or `limits/roles` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
 
 ### Placement and scheduling
 
@@ -138,7 +138,7 @@ kora-agents checks the registry every 30 seconds and re-renders the pool of a te
 
 `scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
 
-A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when use passes 50%, 80% and 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
+A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 
 ## Sharing an email domain
 

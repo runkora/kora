@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -145,26 +144,15 @@ func TestPostgres_AgentLimit(t *testing.T) {
 	ctx := context.Background()
 	max := new(int64(5))
 
-	// Five creates fill the limit and cross 50, 80 and 100.
+	// Five creates fill the limit and cross 50, 80 and 100. A create records no threshold event: the usage
+	// reporter does.
 	for i := range 5 {
 		if err := r.CreateAgentType(ctx, testAgentType(tenant), max); err != nil {
 			t.Fatalf("create %d below the limit: %v", i+1, err)
 		}
 	}
-	types, payloads := limitEvents(t, r, tenant)
-	levels := make([]int, len(payloads))
-	for i, p := range payloads {
-		levels[i] = p.Level
-		if types[i] != events.LimitThresholdCrossed || p.Limit != limits.Agents || p.Max != 5 {
-			t.Errorf("event %d = %s %+v", i, types[i], p)
-		}
-	}
-	// 1 of 5 is 20%, 3 of 5 is 60% (crosses 50), 4 of 5 is 80%, 5 of 5 is 100%.
-	if !slices.Equal(levels, []int{50, 80, 100}) {
-		t.Errorf("threshold levels = %v, want [50 80 100]", levels)
-	}
-	if payloads[0].Used != 3 || payloads[2].Used != 5 {
-		t.Errorf("used = %d and %d, want 3 and 5", payloads[0].Used, payloads[2].Used)
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after the creates, want none", len(types))
 	}
 
 	// The sixth is refused and writes no row and no event.
@@ -176,8 +164,8 @@ func TestPostgres_AgentLimit(t *testing.T) {
 	if list, _ := r.ListAgentTypes(ctx, tenant); len(list) != 5 {
 		t.Errorf("%d agents, want 5", len(list))
 	}
-	if types, _ = limitEvents(t, r, tenant); len(types) != 3 {
-		t.Errorf("%d limit events after a refusal, want the 3 thresholds", len(types))
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after a refusal, want none", len(types))
 	}
 
 	// The refusal event records once a minute.
@@ -186,8 +174,8 @@ func TestPostgres_AgentLimit(t *testing.T) {
 			t.Fatalf("RecordLimitExceeded: %v", err)
 		}
 	}
-	types, payloads = limitEvents(t, r, tenant)
-	if len(types) != 4 || types[3] != events.LimitExceeded || payloads[3].Used != 5 || payloads[3].Max != 5 {
+	types, payloads := limitEvents(t, r, tenant)
+	if len(types) != 1 || types[0] != events.LimitExceeded || payloads[0].Used != 5 || payloads[0].Max != 5 {
 		t.Errorf("events after three refusals = %v %+v, want one exceeded event", types, payloads)
 	}
 
@@ -220,9 +208,8 @@ func TestPostgres_AgentLimitConcurrentCreates(t *testing.T) {
 	if list, _ := r.ListAgentTypes(ctx, tenant); len(list) != max {
 		t.Errorf("%d agents stored, want %d", len(list), max)
 	}
-	_, payloads := limitEvents(t, r, tenant)
-	if len(payloads) != 3 {
-		t.Errorf("%d threshold events, want 3", len(payloads))
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events, want none", len(types))
 	}
 }
 
@@ -270,7 +257,7 @@ func TestPostgres_AgentReplaceHoldsItsPlaceAtTheLimit(t *testing.T) {
 		current = next
 	}
 
-	// A replacement publishes no threshold crossing.
+	// A replacement records no limit event.
 	if after, _ := limitEvents(t, r, tenant); len(after) != len(before) {
 		t.Errorf("%d limit events after replacements, want the %d from before", len(after), len(before))
 	}

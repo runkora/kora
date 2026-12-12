@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"slices"
 	"testing"
 	"time"
 
@@ -76,16 +75,16 @@ func outbox(t *testing.T, ctx context.Context, pool *storage.Pool, tenant string
 // A nil limit means no limit: Admit takes no lock and runs no count.
 func TestPostgres_AdmitWithoutALimitCountsNothing(t *testing.T) {
 	pool := testPool(t)
-	got, err := Admit(t.Context(), pool, "t-"+uuid.NewString(), Agents, nil, func(context.Context) (int64, error) {
+	err := Admit(t.Context(), pool, "t-"+uuid.NewString(), Agents, nil, func(context.Context) (int64, error) {
 		t.Error("count ran for a tenant without a limit")
 		return 0, nil
 	})
-	if err != nil || got != 0 {
-		t.Fatalf("Admit = %d, %v; want 0 and no error", got, err)
+	if err != nil {
+		t.Fatalf("Admit = %v; want no error", err)
 	}
 }
 
-// Admit returns the count the insert starts from, and refuses once the count has reached the limit.
+// Admit refuses once the count has reached the limit.
 func TestPostgres_AdmitRefusesAtTheLimit(t *testing.T) {
 	pool := testPool(t)
 	tenant := "t-" + uuid.NewString()
@@ -94,10 +93,7 @@ func TestPostgres_AdmitRefusesAtTheLimit(t *testing.T) {
 		refused bool
 	}{{0, false}, {2, false}, {3, true}, {5, true}} {
 		inDiscardedTx(t, pool, func(ctx context.Context) {
-			got, err := Admit(ctx, pool, tenant, Agents, new(int64(3)), func(context.Context) (int64, error) { return tc.current, nil })
-			if got != tc.current {
-				t.Errorf("count %d: Admit returned %d", tc.current, got)
-			}
+			err := Admit(ctx, pool, tenant, Agents, new(int64(3)), func(context.Context) (int64, error) { return tc.current, nil })
 			exceeded, ok := errors.AsType[*ExceededError](err)
 			if ok != tc.refused {
 				t.Fatalf("count %d: err = %v, want refused = %v", tc.current, err, tc.refused)
@@ -113,7 +109,7 @@ func TestPostgres_AdmitReportsAFailedCount(t *testing.T) {
 	pool := testPool(t)
 	boom := errors.New("count failed")
 	inDiscardedTx(t, pool, func(ctx context.Context) {
-		_, err := Admit(ctx, pool, "t-"+uuid.NewString(), Triggers, new(int64(3)), func(context.Context) (int64, error) { return 0, boom })
+		err := Admit(ctx, pool, "t-"+uuid.NewString(), Triggers, new(int64(3)), func(context.Context) (int64, error) { return 0, boom })
 		if !errors.Is(err, boom) || errors.Is(err, ErrLimitExceeded) {
 			t.Errorf("err = %v, want the count error and no refusal", err)
 		}
@@ -134,7 +130,7 @@ func TestPostgres_AdmitHoldsTheTenantLock(t *testing.T) {
 		return got
 	}
 	inDiscardedTx(t, pool, func(ctx context.Context) {
-		if _, err := Admit(ctx, pool, tenant, Agents, new(int64(3)), func(context.Context) (int64, error) { return 0, nil }); err != nil {
+		if err := Admit(ctx, pool, tenant, Agents, new(int64(3)), func(context.Context) (int64, error) { return 0, nil }); err != nil {
 			t.Fatal(err)
 		}
 		if tryLock(tenant, Agents) {
@@ -146,45 +142,6 @@ func TestPostgres_AdmitHoldsTheTenantLock(t *testing.T) {
 	})
 	if !tryLock(tenant, Agents) {
 		t.Error("the lock outlived the transaction")
-	}
-}
-
-// One more row records an event for each level it passes, and none without a limit or without a crossing.
-func TestPostgres_PublishCrossedRecordsEachLevelPassed(t *testing.T) {
-	pool := testPool(t)
-	for _, tc := range []struct {
-		name   string
-		before int64
-		max    *int64
-		want   []int
-	}{
-		{"no limit", 4, nil, nil},
-		{"below the first level", 3, new(int64(10)), nil},
-		{"passes 50", 4, new(int64(10)), []int{50}},
-		{"passes 80", 7, new(int64(10)), []int{80}},
-		{"passes 100", 9, new(int64(10)), []int{100}},
-		{"passes 50 and 80 and 100 at once", 0, new(int64(1)), []int{50, 80, 100}},
-		{"stays at a level", 5, new(int64(10)), nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tenant := "t-" + uuid.NewString()
-			inDiscardedTx(t, pool, func(ctx context.Context) {
-				if err := PublishCrossed(ctx, pool, tenant, Agents, tc.before, tc.max); err != nil {
-					t.Fatal(err)
-				}
-				var got []int
-				for _, e := range outbox(t, ctx, pool, tenant) {
-					if e.Type != "tenant.limit.threshold_crossed.v1" || e.Subject != "limits/agents" || e.Level == nil {
-						t.Errorf("event = %+v", e)
-						continue
-					}
-					got = append(got, *e.Level)
-				}
-				if !slices.Equal(got, tc.want) {
-					t.Errorf("levels recorded = %v, want %v", got, tc.want)
-				}
-			})
-		})
 	}
 }
 
