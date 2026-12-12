@@ -94,7 +94,7 @@ Run claiming uses weighted fair queuing across tenants with pending runs. Each t
 
 ### Usage and events
 
-`KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits, and the console shows it read-only. Threshold events follow the budget event pattern for those limits. Their configured values appear in the usage API and the console.
+`KoraTenantStatus` reports usage against the agent, trigger, role, concurrent run and concurrent sandbox limits, and the console shows it read-only. Threshold events for those limits follow the budget event pattern and are published when the usage level changes. Their configured values appear in the usage API and the console.
 
 ---
 

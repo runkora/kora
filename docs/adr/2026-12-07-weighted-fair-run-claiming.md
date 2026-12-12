@@ -111,7 +111,7 @@ Placement takes `pg_advisory_xact_lock(hashtext('limit/'||tenant||'/runs'))` aft
 
 ### Decision 5: Threshold Events
 
-Placement publishes the `concurrent_runs` threshold events of [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) Decision 11 when a run starts, inside the placement transaction.
+The usage reporter publishes the `concurrent_runs` threshold events. [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) Decision 11 and its amendment describe them. Placement publishes none.
 
 ---
 
