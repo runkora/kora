@@ -16,7 +16,6 @@ import (
 
 // Cache is the Redis skill cache. Every key holds one tenant's content:
 //
-//	skills:{tenant}:epoch                           set while Redis holds the tenant's keys
 //	skills:{tenant}:blob:{blob sha}                 one zstd-compressed file
 //	skills:{tenant}:{slug}:head                     marketplaceHead, without TTL
 //	skills:{tenant}:{slug}:summaries:{sha}          []SkillSummary in path order
@@ -24,7 +23,6 @@ import (
 //	skills:{tenant}:{slug}:skill:{sha}:{path}       zstd-compressed skillManifest
 //	skills:{tenant}:{slug}:lock:{sha}               the ingest of commit sha
 //	skills:{tenant}:{slug}:failure                  crawlFailure (failure TTL)
-//	skills:{tenant}:{slug}:dropped                  set while a refused credential or missing repository keeps the last commit unserved
 //
 // Content keys (blob, summaries, bodies, skill) expire contentTTL after a
 // crawl or refresh last wrote them.
@@ -65,12 +63,7 @@ func (c *Cache) SetHead(ctx context.Context, m *Marketplace, head marketplaceHea
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
 	}
-	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.Set(ctx, key, data, 0)
-		p.Del(ctx, cacheKey(m, "dropped"))
-		return nil
-	})
-	if err != nil {
+	if err := c.redis.Client().Set(ctx, key, data, 0).Err(); err != nil {
 		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	return nil
@@ -305,39 +298,12 @@ func (c *Cache) Unlock(ctx context.Context, m *Marketplace, sha string) error {
 	return nil
 }
 
-// MarkEpoch sets the tenant's epoch and reports whether it was missing, which
-// means Redis lost the tenant's keys since the last mark.
-func (c *Cache) MarkEpoch(ctx context.Context, tenantID string) (bool, error) {
-	key := tenantKey(tenantID, "epoch")
-	set, err := c.redis.Client().SetNX(ctx, key, "1", 0).Result()
-	if err != nil {
-		return false, fmt.Errorf("cache epoch %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	return set, nil
-}
-
-// DropHead deletes the commit m serves and marks it dropped for ttl, so no
-// replica serves the commit it last knew until a crawl stores one again.
-func (c *Cache) DropHead(ctx context.Context, m *Marketplace, ttl time.Duration) error {
-	_, err := c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.Del(ctx, cacheKey(m, "head"))
-		p.Set(ctx, cacheKey(m, "dropped"), "1", ttl)
-		return nil
-	})
-	if err != nil {
+// DropHead deletes the commit m serves.
+func (c *Cache) DropHead(ctx context.Context, m *Marketplace) error {
+	if err := c.redis.Delete(ctx, cacheKey(m, "head")); err != nil {
 		return fmt.Errorf("cache drop head: %w: %w", storage.ErrRedisUnavailable, err)
 	}
 	return nil
-}
-
-// Dropped reports whether the commit m served was dropped and no crawl has
-// stored one since.
-func (c *Cache) Dropped(ctx context.Context, m *Marketplace) (bool, error) {
-	n, err := c.redis.Client().Exists(ctx, cacheKey(m, "dropped")).Result()
-	if err != nil {
-		return false, fmt.Errorf("cache get dropped: %w: %w", storage.ErrRedisUnavailable, err)
-	}
-	return n > 0, nil
 }
 
 // GetFailure returns the cached failed crawl of m, if any.

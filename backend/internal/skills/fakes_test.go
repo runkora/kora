@@ -78,9 +78,7 @@ type memStore struct {
 	manifests  map[string]skillManifest
 	blobs      map[string]string
 	failures   map[string]crawlFailure
-	dropped    map[string]bool
 	locks      map[string]bool
-	epochs     map[string]bool
 	refreshed  [][]string
 	superseded []string
 	indexReads int
@@ -92,8 +90,8 @@ type memStore struct {
 func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
-		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{}, dropped: map[string]bool{},
-		locks: map[string]bool{}, epochs: map[string]bool{},
+		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{},
+		locks: map[string]bool{},
 	}
 }
 
@@ -106,7 +104,6 @@ func (s *memStore) wipe() {
 	clear(s.bodies)
 	clear(s.manifests)
 	clear(s.blobs)
-	clear(s.epochs)
 }
 
 func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, bool, error) {
@@ -120,7 +117,6 @@ func (s *memStore) SetHead(_ context.Context, m *Marketplace, head marketplaceHe
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.heads[cacheKey(m, "head")] = head
-	delete(s.dropped, cacheKey(m, "dropped"))
 	return nil
 }
 
@@ -229,16 +225,6 @@ func (s *memStore) Unlock(_ context.Context, m *Marketplace, sha string) error {
 	return nil
 }
 
-func (s *memStore) MarkEpoch(_ context.Context, tenantID string) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.epochs[tenantID] {
-		return false, nil
-	}
-	s.epochs[tenantID] = true
-	return true, nil
-}
-
 // expire ages m's head past freshness and lets edit change it.
 func (s *memStore) expire(m *Marketplace, edit func(*marketplaceHead)) {
 	s.mu.Lock()
@@ -265,18 +251,11 @@ func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	s.heads[cacheKey(m, "head")] = h
 }
 
-func (s *memStore) DropHead(_ context.Context, m *Marketplace, _ time.Duration) error {
+func (s *memStore) DropHead(_ context.Context, m *Marketplace) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.heads, cacheKey(m, "head"))
-	s.dropped[cacheKey(m, "dropped")] = true
 	return nil
-}
-
-func (s *memStore) Dropped(_ context.Context, m *Marketplace) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dropped[cacheKey(m, "dropped")], nil
 }
 
 func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, bool, error) {

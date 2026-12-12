@@ -216,12 +216,8 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 	if err := cache.SetFailure(ctx, m, crawlFailure{Source: m.source(), Transient: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cache.MarkEpoch(ctx, m.TenantID); err != nil {
-		t.Fatal(err)
-	}
 
 	want := map[string]time.Duration{
-		"skills:tenant-a:epoch":                                        0,
 		"skills:tenant-a:blob:" + testForms.SHA:                        contentTTL,
 		"skills:tenant-a:blob:" + stray:                                pendingTTL,
 		"skills:tenant-a:team-skills:head":                             0,
@@ -289,12 +285,6 @@ func TestCache_TenantIsolation(t *testing.T) {
 	}
 	if held, _ := cache.HasBlobs(ctx, other.TenantID, []string{testForms.SHA}); held[0] {
 		t.Error("another tenant holds tenant-a's blob")
-	}
-	if set, _ := cache.MarkEpoch(ctx, m.TenantID); !set {
-		t.Error("tenant-a's first epoch mark was not new")
-	}
-	if set, _ := cache.MarkEpoch(ctx, other.TenantID); !set {
-		t.Error("tenant-b's epoch shares tenant-a's")
 	}
 }
 
@@ -452,33 +442,19 @@ func TestCache_CatalogBodies(t *testing.T) {
 	}
 }
 
-// A dropped head stays marked for its TTL until a crawl stores a head again.
+// A dropped head is gone until a crawl stores one again.
 func TestCache_DropHead(t *testing.T) {
 	ctx := context.Background()
-	c, fake := newTestCache(t, time.Minute)
+	c, _ := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
 	head := marketplaceHead{Source: m.source(), SHA: testSHA}
 	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.DropHead(ctx, m, 13*time.Hour); err != nil {
+	if err := c.DropHead(ctx, m); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := c.GetHead(ctx, m); ok {
 		t.Error("the dropped head is still cached")
-	}
-	fake.mu.Lock()
-	if got := fake.ttls[cacheKey(m, "dropped")]; got != 13*time.Hour {
-		t.Errorf("dropped TTL = %v, want 13h", got)
-	}
-	fake.mu.Unlock()
-	if dropped, err := c.Dropped(ctx, m); err != nil || !dropped {
-		t.Errorf("Dropped = %v, %v, want true", dropped, err)
-	}
-	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
-		t.Fatal(err)
-	}
-	if dropped, err := c.Dropped(ctx, m); err != nil || dropped {
-		t.Errorf("Dropped after a crawl = %v, %v, want false", dropped, err)
 	}
 }

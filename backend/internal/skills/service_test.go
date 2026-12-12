@@ -751,9 +751,8 @@ func TestHead_EvictedIndexCrawlsAgain(t *testing.T) {
 	}
 }
 
-// A request never waits on a check of a commit it can be served: an expired
-// head, or one Redis lost that this replica served, answers at once while the
-// check runs behind it.
+// A request never waits on a check of an expired head: it answers at once
+// while the check runs behind it.
 func TestHead_ServesKnownCommitWhileChecking(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
@@ -770,16 +769,8 @@ func TestHead_ServesKnownCommitWhileChecking(t *testing.T) {
 		t.Fatalf("expired head = %d, %v after %d commit reads, %d checks queued, want it served and one check behind", page.Total, err, crawler.resolves, len(pending))
 	}
 	pending[0]()
-	pending = nil
-
-	// Redis is replaced and loses every key.
-	*store = *newMemStore()
-	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 || crawler.crawls != 1 || len(pending) != 1 {
-		t.Fatalf("lost head = %d, %v after %d crawls, %d checks queued, want the last commit served and one check behind", page.Total, err, crawler.crawls, len(pending))
-	}
-	pending[0]()
-	if _, ok := store.heads[cacheKey(m, "head")]; !ok || crawler.crawls != 2 {
-		t.Errorf("after the check: head stored %v, crawls %d, want the commit crawled into Redis again", ok, crawler.crawls)
+	if crawler.resolves != 2 {
+		t.Errorf("commit reads after the check = %d, want 2", crawler.resolves)
 	}
 }
 
@@ -845,8 +836,8 @@ func TestHead_GraceAndRevocation(t *testing.T) {
 	}
 }
 
-// A commit one replica drops for a revoked credential is not served from
-// another replica's memory after the failure record expires.
+// A commit one replica drops for a revoked credential is not served by another
+// replica after the failure record expires.
 func TestHead_DroppedCommitStaysDroppedOnEveryReplica(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
@@ -910,21 +901,27 @@ func TestHead_KeptCommitKeepsOneCatalog(t *testing.T) {
 	}
 }
 
-// The check loop reads every Marketplace of a tenant whose epoch is new, a
-// first start included, so the first request finds it cached. With the epoch
-// set it checks each Marketplace once its jittered time comes.
+// The check loop schedules each Marketplace at a jittered time in the interval
+// on its first pass, and then checks each once that time comes.
 func TestService_CheckLoop(t *testing.T) {
 	ctx := context.Background()
 	a, b := testMarketplace(t, "example", "a"), testMarketplace(t, "other", "b")
 	svc, crawler, _ := newServiceFor(sampleRepo(), time.Hour, a, b)
 	svc.checkDue(ctx)
-	if _, err := listOne(ctx, svc, "example", "a", "", 0, 10); err != nil || crawler.crawls != 2 {
-		t.Errorf("list after the first loop = %v after %d crawls, want one crawl per Marketplace and none on the request", err, crawler.crawls)
+	if crawler.crawls != 0 || len(svc.nextChecks) != 2 {
+		t.Errorf("first loop crawled %d times and scheduled %d, want none and both", crawler.crawls, len(svc.nextChecks))
+	}
+	for key := range svc.nextChecks {
+		svc.nextChecks[key] = time.Now().Add(-time.Second)
+	}
+	svc.checkDue(ctx)
+	if crawler.crawls != 2 {
+		t.Errorf("due checks crawled %d times, want one per Marketplace", crawler.crawls)
 	}
 	resolves := crawler.resolves
 	svc.checkDue(ctx)
 	if crawler.resolves != resolves {
-		t.Errorf("a second loop read %d commits, want none before the interval", crawler.resolves-resolves)
+		t.Errorf("a loop before the interval read %d commits, want none", crawler.resolves-resolves)
 	}
 	for key := range svc.nextChecks {
 		if next := svc.nextChecks[key]; time.Until(next) < 47*time.Minute || time.Until(next) > 73*time.Minute {
@@ -938,29 +935,20 @@ func TestService_CheckLoop(t *testing.T) {
 	}
 }
 
-// A Redis that loses every key is noticed by the missing epoch: the loop
-// reads every Marketplace again while requests are served the heads in memory.
-func TestService_EpochRecovery(t *testing.T) {
+// After Redis loses every key, a request reads its Marketplace into Redis again.
+func TestService_ReadThroughAfterWipe(t *testing.T) {
 	ctx := context.Background()
 	m := testMarketplace(t, "example", "team-skills")
 	svc, crawler, store := newServiceFor(sampleRepo(), time.Hour, m)
-	var pending []func()
-	svc.background = func(f func()) { pending = append(pending, f) }
-	svc.checkDue(ctx)
 	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
-
 	store.wipe()
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 6 {
-		t.Fatalf("after the wipe = %d, %v, want the head in memory served", page.Total, err)
+		t.Fatalf("after the wipe = %d, %v, want the Marketplace read again", page.Total, err)
 	}
-	svc.checkDue(ctx)
 	if _, ok := store.heads[cacheKey(m, "head")]; !ok || crawler.crawls != 2 || len(store.blobs) == 0 {
-		t.Errorf("after the loop: head %v, crawls %d, blobs %d, want the Marketplace read into Redis again", ok, crawler.crawls, len(store.blobs))
-	}
-	if !store.epochs["example"] {
-		t.Error("the epoch was not set again")
+		t.Errorf("after the wipe: head %v, crawls %d, blobs %d, want the Marketplace in Redis again", ok, crawler.crawls, len(store.blobs))
 	}
 }
 
