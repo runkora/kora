@@ -36,8 +36,8 @@ func TestSessionManagerImageRunsUnderTini(t *testing.T) {
 	}
 }
 
-// Codex reads its managed requirements from /etc/codex/requirements.toml, the
-// only place that can turn unified exec off, and the catalog config.toml names.
+// Codex reads its managed requirements from /etc/codex/requirements.toml: the
+// only place that can turn unified exec off, and the catalog they name.
 func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 	data, err := os.ReadFile("../../../Dockerfile.session-manager")
 	if err != nil {
@@ -45,8 +45,7 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 	}
 	for _, want := range []string{
 		`(?m)^COPY cmd/session-manager/agent-clis/codex-requirements\.toml /etc/codex/requirements\.toml$`,
-		`(?m)^COPY --from=codex /out/models\.json ` + regexp.QuoteMeta(codexModelCatalog) + `$`,
-		`del\(\.models\[\]\.tool_mode\)`,
+		`(?m)^COPY --from=codex /out/models\.json /etc/codex/models\.json$`,
 	} {
 		if !regexp.MustCompile(want).Match(data) {
 			t.Errorf("Dockerfile.session-manager lacks %s", want)
@@ -56,7 +55,9 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^\[features\]\nunified_exec = false$`).Match(req) {
-		t.Errorf("codex-requirements.toml must pin unified_exec = false:\n%s", req)
+	for _, want := range []string{`(?m)^model_catalog_json = "/etc/codex/models\.json"$`, `(?m)^\[features\]\nunified_exec = false$`} {
+		if !regexp.MustCompile(want).Match(req) {
+			t.Errorf("codex-requirements.toml lacks %s:\n%s", want, req)
+		}
 	}
 }

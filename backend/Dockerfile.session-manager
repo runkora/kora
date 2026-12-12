@@ -123,16 +123,15 @@ RUN ARCH=$(uname -m) && \
     echo "${SHA}  /tmp/${tgz}" | sha256sum -c && \
     tar -xzf "/tmp/${tgz}" -C /tmp "package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" && \
     mkdir /out && \
-    install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex && \
-    set -o pipefail && \
-    HOME=/tmp /out/codex debug models --bundled | jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' > /out/models.json
-# The build fails if any model whose shipped entry asks for code mode still gets
-# code mode's exec tool, and not exec_command, from the catalog above.
-RUN set -o pipefail && \
-    slugs="$(HOME=/tmp /out/codex debug models --bundled | jq -er '[.models[] | select(.tool_mode != null) | .slug] | join(" ")')" && \
-    for slug in $slugs; do \
-      HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null | \
-        jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' >/dev/null || \
+    install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex
+# The catalog codex ships, without tool_mode. The build fails if any model whose
+# shipped entry asks for code mode still gets code mode's exec tool, and not
+# exec_command, from that catalog.
+RUN HOME=/tmp /out/codex debug models --bundled > /tmp/models.json && \
+    jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' /tmp/models.json > /out/models.json && \
+    for slug in $(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json); do \
+      HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null > /tmp/prompt.json && \
+      jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' /tmp/prompt.json >/dev/null || \
         { echo "codex still offers code mode for ${slug}" >&2; exit 1; }; \
     done
 

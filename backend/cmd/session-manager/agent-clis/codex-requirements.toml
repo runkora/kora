@@ -1,4 +1,11 @@
-# Managed requirements for Codex, read from /etc/codex/requirements.toml. Since
+# Managed requirements for Codex, read from /etc/codex/requirements.toml.
+#
+# The model catalog is the one the image builds from the catalog codex ships,
+# without tool_mode, so no model asks for code mode, whose host binary the
+# Landlock wrapper does not let Codex run.
+model_catalog_json = "/etc/codex/models.json"
+
+# Since
 # codex 0.172 only a managed requirement can turn unified exec off; config.toml's
 # features.unified_exec is ignored. Unified exec runs a persistent shell session
 # whose startup script names the resolved shell by path, which means nothing once

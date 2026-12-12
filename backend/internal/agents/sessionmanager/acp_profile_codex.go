@@ -26,10 +26,6 @@ const codexACPBinary = "codex-acp"
 // wrapper lets codex-acp execute.
 const codexPath = "/usr/local/bin/codex"
 
-// codexModelCatalog is the model catalog the image builds from the one codex
-// ships, without the tool modes.
-const codexModelCatalog = "/etc/codex/models.json"
-
 // codexFullAccessMode skips codex-acp's approval review: the platform's gateways
 // enforce policy, and its default mode sends every command to a review model.
 const codexFullAccessMode = "agent-full-access"
@@ -468,9 +464,6 @@ approval_policy = "never"
 # hosted web search tool, as for Claude Code.
 check_for_update_on_startup = false
 web_search = "disabled"
-# The image's catalog drops each model's tool_mode, so no model asks for code
-# mode, whose host binary the Landlock wrapper does not let Codex run.
-model_catalog_json = %q
 %s
 [analytics]
 enabled = false
@@ -497,7 +490,7 @@ shell_tool = true
 shell_snapshot = false
 # The curated plugin sync clones github.com/openai/plugins at start.
 plugins = false
-%s`, codexProvider, cfg.Model, codexModelCatalog, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)

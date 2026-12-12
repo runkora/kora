@@ -21,7 +21,7 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 	}
 	got := string(data)
 	first := strings.Index(got, "\n[")
-	for _, key := range []string{`sandbox_mode = "danger-full-access"`, `approval_policy = "never"`, `model_catalog_json = "/etc/codex/models.json"`} {
+	for _, key := range []string{`sandbox_mode = "danger-full-access"`, `approval_policy = "never"`} {
 		if i := strings.Index(got, key); i < 0 || i > first {
 			t.Errorf("%q missing or not top-level:\n%s", key, got)
 		}
