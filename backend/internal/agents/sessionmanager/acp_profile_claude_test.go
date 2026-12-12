@@ -38,10 +38,14 @@ func testClaudeProfile() *claudeProfile {
 // apierr.jsonl is a turn whose second model call the gateway rejected with a
 // 400 after the agent wrote text and ran echo hi. Each *.expected.json holds
 // the events the legacy stream-json runner gave for the same turn.
+// first-input.jsonl is one call from claude-agent-acp 0.117.0 with claude
+// 2.1.341 whose complete input, and its description as content, arrive on the
+// first tool_call. 0.117.0 also sends the streamed shape of turn.jsonl.
 const (
-	claudeTurnWire   = "testdata/acp/claude/turn.jsonl"
-	claudeSubWire    = "testdata/acp/claude/sub.jsonl"
-	claudeAPIErrWire = "testdata/acp/claude/apierr.jsonl"
+	claudeFirstInputWire = "testdata/acp/claude/first-input.jsonl"
+	claudeTurnWire       = "testdata/acp/claude/turn.jsonl"
+	claudeSubWire        = "testdata/acp/claude/sub.jsonl"
+	claudeAPIErrWire     = "testdata/acp/claude/apierr.jsonl"
 )
 
 // replayClaudeACP plays a recording to the Claude profile on the acpRunner and
@@ -100,6 +104,19 @@ func claudeComparable(t *testing.T, evs []Event) string {
 	}
 	b, _ := json.MarshalIndent(evs, "", "  ")
 	return string(b)
+}
+
+// A call whose first tool_call already holds the complete input gives one
+// tool_use with that input and its result.
+func TestClaudeReplay_InputOnFirstToolCall(t *testing.T) {
+	got, _, _ := replayClaudeACP(t, readWire(t, claudeFirstInputWire))
+	uses, results := toolCalls(t, got)
+	if len(uses) != 1 || uses[0].Name != "Bash" || string(uses[0].Input) != `{"command":"echo hi","description":"Print hi"}` {
+		t.Errorf("tool_use = %+v", uses)
+	}
+	if len(results) != 1 || results[0].Content != "hi" || results[0].IsError {
+		t.Errorf("tool_result = %+v", results)
+	}
 }
 
 // The recorded turn gives the expected events, payloads included: each
