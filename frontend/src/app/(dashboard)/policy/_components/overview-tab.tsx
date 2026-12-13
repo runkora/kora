@@ -34,9 +34,34 @@ import type {
   RouteRegistration,
   ScopeEntryWithUsage,
   StatsResponse,
+  TenantBundleStatus,
 } from '../_types';
 import { PrincipalBadge, principalLabel, ScopeChipList } from '@runkora/components';
 import { QuickLinkCard } from './quick-link-card';
+
+const BUNDLE_BADGE = {
+  current: { variant: 'healthy', label: 'Bundles Current' },
+  failing: { variant: 'degraded', label: 'Bundle Failing' },
+  denied: { variant: 'error', label: 'Bundle Denied' },
+  stale: { variant: 'degraded', label: 'Bundle Stale' },
+  unknown: { variant: 'degraded', label: 'Bundle Status Unknown' },
+  none: { variant: 'outline', label: 'No Bundles' },
+} as const;
+
+const PROBLEM_STATES = ['denied', 'failing', 'stale'] as const;
+
+function bundleBadge(status: string) {
+  if (status === 'current') return BUNDLE_BADGE.current;
+  return BUNDLE_BADGE[PROBLEM_STATES.find((state) => state === status) ?? 'unknown'];
+}
+
+/** Only report healthy when every listed tenant reports current. */
+function bundleHeader(tenants: TenantBundleStatus[]) {
+  if (!tenants.length) return BUNDLE_BADGE.none;
+  if (tenants.every((t) => t.status === 'current')) return BUNDLE_BADGE.current;
+  const worst = PROBLEM_STATES.find((state) => tenants.some((t) => t.status === state));
+  return BUNDLE_BADGE[worst ?? 'unknown'];
+}
 
 /** The ring and its legend read best with the biggest part first. */
 function largestFirst<T extends { value: number }>(items: T[]): T[] {
@@ -82,12 +107,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
     );
   }
 
-  const bundleStatus =
-    stats.bundles.tenants.length > 0
-      ? stats.bundles.tenants.every((t) => t.status === 'current')
-        ? 'current'
-        : 'stale'
-      : 'none';
+  const header = bundleHeader(stats.bundles.tenants);
 
   return (
     <Stack direction="vertical" gap="comfortable">
@@ -95,22 +115,8 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
       <Stack gap="snug">
         <Stack direction="horizontal" align="center" gap="snug">
           <Heading variant="title">Policy Engine</Heading>
-          <Badge
-            variant={
-              bundleStatus === 'current'
-                ? 'healthy'
-                : bundleStatus === 'stale'
-                  ? 'degraded'
-                  : 'outline'
-            }
-            dot
-            size="sm"
-          >
-            {bundleStatus === 'current'
-              ? 'Bundles Current'
-              : bundleStatus === 'stale'
-                ? 'Bundle Stale'
-                : 'No Bundles'}
+          <Badge variant={header.variant} dot size="sm">
+            {header.label}
           </Badge>
         </Stack>
         <Text size="supporting" color="muted">
@@ -227,8 +233,9 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
           <CardContent>
             <Stack gap="snug">
               <Text size="caption" color="muted">
-                OPA policy bundles compiled per tenant. Bundles are recompiled on every grant, role,
-                or route change.
+                OPA policy bundles compiled per tenant. Bundles are rebuilt on every grant, role, or
+                route change, and every few seconds. A failing tenant keeps its last good bundle. A
+                denied bundle refuses every request from the tenant until its rebuild succeeds.
               </Text>
               {stats.bundles.tenants.length > 0 ? (
                 <>
@@ -245,12 +252,9 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                       </Text>
                       <Stack direction="horizontal" align="center" gap="snug">
                         <Text size="caption" color="subtle">
-                          {fmtDateTime(tenant.last_compiled_at)}
+                          {tenant.last_compiled_at ? fmtDateTime(tenant.last_compiled_at) : 'never'}
                         </Text>
-                        <Badge
-                          variant={tenant.status === 'current' ? 'healthy' : 'degraded'}
-                          size="sm"
-                        >
+                        <Badge variant={bundleBadge(tenant.status).variant} size="sm">
                           {tenant.status}
                         </Badge>
                       </Stack>

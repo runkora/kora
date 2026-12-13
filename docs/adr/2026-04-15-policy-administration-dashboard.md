@@ -1,6 +1,6 @@
 # Policy Administration Dashboard
 
-**Status:** Accepted (Amended 2026-10-22)
+**Status:** Accepted (Amended 2026-10-22, 2026-12-09)
 **Date:** 2026-04-15
 **Deciders:** Engineering Team  
 **Technical Story:** Build a full-featured policy administration dashboard that enables tenants to manage grants, roles, vocabulary, and routes — and to inspect effective permissions and test policy decisions — using the live policy-service and policy-gateway APIs.
@@ -508,8 +508,8 @@ export interface PolicyStatsResponse {
   bundles: {
     tenants: Array<{
       tenant_id: string;
-      last_compiled_at: string;
-      status: 'current' | 'stale';
+      last_compiled_at?: string;
+      status: 'current' | 'failing' | 'denied';
     }>;
   };
 }
@@ -570,12 +570,12 @@ All pages follow the model-gateway error patterns:
 
 ### 8. Bundle Staleness Semantics
 
-A bundle's status in the `/stats` response is determined by comparing the most recent grant, role, or route registration write timestamp against the bundle's `last_compiled_at` timestamp:
+*Amended 2026-12-09: the status comes from the bundle server's state for the tenant. It is `current` after a successful rebuild, `failing` while the tenant's rebuilds fail inside the fail-closed limit and it serves its last good bundle, and `denied` once it serves a deny-all bundle. `last_compiled_at` is the last successful compile, absent for a tenant never compiled on the pod. The overview page shows a failing bundle with a warning indicator and a denied bundle with an error indicator. See [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md).* A bundle's status in the `/stats` response was determined by comparing the most recent grant, role, or route registration write timestamp against the bundle's `last_compiled_at` timestamp:
 
-- **`current`**: `last_compiled_at >= max(last_grant_write, last_role_write, last_route_registration)` — the bundle reflects all known policy state.
-- **`stale`**: `last_compiled_at < max(last_grant_write, last_role_write, last_route_registration)` — a write has occurred since the last compilation. This should be transient (the compiler's 500ms debounce window), but if it persists, it indicates a compilation failure.
+- **`current`**: `last_compiled_at >= max(last_grant_write, last_role_write, last_route_registration)`. The bundle reflected all known policy state.
+- **`stale`**: `last_compiled_at < max(last_grant_write, last_role_write, last_route_registration)`. A write had occurred after the last compilation, and the state lasted for the compiler's 500ms debounce window unless a compilation failed.
 
-The overview page displays stale bundles with a warning indicator. This is informational — the debounce window means a brief stale state after any write is normal and expected.
+The overview page displayed stale bundles with an informational warning indicator. A brief stale state after any write was normal.
 
 ---
 

@@ -119,6 +119,7 @@ func TestCompileGateway_EmitsDelegationRequiredMarker(t *testing.T) {
 		nil,
 		nil,
 		nil,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("compile gateway: %v", err)
@@ -171,7 +172,7 @@ func TestCompile_IndexesGrantsByPrincipal(t *testing.T) {
 	assertGrantIndex(t, extractBundleFile(t, cached.Data, "grants/data.json"))
 
 	gateway, err := compiler.CompileGateway([]string{"acme", "other"},
-		map[string][]*grants.Grant{"acme": indexTestGrants(), "other": delegationTestGrants()}, nil, nil, nil)
+		map[string][]*grants.Grant{"acme": indexTestGrants(), "other": delegationTestGrants()}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("compile gateway: %v", err)
 	}

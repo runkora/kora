@@ -1,6 +1,6 @@
 # Dynamic Route-Scope Registration
 
-**Status:** Accepted (Amended 2026-10-01)  
+**Status:** Accepted (Amended 2026-10-01, 2026-12-09)  
 **Date:** 2026-04-14
 **Deciders:** Engineering Team  
 **Technical Story:** Eliminate hardcoded route→scope mappings from the policy service so that any service — platform or tenant-published — can declare the scopes required to access its own routes without a policy-service code change or redeploy.
@@ -29,7 +29,6 @@ The Layer 1 route→scope table is currently hardcoded in the policy-service Go 
 
 ### Non-Goals
 
-- Persistent route storage across policy-service restarts (acceptable tradeoff; services re-register on startup)
 - Per-route allow/deny overrides (grant model from [policy-gateway-and-authorisation-model](2026-04-14-policy-gateway-and-authorisation-model.md) handles this)
 - Dynamic update of Rego rules themselves
 
@@ -60,22 +59,23 @@ Keep the Go slice but expose a registration function that services call at link 
 **Pros:** No network call, zero latency  
 **Cons:** Requires all services to be compiled into the same binary; impossible for tenant services; doesn't solve the dynamic case
 
-### Option 3: In-memory registration via internal HTTP endpoint
+### Option 3: Internal HTTP registration with shared storage
 
-Services call a cluster-internal HTTP endpoint on the policy service at startup. The policy service stores registrations in memory, keyed by `(service, tenant_id)`. Bundle recompilation is triggered on each registration change.
+Services register through the internal HTTP API and renew every 30 seconds. Postgres stores each registration by service and tenant. Each replica loads the shared table before serving bundles. A row expires when it falls five minutes behind the newest renewal.
 
-**Pros:** No secrets, no DB table, services own their own route declarations, works for platform and tenant services, reusable client in `internal/platform/routereg`  
-**Cons:** Registrations are lost on policy-service restart (mitigated by services re-registering on their own startup); brief window after policy-service restart where bundles have no routes
+**Pros:** Services own their route declarations. Replicas share registrations across restarts. The client in `internal/platform/clients/routescopes` handles renewals.
+
+**Cons:** Registration requires a database write. An empty registry fills as services register.
 
 ---
 
 ## Decision
 
-**Chosen Option:** Option 3 — In-memory registration via internal HTTP endpoint
+**Chosen Option:** Option 3. The policy service persists registrations in Postgres as described in [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md).
 
 ### Rationale
 
-The identity-proxy sidecar ([envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md)) already injects platform tokens on all outbound requests. Reusing this mechanism for route registration requires no additional secret distribution or management — the service's SPIFFE SVID is the credential; the identity-proxy exchanges it for a platform token automatically. In-memory storage is sufficient because services register at startup anyway; the policy service restart window is brief and bounded by service readiness probes.
+Services authenticate registration requests with their existing platform tokens. The shared table lets a replacement pod load routes before publishers renew. After startup or a registry outage, each pod waits two renewal intervals after it sees recent activity before deleting stale registrations.
 
 ---
 
@@ -128,7 +128,9 @@ internal/platform/clients/routescopes/client.go
 
 Services import this package and call `Register(ctx, serviceName, routes, scopes)` at startup. The policy-service URL is passed via each service's config (`POLICY_SERVICE_URL` env var). Retry with backoff is built into the client — the policy service or identity-proxy sidecar may not be ready when a service starts.
 
-### In-memory store
+### Registration store
+
+Registrations persist in the `policy_route_registrations` table, and each policy-service pod holds a snapshot of it ([Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md)).
 
 Keyed by `(service_name, tenant_id)`. A global registration (`tenant_id = ""`) is merged into every tenant bundle at compile time. A tenant registration is merged only into that tenant's bundle.
 
@@ -148,9 +150,7 @@ data/config/data.json → {"jwks_url": "...", "issuer": "kora", "audience": "kor
 
 ### Restart behaviour
 
-On policy-service restart, the in-memory store is empty. Bundles recompiled during this window contain no routes, so Layer 1 will deny all requests. Services re-register as they pass their own startup and readiness checks. The window is bounded by the slowest service's startup time — typically a few seconds in a healthy cluster.
-
-If this window is unacceptable, a future iteration can persist registrations to the existing PostgreSQL database. The interface is identical; only the storage backend changes.
+A restarted policy-service pod loads the registrations from Postgres before it serves bundles. A service re-registers every 30 seconds to renew its row.
 
 ---
 
@@ -165,7 +165,7 @@ If this window is unacceptable, a future iteration can persist registrations to 
 
 ### Negative
 
-- Brief enforcement gap after policy-service restart until services re-register
+- A service must renew its registration. A row that falls 5 minutes behind the newest renewal is deleted
 - Services must be configured with the policy-service internal URL (one env var per service)
 
 ### Neutral
@@ -182,7 +182,9 @@ If this window is unacceptable, a future iteration can persist registrations to 
 | Path | Purpose |
 |---|---|
 | `internal/platform/clients/routescopes/client.go` | Registration client used by all services |
-| `internal/policyservice/routes/store.go` | In-memory route registration store |
+| `internal/policyservice/routes/store.go` | Per-pod snapshot of the route registration table |
+| `internal/policyservice/routes/postgres.go` | The `policy_route_registrations` table: upsert, list and stale delete (amended 2026-12-09) |
+| `cmd/policy-service/migrations/20261209052029_create_policy_route_registrations.sql` | Creates `policy_route_registrations` (amended 2026-12-09) |
 
 ### Modified files
 

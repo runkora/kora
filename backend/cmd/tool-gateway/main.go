@@ -178,6 +178,8 @@ func realMain() error {
 			}
 		})
 		go registry.Watch(ctx)
+		// Discovery can take longer than a route lease. Renew independently of cycleMu.
+		go routescopes.KeepRegistered(ctx, logger, toolgateway.ServiceName, publisher.Renew)
 		go runIntrospectionLoop(ctx, cycle, retry, unreached, reloaded, tgc.Current.ReintrospectInterval(), logger)
 	}
 

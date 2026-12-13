@@ -320,7 +320,7 @@ func run(
 	metrics.Start(ctx, logger)
 
 	if register != nil {
-		// Register now and keep the vocabulary alive across policy-service restarts.
+		// Register now and keep the vocabulary registered.
 		go routescopes.KeepRegistered(ctx, logger, "skills-service", register)
 	}
 

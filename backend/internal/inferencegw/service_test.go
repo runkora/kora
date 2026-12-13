@@ -117,6 +117,8 @@ func (s *stubEvaluator) GetTenantBudget(_ context.Context, _ string) (*policy.Te
 	return s.tenantBudget, nil
 }
 
+func (s *stubEvaluator) TenantDenied(context.Context, string) (bool, error) { return false, nil }
+
 func (s *stubEvaluator) GetBudgetCategories(_ context.Context, _, principalType, principalID string) ([]policy.BudgetCategory, error) {
 	s.lastBudgetType = principalType
 	if s.budgetCategoriesByPrincipal != nil {

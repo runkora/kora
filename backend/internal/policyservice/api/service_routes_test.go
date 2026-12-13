@@ -33,13 +33,14 @@ func TestRegisterRoutes_RefusesUnscopedTenantRoutes(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Service{vocabRepo: permissiveVocab{}, routeStore: routes.NewStore()}
+			repo := newFakeRouteRepo()
+			s := &Service{vocabRepo: permissiveVocab{}, routeStore: routes.NewStore(), routeRepo: repo}
 			err := s.RegisterRoutes(context.Background(), "tenant-svc", "tenant-1", []routes.RouteScope{tc.route}, tc.decls)
 			if !errors.Is(err, ErrInvalidRegistration) {
 				t.Fatalf("err = %v, want ErrInvalidRegistration", err)
 			}
-			if _, tenant := s.routeStore.RoutesForTenant("tenant-1"); len(tenant) != 0 {
-				t.Errorf("route stored after rejection: %+v", tenant)
+			if len(repo.rows) != 0 {
+				t.Errorf("route stored after rejection: %+v", repo.rows)
 			}
 		})
 	}

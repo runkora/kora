@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -82,26 +81,12 @@ func (knownScopes) List(context.Context, string) ([]*vocabulary.ScopeEntry, erro
 
 func newDeclaredTestService(t *testing.T, repo roles.Repository) *Service {
 	t.Helper()
-	svc := &Service{
-		roleRepo:        repo,
-		vocabRepo:       knownScopes{scopes: map[string]bool{"agents:runs:read": true}},
-		logger:          logging.NewLoggerWithOutput(io.Discard),
-		recompileTimers: map[string]*time.Timer{},
-		lastWriteAt:     map[string]time.Time{},
+	return &Service{
+		roleRepo:  repo,
+		vocabRepo: knownScopes{scopes: map[string]bool{"agents:runs:read": true}},
+		logger:    logging.NewLoggerWithOutput(io.Discard),
+		rebuild:   &countingKicker{},
 	}
-	// A write schedules a debounced recompile that needs a bundle server this
-	// test does not have. Stop it before it fires.
-	t.Cleanup(func() {
-		svc.recompileMu.Lock()
-		defer svc.recompileMu.Unlock()
-		for _, tm := range svc.recompileTimers {
-			tm.Stop()
-		}
-		if svc.gatewayRecompileTimer != nil {
-			svc.gatewayRecompileTimer.Stop()
-		}
-	})
-	return svc
 }
 
 func roleItem(t *testing.T, name string, spec map[string]any) declarative.Item {
@@ -162,8 +147,8 @@ func TestRoleApplier_Projects(t *testing.T) {
 		got.Repository != "github.com/acme/roles" || got.Budget.ResetCadence != "monthly" || !got.Budget.Pooled {
 		t.Errorf("upserted = %+v", got)
 	}
-	if len(svc.recompileTimers) != 1 {
-		t.Errorf("recompiles = %d, want 1", len(svc.recompileTimers))
+	if kicks(svc) != 1 {
+		t.Errorf("rebuilds = %d, want 1", kicks(svc))
 	}
 }
 
@@ -190,7 +175,7 @@ func TestRoleApplier_UnchangedWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.ID != "row-1" || !res.Ready || repo.upserted != nil || len(svc.recompileTimers) != 0 {
+	if res.ID != "row-1" || !res.Ready || repo.upserted != nil || kicks(svc) != 0 {
 		t.Errorf("an unchanged resource was written: %+v, upserted %+v", res, repo.upserted)
 	}
 }
@@ -199,11 +184,11 @@ func TestRoleApplier_DeleteAndList(t *testing.T) {
 	repo := &declaredRoles{declared: []declarative.Declared{{Name: "reviewers", UID: "uid-1"}}}
 	svc := newDeclaredTestService(t, repo)
 	a := NewRoleApplier(svc)
-	if err := a.Delete(context.Background(), "t1", "absent"); err != nil || len(svc.recompileTimers) != 0 {
-		t.Errorf("deleting nothing: err = %v, recompiles = %d", err, len(svc.recompileTimers))
+	if err := a.Delete(context.Background(), "t1", "absent"); err != nil || kicks(svc) != 0 {
+		t.Errorf("deleting nothing: err = %v, rebuilds = %d", err, kicks(svc))
 	}
-	if err := a.Delete(context.Background(), "t1", "present"); err != nil || len(svc.recompileTimers) != 1 {
-		t.Errorf("deleting a row: err = %v, recompiles = %d", err, len(svc.recompileTimers))
+	if err := a.Delete(context.Background(), "t1", "present"); err != nil || kicks(svc) != 1 {
+		t.Errorf("deleting a row: err = %v, rebuilds = %d", err, kicks(svc))
 	}
 	got, err := a.List(context.Background(), "t1")
 	if err != nil || !slices.Equal(got, repo.declared) {
@@ -319,14 +304,8 @@ func TestTenantBudgetWrites_Declared(t *testing.T) {
 			svc := &Service{
 				tenantBudgetRepo: apiTenantBudgets{},
 				logger:           logging.NewLoggerWithOutput(io.Discard),
-				recompileTimers:  map[string]*time.Timer{},
-				lastWriteAt:      map[string]time.Time{},
+				rebuild:          &countingKicker{},
 			}
-			t.Cleanup(func() {
-				for _, tm := range svc.recompileTimers {
-					tm.Stop()
-				}
-			})
 			c := &Controller{svc: svc, logger: svc.logger, registry: registry}
 			human := &token.PlatformClaims{Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: "t1"}}
 

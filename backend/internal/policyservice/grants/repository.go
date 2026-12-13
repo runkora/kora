@@ -183,7 +183,7 @@ func (r *postgresRepository) ListByTenant(ctx context.Context, tenantID string, 
 		       COUNT(*) OVER() AS total_count
 		FROM policy_grants
 		WHERE tenant_id = $1
-		ORDER BY principal_type, principal_id, created_at`
+		ORDER BY principal_type, principal_id, created_at, id`
 	args := []any{tenantID}
 	if limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)

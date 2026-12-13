@@ -997,7 +997,13 @@ policyService:
     pullPolicy: ""
   # -- Operator-owned tenant registry ConfigMap; the gateway bundle lists every tenant in it.
   tenantsConfigMap: kora-tenants
-  replicas: 1
+  # -- Every replica builds its bundles from Postgres
+  # (docs/adr/2026-12-09-policy-service-replicas-shared-bundle-state.md).
+  replicas: 2
+  # -- Keeps one replica serving bundles and checks during a node drain. Rendered only with more than one replica.
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
   resources:
     requests:
       cpu: 100m
@@ -1008,7 +1014,14 @@ policyService:
   nodeSelector: {}
   tolerations: []
   affinity: {}
-  topologySpreadConstraints: []
+  # -- Places the replicas on different nodes when the cluster has room.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app: kora-policy-service
   priorityClassName: ""
   podAnnotations: {}
   podLabels: {}

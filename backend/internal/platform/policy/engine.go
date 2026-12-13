@@ -59,6 +59,8 @@ type tenantBundle struct {
 	loadedAt          time.Time
 	revision          string
 	digest            [sha256.Size]byte
+	// denied is the grants document's denied flag: the tenant has failed closed.
+	denied bool
 }
 
 // engine manages per-tenant OPA bundle loading and policy evaluation.
@@ -182,6 +184,10 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 	if err != nil {
 		return fmt.Errorf("parse bundle: %w", err)
 	}
+	var denied bool
+	if grantsDoc, ok := b.Data["grants"].(map[string]any); ok {
+		denied, _ = grantsDoc["denied"].(bool)
+	}
 
 	// Compile the decision query (allow/reason).
 	r := rego.New(
@@ -279,6 +285,7 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		loadedAt:          time.Now().UTC(),
 		revision:          revision,
 		digest:            sha256.Sum256(bundleBytes),
+		denied:            denied,
 	}
 	e.mu.Unlock()
 
@@ -900,6 +907,15 @@ func evalScopesResult(rs rego.ResultSet) []string {
 		}
 	}
 	return scopes
+}
+
+// TenantDenied reports whether the tenant's loaded bundle marks it failed closed.
+func (e *engine) TenantDenied(ctx context.Context, tenantID string) (bool, error) {
+	tb, err := e.bundleForTenant(ctx, tenantID)
+	if err != nil {
+		return false, err
+	}
+	return tb != nil && tb.denied, nil
 }
 
 func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantBundle, error) {

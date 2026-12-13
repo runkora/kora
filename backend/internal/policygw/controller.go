@@ -7,7 +7,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
-// Controller wires the policy gateway's check and query API to HTTP routes.
+// Controller wires the authorization API's check and query endpoints to HTTP routes.
 // Used by owned services for Layer 2 in-application enforcement.
 type Controller struct {
 	svc      *Service
@@ -17,7 +17,7 @@ type Controller struct {
 	logger    logging.Logger
 }
 
-// NewController creates a ready-to-boot policy gateway Controller.
+// NewController creates a ready-to-boot authorization API Controller.
 func NewController(svc *Service, verifier *token.Verifier, blocklist mw.JTIBlocklist, logger logging.Logger) *Controller {
 	return &Controller{
 		svc:       svc,

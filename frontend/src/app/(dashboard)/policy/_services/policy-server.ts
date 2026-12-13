@@ -251,7 +251,7 @@ export async function fetchRoutes(accessToken: string): Promise<Result<RoutesLis
   return policyServiceFetch('/routes', accessToken);
 }
 
-// ── Policy Gateway (PDP) endpoints ───────────────────────────────────────────
+// ── Policy authorization API (PDP) endpoints ────────────────────────────────
 
 export async function checkSimulate(
   accessToken: string,

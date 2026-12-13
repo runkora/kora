@@ -164,8 +164,10 @@ export interface StatsResponse {
 
 export interface TenantBundleStatus {
   tenant_id: string;
-  last_compiled_at: string;
-  status: 'current' | 'stale';
+  /** The last successful compile. Absent for a tenant never compiled on the serving pod. */
+  last_compiled_at?: string;
+  /** Current, failing or denied. Older pods can report stale during a rolling upgrade. */
+  status: string;
 }
 
 // ── Scopes Explain (policy-service) ──────────────────────────────────────────

@@ -392,6 +392,10 @@ _principal_requires_delegation if {
 	grant.delegation_required == true
 }
 
+# A tenant that has failed closed holds no grants, and its authenticated-only
+# routes refuse every token, delegation-required agents included.
+_tenant_denied if data.grants.denied == true
+
 # The token-scope leg of the delegated intersection applies only when the
 # delegation context carries scopes. v1 delegation tokens carry no scope claim
 # (delegated-agent-identity ADR, Decision 3): authority is evaluated live from
@@ -432,6 +436,7 @@ allow if {
 # present a delegation.
 _authenticated_allowed if {
 	not _is_connect
+	not _tenant_denied
 	_authenticated_route
 	_layer1_claims
 	not _is_delegated
@@ -440,6 +445,7 @@ _authenticated_allowed if {
 
 _authenticated_allowed if {
 	not _is_connect
+	not _tenant_denied
 	_authenticated_route
 	_layer1_claims
 	_is_delegated
@@ -875,6 +881,27 @@ reason := "deny:no_route_match" if {
 	not _route
 }
 
+# A failed-closed tenant is named as the reason unless the token, the
+# delegation or the route match failed first. A denied tenant holds no grants
+# and no roles, so no other reason rule can fire alongside this one.
+reason := "deny:tenant_denied" if {
+	_tenant_denied
+	not _is_platform_internal_path
+	not _delegation_binding_failed
+	not _envoy_request_unmatched
+}
+
+_envoy_request_unmatched if {
+	_is_envoy
+	not _layer1_claims
+}
+
+_envoy_request_unmatched if {
+	_is_envoy
+	not _is_connect
+	not _route
+}
+
 # ══ PRINCIPAL SCOPE PROJECTION ═══════════════════════════════════════════════
 #
 # Collects the complete set of scopes a principal holds — used by the policy
@@ -896,7 +923,7 @@ principal_all_scopes contains scope if {
 
 # ══ PRINCIPAL SCOPE DETAIL (EXPLAIN) ═════════════════════════════════════════
 #
-# Returns scopes grouped by their source — used by the policy gateway's
+# Returns scopes grouped by their source. Used by the authorization API's
 # GET /v1/policy/scopes/explain endpoint to show administrators where each
 # scope comes from. Each entry includes the grant ID or role name.
 

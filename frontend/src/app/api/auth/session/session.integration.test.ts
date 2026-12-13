@@ -600,7 +600,7 @@ describe('GET /api/auth/session', () => {
   beforeEach(() => {
     vi.mocked(getSession).mockReset();
     vi.mocked(isSessionValid).mockReset();
-    // Default: policy gateway returns an empty scope set.
+    // Default: the policy authorization API returns an empty scope set.
     server.use(
       http.get('http://test-policy-service/policy/scopes', () =>
         HttpResponse.json({
@@ -662,7 +662,7 @@ describe('GET /api/auth/session', () => {
     expect(body.apiAuthoring).toBe(returned);
   });
 
-  it('returns empty scopes when the policy gateway is unavailable', async () => {
+  it('returns empty scopes when the policy authorization API is unavailable', async () => {
     const payload = createSessionPayload();
     vi.mocked(getSession).mockResolvedValue(payload as unknown as IronSession<SessionPayload>);
     vi.mocked(isSessionValid).mockReturnValue(true);

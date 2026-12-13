@@ -7,7 +7,7 @@ import type { ScopesExplainResponse } from '@runkora/shared/api';
 
 type Ok<T> = { ok: true; data: T };
 type Err = { ok: false; status: number; message: string };
-export type Result<T> = Ok<T> | Err;
+type Result<T> = Ok<T> | Err;
 
 // ── Internal fetch helper ────────────────────────────────────────────────────
 

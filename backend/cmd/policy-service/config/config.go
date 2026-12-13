@@ -2,6 +2,7 @@
 package policyServiceConfig
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/config"
@@ -49,6 +50,13 @@ type Config struct {
 		// lists every tenant in it. Each tenant's authoring switch and
 		// declared budget come from it too.
 		TenantsPath string `yaml:"tenantsPath"`
+		// RebuildIntervalSecs is how often every pod rebuilds every bundle from Postgres.
+		RebuildIntervalSecs int `yaml:"rebuildIntervalSecs"`
+		// RebuildTimeoutSecs bounds one rebuild. A read still running then fails.
+		RebuildTimeoutSecs int `yaml:"rebuildTimeoutSecs"`
+		// FailClosedAfterSecs is how long a tenant whose rebuild keeps failing
+		// serves its last good bundle before its bundles deny its requests.
+		FailClosedAfterSecs int `yaml:"failClosedAfterSecs"`
 	} `yaml:"bundle"`
 
 	Observability struct {
@@ -60,6 +68,36 @@ type Config struct {
 
 func (c *Config) ShutdownTimeout() time.Duration {
 	return time.Duration(c.Server.ShutdownTimeoutSecs) * time.Second
+}
+
+// RebuildInterval is how often every pod rebuilds every bundle.
+func (c *Config) RebuildInterval() time.Duration {
+	return time.Duration(c.Bundle.RebuildIntervalSecs) * time.Second
+}
+
+// RebuildTimeout bounds one rebuild.
+func (c *Config) RebuildTimeout() time.Duration {
+	return time.Duration(c.Bundle.RebuildTimeoutSecs) * time.Second
+}
+
+// FailClosedAfter is how long a failing tenant keeps its last good bundle.
+func (c *Config) FailClosedAfter() time.Duration {
+	return time.Duration(c.Bundle.FailClosedAfterSecs) * time.Second
+}
+
+// Validate rejects settings the service cannot run with. A rebuild timeout at
+// or above the fail-closed limit would let one hung read hold off the limit.
+func (c *Config) Validate() error {
+	b := c.Bundle
+	switch {
+	case b.RebuildIntervalSecs < 1:
+		return fmt.Errorf("bundle.rebuildIntervalSecs must be at least 1, got %d", b.RebuildIntervalSecs)
+	case b.RebuildTimeoutSecs < 1:
+		return fmt.Errorf("bundle.rebuildTimeoutSecs must be at least 1, got %d", b.RebuildTimeoutSecs)
+	case b.RebuildTimeoutSecs >= b.FailClosedAfterSecs:
+		return fmt.Errorf("bundle.rebuildTimeoutSecs (%d) must be below bundle.failClosedAfterSecs (%d)", b.RebuildTimeoutSecs, b.FailClosedAfterSecs)
+	}
+	return nil
 }
 
 // Current holds non-secret configuration for the policy-service.
