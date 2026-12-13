@@ -84,7 +84,7 @@ kora/
 │   │   ├── kora-agents/              # ... owns tables (migrations/)
 │   │   ├── kora-triggers/            # ... owns tables (migrations/)
 │   │   ├── kora-events/              # event log; owns tables (migrations/)
-│   │   ├── skills-service/           # Agent Skills; Redis cache, owns tables (migrations/)
+│   │   ├── skills-service/           # Agent Skills with a Redis cache and service-owned tables (migrations/)
 │   │   ├── session-manager/          # config only
 │   │   ├── operator/                 # K8s operator (controller-runtime)
 │   │   ├── identity-proxy/           # ext_proc sidecar
