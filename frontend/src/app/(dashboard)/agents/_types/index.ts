@@ -77,6 +77,8 @@ export interface AgentTypeRow {
   budget: AgentBudget | null;
   /** Attached environments. One is the default. Empty means the kora base image. */
   environments: AgentEnvironment[];
+  /** Slugs of the assigned skill bundles. */
+  bundles: string[];
   /** Whether the caller may start a run of this agent. */
   canRun: boolean;
   /** Whether the caller may change this agent. */
@@ -158,6 +160,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     modelId: a.model_id ?? '',
     budget: a.budget ?? null,
     environments: a.environments ?? [],
+    bundles: a.bundles ?? [],
     canRun: a.can_run ?? false,
     canEdit: a.can_edit ?? false,
     canDelete: a.can_delete ?? false,

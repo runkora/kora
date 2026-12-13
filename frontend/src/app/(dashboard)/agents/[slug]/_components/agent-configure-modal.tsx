@@ -49,7 +49,9 @@ import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
 import { PlannedLimits } from '../../_components/motif/planned-limits';
 import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@runkora/components';
 import { managedInGit as isManagedInGit, repositoryUrl } from '@runkora/lib/declarative';
-import { useTenantLocked } from '../../../_components/permissions-provider';
+import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
+import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
+import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { CONFIG_SECTIONS, ConfigurationRail } from './configuration-rail';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 
@@ -157,6 +159,7 @@ function ConfigureBody({
   const [active, setActive] = useState(initialSection);
   const [discardOpen, setDiscardOpen] = useState(false);
   const locked = useTenantLocked();
+  const canCreateBundles = useHasScope(BUNDLES_WRITE_SCOPE);
 
   if (!cfg.agent) return null;
   const agent = cfg.agent;
@@ -210,6 +213,7 @@ function ConfigureBody({
     identity:
       'Who this agent is on the control plane. The slug is its permanent identity and cannot change.',
     behaviour: 'How the agent behaves, and the model and framework it runs on.',
+    skills: "The skill bundles this agent's runs start with.",
     tools:
       'The MCP servers and connections this agent may call. Every call is checked before it runs.',
     network: 'The hosts the agent may reach, and the environments it can run in.',
@@ -413,6 +417,17 @@ function ConfigureBody({
                   />
                 </Stack>
               </Stack>
+            )}
+
+            {activeSection.id === 'skills' && (
+              <AgentSkillsSection
+                bundles={cfg.bundleCatalogue.data}
+                error={cfg.bundleCatalogue.error}
+                assigned={cfg.bundles}
+                readOnly={readOnly}
+                canCreate={canCreateBundles}
+                onChange={cfg.setBundles}
+              />
             )}
 
             {/* ── Tools & access ───────────────────────────────────────────────── */}

@@ -3,10 +3,16 @@ import { userEvent, within } from 'storybook/test';
 import { dashboardPage } from '@runkora/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
 import { AgentsShell } from './agents-shell';
+import { AgentBuilderRoot } from './builder/agent-builder-root';
 import {
   AGENT_ROWS,
   AGENT_TYPES,
+  CONNECTIONS,
   DRAFTS,
+  ENVIRONMENTS,
+  MCP_CATALOG,
+  MCP_SERVERS,
+  MODELS_CATALOGUE,
   MANY_AGENT_ROWS,
   MANY_AGENT_TYPES,
   MANY_RAW_RUNS,
@@ -22,6 +28,7 @@ import {
 } from './agents-mock-data';
 import { SCALE_BUDGETS, mockInsightsResponse } from './agents-insights-mock-data';
 import type { Period } from '../_lib/spend';
+import { BUNDLE_FIXTURES } from '../../skills/_components/bundle-story-fixtures';
 
 /** The routes the list page calls on mount and on refresh, and the insights for each period. */
 function listRoutes(overrides: MockRoutes = {}): MockRoutes {
@@ -203,6 +210,61 @@ export const HundredFiftyAgents: Story = {
   },
   decorators: withRoutes(scaleRoutes),
 };
+
+/** The builder resumed from a draft at its Skills step, with `bundles` chosen. */
+const skillsStep = (bundles: string[], catalogue = BUNDLE_FIXTURES): Story => ({
+  ...Default,
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/agents', query: { agent: 'drf_skills' } },
+    },
+  },
+  // The dashboard layout mounts the builder beside every page.
+  render: (args) => (
+    <>
+      <AgentsShell {...args} />
+      <AgentBuilderRoot />
+    </>
+  ),
+  decorators: withRoutes(
+    listRoutes({
+      'GET /api/agents/types/drafts/:id': {
+        data: {
+          ...DRAFTS[0],
+          id: 'drf_skills',
+          payload: {
+            name: 'Docs Writer',
+            slug: 'docs-writer',
+            system_prompt: 'Write and review product documentation.',
+            model_id: MODELS_CATALOGUE[0]!.id,
+            bundles,
+            _builder: { step: 2 },
+          },
+        },
+      },
+      'PATCH /api/agents/types/drafts/:id': ({ body }: MockRequest) => ({
+        data: { ...DRAFTS[0], id: 'drf_skills', ...(body as object) },
+      }),
+      'GET /api/models': { data: MODELS_CATALOGUE },
+      'GET /api/agents/connectors': { data: CONNECTIONS },
+      'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: MCP_CATALOG },
+      'GET /api/agents/environments': { data: ENVIRONMENTS },
+      'GET /api/skills/bundles': { data: catalogue },
+    }),
+  ),
+});
+
+/** The builder's Skills step, after Behaviour, with nothing chosen yet. */
+export const BuilderSkillsStep: Story = skillsStep([]);
+
+/** Two chosen bundles that share a skill: the summary counts it once. */
+export const BuilderSkillsStepChosen: Story = skillsStep([
+  'engineering-basics',
+  'office-documents',
+]);
+
+export const BuilderSkillsStepNoBundles: Story = skillsStep([], []);
 
 /** A declared agent whose repository is too long for the card header. */
 export const ManagedInGitLongRepository: Story = {

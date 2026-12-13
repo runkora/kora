@@ -131,6 +131,42 @@ export const ConfigureBehaviour: Story = {
   play: configureSection('Behaviour'),
 };
 
+/** Two assigned bundles that share a skill: it reaches a run once. */
+const WITH_BUNDLES: AgentType = {
+  ...CODE_REVIEWER,
+  bundles: ['engineering-basics', 'office-documents'],
+};
+
+export const ConfigureSkills: Story = {
+  decorators: withRoutes(WITH_BUNDLES),
+  args: { initialAgent: rowFor(WITH_BUNDLES) },
+  play: configureSection('Skills'),
+};
+
+/** A bundle opened to show its skills, with the one it shares named. */
+export const ConfigureSkillsExpanded: Story = {
+  ...ConfigureSkills,
+  play: async (ctx) => {
+    await configureSection('Skills')(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(
+      await body.findByRole('button', { name: 'Expand Office documents skills' }),
+    );
+  },
+};
+
+export const ConfigureSkillsNoneAssigned: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: configureSection('Skills'),
+};
+
+/** Without edit access: only the assigned bundles, no checkboxes. */
+export const ConfigureSkillsReadOnly: Story = {
+  decorators: withRoutes(WITH_BUNDLES),
+  args: { initialAgent: { ...rowFor(WITH_BUNDLES), canEdit: false } },
+  play: configureSection('Skills'),
+};
+
 export const ConfigureTools: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   play: configureSection('Tools & access'),

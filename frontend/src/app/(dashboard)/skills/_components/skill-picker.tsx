@@ -9,8 +9,8 @@ import type { DataTableColumn } from '@runkora/hades';
 import type { Marketplace, SkillSummary } from '@runkora/shared/api';
 import { MarketplaceFailures } from './load-error-alert';
 import { useSkillPicker } from '../_hooks/use-skill-picker';
+import { MarketplaceBadge } from '@runkora/components';
 import { PAGE_SIZE, skillKey } from '../_types';
-import { MarketplaceBadge } from './bundle-skill-row';
 
 function columns(
   repository: (slug: string) => string,
@@ -41,7 +41,7 @@ function columns(
       locked: true,
       cell: (s) => (
         <Stack direction="horizontal" minWidth="none">
-          <MarketplaceBadge repository={repository(s.marketplace)} />
+          <MarketplaceBadge name={repository(s.marketplace)} />
         </Stack>
       ),
     },

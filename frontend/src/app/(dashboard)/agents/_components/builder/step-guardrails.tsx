@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — agents-scoped. Builder step 4: enforced ceilings + the planned block. */
+/** @tier 3 — agents-scoped. Builder step 5: enforced ceilings + the planned block. */
 
 import { Eyebrow, SectionHeading, Stack, Text } from '@runkora/hades';
 import { useBrand } from '@runkora/theme/brand-provider';
