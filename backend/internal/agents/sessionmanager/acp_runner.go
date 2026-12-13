@@ -26,6 +26,10 @@ const (
 	acpInitializeTimeout = 30 * time.Second
 	acpCloseGrace        = 5 * time.Second
 	acpSteeringMethod    = "_session/steering"
+	// acpUnhandledSystemPrefix starts the stderr line claude-agent-acp writes
+	// for a system SDK message it does not handle and drops, such as
+	// ui_invalidate. Other "Unexpected case:" lines can mean a failed turn.
+	acpUnhandledSystemPrefix = `Unexpected case: {"type":"system"`
 	// acpEventBuffer matches the Claude runner's event channel; the outbox
 	// absorbs bursts beyond it.
 	acpEventBuffer = 64
@@ -249,11 +253,17 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 }
 
 // logStderr logs the adapter's stderr, the only trace a crashed adapter leaves.
+// A dropped system message is not a failure, so its line logs at Debug.
 func (r *acpRunner) logStderr(stderr io.Reader) {
 	sc := bufio.NewScanner(stderr)
 	sc.Buffer(nil, maxAgentLineBytes)
 	for sc.Scan() {
-		if line := sc.Text(); line != "" {
+		line := sc.Text()
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, acpUnhandledSystemPrefix):
+			r.log.Debug(r.ctx, "agent subprocess stderr", r.fields(logging.Field{Key: "line", Value: line})...)
+		default:
 			r.log.Error(r.ctx, "agent subprocess stderr", r.fields(logging.Field{Key: "line", Value: line})...)
 		}
 	}
@@ -641,15 +651,23 @@ func (r *acpRunner) Send(ctx context.Context, text string) error {
 	res, err := acp.SendRequest[struct {
 		Outcome string `json:"outcome"`
 	}](conn, ctx, acpSteeringMethod, map[string]any{
-		"sessionId":    sid,
-		"prompt":       []acp.ContentBlock{acp.TextBlock(text)},
-		"idleBehavior": "promptRequired",
+		"sessionId": sid,
+		"prompt":    []acp.ContentBlock{acp.TextBlock(text)},
+		// Both adapters read the opt-in from _meta. Without it a steer that
+		// arrives after the turn ended starts a turn kora never sees.
+		"_meta": map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
 	})
 	if err != nil {
 		return fmt.Errorf("steer: %w", err)
 	}
-	if res.Outcome == "promptRequired" {
+	switch res.Outcome {
+	case "injected":
+	case "promptRequired", "failed":
+		// failed is a steer the adapter could not apply: the message still runs,
+		// as the next prompt.
 		r.queueOrStart(text)
+	default:
+		r.log.Warn(r.ctx, "ACP steer outcome not understood", r.fields(logging.Field{Key: "outcome", Value: res.Outcome})...)
 	}
 	return nil
 }
