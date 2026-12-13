@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-08-17-agent-skills.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted
+**Status:** Accepted, amended by [Skill Bundles](2026-11-26-skill-bundles.md)
 **Date:** 2026-08-17
 **Deciders:** Justin Wilkin
 **Technical Story:** [Agent Skills PRD](../prd/agent-skills.md)

@@ -27,17 +27,17 @@ import {
 import { skillKey, toggleFavouriteKey } from '../../../_types';
 import { relativeTime } from '@runkora/lib/relative-time';
 
-const SHORT_COMMIT = 7;
+export const SHORT_COMMIT = 7;
 
 /** The ref as the resource names it; an empty ref follows the repository's default branch. */
-const refLabel = (ref: string) => ref || 'default branch';
+export const refLabel = (ref: string) => ref || 'default branch';
 
 const encode = (value: string) => value.split('/').map(encodeURIComponent).join('/');
 
-const repoUrl = (skill: Skill) => `https://github.com/${encode(skill.repository)}`;
+export const repoUrl = (skill: Skill) => `https://github.com/${encode(skill.repository)}`;
 
 /** The skill folder on its host at the served commit, the same files this page shows. */
-function folderUrl(skill: Skill): string {
+export function folderUrl(skill: Skill): string {
   const at = skill.commit || skill.ref || 'HEAD';
   return `${repoUrl(skill)}/tree/${encode(at)}/${encode(skill.path)}`;
 }

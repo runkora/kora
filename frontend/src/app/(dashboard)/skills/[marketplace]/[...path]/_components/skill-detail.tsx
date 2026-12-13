@@ -36,7 +36,7 @@ interface SkillDetailProps {
 }
 
 /** The SKILL.md body without the frontmatter and first heading the header already shows. */
-function bodyWithoutTitle(content: string): string {
+export function bodyWithoutTitle(content: string): string {
   const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
   const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
   return body.replace(/^# .+\r?\n/, '').trimStart();
@@ -92,7 +92,7 @@ interface OpenFileProps {
 }
 
 /** SKILL.md, or the file picked in the tree. Markdown gets Rendered and Raw; any other file is plain text. */
-function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
+export function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
   const [view, setView] = useState<MarkdownView>('rendered');
   const isSkillMd = path === SKILL_MD;
   const isMarkdown = path.toLowerCase().endsWith('.md');
