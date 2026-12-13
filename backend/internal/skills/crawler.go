@@ -226,7 +226,7 @@ func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghcli
 		case over(e.Size, c.limits.BytesPerFile):
 			c.skip(ctx, m, e.Path, fmt.Sprintf("over bytesPerFile (%d)", c.limits.BytesPerFile))
 		default:
-			owner.files = append(owner.files, SkillFileInfo{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Size: e.Size})
+			owner.files = append(owner.files, SkillFileInfo{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Size: e.Size, Executable: e.Mode == ghclient.ExecutableMode})
 		}
 	}
 

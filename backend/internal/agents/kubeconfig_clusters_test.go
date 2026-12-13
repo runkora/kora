@@ -141,14 +141,21 @@ func TestSandboxContainer_WorkspaceMountScopedToRunID(t *testing.T) {
 	}
 
 	subPaths := map[string]string{}
+	readOnly := map[string]bool{}
 	for _, m := range c.VolumeMounts {
 		if m.Name == "workspaces" {
 			subPaths[m.MountPath] = m.SubPath
+			readOnly[m.MountPath] = m.ReadOnly
 		}
 	}
 	wantMountPath := "/workspaces/" + runID
+	skillsPath := "/workspaces/.runconfig/" + runID + "/skills"
 	// The agent pod's TMPDIR is the run's own .tmp/{runID}, outside the directory the agent can rename.
-	want := map[string]string{wantMountPath: runID, "/workspaces/.tmp/" + runID: ".tmp/" + runID}
+	// The run's skills root is mounted read-only.
+	want := map[string]string{wantMountPath: runID, "/workspaces/.tmp/" + runID: ".tmp/" + runID, skillsPath: ".runconfig/" + runID + "/skills"}
+	if !readOnly[skillsPath] || readOnly[wantMountPath] {
+		t.Errorf("read-only mounts = %v, want only the skills root", readOnly)
+	}
 	if len(subPaths) != len(want) {
 		t.Errorf("workspaces mounts = %v, want %v", subPaths, want)
 	}

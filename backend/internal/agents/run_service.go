@@ -101,6 +101,7 @@ type RunService struct {
 	selfToken  ServiceTokenSource
 	grades     gradeReader
 	chains     linkChainReader
+	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.

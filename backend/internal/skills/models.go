@@ -130,6 +130,8 @@ type skillContent struct {
 type SkillFileInfo struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
+	// Executable marks a file with mode 100755 in the Marketplace tree.
+	Executable bool `json:"executable,omitempty"`
 }
 
 // skillRecord is one crawled skill. Content is the full SKILL.md, used for the

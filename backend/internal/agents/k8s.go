@@ -1257,10 +1257,13 @@ func sandboxContainer(cfg K8sProvisionerConfig, spec SandboxSpec, runID, execTok
 	}
 	workspaceDir := runWorkspaceDir(runID)
 	tmpSubPath, _ := filepath.Rel(workspacesRoot, runfs.TmpDir(workspaceDir))
+	skillsSubPath, _ := filepath.Rel(workspacesRoot, runfs.SkillsDir(workspaceDir))
 	mounts := []corev1.VolumeMount{
 		{Name: sandboxfolder.WorkspaceVolume, MountPath: workspaceDir, SubPath: runID},
 		// The agent pod's TMPDIR, for files its harness names in commands, such as the working directory file.
 		{Name: sandboxfolder.WorkspaceVolume, MountPath: runfs.TmpDir(workspaceDir), SubPath: tmpSubPath},
+		// The run's bundle skills at the path the harness lists them, read-only so commands cannot change them.
+		{Name: sandboxfolder.WorkspaceVolume, MountPath: runfs.SkillsDir(workspaceDir), SubPath: skillsSubPath, ReadOnly: true},
 		// Writable paths outside the workspace under a read-only root, for tools that ignore HOME and TMPDIR.
 		{Name: scratchVarTmpVolume, MountPath: "/var/tmp"},
 		{Name: scratchHomeVolume, MountPath: imageHomeDir},

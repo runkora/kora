@@ -90,6 +90,7 @@ var resumeWaitTimeout = 30 * time.Second
 
 // SessionConfig holds parameters for creating a new session.
 type SessionConfig struct {
+	Record      *StartRecord
 	RunID       string
 	AgentTypeID string
 	TenantID    string
@@ -112,6 +113,9 @@ type SessionConfig struct {
 
 // session represents one active run backed by a CLI subprocess.
 type session struct {
+	tenantID         string
+	agentTypeID      string
+	record           *StartRecord
 	runID            string
 	runner           Runner
 	startedAt        time.Time       // when the run started; the pressure monitor kills the newest first
@@ -217,6 +221,20 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 	}
 }
 
+// startRecord only discloses the original record to a retry for the same agent.
+func (reg *Registry) startRecord(runID, tenantID, agentTypeID string) (*StartRecord, bool) {
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+	s := reg.sessions[runID]
+	if s == nil {
+		return nil, false
+	}
+	if s.tenantID != tenantID || s.agentTypeID != agentTypeID {
+		return nil, true
+	}
+	return s.record, true
+}
+
 // Create starts a new session for the given run. The CLI subprocess is spawned
 // immediately and begins listening for messages.
 func (reg *Registry) Create(ctx context.Context, cfg SessionConfig) error {
@@ -240,6 +258,9 @@ func (reg *Registry) Create(ctx context.Context, cfg SessionConfig) error {
 
 	s := &session{
 		runID:        cfg.RunID,
+		tenantID:     cfg.TenantID,
+		agentTypeID:  cfg.AgentTypeID,
+		record:       cfg.Record,
 		runner:       cfg.Runner,
 		runCtx:       runCtx,
 		cancel:       cancel,
@@ -1127,7 +1148,11 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 					logging.Field{Key: "error", Value: startErr.Error()},
 				)
 			} else {
-				newS := &session{runID: s.runID, runner: newRunner, startedAt: s.startedAt, runCtx: newCtx, cancel: newCancel, done: make(chan struct{}), wake: make(chan wakeKind, 1)}
+				newS := &session{
+					runID: s.runID, tenantID: s.tenantID, agentTypeID: s.agentTypeID, record: s.record,
+					runner: newRunner, startedAt: s.startedAt, runCtx: newCtx, cancel: newCancel,
+					done: make(chan struct{}), wake: make(chan wakeKind, 1),
+				}
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)

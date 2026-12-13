@@ -38,8 +38,8 @@ type agentConfigBrief struct {
 // agentConfigDigest is the sha256 hex of the config a run of at starts with (docs/adr/2026-11-19-graders.md).
 // It hashes the brief's inputs and not the rendered brief, which names the run's workspace dir.
 // A nil access means the run starts without the brief. Guardrails are the ones the session request sends.
-// Skills stay empty until skills attach to agents.
-func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string) string {
+// Skills are the marketplace:path@commit of each skill the run is delivered.
+func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails sessionmanager.RunGuardrails, sandboxMount bool, product string, skills []string) string {
 	envs := append([]AgentEnvironment{}, at.Environments...)
 	slices.SortStableFunc(envs, func(a, b AgentEnvironment) int { return strings.Compare(a.EnvironmentID, b.EnvironmentID) })
 	cfg := agentConfig{
@@ -49,7 +49,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 		GrantScopes:  sortedStrings(at.EffectiveGrantScopes()),
 		Guardrails:   guardrails,
 		MCPTools:     sortedStrings(at.MCPTools),
-		Skills:       []string{},
+		Skills:       sortedStrings(skills),
 		SystemPrompt: at.SystemPrompt,
 	}
 	if at.ModelID != nil {

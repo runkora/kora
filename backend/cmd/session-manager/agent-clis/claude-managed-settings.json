@@ -3,5 +3,7 @@
     "CLAUDE_CODE_SHELL": "/opt/kora/shell/bash"
   },
   "allowManagedHooksOnly": true,
+  "disableAllHooks": true,
+  "allowedHttpHookUrls": [],
   "strictKnownMarketplaces": []
 }

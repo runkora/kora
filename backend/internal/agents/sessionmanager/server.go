@@ -18,6 +18,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	identityproxyclient "github.com/runkora/kora/backend/internal/platform/clients/identityproxy"
+	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"github.com/runkora/kora/backend/internal/platform/logging"
@@ -291,6 +292,20 @@ type CreateSessionRequest struct {
 	// Triggered marks a run a trigger started. A turn that errors with no
 	// output fails such a run, until a person messages it.
 	Triggered bool `json:"triggered"`
+	// Skills are the bundle skills the run starts with, in bundle order. The
+	// runner writes them where every harness reads them as a skills root.
+	Skills []SessionSkill `json:"skills"`
+	Record *StartRecord   `json:"record,omitempty"`
+}
+
+type StartRecord = smclient.StartRecord
+
+// SessionSkill is the wire form of one skill: its name and each file by path
+// in the skill folder, and the paths to write executable.
+type SessionSkill struct {
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
 }
 
 // RunGuardrails is the wire form of a run's guardrails.
@@ -332,6 +347,14 @@ func idleTimeoutFromSecs(secs int) time.Duration {
 // place a run's files, and its Landlock scope, outside its own workspace.
 var validRunID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
 
+func (c *Controller) sessionConflict(ctx context.Context, w http.ResponseWriter, req *CreateSessionRequest, record *StartRecord) {
+	details := map[string]any{"run_id": req.RunID}
+	if req.Record != nil && record != nil {
+		details["record"] = record
+	}
+	api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeResourceExists, "session already exists", details), nil)
+}
+
 // handleCreateSession starts an agent subprocess for the given run. The
 // Framework field selects the ACP profile.
 func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request) {
@@ -353,6 +376,14 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// A retry need not fetch a different skill manifest to discover that
+	// the original session already exists.
+	if req.Record != nil {
+		if record, exists := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID); exists {
+			c.sessionConflict(ctx, w, &req, record)
+			return
+		}
+	}
 	runToken, ok := c.prepareRun(w, r, req)
 	if !ok {
 		return
@@ -366,10 +397,12 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
+		Skills: req.Skills,
 	})
 
 	cfg := SessionConfig{
 		RunID:        req.RunID,
+		Record:       req.Record,
 		AgentTypeID:  req.AgentTypeID,
 		TenantID:     req.TenantID,
 		Runner:       runner,
@@ -387,8 +420,8 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		if errors.Is(err, ErrSessionExists) {
-			apiErr := api.ConflictError(api.ErrCodeResourceExists, "session already exists", map[string]any{"run_id": req.RunID})
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			record, _ := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID)
+			c.sessionConflict(ctx, w, &req, record)
 			return
 		}
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to create session", nil)

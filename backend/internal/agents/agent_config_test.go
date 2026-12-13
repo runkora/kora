@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -40,11 +41,11 @@ func digestGuardrails(at AgentType) sessionmanager.RunGuardrails {
 }
 
 func TestAgentConfigDigest_StableAndOrderFree(t *testing.T) {
-	want := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora")
+	want := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora", nil)
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(want) {
 		t.Fatalf("digest %q is not sha256 hex", want)
 	}
-	if got := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora"); got != want {
+	if got := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora", nil); got != want {
 		t.Errorf("the same config hashed to %s and %s", want, got)
 	}
 
@@ -56,13 +57,13 @@ func TestAgentConfigDigest_StableAndOrderFree(t *testing.T) {
 	at.Environments = []AgentEnvironment{{EnvironmentID: "env-a", IsDefault: true}, {EnvironmentID: "env-b"}}
 	access.Hosts = []string{"a.example.com", "b.example.com"}
 	access.ConnectorEgress[0].Hosts = []string{"api.github.com", "github.com"}
-	if got := agentConfigDigest(at, access, digestGuardrails(at), true, "Kora"); got != want {
+	if got := agentConfigDigest(at, access, digestGuardrails(at), true, "Kora", nil); got != want {
 		t.Errorf("reordered lists changed the digest")
 	}
 }
 
 func TestAgentConfigDigest_ChangesWithEachInput(t *testing.T) {
-	base := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora")
+	base := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora", nil)
 	other := "kora/opus"
 	for _, tc := range []struct {
 		name   string
@@ -111,19 +112,33 @@ func TestAgentConfigDigest_ChangesWithEachInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			at, access, mount, product := digestAgent(), digestAccess(), true, "Kora"
 			tc.change(&at, &access, &mount, &product)
-			if agentConfigDigest(at, access, digestGuardrails(at), mount, product) == base {
+			if agentConfigDigest(at, access, digestGuardrails(at), mount, product, nil) == base {
 				t.Errorf("changing the %s kept the digest", tc.name)
 			}
 		})
 	}
 }
 
+// The delivered skills move the digest, a new commit included, and their order does not.
+func TestAgentConfigDigest_Skills(t *testing.T) {
+	digest := func(skills ...string) string {
+		return agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora", skills)
+	}
+	base := digest("m:skills/a@c1", "m:skills/b@c1")
+	if digest("m:skills/b@c1", "m:skills/a@c1") != base {
+		t.Error("reordered skills changed the digest")
+	}
+	if digest("m:skills/a@c2", "m:skills/b@c1") == base || digest("m:skills/a@c1") == base || digest() == base {
+		t.Error("a changed commit or skill set kept the digest")
+	}
+}
+
 // Fields that are not config, like the agent's name or state, do not move the digest.
 func TestAgentConfigDigest_IgnoresNonConfigFields(t *testing.T) {
-	base := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora")
+	base := agentConfigDigest(digestAgent(), digestAccess(), digestGuardrails(digestAgent()), true, "Kora", nil)
 	at := digestAgent()
 	at.Name, at.Description, at.State, at.MaxConcurrentRuns = "Renamed", "New text", AgentTypeStateProvisioning, 9
-	if agentConfigDigest(at, digestAccess(), digestGuardrails(at), true, "Kora") != base {
+	if agentConfigDigest(at, digestAccess(), digestGuardrails(at), true, "Kora", nil) != base {
 		t.Error("a non-config field changed the digest")
 	}
 }
@@ -202,6 +217,9 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, repo, _, sm := schedulerService(t)
+			repo.agentTypes["at-1"].Bundles = []string{"review"}
+			resolver := &fakeSkillResolver{res: resolvedSkills()}
+			f.run.SetSkillResolver(resolver)
 			sm.closeSessionErr = tc.closeErr
 			f.run.sm = &scriptedSM{mockSMClient: sm, errs: []error{lost, tc.second}}
 			run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
@@ -212,7 +230,8 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 			f.run.startClaimed(context.Background(), claimed, claimedAt)
 			first := repo.runs[run.ID].AgentConfig
 
-			// The agent's prompt changes between the two attempts.
+			resolver.res = resolvedSkills()
+			resolver.res.Skills[0].Commit = "c2"
 			repo.mu.Lock()
 			repo.agentTypes["at-1"].SystemPrompt += " Edited."
 			repo.mu.Unlock()
@@ -223,9 +242,52 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 			if repo.runs[run.ID].State != RunStateActive || got == nil {
 				t.Fatalf("state=%s agent_config=%v, want active with a digest", repo.runs[run.ID].State, got)
 			}
+			if skills := repo.runs[run.ID].Skills; tc.wantNew {
+				if !strings.Contains(string(skills), `"commit":"c2"`) {
+					t.Errorf("skills = %s, want second commit", skills)
+				}
+			} else if len(skills) != 0 {
+				t.Errorf("unconfirmed delivery recorded skills = %s", skills)
+			}
 			if changed := first == nil || *got != *first; changed != tc.wantNew {
 				t.Errorf("digest changed = %v, want %v", changed, tc.wantNew)
 			}
 		})
+	}
+}
+
+// The first attempt fails before creation. The second lands but its response
+// is lost, so the third recovers the second attempt's record from the pod.
+func TestStartClaimed_ConflictRecoversWinningAttempt(t *testing.T) {
+	f, repo, _, sm := schedulerService(t)
+	repo.agentTypes["at-1"].Bundles = []string{"review"}
+	resolver := &fakeSkillResolver{}
+	f.run.SetSkillResolver(resolver)
+	sm.closeSessionErr = errors.New("pod unreachable")
+	lost := &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
+	scripted := &scriptedSM{mockSMClient: sm, errs: []error{lost, lost}}
+	f.run.sm = scripted
+	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var winner sessionmanager.StartRecord
+	for _, commit := range []string{"c1", "c2", "c3"} {
+		resolver.res = resolvedSkills()
+		resolver.res.Skills[0].Commit = commit
+		claimed, at := claimRun(repo, run.ID)
+		f.run.startClaimed(t.Context(), claimed, at)
+		if commit == "c2" {
+			if scripted.record == nil {
+				t.Fatal("missing session start record")
+			}
+			winner = *scripted.record
+			scripted.errs = append(scripted.errs, &sessionmanager.SessionConflict{Record: winner})
+		}
+	}
+
+	got := repo.runs[run.ID]
+	if got.State != RunStateActive || got.AgentConfig == nil || *got.AgentConfig != winner.Digest || !strings.Contains(string(got.Skills), `"commit":"c2"`) {
+		t.Fatalf("state=%s digest=%v skills=%s, want second attempt", got.State, got.AgentConfig, got.Skills)
 	}
 }

@@ -15,11 +15,16 @@ package sessionmanager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
@@ -116,6 +121,19 @@ func PodAt(ip, slug, namespace string) Pod {
 	}
 }
 
+// StartRecord identifies the configuration the session actually started with.
+// Skills contains the compact history without file manifests or file contents.
+type StartRecord struct {
+	Digest string          `json:"digest"`
+	Skills json.RawMessage `json:"skills,omitempty"`
+}
+
+// SessionConflict carries the earlier session's record after a lost response.
+type SessionConflict struct{ Record StartRecord }
+
+func (*SessionConflict) Error() string { return ErrSessionConflict.Error() }
+func (*SessionConflict) Unwrap() error { return ErrSessionConflict }
+
 // CreateSessionRequest is the payload for CreateSession.
 //
 // Note: there is an independent CreateSessionRequest in internal/agents/sessionmanager/server.go.
@@ -141,6 +159,38 @@ type CreateSessionRequest struct {
 	IdleTimeoutSecs int `json:"idle_timeout_secs,omitempty"`
 	// Triggered marks a run a trigger started.
 	Triggered bool `json:"triggered,omitempty"`
+	// Skills are the bundle skills the run starts with, in bundle order.
+	Skills []SessionSkill `json:"skills,omitempty"`
+	Record *StartRecord   `json:"record,omitempty"`
+}
+
+// SessionSkill is one skill a run starts with. Files maps each path in the
+// skill folder to its content; the paths in Executable are written executable.
+type SessionSkill struct {
+	Name       string            `json:"name"`
+	Files      map[string]string `json:"files"`
+	Executable []string          `json:"executable,omitempty"`
+}
+
+// Why session-manager does not write a skill. Each message is the reason code
+// kora-agents records on the run.
+var (
+	ErrSkillName = errors.New("invalid_name")
+	ErrSkillPath = errors.New("invalid_path")
+)
+
+// Check is why session-manager would not write s, or nil: its name must be one
+// path element and each file path must stay inside the skill folder.
+func (s SessionSkill) Check() error {
+	if s.Name == "." || strings.ContainsAny(s.Name, `/\`) || !filepath.IsLocal(s.Name) {
+		return fmt.Errorf("%w: name %q is not one path element", ErrSkillName, s.Name)
+	}
+	for _, path := range slices.Sorted(maps.Keys(s.Files)) {
+		if !filepath.IsLocal(path) {
+			return fmt.Errorf("%w: file %q is outside the skill folder", ErrSkillPath, path)
+		}
+	}
+	return nil
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's
@@ -181,7 +231,20 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 	case http.StatusCreated:
 		return nil
 	case http.StatusConflict:
-		return c.HandleErrorResponse(span, resp, ErrSessionConflict)
+		var conflict struct {
+			Details struct {
+				RunID  string       `json:"run_id"`
+				Record *StartRecord `json:"record"`
+			} `json:"details"`
+		}
+		decodeErr := c.DecodeJSON(span, resp, &conflict)
+		conflictErr := c.RecordError(span, ErrSessionConflict)
+		record := conflict.Details.Record
+		if decodeErr != nil || conflict.Details.RunID != req.RunID || record == nil || record.Digest == "" {
+			// Older pods only return the run ID.
+			return conflictErr
+		}
+		return &SessionConflict{Record: *record}
 	default:
 		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
 	}
