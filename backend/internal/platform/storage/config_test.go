@@ -1,6 +1,11 @@
 package storage
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/config"
+)
 
 func TestLoadPostgresConfig_RequiresConnectionSettings(t *testing.T) {
 	tests := map[string]PostgresConfig{
@@ -51,5 +56,21 @@ func TestLocalConfig_PointsAtComposeServices(t *testing.T) {
 	}
 	if cfg.Postgres.Host != "localhost" || cfg.Redis.Host != "localhost" || cfg.Postgres.SSLMode != "disable" {
 		t.Errorf("local storage config = %+v", cfg)
+	}
+}
+
+func TestProductionPostgresPoolDefaults(t *testing.T) {
+	cfg, err := config.Load[StorageConfig]("internal/platform/storage", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := cfg.Postgres
+	db.Host, db.User, db.Database = "localhost", "test", "test"
+	pool, err := db.BuildPoolConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool.MinConns != 1 || pool.MaxConns != 10 || pool.MaxConnIdleTime != 5*time.Minute {
+		t.Fatalf("production pool min=%d max=%d idle=%v, want 1, 10, 5m", pool.MinConns, pool.MaxConns, pool.MaxConnIdleTime)
 	}
 }

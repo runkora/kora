@@ -4,11 +4,12 @@ postgres:
   port: 5432
   sslMode: require  # SECURITY: Always require TLS in production
 
-  # Connection pool — tune based on (CPU cores * 2) + disk count
-  maxConnections: 25
-  minConnections: 5
+  # Per pool. Budget for all replicas, rolling updates and dedicated listeners.
+  # Services can tune these through internal/platform/storage in configOverrides.
+  maxConnections: 10
+  minConnections: 1
   maxConnLifetimeMinutes: 60
-  maxConnIdleTimeMinutes: 30
+  maxConnIdleTimeMinutes: 5
   healthCheckPeriodSeconds: 60
   connectTimeoutSeconds: 5
   captureQueryText: false  # SECURITY: Disable SQL capture (prevents PII/schema exposure)
