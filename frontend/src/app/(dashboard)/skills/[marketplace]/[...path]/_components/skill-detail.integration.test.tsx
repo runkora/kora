@@ -136,7 +136,7 @@ describe('SkillDetail', () => {
     expect(screen.queryByText('Code review kit')).not.toBeInTheDocument();
   });
 
-  it('adds the skill to a bundle with every skill it already holds', async () => {
+  it('adds only the new ref without replacing the stored list', async () => {
     let sent: UpdateBundleRequest | undefined;
     server.use(
       http.patch('/api/skills/bundles/code-review-kit', async ({ request }) => {
@@ -152,10 +152,7 @@ describe('SkillDetail', () => {
     const list = await screen.findByRole('listbox', { name: 'Bundles' });
     await userEvent.click(within(list).getByText('Code review kit'));
 
-    expect(sent?.skills).toEqual([
-      ...BUNDLE_FIXTURES[0]!.skills.map(({ marketplace, path }) => ({ marketplace, path })),
-      { marketplace: 'anthropic-skills', path: 'skills/pdf' },
-    ]);
+    expect(sent).toEqual({ add_skills: [{ marketplace: 'anthropic-skills', path: 'skills/pdf' }] });
     expect(await screen.findByText('Bundles (3)')).toBeVisible();
   });
 

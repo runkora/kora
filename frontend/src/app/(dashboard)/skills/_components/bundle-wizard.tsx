@@ -71,8 +71,17 @@ export function BundleWizard({
   const { pending, error, save } = useSaveBundle();
 
   const add = useCallback(
-    (s: SkillSummary) => setSkills((prev) => [...prev, toBundleSkill(s, marketplaces)]),
-    [marketplaces],
+    (s: SkillSummary) =>
+      setSkills((prev) => {
+        const next = [...prev, toBundleSkill(s, marketplaces)];
+        if (!editing) return next;
+        // Re-adding an original skill restores its position. The API appends only new refs.
+        const order = new Map(editing.skills.map((ref, i) => [skillKey(ref), i]));
+        return next.sort(
+          (a, b) => (order.get(skillKey(a)) ?? MAX_SKILLS) - (order.get(skillKey(b)) ?? MAX_SKILLS),
+        );
+      }),
+    [editing, marketplaces],
   );
 
   const detailsHint = !name.trim()

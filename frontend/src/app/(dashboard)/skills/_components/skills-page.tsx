@@ -37,7 +37,7 @@ import { SkillGrid } from './skill-grid';
 import { SkillList } from './skill-list';
 import { SkillsPagination } from './skills-pagination';
 import { SkillsResultsSkeleton } from './skills-results-skeleton';
-import { LoadErrorAlert } from './load-error-alert';
+import { LoadErrorAlert, MarketplaceFailures } from './load-error-alert';
 import { plural } from './skill-format';
 
 // As on the MCP servers page: phones always get cards and no toggle. The first paint, from the
@@ -68,13 +68,7 @@ export function SkillsPage() {
 
   // The address keeps the tab, and the Catalog's browse values, so a reload or Back returns here.
   const selectTab = (next: SkillsTab) => {
-    window.history.replaceState(
-      null,
-      '',
-      next === 'bundles'
-        ? APP_ROUTES.skills.bundles
-        : `${APP_ROUTES.skills.root}${browseQuery(browse)}`,
-    );
+    window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(browse, next)}`);
   };
   const newBundle = (
     <Button size="sm" onClick={() => setCreating(true)}>
@@ -130,8 +124,18 @@ export function SkillsPage() {
 }
 
 function Browse({ allSkills }: { allSkills: number | null }) {
-  const { marketplaces, browse, skills, total, status, error, favourites, selectChip, retry } =
-    useSkillsContext();
+  const {
+    marketplaces,
+    browse,
+    skills,
+    total,
+    status,
+    error,
+    failures,
+    favourites,
+    selectChip,
+    retry,
+  } = useSkillsContext();
   const [preferredView, setView] = useState<ViewMode>('cards');
   const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop);
   const view: ViewMode = isDesktop ? preferredView : 'cards';
@@ -183,7 +187,7 @@ function Browse({ allSkills }: { allSkills: number | null }) {
         </Stack>
       </Stack>
 
-      <Failures />
+      <MarketplaceFailures failures={failures} marketplaces={marketplaces} retry={retry} />
 
       {error ? (
         <LoadErrorAlert error={error} onRetry={retry} />
@@ -237,23 +241,6 @@ function SearchRow({ toggle }: { toggle: React.ReactNode }) {
       )}
     </Stack>
   );
-}
-
-/** An all-Marketplaces page leaves out a Marketplace it could not read, and says so here. */
-function Failures() {
-  const { failures, marketplaces, retry } = useSkillsContext();
-  const repository = (slug: string) => marketplaces.find((m) => m.slug === slug)?.repository;
-
-  return failures.map((failure) => (
-    <LoadErrorAlert
-      key={failure.marketplace}
-      error={{
-        status: 502,
-        message: `${repository(failure.marketplace) ?? failure.marketplace}: ${failure.message}`,
-      }}
-      onRetry={retry}
-    />
-  ));
 }
 
 /** The Marketplace list is empty, or could not load; a retry reloads the page. */

@@ -4,7 +4,13 @@ import type { Decorator } from '@storybook/react';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@runkora/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@runkora/storybook/mock-api';
 import type { UpdateBundleRequest } from '@runkora/shared/api';
-import { BUNDLES_WRITE_SCOPE, toBundleSkill, type BundleAgent, type BundleRow } from '../_types';
+import {
+  BUNDLES_WRITE_SCOPE,
+  skillKey,
+  toBundleSkill,
+  type BundleAgent,
+  type BundleRow,
+} from '../_types';
 import { MARKETPLACE_FIXTURES, SKILL_FIXTURES } from './skills-story-fixtures';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -107,11 +113,12 @@ function bundleWriteRoutes(): MockRoutes {
       const current = BUNDLE_FIXTURES.find((b) => b.slug === slug) ?? BUNDLE_FIXTURES[0]!;
       const change = body as UpdateBundleRequest;
       const pool = bundleSkills(SKILL_FIXTURES.map((s) => s.name));
-      const skills = change.skills
-        ? change.skills.flatMap((ref) =>
-            pool.filter((s) => s.marketplace === ref.marketplace && s.path === ref.path),
-          )
-        : current.skills;
+      const removed = new Set(change.remove_skills?.map(skillKey));
+      const refs = change.skills ?? [
+        ...current.skills.filter((s) => !removed.has(skillKey(s))),
+        ...(change.add_skills ?? []),
+      ];
+      const skills = refs.flatMap((ref) => pool.filter((s) => skillKey(s) === skillKey(ref)));
       return { data: { ...current, ...change, skills } };
     },
     'DELETE /api/skills/bundles/:slug': new Response(null, { status: 204 }),

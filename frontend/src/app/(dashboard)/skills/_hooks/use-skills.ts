@@ -12,6 +12,7 @@ import {
   toggleFavouriteKey,
   toBrowse,
   toSearch,
+  toTab,
   type SkillsBrowse,
   type SkillsLoadError,
   type SkillsOverview,
@@ -118,7 +119,8 @@ export function useSkills(
 
   const load = useCallback(
     (next: SkillsBrowse) => {
-      window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(next)}`);
+      const tab = toTab(new URLSearchParams(window.location.search).get('tab'));
+      window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(next, tab)}`);
       setBrowse(next);
       setStatus('loading');
       setError(null);

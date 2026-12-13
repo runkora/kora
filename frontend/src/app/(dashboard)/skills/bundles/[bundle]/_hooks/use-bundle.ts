@@ -3,9 +3,9 @@
 import { useCallback, useState } from 'react';
 import type { BundleSkill, SkillBundle } from '@runkora/shared/api';
 import { deleteBundle, updateBundle, type FetchResult } from '../../../_services/skills-api';
-import { bundleRefs, skillKey } from '../../../_types';
+import { bundleRefs } from '../../../_types';
 
-export interface BundleState {
+interface BundleState {
   bundle: SkillBundle;
   /** Shows a bundle the wizard saved. */
   replace(bundle: SkillBundle): void;
@@ -36,8 +36,9 @@ export function useBundle(initial: SkillBundle): BundleState {
 
   const removeSkill = useCallback(
     async (skill: BundleSkill) => {
-      const skills = bundleRefs(bundle.skills.filter((s) => skillKey(s) !== skillKey(skill)));
-      const result = await run(() => updateBundle(bundle.slug, { skills }));
+      const result = await run(() =>
+        updateBundle(bundle.slug, { remove_skills: bundleRefs([skill]) }),
+      );
       if (result.data) setBundle(result.data);
       return !result.error;
     },

@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SkillSummary } from '@runkora/shared/api';
 import { fetchSkills } from '../_services/skills-api';
-import { toSearch, type SkillsLoadError } from '../_types';
+import { toSearch, type SkillsOverview, type SkillsLoadError } from '../_types';
 import { SEARCH_DEBOUNCE_MS } from './use-skills';
 
-export interface SkillPickerState {
+interface SkillPickerState {
   /** Every page loaded so far for the current search, in title order. */
   skills: SkillSummary[];
   total: number;
   loading: boolean;
   loadingMore: boolean;
   error: SkillsLoadError | null;
+  failures: SkillsOverview['failures'];
   query: string;
   setQuery(text: string): void;
   loadMore(): void;
@@ -27,6 +28,7 @@ export function useSkillPicker(): SkillPickerState {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [error, setError] = useState<SkillsLoadError | null>(null);
+  const [failures, setFailures] = useState<SkillsOverview['failures']>([]);
   const [attempt, setAttempt] = useState(0);
   // The request on screen; it loads until its answer lands.
   const request = `${search}\n${page}\n${attempt}`;
@@ -52,6 +54,7 @@ export function useSkillPicker(): SkillPickerState {
         setAnswered(request);
         setError(result.error);
         if (result.error) return;
+        setFailures(result.data.failures ?? []);
         setTotal(result.data.total);
         setSkills((prev) => (page === 1 ? result.data.skills : [...prev, ...result.data.skills]));
       },
@@ -63,7 +66,11 @@ export function useSkillPicker(): SkillPickerState {
     if (!loading && skills.length < total) setPage((p) => p + 1);
   }, [loading, skills.length, total]);
 
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  // A recovered Marketplace can change the order of every page.
+  const retry = useCallback(() => {
+    setPage(1);
+    setAttempt((n) => n + 1);
+  }, []);
 
   return {
     skills,
@@ -71,6 +78,7 @@ export function useSkillPicker(): SkillPickerState {
     loading: loading && page === 1,
     loadingMore: loading && page > 1,
     error,
+    failures,
     query,
     setQuery,
     loadMore,

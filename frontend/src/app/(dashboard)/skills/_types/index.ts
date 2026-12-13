@@ -127,8 +127,9 @@ export function toggleFavouriteKey(prev: UserPreferences, key: string): UserPref
 }
 
 /** The browse values as a query string, for the overview URL and a skill's way back to it. */
-export function browseQuery(browse: SkillsBrowse): string {
+export function browseQuery(browse: SkillsBrowse, tab: SkillsTab = 'catalog'): string {
   const query = new URLSearchParams();
+  if (tab === 'bundles') query.set('tab', tab);
   if (browse.favourites) query.set('favourites', '1');
   else if (browse.marketplace) query.set('marketplace', browse.marketplace);
   if (browse.search) query.set('search', browse.search);

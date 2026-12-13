@@ -10,6 +10,8 @@ import { BUNDLE_FIXTURES, bundleSkills } from './bundle-story-fixtures';
 import { BundleWizard } from './bundle-wizard';
 import { MARKETPLACE_FIXTURES, skillsPage } from './skills-story-fixtures';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const onSaved = vi.fn();
 
 function renderWizard(props: Partial<React.ComponentProps<typeof BundleWizard>> = {}) {
@@ -104,6 +106,56 @@ describe('BundleWizard', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it.each(['empty', 'partial'])(
+    'retries the %s catalog after a Marketplace failure',
+    async (state) => {
+      const data = skillsPage(toBrowse({}));
+      server.use(
+        http.get(
+          '/api/skills',
+          () =>
+            HttpResponse.json({
+              data: {
+                ...data,
+                ...(state === 'empty' && { skills: [], total: 0 }),
+                failures: [{ marketplace: 'offline', message: 'Unavailable' }],
+              },
+            }),
+          { once: true },
+        ),
+      );
+      renderWizard({ editing: BUNDLE_FIXTURES[0] });
+      await next();
+      expect(await screen.findByText('offline: Unavailable')).toBeVisible();
+      if (state === 'empty')
+        expect(screen.getByText('No other skills are available.')).toBeVisible();
+      else expect(screen.getByRole('button', { name: /^Add DOCX/ })).toBeVisible();
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByRole('button', { name: /^Add DOCX/ });
+      expect(screen.queryByText('offline: Unavailable')).not.toBeInTheDocument();
+    },
+  );
+
+  it('sends only membership changes when editing skills', async () => {
+    let sent: unknown;
+    server.use(
+      http.patch('/api/skills/bundles/code-review-kit', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ data: BUNDLE_FIXTURES[0] });
+      }),
+    );
+    renderWizard({ editing: BUNDLE_FIXTURES[0] });
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Code review' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Add DOCX/ }));
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: /Save bundle/ }));
+    expect(sent).toEqual({
+      add_skills: [{ marketplace: 'anthropic-skills', path: 'skills/docx' }],
+      remove_skills: [{ marketplace: 'mattpocock-skills', path: 'skills/engineering/code-review' }],
+    });
+  });
+
   it('leaves the skills out of an edit that keeps them', async () => {
     let sent: Record<string, unknown> | undefined;
     server.use(
@@ -120,7 +172,6 @@ describe('BundleWizard', () => {
 
     expect(sent).toEqual({
       name: 'Code review kit v2',
-      description: BUNDLE_FIXTURES[0]!.description,
     });
   });
 });

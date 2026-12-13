@@ -1759,6 +1759,9 @@ export interface UpdateBundleRequest {
   name?: string;
   description?: string;
   skills?: BundleSkillRef[];
+  /** Membership changes apply to the stored list, including any refs omitted from reads. */
+  add_skills?: BundleSkillRef[];
+  remove_skills?: BundleSkillRef[];
 }
 
 // ---------------------------------------------------------------------------

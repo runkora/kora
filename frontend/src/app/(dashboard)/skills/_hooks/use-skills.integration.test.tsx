@@ -95,6 +95,16 @@ describe('useSkills', () => {
     expect(window.location.search).toBe('?search=pdf');
   });
 
+  it('keeps the Bundles tab selected when a catalog search finishes after the switch', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serveSkills();
+    const { result } = renderSkills();
+    act(() => result.current.setSearchText('pdf'));
+    window.history.replaceState(null, '', '/skills?tab=bundles');
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(window.location.search).toBe('?tab=bundles&search=pdf');
+  });
+
   it('shows only the latest page when an earlier response arrives last', async () => {
     let calls = 0;
     serveSkills(() => {

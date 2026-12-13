@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { Button, Callout, DataTable, Icon, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
 import type { Marketplace, SkillSummary } from '@runkora/shared/api';
+import { MarketplaceFailures } from './load-error-alert';
 import { useSkillPicker } from '../_hooks/use-skill-picker';
 import { PAGE_SIZE, skillKey } from '../_types';
 import { MarketplaceBadge } from './bundle-skill-row';
@@ -89,39 +90,48 @@ export function SkillPicker({ marketplaces, taken, onAdd }: Props) {
     );
   }
   return (
-    <DataTable
-      data={picker.skills.filter((s) => !taken.includes(skillKey(s)))}
-      columns={cols}
-      getRowKey={skillKey}
-      bodyState={
-        picker.loading ? (
-          <Stack gap="snug" padding="comfortable" role="status" aria-label="Loading skills">
-            {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} shape="line" width="full" />
-            ))}
-          </Stack>
-        ) : undefined
-      }
-      emptyMessage={
-        !marketplaces.length
-          ? 'No skills are available. Add a Marketplace first.'
-          : picker.skills.length < picker.total
-            ? 'Every skill on this page is in the bundle.'
-            : 'Every skill is in the bundle.'
-      }
-      filteredEmptyMessage="No skills match."
-      searchQuery={picker.query}
-      onSearchChange={picker.setQuery}
-      searchPlaceholder="Search skills"
-      noun="skills"
-      columnToggle={false}
-      pagination={{
-        pageSizeOptions: [PAGE_SIZE],
-        defaultPageSize: PAGE_SIZE,
-        hasMore: picker.skills.length < picker.total,
-        onLoadMore: picker.loadMore,
-        loadingMore: picker.loadingMore,
-      }}
-    />
+    <>
+      <MarketplaceFailures
+        failures={picker.failures}
+        marketplaces={marketplaces}
+        retry={picker.retry}
+      />
+      <DataTable
+        data={picker.skills.filter((s) => !taken.includes(skillKey(s)))}
+        columns={cols}
+        getRowKey={skillKey}
+        bodyState={
+          picker.loading ? (
+            <Stack gap="snug" padding="comfortable" role="status" aria-label="Loading skills">
+              {Array.from({ length: 3 }, (_, i) => (
+                <Skeleton key={i} shape="line" width="full" />
+              ))}
+            </Stack>
+          ) : undefined
+        }
+        emptyMessage={
+          picker.failures.length
+            ? 'No other skills are available.'
+            : !marketplaces.length
+              ? 'No skills are available. Add a Marketplace first.'
+              : picker.skills.length < picker.total
+                ? 'Every skill on this page is in the bundle.'
+                : 'Every skill is in the bundle.'
+        }
+        filteredEmptyMessage="No skills match."
+        searchQuery={picker.query}
+        onSearchChange={picker.setQuery}
+        searchPlaceholder="Search skills"
+        noun="skills"
+        columnToggle={false}
+        pagination={{
+          pageSizeOptions: [PAGE_SIZE],
+          defaultPageSize: PAGE_SIZE,
+          hasMore: picker.skills.length < picker.total,
+          onLoadMore: picker.loadMore,
+          loadingMore: picker.loadingMore,
+        }}
+      />
+    </>
   );
 }

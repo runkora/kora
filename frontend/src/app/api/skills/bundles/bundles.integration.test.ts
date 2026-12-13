@@ -80,3 +80,35 @@ describe('/api/skills/bundles', () => {
     expect(mocks.deleteBundle).toHaveBeenCalledWith('test-token', 'code-review');
   });
 });
+
+it.each([{}, [null], [{ path: 'skills/pdf' }], 'text'].map((skills) => ({ skills })))(
+  'rejects invalid skill refs %j before sending a write',
+  async ({ skills }) => {
+    const create = JSON.stringify({ name: 'Team', slug: 'team', skills });
+    expect((await POST(request('POST', create))).status).toBe(400);
+    for (const key of ['skills', 'add_skills', 'remove_skills']) {
+      expect(
+        (await PATCH(request('PATCH', JSON.stringify({ [key]: skills })), params)).status,
+      ).toBe(400);
+    }
+    expect(mocks.createBundle).not.toHaveBeenCalled();
+    expect(mocks.updateBundle).not.toHaveBeenCalled();
+  },
+);
+
+it('forwards only ref fields and rejects mixed delta and replacement writes', async () => {
+  const ref = { marketplace: 'team', path: 'pdf' };
+  const change = {
+    add_skills: [{ ...ref, skill: { title: 'PDF' } }],
+    remove_skills: [{ marketplace: 'team', path: 'old' }],
+  };
+  mocks.updateBundle.mockResolvedValue({ slug: 'code-review' });
+  expect((await PATCH(request('PATCH', JSON.stringify(change)), params)).status).toBe(200);
+  expect(mocks.updateBundle).toHaveBeenCalledExactlyOnceWith('test-token', 'code-review', {
+    ...change,
+    add_skills: [ref],
+  });
+  expect(
+    (await PATCH(request('PATCH', JSON.stringify({ ...change, skills: [ref] })), params)).status,
+  ).toBe(400);
+});

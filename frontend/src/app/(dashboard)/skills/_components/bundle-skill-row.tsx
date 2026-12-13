@@ -27,35 +27,23 @@ export function MarketplaceBadge({ repository }: { repository: string }) {
 }
 
 /** A skill's title with its Marketplace pill beside it, over its one-line description. */
-export function SkillNameCell({
-  title,
-  description,
-  repository,
-}: {
-  title: string;
-  description: string;
-  repository: string;
-}) {
+function SkillNameCell({ skill }: { skill: BundleSkill }) {
   return (
     <Stack gap="tight" minWidth="none">
       <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none">
         <Text as="span" size="supporting" weight="emphasis" truncate>
-          {title}
+          {bundleSkillTitle(skill)}
         </Text>
         <Stack shrink={false} noWrap>
-          <MarketplaceBadge repository={repository} />
+          <MarketplaceBadge repository={skill.repository} />
         </Stack>
       </Stack>
       <Text as="span" size="caption" color="muted" truncate>
-        {description}
+        {skill.skill?.description ?? 'Its Marketplace cannot be read right now.'}
       </Text>
     </Stack>
   );
 }
-
-/** A bundle skill's description, or why it shows none. */
-export const bundleSkillDescription = (s: BundleSkill) =>
-  s.skill ? s.skill.description : 'Its Marketplace cannot be read right now.';
 
 /** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list.
  * With `removeBlocked`, Remove is disabled and its tooltip gives the reason. */
@@ -70,13 +58,7 @@ export function bundleSkillColumns(
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '14rem',
       locked: true,
-      cell: (s) => (
-        <SkillNameCell
-          title={bundleSkillTitle(s)}
-          description={bundleSkillDescription(s)}
-          repository={s.repository}
-        />
-      ),
+      cell: (s) => <SkillNameCell skill={s} />,
     },
   ];
   if (onRemove) {
@@ -140,11 +122,7 @@ export function BundleSkillLines({ skills }: { skills: BundleSkill[] }) {
     <Stack key={skillKey(s)} gap="none">
       {i > 0 && <Separator />}
       <Stack paddingInline="cozy" paddingBlock="cozy" minWidth="none">
-        <SkillNameCell
-          title={bundleSkillTitle(s)}
-          description={bundleSkillDescription(s)}
-          repository={s.repository}
-        />
+        <SkillNameCell skill={s} />
       </Stack>
     </Stack>
   ));

@@ -5,7 +5,7 @@ import type { BundleSkill } from '@runkora/shared/api';
 import { updateBundle } from '../../../_services/skills-api';
 import { bundleRefs, skillKey, type BundleRow } from '../../../_types';
 
-export interface SkillBundlesState {
+interface SkillBundlesState {
   /** The bundles that hold the skill. */
   holding: BundleRow[];
   /** The bundles it could be added to, declared ones included so the picker can show them disabled. */
@@ -28,7 +28,7 @@ export function useSkillBundles(skill: BundleSkill, initial: BundleRow[]): Skill
       setPending(true);
       setError(null);
       const result = await updateBundle(bundle.slug, {
-        skills: bundleRefs([...bundle.skills, skill]),
+        add_skills: bundleRefs([skill]),
       });
       setPending(false);
       if (result.error) {

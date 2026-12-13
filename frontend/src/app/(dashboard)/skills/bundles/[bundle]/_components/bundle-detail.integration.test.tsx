@@ -39,7 +39,7 @@ function acceptPatches() {
       sent.push(body);
       const bundle = bundleFixture(String(params.slug));
       const keep = (s: { marketplace: string; path: string }) =>
-        body.skills?.some((r) => r.marketplace === s.marketplace && r.path === s.path);
+        !body.remove_skills?.some((r) => r.marketplace === s.marketplace && r.path === s.path);
       return HttpResponse.json({ data: { ...bundle, skills: bundle.skills.filter(keep) } });
     }),
   );
@@ -62,10 +62,9 @@ describe('BundleDetail', () => {
     ).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
-    expect(sent[0]?.skills).toHaveLength(3);
-    expect(sent[0]?.skills).not.toContainEqual(
-      expect.objectContaining({ path: expect.stringMatching(/code-review/) }),
-    );
+    expect(sent[0]).toEqual({
+      remove_skills: [expect.objectContaining({ path: expect.stringMatching(/code-review/) })],
+    });
     expect(await screen.findByText('3')).toBeVisible();
   });
 
