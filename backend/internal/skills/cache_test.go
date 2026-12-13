@@ -52,6 +52,29 @@ func (f *respServer) reply(args []string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch strings.ToUpper(args[0]) {
+	case "EVAL":
+		if f.vals[args[3]] != args[6] {
+			return ":0\r\n"
+		}
+		switch args[7] {
+		case "unlock":
+			delete(f.vals, args[3])
+			delete(f.ttls, args[3])
+		case "publish":
+			f.vals[args[4]] = args[8]
+			f.ttls[args[4]] = 0
+			delete(f.vals, args[5])
+			delete(f.ttls, args[5])
+		default:
+			if args[7] == "revoke" {
+				delete(f.vals, args[4])
+				delete(f.ttls, args[4])
+			}
+			ms, _ := strconv.Atoi(args[9])
+			f.vals[args[5]] = args[8]
+			f.ttls[args[5]] = time.Duration(ms) * time.Millisecond
+		}
+		return ":1\r\n"
 	case "HELLO":
 		return "-ERR unknown command 'HELLO'\r\n"
 	case "PING":
@@ -210,10 +233,13 @@ func TestCache_KeysAndTTLs(t *testing.T) {
 		t.Fatal(err)
 	}
 	head := marketplaceHead{Source: m.source(), SHA: testSHA, SkillCount: 1, RefETag: `"r"`}
-	if err := cache.SetCommit(ctx, m, head, testSummaries, []string{"use pypdf"}, testManifests); err != nil {
+	if err := cache.Publish(ctx, m, testOwner(t, cache, m), head, testSummaries, []string{"use pypdf"}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.SetFailure(ctx, m, crawlFailure{Source: m.source(), Transient: true}); err != nil {
+	if err := cache.SetFailure(ctx, m, "owner", crawlFailure{Source: m.source(), Transient: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Unlock(ctx, m, "owner"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +296,7 @@ func TestCache_TenantIsolation(t *testing.T) {
 	ctx := context.Background()
 	cache, _ := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "tenant-a", "team-skills")
-	if err := cache.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+	if err := cache.Publish(ctx, m, testOwner(t, cache, m), marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms")}, contentTTL); err != nil {
@@ -289,6 +315,14 @@ func TestCache_TenantIsolation(t *testing.T) {
 }
 
 // One replica takes an ingest lock at a time, until it releases it.
+func testOwner(t *testing.T, c *Cache, m *Marketplace) string {
+	t.Helper()
+	if ok, err := c.Lock(t.Context(), m, "owner", time.Minute); err != nil || !ok {
+		t.Fatalf("lock = %v, %v", ok, err)
+	}
+	return "owner"
+}
+
 func TestCache_Lock(t *testing.T) {
 	ctx := context.Background()
 	cache, fake := newTestCache(t, time.Minute)
@@ -296,18 +330,38 @@ func TestCache_Lock(t *testing.T) {
 	if ok, err := cache.Lock(ctx, m, testSHA, time.Minute); err != nil || !ok {
 		t.Fatalf("first Lock = %v, %v", ok, err)
 	}
-	if ok, _ := cache.Lock(ctx, m, testSHA, time.Minute); ok {
-		t.Error("a second Lock took a held lock")
+	other := testMarketplace(t, m.TenantID, "other")
+	if ok, err := cache.Lock(ctx, other, "peer", time.Minute); err != nil || ok {
+		t.Fatalf("second marketplace lock = %v, %v", ok, err)
 	}
+	key := tenantKey(m.TenantID, "ingest")
 	fake.mu.Lock()
-	if got := fake.ttls[cacheKey(m, "lock", testSHA)]; got != time.Minute {
+	if got := fake.ttls[key]; got != time.Minute {
 		t.Errorf("lock TTL = %v, want 1m", got)
 	}
+	delete(fake.vals, key) // Lease expired while the original checker was paused.
 	fake.mu.Unlock()
-	if err := cache.Unlock(ctx, m, testSHA); err != nil {
+	owner := testOwner(t, cache, m)
+	head := marketplaceHead{Source: m.source(), SHA: otherSHA}
+	if err := cache.SetHead(ctx, m, owner, head); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := cache.Lock(ctx, m, testSHA, time.Minute); !ok {
+	for _, err := range []error{
+		cache.SetHead(ctx, m, testSHA, marketplaceHead{SHA: testSHA}),
+		cache.SetFailure(ctx, m, testSHA, crawlFailure{Credential: true}),
+		cache.Unlock(ctx, m, testSHA),
+	} {
+		if !errors.Is(err, storage.ErrRedisUnavailable) {
+			t.Errorf("expired owner = %v, want rejected", err)
+		}
+	}
+	if got, ok, err := cache.GetHead(ctx, m); err != nil || !ok || got != head {
+		t.Errorf("replacement head = %+v, %v, %v", got, ok, err)
+	}
+	if err := cache.Unlock(ctx, m, owner); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := cache.Lock(ctx, m, "new", time.Minute); !ok {
 		t.Error("Lock after Unlock failed")
 	}
 }
@@ -318,7 +372,7 @@ func TestCache_Refresh(t *testing.T) {
 	ctx := context.Background()
 	c, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
-	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+	if err := c.Publish(ctx, m, testOwner(t, c, m), marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
@@ -352,7 +406,7 @@ func TestCache_Supersede(t *testing.T) {
 	ctx := context.Background()
 	c, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
-	if err := c.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
+	if err := c.Publish(ctx, m, testOwner(t, c, m), marketplaceHead{Source: m.source(), SHA: testSHA}, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.SetBlobs(ctx, m.TenantID, map[string][]byte{testForms.SHA: []byte("forms"), testSkillMD.SHA: []byte("body")}, contentTTL); err != nil {
@@ -415,8 +469,8 @@ func TestCache_RedisErrorIsWrapped(t *testing.T) {
 	if _, _, err := cache.GetBlobs(ctx, m.TenantID, []manifestFile{testForms}); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("GetBlobs with Redis down = %v, want ErrRedisUnavailable", err)
 	}
-	if err := cache.SetCommit(ctx, m, marketplaceHead{}, nil, nil, nil); !errors.Is(err, storage.ErrRedisUnavailable) {
-		t.Errorf("SetCommit with Redis down = %v, want ErrRedisUnavailable", err)
+	if err := cache.Publish(ctx, m, "owner", marketplaceHead{}, nil, nil, nil); !errors.Is(err, storage.ErrRedisUnavailable) {
+		t.Errorf("Publish with Redis down = %v, want ErrRedisUnavailable", err)
 	}
 	if _, err := cache.Lock(ctx, m, "sha", time.Minute); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("Lock with Redis down = %v, want ErrRedisUnavailable", err)
@@ -428,7 +482,7 @@ func TestCache_CatalogBodies(t *testing.T) {
 	c, fake := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
 	head := marketplaceHead{Source: m.source(), SHA: testSHA}
-	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
+	if err := c.Publish(ctx, m, testOwner(t, c, m), head, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok, err := c.GetCatalog(ctx, m, testSHA); err != nil || !ok || got.bodies == nil {
@@ -448,10 +502,10 @@ func TestCache_DropHead(t *testing.T) {
 	c, _ := newTestCache(t, time.Minute)
 	m := testMarketplace(t, "example", "team-skills")
 	head := marketplaceHead{Source: m.source(), SHA: testSHA}
-	if err := c.SetCommit(ctx, m, head, testSummaries, []string{""}, testManifests); err != nil {
+	if err := c.Publish(ctx, m, testOwner(t, c, m), head, testSummaries, []string{""}, testManifests); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.DropHead(ctx, m); err != nil {
+	if err := c.SetFailure(ctx, m, "owner", crawlFailure{Credential: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := c.GetHead(ctx, m); ok {

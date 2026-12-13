@@ -217,13 +217,17 @@ func (r *acpRunner) warn(msg string, err error) {
 // Start spawns the adapter, initializes, and opens the session.
 func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 	r.ctx = ctx
-	skipped, err := writeRunSkills(workDir, r.cfg.Skills, r.cfg.SkillStore)
-	if err != nil {
-		r.out.close() // no process, so nothing else ends the event stream
-		return fmt.Errorf("write skills: %w", err)
-	}
-	for _, s := range skipped {
-		r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
+	// A resumed session keeps the run's original files. Its source blobs
+	// may have aged out of the store since this session was created.
+	if r.cfg.ResumeSessionID == "" {
+		skipped, err := writeRunSkills(workDir, r.cfg.Skills, r.cfg.SkillStore)
+		if err != nil {
+			r.out.close() // no process, so nothing else ends the event stream
+			return fmt.Errorf("write skills: %w", err)
+		}
+		for _, s := range skipped {
+			r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
+		}
 	}
 	env, err := r.cfg.Profile.Prepare(workDir)
 	if err != nil {

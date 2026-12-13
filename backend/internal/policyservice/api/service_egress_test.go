@@ -131,7 +131,7 @@ func TestIsTriggerFireScope(t *testing.T) {
 // repository-qualified connection scopes like grants do, and only registered
 // egress. Per-host egress and per-trigger fire scopes are grant-only.
 func TestValidateScopes(t *testing.T) {
-	vocab := map[string]bool{"connection:github:issues:write": true, "inference:invoke": true, "egress:connect": true}
+	vocab := map[string]bool{"connection:github:issues:write": true, "inference:invoke": true, "egress:connect": true, "skills:bundle:use": true}
 	exists := func(_ context.Context, scope string) (bool, error) { return vocab[scope], nil }
 
 	cases := []struct {
@@ -140,6 +140,9 @@ func TestValidateScopes(t *testing.T) {
 		grant   bool
 		wantErr bool
 	}{
+		{"single bundle in role", "skills:bundle:pdf-tools:use", false, false},
+		{"invalid bundle in role", "skills:bundle:PDF:use", false, true},
+		{"unrelated bundle action", "skills:bundle:pdf-tools:write", false, true},
 		{"registered scope", "inference:invoke", false, false},
 		{"qualified connection scope in a role", "connection:github:issues:kora:write", false, false},
 		{"qualified connection scope in a grant", "connection:github:issues:kora:write", true, false},

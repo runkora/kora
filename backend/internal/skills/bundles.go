@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sync/semaphore"
 
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -25,10 +26,7 @@ const (
 var slugPattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 // SkillRef names one skill by its Marketplace slug and folder path.
-type SkillRef struct {
-	Marketplace string `json:"marketplace"`
-	Path        string `json:"path"`
-}
+type SkillRef = skillsclient.SkillRef
 
 // Bundle is one row of skill_bundles.
 type Bundle struct {
@@ -98,6 +96,7 @@ type UpdateBundleRequest struct {
 
 // bundleStore is the repository surface the bundle service uses.
 type bundleStore interface {
+	BundlesBySlug(ctx context.Context, tenantID string, slugs []string) ([]Bundle, error)
 	ListBundles(ctx context.Context, tenantID string) ([]Bundle, error)
 	GetBundle(ctx context.Context, tenantID, slug string) (*Bundle, error)
 	CreateBundle(ctx context.Context, b Bundle) (*Bundle, error)

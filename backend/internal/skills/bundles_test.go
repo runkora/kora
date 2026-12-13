@@ -49,6 +49,11 @@ func (m *memBundles) ListBundles(_ context.Context, tenantID string) ([]Bundle, 
 	return out, nil
 }
 
+func (m *memBundles) BundlesBySlug(ctx context.Context, tenantID string, slugs []string) ([]Bundle, error) {
+	rows, err := m.ListBundles(ctx, tenantID)
+	return slices.DeleteFunc(rows, func(b Bundle) bool { return !slices.Contains(slugs, b.Slug) }), err
+}
+
 func (m *memBundles) GetBundle(_ context.Context, tenantID, slug string) (*Bundle, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

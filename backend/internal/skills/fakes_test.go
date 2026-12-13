@@ -15,6 +15,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/gitblob"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/marketplace"
+	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
 const testSHA = "0123456789abcdef0123456789abcdef01234567"
@@ -78,7 +79,7 @@ type memStore struct {
 	manifests  map[string]skillManifest
 	blobs      map[string]string
 	failures   map[string]crawlFailure
-	locks      map[string]bool
+	locks      map[string]string
 	refreshed  [][]string
 	superseded []string
 	indexReads int
@@ -91,7 +92,7 @@ func newMemStore() *memStore {
 	return &memStore{
 		heads: map[string]marketplaceHead{}, summaries: map[string][]SkillSummary{}, bodies: map[string][]string{},
 		manifests: map[string]skillManifest{}, blobs: map[string]string{}, failures: map[string]crawlFailure{},
-		locks: map[string]bool{},
+		locks: map[string]string{},
 	}
 }
 
@@ -100,6 +101,7 @@ func (s *memStore) wipe() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clear(s.heads)
+	clear(s.locks)
 	clear(s.summaries)
 	clear(s.bodies)
 	clear(s.manifests)
@@ -113,9 +115,13 @@ func (s *memStore) GetHead(_ context.Context, m *Marketplace) (marketplaceHead, 
 	return h, ok, nil
 }
 
-func (s *memStore) SetHead(_ context.Context, m *Marketplace, head marketplaceHead) error {
+func (s *memStore) SetHead(_ context.Context, m *Marketplace, owner string, head marketplaceHead) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.locks[tenantKey(m.TenantID, "ingest")] != owner {
+		return storage.ErrRedisUnavailable
+	}
+	delete(s.failures, cacheKey(m, "failure"))
 	s.heads[cacheKey(m, "head")] = head
 	return nil
 }
@@ -132,6 +138,9 @@ func (s *memStore) GetCatalog(_ context.Context, m *Marketplace, sha string) (*c
 }
 
 func (s *memStore) SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
+	return s.Publish(ctx, m, "", head, summaries, bodies, manifests)
+}
+func (s *memStore) Publish(ctx context.Context, m *Marketplace, owner string, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	s.mu.Lock()
 	s.summaries[cacheKey(m, "summaries", head.SHA)] = summaries
 	s.bodies[cacheKey(m, "bodies", head.SHA)] = bodies
@@ -139,7 +148,7 @@ func (s *memStore) SetCommit(ctx context.Context, m *Marketplace, head marketpla
 		s.manifests[cacheKey(m, "skill", head.SHA, summaries[i].Path)] = man
 	}
 	s.mu.Unlock()
-	return s.SetHead(ctx, m, head)
+	return s.SetHead(ctx, m, owner, head)
 }
 
 func (s *memStore) Refresh(_ context.Context, _ *Marketplace, _ string, paths []string) error {
@@ -205,11 +214,13 @@ func (s *memStore) SetBlobs(_ context.Context, tenantID string, blobs map[string
 	return nil
 }
 
-func (s *memStore) Lock(_ context.Context, m *Marketplace, sha string, _ time.Duration) (bool, error) {
+func (s *memStore) Lock(_ context.Context, m *Marketplace, owner string, _ time.Duration) (bool, error) {
 	s.mu.Lock()
-	key := cacheKey(m, "lock", sha)
-	held := s.locks[key]
-	s.locks[key] = true
+	key := tenantKey(m.TenantID, "ingest")
+	_, held := s.locks[key]
+	if !held {
+		s.locks[key] = owner
+	}
 	lost := s.lostLock
 	s.mu.Unlock()
 	if held && lost != nil {
@@ -218,10 +229,13 @@ func (s *memStore) Lock(_ context.Context, m *Marketplace, sha string, _ time.Du
 	return !held, nil
 }
 
-func (s *memStore) Unlock(_ context.Context, m *Marketplace, sha string) error {
+func (s *memStore) Unlock(_ context.Context, m *Marketplace, owner string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.locks, cacheKey(m, "lock", sha))
+	if s.locks[tenantKey(m.TenantID, "ingest")] != owner {
+		return storage.ErrRedisUnavailable
+	}
+	delete(s.locks, tenantKey(m.TenantID, "ingest"))
 	return nil
 }
 
@@ -251,13 +265,6 @@ func (s *memStore) moveCommit(m *Marketplace, sha string) {
 	s.heads[cacheKey(m, "head")] = h
 }
 
-func (s *memStore) DropHead(_ context.Context, m *Marketplace) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.heads, cacheKey(m, "head"))
-	return nil
-}
-
 func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -265,9 +272,15 @@ func (s *memStore) GetFailure(_ context.Context, m *Marketplace) (crawlFailure, 
 	return f, ok, nil
 }
 
-func (s *memStore) SetFailure(_ context.Context, m *Marketplace, f crawlFailure) error {
+func (s *memStore) SetFailure(_ context.Context, m *Marketplace, owner string, f crawlFailure) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.locks[tenantKey(m.TenantID, "ingest")] != owner {
+		return storage.ErrRedisUnavailable
+	}
+	if f.Credential || f.NotFound {
+		delete(s.heads, cacheKey(m, "head"))
+	}
 	s.failures[cacheKey(m, "failure")] = f
 	return nil
 }

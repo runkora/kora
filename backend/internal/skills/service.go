@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
@@ -44,17 +45,16 @@ type marketplaceFinder interface {
 type skillStore interface {
 	tenantBlobs
 	GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, bool, error)
-	SetHead(ctx context.Context, m *Marketplace, head marketplaceHead) error
+	SetHead(ctx context.Context, m *Marketplace, owner string, head marketplaceHead) error
 	GetCatalog(ctx context.Context, m *Marketplace, sha string) (*catalog, bool, error)
-	SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error
+	Publish(ctx context.Context, m *Marketplace, owner string, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error
 	Refresh(ctx context.Context, m *Marketplace, sha string, paths []string) error
 	Supersede(ctx context.Context, m *Marketplace, sha string, paths []string, keep map[string]bool) error
 	GetManifests(ctx context.Context, m *Marketplace, sha string, paths []string) ([]*skillManifest, error)
-	Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error)
-	Unlock(ctx context.Context, m *Marketplace, sha string) error
-	DropHead(ctx context.Context, m *Marketplace) error
+	Lock(ctx context.Context, m *Marketplace, owner string, ttl time.Duration) (bool, error)
+	Unlock(ctx context.Context, m *Marketplace, owner string) error
 	GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, bool, error)
-	SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error
+	SetFailure(ctx context.Context, m *Marketplace, owner string, f crawlFailure) error
 }
 
 // skillCrawler is the crawler surface the service uses.
@@ -334,7 +334,7 @@ func (s *Service) readManifests(ctx context.Context, m *Marketplace, sv served, 
 	}
 	// The check can answer with a head and no catalog: one another replica
 	// stored, or one kept through an outage.
-	if sv, err = s.check(ctx, m, marketplaceHead{}, false); err == nil {
+	if sv, err = s.check(ctx, m, sv.head, false); err == nil {
 		sv, err = s.withCatalog(ctx, m, sv)
 	}
 	if err != nil {
@@ -355,16 +355,20 @@ func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Mark
 	if err != nil {
 		return nil, served{}, SkillSummary{}, skillManifest{}, err
 	}
+	if _, found := sv.cat.find(path); !found {
+		return nil, served{}, SkillSummary{}, skillManifest{}, ErrSkillNotFound
+	}
+	sv, manifests, err := s.readManifests(ctx, m, sv, []string{path})
+	if err != nil {
+		return nil, served{}, SkillSummary{}, skillManifest{}, err
+	}
+	// An evicted manifest can move the read to a different commit.
 	summary, ok := sv.cat.find(path)
 	if !ok {
 		return nil, served{}, SkillSummary{}, skillManifest{}, ErrSkillNotFound
 	}
-	sv, manifests, err := s.readManifests(ctx, m, sv, []string{path})
-	if err == nil && (manifests[0] == nil || len(manifests[0].Files) == 0) {
-		err = ErrGitHubFailure
-	}
-	if err != nil {
-		return nil, served{}, SkillSummary{}, skillManifest{}, err
+	if manifests[0] == nil || len(manifests[0].Files) == 0 {
+		return nil, served{}, SkillSummary{}, skillManifest{}, ErrGitHubFailure
 	}
 	return m, sv, summary, *manifests[0], nil
 }
@@ -558,19 +562,83 @@ func (s *Service) failure(ctx context.Context, m *Marketplace) (crawlFailure, bo
 	return f, failed && f.Source == m.source(), err
 }
 
-// check revalidates a cached head or crawls m. Concurrent callers for one
-// Marketplace share one check.
-func (s *Service) check(ctx context.Context, m *Marketplace, head marketplaceHead, cached bool) (served, error) {
+// A check owns the tenant's ingest lease from the head read through publication.
+// Waiting checks never consume a crawler slot. Warm reads still use the cache.
+type marketplaceCheck struct {
+	*Service
+	owner string
+}
+
+// check revalidates a cached head or crawls m. A missing manifest or catalog
+// forces a new crawl even if the commit is unchanged.
+func (s *Service) check(ctx context.Context, m *Marketplace, observed marketplaceHead, cached bool) (served, error) {
 	res, err := s.detached(ctx, "crawl/"+m.TenantID+"/"+m.Slug+"/"+m.source(), func(ctx context.Context) (any, error) {
-		if cached {
-			return s.revalidate(ctx, m, head)
-		}
-		return s.crawl(ctx, m)
+		check := marketplaceCheck{Service: s, owner: uuid.NewString()}
+		return check.run(ctx, m, observed, cached)
 	})
 	if err != nil {
 		return served{}, err
 	}
 	return res.(served), nil
+}
+
+const lockWait = 50 * time.Millisecond
+
+func (s *marketplaceCheck) acquire(ctx context.Context, m *Marketplace) error {
+	for {
+		locked, err := s.cache.Lock(ctx, m, s.owner, crawlTimeout)
+		if err != nil {
+			return err
+		}
+		if locked {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(lockWait):
+		}
+	}
+}
+
+func (s *marketplaceCheck) run(ctx context.Context, m *Marketplace, observed marketplaceHead, cached bool) (served, error) {
+	if err := s.acquire(ctx, m); err != nil {
+		return served{}, err
+	}
+	defer func() {
+		if err := s.cache.Unlock(context.WithoutCancel(ctx), m, s.owner); err != nil {
+			s.logger.Warn(ctx, "failed to release skill ingest lock", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	}()
+
+	// Another check may have published or dropped the commit while we waited.
+	head, ok, err := s.cache.GetHead(ctx, m)
+	if err != nil {
+		return served{}, err
+	}
+	switch {
+	case ok && head != observed:
+		// Never overwrite a peer's replacement, including a change of source.
+		if head.Source != m.source() {
+			return served{}, ErrGitHubFailure
+		}
+		if cached || observed.SHA == "" {
+			return served{head: head}, nil
+		}
+		// A peer replaced the catalog we were trying to recover.
+		cat, found, err := s.cache.GetCatalog(ctx, m, head.SHA)
+		if err != nil || found {
+			return served{head: head, cat: cat}, err
+		}
+	case ok && cached:
+		return s.revalidate(ctx, m, head)
+	}
+	if f, failed, err := s.failure(ctx, m); err != nil {
+		return served{}, err
+	} else if failed {
+		return served{}, f.err()
+	}
+	return s.crawl(ctx, m)
 }
 
 // catalogKey names the crawl a head serves in memory. A crawl stored again
@@ -609,7 +677,7 @@ func (s *Service) withCatalog(ctx context.Context, m *Marketplace, sv served) (s
 		return served{}, f.err()
 	}
 	// A concurrent check that kept the head through an outage carries no index.
-	if sv, err = s.check(ctx, m, marketplaceHead{}, false); err == nil && sv.cat == nil {
+	if sv, err = s.check(ctx, m, sv.head, false); err == nil && sv.cat == nil {
 		return served{}, ErrGitHubFailure
 	}
 	return sv, err
@@ -621,7 +689,7 @@ func (s *Service) withCatalog(ctx context.Context, m *Marketplace, sv served) (s
 // ETag makes the read conditional. A new commit, or one read with other
 // limits, is read again. Through an outage, timeout or rate limit during the
 // check or the new read, the cached commit stays served.
-func (s *Service) revalidate(ctx context.Context, m *Marketplace, head marketplaceHead) (served, error) {
+func (s *marketplaceCheck) revalidate(ctx context.Context, m *Marketplace, head marketplaceHead) (served, error) {
 	sha, refETag, err := s.crawler.ResolveCommit(ctx, m, head.RefETag)
 	notModified := errors.Is(err, ghclient.ErrNotModified)
 	if notModified {
@@ -640,7 +708,7 @@ func (s *Service) revalidate(ctx context.Context, m *Marketplace, head marketpla
 // keep serves the cached commit for another freshFor, and gives its content
 // keys a full TTL once a refreshEvery. A commit whose index Redis lost is
 // read again.
-func (s *Service) keep(ctx context.Context, m *Marketplace, head marketplaceHead, notModified bool) (served, error) {
+func (s *marketplaceCheck) keep(ctx context.Context, m *Marketplace, head marketplaceHead, notModified bool) (served, error) {
 	cat, ok, err := s.cache.GetCatalog(ctx, m, head.SHA)
 	if err != nil {
 		return served{}, err
@@ -663,45 +731,24 @@ func (s *Service) keep(ctx context.Context, m *Marketplace, head marketplaceHead
 			head.RefreshedAt = time.Now().UTC()
 		}
 	}
-	if err := s.cache.SetHead(ctx, m, head); err != nil {
-		s.logger.Warn(ctx, "failed to keep skill marketplace commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
+	if err := s.cache.SetHead(ctx, m, s.owner, head); err != nil {
+		return served{}, err
 	}
 	return served{head: head, cat: cat}, nil
 }
 
-// lockWait is how often a replica that lost an ingest lock looks for the head
-// the winner stores.
-const lockWait = 250 * time.Millisecond
-
-// ingest reads commit sha of m once across replicas. The replica that takes
-// the lock crawls and stores it. Another serves prev, the commit it already
-// had, or without one waits for the winner's head, and crawls itself if the
-// winner gives up the lock without one.
-func (s *Service) ingest(ctx context.Context, m *Marketplace, sha, refETag string, prev *marketplaceHead) (served, error) {
-	locked, err := s.cache.Lock(ctx, m, sha, crawlTimeout)
-	if err != nil {
-		return served{}, err
-	}
-	if !locked {
-		if prev != nil {
-			return served{head: *prev}, nil
-		}
-		var sv served
-		var won bool
-		if sv, won, err = s.awaitHead(ctx, m, sha); err != nil || !won {
-			return sv, err
-		}
-	}
-	defer func() {
-		if unlockErr := s.cache.Unlock(context.WithoutCancel(ctx), m, sha); unlockErr != nil {
-			s.logger.Warn(ctx, "failed to release skill ingest lock", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: unlockErr.Error()})
-		}
-	}()
+// ingest reads the tenant's other heads and publishes the new head under one lease.
+func (s *marketplaceCheck) ingest(ctx context.Context, m *Marketplace, sha, refETag string, prev *marketplaceHead) (served, error) {
 	budget, err := s.budget(ctx, m)
 	if err != nil {
 		return served{}, err
 	}
-	list, err := s.crawler.Crawl(ctx, m, sha, s.cache, budget)
+	var list skillList
+	if s.tenantBytes > 0 && budget == 0 {
+		err = errTenantBudget
+	} else {
+		list, err = s.crawler.Crawl(ctx, m, sha, s.cache, budget)
+	}
 	if err != nil {
 		if prev != nil {
 			return s.keepOnOutage(ctx, m, *prev, err)
@@ -709,7 +756,7 @@ func (s *Service) ingest(ctx context.Context, m *Marketplace, sha, refETag strin
 		return served{}, s.crawlFailed(ctx, m, err)
 	}
 	list.RefETag, list.RefreshedAt = refETag, list.CrawledAt
-	return s.store(ctx, m, list, prev), nil
+	return s.store(ctx, m, list, prev)
 }
 
 // budget is what is left of tenantBytes for m: the cap less the commits the
@@ -731,37 +778,12 @@ func (s *Service) budget(ctx context.Context, m *Marketplace) (int64, error) {
 			left -= head.Bytes
 		}
 	}
-	return max(left, 1), nil
-}
-
-// awaitHead waits for another replica to store commit sha of m. When the lock
-// comes free with no head stored, the holder gave up: awaitHead takes the lock
-// and reports won, and the caller crawls.
-func (s *Service) awaitHead(ctx context.Context, m *Marketplace, sha string) (sv served, won bool, err error) {
-	ticker := time.NewTicker(lockWait)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return served{}, false, ctx.Err()
-		case <-ticker.C:
-		}
-		head, ok, err := s.cache.GetHead(ctx, m)
-		if err != nil {
-			return served{}, false, err
-		}
-		if ok && head.SHA == sha && head.Source == m.source() {
-			return served{head: head}, false, nil
-		}
-		if won, err = s.cache.Lock(ctx, m, sha, crawlTimeout); err != nil || won {
-			return served{}, won, err
-		}
-	}
+	return max(left, 0), nil
 }
 
 // keepOnOutage records a failed check or crawl and keeps the cached commit
 // when the failure may pass. Any other failure fails closed.
-func (s *Service) keepOnOutage(ctx context.Context, m *Marketplace, head marketplaceHead, err error) (served, error) {
+func (s *marketplaceCheck) keepOnOutage(ctx context.Context, m *Marketplace, head marketplaceHead, err error) (served, error) {
 	failure := s.crawlFailed(ctx, m, err)
 	if f, ok := classify(m, err); (ok && f.Transient) || errors.Is(err, context.DeadlineExceeded) {
 		return served{head: head}, nil
@@ -770,7 +792,7 @@ func (s *Service) keepOnOutage(ctx context.Context, m *Marketplace, head marketp
 }
 
 // crawl reads the Marketplace from GitHub and caches the result.
-func (s *Service) crawl(ctx context.Context, m *Marketplace) (served, error) {
+func (s *marketplaceCheck) crawl(ctx context.Context, m *Marketplace) (served, error) {
 	sha, refETag, err := s.crawler.ResolveCommit(ctx, m, "")
 	if err != nil {
 		return served{}, s.crawlFailed(ctx, m, err)
@@ -780,7 +802,7 @@ func (s *Service) crawl(ctx context.Context, m *Marketplace) (served, error) {
 
 // store logs a crawl and caches it as the commit m serves: the summaries, the
 // SKILL.md bodies, the manifests and the head.
-func (s *Service) store(ctx context.Context, m *Marketplace, list skillList, prev *marketplaceHead) served {
+func (s *marketplaceCheck) store(ctx context.Context, m *Marketplace, list skillList, prev *marketplaceHead) (served, error) {
 	s.logger.Info(ctx, "skill marketplace crawled",
 		logging.Field{Key: "tenant", Value: m.TenantID},
 		logging.Field{Key: "marketplace", Value: m.Slug},
@@ -796,15 +818,14 @@ func (s *Service) store(ctx context.Context, m *Marketplace, list skillList, pre
 		manifests[i] = skillManifest{Files: r.Files}
 	}
 	sv := served{head: list.marketplaceHead, cat: newCatalog(summaries, bodies)}
-	s.catalogs.put(catalogKey(m, sv.head), sv.cat)
-	if err := s.cache.SetCommit(ctx, m, sv.head, summaries, bodies, manifests); err != nil {
-		s.logger.Warn(ctx, "failed to cache skill marketplace", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: err.Error()})
-		return sv
+	if err := s.cache.Publish(ctx, m, s.owner, sv.head, summaries, bodies, manifests); err != nil {
+		return served{}, err
 	}
+	s.catalogs.put(catalogKey(m, sv.head), sv.cat)
 	if prev != nil && prev.SHA != sv.head.SHA {
 		s.supersede(ctx, m, prev.SHA, manifests)
 	}
-	return sv
+	return sv, nil
 }
 
 // supersede shortens the life of the keys of commit old, and of the blobs
@@ -889,7 +910,7 @@ func (s *Service) detached(ctx context.Context, key string, fn func(context.Cont
 
 // crawlFailed logs a failed crawl, caches it when GitHub or the credential
 // caused it, and returns the error the API maps.
-func (s *Service) crawlFailed(ctx context.Context, m *Marketplace, err error) error {
+func (s *marketplaceCheck) crawlFailed(ctx context.Context, m *Marketplace, err error) error {
 	s.logger.Warn(ctx, "skill marketplace read failed",
 		logging.Field{Key: "tenant", Value: m.TenantID},
 		logging.Field{Key: "marketplace", Value: m.Slug},
@@ -899,16 +920,8 @@ func (s *Service) crawlFailed(ctx context.Context, m *Marketplace, err error) er
 	if !ok {
 		return err
 	}
-	if cacheErr := s.cache.SetFailure(ctx, m, f); cacheErr != nil {
+	if cacheErr := s.cache.SetFailure(ctx, m, s.owner, f); cacheErr != nil {
 		s.logger.Warn(ctx, "failed to cache crawl failure", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
-	}
-	// A refused credential or a missing repository drops the served commit at
-	// once on every replica, so nothing serves it again once the failure record
-	// expires.
-	if f.Credential || f.NotFound {
-		if cacheErr := s.cache.DropHead(ctx, m); cacheErr != nil {
-			s.logger.Warn(ctx, "failed to drop the served commit", logging.Field{Key: "marketplace", Value: m.Slug}, logging.Field{Key: "error", Value: cacheErr.Error()})
-		}
 	}
 	return fmt.Errorf("%w: %w", f.err(), err)
 }

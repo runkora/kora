@@ -100,11 +100,15 @@ func TestResolveRun_EvictedManifestCrawlsAgain(t *testing.T) {
 		t.Errorf("resolveRun = %+v, %v after %d crawls, want pdf delivered after one more crawl", got, err, crawler.crawls)
 	}
 
-	// Another replica holds the ingest lock: the crawl answers with the head
-	// it had and no catalog, which readManifests reads from the cache.
+	// Another replica refreshes the head while this one waits. Read its
+	// catalog from the cache to deliver the unaffected skill.
 	delete(store.manifests, cacheKey(m, "skill", testSHA, "skills/pdf"))
 	svc.catalogs = newCatalogCache(catalogCacheBytes)
-	store.locks[cacheKey(m, "lock", testSHA)] = true
+	store.locks[tenantKey(m.TenantID, "ingest")] = "peer"
+	store.lostLock = func() {
+		store.expire(m, func(*marketplaceHead) {})
+		_ = store.Unlock(t.Context(), m, "peer")
+	}
 	got, err = svc.resolveRun(context.Background(), "example", []SkillRef{ref("skills/pdf"), ref("skills/docx")}, 0)
 	if err != nil || got[ref("skills/docx")].Error != "" {
 		t.Errorf("with the lock held = %+v, %v, want docx delivered", got, err)

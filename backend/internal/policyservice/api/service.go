@@ -136,13 +136,18 @@ func isBundleUseScope(scope string) bool {
 // connection scope is valid when its unqualified base is in the vocabulary.
 // For a grant, per-host egress, per-trigger fire and per-bundle use scopes name
 // data and are checked by shape (ADR 2026-06-06, Amendment 2026-06-07). A role
-// accepts them only when registered in the vocabulary, as egress:connect is.
+// can qualify a registered bundle scope by slug. Per-host egress and
+// per-trigger fire remain grant-only.
 func validateScopes(ctx context.Context, exists func(context.Context, string) (bool, error), scopes []string, grant bool) error {
 	for _, scope := range scopes {
 		if grant && (isStructurallyValidEgressScope(scope) || isTriggerFireScope(scope) || isBundleUseScope(scope)) {
 			continue
 		}
-		ok, err := exists(ctx, scope)
+		lookup := scope
+		if isBundleUseScope(scope) {
+			lookup = "skills:bundle:use"
+		}
+		ok, err := exists(ctx, lookup)
 		if err != nil {
 			return fmt.Errorf("vocabulary check: %w", err)
 		}

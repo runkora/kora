@@ -319,6 +319,29 @@ func TestGetSkill_EvictedManifestCrawlsAgain(t *testing.T) {
 	}
 }
 
+func TestGetSkill_ManifestRecoveryUsesNewSummary(t *testing.T) {
+	ctx := t.Context()
+	m := testMarketplace(t, "example", "team-skills")
+	for _, path := range []string{"skills/pdf", "skills/other"} {
+		svc, crawler, store := newTestService(t, sampleRepo(), m)
+		if _, err := svc.GetSkill(ctx, m.TenantID, m.Slug, "skills/pdf"); err != nil {
+			t.Fatal(err)
+		}
+		store.moveCommit(m, otherSHA)
+		delete(store.manifests, cacheKey(m, "skill", otherSHA, "skills/pdf"))
+		content := skillMD("changed", "New description.", "New content.")
+		crawler.inner = NewCrawler(repo(map[string]string{path + "/SKILL.md": content}), testLimits, discard())
+		got, err := svc.GetSkill(ctx, m.TenantID, m.Slug, "skills/pdf")
+		if path != "skills/pdf" {
+			if !errors.Is(err, ErrSkillNotFound) {
+				t.Errorf("removed skill = %v, want not found", err)
+			}
+		} else if err != nil || got.Name != "changed" || got.Content != content || got.Commit != testSHA {
+			t.Errorf("recovered skill = %+v, %v, want new summary and content", got, err)
+		}
+	}
+}
+
 // A file read that fails on GitHub maps to the API's GitHub failure and is
 // not cached.
 func TestGetSkillFile_FillFailure(t *testing.T) {
@@ -1032,6 +1055,8 @@ func TestService_IngestLock(t *testing.T) {
 	}
 	store.moveCommit(m, otherSHA)
 	store.expire(m, func(*marketplaceHead) {})
+	var delayed func()
+	svc.background = func(f func()) { delayed = f }
 	if _, err := store.Lock(ctx, m, testSHA, time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -1050,10 +1075,20 @@ func TestService_IngestLock(t *testing.T) {
 	store.mu.Unlock()
 	store.lostLock = func() {
 		store.lostLock = nil
+		_ = store.Unlock(ctx, m, testSHA)
 		_ = store.SetCommit(ctx, m, marketplaceHead{Source: m.source(), SHA: testSHA}, nil, nil, nil)
 	}
 	if sv, err := fresh.serve(ctx, m); err != nil || sv.head.SHA != testSHA || freshCrawler.crawls != 0 {
 		t.Errorf("waiting replica = %s, %v after %d crawls, want the winner's head and no crawl", sv.head.SHA, err, freshCrawler.crawls)
+	}
+
+	// The warm request's delayed refresh must not revalidate its old head.
+	if delayed == nil {
+		t.Fatal("no refresh scheduled")
+	}
+	delayed()
+	if h, _, _ := store.GetHead(ctx, m); h.SHA != testSHA || crawler.resolves != 1 {
+		t.Errorf("delayed check = %s after %d resolves, want peer publication and no extra resolve", h.SHA, crawler.resolves)
 	}
 
 	// The winner gives up the lock without a head: the waiting replica crawls.
@@ -1061,7 +1096,7 @@ func TestService_IngestLock(t *testing.T) {
 	gaveUp.cache = store
 	store.mu.Lock()
 	delete(store.heads, cacheKey(m, "head"))
-	store.locks[cacheKey(m, "lock", testSHA)] = true
+	store.locks[tenantKey(m.TenantID, "ingest")] = testSHA
 	store.mu.Unlock()
 	store.lostLock = func() {
 		store.lostLock = nil

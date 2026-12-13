@@ -21,7 +21,7 @@ import (
 //	skills:{tenant}:{slug}:summaries:{sha}          []SkillSummary in path order
 //	skills:{tenant}:{slug}:bodies:{sha}             lowercased SKILL.md bodies in summaries order, NUL-separated
 //	skills:{tenant}:{slug}:skill:{sha}:{path}       zstd-compressed skillManifest
-//	skills:{tenant}:{slug}:lock:{sha}               the ingest of commit sha
+//	skills:{tenant}:ingest                          owner of the tenant check
 //	skills:{tenant}:{slug}:failure                  crawlFailure (failure TTL)
 //
 // Content keys (blob, summaries, bodies, skill) expire contentTTL after a
@@ -57,16 +57,13 @@ func (c *Cache) GetHead(ctx context.Context, m *Marketplace) (marketplaceHead, b
 }
 
 // SetHead stores the commit m serves.
-func (c *Cache) SetHead(ctx context.Context, m *Marketplace, head marketplaceHead) error {
+func (c *Cache) SetHead(ctx context.Context, m *Marketplace, owner string, head marketplaceHead) error {
 	key := cacheKey(m, "head")
 	data, err := json.Marshal(head)
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
 	}
-	if err := c.redis.Client().Set(ctx, key, data, 0).Err(); err != nil {
-		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
-	}
-	return nil
+	return c.writeOwned(ctx, m, owner, "publish", data)
 }
 
 // GetCatalog returns the summaries and SKILL.md bodies of m at sha prepared
@@ -94,11 +91,11 @@ func (c *Cache) GetCatalog(ctx context.Context, m *Marketplace, sha string) (*ca
 // bodySeparator joins the bodies in one key. A stored file never holds a NUL.
 const bodySeparator = "\x00"
 
-// SetCommit stores a crawl of m: its summaries, the lowercased SKILL.md
+// Publish stores a crawl of m: its summaries, the lowercased SKILL.md
 // bodies and the manifest of each skill, all in path order, gives the blobs
 // the manifests list the content TTL, then stores its head. A reader that
 // finds the head finds the rest.
-func (c *Cache) SetCommit(ctx context.Context, m *Marketplace, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
+func (c *Cache) Publish(ctx context.Context, m *Marketplace, owner string, head marketplaceHead, summaries []SkillSummary, bodies []string, manifests []skillManifest) error {
 	list, err := json.Marshal(summaries)
 	if err != nil {
 		return fmt.Errorf("cache encode summaries: %w", err)
@@ -123,33 +120,13 @@ func (c *Cache) SetCommit(ctx context.Context, m *Marketplace, head marketplaceH
 	if err != nil {
 		return fmt.Errorf("cache crawl %q: %w: %w", head.SHA, storage.ErrRedisUnavailable, err)
 	}
-	return c.SetHead(ctx, m, head)
+	return c.SetHead(ctx, m, owner, head)
 }
 
 // Refresh gives the summaries, bodies and manifests of m at sha, at paths,
 // and the blobs those manifests list, a full content TTL.
 func (c *Cache) Refresh(ctx context.Context, m *Marketplace, sha string, paths []string) error {
-	manifests, err := c.GetManifests(ctx, m, sha, paths)
-	if err != nil {
-		return err
-	}
-	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.PExpire(ctx, cacheKey(m, "summaries", sha), contentTTL)
-		p.PExpire(ctx, cacheKey(m, "bodies", sha), contentTTL)
-		for i, path := range paths {
-			p.PExpire(ctx, cacheKey(m, "skill", sha, path), contentTTL)
-			if manifests[i] != nil {
-				for _, f := range manifests[i].Files {
-					p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), contentTTL)
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("cache refresh %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
-	}
-	return nil
+	return c.expireCommit(ctx, m, sha, paths, contentTTL, nil)
 }
 
 // supersededTTL is how long the keys of a commit a newer one replaced are kept,
@@ -159,28 +136,32 @@ const supersededTTL = time.Hour
 // Supersede shortens to supersededTTL the summaries, bodies and manifests of
 // m at sha, at paths, and the blobs those manifests list that keep does not.
 func (c *Cache) Supersede(ctx context.Context, m *Marketplace, sha string, paths []string, keep map[string]bool) error {
+	return c.expireCommit(ctx, m, sha, paths, supersededTTL, keep)
+}
+
+func (c *Cache) expireCommit(ctx context.Context, m *Marketplace, sha string, paths []string, ttl time.Duration, keep map[string]bool) error {
 	manifests, err := c.GetManifests(ctx, m, sha, paths)
 	if err != nil {
 		return err
 	}
 	_, err = c.redis.Client().Pipelined(ctx, func(p redis.Pipeliner) error {
-		p.PExpire(ctx, cacheKey(m, "summaries", sha), supersededTTL)
-		p.PExpire(ctx, cacheKey(m, "bodies", sha), supersededTTL)
+		p.PExpire(ctx, cacheKey(m, "summaries", sha), ttl)
+		p.PExpire(ctx, cacheKey(m, "bodies", sha), ttl)
 		for i, path := range paths {
-			p.PExpire(ctx, cacheKey(m, "skill", sha, path), supersededTTL)
+			p.PExpire(ctx, cacheKey(m, "skill", sha, path), ttl)
 			if manifests[i] == nil {
 				continue
 			}
 			for _, f := range manifests[i].Files {
 				if !keep[f.SHA] {
-					p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), supersededTTL)
+					p.PExpire(ctx, tenantKey(m.TenantID, "blob", f.SHA), ttl)
 				}
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("cache supersede %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
+		return fmt.Errorf("cache expire %q: %w: %w", sha, storage.ErrRedisUnavailable, err)
 	}
 	return nil
 }
@@ -279,29 +260,44 @@ func (c *Cache) SetBlobs(ctx context.Context, tenantID string, blobs map[string]
 	return nil
 }
 
-// Lock takes the ingest of commit sha of m for ttl. It reports false when
-// another replica holds it.
-func (c *Cache) Lock(ctx context.Context, m *Marketplace, sha string, ttl time.Duration) (bool, error) {
-	key := cacheKey(m, "lock", sha)
-	ok, err := c.redis.Client().SetNX(ctx, key, "1", ttl).Result()
+// Lock serializes checks across replicas for the tenant whose heads share a budget.
+func (c *Cache) Lock(ctx context.Context, m *Marketplace, owner string, ttl time.Duration) (bool, error) {
+	key := tenantKey(m.TenantID, "ingest")
+	ok, err := c.redis.Client().SetNX(ctx, key, owner, ttl).Result()
 	if err != nil {
 		return false, fmt.Errorf("cache lock %q: %w: %w", key, storage.ErrRedisUnavailable, err)
 	}
 	return ok, nil
 }
 
-// Unlock releases the ingest of commit sha of m.
-func (c *Cache) Unlock(ctx context.Context, m *Marketplace, sha string) error {
-	if err := c.redis.Delete(ctx, cacheKey(m, "lock", sha)); err != nil {
-		return fmt.Errorf("cache unlock: %w: %w", storage.ErrRedisUnavailable, err)
-	}
-	return nil
+// Unlock releases only this check's lease, even if another replica has taken over.
+func (c *Cache) Unlock(ctx context.Context, m *Marketplace, owner string) error {
+	return c.writeOwned(ctx, m, owner, "unlock", nil)
 }
 
-// DropHead deletes the commit m serves.
-func (c *Cache) DropHead(ctx context.Context, m *Marketplace) error {
-	if err := c.redis.Delete(ctx, cacheKey(m, "head")); err != nil {
-		return fmt.Errorf("cache drop head: %w: %w", storage.ErrRedisUnavailable, err)
+// Check ownership in the same Redis operation as the write. A paused checker
+// must never replace a newer head, undo a revocation or free its successor's slot.
+const writeOwnedScript = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] == "unlock" then
+    redis.call("DEL", KEYS[1])
+elseif ARGV[2] == "publish" then
+    redis.call("SET", KEYS[2], ARGV[3])
+    redis.call("DEL", KEYS[3])
+else
+    if ARGV[2] == "revoke" then redis.call("DEL", KEYS[2]) end
+    redis.call("SET", KEYS[3], ARGV[3], "PX", ARGV[4])
+end
+return 1`
+
+func (c *Cache) writeOwned(ctx context.Context, m *Marketplace, owner, action string, data []byte) error {
+	keys := []string{tenantKey(m.TenantID, "ingest"), cacheKey(m, "head"), cacheKey(m, "failure")}
+	n, err := c.redis.Client().Eval(ctx, writeOwnedScript, keys, owner, action, data, c.failureTTL.Milliseconds()).Int64()
+	if err != nil {
+		return fmt.Errorf("cache %s: %w: %w", action, storage.ErrRedisUnavailable, err)
+	}
+	if n == 0 {
+		return fmt.Errorf("cache %s lost ingest lease: %w", action, storage.ErrRedisUnavailable)
 	}
 	return nil
 }
@@ -316,16 +312,17 @@ func (c *Cache) GetFailure(ctx context.Context, m *Marketplace) (crawlFailure, b
 }
 
 // SetFailure caches a failed crawl of m for the failure TTL.
-func (c *Cache) SetFailure(ctx context.Context, m *Marketplace, f crawlFailure) error {
+func (c *Cache) SetFailure(ctx context.Context, m *Marketplace, owner string, f crawlFailure) error {
 	key := cacheKey(m, "failure")
 	data, err := json.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("cache encode %q: %w", key, err)
 	}
-	if err := c.redis.Set(ctx, key, data, c.failureTTL); err != nil {
-		return fmt.Errorf("cache set %q: %w: %w", key, storage.ErrRedisUnavailable, err)
+	action := "failure"
+	if f.Credential || f.NotFound {
+		action = "revoke"
 	}
-	return nil
+	return c.writeOwned(ctx, m, owner, action, data)
 }
 
 // mget reads keys in one round trip. A missing key reads as "".

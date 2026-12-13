@@ -162,3 +162,26 @@ func TestPostgres_DeclaredBundles(t *testing.T) {
 		}
 	})
 }
+
+func TestPostgres_BundlesBySlug(t *testing.T) {
+	inRolledBackTx(t, func(ctx context.Context, r *BundlePostgres, _ *storage.Pool, tenant string) {
+		for _, slug := range []string{"a", "b", "c"} {
+			if _, err := r.CreateBundle(ctx, Bundle{TenantID: tenant, Slug: slug, Name: slug, Skills: []SkillRef{ref("skills/pdf")}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		slugs := []string{"c", "unknown", "a", "a"}
+		got, err := r.BundlesBySlug(ctx, tenant, slugs)
+		if err != nil || len(got) != 2 || got[0].Slug != "a" || got[1].Slug != "c" {
+			t.Fatalf("bundles = %+v, %v", got, err)
+		}
+		for _, q := range []struct {
+			tenant string
+			slugs  []string
+		}{{tenant, nil}, {tenant + "-other", slugs}} {
+			if rows, err := r.BundlesBySlug(ctx, q.tenant, q.slugs); err != nil || len(rows) != 0 {
+				t.Errorf("unexpected bundles: %+v, %v", rows, err)
+			}
+		}
+	})
+}

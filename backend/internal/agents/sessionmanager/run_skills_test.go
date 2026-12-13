@@ -330,7 +330,7 @@ func TestCopySkill_StaysInsideTheRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	if reason := copySkill(root, pdf, store); reason == "" {
+	if err := copySkill(root, pdf, store); err == nil {
 		t.Error("copySkill wrote through a symlink that leaves the root")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
@@ -405,5 +405,58 @@ func TestSkillStore_Sweep(t *testing.T) {
 	}
 	if _, err := os.Stat(store.blobPath(kept.Files[0])); err != nil {
 		t.Errorf("a recent file was swept: %v", err)
+	}
+}
+
+// A blob lost between prepare and copy fails the start, even after another
+// file of the same skill has already been copied.
+func TestACPRunner_CopyFailureStopsStart(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "first", "run.sh": "second"})
+	cfg := testACPConfig(newFakeACPAgent(t), &fakeACPProfile{})
+	cfg.Skills = []SessionSkill{pdf}
+	cfg.SkillStore = testStore(t, blobs)
+	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cfg.SkillStore.blobPath(pdf.Files[1])); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "run-1")
+	r := newACPRunner(cfg)
+	if err := r.Start(t.Context(), dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("start = %v, want a missing file", err)
+	}
+	if _, err := os.Stat(filepath.Join(runfs.SkillsDir(dir), skillsClaudeDir, "pdf")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("partial skill folder survived: %v", err)
+	}
+}
+
+func TestACPRunner_ResumeKeepsRunSkillsAfterStoreSweep(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "original"})
+	a := newFakeACPAgent(t)
+	a.caps = map[string]any{"loadSession": true}
+	cfg := testACPConfig(a, &fakeACPProfile{})
+	cfg.Skills = []SessionSkill{pdf}
+	cfg.SkillStore = testStore(t, blobs)
+	dir := filepath.Join(t.TempDir(), "run-1")
+	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writeRunSkills(dir, cfg.Skills, cfg.SkillStore); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cfg.SkillStore.blobPath(pdf.Files[0])); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ResumeSessionID = "previous"
+	r := newACPRunner(cfg)
+	if err := r.Start(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close() })
+	if got, err := os.ReadFile(filepath.Join(runfs.SkillsDir(dir), skillsClaudeDir, "pdf", "SKILL.md")); err != nil || string(got) != "original" {
+		t.Errorf("resumed skill = %q, %v", got, err)
 	}
 }

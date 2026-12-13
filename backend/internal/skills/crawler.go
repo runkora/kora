@@ -95,9 +95,6 @@ type Crawler struct {
 	// ingests bounds the crawls in flight across the process, so a Redis
 	// that lost every tenant does not start one crawl per Marketplace at once.
 	ingests *semaphore.Weighted
-	// tenantIngests holds each tenant's own crawl bound, so one tenant's
-	// crawls never hold every slot of ingests.
-	tenantIngests sync.Map
 }
 
 const (
@@ -105,8 +102,6 @@ const (
 	globalReads = 50
 	// globalIngests bounds the crawls in flight on one replica.
 	globalIngests = 4
-	// tenantIngestSlots bounds one tenant's crawls in flight on one replica.
-	tenantIngestSlots = 1
 	// ingestTimeout bounds the work of a crawl that holds a slot.
 	ingestTimeout = 2 * time.Minute
 )
@@ -116,23 +111,15 @@ func NewCrawler(github githubReader, limits Limits, logger logging.Logger) *Craw
 	return &Crawler{github: github, limits: limits, logger: logger, reads: semaphore.NewWeighted(globalReads), ingests: semaphore.NewWeighted(globalIngests)}
 }
 
-// slot waits for one of the tenant's crawl slots, then one of the process's,
-// and returns a context that ends ingestTimeout later and the release of both.
-func (c *Crawler) slot(ctx context.Context, tenantID string) (context.Context, func(), error) {
-	v, _ := c.tenantIngests.LoadOrStore(tenantID, semaphore.NewWeighted(tenantIngestSlots))
-	tenant := v.(*semaphore.Weighted)
-	if err := tenant.Acquire(ctx, 1); err != nil {
-		return nil, nil, err
-	}
+// slot limits active crawls on this replica. The service holds the tenant lease.
+func (c *Crawler) slot(ctx context.Context) (context.Context, func(), error) {
 	if err := c.ingests.Acquire(ctx, 1); err != nil {
-		tenant.Release(1)
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, ingestTimeout)
 	return ctx, func() {
 		cancel()
 		c.ingests.Release(1)
-		tenant.Release(1)
 	}, nil
 }
 
@@ -162,7 +149,7 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 	if err != nil {
 		return skillList{}, err
 	}
-	ctx, release, err := c.slot(ctx, m.TenantID)
+	ctx, release, err := c.slot(ctx)
 	if err != nil {
 		return skillList{}, err
 	}

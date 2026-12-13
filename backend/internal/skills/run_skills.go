@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
@@ -39,11 +40,7 @@ type RunSkillsResponse struct {
 }
 
 // RunBundle is one bundle a run starts with and the skills of it that resolved.
-type RunBundle struct {
-	Slug   string     `json:"slug"`
-	Name   string     `json:"name"`
-	Skills []SkillRef `json:"skills"`
-}
+type RunBundle = skillsclient.RunBundle
 
 // RunSkill is one skill a run starts with. Files is its manifest: each file of
 // the skill folder, SKILL.md first, with its size, mode and Git blob SHA. A
@@ -80,7 +77,7 @@ func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []s
 // a removed Marketplace and a skill the Marketplace no longer serves are left out.
 // Skills count against runSkillBytes in bundle then skill order.
 func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error) {
-	all, err := s.store.ListBundles(ctx, tenantID)
+	all, err := s.store.BundlesBySlug(ctx, tenantID, slugs)
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
@@ -203,18 +200,10 @@ func (s *Service) capRun(ctx context.Context, tenantID string, refs []SkillRef, 
 // starts with and, per skill of them, the commit and folder its manifest was
 // resolved at and the blob SHAs wanted. A skill may want no SHAs: the request
 // still checks the run may use it.
-type BlobsRequest struct {
-	Bundles []string    `json:"bundles"`
-	Skills  []BlobSkill `json:"skills"`
-}
+type BlobsRequest = skillsclient.BlobsRequest
 
 // BlobSkill names the files wanted of one skill by blob SHA.
-type BlobSkill struct {
-	Marketplace string   `json:"marketplace"`
-	Commit      string   `json:"commit"`
-	Path        string   `json:"path"`
-	SHAs        []string `json:"shas"`
-}
+type BlobSkill = skillsclient.BlobSkill
 
 // BlobsResponse maps each requested blob SHA to its content.
 type BlobsResponse struct {
@@ -232,11 +221,10 @@ var (
 )
 
 const (
-	// maxBlobSkills is the most skills one blob request names: a run's bundles
-	// hold at most this many.
-	maxBlobSkills = 500
+	// A run may need multiple requests.
+	maxBlobSkills = skillsclient.MaxBlobSkills
 	// maxBlobsBody bounds the body of a blob request.
-	maxBlobsBody = 1 << 20
+	maxBlobsBody = skillsclient.MaxBlobsBody
 )
 
 // checkBlobsRequest refuses a request past maxBlobSkills or the bundles one
@@ -350,7 +338,7 @@ func (s *BundleService) ServeBlobs(ctx context.Context, tenantID string, req Blo
 
 // checkHeld refuses a skill that no bundle req names holds.
 func (s *BundleService) checkHeld(ctx context.Context, tenantID string, req BlobsRequest) error {
-	all, err := s.store.ListBundles(ctx, tenantID)
+	all, err := s.store.BundlesBySlug(ctx, tenantID, req.Bundles)
 	if err != nil {
 		return err
 	}

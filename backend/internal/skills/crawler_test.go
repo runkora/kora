@@ -359,31 +359,55 @@ func (g slowTreeGitHub) GetTree(ctx context.Context, token, owner, repo, sha, et
 	return g.fakeGitHub.GetTree(ctx, token, owner, repo, sha, etag)
 }
 
-// A tenant whose crawl holds its slot makes its own next crawl wait, while
-// another tenant's crawl runs.
-func TestCrawl_TenantIngestSlots(t *testing.T) {
-	g := slowTreeGitHub{fakeGitHub: repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")}), entered: make(chan struct{}, 1), release: make(chan struct{})}
-	c := NewCrawler(g, testLimits, discard())
+// Replicas share a tenant budget. A second Marketplace must see the first
+// publication before it spends any bytes, while another tenant runs freely.
+func TestCrawl_TenantIngestAcrossReplicas(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	md := skillMD("a", "A.", "")
+	g := slowTreeGitHub{fakeGitHub: repo(map[string]string{"a/SKILL.md": md}), entered: make(chan struct{}, 1), release: make(chan struct{})}
 	slow := testMarketplace(t, "tenant-a", "slow")
 	slow.Repo = "slow"
-	done := make(chan error, 1)
-	go func() {
-		_, err := c.Crawl(context.Background(), slow, testSHA, newMemStore(), 0)
-		done <- err
-	}()
-	<-g.entered
-
-	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	if _, err := c.Crawl(waiting, testMarketplace(t, "tenant-a", "m"), testSHA, newMemStore(), 0); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("tenant-a's second crawl = %v, want it to wait for the slot", err)
+	fast := testMarketplace(t, "tenant-a", "fast")
+	other := testMarketplace(t, "tenant-b", "other")
+	store := newMemStore()
+	waiting := make(chan struct{}, 1)
+	store.lostLock = func() {
+		select {
+		case waiting <- struct{}{}:
+		default:
+		}
 	}
-	if _, err := c.Crawl(context.Background(), testMarketplace(t, "tenant-b", "m"), testSHA, newMemStore(), 0); err != nil {
-		t.Errorf("tenant-b's crawl = %v, want it to run while tenant-a waits", err)
+	replica := func() *Service {
+		return NewService(fakeRegistry{"tenant-a": {slow, fast}, "tenant-b": {other}}, store, NewCrawler(g, testLimits, discard()), time.Hour, int64(len(md)), discard())
+	}
+	start := func(s *Service, m *Marketplace) <-chan error {
+		done := make(chan error, 1)
+		go func() { _, err := s.serve(ctx, m); done <- err }()
+		return done
+	}
+	first := start(replica(), slow)
+	select {
+	case <-g.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	secondSvc := replica()
+	second := start(secondSvc, fast)
+	select {
+	case <-waiting:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := secondSvc.serve(ctx, other); err != nil {
+		t.Error(err)
 	}
 	close(g.release)
-	if err := <-done; err != nil {
+	if err := <-first; err != nil {
 		t.Fatal(err)
+	}
+	if err := <-second; !errors.Is(err, errTenantBudget) {
+		t.Errorf("second Marketplace = %v, want tenant budget rejection", err)
 	}
 }
 

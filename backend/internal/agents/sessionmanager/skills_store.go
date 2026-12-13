@@ -82,7 +82,7 @@ func (st *skillStore) holds(f SkillFile) bool {
 	return err == nil && gitblob.SHA(data) == f.SHA
 }
 
-// fetchFiles asks skills-service, in one call, for the files of skills the
+// fetchFiles asks skills-service for the files of skills the
 // store lacks, checks each against its blob SHA and writes it. The call names
 // every skill and its bundles even when the store holds all their files, so
 // skills-service checks at each run start that the run may use them.

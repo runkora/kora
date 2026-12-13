@@ -63,13 +63,14 @@ func writeRunSkills(workDir string, skills []SessionSkill, store *skillStore) ([
 	var skipped []skippedSkill
 	written := map[string]bool{}
 	for _, s := range skills {
-		reason := skillRejection(s, written)
-		if reason == "" {
-			reason = copySkill(root, s, store)
-		}
-		if reason != "" {
+		if reason := skillRejection(s, written); reason != "" {
 			skipped = append(skipped, skippedSkill{name: s.Name, reason: reason})
 			continue
+		}
+		// The run record lists every accepted manifest as delivered.
+		// A partial copy must fail the start before the harness sees it.
+		if err := copySkill(root, s, store); err != nil {
+			return nil, fmt.Errorf("write skill %q: %w", s.Name, err)
 		}
 		written[s.Name] = true
 	}
@@ -89,15 +90,15 @@ func skillRejection(s SessionSkill, written map[string]bool) string {
 }
 
 // copySkill copies every file of s from the store under its folder, through
-// root so no path leaves it, or returns why it could not. Each run gets its
+// root so no path leaves it. Each run gets its
 // own copy, so a run that changes a file changes only its own.
-func copySkill(root *os.Root, s SessionSkill, store *skillStore) string {
+func copySkill(root *os.Root, s SessionSkill, store *skillStore) error {
 	folder := filepath.Join(skillsClaudeDir, s.Name)
 	now := time.Now()
 	for _, f := range s.Files {
 		target := filepath.Join(folder, f.Path)
 		if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return errorReason(root.RemoveAll(folder), fmt.Errorf("create folder for %q: %w", f.Path, err))
+			return errors.Join(fmt.Errorf("create folder for %q: %w", f.Path, err), root.RemoveAll(folder))
 		}
 		src := store.blobPath(f)
 		data, err := os.ReadFile(src)
@@ -108,12 +109,12 @@ func copySkill(root *os.Root, s SessionSkill, store *skillStore) string {
 			err = root.WriteFile(target, data, fileMode(f))
 		}
 		if err != nil {
-			return errorReason(root.RemoveAll(folder), fmt.Errorf("copy %q: %w", f.Path, err))
+			return errors.Join(fmt.Errorf("copy %q: %w", f.Path, err), root.RemoveAll(folder))
 		}
 		// The time of the last copy keeps the file from the store's sweep.
 		_ = os.Chtimes(src, now, now)
 	}
-	return ""
+	return nil
 }
 
 // fileMode is the mode of a skill file in a run folder: its Marketplace mode.
@@ -122,9 +123,4 @@ func fileMode(f SkillFile) os.FileMode {
 		return 0o755
 	}
 	return 0o644
-}
-
-// errorReason joins a write failure with any failure to remove the partial folder.
-func errorReason(cleanup, err error) string {
-	return errors.Join(err, cleanup).Error()
 }
