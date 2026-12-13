@@ -68,6 +68,9 @@ type Config struct {
 		// EventsURL is the base URL of kora-events, whose internal stream carries
 		// the run changes the run list stream serves.
 		EventsURL string `yaml:"eventsURL"`
+		// SkillsServiceURL is the base URL of skills-service, which lists a
+		// tenant's skill bundles. When empty, bundle assignments are not checked.
+		SkillsServiceURL string `yaml:"skillsServiceURL"`
 	} `yaml:"platform"`
 
 	Policy PolicyConfig `yaml:"policy"`

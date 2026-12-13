@@ -322,6 +322,7 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 		Connectors:        connectorsOf(spec.Connectors),
 		MCPTools:          mcpTools,
 		Environments:      envs,
+		Bundles:           spec.Bundles,
 		MaxConcurrentRuns: int(spec.MaxConcurrentRuns),
 		IdleTimeoutSecs:   int(spec.IdleTimeoutSecs),
 		ModelID:           &modelID,
@@ -356,6 +357,7 @@ func agentUpdateRequest(id string, c CreateAgentTypeRequest) UpdateAgentTypeRequ
 		Connectors:   c.Connectors,
 		MCPTools:     c.MCPTools,
 		Environments: &c.Environments,
+		Bundles:      &c.Bundles,
 	}
 	if req.Guardrails == nil {
 		req.Guardrails = &Guardrails{}

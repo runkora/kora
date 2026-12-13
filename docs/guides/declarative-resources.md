@@ -103,6 +103,7 @@ spec:
 
 - `model`: the family and name of a `VirtualModel`.
 - `environments`: the `Environment` resources the agent can use. Mark one as the default.
+- `bundles`: up to 50 `SkillBundle` names. The agent keeps a name whose bundle does not exist yet, and reads leave it out until the bundle exists.
 - `mcpTools`: the tools the agent can call on each `MCPServer` in the tenant or system namespace, including the MCP server an [`Integration`](integrations.md) projects under its own name.
 - `identityMode`: fixed once the agent exists. To change it, delete and recreate the `Agent`.
 - `framework`: `claude-code` (default), `codex` or `opencode`.

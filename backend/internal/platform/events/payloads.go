@@ -154,6 +154,7 @@ type AgentPayload struct {
 	IdentityMode   string   `json:"identity_mode" doc:"Whether the agent acts for itself or for a person." enum:"identity_mode"`
 	EnvironmentIDs []string `json:"environment_ids" doc:"The environments the agent may run in."`
 	Connections    []string `json:"connections" doc:"The connections the agent uses."`
+	Bundles        []string `json:"bundles" doc:"The slugs of the skill bundles assigned to the agent."`
 }
 
 // EnvironmentPayload is an environment after the change, or before it for a delete.
