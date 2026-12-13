@@ -402,18 +402,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
-	// The files a run's skills need are fetched before the session exists, so
-	// a skills-service that fails sends kora-agents to retry the start. A
-	// bundle the agent may not use fails the start.
-	err := c.skills.prepare(ctx, req.RunID, req.Skills)
-	if errors.Is(err, skillsclient.ErrBundleForbidden) {
-		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-		return
-	}
-	if err != nil {
-		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the run's skill files could not be fetched", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	if !c.prepareSkills(ctx, w, &req) {
 		return
 	}
 	runner := newACPRunner(acpRunnerConfig{
@@ -451,6 +440,24 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusCreated, map[string]any{"run_id": req.RunID})
+}
+
+func (c *Controller) prepareSkills(ctx context.Context, w http.ResponseWriter, req *CreateSessionRequest) bool {
+	// The files a run's skills need are fetched before the session exists, so
+	// a skills-service that fails sends kora-agents to retry the start. A
+	// bundle the agent may not use fails the start.
+	err := c.skills.prepare(ctx, req.RunID, req.Skills)
+	if errors.Is(err, skillsclient.ErrBundleForbidden) {
+		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return false
+	}
+	if err != nil {
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the run's skill files could not be fetched", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		return false
+	}
+	return true
 }
 
 // profileFor is the ACP profile for the request's framework, the framework's
