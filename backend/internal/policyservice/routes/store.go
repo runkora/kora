@@ -108,27 +108,6 @@ func (s *Store) AllTenantRoutes() map[string][]RouteScope {
 	return result
 }
 
-// RouteTenantIDs returns the distinct tenant IDs that have at least one
-// tenant-scoped route registration (TenantID != "").
-// Used by the gateway bundle compiler to include tenants that have routes but
-// no grants, so requests to those routes return deny:invalid_token rather than
-// the misleading deny:no_route_match.
-func (s *Store) RouteTenantIDs() []string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	seen := make(map[string]struct{})
-	result := make([]string, 0)
-	for _, reg := range s.registrations {
-		if _, ok := seen[reg.TenantID]; reg.TenantID == "" || ok {
-			continue
-		}
-		seen[reg.TenantID] = struct{}{}
-		result = append(result, reg.TenantID)
-	}
-	return result
-}
-
 // RoutesForTenant returns the global route scopes (tenant_id == "") and the
 // route scopes registered for that tenant, kept apart so a global route can
 // take precedence. Both slices are non-nil so they marshal to JSON [] rather

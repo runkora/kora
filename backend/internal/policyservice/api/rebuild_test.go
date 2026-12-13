@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -393,6 +394,7 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 	routeRepo := newFakeRouteRepo(
 		&routes.Registration{Service: "gone", Routes: []routes.RouteScope{{PathPrefix: "/gone", Method: "GET", RequiredScope: "gone:read"}}},
 		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
+		&routes.Registration{Service: "custom", TenantID: "t9", Routes: []routes.RouteScope{{PathPrefix: "/custom", Method: "GET", RequiredScope: "thing:read"}}},
 	)
 	routeRepo.markStale("gone", "")
 	s := newReplica(t, g, routeRepo, nil, nil)
@@ -406,6 +408,14 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 	if len(global) != 1 || global[0].PathPrefix != "/live" {
 		t.Errorf("routes after prune = %+v, want only /live", global)
 	}
+	// This registration is the only source of t9. It must reach both bundles
+	// in the same rebuild that first loads it.
+	for _, doc := range []string{bundleFile(t, served(t, s, "t9").Data, "routes/data.json"), bundleFile(t, servedGateway(t, s).Data, "tenants/t9/routes/data.json")} {
+		if !strings.Contains(doc, "/custom") {
+			t.Errorf("missing tenant route in %s", doc)
+		}
+	}
+
 }
 
 // TestRebuild_RevokesLastGrantOfUnregisteredTenant covers a tenant outside the
@@ -734,11 +744,15 @@ func assertLogCounts(t *testing.T, out, during string, want []logWant) {
 type hangingGrants struct {
 	*sharedGrants
 	hangShared, hangT0 atomic.Bool
+	onSharedTimeout    func()
 }
 
 func (h *hangingGrants) ListDistinctTenants(ctx context.Context) ([]string, error) {
 	if h.hangShared.Load() {
 		<-ctx.Done()
+		if h.onSharedTimeout != nil {
+			h.onSharedTimeout()
+		}
 		return nil, ctx.Err()
 	}
 	return h.sharedGrants.ListDistinctTenants(ctx)
@@ -775,8 +789,12 @@ func TestRebuild_HungSharedReadFailsClosedPastTheLimit(t *testing.T) {
 		}
 	}
 
-	clock.advance(failClosedAfter + time.Second)
-	_ = s.bundleSrv.Rebuild(context.Background())
+	// Start inside the grace period. The blocked read crosses the limit.
+	clock.advance(failClosedAfter - time.Second)
+	table.onSharedTimeout = func() { clock.advance(2 * time.Second) }
+	if err := s.bundleSrv.Rebuild(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("rebuild err = %v, want the deadline", err)
+	}
 	for tid, principal := range map[string]string{"t0": "u0", "t1": "u1"} {
 		if gw := gatewayGrants(t, s, tid); strings.Contains(gw, principal) || !strings.Contains(gw, `"denied":true`) {
 			t.Errorf("%s is not denied in the gateway bundle past the limit: %s", tid, gw)
@@ -823,7 +841,11 @@ type slowGrants struct{ *sharedGrants }
 const readDelay = 20 * time.Millisecond
 
 func (s slowGrants) ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*grants.Grant, int, error) {
-	time.Sleep(readDelay)
+	select {
+	case <-time.After(readDelay):
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
 	return s.sharedGrants.ListByTenant(ctx, tenantID, limit, offset)
 }
 
@@ -831,14 +853,30 @@ func (s slowGrants) ListByTenant(ctx context.Context, tenantID string, limit, of
 // rebuild reads only part of the tenants before its deadline. The read order
 // rotates, so every tenant is read within a few rebuilds and none fails closed.
 func TestRebuild_SlowReadsReachEveryTenant(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		tenants int
+		timeout time.Duration
+	}{
+		{"unstarted reads", 40, 5 * readDelay},
+		// The fifth read starts before the deadline, but has only half the time it needs.
+		{"started but interrupted", 5, 3 * readDelay / 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { testSlowReads(t, tc.tenants, tc.timeout) })
+		})
+	}
+}
+
+func testSlowReads(t *testing.T, count int, timeout time.Duration) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	tenantIDs := make([]string, 40)
+	tenantIDs := make([]string, count)
 	for i := range tenantIDs {
-		tenantIDs[i] = fmt.Sprintf("t%02d", i)
+		tenantIDs[i] = fmt.Sprintf("t%d", i)
 		g.set(tenantIDs[i], humanGrant(tenantIDs[i], "u"+tenantIDs[i]))
 	}
 	clock := &testClock{now: time.Unix(1000, 0)}
-	s := newReplicaFrom(t, replica{grants: slowGrants{g}, routes: newFakeRouteRepo(), clock: clock, timeout: 5 * readDelay})
+	s := newReplicaFrom(t, replica{grants: slowGrants{g}, routes: newFakeRouteRepo(), clock: clock, timeout: timeout})
 	denied := func() []string {
 		var out []string
 		for _, tid := range tenantIDs {
@@ -854,7 +892,7 @@ func TestRebuild_SlowReadsReachEveryTenant(t *testing.T) {
 		t.Fatalf("first rebuild err = %v, want the deadline", err)
 	}
 	if len(denied()) == 0 {
-		t.Fatal("every read started before the deadline, so the test does not exercise unstarted reads")
+		t.Fatal("every read completed before the deadline, so the test does not exercise rotation")
 	}
 	clock.advance(30 * time.Second)
 	for tick := 1; len(denied()) > 0; tick++ {
@@ -997,6 +1035,31 @@ func (f *failingTenantList) ListDistinctTenants(ctx context.Context) ([]string, 
 		return nil, errGrantRead
 	}
 	return f.sharedGrants.ListDistinctTenants(ctx)
+}
+
+// A new route must not enter the gateway ahead of the other shared inputs.
+func TestRebuild_SharedReadFailureKeepsPublishedRoutes(t *testing.T) {
+	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+	table := &failingTenantList{failingTenantGrants: &failingTenantGrants{sharedGrants: g}}
+	s := newReplica(t, table, newFakeRouteRepo(), nil, nil)
+	rebuild(t, s)
+	tenant, gateway := served(t, s, "t1"), servedGateway(t, s)
+	rs := []routes.RouteScope{{PathPrefix: "/things", Method: "GET", RequiredScope: "thing:read"}}
+	if err := s.RegisterRoutesWithPrune(t.Context(), "things", "", rs, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	table.failing.Store(true)
+	if err := s.bundleSrv.Rebuild(t.Context()); !errors.Is(err, errGrantRead) {
+		t.Fatalf("rebuild err = %v, want the shared read error", err)
+	}
+	if !same(tenant, served(t, s, "t1")) || !same(gateway, servedGateway(t, s)) || len(s.routeStore.ListAll()) != 0 {
+		t.Fatal("partial shared read published the new route")
+	}
+	table.failing.Store(false)
+	rebuild(t, s)
+	if same(tenant, served(t, s, "t1")) || same(gateway, servedGateway(t, s)) {
+		t.Fatal("recovery did not publish the new route in both bundles")
+	}
 }
 
 // TestRebuild_SharedReadFailuresDoNotHoldOffTheLimit covers a failing tenant

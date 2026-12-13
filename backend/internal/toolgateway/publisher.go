@@ -19,22 +19,43 @@ package toolgateway
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
+type scopeRegistrar interface {
+	RegisterWithPrune(context.Context, string, []routescopes.RouteScope, []routescopes.ScopeDeclaration, bool) error
+}
+
 // Publisher publishes the mcp scope vocabulary from introspection snapshots.
 type Publisher struct {
 	registry     *Registry
 	introspector *Introspector
-	client       *routescopes.Client
+	client       scopeRegistrar
 	logger       logging.Logger
+
+	// Serialize registration calls so a late renewal cannot overwrite a newer
+	// publish. Introspection never takes this lock.
+	mu     sync.Mutex
+	scopes []routescopes.ScopeDeclaration
 }
 
 // NewPublisher constructs a Publisher.
-func NewPublisher(registry *Registry, introspector *Introspector, client *routescopes.Client, logger logging.Logger) *Publisher {
-	return &Publisher{registry: registry, introspector: introspector, client: client, logger: logger}
+func NewPublisher(registry *Registry, introspector *Introspector, client scopeRegistrar, logger logging.Logger) *Publisher {
+	return &Publisher{
+		registry: registry, introspector: introspector, client: client, logger: logger,
+		scopes: []routescopes.ScopeDeclaration{coarseScope()},
+	}
+}
+
+// Renew resends the latest completed discovery, or just the coarse gate during
+// startup. Only Publish has a fresh enough view of the registry to prune.
+func (p *Publisher) Renew(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.client.RegisterWithPrune(ctx, ServiceName, CoarseRoutes(), p.scopes, false)
 }
 
 // Publish builds the scope vocabulary from the current snapshots and registers
@@ -42,11 +63,8 @@ func NewPublisher(registry *Registry, introspector *Introspector, client *routes
 // mounted + every server seen-or-retained); otherwise the publish is
 // Upsert-only.
 //
-// One registration attempt per call: a failure (the identity service or the
-// policy service still starting) is returned to the
-// caller. The introspection cycle that drives Publish is itself the retry, so a
-// publish that fails is re-attempted on the next cycle rather than blocking
-// this one.
+// Keep the new declarations even when registration fails so the next
+// renewal can retry them without waiting for another discovery cycle.
 func (p *Publisher) Publish(ctx context.Context) error {
 	// One read of each source: see Registry.ServersAndLoaded.
 	servers, loaded := p.registry.ServersAndLoaded()
@@ -65,6 +83,9 @@ func (p *Publisher) Publish(ctx context.Context) error {
 	}
 
 	prune := loaded && AllSeenOrRetained(servers, snapshots)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.scopes = decls
 	if err := p.client.RegisterWithPrune(ctx, ServiceName, CoarseRoutes(), decls, prune); err != nil {
 		return fmt.Errorf("register mcp scopes: %w", err)
 	}

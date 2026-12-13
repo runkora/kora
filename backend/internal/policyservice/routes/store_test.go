@@ -70,7 +70,7 @@ func TestStore_KeepsTableOrder(t *testing.T) {
 	if want := []string{"/t1/a"}; !slices.Equal(prefixes(tenant), want) {
 		t.Errorf("tenant order = %v, want %v", prefixes(tenant), want)
 	}
-	if got := s.RouteTenantIDs(); !slices.Equal(got, []string{"t1"}) {
-		t.Errorf("RouteTenantIDs = %v, want [t1]", got)
+	if got := s.AllTenantRoutes(); len(got) != 1 || !slices.Equal(got["t1"], tenant) {
+		t.Errorf("AllTenantRoutes = %v, want only t1 with %v", got, tenant)
 	}
 }

@@ -162,17 +162,12 @@ export interface StatsResponse {
   };
 }
 
-/**
- * 'failing': the tenant's rebuilds fail and it serves its last good bundle.
- * 'denied': the failures passed the limit and its bundle denies every request.
- */
-export type BundleState = 'current' | 'failing' | 'denied';
-
 export interface TenantBundleStatus {
   tenant_id: string;
   /** The last successful compile. Absent for a tenant never compiled on the serving pod. */
   last_compiled_at?: string;
-  status: BundleState;
+  /** Current, failing or denied. Older pods can report stale during a rolling upgrade. */
+  status: string;
 }
 
 // ── Scopes Explain (policy-service) ──────────────────────────────────────────

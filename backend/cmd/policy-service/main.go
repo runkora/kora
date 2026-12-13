@@ -145,7 +145,7 @@ func realMain() error {
 	declaredController := declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindPolicyRoles: api.NewRoleApplier(svc),
 	}).WithEvents(pool)
-	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController)
+	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController, readiness{logger: logger, published: func() bool { return compiler.GetGateway() != nil }})
 
 	// The in-app authorization API (check, query, scopes, explain, simulate)
 	// listens on its own port, so a network policy can admit tenant and sandbox

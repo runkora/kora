@@ -181,3 +181,24 @@ func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
 		t.Errorf("check on the API server = %d, want it not served", got)
 	}
 }
+
+func TestReadinessWaitsForFirstPublication(t *testing.T) {
+	ctx := t.Context()
+	logger := logging.NewLogger()
+	metrics := &platformmetrics.Bootstrap{}
+	var published bool
+	server := initServer(ctx, logger, metrics, 0, "/api/v1", readiness{logger: logger, published: func() bool { return published }})
+	live := initServer(ctx, logger, metrics, 0, "/v1")
+	check := func(s *http.Server, want int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+		if rec.Code != want {
+			t.Fatalf("health status %d, want %d", rec.Code, want)
+		}
+	}
+	check(server, 503)
+	check(live, 200)
+	published = true
+	check(server, 200)
+}

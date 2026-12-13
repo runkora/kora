@@ -29,7 +29,6 @@ import { APP_ROUTES } from '@runkora/lib/routing';
 import { fmtDate, fmtDateTime } from '@runkora/utils';
 import Link from 'next/link';
 import type {
-  BundleState,
   Grant,
   RoleEntry,
   RouteRegistration,
@@ -40,20 +39,28 @@ import type {
 import { PrincipalBadge, principalLabel, ScopeChipList } from '@runkora/components';
 import { QuickLinkCard } from './quick-link-card';
 
-const STATE_VARIANT = { current: 'healthy', failing: 'degraded', denied: 'error' } as const;
-
-const HEADER_BADGE = {
-  current: { variant: STATE_VARIANT.current, label: 'Bundles Current' },
-  failing: { variant: STATE_VARIANT.failing, label: 'Bundle Failing' },
-  denied: { variant: STATE_VARIANT.denied, label: 'Bundle Denied' },
+const BUNDLE_BADGE = {
+  current: { variant: 'healthy', label: 'Bundles Current' },
+  failing: { variant: 'degraded', label: 'Bundle Failing' },
+  denied: { variant: 'error', label: 'Bundle Denied' },
+  stale: { variant: 'degraded', label: 'Bundle Stale' },
+  unknown: { variant: 'degraded', label: 'Bundle Status Unknown' },
   none: { variant: 'outline', label: 'No Bundles' },
 } as const;
 
-/** The header shows the worst state of any tenant's bundle. */
-function worstBundleState(tenants: TenantBundleStatus[]): BundleState | 'none' {
-  if (tenants.length === 0) return 'none';
-  const order: BundleState[] = ['denied', 'failing', 'current'];
-  return order.find((state) => tenants.some((t) => t.status === state)) ?? 'current';
+const PROBLEM_STATES = ['denied', 'failing', 'stale'] as const;
+
+function bundleBadge(status: string) {
+  if (status === 'current') return BUNDLE_BADGE.current;
+  return BUNDLE_BADGE[PROBLEM_STATES.find((state) => state === status) ?? 'unknown'];
+}
+
+/** Only report healthy when every listed tenant reports current. */
+function bundleHeader(tenants: TenantBundleStatus[]) {
+  if (!tenants.length) return BUNDLE_BADGE.none;
+  if (tenants.every((t) => t.status === 'current')) return BUNDLE_BADGE.current;
+  const worst = PROBLEM_STATES.find((state) => tenants.some((t) => t.status === state));
+  return BUNDLE_BADGE[worst ?? 'unknown'];
 }
 
 /** The ring and its legend read best with the biggest part first. */
@@ -100,7 +107,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
     );
   }
 
-  const header = HEADER_BADGE[worstBundleState(stats.bundles.tenants)];
+  const header = bundleHeader(stats.bundles.tenants);
 
   return (
     <Stack direction="vertical" gap="comfortable">
@@ -247,7 +254,7 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                         <Text size="caption" color="subtle">
                           {tenant.last_compiled_at ? fmtDateTime(tenant.last_compiled_at) : 'never'}
                         </Text>
-                        <Badge variant={STATE_VARIANT[tenant.status]} size="sm">
+                        <Badge variant={bundleBadge(tenant.status).variant} size="sm">
                           {tenant.status}
                         </Badge>
                       </Stack>

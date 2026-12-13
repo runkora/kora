@@ -5,15 +5,18 @@ import (
 	"strings"
 	"testing"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
 
 // policyServiceRender holds the rendered policy-service objects that the replica count and the second port shape.
 type policyServiceRender struct {
-	pdbRendered  bool
-	minAvailable int
-	servicePorts []int32
+	pdbRendered   bool
+	minAvailable  int
+	servicePorts  []int32
+	readinessPort int32
+	livenessPort  int32
 }
 
 func renderPolicyService(t *testing.T, values string) policyServiceRender {
@@ -37,9 +40,20 @@ func renderPolicyService(t *testing.T, values string) policyServiceRender {
 		switch obj.Kind {
 		case "PodDisruptionBudget":
 			got.pdbRendered, got.minAvailable = true, obj.Spec.MinAvailable
+		case "Deployment":
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range dep.Spec.Template.Spec.Containers {
+				if c.Name == "kora-policy-service" {
+					got.readinessPort = c.ReadinessProbe.HTTPGet.Port.IntVal
+					got.livenessPort = c.LivenessProbe.HTTPGet.Port.IntVal
+				}
+			}
 		case "Service":
 			for _, p := range obj.Spec.Ports {
-				got.servicePorts = append(got.servicePorts, p.TargetPort.IntVal)
+				got.servicePorts = append(got.servicePorts, p.Port)
 			}
 		}
 	}
@@ -67,9 +81,12 @@ func TestChartPolicyServiceReplicas(t *testing.T) {
 			if tt.wantPDB && got.minAvailable != 1 {
 				t.Errorf("minAvailable = %d, want 1", got.minAvailable)
 			}
-			for _, port := range []int32{8083, 8084} {
+			if got.readinessPort != 8083 || got.livenessPort != 8084 {
+				t.Errorf("readiness port %d, liveness port %d", got.readinessPort, got.livenessPort)
+			}
+			for _, port := range []int32{80, 8084} {
 				if !slices.Contains(got.servicePorts, port) {
-					t.Errorf("Service target ports = %v, want %d", got.servicePorts, port)
+					t.Errorf("Service ports = %v, want %d", got.servicePorts, port)
 				}
 			}
 		})

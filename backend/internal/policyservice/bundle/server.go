@@ -180,7 +180,7 @@ func NewServer(compiler *Compiler, grantRepo grantReader, vocabRepo vocabularyRe
 // knownTenantIDs unions every tenant source: the registry, tenants with
 // grants, and tenants with registered routes. A registered tenant with no
 // rows is still a tenant; its reserved roles must reach the gateway bundle.
-func (s *Server) knownTenantIDs(ctx context.Context) ([]string, error) {
+func (s *Server) knownTenantIDs(ctx context.Context, regs []*routes.Registration) ([]string, error) {
 	registered := s.tenants.TenantIDs()
 	// An unreadable registry with no last good contents would drop tenants that have no rows.
 	if err := s.tenants.Err(); err != nil && !s.tenants.Loaded() {
@@ -197,8 +197,10 @@ func (s *Server) knownTenantIDs(ctx context.Context) ([]string, error) {
 	for _, tid := range grantTenantIDs {
 		set[tid] = struct{}{}
 	}
-	for _, tid := range s.compiler.RouteTenantIDs() {
-		set[tid] = struct{}{}
+	for _, reg := range regs {
+		if reg.TenantID != "" {
+			set[reg.TenantID] = struct{}{}
+		}
 	}
 	return slices.Sorted(maps.Keys(set)), nil
 }
@@ -251,7 +253,7 @@ type tenantInputs struct {
 // no successful compile on this pod gets the same at once. Up to
 // tenantReadConcurrency tenants are read at once under the rebuild's deadline.
 // A hung read holds one worker and fails its own tenant. A tenant whose read
-// has not started by the deadline fails too, and the next rebuild reads it first.
+// has not started by the deadline fails too. The next rebuild rotates the order.
 //
 // A failed route table, tenant list or vocabulary read compiles no tenant
 // bundle. The limit is still checked on that tick, from the last good tenant
@@ -261,8 +263,6 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	defer s.rebuildMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, s.timing.Timeout)
 	defer cancel()
-	now := s.timing.Now()
-
 	known, vocab, err := s.readShared(ctx)
 	s.logStreak(ctx, stepSubject(stepSharedRead), err)
 	if err != nil && !s.built.Load() {
@@ -282,6 +282,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		reads := s.readTenants(ctx, tenantIDs)
 		for i, tid := range tenantIDs {
 			tenantErr := s.compileTenant(tid, reads[i], vocab)
+			now := s.timing.Now()
 			s.logStreak(ctx, tenantSubject(tid), tenantErr, s.servingOnFailure(tid, now))
 			if tenantErr != nil {
 				errs = append(errs, tenantErr)
@@ -290,7 +291,7 @@ func (s *Server) Rebuild(ctx context.Context) error {
 			s.lastCompiled[tid] = now
 		}
 	}
-	compileErr := errors.Join(s.failClosedAndBuildGateway(ctx, now, tenantIDs, known, vocab)...)
+	compileErr := errors.Join(s.failClosedAndBuildGateway(ctx, s.timing.Now(), tenantIDs, known, vocab)...)
 	s.logStreak(ctx, stepSubject("deny-all and gateway compile"), compileErr)
 	s.publishStatuses(tenantIDs)
 	return errors.Join(append(errs, compileErr)...)
@@ -300,14 +301,12 @@ func (s *Server) Rebuild(ctx context.Context) error {
 type tenantRead struct {
 	in  tenantInputs
 	err error
-	// unstarted marks a read the deadline cut off before it began.
-	unstarted bool
+	// cutOff marks a read interrupted or prevented by the rebuild deadline.
+	cutOff bool
 }
 
 // readTenants reads every tenant's rows with a bounded number of reads at once.
-// The result is in the order of tenantIDs. The reads start at readStart and
-// wrap, and the next rebuild starts at the first read this one did not begin.
-// Under a slow database every tenant is then read within a few rebuilds.
+// The result is in the order of tenantIDs. The reads start at readStart and wrap.
 func (s *Server) readTenants(ctx context.Context, tenantIDs []string) []tenantRead {
 	n := len(tenantIDs)
 	reads := make([]tenantRead, n)
@@ -322,16 +321,20 @@ func (s *Server) readTenants(ctx context.Context, tenantIDs []string) []tenantRe
 		g.Go(func() error {
 			// A read that starts after the deadline fails, whatever the repositories do with a done context.
 			if err := ctx.Err(); err != nil {
-				reads[i] = tenantRead{err: fmt.Errorf("read tenant %s: %w", tenantIDs[i], err), unstarted: true}
+				reads[i] = tenantRead{err: fmt.Errorf("read tenant %s: %w", tenantIDs[i], err), cutOff: true}
 				return nil
 			}
 			reads[i].in, reads[i].err = s.readTenant(ctx, tenantIDs[i])
+			reads[i].cutOff = reads[i].err != nil && ctx.Err() != nil
 			return nil
 		})
 	}
 	_ = g.Wait() // Each read's error is in its result.
-	for j := range n {
-		if i := (start + j) % n; reads[i].unstarted {
+	// Give the first interrupted or unstarted queued read a full turn next
+	// time. The first workers already had the full timeout, so a hung read
+	// among them must not keep the queue in the same order.
+	for j := tenantReadConcurrency; j < n; j++ {
+		if i := (start + j) % n; reads[i].cutOff {
 			s.readStart = i
 			break
 		}
@@ -472,8 +475,7 @@ func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeE
 	if err != nil {
 		return nil, nil, fmt.Errorf("load route registrations: %w", err)
 	}
-	s.compiler.routes.Replace(regs)
-	known, err := s.knownTenantIDs(ctx)
+	known, err := s.knownTenantIDs(ctx, regs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -481,6 +483,8 @@ func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeE
 	if err != nil {
 		return nil, nil, fmt.Errorf("list vocabulary: %w", err)
 	}
+	// Only a complete shared read may replace the snapshot used by the gateway.
+	s.compiler.routes.Replace(regs)
 	return known, vocab, nil
 }
 
