@@ -80,8 +80,8 @@ func productionPoolConfig(t *testing.T) *pgxpool.Config {
 
 func TestProductionPostgresPoolDefaults(t *testing.T) {
 	pool := productionPoolConfig(t)
-	if pool.MinConns != 1 || pool.MaxConns != 25 || pool.MaxConnIdleTime != 30*time.Minute {
-		t.Fatalf("production pool min=%d max=%d idle=%v, want 1, 25, 30m", pool.MinConns, pool.MaxConns, pool.MaxConnIdleTime)
+	if pool.MinConns != 1 || pool.MaxConns != 25 || pool.MaxConnIdleTime != 5*time.Minute {
+		t.Fatalf("production pool min=%d max=%d idle=%v, want 1, 25, 5m", pool.MinConns, pool.MaxConns, pool.MaxConnIdleTime)
 	}
 }
 

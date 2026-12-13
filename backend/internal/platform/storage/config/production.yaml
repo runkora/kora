@@ -9,7 +9,7 @@ postgres:
   maxConnections: 25
   minConnections: 1
   maxConnLifetimeMinutes: 60
-  maxConnIdleTimeMinutes: 30
+  maxConnIdleTimeMinutes: 5
   healthCheckPeriodSeconds: 60
   connectTimeoutSeconds: 5
   captureQueryText: false  # SECURITY: Disable SQL capture (prevents PII/schema exposure)
