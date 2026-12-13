@@ -1224,3 +1224,26 @@ func TestRebuild_AllowRenewalAfterRouteTableOutage(t *testing.T) {
 		t.Fatal("pruning never resumed")
 	}
 }
+
+// A read-only database can still serve the old table for longer than the TTL.
+func TestRebuild_QuietRegistryWaitsForRenewals(t *testing.T) {
+	clock := &testClock{now: time.Now()}
+	live := &routes.Registration{Service: "live"}
+	table := newFakeRouteRepo(live)
+	s := newReplica(t, &sharedGrants{rows: map[string][]*grants.Grant{}}, table, nil, clock)
+	rebuild(t, s)
+	clock.advance(2 * bundle.RouteRegistrationTTL)
+	rebuild(t, s)
+	table.markStale("live", "")
+	// A different publisher renews first when writes resume.
+	if _, err := table.Upsert(t.Context(), &routes.Registration{Service: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	table.rows[[2]string{"first", ""}].RegisteredAt = clock.Now()
+	rebuild(t, s)
+	clock.advance(30 * time.Second)
+	rebuild(t, s)
+	if len(s.routeStore.ListAll()) != 2 {
+		t.Fatal("pruned the second publisher before its next renewal")
+	}
+}

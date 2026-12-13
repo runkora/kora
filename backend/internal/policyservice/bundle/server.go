@@ -469,21 +469,43 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 	return errs
 }
 
-// readShared loads the route table and reads the tenant list and the vocabulary
-// that every tenant's bundles are compiled from.
-func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeEntry, error) {
-	// After startup or a database outage the first renewal can move the
-	// expiry cutoff past every other service. Give each publisher two turns.
+// After a global outage the first renewal can move the expiry cutoff past
+// every other service. Give each publisher two turns before pruning again.
+func (s *Server) loadRoutes(ctx context.Context) ([]*routes.Registration, error) {
 	if !s.pruneAfter.IsZero() && !s.timing.Now().Before(s.pruneAfter) {
-		s.logStreak(ctx, stepSubject("delete stale route registrations"), s.routeTable.DeleteStale(ctx, RouteRegistrationTTL))
+		err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL)
+		s.logStreak(ctx, stepSubject("delete stale route registrations"), err)
+		if err != nil {
+			s.pruneAfter = time.Time{}
+		}
 	}
 	regs, err := s.routeTable.List(ctx)
 	if err != nil {
 		s.pruneAfter = time.Time{}
-		return nil, nil, fmt.Errorf("load route registrations: %w", err)
+		return nil, fmt.Errorf("load route registrations: %w", err)
 	}
-	if s.pruneAfter.IsZero() {
-		s.pruneAfter = s.timing.Now().Add(2 * routescopes.RenewalInterval)
+
+	// Reads can succeed throughout a read-only outage. A quiet registry
+	// must not run down the grace period before writes resume.
+	now := s.timing.Now()
+	const grace = 2 * routescopes.RenewalInterval
+	active := slices.ContainsFunc(regs, func(r *routes.Registration) bool {
+		return now.Sub(r.RegisteredAt) < grace
+	})
+	if !active {
+		s.pruneAfter = time.Time{}
+	} else if s.pruneAfter.IsZero() {
+		s.pruneAfter = now.Add(grace)
+	}
+	return regs, nil
+}
+
+// readShared loads the route table and reads the tenant list and the vocabulary
+// that every tenant's bundles are compiled from.
+func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeEntry, error) {
+	regs, err := s.loadRoutes(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	known, err := s.knownTenantIDs(ctx, regs)
 	if err != nil {
