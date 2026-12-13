@@ -1,9 +1,9 @@
-// RSC: loads the Marketplaces and the page of skills the URL names.
+// RSC: loads the Marketplaces, the page of skills the URL names and the tenant's bundles.
 
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { getPreferences } from '../_preferences/preferences-server';
-import { loadMarketplaces, loadSkills } from './_services/skills-server';
+import { loadBundles, loadMarketplaces, loadSkills } from './_services/skills-server';
 import { SkillsShell } from './_components/skills-shell';
 import { toBrowse } from './_types';
 
@@ -12,23 +12,28 @@ interface SkillsPageProps {
 }
 
 export default async function SkillsIndexPage({ searchParams }: SkillsPageProps) {
-  const browse = toBrowse(await searchParams);
+  const query = await searchParams;
+  const browse = toBrowse(query);
   const empty = { marketplaces: [], browse, skills: [], total: 0, failures: [] };
   const session = await getSession();
 
   if (!isSessionValid(session)) {
+    const expired = { status: 401, message: loadErrorMessage(401, 'Skills') };
     return (
       <SkillsShell
         initialOverview={empty}
-        initialError={{ status: 401, message: loadErrorMessage(401, 'Skills') }}
+        initialError={expired}
+        initialBundles={[]}
+        initialBundlesError={expired}
       />
     );
   }
 
   const { skills: preferences } = await getPreferences(session.accessToken);
-  const [marketplaces, page] = await Promise.all([
+  const [marketplaces, page, bundles] = await Promise.all([
     loadMarketplaces(session.accessToken),
     loadSkills(session.accessToken, browse, preferences.favouriteSkills),
+    loadBundles(session.accessToken),
   ]);
   // With no Marketplaces the page shows that, not the skills request's failure.
   const listed = marketplaces.ok && marketplaces.data.length > 0;
@@ -44,6 +49,8 @@ export default async function SkillsIndexPage({ searchParams }: SkillsPageProps)
         failures: page.ok ? (page.data.failures ?? []) : [],
       }}
       initialError={failed && { status: failed.status, message: failed.message }}
+      initialBundles={bundles.ok ? bundles.data : []}
+      initialBundlesError={bundles.ok ? null : { status: bundles.status, message: bundles.message }}
     />
   );
 }

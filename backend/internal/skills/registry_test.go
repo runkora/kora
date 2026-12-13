@@ -215,6 +215,18 @@ func TestRegistry_SkipsAnEntryWithoutOrigin(t *testing.T) {
 	}
 }
 
+// The slug the dashboard's bundle pages use is not served as a Marketplace.
+func TestRegistry_SkipsTheReservedSlug(t *testing.T) {
+	sources, keysDir := writeRegistryFiles(t, t.TempDir(), registryFile("ok", ReservedMarketplaceSlug), nil)
+	r, err := NewRegistry(context.Background(), sources, keysDir, &fakeMinter{}, discard())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Marketplaces("example"); len(got) != 1 || got[0].Slug != "ok" {
+		t.Errorf("Marketplaces = %+v, want only ok", got)
+	}
+}
+
 // An origin change on reload is served at once.
 func TestRegistry_ReloadPicksUpOrigin(t *testing.T) {
 	ctx := context.Background()

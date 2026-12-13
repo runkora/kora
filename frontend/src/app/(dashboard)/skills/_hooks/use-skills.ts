@@ -12,6 +12,7 @@ import {
   toggleFavouriteKey,
   toBrowse,
   toSearch,
+  toTab,
   type SkillsBrowse,
   type SkillsLoadError,
   type SkillsOverview,
@@ -43,7 +44,8 @@ export interface SkillsStateShape {
   retry(): void;
 }
 
-const SEARCH_DEBOUNCE_MS = 300;
+/** How long a search waits after the last keystroke; the bundle wizard's catalog search uses it too. */
+export const SEARCH_DEBOUNCE_MS = 300;
 
 /** The browse values in the address bar, or null during the server render and off the overview. */
 function browseFromLocation(): SkillsBrowse | null {
@@ -117,7 +119,8 @@ export function useSkills(
 
   const load = useCallback(
     (next: SkillsBrowse) => {
-      window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(next)}`);
+      const tab = toTab(new URLSearchParams(window.location.search).get('tab'));
+      window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(next, tab)}`);
       setBrowse(next);
       setStatus('loading');
       setError(null);

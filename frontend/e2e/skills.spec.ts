@@ -77,8 +77,9 @@ test('a favourited skill shows in the Favourites view', async ({ page, context }
 
   // The server render reads the stored favourites: a reload proves they were saved.
   await page.reload();
-  await expect(page.getByText('1 skill', { exact: true })).toBeVisible();
-  await expect(page.getByText('Linter', { exact: true })).toBeVisible();
+  const catalog = page.getByRole('tabpanel', { name: 'Catalog' });
+  await expect(catalog.getByText('1 skill', { exact: true })).toBeVisible();
+  await expect(catalog.getByText('Linter', { exact: true })).toBeVisible();
 });
 
 test('an unavailable Marketplace says so and offers a retry', async ({ page }) => {
@@ -96,11 +97,15 @@ test('a skill page renders SKILL.md, loads another file on click and names its s
 
   await expect(page.getByRole('heading', { name: 'PDF Processing Guide' })).toBeVisible();
   await expect(page.getByText('Use pdf when the job needs it.')).toBeVisible();
+  // The Details card names the source: repository, commit and folder.
+  await expect(page.getByRole('link', { name: TEAM.repository })).toBeVisible();
+  await expect(page.getByText(TEAM.commit!.slice(0, 7), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'skills/pdf' })).toHaveAttribute(
     'href',
     `https://github.com/${TEAM.repository}/tree/${TEAM.commit}/skills/pdf`,
   );
 
+  await page.getByRole('tab', { name: 'Files' }).click();
   await page.getByRole('button', { name: 'reference folder' }).click();
   await page.getByRole('button', { name: /notes\.md/ }).click();
   await expect(page.getByText('Notes for pdf.')).toBeVisible();
@@ -120,4 +125,24 @@ test('a skill whose folder needs encoding opens from its row', async ({ page }) 
   );
   // The first visit compiles the skill route in the dev server, which can take a while.
   await expect(page.getByRole('heading', { name: 'Café notes' })).toBeVisible({ timeout: 20_000 });
+});
+
+test('a created bundle and its picked skill survive a server reload', async ({ page, context }) => {
+  await context.clearCookies();
+  await injectSessionCookie(context, `bundles-${Date.now()}`);
+  await page.route('**/api/auth/session', (route) =>
+    route.fulfill({ json: { permissions: { scopes: ['skills:read', 'skills:bundles:write'] } } }),
+  );
+  await page.goto('/skills?tab=bundles');
+  await page.getByRole('button', { name: 'New bundle' }).click();
+  await page.getByPlaceholder('Report writing').fill('Team reports');
+  const next = page.getByRole('button', { name: /Continue/ });
+  await next.click();
+  await page.getByRole('button', { name: 'Add PDF Processing Guide' }).click();
+  await next.click();
+  await page.getByRole('button', { name: 'Create bundle' }).click();
+  await expect(page).toHaveURL('/skills/bundles/team-reports', { timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Team reports' })).toBeVisible();
+  await expect(page.getByRole('row', { name: 'Open PDF Processing Guide' })).toBeVisible();
 });

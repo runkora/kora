@@ -11,6 +11,7 @@ vi.mock('@runkora/server/session', () => ({ getSession: vi.fn(), isSessionValid:
 vi.mock('../../_services/skills-server', () => ({
   loadSkill: vi.fn(),
   loadMarketplaces: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+  loadBundles: vi.fn().mockResolvedValue({ ok: true, data: [] }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 

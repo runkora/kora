@@ -9,6 +9,7 @@ const port = Number(process.env.PLAYWRIGHT_SKILLS_PORT ?? '3101');
 const unavailable = { code: 'marketplace_unavailable', message: UNAVAILABLE_MESSAGE };
 // One preferences document per session token, as identity keeps one per user.
 const preferences = new Map();
+const bundlesBySession = new Map();
 
 createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -32,6 +33,51 @@ createServer((req, res) => {
   }
   if (!url.pathname.startsWith('/v1/')) return json(404, { code: 'not_found' });
   if (url.pathname === '/v1/marketplaces') return json(200, { marketplaces: MARKETPLACES });
+  // Keep writes isolated between parallel browser tests and across RSC reloads.
+  if (url.pathname === '/v1/bundles' || url.pathname.startsWith('/v1/bundles/')) {
+    const session = req.headers.authorization;
+    const bundles = bundlesBySession.get(session) ?? new Map();
+    if (url.pathname !== '/v1/bundles') {
+      const saved = bundles.get(url.pathname.slice('/v1/bundles/'.length));
+      return saved
+        ? json(200, saved)
+        : json(404, { code: 'not_found', message: 'Bundle not found.' });
+    }
+    if (req.method === 'GET') return json(200, { bundles: [...bundles.values()] });
+    if (req.method !== 'POST') return json(405, {});
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      const { slug, name, description, skills } = JSON.parse(body);
+      const entries = skills.map(({ marketplace, path }) =>
+        SKILLS.find(({ summary }) => summary.marketplace === marketplace && summary.path === path),
+      );
+      if (!entries.length || entries.includes(undefined))
+        return json(400, { code: 'invalid_request' });
+      const now = new Date().toISOString();
+      const bundle = {
+        id: slug,
+        slug,
+        name,
+        description,
+        source: 'api',
+        createdAt: now,
+        updatedAt: now,
+        skills: entries.map(({ summary, detail }) => ({
+          marketplace: summary.marketplace,
+          path: summary.path,
+          skill: summary,
+          repository: detail.repository,
+          ref: detail.ref,
+          commit: detail.commit,
+        })),
+      };
+      bundles.set(slug, bundle);
+      bundlesBySession.set(session, bundles);
+      json(201, bundle);
+    });
+    return;
+  }
 
   if (url.pathname === '/v1/marketplaces/skills') {
     const slug = url.searchParams.get('marketplace') ?? '';

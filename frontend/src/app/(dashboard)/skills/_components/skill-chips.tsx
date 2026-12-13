@@ -76,7 +76,7 @@ export function clampLines(lines: number) {
 }
 
 /** The skill page's absolute address, without browse values, for sharing. */
-export function skillUrl(skill: { marketplace: string; path: string }): string {
+function skillUrl(skill: { marketplace: string; path: string }): string {
   const route = APP_ROUTES.skills.skill(skill.marketplace, skill.path);
   // Only read on click; the server render never copies.
   return typeof window === 'undefined' ? route : `${window.location.origin}${route}`;
