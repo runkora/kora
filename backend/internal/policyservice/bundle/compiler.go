@@ -401,6 +401,8 @@ type CachedBundle struct {
 	Data       []byte
 	Revision   string
 	CompiledAt time.Time
+	// hasPolicyRoutes belongs to the published gateway snapshot, not the next rebuild.
+	hasPolicyRoutes bool
 }
 
 // NewCompiler creates a Compiler with an empty cache.
@@ -459,6 +461,12 @@ func (c *Compiler) Get(tenantID string) *CachedBundle {
 	return c.bundles[tenantID]
 }
 
+func (c *Compiler) evict(tenantID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.bundles, tenantID)
+}
+
 // CachedTenantIDs returns the tenants with a cached bundle, in no particular order.
 func (c *Compiler) CachedTenantIDs() []string {
 	c.mu.RLock()
@@ -471,6 +479,13 @@ func (c *Compiler) GetGateway() *CachedBundle {
 	c.gatewayMu.RLock()
 	defer c.gatewayMu.RUnlock()
 	return c.gatewayBundle
+}
+
+// GatewayReady waits for the in-process publisher. External publishers
+// need a ready endpoint before they can register their own routes.
+func (c *Compiler) GatewayReady() bool {
+	gateway := c.GetGateway()
+	return gateway != nil && gateway.hasPolicyRoutes
 }
 
 // CompileGateway builds the cross-tenant OPA gateway bundle. The bundle
@@ -497,6 +512,9 @@ func (c *Compiler) CompileGateway(
 	}
 
 	cached := &CachedBundle{
+		hasPolicyRoutes: slices.ContainsFunc(c.routes.ListAll(), func(reg *routes.Registration) bool {
+			return reg.Service == "policy-service" && reg.TenantID == "" && len(reg.Routes) > 0
+		}),
 		Data:       data,
 		Revision:   revision,
 		CompiledAt: time.Now().UTC(),

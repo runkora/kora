@@ -4,11 +4,10 @@ import (
 	"context"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/runkora/kora/backend/internal/platform/storage"
@@ -16,51 +15,49 @@ import (
 
 // Postgres integration tests for the route registration table. They run only
 // when KORA_TEST_DB_URL points at a migrated database; otherwise they skip.
-func testRepo(t *testing.T) (*PostgresRepository, *pgxpool.Pool, string) {
+func testRepo(t *testing.T) (*PostgresRepository, *pgxpool.Pool) {
 	t.Helper()
 	dsn := os.Getenv("KORA_TEST_DB_URL")
 	if dsn == "" {
 		t.Skip("set KORA_TEST_DB_URL to run route registration Postgres integration tests")
 	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse database URL: %v", err)
+	}
+	// DeleteStale uses the newest renewal across the whole table. Give each
+	// test one session and shadow the migrated table on every connection.
+	cfg.MaxConns = 1
+	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `
+			CREATE TEMP TABLE policy_route_registrations
+			(LIKE policy_route_registrations INCLUDING ALL);
+			SET search_path TO pg_temp`)
+		return err
+	}
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		t.Skipf("database unreachable: %v", err)
-	}
-	prefix := "test-" + uuid.NewString() + "-"
-	t.Cleanup(func() {
-		_, _ = pool.Exec(ctx, `DELETE FROM policy_route_registrations WHERE service LIKE $1`, prefix+"%")
-		pool.Close()
-	})
-	return NewPostgresRepository(storage.NewPool(pool)), pool, prefix
+	t.Cleanup(pool.Close)
+	return NewPostgresRepository(storage.NewPool(pool)), pool
 }
 
-// listOwn returns this test's rows in table order.
-func listOwn(t *testing.T, repo *PostgresRepository, prefix string) []*Registration {
+func listRegistrations(t *testing.T, repo *PostgresRepository) []*Registration {
 	t.Helper()
-	all, err := repo.List(context.Background())
+	regs, err := repo.List(t.Context())
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	var out []*Registration
-	for _, reg := range all {
-		if strings.HasPrefix(reg.Service, prefix) {
-			out = append(out, reg)
-		}
-	}
-	return out
+	return regs
 }
 
 func TestPostgres_UpsertReportsChange(t *testing.T) {
-	repo, _, prefix := testRepo(t)
-	ctx := context.Background()
+	repo, _ := testRepo(t)
+	ctx := t.Context()
 	reg := func() *Registration {
 		return &Registration{
-			Service: prefix + "inference-gateway",
+			Service: "inference-gateway",
 			Routes:  []RouteScope{{PathPrefix: "/v1/chat", Method: "POST", RequiredScope: "inference:invoke"}},
 			Scopes:  []ScopeDeclaration{{Scope: "inference:invoke", ResourceType: "inference", Action: "invoke", PathSegments: []string{}}},
 		}
@@ -112,23 +109,23 @@ func TestPostgres_UpsertReportsChange(t *testing.T) {
 // TestPostgres_UpsertReplacesAndOrders covers the replace semantics and the
 // service and tenant order every replica compiles in.
 func TestPostgres_UpsertReplacesAndOrders(t *testing.T) {
-	repo, _, prefix := testRepo(t)
-	ctx := context.Background()
+	repo, _ := testRepo(t)
+	ctx := t.Context()
 	for _, r := range []*Registration{
-		{Service: prefix + "b", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/b-old", Method: "GET", RequiredScope: "b:read"}}},
-		{Service: prefix + "b", Routes: []RouteScope{{PathPrefix: "/b", Method: "GET", RequiredScope: "b:read"}}},
-		{Service: prefix + "a", Routes: []RouteScope{{PathPrefix: "/a", Method: "GET", RequiredScope: "a:read"}}},
-		{Service: prefix + "b", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/b-new", Method: "GET", RequiredScope: "b:read"}}},
+		{Service: "b", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/b-old", Method: "GET", RequiredScope: "b:read"}}},
+		{Service: "b", Routes: []RouteScope{{PathPrefix: "/b", Method: "GET", RequiredScope: "b:read"}}},
+		{Service: "a", Routes: []RouteScope{{PathPrefix: "/a", Method: "GET", RequiredScope: "a:read"}}},
+		{Service: "b", TenantID: "t2", Routes: []RouteScope{{PathPrefix: "/b-new", Method: "GET", RequiredScope: "b:read"}}},
 	} {
 		if _, err := repo.Upsert(ctx, r); err != nil {
 			t.Fatalf("Upsert: %v", err)
 		}
 	}
 
-	got := listOwn(t, repo, prefix)
+	got := listRegistrations(t, repo)
 	var keys []string
 	for _, reg := range got {
-		keys = append(keys, strings.TrimPrefix(reg.Service, prefix)+"/"+reg.TenantID+reg.Routes[0].PathPrefix)
+		keys = append(keys, reg.Service+"/"+reg.TenantID+reg.Routes[0].PathPrefix)
 		if reg.Scopes == nil || reg.RegisteredAt.IsZero() {
 			t.Errorf("%s: scopes = %v, registered_at = %v", reg.Service, reg.Scopes, reg.RegisteredAt)
 		}
@@ -140,35 +137,35 @@ func TestPostgres_UpsertReplacesAndOrders(t *testing.T) {
 }
 
 func TestPostgres_DeleteStale(t *testing.T) {
-	repo, pool, prefix := testRepo(t)
-	ctx := context.Background()
+	repo, pool := testRepo(t)
+	ctx := t.Context()
 	for _, svc := range []string{"stale", "fresh"} {
-		if _, err := repo.Upsert(ctx, &Registration{Service: prefix + svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET", RequiredScope: "x:read"}}}); err != nil {
+		if _, err := repo.Upsert(ctx, &Registration{Service: svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET", RequiredScope: "x:read"}}}); err != nil {
 			t.Fatalf("Upsert: %v", err)
 		}
 	}
 	// stale is 6 minutes behind fresh, the newest of these rows.
-	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '10 minutes' WHERE service = $1`, prefix+"stale"); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '10 minutes' WHERE service = $1`, "stale"); err != nil {
 		t.Fatalf("age row: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '4 minutes' WHERE service = $1`, prefix+"fresh"); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '4 minutes' WHERE service = $1`, "fresh"); err != nil {
 		t.Fatalf("age row: %v", err)
 	}
 
 	if err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
 		t.Fatalf("DeleteStale: %v", err)
 	}
-	got := listOwn(t, repo, prefix)
-	if len(got) != 1 || got[0].Service != prefix+"fresh" {
-		t.Errorf("rows after prune = %+v, want only fresh", got)
+	got := listRegistrations(t, repo)
+	if len(got) != 1 || got[0].Service != "fresh" {
+		t.Fatalf("rows after prune = %+v, want only fresh", got)
 	}
 
 	// A re-registration marks the row seen again.
-	if _, err := repo.Upsert(ctx, &Registration{Service: prefix + "fresh", Routes: got[0].Routes}); err != nil {
+	if _, err := repo.Upsert(ctx, &Registration{Service: "fresh", Routes: got[0].Routes}); err != nil {
 		t.Fatalf("Upsert: %v", err)
 	}
 	var age time.Duration
-	if err := pool.QueryRow(ctx, `SELECT now() - last_seen_at FROM policy_route_registrations WHERE service = $1`, prefix+"fresh").Scan(&age); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT now() - last_seen_at FROM policy_route_registrations WHERE service = $1`, "fresh").Scan(&age); err != nil {
 		t.Fatalf("read last_seen_at: %v", err)
 	}
 	if age > time.Minute {
@@ -179,28 +176,21 @@ func TestPostgres_DeleteStale(t *testing.T) {
 // TestPostgres_DeleteStaleKeepsRowsThroughOutage covers a database outage that
 // stops every renewal. No row is behind the newest one, so none expires.
 func TestPostgres_DeleteStaleKeepsRowsThroughOutage(t *testing.T) {
-	repo, pool, prefix := testRepo(t)
-	ctx := context.Background()
-	var others int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM policy_route_registrations WHERE service NOT LIKE $1`, prefix+"%").Scan(&others); err != nil {
-		t.Fatalf("count rows: %v", err)
-	}
-	if others > 0 {
-		t.Skip("another test's rows set the newest renewal")
-	}
+	repo, pool := testRepo(t)
+	ctx := t.Context()
 	for _, svc := range []string{"a", "b"} {
-		if _, err := repo.Upsert(ctx, &Registration{Service: prefix + svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET", RequiredScope: "x:read"}}}); err != nil {
+		if _, err := repo.Upsert(ctx, &Registration{Service: svc, Routes: []RouteScope{{PathPrefix: "/" + svc, Method: "GET", RequiredScope: "x:read"}}}); err != nil {
 			t.Fatalf("Upsert: %v", err)
 		}
 	}
-	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '20 minutes' WHERE service LIKE $1`, prefix+"%"); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE policy_route_registrations SET last_seen_at = now() - interval '20 minutes'`); err != nil {
 		t.Fatalf("age rows: %v", err)
 	}
 
 	if err := repo.DeleteStale(ctx, 5*time.Minute); err != nil {
 		t.Fatalf("DeleteStale: %v", err)
 	}
-	if got := listOwn(t, repo, prefix); len(got) != 2 {
+	if got := listRegistrations(t, repo); len(got) != 2 {
 		t.Errorf("rows after an outage = %d, want 2", len(got))
 	}
 }

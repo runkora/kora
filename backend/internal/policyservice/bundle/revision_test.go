@@ -96,3 +96,31 @@ func TestCompile_FixedEntryTime(t *testing.T) {
 		}
 	}
 }
+
+func TestGatewayReadyRequiresPublishedGlobalPolicyRoutes(t *testing.T) {
+	c := newReplicaCompiler(nil)
+	publish := func(want bool) {
+		t.Helper()
+		if _, err := c.CompileGateway(nil, nil, nil, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := c.GatewayReady(); got != want {
+			t.Fatalf("gateway ready = %t, want %t", got, want)
+		}
+	}
+	publish(false)
+	rs := []routes.RouteScope{{PathPrefix: "/api/v1/policy/grants", Method: "GET", RequiredScope: "platform:grants:read"}}
+	c.routes.Replace([]*routes.Registration{
+		{Service: "other", Routes: rs},
+		{Service: "policy-service", TenantID: "t1", Routes: rs},
+		{Service: "policy-service"},
+	})
+	publish(false)
+	c.routes.Replace([]*routes.Registration{{Service: "policy-service", Routes: rs}})
+	if c.GatewayReady() {
+		t.Fatal("unpublished routes made the previous bundle ready")
+	}
+	publish(true)
+	c.routes.Replace(nil)
+	publish(false)
+}

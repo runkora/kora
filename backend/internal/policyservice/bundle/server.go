@@ -46,7 +46,7 @@ type tenantLister interface {
 // Timing sets how often the rebuild loop runs, how long one rebuild may take,
 // and how long a tenant whose rebuild keeps failing serves its last good bundle.
 type Timing struct {
-	// Interval bounds how long a pod serves a bundle that misses another pod's write.
+	// Interval sets the cadence of rebuild attempts on each pod.
 	Interval time.Duration
 	// Timeout bounds one rebuild. A read still running at the deadline fails.
 	// It must be below FailClosedAfter, so a hung read cannot hold off the limit.
@@ -146,7 +146,9 @@ type Server struct {
 	lastKnown []string
 	lastVocab []*vocabulary.ScopeEntry
 	// readStart is the index in the sorted tenant list where the next rebuild starts reading.
-	readStart  int
+	readStart int
+	// After a global outage, give publishers two turns to renew before the
+	// first renewal moves the expiry cutoff past other services.
 	pruneAfter time.Time
 }
 
@@ -278,11 +280,18 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		s.lastKnown, s.lastVocab = known, vocab
 		defer s.built.Store(true)
 	}
-	// A tenant that lost its last grant leaves the known set, and its cached bundle must still drop the grant.
+	// Read cached tenants once more after they leave the known set. On
+	// failure they still need the usual fail-closed checks until recovery.
 	tenantIDs := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(known), s.compiler.CachedTenantIDs()...))))
 	if err == nil {
 		reads := s.readTenants(ctx, tenantIDs)
+		keep := tenantIDs[:0]
 		for i, tid := range tenantIDs {
+			if _, active := slices.BinarySearch(known, tid); !active && reads[i].err == nil && len(reads[i].in.grants) == 0 {
+				s.retireTenant(tid)
+				continue
+			}
+			keep = append(keep, tid)
 			tenantErr := s.compileTenant(tid, reads[i], vocab)
 			now := s.timing.Now()
 			s.logStreak(ctx, tenantSubject(tid), tenantErr, s.servingOnFailure(tid, now))
@@ -292,11 +301,22 @@ func (s *Server) Rebuild(ctx context.Context) error {
 			}
 			s.lastCompiled[tid] = now
 		}
+		tenantIDs = keep
 	}
 	compileErr := errors.Join(s.failClosedAndBuildGateway(ctx, s.timing.Now(), tenantIDs, known, vocab)...)
 	s.logStreak(ctx, stepSubject("deny-all and gateway compile"), compileErr)
 	s.publishStatuses(tenantIDs)
 	return errors.Join(append(errs, compileErr)...)
+}
+
+// retireTenant removes a tenant from future rebuilds. Evaluators discard
+// their copy on the next poll when the bundle endpoint returns 404.
+func (s *Server) retireTenant(tid string) {
+	s.compiler.evict(tid)
+	delete(s.lastInputs, tid)
+	delete(s.lastCompiled, tid)
+	delete(s.closed, tid)
+	delete(s.streaks, streakKey(tenantSubject(tid)))
 }
 
 // tenantRead is one tenant's rows, or why they could not be read.
@@ -469,8 +489,8 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 	return errs
 }
 
-// After a global outage the first renewal can move the expiry cutoff past
-// every other service. Give each publisher two turns before pruning again.
+// loadRoutes prunes stale registrations after the recovery grace period
+// and reads the shared route table even if pruning fails.
 func (s *Server) loadRoutes(ctx context.Context) ([]*routes.Registration, error) {
 	if !s.pruneAfter.IsZero() && !s.timing.Now().Before(s.pruneAfter) {
 		err := s.routeTable.DeleteStale(ctx, RouteRegistrationTTL)

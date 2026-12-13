@@ -148,6 +148,7 @@ type replica struct {
 	principalRoles principalroles.Repository
 	clock          *testClock
 	vocab          *listVocab
+	interval       time.Duration
 	timeout        time.Duration
 	logs           io.Writer
 }
@@ -165,7 +166,7 @@ func newReplicaFrom(t *testing.T, r replica) *Service {
 	if err := os.WriteFile(registry, []byte("version: v1\ntenants:\n  - {id: t1, state: active}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	timing := bundle.Timing{Interval: time.Hour, Timeout: cmp.Or(r.timeout, 10*time.Second), FailClosedAfter: failClosedAfter}
+	timing := bundle.Timing{Interval: cmp.Or(r.interval, time.Hour), Timeout: cmp.Or(r.timeout, 10*time.Second), FailClosedAfter: failClosedAfter}
 	if r.clock != nil {
 		timing.Now = r.clock.Now
 	}
@@ -310,6 +311,38 @@ func TestRebuild_ServesAnotherReplicasWrite(t *testing.T) {
 	}
 }
 
+// A write kicks only its own replica. Check what a poll on the second
+// replica can see before and after a successful timer-driven rebuild.
+func TestRun_RevocationOnAnotherReplica(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const interval = 5 * time.Second
+		g := &sharedGrants{rows: map[string][]*grants.Grant{}}
+		g.set("t1", humanGrant("t1", "u1"))
+		r := replica{grants: g, routes: newFakeRouteRepo(), interval: interval}
+		writer, peer := newReplicaFrom(t, r), newReplicaFrom(t, r)
+		rebuild(t, writer)
+		rebuild(t, peer)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go peer.bundleSrv.Run(ctx)
+		synctest.Wait()
+		granted, gateway := served(t, peer, "t1"), servedGateway(t, peer)
+		g.set("t1")
+		rebuild(t, writer)
+		if same(granted, served(t, writer, "t1")) || same(gateway, servedGateway(t, writer)) {
+			t.Fatal("revocation did not change both bundles on the writing replica")
+		}
+		if !same(granted, served(t, peer, "t1")) || !same(gateway, servedGateway(t, peer)) {
+			t.Fatal("peer changed before its first tick")
+		}
+		time.Sleep(interval)
+		synctest.Wait()
+		if !sameBundles(t, writer, peer) {
+			t.Fatal("peer still serves the revoked grant after its rebuild")
+		}
+	})
+}
+
 // TestRun_StaleReadNeverOverwritesNewerBundle covers a rebuild that reads the
 // grants before a revocation and finishes after it. The revocation's kick
 // queues a second rebuild, and the loop serves the revoked bundle last.
@@ -357,6 +390,15 @@ func TestWrite_KicksTheRebuild(t *testing.T) {
 	waitRead(t, g.reads)
 }
 
+func bundleStatus(s *Service, tenantID string) int {
+	req := httptest.NewRequest(http.MethodGet, "/bundles/"+tenantID, nil)
+	req.SetPathValue("tenant_id", tenantID)
+	req.RemoteAddr = "127.0.0.1:1234"
+	rec := httptest.NewRecorder()
+	s.bundleSrv.ServeHTTP(rec, req)
+	return rec.Code
+}
+
 // TestServeHTTP_MissBeforeAndAfterTheFirstRebuild covers a request for a
 // tenant the loop has not compiled. Before the first rebuild it gets 503, so an
 // evaluator keeps a bundle another replica served. After it, an unknown tenant
@@ -364,24 +406,16 @@ func TestWrite_KicksTheRebuild(t *testing.T) {
 func TestServeHTTP_MissBeforeAndAfterTheFirstRebuild(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
 	s := newReplica(t, g, newFakeRouteRepo(), nil, nil)
-	fetch := func(tenantID string) int {
-		req := httptest.NewRequest(http.MethodGet, "/bundles/"+tenantID, nil)
-		req.SetPathValue("tenant_id", tenantID)
-		req.RemoteAddr = "127.0.0.1:1234"
-		rec := httptest.NewRecorder()
-		s.bundleSrv.ServeHTTP(rec, req)
-		return rec.Code
-	}
 
 	// A second request misses too: the first one compiled nothing.
 	for range 2 {
-		if got := fetch("t1"); got != http.StatusServiceUnavailable {
+		if got := bundleStatus(s, "t1"); got != http.StatusServiceUnavailable {
 			t.Errorf("before the first rebuild: status = %d, want 503", got)
 		}
 	}
 	rebuild(t, s)
 	for range 2 {
-		if got := fetch("t7"); got != http.StatusNotFound {
+		if got := bundleStatus(s, "t7"); got != http.StatusNotFound {
 			t.Errorf("after the first rebuild: status = %d for an unknown tenant, want 404", got)
 		}
 	}
@@ -421,26 +455,40 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 
 }
 
-// TestRebuild_RevokesLastGrantOfUnregisteredTenant covers a tenant outside the
-// registry. Revoking its last grant drops it from the known tenants, and the
-// other pod's cached bundle must still lose the grant.
+// Removing an unregistered tenant's last grant must evict it on both
+// replicas. A 404 also tells evaluators to discard the old bundle.
 func TestRebuild_RevokesLastGrantOfUnregisteredTenant(t *testing.T) {
 	g := &sharedGrants{rows: map[string][]*grants.Grant{}}
-	g.set("t9", humanGrant("t9", "u9"))
+	table := &failingTenantGrants{sharedGrants: g}
 	routeRepo := newFakeRouteRepo()
-	a, b := newReplica(t, g, routeRepo, nil, nil), newReplica(t, g, routeRepo, nil, nil)
+	a, b := newReplica(t, table, routeRepo, nil, nil), newReplica(t, table, routeRepo, nil, nil)
 	rebuild(t, a)
-	rebuild(t, b)
-	granted := revision(t, b, "t9")
+	baseline := servedGateway(t, a)
+
+	g.set("t9", humanGrant("t9", "u9"))
+	for _, s := range []*Service{a, b} {
+		rebuild(t, s)
+		served(t, s, "t9")
+	}
 
 	g.set("t9")
+	for _, s := range []*Service{a, b} {
+		rebuild(t, s)
+		if got := bundleStatus(s, "t9"); got != http.StatusNotFound {
+			t.Errorf("retired tenant status = %d, want 404", got)
+		}
+		if !same(baseline, servedGateway(t, s)) {
+			t.Error("gateway did not return to its pre-grant bundle")
+		}
+		if _, ok := s.bundleSrv.TenantStatus("t9"); ok {
+			t.Error("retired tenant still has a rebuild status")
+		}
+	}
+
+	// A subsequent rebuild must not even try to read the retired tenant.
+	table.fail("t9")
 	rebuild(t, a)
 	rebuild(t, b)
-
-	got, want := served(t, b, "t9"), served(t, a, "t9")
-	if got.Revision == granted || got.Revision != want.Revision || !bytes.Equal(got.Data, want.Data) {
-		t.Errorf("pod b revision = %s, want %s (granted %s)", got.Revision, want.Revision, granted)
-	}
 }
 
 // flakyPrincipalRoles fails its reads while failing is set.
