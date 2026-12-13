@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -216,6 +217,9 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, repo, _, sm := schedulerService(t)
+			repo.agentTypes["at-1"].Bundles = []string{"review"}
+			resolver := &fakeSkillResolver{res: resolvedSkills()}
+			f.run.SetSkillResolver(resolver)
 			sm.closeSessionErr = tc.closeErr
 			f.run.sm = &scriptedSM{mockSMClient: sm, errs: []error{lost, tc.second}}
 			run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
@@ -226,7 +230,8 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 			f.run.startClaimed(context.Background(), claimed, claimedAt)
 			first := repo.runs[run.ID].AgentConfig
 
-			// The agent's prompt changes between the two attempts.
+			resolver.res = resolvedSkills()
+			resolver.res.Skills[0].Commit = "c2"
 			repo.mu.Lock()
 			repo.agentTypes["at-1"].SystemPrompt += " Edited."
 			repo.mu.Unlock()
@@ -237,9 +242,52 @@ func TestStartClaimed_RetryAgentConfig(t *testing.T) {
 			if repo.runs[run.ID].State != RunStateActive || got == nil {
 				t.Fatalf("state=%s agent_config=%v, want active with a digest", repo.runs[run.ID].State, got)
 			}
+			if skills := repo.runs[run.ID].Skills; tc.wantNew {
+				if !strings.Contains(string(skills), `"commit":"c2"`) {
+					t.Errorf("skills = %s, want second commit", skills)
+				}
+			} else if len(skills) != 0 {
+				t.Errorf("unconfirmed delivery recorded skills = %s", skills)
+			}
 			if changed := first == nil || *got != *first; changed != tc.wantNew {
 				t.Errorf("digest changed = %v, want %v", changed, tc.wantNew)
 			}
 		})
+	}
+}
+
+// The first attempt fails before creation. The second lands but its response
+// is lost, so the third recovers the second attempt's record from the pod.
+func TestStartClaimed_ConflictRecoversWinningAttempt(t *testing.T) {
+	f, repo, _, sm := schedulerService(t)
+	repo.agentTypes["at-1"].Bundles = []string{"review"}
+	resolver := &fakeSkillResolver{}
+	f.run.SetSkillResolver(resolver)
+	sm.closeSessionErr = errors.New("pod unreachable")
+	lost := &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}
+	scripted := &scriptedSM{mockSMClient: sm, errs: []error{lost, lost}}
+	f.run.sm = scripted
+	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var winner sessionmanager.StartRecord
+	for _, commit := range []string{"c1", "c2", "c3"} {
+		resolver.res = resolvedSkills()
+		resolver.res.Skills[0].Commit = commit
+		claimed, at := claimRun(repo, run.ID)
+		f.run.startClaimed(t.Context(), claimed, at)
+		if commit == "c2" {
+			if scripted.record == nil {
+				t.Fatal("missing session start record")
+			}
+			winner = *scripted.record
+			scripted.errs = append(scripted.errs, &sessionmanager.SessionConflict{Record: winner})
+		}
+	}
+
+	got := repo.runs[run.ID]
+	if got.State != RunStateActive || got.AgentConfig == nil || *got.AgentConfig != winner.Digest || !strings.Contains(string(got.Skills), `"commit":"c2"`) {
+		t.Fatalf("state=%s digest=%v skills=%s, want second attempt", got.State, got.AgentConfig, got.Skills)
 	}
 }

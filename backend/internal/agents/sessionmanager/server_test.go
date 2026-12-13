@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	smclient "github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -278,5 +280,30 @@ func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
 
 	if got := otelEnv(withRunEnv(pod, claudeTelemetryEnv(context.Background(), "", "grpc", "run-1", "tenant-1", "agent-1", "triage"))); len(got) != 0 {
 		t.Errorf("without an endpoint the subprocess inherits %v, want no OTEL_ env", got)
+	}
+}
+
+func TestCreateSessionConflictRecord(t *testing.T) {
+	ctrl := newBareController(t, ControllerConfig{})
+	record := &StartRecord{Digest: "original", Skills: json.RawMessage(`{"skills":[]}`)}
+	ctrl.registry = &Registry{sessions: map[string]*session{"run-1": {tenantID: "tenant", agentTypeID: "agent", record: record}}}
+	server := httptest.NewServer(http.HandlerFunc(ctrl.handleCreateSession))
+	defer server.Close()
+	client := smclient.NewClient(ctrl.logger, func(context.Context) (string, error) { return "token", nil })
+	for _, tc := range []struct {
+		tenant, agent string
+		want          bool
+	}{
+		{"tenant", "agent", true}, {"other", "agent", false}, {"tenant", "other", false},
+	} {
+		req := smclient.CreateSessionRequest{RunID: "run-1", TenantID: tc.tenant, AgentTypeID: tc.agent, Model: "model", Record: &StartRecord{Digest: "retry"}}
+		err := client.CreateSession(t.Context(), smclient.Pod{URL: server.URL}, req)
+		if !errors.Is(err, smclient.ErrSessionConflict) {
+			t.Fatalf("create: %v", err)
+		}
+		conflict, ok := errors.AsType[*smclient.SessionConflict](err)
+		if ok != tc.want || ok && (conflict.Record.Digest != record.Digest || !bytes.Equal(conflict.Record.Skills, record.Skills)) {
+			t.Errorf("conflict for %+v = %#v", tc, conflict)
+		}
 	}
 }

@@ -68,6 +68,7 @@ func TestStartRun_QueuesPendingRun(t *testing.T) {
 }
 
 type scriptedSM struct {
+	record *sessionmanager.StartRecord
 	*mockSMClient
 	errs  []error
 	calls int
@@ -77,6 +78,7 @@ type scriptedSM struct {
 
 func (s *scriptedSM) CreateSession(ctx context.Context, pod sessionmanager.Pod, req sessionmanager.CreateSessionRequest) error {
 	s.calls++
+	s.record = req.Record
 	if s.onCreate != nil {
 		s.onCreate()
 	}

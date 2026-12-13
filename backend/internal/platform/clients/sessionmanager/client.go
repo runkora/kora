@@ -15,6 +15,7 @@ package sessionmanager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -120,6 +121,19 @@ func PodAt(ip, slug, namespace string) Pod {
 	}
 }
 
+// StartRecord identifies the configuration the session actually started with.
+// Skills contains the compact history without file manifests or file contents.
+type StartRecord struct {
+	Digest string          `json:"digest"`
+	Skills json.RawMessage `json:"skills,omitempty"`
+}
+
+// SessionConflict carries the earlier session's record after a lost response.
+type SessionConflict struct{ Record StartRecord }
+
+func (*SessionConflict) Error() string { return ErrSessionConflict.Error() }
+func (*SessionConflict) Unwrap() error { return ErrSessionConflict }
+
 // CreateSessionRequest is the payload for CreateSession.
 //
 // Note: there is an independent CreateSessionRequest in internal/agents/sessionmanager/server.go.
@@ -147,6 +161,7 @@ type CreateSessionRequest struct {
 	Triggered bool `json:"triggered,omitempty"`
 	// Skills are the bundle skills the run starts with, in bundle order.
 	Skills []SessionSkill `json:"skills,omitempty"`
+	Record *StartRecord   `json:"record,omitempty"`
 }
 
 // SessionSkill is one skill a run starts with. Files maps each path in the
@@ -216,7 +231,20 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 	case http.StatusCreated:
 		return nil
 	case http.StatusConflict:
-		return c.HandleErrorResponse(span, resp, ErrSessionConflict)
+		var conflict struct {
+			Details struct {
+				RunID  string       `json:"run_id"`
+				Record *StartRecord `json:"record"`
+			} `json:"details"`
+		}
+		decodeErr := c.DecodeJSON(span, resp, &conflict)
+		conflictErr := c.RecordError(span, ErrSessionConflict)
+		record := conflict.Details.Record
+		if decodeErr != nil || conflict.Details.RunID != req.RunID || record == nil || record.Digest == "" {
+			// Older pods only return the run ID.
+			return conflictErr
+		}
+		return &SessionConflict{Record: *record}
 	default:
 		return &StatusError{StatusCode: resp.StatusCode, Err: c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)}
 	}
