@@ -25,7 +25,7 @@ OpenCode exposes two programmatic modes: `opencode serve` (HTTP server with REST
 
 ## Decision
 
-**OpenCode runs as a persistent `opencode acp --cwd <workDir>` subprocess**, one process per session. The runner communicates with it over bidirectional JSON-RPC 2.0 JSONL on stdin/stdout, receives `session/update` notifications for token-level text streaming, and routes all outbound LLM calls through the kora inference gateway via a written `opencode.json` config file.
+**OpenCode runs as a persistent `opencode acp` subprocess started in `<workDir>`**, one process per session. The runner communicates with it over bidirectional JSON-RPC 2.0 JSONL on stdin/stdout, receives `session/update` notifications for token-level text streaming, and routes all outbound LLM calls through the kora inference gateway via a written `opencode.json` config file.
 
 ---
 
@@ -34,10 +34,10 @@ OpenCode exposes two programmatic modes: `opencode serve` (HTTP server with REST
 #### Invocation
 
 ```
-opencode acp --cwd <workDir>
+opencode acp
 ```
 
-`--cwd` sets the working directory for the session. OpenCode reads `opencode.json` from this directory for provider configuration (see LLM Routing below). One persistent process per session, retained across all turns — the same structural model as Claude Code and Codex.
+The process starts in the session's working directory. OpenCode reads `opencode.json` from this directory for provider configuration (see LLM Routing below). One persistent process per session is retained across all turns, the same structural model as Claude Code and Codex.
 
 #### Wire Protocol
 
@@ -56,7 +56,7 @@ The runner acts as the **client** (it sends requests; OpenCode is the server). T
 #### Session Lifecycle in `Start(ctx, workDir)`
 
 1. Write `opencode.json` to `workDir` (LLM routing config — see below)
-2. Spawn `opencode acp --cwd <workDir>`
+2. Spawn `opencode acp` in `<workDir>`
 3. **Synchronously** send `initialize` request and wait for response (30-second deadline). Return error if the handshake fails or times out.
 4. Send `session/new` request, capture the returned `sessionID`. Store it for use in `Send`.
 5. Start the JSONL read loop goroutine.
@@ -271,13 +271,7 @@ When the session layer SIGINTs the subprocess and the subprocess exits, `session
 
 ## Container Requirements
 
-OpenCode is a Node.js application installed via npm, compatible with the existing `node:22-alpine` base:
-
-```dockerfile
-RUN npm install -g opencode-ai@1
-```
-
-No base image change is required.
+The image installs `@opencode/cli` with `npm ci --ignore-scripts` from the lockfile in `backend/cmd/session-manager/agent-clis` and copies the per-platform musl binary into the runtime image. See [acp-agent-harness-protocol](2026-11-07-acp-agent-harness-protocol.md).
 
 ---
 
@@ -325,7 +319,7 @@ Touches *How does it connect?* and *What can it access?* Every OpenCode model ca
 - `Start` fails when the model is empty, as it does for an empty gateway URL.
 - `share` is `disabled` and `autoupdate` is `false`. The `webfetch` and `websearch` tools are denied, since both fetch from the session-manager container outside the sandbox's egress policy.
 - The run's global OpenCode config directory (`$HOME/.config/opencode`) is created read-only. OpenCode installs `@opencode-ai/plugin` from npm into every config directory it can write at start, and skips one it cannot.
-- The subprocess runs with `OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_AUTOUPDATE`, `OPENCODE_DISABLE_SHARE`, `OPENCODE_DISABLE_DEFAULT_PLUGINS` and `OPENCODE_DISABLE_LSP_DOWNLOAD` set.
+- The subprocess runs with `OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_AUTOUPDATE`, `OPENCODE_DISABLE_SHARE`, `OPENCODE_DISABLE_DEFAULT_PLUGINS` and `OPENCODE_DISABLE_LSP_DOWNLOAD` set. OpenCode 2 reads only the first two, and the config turns sharing off.
 
 **Consequences.**
 

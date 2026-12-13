@@ -89,6 +89,7 @@ describe('describeTool across runtimes', () => {
     ['mcp__runtime__provision_sandbox', {}, 'platform', 'provision sandbox', ''],
     // OpenCode
     ['bash', { command: 'echo a', cwd: '/w' }, 'command', 'Ran', 'echo a'],
+    ['shell', { command: 'echo a', cwd: '/w' }, 'command', 'Ran', 'echo a'],
     ['read', { filePath: '/etc/hostname' }, 'read', 'Read', '/etc/hostname'],
     ['write', { filePath: '/w/a.txt', content: 'x' }, 'write', 'Wrote', '/w/a.txt'],
     ['edit', { filePath: '/w/a.go', oldString: 'a', newString: 'b' }, 'write', 'Edited', '/w/a.go'],

@@ -140,10 +140,13 @@ ACP replaces the transport and the parsers. Sandbox confinement, per-run config 
 
 ### Per-Harness Adapters
 
-- **OpenCode:** `opencode acp --cwd` (1.19.5, native) is already in the image.
+- **OpenCode:** `opencode acp` from `@opencode/cli` 2.5.1, native, started in the workspace.
+    - The image copies the musl binary from the per-platform package. The build skips the package's install script. That script picks a binary from the build host's CPU.
+    - The config turns automations off and denies `execute`, `automation*` and `artifact_publish`. With `execute` denied, OpenCode turns Code Mode off and offers the MCP tools directly.
+    - OpenCode 2 advertises steering and answers `promptRequired` on an idle session.
     - The profile carries `OPENCODE_CONFIG_CONTENT`, the offline and workspace env, `openCodeHomeEnv`, `kora-shell` as shell and the instructions file for the system prompt.
     - `OPENCODE_DISABLE_PROJECT_CONFIG=1` stops a workspace `opencode.json` from adding servers.
-    - `ClassifyError` reads the budget denial from the JSON-RPC `-32603` error text.
+    - `ClassifyError` reads the budget denial from OpenCode 1's JSON-RPC `-32603` error text. OpenCode 2 reports any gateway 403 as `-32000 Authentication required` without the body, so a budget stop under OpenCode 2 ends with `runner_error`.
 - **Codex:** `codex-acp` 2.13.0 wraps the Codex App Server.
     - The image build compiles `codex-acp` from the pinned v2.13.0 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.172.0, the version that `codex-acp` declares.
     - Codex 0.172 ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.

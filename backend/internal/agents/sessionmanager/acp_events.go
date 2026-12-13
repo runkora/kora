@@ -252,16 +252,17 @@ func hasACPInput(v any) bool {
 }
 
 // acpToolOutput is a tool's output as text, and whether a shell command exited
-// non-zero. OpenCode's rawOutput wins over content blocks.
+// non-zero. OpenCode 1's rawOutput.output wins over content blocks; for
+// OpenCode 2 the content blocks hold the output and rawOutput only the exit code.
 func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
-	if out, failed, ok := openCodeToolOutput(raw); ok {
-		return out, failed
-	}
 	var parts []string
 	for _, c := range content {
 		if c.Content != nil && c.Content.Content.Text != nil {
 			parts = append(parts, c.Content.Content.Text.Text)
 		}
+	}
+	if out, failed, ok := openCodeToolOutput(raw, strings.Join(parts, "\n")); ok {
+		return out, failed
 	}
 	if len(parts) > 0 {
 		return strings.Join(parts, "\n"), false
@@ -287,19 +288,24 @@ func acpToolOutput(content []acp.ToolCallContent, raw any) (string, bool) {
 	return string(b), false
 }
 
-// openCodeToolOutput reads OpenCode's rawOutput {output, metadata: {exit}}; ok
-// is false for any other shape.
-func openCodeToolOutput(raw any) (out string, failed, ok bool) {
+// openCodeToolOutput reads OpenCode's rawOutput. OpenCode 1 sends
+// {output, metadata: {exit}}. OpenCode 2 sends only {metadata: {exit}} and the
+// output, with its own "Exit code: N" line, in the content blocks. ok is false
+// for any other shape.
+func openCodeToolOutput(raw any, content string) (out string, failed, ok bool) {
 	m, _ := raw.(map[string]any)
-	out, ok = m["output"].(string)
-	if !ok {
-		return "", false, false
-	}
 	meta, _ := m["metadata"].(map[string]any)
-	if exit, isNum := meta["exit"].(float64); isNum && exit != 0 {
+	exit, hasExit := meta["exit"].(float64)
+	out, hasOut := m["output"].(string)
+	switch {
+	case hasOut && hasExit && exit != 0:
 		return fmt.Sprintf("Exit code %d\n%s", int(exit), out), true, true
+	case hasOut:
+		return out, false, true
+	case hasExit:
+		return content, exit != 0, true
 	}
-	return out, false, true
+	return "", false, false
 }
 
 // flushPartial emits the text of a cut-short turn, marked interrupted.

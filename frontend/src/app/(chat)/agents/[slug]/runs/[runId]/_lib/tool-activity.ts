@@ -77,12 +77,14 @@ function subagents(input: Record<string, unknown>): string {
 /**
  * Describes a call by its name and its own arguments, the shape every runtime
  * records. Claude Code, Codex (commandExecution, fileChange, spawnAgent, ...)
- * and OpenCode (bash, read, task, ...) name the same actions differently.
+ * and OpenCode (bash or, from 2.0, shell, read, task, ...) name the same actions
+ * differently.
  */
 export function describeTool(name: string, input: Record<string, unknown>): ToolDescription {
   switch (name) {
     case 'Bash':
     case 'bash':
+    case 'shell':
     case 'commandExecution':
       return { kind: 'command', label: 'Ran', target: oneLine(str(input.command)) };
     case 'Monitor':

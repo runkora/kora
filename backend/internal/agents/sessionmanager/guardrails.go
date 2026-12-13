@@ -459,8 +459,8 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 		if warning, err := newEvent(EventTypeGuardrailWarning, GuardrailWarningPayload{Kind: finding.kind, Count: finding.count, Tool: finding.tool}); err == nil {
 			reg.pushEvent(ctx, s.runID, warning)
 		}
-		// Every runtime reads a message sent mid-turn at its next step: Claude Code
-		// from stdin, Codex through turn/steer, OpenCode as a queued prompt.
+		// Every harness reads a message sent mid-turn at its next step: its ACP
+		// adapter steers it into the turn in flight.
 		if err := s.runner.Send(ctx, finding.text); err != nil {
 			reg.logger.Warn(ctx, "Failed to send loop guard warning",
 				logging.Field{Key: "run_id", Value: s.runID},

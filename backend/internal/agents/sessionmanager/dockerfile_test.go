@@ -61,3 +61,21 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 		}
 	}
 }
+
+// The agent CLIs' postinstall scripts pick a binary from the build host's CPU,
+// so the image installs without them and copies the musl platform binaries.
+func TestSessionManagerImageSkipsAgentCLIInstallScripts(t *testing.T) {
+	data, err := os.ReadFile("../../../Dockerfile.session-manager")
+	if err != nil {
+		t.Fatalf("read Dockerfile.session-manager: %v", err)
+	}
+	for _, want := range []string{
+		`npm ci --omit=dev --ignore-scripts`,
+		`cp "node_modules/@anthropic-ai/claude-code-linux-\$\{arch\}-musl/claude" /out/claude`,
+		`cp "node_modules/@opencode/cli-linux-\$\{arch\}-musl/bin/opencode" /out/opencode`,
+	} {
+		if !regexp.MustCompile(want).Match(data) {
+			t.Errorf("Dockerfile.session-manager lacks %s", want)
+		}
+	}
+}
