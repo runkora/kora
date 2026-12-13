@@ -353,6 +353,7 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/bundles skills:bundles:write",
 		"PATCH /v1/bundles skills:bundles:write",
 		"DELETE /v1/bundles skills:bundles:write",
+		"POST /internal/v1/blobs ",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("routes = %v, want %v", got, want)

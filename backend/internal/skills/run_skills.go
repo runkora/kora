@@ -420,7 +420,7 @@ func (c *BlobController) Middleware() mw.MiddlewareHandler { return c.middleware
 
 // Boot registers the blob route.
 func (c *BlobController) Boot(mux *api.Mux) {
-	mux.Handle("POST /internal/v1/blobs", c.handleBlobs)
+	mux.Handle("POST "+blobsPath, c.handleBlobs)
 }
 
 func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {

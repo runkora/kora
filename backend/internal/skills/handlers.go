@@ -25,6 +25,7 @@ const (
 	apiPrefix          = "/v1"
 	marketplacesPrefix = apiPrefix + "/marketplaces"
 	bundlesPrefix      = apiPrefix + "/bundles"
+	blobsPath          = "/internal/v1/blobs"
 )
 
 // Error codes in skills-service responses.
@@ -71,7 +72,7 @@ func publicMiddleware(logger logging.Logger, verifier *token.Verifier, eval poli
 	)
 }
 
-// Routes declares the scope every public route requires.
+// Routes declares the coarse policy for skills endpoints.
 func Routes() []routescopes.RouteScope {
 	return []routescopes.RouteScope{
 		{PathPrefix: marketplacesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
@@ -79,6 +80,8 @@ func Routes() []routescopes.RouteScope {
 		{PathPrefix: bundlesPrefix, Method: http.MethodPost, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodPatch, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodDelete, RequiredScope: bundlesWriteScope},
+		// The blob handler checks the agent and the scope for each requested bundle.
+		{PathPrefix: blobsPath, Method: http.MethodPost},
 	}
 }
 
