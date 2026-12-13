@@ -21,6 +21,7 @@ import (
 const (
 	skillsReadScope    = "skills:read"
 	bundlesWriteScope  = "skills:bundles:write"
+	bundleUseScope     = "skills:bundle:use"
 	apiPrefix          = "/v1"
 	marketplacesPrefix = apiPrefix + "/marketplaces"
 	bundlesPrefix      = apiPrefix + "/bundles"
@@ -33,6 +34,7 @@ const (
 	codeMarketplaceUnavailable = "marketplace_unavailable"
 	codeUnavailable            = "unavailable"
 	codeTimeout                = "timeout"
+	codeMarketplaceTooLarge    = "marketplace_too_large"
 )
 
 // skillReader is the service surface the handlers use.
@@ -95,6 +97,13 @@ func Scopes() []routescopes.ScopeDeclaration {
 			PathSegments: []string{"bundles"},
 			Action:       "write",
 			Description:  "Create, change and delete skill bundles",
+		},
+		{
+			Scope:        bundleUseScope,
+			ResourceType: "skills",
+			PathSegments: []string{"bundle"},
+			Action:       "use",
+			Description:  "Start a run with the files of any skill bundle. An agent's grant holds skills:bundle:<slug>:use for each bundle assigned to it",
 		},
 	}
 }
@@ -245,7 +254,7 @@ func apiError(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
-	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace):
+	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
 		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrBundleNotFound):
 		return api.NotFoundError(codeNotFound, "Bundle not found.", nil)
@@ -259,8 +268,12 @@ func apiError(err error) *api.APIError {
 		return api.NotFoundError(codeNotFound, "Skill not found.", nil)
 	case errors.Is(err, ErrFileNotFound):
 		return api.NotFoundError(codeNotFound, "File not found.", nil)
+	case errors.Is(err, ErrBundleForbidden):
+		return api.ForbiddenError(api.ErrCodeForbidden, "The agent may not use this skill bundle.", nil)
 	case errors.Is(err, ErrCredentialUnavailable):
 		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "The credential for this Marketplace is unavailable.")
+	case errors.Is(err, ErrMarketplaceTooLarge):
+		return statusError(http.StatusInsufficientStorage, codeMarketplaceTooLarge, "This Marketplace would take the tenant past its skill storage budget.")
 	case errors.Is(err, ErrGitHubFailure):
 		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "This Marketplace could not be loaded. Try again later.")
 	case errors.Is(err, storage.ErrRedisUnavailable):

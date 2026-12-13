@@ -30,7 +30,19 @@ func NewBundlePostgres(pool *storage.Pool) *BundlePostgres {
 
 // ListBundles returns the tenant's bundles in slug order.
 func (r *BundlePostgres) ListBundles(ctx context.Context, tenantID string) ([]Bundle, error) {
-	rows, err := r.pool.Query(ctx, `SELECT `+bundleColumns+` FROM skill_bundles WHERE tenant_id = $1 ORDER BY slug`, tenantID)
+	return r.list(ctx, tenantID, nil)
+}
+
+// BundlesBySlug reads the current membership of only the requested bundles.
+func (r *BundlePostgres) BundlesBySlug(ctx context.Context, tenantID string, slugs []string) ([]Bundle, error) {
+	if len(slugs) == 0 {
+		return []Bundle{}, nil
+	}
+	return r.list(ctx, tenantID, slugs)
+}
+
+func (r *BundlePostgres) list(ctx context.Context, tenantID string, slugs []string) ([]Bundle, error) {
+	rows, err := r.pool.Query(ctx, `SELECT `+bundleColumns+` FROM skill_bundles WHERE tenant_id = $1 AND ($2::text[] IS NULL OR slug = ANY($2)) ORDER BY slug`, tenantID, slugs)
 	if err != nil {
 		return nil, fmt.Errorf("query skill bundles: %w", err)
 	}
@@ -216,21 +228,6 @@ func (r *BundlePostgres) ListDeclaredBundles(ctx context.Context, tenantID strin
 	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[declarative.Declared])
 	if err != nil {
 		return nil, fmt.Errorf("read declared skill bundles: %w", err)
-	}
-	return out, nil
-}
-
-// BundledPaths returns the paths the tenant's bundles reference in marketplace.
-func (r *BundlePostgres) BundledPaths(ctx context.Context, tenantID, marketplace string) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `
-		SELECT DISTINCT s->>'path' FROM skill_bundles b, jsonb_array_elements(b.skills) s
-		WHERE b.tenant_id = $1 AND s->>'marketplace' = $2 ORDER BY 1`, tenantID, marketplace)
-	if err != nil {
-		return nil, fmt.Errorf("query bundled skill paths: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("read bundled skill paths: %w", err)
 	}
 	return out, nil
 }

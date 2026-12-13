@@ -148,13 +148,6 @@ func TestPostgres_DeclaredBundles(t *testing.T) {
 		if err != nil || len(listed) != 1 || listed[0].Name != "gitops" || listed[0].UID != "u1" {
 			t.Errorf("declared = %+v, %v", listed, err)
 		}
-		paths, err := r.BundledPaths(ctx, tenant, "team-skills")
-		if err != nil || !slices.Equal(paths, []string{"skills/docx", "skills/pdf"}) {
-			t.Errorf("bundled paths = %v, %v, want each once", paths, err)
-		}
-		if paths, _ := r.BundledPaths(ctx, "other-"+tenant, "team-skills"); len(paths) != 0 {
-			t.Errorf("another tenant's paths = %v", paths)
-		}
 		slugs, err := r.BundleSlugs(ctx, tenant)
 		if err != nil || !slices.Equal(slugs, []string{"api", "gitops"}) {
 			t.Errorf("slugs = %v, %v", slugs, err)
@@ -166,6 +159,29 @@ func TestPostgres_DeclaredBundles(t *testing.T) {
 		want := []string{"skills.bundle.created.v1", "skills.bundle.created.v1", "skills.bundle.deleted.v1"}
 		if got := outboxTypes(t, ctx, pool, tenant); !slices.Equal(got, want) {
 			t.Errorf("events = %v, want %v", got, want)
+		}
+	})
+}
+
+func TestPostgres_BundlesBySlug(t *testing.T) {
+	inRolledBackTx(t, func(ctx context.Context, r *BundlePostgres, _ *storage.Pool, tenant string) {
+		for _, slug := range []string{"a", "b", "c"} {
+			if _, err := r.CreateBundle(ctx, Bundle{TenantID: tenant, Slug: slug, Name: slug, Skills: []SkillRef{ref("skills/pdf")}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		slugs := []string{"c", "unknown", "a", "a"}
+		got, err := r.BundlesBySlug(ctx, tenant, slugs)
+		if err != nil || len(got) != 2 || got[0].Slug != "a" || got[1].Slug != "c" {
+			t.Fatalf("bundles = %+v, %v", got, err)
+		}
+		for _, q := range []struct {
+			tenant string
+			slugs  []string
+		}{{tenant, nil}, {tenant + "-other", slugs}} {
+			if rows, err := r.BundlesBySlug(ctx, q.tenant, q.slugs); err != nil || len(rows) != 0 {
+				t.Errorf("unexpected bundles: %+v, %v", rows, err)
+			}
 		}
 	})
 }

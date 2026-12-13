@@ -41,6 +41,11 @@ inferenceGateway:
 toolGateway:
   url: "http://kora-tool-gateway.kora-system.svc.cluster.local"
 
+# skillsService serves the files of each run's skills by blob SHA; the identity-proxy sidecar adds the token.
+# kora-agents overrides it with KORA_SKILLS_SERVICE_URL from its system namespace.
+skillsService:
+  url: "http://kora-skills-service.kora-system.svc.cluster.local:8098"
+
 # auth guards the session-control API (create/message/interrupt/close). Every
 # caller must present a platform token AND be the kora-agents control plane;
 # see internal/agents/sessionmanager/server.go Middleware. /health stays open

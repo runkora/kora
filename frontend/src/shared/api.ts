@@ -1722,6 +1722,8 @@ export interface RunSkills {
     name?: string;
     commit?: string;
     bundles: string[];
+    /** The SHA-256 of the skill's manifest, for a delivered skill. */
+    digest?: string;
     /** Set for a skill not delivered, such as `marketplace_unavailable` or `duplicate_name`. */
     error?: string;
   }[];

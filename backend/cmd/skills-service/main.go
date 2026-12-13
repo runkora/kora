@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
+	"strconv"
 	"syscall"
 
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -28,9 +30,15 @@ import (
 	"github.com/runkora/kora/backend/internal/skills"
 )
 
+// memoryLimitShare is the part of the container's memory limit the Go heap
+// may use before the runtime collects garbage harder; the rest is left for
+// stacks and buffers outside the heap.
+const memoryLimitShare = 0.85
+
 func main() {
 	ctx := context.Background()
 	logger := initLogger()
+	setMemoryLimit()
 
 	shutdownObservability, res, err := initObservability(ctx, logger)
 	if err != nil {
@@ -117,6 +125,25 @@ func initObservability(ctx context.Context, logger logging.Logger) (func(), *res
 	}, res, nil
 }
 
+// setMemoryLimit sets the Go memory limit from MEMORY_LIMIT_BYTES, the
+// container's limit the chart passes in.
+func setMemoryLimit() {
+	if limit, ok := memoryLimit(os.Getenv("MEMORY_LIMIT_BYTES"), os.Getenv("GOMEMLIMIT")); ok {
+		debug.SetMemoryLimit(limit)
+	}
+}
+
+// memoryLimit returns the Go memory limit for a container limit of
+// containerBytes. A GOMEMLIMIT set by hand wins, and an unset or invalid
+// limit leaves the runtime's own.
+func memoryLimit(containerBytes, gomemlimit string) (int64, bool) {
+	limit, err := strconv.ParseInt(containerBytes, 10, 64)
+	if err != nil || limit <= 0 || gomemlimit != "" {
+		return 0, false
+	}
+	return int64(float64(limit) * memoryLimitShare), true
+}
+
 func initLogger() logging.Logger {
 	if observability.DefaultConfig.LogFormat == "console" {
 		return logging.NewDevelopmentLogger()
@@ -154,8 +181,10 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		FilesPerSkill:              limits.FilesPerSkill,
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
+		ArchiveBytes:               limits.ArchiveBytes,
+		FallbackReads:              limits.FallbackReads,
 	}, logger)
-	cache := skills.NewCache(redis, sc.Current.CacheTTL(), sc.Current.FailureTTL(), limits.FileCacheBytesPerMarketplace, limits.BundleCacheBytesPerMarketplace)
+	cache := skills.NewCache(redis, sc.Current.FailureTTL())
 
 	pol := policy.NewEvaluator(
 		sc.Current.Policy.BundleEndpoint,
@@ -166,7 +195,10 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(registry, cache, crawler, bundles, sc.Current.CacheTTL(), logger)
+	svc := skills.NewService(registry, cache, crawler, sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
+	// The check loop keeps every Marketplace current and reads them all again
+	// when Redis loses a tenant's keys, first start included.
+	go svc.Run(ctx)
 
 	// Shared revoked-JTI blocklist: rejects logged-out platform tokens and
 	// revoked delegation tokens before natural expiry.
@@ -174,14 +206,18 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// The operator projects SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
-		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry, svc),
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry),
 	}).WithEvents(pool)
 
-	bundleSvc := skills.NewBundleService(bundles, registry, svc, sc.Current.Skills.RunSkillBytes, logger)
+	bundleSvc := skills.NewBundleService(bundles, registry, svc, skills.RunLimits{
+		SkillBytes:  sc.Current.Skills.RunSkillBytes,
+		Resolutions: sc.Current.Skills.RunResolutions,
+	}, logger)
 	return []api.Controller{
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
+		skills.NewBlobController(bundleSvc, verifier, pol, jtiBlocklist, logger),
 		declared,
 	}
 }
@@ -243,6 +279,9 @@ func initServer(
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(),
 			mw.LoggingMiddleware(logger),
+			// Session-manager fetches a run's skill files under /run/{run_id}, so
+			// the identity-proxy attaches the run's delegation for the bundle check.
+			mw.NewMiddleware(mw.StripRunPrefix),
 		),
 		controllers...,
 	)

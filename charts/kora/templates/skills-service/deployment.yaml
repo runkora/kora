@@ -52,6 +52,12 @@ spec:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "skillsService") | nindent 12 }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
+            # The service sets the Go memory limit to 85% of this, so it collects garbage harder instead of being OOM-killed.
+            - name: MEMORY_LIMIT_BYTES
+              valueFrom:
+                resourceFieldRef:
+                  containerName: kora-skills-service
+                  resource: limits.memory
             {{- include "kora.platformEnv" (dict "root" $ "name" "skillsService" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}
           ports:
             - name: skills-http

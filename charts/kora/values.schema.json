@@ -234,6 +234,10 @@
     "skillsService": {
       "type": "object",
       "properties": {
+        "runResolutions": {
+          "type": "integer",
+          "minimum": 0
+        },
         "limits": {
           "type": "object",
           "additionalProperties": false,
@@ -266,19 +270,28 @@
               ],
               "minimum": 0
             },
-            "fileCacheBytesPerMarketplace": {
+            "archiveBytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 1073741824
+            },
+            "fallbackReads": {
               "type": [
                 "integer",
                 "null"
               ],
               "minimum": 0
             },
-            "bundleCacheBytesPerMarketplace": {
+            "bytesPerTenant": {
               "type": [
                 "integer",
                 "null"
               ],
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 17179869184
             }
           }
         }

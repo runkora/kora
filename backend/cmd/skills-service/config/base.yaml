@@ -24,7 +24,7 @@ policy:
 marketplace:
   sourcesPath: /etc/kora/skill-marketplaces/marketplaces.json
   keysDir: /etc/kora/skill-marketplace-secrets
-  cacheTTLSecs: 43200 # 12 hours
+  checkIntervalSecs: 600 # 10 minutes
   failureTTLSecs: 60
   # A crawl skips, and logs, skills and files over these limits. Zero is no
   # cap. The chart sets them from skillsService.limits.
@@ -33,12 +33,15 @@ marketplace:
     filesPerSkill: 500
     bytesPerFile: 131072 # 128 KiB
     skillMdBytesPerMarketplace: 8388608 # 8 MiB
-    fileCacheBytesPerMarketplace: 33554432 # 32 MiB
-    bundleCacheBytesPerMarketplace: 134217728 # 128 MiB
+    archiveBytes: 268435456 # 256 MiB
+    fallbackReads: 500
+    bytesPerTenant: 536870912 # 512 MiB
 
 skills:
   # A skill that would take a run's skills past it is not delivered, as too_large.
   runSkillBytes: 8388608 # 8 MiB
+  # Run resolutions served at once, the rest waiting in order. Each holds up to a few times runSkillBytes in memory.
+  runResolutions: 2
 
 github:
   apiBaseURL: https://api.github.com

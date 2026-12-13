@@ -1248,7 +1248,7 @@ func (s *RunService) AuthorizeAgentCallback(ctx context.Context, runID string) e
 	if err != nil {
 		return fmt.Errorf("get agent type for callback authz: %w", err)
 	}
-	if agentSlugFromClaims(claims) != at.Slug {
+	if token.AgentSlug(claims) != at.Slug {
 		return ErrForbidden
 	}
 	return nil

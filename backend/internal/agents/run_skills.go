@@ -2,16 +2,20 @@ package agents
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/runkora/kora/backend/internal/platform/clients/skills"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// Run skills (docs/adr/2026-11-26-skill-bundles.md, Decisions 5 and 8).
+// Run skills (docs/adr/2026-11-26-skill-bundles.md, Decisions 5, 6 and 8).
 
 // runSkillResolver resolves an agent's bundles to the skills a run starts with.
 // The skills-service client implements it.
@@ -22,8 +26,8 @@ type runSkillResolver interface {
 // SetSkillResolver starts each run with the skills of its agent's bundles.
 func (s *RunService) SetSkillResolver(r runSkillResolver) { s.skills = r }
 
-// runSkills is what a run starts with: the skills to deliver, the record kept
-// on the run without file content, and the digest key of each delivered skill.
+// runSkills is what a run starts with: the manifests to deliver, the record
+// kept on the run without manifests, and the digest key of each delivered skill.
 type runSkills struct {
 	deliver []sessionmanager.SessionSkill
 	record  json.RawMessage
@@ -59,9 +63,11 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 	names := map[string]bool{}
 	for i, skill := range resolved.Skills {
 		if skill.Error == "" {
-			deliver := sessionmanager.SessionSkill{Name: skill.Name, Files: skill.Files, Executable: skill.Executable}
+			deliver := sessionmanager.SessionSkill{Name: skill.Name, Marketplace: skill.Marketplace, Path: skill.Path, Commit: skill.Commit,
+				Bundles: skill.Bundles, Files: sessionFiles(skill.Files)}
 			if skill.Error = skillRejection(deliver, names); skill.Error == "" {
 				names[skill.Name] = true
+				skill.Digest = manifestDigest(deliver.Files)
 				out.deliver = append(out.deliver, deliver)
 				out.keys = append(out.keys, skill.Marketplace+":"+skill.Path+"@"+skill.Commit)
 			} else {
@@ -70,13 +76,33 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 					logging.Field{Key: "reason", Value: skill.Error})
 			}
 		}
-		skill.Files, skill.Executable = nil, nil
+		skill.Files = nil
 		resolved.Skills[i] = skill
 	}
 	slices.Sort(out.keys)
-	// Marshal cannot fail: the record holds only strings and slices of them.
+	// Marshal cannot fail: the record holds only strings, numbers and slices of them.
 	out.record, _ = json.Marshal(resolved)
 	return out
+}
+
+// sessionFiles is a manifest in session-manager's wire form.
+func sessionFiles(files []skillsclient.SkillFile) []sessionmanager.SkillFile {
+	out := make([]sessionmanager.SkillFile, len(files))
+	for i, f := range files {
+		out[i] = sessionmanager.SkillFile{Path: f.Path, Size: f.Size, SHA: f.SHA, Executable: f.Executable}
+	}
+	return out
+}
+
+// manifestDigest names a manifest by the SHA-256 of its files in path order.
+func manifestDigest(files []sessionmanager.SkillFile) string {
+	lines := make([]string, len(files))
+	for i, f := range files {
+		lines[i] = fmt.Sprintf("%s\x00%s\x00%t", f.Path, f.SHA, f.Executable)
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:])
 }
 
 // skillRejection is the reason code session-manager would not write s for, or "".

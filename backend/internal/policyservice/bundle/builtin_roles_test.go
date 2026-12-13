@@ -206,7 +206,7 @@ func TestBuiltinRoles_Tiers(t *testing.T) {
 			}
 			if strings.HasPrefix(sc, "connection:") || (strings.HasPrefix(sc, "egress:") && sc != "egress:connect") ||
 				strings.HasSuffix(sc, ":use") {
-				t.Errorf("%s holds %q: model, connection, egress and MCP tool scopes stay out of built-in roles", role, sc)
+				t.Errorf("%s holds %q: model, connection, egress, MCP tool and skill bundle scopes stay out of built-in roles", role, sc)
 			}
 		}
 	}

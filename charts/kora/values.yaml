@@ -1086,6 +1086,8 @@ skillsService:
   serviceAccount:
     annotations: {}
   configOverrides: {}
+  # -- Run resolutions one replica serves at once. More wait their turn. Each holds up to a few times skills.runSkillBytes in memory, so raise it only with the memory limit. Zero is no cap.
+  runResolutions: 2
   # Crawl limits per Marketplace. Skills and files over a limit are skipped and
   # logged. An empty or zero value is no cap.
   limits:
@@ -1097,10 +1099,12 @@ skillsService:
     bytesPerFile: 131072
     # -- Bytes of all SKILL.md files of one Marketplace.
     skillMdBytesPerMarketplace: 8388608
-    # -- Bytes of browsed skills cached for one Marketplace commit. A skill over it is served uncached.
-    fileCacheBytesPerMarketplace: 33554432
-    # -- Bytes of bundled skills cached for one Marketplace commit. A skill over it is served uncached.
-    bundleCacheBytesPerMarketplace: 134217728
+    # -- Bytes of skill files one read of a Marketplace commit takes from its tarball. Files past it are read one by one.
+    archiveBytes: 268435456
+    # -- Files read one by one after a tarball past archiveBytes. A commit with more left is not read, and the commit served before it stays served.
+    fallbackReads: 500
+    # -- Bytes of skill files the commits of one tenant's Marketplaces hold together. A commit past it is not read, and the commit served before it stays served.
+    bytesPerTenant: 536870912
 
 triggers:
   image:

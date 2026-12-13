@@ -1,6 +1,8 @@
 {{- if .Values.platform.spiffe.enabled }}
 # The internal bundle routes answer for any tenant. Only kora-agents may call
-# them. Istio adds the spiffe:// prefix to principals.
+# them. Istio adds the spiffe:// prefix to principals. The blob route is left
+# to session-manager on agent pods: it takes the tenant from the agent's
+# platform token, never the request.
 apiVersion: security.istio.io/v1beta1
 kind: AuthorizationPolicy
 metadata:
@@ -18,6 +20,7 @@ spec:
         - operation:
             ports: ["8098"]
             paths: ["/internal/v1/*"]
+            notPaths: ["/internal/v1/blobs"]
       from:
         - source:
             notPrincipals:
