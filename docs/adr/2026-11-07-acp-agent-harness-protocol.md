@@ -144,8 +144,10 @@ ACP replaces the transport and the parsers. Sandbox confinement, per-run config 
     - The profile carries `OPENCODE_CONFIG_CONTENT`, the offline and workspace env, `openCodeHomeEnv`, `kora-shell` as shell and the instructions file for the system prompt.
     - `OPENCODE_DISABLE_PROJECT_CONFIG=1` stops a workspace `opencode.json` from adding servers.
     - `ClassifyError` reads the budget denial from the JSON-RPC `-32603` error text.
-- **Codex:** `codex-acp` 2.6.0 wraps the Codex App Server.
-    - The image build compiles `codex-acp` from the pinned v2.6.0 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the codex binary kora already pins.
+- **Codex:** `codex-acp` 2.13.0 wraps the Codex App Server.
+    - The image build compiles `codex-acp` from the pinned v2.13.0 source tag into one binary with `bun build --compile` for the image's musl target. `CODEX_PATH` points at the pinned codex 0.172.0, the version that `codex-acp` declares.
+    - Codex 0.172 ignores `features.unified_exec` in `config.toml`. Only a managed requirement turns unified exec off, and the image ships one in `/etc/codex/requirements.toml`.
+    - `/etc/codex/requirements.toml` also names `/etc/codex/models.json` as `model_catalog_json`, the catalog codex ships with each model's `tool_mode` removed. Every entry with `tool_mode: code_mode_only`, including gpt-5.6 and gpt-6, asks for code mode only, and the Landlock wrapper does not let Codex run `codex-code-mode-host`.
     - The profile writes `config.toml` into a kora-owned `CODEX_HOME` before every start. A workspace `.codex/config.toml` adds no servers.
     - The profile carries `KORA_INFERENCE_KEY`, the developer instructions in `config.toml` and `kora-shell` as passwd shell.
     - The profile declares no AIR client marker. `codex-acp` offers the session-failure capability only to AIR clients, and AIR hides subagent sessions (D5) and shell output. Codex warnings and terminal errors arrive as reply text.

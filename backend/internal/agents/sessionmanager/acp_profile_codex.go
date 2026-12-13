@@ -142,8 +142,8 @@ func (p *codexProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	return acpTurnVerdict{}
 }
 
-// details is additionalDetails as text. codex-acp 2.6.0 sends a string; any
-// other shape is logged and read as raw JSON.
+// details is additionalDetails as text. codex-acp 2.6.0 to 2.13.0 send a
+// string; any other shape is logged and read as raw JSON.
 func (p *codexProfile) details(e *codexError) string {
 	var s string
 	if len(e.AdditionalDetails) == 0 || json.Unmarshal(e.AdditionalDetails, &s) == nil {
@@ -480,15 +480,10 @@ wire_api = "responses"
 [projects.%q]
 trust_level = "trusted"
 
-# Codex's unified exec runs a persistent shell session and sends it a startup
-# script that names its resolved shell by path, which is meaningless once
-# kora-shell forwards the command into the sandbox container. The legacy shell
-# tool sends one self-contained command per call, which is the same shape Claude
-# Code uses and the shape kora-shell implements
-# (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+# Unified exec is off through the image's /etc/codex/requirements.toml: Codex
+# ignores features.unified_exec here.
 [features]
 shell_tool = true
-unified_exec = false
 # The shell snapshot is taken by a login shell on this pod, whose /etc/profile
 # resets PATH; replayed in the sandbox it would hide the toolchains and user
 # installs. Without it, commands get the sandbox's own environment.

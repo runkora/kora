@@ -35,3 +35,29 @@ func TestSessionManagerImageRunsUnderTini(t *testing.T) {
 		t.Error(`Dockerfile.session-manager must keep CMD ["./kora"]`)
 	}
 }
+
+// Codex reads its managed requirements from /etc/codex/requirements.toml: the
+// only place that can turn unified exec off, and the catalog they name.
+func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
+	data, err := os.ReadFile("../../../Dockerfile.session-manager")
+	if err != nil {
+		t.Fatalf("read Dockerfile.session-manager: %v", err)
+	}
+	for _, want := range []string{
+		`(?m)^COPY cmd/session-manager/agent-clis/codex-requirements\.toml /etc/codex/requirements\.toml$`,
+		`(?m)^COPY --from=codex /out/models\.json /etc/codex/models\.json$`,
+	} {
+		if !regexp.MustCompile(want).Match(data) {
+			t.Errorf("Dockerfile.session-manager lacks %s", want)
+		}
+	}
+	req, err := os.ReadFile("../../../cmd/session-manager/agent-clis/codex-requirements.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`(?m)^model_catalog_json = "/etc/codex/models\.json"$`, `(?m)^\[features\]\nunified_exec = false$`} {
+		if !regexp.MustCompile(want).Match(req) {
+			t.Errorf("codex-requirements.toml lacks %s:\n%s", want, req)
+		}
+	}
+}

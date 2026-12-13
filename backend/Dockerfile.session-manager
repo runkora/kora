@@ -50,8 +50,8 @@ RUN mkdir -p /configs && \
 # from the same pinned image. The autoload flags stop it loading a workspace bunfig.toml or .env.
 FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun-target
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS codex-acp
-ARG CODEX_ACP_VERSION=2.6.0
-ARG CODEX_ACP_COMMIT=f3208913693bd4d5171d6c6b9be5ec1ff96c6431
+ARG CODEX_ACP_VERSION=2.13.0
+ARG CODEX_ACP_COMMIT=71ac83e8f1cef0ebf2d9d4187c534c8005ac2dd2
 ARG TARGETARCH
 RUN apk add --no-cache git nodejs npm
 RUN git clone --depth 1 --branch "v${CODEX_ACP_VERSION}" https://github.com/agentclientprotocol/codex-acp.git /src && \
@@ -102,6 +102,42 @@ RUN cd /src && \
     cp node_modules/@anthropic-ai/claude-code/bin/claude.exe /out/claude && \
     cp node_modules/opencode-ai/bin/opencode.exe /out/opencode
 
+# ── Codex stage ───────────────────────────────────────────────────────────────
+# Codex (musl-only statically linked binary; runs on Alpine without glibc) from the
+# npm registry's per-platform package, which carries the release's musl binary, so a
+# GitHub releases outage does not block the image. Pair the version with the
+# @openai/codex range that codex-acp declares.
+# Override at image build time: docker build --build-arg CODEX_VERSION=x.y.z, with
+# the digests of the new codex-<version>-linux-<x64|arm64>.tgz files.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS codex
+ARG CODEX_VERSION=0.172.0
+ARG CODEX_SHA256_X64=48a5ee5dba98c7745a48b8d72af84f91880fec5856269627328fd564f60d41a7
+ARG CODEX_SHA256_ARM64=426f39a5b6200ae6706a137a141912c8ebbdbdfc62021999d681c1fd39928a2a
+RUN apk add --no-cache curl jq
+RUN ARCH=$(uname -m) && \
+    if [ "$ARCH" = "x86_64" ]; then MUSL_ARCH="x86_64"; NPM_ARCH="x64"; SHA="${CODEX_SHA256_X64}"; \
+    elif [ "$ARCH" = "aarch64" ]; then MUSL_ARCH="aarch64"; NPM_ARCH="arm64"; SHA="${CODEX_SHA256_ARM64}"; \
+    else echo "Unsupported architecture: $ARCH" >&2 && exit 1; fi && \
+    tgz="codex-${CODEX_VERSION}-linux-${NPM_ARCH}.tgz" && \
+    curl -fsSLo "/tmp/${tgz}" "https://registry.npmjs.org/@openai/codex/-/${tgz}" && \
+    echo "${SHA}  /tmp/${tgz}" | sha256sum -c && \
+    tar -xzf "/tmp/${tgz}" -C /tmp "package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" && \
+    mkdir /out && \
+    install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex
+# The catalog codex ships, without tool_mode. The build fails if any model whose
+# shipped entry asks for code mode still gets code mode's exec tool, and not
+# exec_command, from that catalog. It also fails if no entry sets tool_mode,
+# which would leave nothing to check.
+RUN HOME=/tmp /out/codex debug models --bundled > /tmp/models.json && \
+    jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' /tmp/models.json > /out/models.json && \
+    slugs="$(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json)" && \
+    { [ -n "$slugs" ] || { echo "no codex catalog entry sets tool_mode: nothing for the guard to check" >&2; exit 1; }; } && \
+    for slug in $slugs; do \
+      HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null > /tmp/prompt.json && \
+      jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' /tmp/prompt.json >/dev/null || \
+        { echo "codex still offers code mode for ${slug}" >&2; exit 1; }; \
+    done
+
 # ── Runtime stage ─────────────────────────────────────────────────────────────
 # Alpine 3.24, the release the agent-clis stage is built on. Nothing here runs Node.js.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
@@ -110,14 +146,13 @@ WORKDIR /app
 
 # bash, git: kora-session-runner does not let an agent execute either. Commands
 #       run in the sandbox.
-# curl: used to download the Codex musl binary below.
 # ripgrep: OpenCode's grep, glob and list tools; it downloads rg from GitHub when none is on PATH,
 #          and the agent pod cannot reach GitHub.
 # libgcc, libstdc++: the Bun-compiled opencode, claude-agent-acp and codex-acp link them.
 # tini: PID 1. Harness children orphaned when a harness is killed reparent to PID 1; only an
 #       init reaps them, so without it they stay as zombies. It forwards signals to ./kora.
 # Toolchains (Go and the rest) live only in the sandbox image, where commands run.
-RUN apk add --no-cache ca-certificates bash git curl ripgrep libgcc libstdc++ tini
+RUN apk add --no-cache ca-certificates bash git ripgrep libgcc libstdc++ tini
 
 # How Claude Code's Bash tool is routed into the sandbox:
 #   - Claude Code IGNORES $SHELL; it resolves its shell from CLAUDE_CODE_SHELL.
@@ -141,25 +176,15 @@ COPY cmd/session-manager/agent-clis/claude-managed-settings.json /etc/claude-cod
 COPY --from=agent-clis /out/claude /out/opencode /usr/local/bin/
 RUN claude --version && opencode --version
 
-# Install Codex (musl-only statically linked binary; runs on Alpine without glibc).
-# It comes from the npm registry's per-platform package, which carries the release's
-# musl binary, so a GitHub releases outage does not block the image.
-# Validate codex-acp against the new version on upgrade.
-# Override at image build time: docker build --build-arg CODEX_VERSION=x.y.z, with
-# the digests of the new codex-<version>-linux-<x64|arm64>.tgz files.
-ARG CODEX_VERSION=0.142.1
-ARG CODEX_SHA256_X64=3d09d9a193fcca05607182b68597bbe204b004fc894ec05e7de22515829c3dde
-ARG CODEX_SHA256_ARM64=2f7cd7270950aa68f1e498c034cf39722f00ebcef068db0746909aad3deb1aa7
-RUN ARCH=$(uname -m) && \
-    if [ "$ARCH" = "x86_64" ]; then MUSL_ARCH="x86_64"; NPM_ARCH="x64"; SHA="${CODEX_SHA256_X64}"; \
-    elif [ "$ARCH" = "aarch64" ]; then MUSL_ARCH="aarch64"; NPM_ARCH="arm64"; SHA="${CODEX_SHA256_ARM64}"; \
-    else echo "Unsupported architecture: $ARCH" >&2 && exit 1; fi && \
-    tgz="codex-${CODEX_VERSION}-linux-${NPM_ARCH}.tgz" && \
-    curl -fsSLo "/tmp/${tgz}" "https://registry.npmjs.org/@openai/codex/-/${tgz}" && \
-    echo "${SHA}  /tmp/${tgz}" | sha256sum -c && \
-    tar -xzf "/tmp/${tgz}" -C /tmp "package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" && \
-    install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /usr/local/bin/codex && \
-    rm -rf "/tmp/${tgz}" /tmp/package
+# Codex, its managed requirements and its model catalog. The catalog is the one
+# codex ships, minus each model's tool_mode. Every entry with tool_mode
+# code_mode_only, including gpt-5.6 and gpt-6, asks for code mode only, which
+# needs the codex-code-mode-host binary that Landlock does not let codex-acp
+# run. Without tool_mode every model gets the direct tools.
+COPY --from=codex /out/codex /usr/local/bin/codex
+COPY --from=codex /out/models.json /etc/codex/models.json
+COPY cmd/session-manager/agent-clis/codex-requirements.toml /etc/codex/requirements.toml
+RUN codex --version
 
 COPY --from=codex-acp /codex-acp /usr/local/bin/codex-acp
 COPY --from=claude-agent-acp /claude-agent-acp /usr/local/bin/claude-agent-acp
