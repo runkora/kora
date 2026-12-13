@@ -1064,7 +1064,8 @@ skillsService:
     tag: ""
     digest: ""
     pullPolicy: ""
-  replicas: 1
+  # -- Replicas. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1.
+  replicas: 2
   resources:
     requests:
       cpu: 100m
@@ -1096,7 +1097,7 @@ skillsService:
     bytesPerFile: 131072
     # -- Bytes of all SKILL.md files of one Marketplace.
     skillMdBytesPerMarketplace: 8388608
-    # -- Bytes of supporting files cached for one Marketplace. Files over it are served uncached.
+    # -- Bytes of browsed skills cached for one Marketplace commit. A skill over it is served uncached.
     fileCacheBytesPerMarketplace: 33554432
 
 triggers:

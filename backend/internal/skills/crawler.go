@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -62,8 +63,8 @@ func isTextPath(p string) bool {
 
 // githubReader is the GitHub client surface the crawler uses.
 type githubReader interface {
-	ResolveRef(ctx context.Context, token, owner, repo, ref string) (string, error)
-	GetTree(ctx context.Context, token, owner, repo, sha string) ([]ghclient.TreeEntry, error)
+	ResolveRef(ctx context.Context, token, owner, repo, ref, etag string) (string, string, error)
+	GetTree(ctx context.Context, token, owner, repo, sha, etag string) ([]ghclient.TreeEntry, string, error)
 	GetRawContent(ctx context.Context, token, owner, repo, ref, path string, maxBytes int64) ([]byte, error)
 }
 
@@ -80,18 +81,15 @@ func NewCrawler(github githubReader, limits Limits, logger logging.Logger) *Craw
 	return &Crawler{github: github, limits: limits, logger: logger, global: semaphore.NewWeighted(globalFetches)}
 }
 
-// Crawl resolves the Marketplace ref to one commit, reads the tree at that
-// commit and fetches every SKILL.md. Skills come back in path order.
-func (c *Crawler) Crawl(ctx context.Context, m *Marketplace) (skillList, error) {
+// Crawl reads the tree at commit sha and fetches every SKILL.md. Skills come
+// back in path order. A non-empty treeETag returns ghclient.ErrNotModified
+// when the tree still matches it.
+func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha, treeETag string) (skillList, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
 		return skillList{}, err
 	}
-	sha, err := c.resolve(ctx, token, m)
-	if err != nil {
-		return skillList{}, err
-	}
-	tree, err := c.github.GetTree(ctx, token, m.Owner, m.Repo, sha)
+	tree, etag, err := c.github.GetTree(ctx, token, m.Owner, m.Repo, sha, treeETag)
 	if err != nil {
 		return skillList{}, fmt.Errorf("read tree of %s/%s@%s: %w", m.Owner, m.Repo, sha, err)
 	}
@@ -107,15 +105,18 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace) (skillList, error) 
 		return skillList{}, fmt.Errorf("%s/%s: %w (%d found)", m.Owner, m.Repo, errNoSkillsRead, len(folders))
 	}
 	return skillList{
-		Source: m.source(), SHA: sha, SyncedAt: time.Now().UTC().Truncate(time.Second),
-		Limits: c.limits, Partial: unread, Skills: skills,
+		marketplaceHead: marketplaceHead{
+			Source: m.source(), SHA: sha, SyncedAt: time.Now().UTC().Truncate(time.Second),
+			Limits: c.limits, Partial: unread, SkillCount: len(skills), TreeETag: etag,
+		},
+		Skills: skills,
 	}, nil
 }
 
-// Reusable reports whether a list of an unchanged commit can be kept: it is
-// complete and was crawled with the current limits.
-func (c *Crawler) Reusable(list skillList) bool {
-	return !list.Partial && list.Limits == c.limits
+// Reusable reports whether the crawl of an unchanged commit can be kept: it is
+// complete and was read with the current limits.
+func (c *Crawler) Reusable(head marketplaceHead) bool {
+	return !head.Partial && head.Limits == c.limits
 }
 
 // readSkills fetches and parses every folder's SKILL.md and returns the
@@ -171,25 +172,23 @@ func (c *Crawler) readSkills(ctx context.Context, token string, m *Marketplace, 
 // errNoSkillsRead is a crawl that found skills and could read none of them.
 var errNoSkillsRead = errors.New("no skill could be read")
 
-// ResolveCommit returns the commit the Marketplace ref points at.
-func (c *Crawler) ResolveCommit(ctx context.Context, m *Marketplace) (string, error) {
+// ResolveCommit returns the commit the Marketplace ref points at and the
+// ETag of the answer. A non-empty etag returns ghclient.ErrNotModified when
+// the ref still matches it.
+func (c *Crawler) ResolveCommit(ctx context.Context, m *Marketplace, etag string) (string, string, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return c.resolve(ctx, token, m)
-}
-
-func (c *Crawler) resolve(ctx context.Context, token string, m *Marketplace) (string, error) {
 	ref := m.Ref
 	if ref == "" {
 		ref = "HEAD"
 	}
-	sha, err := c.github.ResolveRef(ctx, token, m.Owner, m.Repo, ref)
+	sha, newETag, err := c.github.ResolveRef(ctx, token, m.Owner, m.Repo, ref, etag)
 	if err != nil {
-		return "", fmt.Errorf("resolve %s/%s@%s: %w", m.Owner, m.Repo, ref, err)
+		return "", "", fmt.Errorf("resolve %s/%s@%s: %w", m.Owner, m.Repo, ref, err)
 	}
-	return sha, nil
+	return sha, newETag, nil
 }
 
 // skillFolder is a folder holding a SKILL.md of size bytes and its supporting
@@ -318,18 +317,56 @@ func deepestSkill(p string, skillDirs map[string]bool) string {
 	return ""
 }
 
-// FetchFile fetches one supporting file of skill at sha. A file that turns
-// out not to be text, or longer than its tree size, returns ErrFileNotFound.
-func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha string, skill skillRecord, file SkillFileInfo) (string, error) {
+// FetchFile reads one file at sha and path, of size bytes in the tree. A file
+// that turns out not to be text, or longer than size, returns ErrFileNotFound.
+func (c *Crawler) FetchFile(ctx context.Context, m *Marketplace, sha, p string, size int64) (string, error) {
 	token, err := m.Token(ctx)
 	if err != nil {
 		return "", err
 	}
-	content, err := c.fetch(ctx, token, m, sha, path.Join(skill.Path, file.Path), file.Size)
+	content, err := c.fetch(ctx, token, m, sha, p, size)
 	if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) {
-		return "", fmt.Errorf("%s: %w", file.Path, ErrFileNotFound)
+		return "", fmt.Errorf("%s: %w", p, ErrFileNotFound)
 	}
 	return content, err
+}
+
+// FetchSkill reads every file of skill at sha. A supporting file that is
+// missing, not text, or longer than its tree size is left out. Any other
+// failure fails the read, so a skill missing files that may yet load is never
+// cached.
+func (c *Crawler) FetchSkill(ctx context.Context, m *Marketplace, sha string, skill indexedSkill) (skillContent, error) {
+	token, err := m.Token(ctx)
+	if err != nil {
+		return skillContent{}, err
+	}
+	content, err := c.fetch(ctx, token, m, sha, path.Join(skill.Path, skillFileName), skill.Size)
+	if err != nil {
+		return skillContent{}, err
+	}
+	out := skillContent{Skill: skill, Content: content, Files: make(map[string]string, len(skill.Files))}
+	var mu sync.Mutex
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(perCrawlFetches)
+	for _, f := range skill.Files {
+		g.Go(func() error {
+			text, err := c.fetch(gctx, token, m, sha, path.Join(skill.Path, f.Path), f.Size)
+			if errors.Is(err, errNotText) || errors.Is(err, ghclient.ErrTooLarge) || errors.Is(err, ghclient.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			out.Files[f.Path] = text
+			mu.Unlock()
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return skillContent{}, err
+	}
+	return out, nil
 }
 
 // retryDelay is the pause before the one retry of a file fetch.

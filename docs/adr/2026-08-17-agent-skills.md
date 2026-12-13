@@ -6,6 +6,7 @@
 **Date:** 2026-08-17
 **Deciders:** Justin Wilkin
 **Technical Story:** [Agent Skills PRD](../prd/agent-skills.md)
+**Amended by:** [skill-bundles](2026-11-26-skill-bundles.md) (2026-11-26). Decision 1 there gives skills-service a database for bundles. Decision 4 there replaces the cache layout and the per-file fetch described under Crawl and Cache.
 
 ---
 

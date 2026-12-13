@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -40,12 +41,13 @@ func TestCrawl(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	m.Ref = "main"
 
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m)
+	g.treeTag = `W/"tree"`
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m, testSHA, "")
 	if err != nil {
 		t.Fatalf("Crawl: %v", err)
 	}
-	if list.SHA != testSHA || !slices.Equal(g.refs, []string{"main"}) {
-		t.Errorf("SHA %q refs %v, want the ref resolved once", list.SHA, g.refs)
+	if list.SHA != testSHA || list.TreeETag != g.treeTag || list.SkillCount != len(list.Skills) {
+		t.Errorf("SHA %q tree ETag %q count %d, want the commit, the tree's ETag and the skill count", list.SHA, list.TreeETag, list.SkillCount)
 	}
 	if want := []string{"other/pdf=pdf", "skills/Alpha=Alpha", "skills/pdf=pdf", "skills/pdf/nested=nested"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
@@ -64,13 +66,23 @@ func TestCrawl(t *testing.T) {
 	}
 }
 
-func TestCrawl_DefaultBranchUsesHEAD(t *testing.T) {
+// The default branch resolves as HEAD, and a stored ETag that still matches
+// returns ErrNotModified.
+func TestResolveCommit(t *testing.T) {
 	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m")); err != nil {
-		t.Fatal(err)
+	g.refTag = `"r1"`
+	c := NewCrawler(g, testLimits, discard())
+	m := testMarketplace(t, "example", "m")
+	sha, etag, err := c.ResolveCommit(context.Background(), m, "")
+	if err != nil || sha != testSHA || etag != `"r1"` || !slices.Equal(g.refs, []string{"HEAD"}) {
+		t.Errorf("ResolveCommit = %q, %q, %v, refs %v, want HEAD resolved", sha, etag, err, g.refs)
 	}
-	if !slices.Equal(g.refs, []string{"HEAD"}) {
-		t.Errorf("refs = %v, want HEAD", g.refs)
+	if _, _, err := c.ResolveCommit(context.Background(), m, etag); !errors.Is(err, ghclient.ErrNotModified) {
+		t.Errorf("ResolveCommit with the current ETag = %v, want ErrNotModified", err)
+	}
+	g.treeTag = `"t1"`
+	if _, err := c.Crawl(context.Background(), m, testSHA, `"t1"`); !errors.Is(err, ghclient.ErrNotModified) || len(g.fetchedPaths()) != 0 {
+		t.Errorf("Crawl with the current tree ETag = %v after %d fetches, want ErrNotModified and none", err, len(g.fetchedPaths()))
 	}
 }
 
@@ -88,7 +100,7 @@ func TestCrawl_Limits(t *testing.T) {
 	})
 	limits := Limits{SkillsPerMarketplace: 2, FilesPerSkill: 2, BytesPerFile: 1000}
 
-	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +126,7 @@ func TestCrawl_SkillMdBudgetAndNoCap(t *testing.T) {
 		"a/two.md":   "2",
 	})
 	budget := int64(len(g.files["a/SKILL.md"]) + len(g.files["c/SKILL.md"]))
-	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: budget}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: budget}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +155,7 @@ func TestCrawl_SkipsSymlinks(t *testing.T) {
 		}
 	}
 	var logs bytes.Buffer
-	list, err := NewCrawler(g, testLimits, logging.NewLoggerWithOutput(&logs)).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, testLimits, logging.NewLoggerWithOutput(&logs)).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +180,7 @@ func TestCrawl_RetriesAFailedFetchOnce(t *testing.T) {
 		"flaky/SKILL.md":   ghclient.ErrUnexpectedStatus,
 		"missing/SKILL.md": ghclient.ErrNotFound,
 	}
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +197,7 @@ func TestCrawl_RetriesAFailedFetchOnce(t *testing.T) {
 
 	g = repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})
 	g.failOnce = map[string]error{"a/SKILL.md": fmt.Errorf("%w: %w", ghclient.ErrUnavailable, ghclient.ErrRateLimited)}
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m")); !errors.Is(err, ghclient.ErrRateLimited) || len(g.fetchedPaths()) != 1 {
+	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, ""); !errors.Is(err, ghclient.ErrRateLimited) || len(g.fetchedPaths()) != 1 {
 		t.Errorf("rate limit = %v after %d fetches, want no retry", err, len(g.fetchedPaths()))
 	}
 }
@@ -200,7 +212,7 @@ func TestCrawl_SkippedNestedSkillKeepsItsFiles(t *testing.T) {
 	})
 	limits := testLimits
 	limits.SkillsPerMarketplace = 1
-	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, limits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,13 +231,13 @@ func TestCrawl_PartialOnlyForDownloadsThatMayPass(t *testing.T) {
 		"a/SKILL.md": skillMD("a", "A.", ""),
 		"b/SKILL.md": "---\nname: b\n\x00",
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil || list.Partial {
 		t.Errorf("binary SKILL.md = partial %v, %v, want a complete list", list.Partial, err)
 	}
 	g = repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", ""), "b/SKILL.md": skillMD("b", "B.", "")})
 	g.failOnce = map[string]error{"b/SKILL.md": ghclient.ErrNotFound}
-	if list, err = NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m")); err != nil || !list.Partial {
+	if list, err = NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, ""); err != nil || !list.Partial {
 		t.Errorf("failed download = partial %v, %v, want partial", list.Partial, err)
 	}
 }
@@ -235,39 +247,42 @@ func TestCrawl_Errors(t *testing.T) {
 	m := testMarketplace(t, "example", "m")
 	g := repo(map[string]string{"a/SKILL.md": skillMD("a", "A.", "")})
 	g.fetchErr = ghclient.ErrUnavailable
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m); !errors.Is(err, ghclient.ErrUnavailable) {
+	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m, testSHA, ""); !errors.Is(err, ghclient.ErrUnavailable) {
 		t.Errorf("Crawl = %v, want ErrUnavailable", err)
 	}
 
 	g = repo(nil)
 	g.refErr = ghclient.ErrNotFound
-	if _, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), m); !errors.Is(err, ghclient.ErrNotFound) {
-		t.Errorf("Crawl = %v, want ErrNotFound", err)
+	if _, _, err := NewCrawler(g, testLimits, discard()).ResolveCommit(context.Background(), m, ""); !errors.Is(err, ghclient.ErrNotFound) {
+		t.Errorf("ResolveCommit = %v, want ErrNotFound", err)
 	}
 
 	noKey := &Marketplace{TenantID: "example", Marketplace: m.Marketplace}
-	if _, err := NewCrawler(repo(nil), testLimits, discard()).Crawl(context.Background(), noKey); !errors.Is(err, ErrCredentialUnavailable) {
+	if _, err := NewCrawler(repo(nil), testLimits, discard()).Crawl(context.Background(), noKey, testSHA, ""); !errors.Is(err, ErrCredentialUnavailable) {
 		t.Errorf("Crawl without a key = %v, want ErrCredentialUnavailable", err)
 	}
 }
 
-func TestFetchFile(t *testing.T) {
-	g := repo(map[string]string{"skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01"})
+// A skill is read whole at the commit. A file that is missing, not text, or
+// longer than its tree size is left out; an outage fails the read.
+func TestFetchSkill(t *testing.T) {
+	g := repo(map[string]string{
+		"skills/pdf/SKILL.md": "body", "skills/pdf/a.md": "a", "skills/pdf/bin.json": "\x00\x01",
+		"skills/pdf/long.md": "longer than the tree says",
+	})
 	c := NewCrawler(g, testLimits, discard())
 	m := testMarketplace(t, "example", "m")
-	skill := skillRecord{Path: "skills/pdf"}
+	skill := indexedSkill{SkillSummary: SkillSummary{Path: "skills/pdf"}, Size: 4, Files: []SkillFileInfo{
+		{Path: "a.md", Size: 1}, {Path: "bin.json", Size: 2}, {Path: "long.md", Size: 4}, {Path: "gone.md", Size: 1},
+	}}
 
-	got, err := c.FetchFile(context.Background(), m, testSHA, skill, SkillFileInfo{Path: "a.md", Size: 1})
-	if err != nil || got != "a" {
-		t.Errorf("FetchFile = %q, %v", got, err)
+	got, err := c.FetchSkill(context.Background(), m, testSHA, skill)
+	if err != nil || got.Content != "body" || !maps.Equal(got.Files, map[string]string{"a.md": "a"}) || got.Skill.Path != "skills/pdf" {
+		t.Errorf("FetchSkill = %+v, %v, want SKILL.md and a.md only", got, err)
 	}
-	if _, err := c.FetchFile(context.Background(), m, testSHA, skill, SkillFileInfo{Path: "bin.json", Size: 2}); !errors.Is(err, ErrFileNotFound) {
-		t.Errorf("binary file = %v, want ErrFileNotFound", err)
-	}
-	// A read longer than the tree size is refused.
-	g.files["skills/pdf/long.md"] = "longer than the tree says"
-	if _, err := c.FetchFile(context.Background(), m, testSHA, skill, SkillFileInfo{Path: "long.md", Size: 4}); !errors.Is(err, ErrFileNotFound) {
-		t.Errorf("read past the tree size = %v, want ErrFileNotFound", err)
+	g.fetchErr = ghclient.ErrUnavailable
+	if _, err := c.FetchSkill(context.Background(), m, testSHA, skill); !errors.Is(err, ghclient.ErrUnavailable) {
+		t.Errorf("FetchSkill during an outage = %v, want ErrUnavailable", err)
 	}
 }
 
@@ -288,7 +303,7 @@ func TestCrawl_DedupesSkillsAcrossRoots(t *testing.T) {
 		".agents/skills/pdf/SKILL.md": skillMD("pdf", "From agents.", ""),
 		".claude/skills/pdf/SKILL.md": skillMD("pdf", "From claude, differs.", "more"),
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +324,7 @@ func TestCrawl_DedupeSkillsRootAgainstDotFolder(t *testing.T) {
 		".claude/skills/pdf/SKILL.md": skillMD("pdf", "Claude.", ""),
 		"other/pdf/SKILL.md":          skillMD("pdf", "Other.", ""),
 	})
-	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +340,7 @@ func TestCrawl_DuplicatesDoNotCountTowardLimit(t *testing.T) {
 		".claude/skills/a/SKILL.md": skillMD("a", "A.", ""),
 		"skills/b/SKILL.md":         skillMD("b", "B.", ""),
 	})
-	list, err := NewCrawler(g, Limits{SkillsPerMarketplace: 2}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, Limits{SkillsPerMarketplace: 2}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +358,7 @@ func TestCrawl_DedupeOnlyKeptCopiesUnderSkillsRoots(t *testing.T) {
 		".agents/skills/big/SKILL.md": skillMD("big", "Big.", strings.Repeat("x", 200)),
 		".claude/skills/big/SKILL.md": skillMD("big", "Small.", ""),
 	})
-	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: 150}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"))
+	list, err := NewCrawler(g, Limits{SkillMdBytesPerMarketplace: 150}, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, "")
 	if err != nil {
 		t.Fatal(err)
 	}
