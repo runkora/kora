@@ -1,0 +1,36 @@
+name: Harness pins
+
+# The session-manager image pins claude-agent-acp, codex-acp and codex in
+# Dockerfile ARGs, which Dependabot cannot update, and Claude Code in the
+# agent-clis package.json, for which Dependabot proposes only security updates.
+# This keeps one issue open while any of them is behind upstream.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time, so two runs never open two issues.
+concurrency:
+  group: harness-pins
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check harness pins
+    # Forks with Actions on would open the issue in the fork.
+    if: github.repository == 'runkora/kora'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare pins with upstream
+        run: .github/scripts/check-harness-pins.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
