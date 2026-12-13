@@ -41,6 +41,18 @@ describe('useAgentBuilder bundles', () => {
       result.current.setField('systemPrompt', 'Write docs.');
       result.current.setField('bundles', ['kept', 'deleted']);
     });
+    api.fetchSkillBundles.mockResolvedValue({
+      data: [
+        { slug: 'kept', skills: [] },
+        { slug: 'new', skills: [] },
+      ],
+      error: null,
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(result.current.catalogues.bundles.map((b) => b.slug)).toEqual(['kept', 'new']);
+    expect(result.current.fields.bundles).toEqual(['kept', 'deleted']);
     await act(() => result.current.submit());
 
     const sent = api.createAgentType.mock.calls[0]![0] as CreateAgentTypeRequest;

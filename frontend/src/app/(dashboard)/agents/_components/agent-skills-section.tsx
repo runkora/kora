@@ -40,12 +40,19 @@ const toggle = (assigned: string[], slug: string, on: boolean) =>
 
 /** For each skill in more than one assigned bundle, the other assigned bundles that hold it. */
 export function sharedWith(bundles: SkillBundle[], assigned: string[]) {
-  const holders = new Map<string, string[]>();
+  const holders = new Map<string, SkillBundle[]>();
   for (const b of bundles.filter((b) => assigned.includes(b.slug)))
-    for (const s of b.skills)
-      holders.set(skillKey(s), [...(holders.get(skillKey(s)) ?? []), b.name]);
-  return (bundle: SkillBundle, skill: BundleSkill) =>
-    (holders.get(skillKey(skill)) ?? []).filter((n) => n !== bundle.name);
+    for (const s of b.skills) holders.set(skillKey(s), [...(holders.get(skillKey(s)) ?? []), b]);
+  return (bundle: SkillBundle, skill: BundleSkill) => {
+    const shared = holders.get(skillKey(skill)) ?? [];
+    return shared
+      .filter((b) => b.slug !== bundle.slug)
+      .map((b) =>
+        shared.some((other) => other.name === b.name && other.slug !== b.slug)
+          ? `${b.name} (${b.slug})`
+          : b.name,
+      );
+  };
 }
 
 /** The distinct skills of the assigned bundles: a skill in two bundles reaches a run once. */

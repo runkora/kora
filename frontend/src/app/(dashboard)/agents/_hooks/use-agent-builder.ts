@@ -37,7 +37,6 @@ import {
   fetchEnvironments,
   fetchMcpCatalogue,
   fetchModels,
-  fetchSkillBundles,
   updateDraft,
 } from '../_services/agents-api';
 import {
@@ -48,6 +47,7 @@ import {
   type AgentTypeRow,
   type LoopGuardrailValues,
 } from '../_types';
+import { useBundleCatalogue } from './use-bundle-catalogue';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -408,15 +408,16 @@ export function useAgentBuilder(params: {
         errors: { ...c.errors, environments: error ?? undefined },
       })),
     );
-    void fetchSkillBundles().then(({ data, error }) =>
-      setCatalogues((c) => ({
-        ...c,
-        bundles: data,
-        status: { ...c.status, bundles: error ? 'error' : 'success' },
-        errors: { ...c.errors, bundles: error ?? undefined },
-      })),
-    );
   }, []);
+
+  useBundleCatalogue(({ data, error }) => {
+    setCatalogues((c) => ({
+      ...c,
+      bundles: data,
+      status: { ...c.status, bundles: error ? 'error' : 'success' },
+      errors: { ...c.errors, bundles: error ?? undefined },
+    }));
+  });
 
   // ── Draft resume ───────────────────────────────────────────────────────────
   // Guarded by draftId state: once the builder owns a draft (created or

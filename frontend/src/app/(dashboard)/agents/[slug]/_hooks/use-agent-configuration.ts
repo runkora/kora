@@ -27,8 +27,8 @@ import {
   fetchEnvironments,
   fetchMcpCatalogue,
   fetchModels,
-  fetchSkillBundles,
 } from '../../_services/agents-api';
+import { useBundleCatalogue } from '../../_hooks/use-bundle-catalogue';
 import type { LoadStatus } from '../../_hooks/use-agent-builder';
 import {
   fetchAgentDetail,
@@ -164,8 +164,8 @@ export function useAgentConfiguration() {
     error: string | null;
   }>({ data: null, error: null });
 
+  useBundleCatalogue(setBundleCatalogue);
   useEffect(() => {
-    void fetchSkillBundles().then(({ data, error }) => setBundleCatalogue({ data, error }));
     void fetchModels().then(({ data, error }) => {
       setModels(data);
       setModelsError(error);

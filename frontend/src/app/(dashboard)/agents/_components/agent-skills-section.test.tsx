@@ -17,6 +17,14 @@ describe('AgentSkillsSection', () => {
     expect(sharedWith(BUNDLE_FIXTURES, both)(OFFICE!, pdf)).toEqual(['Engineering basics']);
   });
 
+  it('distinguishes bundles with the same display name by slug', () => {
+    const copy = { ...REVIEW!, slug: 'review-copy' };
+    const shared = sharedWith([REVIEW!, copy], [REVIEW!.slug, copy.slug]);
+    const skill = copy.skills[0]!;
+    expect(shared(REVIEW!, skill)).toEqual(['Code review kit (review-copy)']);
+    expect(shared(copy, skill)).toEqual(['Code review kit (code-review-kit)']);
+  });
+
   it('assigns and unassigns a bundle', async () => {
     const onChange = vi.fn();
     renderWithProviders(
