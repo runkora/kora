@@ -56,6 +56,8 @@ kora ships six reserved roles. Built-in roles cannot be created, edited, or dele
 | `kora-finops` | `platform:analytics:read`, `agents:usage:read`, `platform:budgets:read`, `platform:budgets:write`, `platform:roles:read`, `platform:grants:read`, `identity:users:read`, `agents:types:read`, `inference:list` | See tenant spend and every agent's usage, and set role, tenant, and human grant budgets. |
 | `platform-admin` | Every scope in the vocabulary | Administer the tenant: grants, roles, budgets, the model catalog, every agent and run. |
 
+Writing bundles requires `skills:bundles:write`. Assigning a bundle requires its use scope. Give a tenant role `skills:bundle:<slug>:use` for a specific bundle or `skills:bundle:use` for all bundles. A delegated run needs the bundle scope on both the agent and the delegator.
+
 Listing connections needs `platform:connections:read`. The built-in roles carry no model, connection, or MCP tool scopes. Add a tenant role for each model family a group may use (e.g. `inference:anthropic:use`) and for the connections and tools they may act through. A `kora-user` with no model scope cannot run a model.
 
 The bundle compiles only the declared scopes that the vocabulary holds. `GET /api/v1/policy/roles` marks each reserved role with `"reserved": true` and lists a built-in role's declared scopes that no service has registered under `unregistered_scopes`.
