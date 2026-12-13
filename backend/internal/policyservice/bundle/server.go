@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
+	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
@@ -145,7 +146,8 @@ type Server struct {
 	lastKnown []string
 	lastVocab []*vocabulary.ScopeEntry
 	// readStart is the index in the sorted tenant list where the next rebuild starts reading.
-	readStart int
+	readStart  int
+	pruneAfter time.Time
 }
 
 // NewServer creates a bundle Server wired to the provided repositories.
@@ -470,10 +472,18 @@ func (s *Server) failClosedAndBuildGateway(ctx context.Context, now time.Time, t
 // readShared loads the route table and reads the tenant list and the vocabulary
 // that every tenant's bundles are compiled from.
 func (s *Server) readShared(ctx context.Context) ([]string, []*vocabulary.ScopeEntry, error) {
-	s.logStreak(ctx, stepSubject("delete stale route registrations"), s.routeTable.DeleteStale(ctx, RouteRegistrationTTL))
+	// After startup or a database outage the first renewal can move the
+	// expiry cutoff past every other service. Give each publisher two turns.
+	if !s.pruneAfter.IsZero() && !s.timing.Now().Before(s.pruneAfter) {
+		s.logStreak(ctx, stepSubject("delete stale route registrations"), s.routeTable.DeleteStale(ctx, RouteRegistrationTTL))
+	}
 	regs, err := s.routeTable.List(ctx)
 	if err != nil {
+		s.pruneAfter = time.Time{}
 		return nil, nil, fmt.Errorf("load route registrations: %w", err)
+	}
+	if s.pruneAfter.IsZero() {
+		s.pruneAfter = s.timing.Now().Add(2 * routescopes.RenewalInterval)
 	}
 	known, err := s.knownTenantIDs(ctx, regs)
 	if err != nil {

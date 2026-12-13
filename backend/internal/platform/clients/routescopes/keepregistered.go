@@ -19,10 +19,10 @@ const (
 	startupBackoffCap = 30 * time.Second
 )
 
-// reregisterInterval is the steady-state cadence, the same for every binary.
+// RenewalInterval is the steady-state cadence, the same for every binary.
 // It renews the registration well inside the policy service's registration expiry.
 // A tick that changes nothing costs one call and no rebuild.
-const reregisterInterval = 30 * time.Second
+const RenewalInterval = 30 * time.Second
 
 // KeepRegistered keeps a service's route table and scope vocabulary published
 // to the policy service for the life of ctx. Blocks; run it in a goroutine.
@@ -34,7 +34,7 @@ const reregisterInterval = 30 * time.Second
 // register is the one call that publishes this service's routes and scopes:
 // the routescopes client over HTTP, or an in-process call in the policy service.
 //
-// The cadence is not a parameter: see [reregisterInterval].
+// The cadence is not a parameter: see [RenewalInterval].
 func KeepRegistered(ctx context.Context, logger logging.Logger, service string, register func(context.Context) error) {
 	// Startup phase: retry until the first success. There is no attempt cap —
 	// an unregistered service rejects every scoped request, so giving up is
@@ -65,7 +65,7 @@ func KeepRegistered(ctx context.Context, logger logging.Logger, service string, 
 	}
 
 	// Steady state: renew the registration on a fixed cadence.
-	ticker := time.NewTicker(reregisterInterval)
+	ticker := time.NewTicker(RenewalInterval)
 	defer ticker.Stop()
 	for {
 		select {

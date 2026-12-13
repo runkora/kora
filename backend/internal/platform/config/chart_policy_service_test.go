@@ -53,6 +53,9 @@ func renderPolicyService(t *testing.T, values string) policyServiceRender {
 			}
 		case "Service":
 			for _, p := range obj.Spec.Ports {
+				if p.Port == 80 && p.TargetPort.IntVal != 8083 {
+					t.Errorf("policy API target = %v, want 8083", p.TargetPort)
+				}
 				got.servicePorts = append(got.servicePorts, p.Port)
 			}
 		}

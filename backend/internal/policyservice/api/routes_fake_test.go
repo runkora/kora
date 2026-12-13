@@ -28,6 +28,7 @@ type fakeRouteRepo struct {
 	stale     map[[2]string]bool
 	lastTTL   time.Duration
 	unchanged bool
+	listErr   error
 }
 
 func newFakeRouteRepo(regs ...*routes.Registration) *fakeRouteRepo {
@@ -43,13 +44,18 @@ func (f *fakeRouteRepo) Upsert(_ context.Context, reg *routes.Registration) (boo
 	defer f.mu.Unlock()
 	cpy := *reg
 	cpy.RegisteredAt = time.Now()
-	f.rows[[2]string{reg.Service, reg.TenantID}] = &cpy
+	key := [2]string{reg.Service, reg.TenantID}
+	f.rows[key] = &cpy
+	delete(f.stale, key)
 	return !f.unchanged, nil
 }
 
 func (f *fakeRouteRepo) List(context.Context) ([]*routes.Registration, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	keys := slices.SortedFunc(maps.Keys(f.rows), func(a, b [2]string) int {
 		return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1]))
 	})

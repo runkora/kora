@@ -396,8 +396,11 @@ func TestRebuild_PrunesStaleRegistrations(t *testing.T) {
 		&routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}},
 		&routes.Registration{Service: "custom", TenantID: "t9", Routes: []routes.RouteScope{{PathPrefix: "/custom", Method: "GET", RequiredScope: "thing:read"}}},
 	)
+	clock := &testClock{now: time.Unix(1000, 0)}
+	s := newReplica(t, g, routeRepo, nil, clock)
+	rebuild(t, s)
+	clock.advance(time.Minute)
 	routeRepo.markStale("gone", "")
-	s := newReplica(t, g, routeRepo, nil, nil)
 
 	rebuild(t, s)
 
@@ -1181,5 +1184,43 @@ func TestRegisterRoutes_ChangeReachesTheRouteStore(t *testing.T) {
 	global, _ := s.routeStore.RoutesForTenant("t1")
 	if len(global) != 1 || global[0].PathPrefix != "/kept" {
 		t.Errorf("routes = %+v, want only /kept", global)
+	}
+}
+
+func TestRebuild_AllowRenewalAfterRouteTableOutage(t *testing.T) {
+	clock := &testClock{now: time.Unix(1000, 0)}
+	live := &routes.Registration{Service: "live", Routes: []routes.RouteScope{{PathPrefix: "/live", Method: "GET", RequiredScope: "live:read"}}}
+	table := newFakeRouteRepo(live)
+	table.markStale("live", "")
+	s := newReplica(t, &sharedGrants{rows: map[string][]*grants.Grant{}}, table, nil, clock)
+	check := func() {
+		t.Helper()
+		rebuild(t, s)
+		if len(s.routeStore.ListAll()) != 1 {
+			t.Fatal("deleted registration before its next renewal")
+		}
+	}
+	check()
+	if _, err := table.Upsert(t.Context(), live); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(bundle.RouteRegistrationTTL + time.Second)
+	table.listErr = errGrantRead
+	if err := s.bundleSrv.Rebuild(t.Context()); !errors.Is(err, errGrantRead) {
+		t.Fatalf("route read failure = %v", err)
+	}
+	table.listErr = nil
+	table.lastTTL = 0
+	table.markStale("live", "")
+	check()
+	clock.advance(30 * time.Second)
+	check()
+	if _, err := table.Upsert(t.Context(), live); err != nil {
+		t.Fatal(err)
+	}
+	clock.advance(time.Minute)
+	check()
+	if table.lastTTL != bundle.RouteRegistrationTTL {
+		t.Fatal("pruning never resumed")
 	}
 }
