@@ -6,7 +6,7 @@
 # golangci-lint and buf build from the Go module proxy, not GitHub releases, so a
 # releases outage does not block the image. go install checks them against the Go
 # checksum database. The stage runs natively and cross-compiles for the target.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS go-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS go-builder
 
 # golangci-lint and buf share kora's pins in versions.hcl. docker-bake.hcl passes them.
 ARG GOLANGCI_LINT_VERSION
