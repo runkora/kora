@@ -85,11 +85,13 @@ type CreateBundleRequest struct {
 }
 
 // UpdateBundleRequest is the body of PATCH /v1/bundles/{slug}. A nil field is
-// left unchanged, and Skills replaces the whole list.
+// left unchanged. A replacement and a membership edit are mutually exclusive.
 type UpdateBundleRequest struct {
-	Name        *string     `json:"name"`
-	Description *string     `json:"description"`
-	Skills      *[]SkillRef `json:"skills"`
+	Name         *string     `json:"name"`
+	Description  *string     `json:"description"`
+	Skills       *[]SkillRef `json:"skills"`
+	AddSkills    []SkillRef  `json:"add_skills,omitempty"`
+	RemoveSkills []SkillRef  `json:"remove_skills,omitempty"`
 }
 
 // bundleStore is the repository surface the bundle service uses.
@@ -167,10 +169,28 @@ func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req C
 	return s.writtenView(ctx, *created), nil
 }
 
+func (req UpdateBundleRequest) validateEdits() error {
+	if len(req.AddSkills) > maxBundleSkills || len(req.RemoveSkills) > maxBundleSkills {
+		return fmt.Errorf("%w: too many skill edits", ErrInvalidBundle)
+	}
+	if req.Skills != nil && (req.AddSkills != nil || req.RemoveSkills != nil) {
+		return fmt.Errorf("%w: cannot combine skills with add_skills or remove_skills", ErrInvalidBundle)
+	}
+	for _, ref := range req.RemoveSkills {
+		if ref.Marketplace == "" || !isSkillPath(ref.Path) || slices.Contains(req.AddSkills, ref) {
+			return fmt.Errorf("%w: invalid or conflicting skill removal", ErrInvalidBundle)
+		}
+	}
+	return nil
+}
+
 // UpdateBundle changes an API bundle and fills the skills it adds. The fields
 // merge under the row lock. Only the Marketplaces of added skills are checked.
 // A declared bundle is refused with declarative.ErrManagedByResource.
 func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string, req UpdateBundleRequest) (BundleView, error) {
+	if err := req.validateEdits(); err != nil {
+		return BundleView{}, err
+	}
 	var before []SkillRef
 	updated, err := s.store.UpdateBundle(ctx, tenantID, slug, func(b *Bundle) error {
 		before = slices.Clone(b.Skills)
@@ -182,6 +202,14 @@ func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string,
 		}
 		if req.Skills != nil {
 			b.Skills = nonNilRefs(*req.Skills)
+		} else {
+			// Merge into the locked row. A catalog view can omit an absent skill.
+			b.Skills = slices.DeleteFunc(slices.Clone(b.Skills), func(ref SkillRef) bool { return slices.Contains(req.RemoveSkills, ref) })
+			for _, ref := range req.AddSkills {
+				if !slices.Contains(b.Skills, ref) {
+					b.Skills = append(b.Skills, ref)
+				}
+			}
 		}
 		if err := validateBundle(*b); err != nil {
 			return err

@@ -597,3 +597,30 @@ func bundlePaths(v BundleView) []string {
 	}
 	return out
 }
+
+func TestBundleMembershipEdits(t *testing.T) {
+	ctx := context.Background()
+	pdf, hidden, doc, sheet := ref("skills/pdf"), ref("skills/absent"), ref("skills/docx"), ref("skills/xlsx")
+	bs, store, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "review", Name: "Review", Source: declarative.SourceAPI, Skills: []SkillRef{pdf, hidden}})
+	// Two editors started from the same catalog view. A retry must be idempotent.
+	for _, change := range []UpdateBundleRequest{
+		{AddSkills: []SkillRef{doc}}, {AddSkills: []SkillRef{sheet}}, {AddSkills: []SkillRef{doc}, RemoveSkills: []SkillRef{pdf}},
+	} {
+		if _, err := bs.UpdateBundle(ctx, "example", "review", change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := store.GetBundle(ctx, "example", "review")
+	if err != nil || !slices.Equal(got.Skills, []SkillRef{hidden, doc, sheet}) {
+		t.Fatalf("saved = %+v, %v", got, err)
+	}
+	for _, change := range []UpdateBundleRequest{
+		{Skills: &got.Skills, AddSkills: []SkillRef{pdf}},
+		{AddSkills: []SkillRef{doc}, RemoveSkills: []SkillRef{doc}},
+		{RemoveSkills: got.Skills},
+	} {
+		if _, err := bs.UpdateBundle(ctx, "example", "review", change); !errors.Is(err, ErrInvalidBundle) {
+			t.Errorf("edit %+v: %v", change, err)
+		}
+	}
+}
