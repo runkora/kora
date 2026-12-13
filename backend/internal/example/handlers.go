@@ -17,11 +17,9 @@ type Controller struct {
 	svc    *Service
 }
 
-// NewController wires the example controller. It builds the Service around the
-// repository, so callers supply only storage — the shape cmd/example/main.go
-// uses. A feature with more dependencies would inject a pre-built Service here.
-func NewController(logger logging.Logger, repo Repository) *Controller {
-	return &Controller{logger: logger, svc: NewService(logger, repo)}
+// NewController wires the HTTP transport to the service.
+func NewController(logger logging.Logger, svc *Service) *Controller {
+	return &Controller{logger: logger, svc: svc}
 }
 
 // GroupedBy returns the route-group prefix for this controller.

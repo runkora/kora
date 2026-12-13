@@ -100,8 +100,9 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, error
 func initServer(ctx context.Context, logger logging.Logger, db *storage.DB) *http.Server {
 	apiServer := api.NewAPI(ctx, logger)
 
-	repo := example.NewPostgresRepository(db.Pool())
-	controller := example.NewController(logger, repo)
+	var repo example.Repository = example.NewPostgresRepository(storage.NewPool(db.Pool()))
+	service := example.NewService(logger, repo)
+	controller := example.NewController(logger, service)
 
 	// Middleware order: Tracing (provides context) → Logging (uses trace context).
 	return apiServer.Server(

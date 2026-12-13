@@ -21,16 +21,20 @@ var (
 	ErrUserExists = errors.New("user already exists")
 )
 
-// Service holds the example feature's business logic. It depends only on the
-// Repository interface and an injected logger — never on HTTP or a concrete DB —
-// which keeps it unit-testable in isolation.
+// userStore lists only the operations this service calls.
+type userStore interface {
+	GetUserByID(ctx context.Context, id string) (*User, error)
+	CreateUser(ctx context.Context, user *User) error
+}
+
+// Service holds the example feature's business logic.
 type Service struct {
 	logger logging.Logger
-	repo   Repository
+	repo   userStore
 }
 
 // NewService constructs the example Service.
-func NewService(logger logging.Logger, repo Repository) *Service {
+func NewService(logger logging.Logger, repo userStore) *Service {
 	return &Service{logger: logger, repo: repo}
 }
 

@@ -16,7 +16,8 @@ import (
 func newTestServer(t *testing.T) (http.Handler, *fakeRepo) {
 	t.Helper()
 	repo := newFakeRepo()
-	c := NewController(silentLogger(), repo)
+	logger := silentLogger()
+	c := NewController(logger, NewService(logger, repo))
 
 	mux := api.NewMux(context.Background(), silentLogger())
 	mux.SetBasePath(c.GroupedBy())
