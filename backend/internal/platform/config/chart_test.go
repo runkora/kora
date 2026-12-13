@@ -183,3 +183,29 @@ func writeMountedConfig(t *testing.T, rendered string) []string {
 	}
 	return roots
 }
+
+func TestChartPostgresPoolOverride(t *testing.T) {
+	out := renderChart(t, `identity:
+  configOverrides:
+    internal/platform/storage:
+      postgres:
+        maxConnections: 12
+`)
+	for _, root := range writeMountedConfig(t, out) {
+		if _, err := os.Stat(filepath.Join(root, "cmd/identity.yaml")); err != nil {
+			continue
+		}
+		config.SetOverlayRoot(root)
+		t.Cleanup(func() { config.SetOverlayRoot("/etc/kora/config") })
+		cfg, err := config.Load[storage.StorageConfig]("internal/platform/storage", "production")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pg := cfg.Postgres
+		if pg.MaxConnections != 12 || pg.MinConnections != 1 || pg.MaxConnIdleTimeMinutes != 5 {
+			t.Fatalf("merged pool min=%d max=%d idle=%dm, want 1, 12, 5m", pg.MinConnections, pg.MaxConnections, pg.MaxConnIdleTimeMinutes)
+		}
+		return
+	}
+	t.Fatal("no workload mounts the identity config")
+}

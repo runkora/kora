@@ -442,10 +442,10 @@ func DefaultConfig() *Config {
         Database:          "orbit",
         User:              "orbit",
         SSLMode:           "prefer",
-        MaxConnections:    25,  // (CPU cores * 2) + effective_spindle_count
-        MinConnections:    5,   // Keep warm connections
+        MaxConnections:    25,
+        MinConnections:    1,
         MaxConnLifetime:   1 * time.Hour,
-        MaxConnIdleTime:   30 * time.Minute,
+        MaxConnIdleTime:   5 * time.Minute,
         HealthCheckPeriod: 1 * time.Minute,
         ConnectTimeout:    5 * time.Second,
     }
@@ -761,11 +761,12 @@ func TestPostgresRepository_GetUserByID(t *testing.T) {
 
 **On connection pooling:**
 
-The default pgxpool configuration is quite conservative. For production, we'll tune:
-- `MaxConns`: Based on `(CPU cores * 2) + effective_spindle_count`
-- `MinConns`: Keep warm connections for low-latency responses
-- `MaxConnLifetime`: Prevent stale connections (1 hour default)
-- `MaxConnIdleTime`: Release idle connections (30 min default)
+The [production storage configuration](../../backend/internal/platform/storage/config/production.yaml) sets these defaults per pool.
+
+- `MaxConns` limits each pool to 25 connections.
+- `MinConns` keeps one connection warm.
+- `MaxConnLifetime` retires connections after one hour.
+- `MaxConnIdleTime` makes surplus connections eligible for cleanup after five idle minutes. The pool checks once a minute.
 
 **On migrations:**
 
