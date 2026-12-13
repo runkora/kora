@@ -19,6 +19,8 @@ Commands reach the sandbox over gRPC:
 3. `kora-shell` checks for the address on every command and streams the command to `sandbox-exec` on port 50051 with the run's token. Without a sandbox it refuses the command and tells the agent to call `provision_sandbox`.
 4. `sandbox-exec` rejects any call without the token. Another run on the same agent that finds the address cannot execute commands in the sandbox.
 
+After each command, `sandbox-exec` adds the name, description and path of each new skill in a repository's `.claude/skills` or `.agents/skills` folder to the command's output. After an output over 16 KiB, it adds them at the start of the next command's output.
+
 ## Placement
 
 A sandbox shares its workspace volume with its agent runtime pod. kora has two placement modes that decide whether sandboxes scale with your agent runtime pods or independently of them.
