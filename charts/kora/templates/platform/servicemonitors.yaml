@@ -18,7 +18,7 @@
 {{- fail "global.metrics.serviceMonitor.enabled needs global.metrics.exporter to name prometheus" }}
 {{- end }}
 {{- if and (include "kora.metricsPrometheus" .) .Values.global.metrics.serviceMonitor.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1") }}
-{{- range $svc := list "identity" "agents" "inference-gateway" "policy-service" "policy-gateway" "triggers" "egress-gateway" "tool-gateway" "mcp" "skills-service" "events" }}
+{{- range $svc := list "identity" "agents" "inference-gateway" "policy-service" "triggers" "egress-gateway" "tool-gateway" "mcp" "skills-service" "events" }}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor

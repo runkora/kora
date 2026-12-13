@@ -24,6 +24,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/policy"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 	"github.com/runkora/kora/backend/internal/platform/token"
+	"github.com/runkora/kora/backend/internal/policygw"
 	"github.com/runkora/kora/backend/internal/policyservice/api"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
@@ -149,10 +150,16 @@ func realMain() error {
 	declaredController := declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindPolicyRoles: api.NewRoleApplier(svc),
 	}).WithEvents(pool)
-	server := initServer(ctx, logger, metrics, controller, declaredController)
+	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController)
 
-	run(ctx, logger, server, metrics)
-	return nil
+	// The in-app authorization API (check, query, scopes, explain, simulate)
+	// listens on its own port, so a network policy can admit tenant and sandbox
+	// pods to the policy API port without admitting them here
+	// (docs/adr/2026-12-09-merge-policy-gateway-into-policy-service.md). It
+	// shares the evaluator, token verifier and JTI blocklist with the API above.
+	gatewayServer := initGatewayServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, policyEval, verifier, storage.NewJTIBlocklist(redis))
+
+	return run(ctx, logger, metrics, server, gatewayServer)
 }
 
 // selfRegisteredRoutes returns the route → scope bindings the policy service
@@ -255,7 +262,14 @@ func initLogger() logging.Logger {
 	return logging.NewLogger()
 }
 
-func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, controllers ...platformapi.Controller) *http.Server {
+// initGatewayServer builds the server for the in-app authorization API: the
+// check, query and scopes routes, backed by the shared evaluator.
+func initGatewayServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, port int, basePath string, eval policy.Evaluator, verifier *token.Verifier, blocklist mw.JTIBlocklist) *http.Server {
+	controller := policygw.NewController(policygw.NewService(eval, logger), verifier, blocklist, logger)
+	return initServer(ctx, logger, metrics, port, basePath, controller)
+}
+
+func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, port int, basePath string, controllers ...platformapi.Controller) *http.Server {
 	apiServer := platformapi.NewAPI(ctx, logger)
 
 	// Per-route, not in the global chain below: it must run after RoutePattern
@@ -264,10 +278,10 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 
 	return apiServer.Server(
 		ctx,
-		psc.Current.Server.Port,
-		psc.Current.Server.BasePath,
+		port,
+		basePath,
 		mw.MiddlewareChain(
-			mw.TracingMiddleware(notTimerPoll(psc.Current.Server.BasePath)),
+			mw.TracingMiddleware(notTimerPoll(basePath)),
 			mw.LoggingMiddleware(logger),
 			// Rewrites /run/{run_id}/… to /… with the run in context, so an agent's
 			// call through the kora MCP carries its run (event spine ADR, section 7).
@@ -291,25 +305,39 @@ func notTimerPoll(basePath string) mw.TraceFilter {
 	}
 }
 
-func run(ctx context.Context, logger logging.Logger, server *http.Server, metrics *platformmetrics.Bootstrap) {
-	go func() {
-		logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error(ctx, "Failed to start server", logging.Field{Key: "error", Value: err.Error()})
-		}
-	}()
+// run serves every server until ctx is done, then shuts them down. A server
+// that cannot bind or stops serving ends the process with an error, so a pod
+// never stays Ready with one of its listeners down.
+func run(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, servers ...*http.Server) error {
+	serveErr := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() {
+			logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
+			if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				logger.Error(ctx, "Failed to start server", logging.Field{Key: "addr", Value: server.Addr}, logging.Field{Key: "error", Value: err.Error()})
+				serveErr <- fmt.Errorf("serve %s: %w", server.Addr, err)
+			}
+		}()
+	}
 	metrics.Start(ctx, logger)
 
-	<-ctx.Done()
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case runErr = <-serveErr:
+	}
 	logger.Info(ctx, "Shutting down policy service...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), psc.Current.ShutdownTimeout())
 	defer cancel()
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "error", Value: err.Error()})
+	for _, server := range servers {
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "addr", Value: server.Addr}, logging.Field{Key: "error", Value: err.Error()})
+		}
 	}
 	metrics.StopServer(shutdownCtx, logger)
 
 	logger.Info(ctx, "Policy service shutdown complete")
+	return runErr
 }

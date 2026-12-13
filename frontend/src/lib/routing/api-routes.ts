@@ -199,7 +199,7 @@ export const ApiRoute = {
   /**
    * `/api/policy/evaluate/explain`
    *
-   * GET — scope explain for a principal (proxies to policy-gateway).
+   * GET — scope explain for a principal (proxies to policy-service).
    */
   policyExplain: {
     GET: (): `${typeof API_BASE}/policy/evaluate/explain` => `${API_BASE}/policy/evaluate/explain`,
@@ -208,7 +208,7 @@ export const ApiRoute = {
   /**
    * `/api/policy/evaluate/simulate`
    *
-   * POST — simulate a policy check (proxies to policy-gateway).
+   * POST — simulate a policy check (proxies to policy-service).
    */
   policySimulate: {
     POST: (): `${typeof API_BASE}/policy/evaluate/simulate` =>

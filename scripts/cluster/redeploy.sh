@@ -127,18 +127,6 @@ workload=deployment/kora-policy-service
 restart=true
 EOF
       ;;
-    policy-gateway)
-      cat <<'EOF'
-dockerfile=backend/Dockerfile
-context=backend
-build_arg=SERVICE=policy-gateway
-image=kora-policy-gateway
-values_key=policyGateway
-namespace=kora-system
-workload=deployment/kora-policy-gateway
-restart=true
-EOF
-      ;;
     egress-gateway)
       cat <<'EOF'
 dockerfile=backend/Dockerfile
@@ -339,7 +327,6 @@ identity            (deployment, kora-system, +mkcert CA layer)
 identity-proxy      (sidecar; restart by deleting injected pods)
 inference-gateway   (deployment, kora-system)
 policy-service      (deployment, kora-system)
-policy-gateway      (deployment, kora-system)
 egress-gateway      (deployment, kora-system)
 agents              (deployment, kora-system)
 frontend            (deployment, kora-system)

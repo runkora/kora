@@ -1,12 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
+	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token/tokentest"
+	"github.com/runkora/kora/backend/internal/policygw"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -105,4 +115,124 @@ func TestNotTimerPoll_LeavesTimerPollsUntraced(t *testing.T) {
 			t.Errorf("spans = %d, want 1", got)
 		}
 	})
+}
+
+func TestNotTimerPoll_UsesTheListenersBasePath(t *testing.T) {
+	filter := notTimerPoll("/v1")
+	if filter(httptest.NewRequest(http.MethodGet, "/v1/policy/bundles/tenant-1", nil)) {
+		t.Error("a bundle poll under the gateway base path is traced")
+	}
+	if !filter(httptest.NewRequest(http.MethodGet, "/v1/policy/check", nil)) {
+		t.Error("a check under the gateway base path is untraced")
+	}
+}
+
+func TestRun_FailsWhenAListenerCannotBind(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+
+	healthy := &http.Server{Addr: "127.0.0.1:0", Handler: http.NewServeMux()}
+	blocked := &http.Server{Addr: taken.Addr().String(), Handler: http.NewServeMux()}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(context.Background(), logging.NewLogger(), &platformmetrics.Bootstrap{}, healthy, blocked)
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("run returned nil although a listener could not bind")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run kept serving although a listener could not bind")
+	}
+}
+
+// allowAll is a policy evaluator stub that allows every check.
+type allowAll struct{ policy.Evaluator }
+
+func (allowAll) Check(context.Context, policy.CheckInput) (policy.Result, error) {
+	return policy.Result{Allow: true}, nil
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// TestGatewayServer_ServesCheckOnTheSecondPort starts the API server and the
+// gateway server through run, as realMain does, and checks that the check route
+// answers on the gateway port under its base path and not on the API port.
+func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	logger := logging.NewLogger()
+	metrics := &platformmetrics.Bootstrap{}
+	signer := tokentest.NewSigner(t)
+
+	apiPort, gwPort := freePort(t), freePort(t)
+	apiServer := initServer(ctx, logger, metrics, apiPort, "/api/v1")
+	gwServer := initGatewayServer(ctx, logger, metrics, gwPort, "/v1", allowAll{}, signer.Verifier, tokentest.Blocklist{})
+
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, logger, metrics, apiServer, gwServer) }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("run did not stop after cancel")
+		}
+	}()
+
+	body, err := json.Marshal(policygw.CheckRequest{
+		Token:    signer.Agent(t, "spiffe://runkora.test/tenant/acme/agent/coder", "acme"),
+		Resource: policygw.CheckResource{Type: "agents", PathSegments: []string{"types"}},
+		Action:   "read",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(url string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return -1
+		}
+		defer func() { _ = resp.Body.Close() }()
+		return resp.StatusCode
+	}
+
+	gwURL := fmt.Sprintf("http://127.0.0.1:%d/v1/policy/check", gwPort)
+	var got int
+	deadline := time.Now().Add(10 * time.Second)
+	for got = post(gwURL); got == -1 && time.Now().Before(deadline); got = post(gwURL) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got != http.StatusOK {
+		t.Fatalf("check on the gateway port = %d, want 200", got)
+	}
+	apiURL := fmt.Sprintf("http://127.0.0.1:%d/api/v1/policy/check", apiPort)
+	deadline = time.Now().Add(10 * time.Second)
+	for got = post(apiURL); got == -1 && time.Now().Before(deadline); got = post(apiURL) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got == -1 {
+		t.Fatal("API port never accepted connections")
+	}
+	if got == http.StatusOK {
+		t.Errorf("check on the API port = %d, want it not served", got)
+	}
 }

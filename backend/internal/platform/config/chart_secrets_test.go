@@ -24,7 +24,6 @@ func TestChartPlatformSecretKeysPerService(t *testing.T) {
 		"kora-tool-gateway":           {"DB_PASSWORD", "REDIS_PASSWORD"},
 		"kora-tool-gateway-publisher": {"DB_PASSWORD"},
 		"kora-egress-gateway":         {"REDIS_PASSWORD"},
-		"kora-policy-gateway":         {"REDIS_PASSWORD"},
 		"kora-migrate":                {"DB_PASSWORD"},
 	}
 	for name, keys := range want {

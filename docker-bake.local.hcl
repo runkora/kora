@@ -44,12 +44,6 @@ target "kora-policy-service" {
     "localhost:5001/kora-policy-service:${GIT_SHA}",
   ]
 }
-target "kora-policy-gateway" {
-  tags = [
-    "localhost:5001/kora-policy-gateway:latest",
-    "localhost:5001/kora-policy-gateway:${GIT_SHA}",
-  ]
-}
 target "kora-egress-gateway" {
   tags = [
     "localhost:5001/kora-egress-gateway:latest",
@@ -190,7 +184,6 @@ group "local-platform" {
     "kora-identity-proxy",
     "kora-inference-gateway",
     "kora-policy-service",
-    "kora-policy-gateway",
     "kora-egress-gateway",
     "kora-agents",
     "kora-triggers",

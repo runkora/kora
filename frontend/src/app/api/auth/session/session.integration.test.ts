@@ -37,7 +37,7 @@ vi.mock('iron-session', () => ({
 }));
 
 vi.mock('@runkora/server/config', () => ({
-  config: { koraApiUrl: 'http://test-kora-api', policyGatewayUrl: 'http://test-policy-gateway' },
+  config: { koraApiUrl: 'http://test-kora-api', policyGatewayUrl: 'http://test-policy-service' },
 }));
 
 vi.mock('@runkora/server/session', () => ({
@@ -602,7 +602,7 @@ describe('GET /api/auth/session', () => {
     vi.mocked(isSessionValid).mockReset();
     // Default: policy gateway returns an empty scope set.
     server.use(
-      http.get('http://test-policy-gateway/policy/scopes', () =>
+      http.get('http://test-policy-service/policy/scopes', () =>
         HttpResponse.json({
           scopes: [],
           tenant_id: 'test-tenant',
@@ -628,7 +628,7 @@ describe('GET /api/auth/session', () => {
     vi.mocked(getSession).mockResolvedValue(payload as unknown as IronSession<SessionPayload>);
     vi.mocked(isSessionValid).mockReturnValue(true);
     server.use(
-      http.get('http://test-policy-gateway/policy/scopes', () =>
+      http.get('http://test-policy-service/policy/scopes', () =>
         HttpResponse.json({
           scopes: ['agents:read', 'connections:read'],
           tenant_id: 'test-tenant',
@@ -667,7 +667,7 @@ describe('GET /api/auth/session', () => {
     vi.mocked(getSession).mockResolvedValue(payload as unknown as IronSession<SessionPayload>);
     vi.mocked(isSessionValid).mockReturnValue(true);
     server.use(
-      http.get('http://test-policy-gateway/policy/scopes', () => {
+      http.get('http://test-policy-service/policy/scopes', () => {
         throw new Error('Network error');
       }),
     );

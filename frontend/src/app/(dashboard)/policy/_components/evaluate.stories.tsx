@@ -51,7 +51,7 @@ export const NoEffectiveScopes: Story = {
 
 /** No principal loaded yet, because the session lookup failed. */
 export const LoadError: Story = {
-  args: { initialExplain: null, initialError: 'policy-gateway unavailable (503)' },
+  args: { initialExplain: null, initialError: 'policy service unavailable (503)' },
 };
 
 /** Runs a policy check for a scope the principal holds. */
