@@ -194,7 +194,7 @@ func newCacheAt(t *testing.T, port int, ttl, failureTTL time.Duration) *Cache {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rc.Close() })
-	return NewCache(rc, ttl, failureTTL, 0)
+	return NewCache(rc, ttl, failureTTL, 0, 0)
 }
 
 var testIndex = []indexedSkill{{SkillSummary: SkillSummary{Path: "skills/pdf", Name: "pdf"}, Size: 4, Files: []SkillFileInfo{{Path: "forms.md", Size: 5}}}}
@@ -335,10 +335,10 @@ func TestCache_SkillBudget(t *testing.T) {
 	fake.ttls[head] = 10 * time.Minute
 	fake.mu.Unlock()
 
-	if fits, err := c.Fits(ctx, m, "sha", 1); err != nil || fits {
+	if fits, err := c.Fits(ctx, m, "sha", 1, false); err != nil || fits {
 		t.Errorf("Fits on a spent budget = %v, %v, want false", fits, err)
 	}
-	if fits, err := c.Fits(ctx, m, "other", 1); err != nil || !fits {
+	if fits, err := c.Fits(ctx, m, "other", 1, false); err != nil || !fits {
 		t.Errorf("Fits on another commit = %v, %v, want true", fits, err)
 	}
 
@@ -414,5 +414,63 @@ func TestCache_KeepCommitResetsRetention(t *testing.T) {
 	defer fake.mu.Unlock()
 	if fields := slices.Sorted(maps.Keys(fake.hashes[cacheKey(m, "head")])); !slices.Equal(fields, []string{headState}) {
 		t.Errorf("head fields = %v, want the old commit's budget dropped", fields)
+	}
+}
+
+// Bundled skills count against their own budget, apart from browsed skills,
+// and a commit no longer served has its bundled keys shortened.
+func TestCache_BundleBudget(t *testing.T) {
+	ctx := context.Background()
+	m := testMarketplace(t, "example", "team-skills")
+	skill := skillContent{Content: strings.Repeat("a", 10)}
+	data, err := gzipJSON(skillContent{Content: skill.Content, Bundled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, fake := newTestCache(t, time.Hour, time.Minute, 1)
+	c.bundleBudget = int64(len(data))
+
+	if fits, err := c.Fits(ctx, m, "sha", int64(len(data)), true); err != nil || !fits {
+		t.Errorf("bundled Fits with a spent browse budget = %v, %v, want true", fits, err)
+	}
+	for _, path := range []string{"a", "b"} {
+		if err := c.SetBundledSkill(ctx, m, "sha", path, skill); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, ok, _ := c.GetSkill(ctx, m, "sha", "a"); !ok {
+		t.Error("a bundled skill within the bundle budget was not cached")
+	}
+	if _, ok, _ := c.GetSkill(ctx, m, "sha", "b"); ok {
+		t.Error("a bundled skill past the bundle budget was cached")
+	}
+	if fits, err := c.Fits(ctx, m, "sha", 1, true); err != nil || fits {
+		t.Errorf("bundled Fits on a spent bundle budget = %v, %v, want false", fits, err)
+	}
+	fake.mu.Lock()
+	if got := fake.hashes[cacheKey(m, "head")][budgetField("sha")]; got != "" {
+		t.Errorf("browse budget = %q, want bundled skills kept off it", got)
+	}
+	fake.mu.Unlock()
+
+	// A browsed fill that replaces a bundled entry refunds the bundle counter.
+	c.fileBudget = 1 << 20
+	if err := c.SetSkill(ctx, m, "sha", "a", skill); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	browse, bundle := fake.hashes[cacheKey(m, "head")][budgetField("sha")], fake.hashes[cacheKey(m, "head")][bundleBudgetField("sha")]
+	fake.mu.Unlock()
+	if browse == "" || bundle != "0" {
+		t.Errorf("after a browsed refill: browse %q, bundle %q, want the bytes moved to the browse counter", browse, bundle)
+	}
+
+	if err := c.ExpireSkills(ctx, m, "sha", []string{"a"}, staleCommitTTL); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if got := fake.ttls[cacheKey(m, "skill", "sha", "a")]; got != staleCommitTTL {
+		t.Errorf("expired skill TTL = %v, want %v", got, staleCommitTTL)
 	}
 }

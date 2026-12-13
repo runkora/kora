@@ -48,40 +48,58 @@ type apiFixture struct {
 	github  *fakeGitHub
 }
 
-func newAPIFixture(t *testing.T, allow bool, ms ...*Marketplace) *apiFixture {
+// testSigner signs platform tokens that its verifier accepts.
+type testSigner struct {
+	t        *testing.T
+	key      *rsa.PrivateKey
+	verifier *token.Verifier
+}
+
+func newTestSigner(t *testing.T) *testSigner {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	logger := discard()
 	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.JSON(r.Context(), w, logger, http.StatusOK, map[string]any{"keys": []map[string]string{{
+		api.JSON(r.Context(), w, discard(), http.StatusOK, map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "kid": "skills-test", "use": "sig", "alg": "RS256",
 			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
 			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
 		}}})
 	}))
 	t.Cleanup(jwks.Close)
+	return &testSigner{t: t, key: key, verifier: token.NewVerifier(context.Background(), jwks.URL, token.DefaultIssuer, token.DefaultAudience)}
+}
+
+// sign returns a bearer token carrying kora.
+func (s *testSigner) sign(kora token.KoraClaims) string {
+	s.t.Helper()
 	signed := jwt.NewWithClaims(jwt.SigningMethodRS256, token.PlatformClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer: token.DefaultIssuer, Audience: jwt.ClaimStrings{token.DefaultAudience},
 			Subject: "caller", ExpiresAt: jwt.NewNumericDate(time.Now().Add(5 * time.Minute)), ID: "platform-1",
 		},
-		Kora: token.KoraClaims{TenantID: "example", PrincipalType: token.PrincipalTypeHuman},
+		Kora: kora,
 	})
 	signed.Header["kid"] = "skills-test"
-	bearer, err := signed.SignedString(key)
+	bearer, err := signed.SignedString(s.key)
 	if err != nil {
-		t.Fatal(err)
+		s.t.Fatal(err)
 	}
+	return bearer
+}
 
+func newAPIFixture(t *testing.T, allow bool, ms ...*Marketplace) *apiFixture {
+	t.Helper()
+	logger := discard()
+	signer := newTestSigner(t)
 	g := sampleRepo()
 	svc, _, _ := newTestService(t, g, ms...)
 	eval := &fakeEvaluator{allow: allow}
-	verifier := token.NewVerifier(context.Background(), jwks.URL, token.DefaultIssuer, token.DefaultAudience)
-	c := NewController(logger, svc, verifier, eval, noBlocklist{}, "/v1")
-	server := api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "/v1", nil, c)
+	c := NewController(logger, svc, signer.verifier, eval, noBlocklist{})
+	server := api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "/", nil, c)
+	bearer := signer.sign(token.KoraClaims{TenantID: "example", PrincipalType: token.PrincipalTypeHuman})
 	return &apiFixture{t: t, handler: server.Handler, eval: eval, token: bearer, github: g}
 }
 
@@ -272,7 +290,6 @@ func TestAPI_DeniedScope(t *testing.T) {
 }
 
 func TestRespondError(t *testing.T) {
-	c := &Controller{logger: discard()}
 	for _, tc := range []struct {
 		err  error
 		code int
@@ -286,7 +303,7 @@ func TestRespondError(t *testing.T) {
 		{ErrFileNotFound, http.StatusNotFound, codeNotFound},
 	} {
 		rr := httptest.NewRecorder()
-		c.respondError(rr, httptest.NewRequest(http.MethodGet, "/", nil), tc.err)
+		respondError(rr, httptest.NewRequest(http.MethodGet, "/", nil), discard(), tc.err)
 		var body api.APIError
 		_ = json.Unmarshal(rr.Body.Bytes(), &body)
 		if rr.Code != tc.code || body.Code != tc.body {
@@ -298,12 +315,12 @@ func TestRespondError(t *testing.T) {
 	}
 }
 
-// A caller that went away gets no response.
+// A caller that went away gets no response, on the bundle routes too.
 func TestRespondError_CancelledWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	rr := httptest.NewRecorder()
-	(&Controller{logger: discard()}).respondError(rr, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), context.Canceled)
+	respondError(rr, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), discard(), context.Canceled)
 	if rr.Body.Len() != 0 || rr.Result().Header.Get("Content-Type") != "" {
 		t.Errorf("cancelled request wrote %d %q", rr.Code, rr.Body.String())
 	}
@@ -325,10 +342,17 @@ func TestAPI_KeysAreCapped(t *testing.T) {
 
 func TestRoutes(t *testing.T) {
 	var got []string
-	for _, r := range Routes("/v1") {
+	for _, r := range Routes() {
 		got = append(got, r.Method+" "+r.PathPrefix+" "+r.RequiredScope)
 	}
-	if want := []string{"GET /v1/marketplaces skills:read"}; !slices.Equal(got, want) {
+	want := []string{
+		"GET /v1/marketplaces skills:read",
+		"GET /v1/bundles skills:read",
+		"POST /v1/bundles skills:bundles:write",
+		"PATCH /v1/bundles skills:bundles:write",
+		"DELETE /v1/bundles skills:bundles:write",
+	}
+	if !slices.Equal(got, want) {
 		t.Errorf("routes = %v, want %v", got, want)
 	}
 }

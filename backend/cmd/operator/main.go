@@ -487,6 +487,7 @@ func declaredClients(cfg oc.Declared, token declared.TokenSource, logger logging
 		Triggers:         declared.NewClient(cfg.TriggersURL, token, logger),
 		PolicyService:    declared.NewClient(cfg.PolicyServiceURL, token, logger),
 		InferenceGateway: declared.NewClient(cfg.InferenceGatewayURL, token, logger),
+		SkillsService:    declared.NewClient(cfg.SkillsServiceURL, token, logger),
 	}
 }
 

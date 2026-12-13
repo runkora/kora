@@ -39,6 +39,7 @@ var (
 	)
 	builderScopes = append(slices.Clone(userScopes),
 		"agents:types:delegated:write",
+		"skills:bundles:write",
 	)
 	operatorScopes = append(slices.Clone(builderScopes),
 		"agents:types:autonomous:write",

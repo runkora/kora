@@ -1099,6 +1099,8 @@ skillsService:
     skillMdBytesPerMarketplace: 8388608
     # -- Bytes of browsed skills cached for one Marketplace commit. A skill over it is served uncached.
     fileCacheBytesPerMarketplace: 33554432
+    # -- Bytes of bundled skills cached for one Marketplace commit. A skill over it is served uncached.
+    bundleCacheBytesPerMarketplace: 134217728
 
 triggers:
   image:

@@ -113,7 +113,7 @@ func TestChartSkillsServiceLimits(t *testing.T) {
 		}
 		return module.Marketplace.Limits
 	}
-	want := map[string]int64{"skillsPerMarketplace": 500, "filesPerSkill": 500, "bytesPerFile": 131072, "skillMdBytesPerMarketplace": 8388608, "fileCacheBytesPerMarketplace": 33554432}
+	want := map[string]int64{"skillsPerMarketplace": 500, "filesPerSkill": 500, "bytesPerFile": 131072, "skillMdBytesPerMarketplace": 8388608, "fileCacheBytesPerMarketplace": 33554432, "bundleCacheBytesPerMarketplace": 134217728}
 	if got := render("{}\n"); !maps.Equal(got, want) {
 		t.Errorf("default limits = %v, want %v", got, want)
 	}
@@ -228,7 +228,8 @@ func TestChartSkillsServiceRoute(t *testing.T) {
 		}
 	}
 	slices.Sort(matches)
-	if want := []string{"exact /v1/marketplaces", "prefix /v1/marketplaces/"}; !slices.Equal(matches, want) {
+	want := []string{"exact /v1/bundles", "exact /v1/marketplaces", "prefix /v1/bundles/", "prefix /v1/marketplaces/"}
+	if !slices.Equal(matches, want) {
 		t.Errorf("skills-service matches = %v, want %v", matches, want)
 	}
 }

@@ -62,7 +62,7 @@ func newServiceFor(g *fakeGitHub, freshFor time.Duration, ms ...*Marketplace) (*
 	}
 	crawler := &countingCrawler{inner: NewCrawler(g, testLimits, discard())}
 	store := newMemStore()
-	return NewService(reg, store, crawler, freshFor, discard()), crawler, store
+	return NewService(reg, store, crawler, fakeBundles{}, freshFor, discard()), crawler, store
 }
 
 func sampleRepo() *fakeGitHub {
@@ -375,7 +375,7 @@ func TestGetSkill_SharedDetachedFill(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingFetcher{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Hour, discard())
 	if _, err := listOne(context.Background(), svc, "example", "team-skills", "", 0, 10); err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestListSkills_SharedDetachedCrawl(t *testing.T) {
 	m := testMarketplace(t, "example", "team-skills")
 	crawler := &blockingCrawler{skillCrawler: NewCrawler(sampleRepo(), testLimits, discard()), release: make(chan struct{})}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Hour, discard())
 
 	cancelled, cancel := context.WithCancel(context.Background())
 	errs := make(chan error, 3)
@@ -543,7 +543,7 @@ func (f failingCrawler) ResolveCommit(context.Context, *Marketplace, string) (st
 // Marketplace alone.
 func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 	m := testMarketplace(t, "example", "broken")
-	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, time.Hour, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: errors.New("sign github app jwt: bad key")}, fakeBundles{}, time.Hour, discard())
 	page, failed, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10})
 	if err != nil || len(failed) != 1 || page.Total != 0 {
 		t.Errorf("ListSkills = %+v, %v, %v, want one failure", page, failed, err)
@@ -552,7 +552,7 @@ func TestListSkills_UnclassifiedErrorIsAFailure(t *testing.T) {
 		t.Errorf("message = %q", msg)
 	}
 
-	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, time.Hour, discard())
+	svc = NewService(fakeRegistry{"example": {m}}, newMemStore(), failingCrawler{err: fmt.Errorf("x: %w", storage.ErrRedisUnavailable)}, fakeBundles{}, time.Hour, discard())
 	if _, _, err := svc.ListSkills(context.Background(), "example", SkillQuery{Limit: 10}); !errors.Is(err, storage.ErrRedisUnavailable) {
 		t.Errorf("Redis error = %v, want it to fail the request", err)
 	}
@@ -903,7 +903,7 @@ func TestHead_LimitSkippedCrawlIsKept(t *testing.T) {
 	limits.SkillsPerMarketplace = 2
 	crawler := &countingCrawler{inner: NewCrawler(sampleRepo(), limits, discard())}
 	store := newMemStore()
-	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, time.Minute, discard())
+	svc := NewService(fakeRegistry{"example": {m}}, store, crawler, fakeBundles{}, time.Minute, discard())
 	if page, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil || page.Total != 2 || store.heads[cacheKey(m, "head")].Partial {
 		t.Fatalf("first crawl = %d, %v, partial %v, want 2 skills and a complete crawl", page.Total, err, store.heads[cacheKey(m, "head")].Partial)
 	}

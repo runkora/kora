@@ -50,6 +50,7 @@ type Declared struct {
 	TriggersURL         string `yaml:"triggersURL"`
 	PolicyServiceURL    string `yaml:"policyServiceURL"`
 	InferenceGatewayURL string `yaml:"inferenceGatewayURL"`
+	SkillsServiceURL    string `yaml:"skillsServiceURL"`
 }
 
 // Install contains chart-supplied settings.

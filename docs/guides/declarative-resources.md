@@ -1,6 +1,6 @@
 # Declarative resources
 
-In kora, the models, environments, agents, integrations, trigger sources, triggers, Graders and roles a tenant runs can live in a Git repository as Kubernetes resources. The kora operator applies each resource, and the item runs as if you had built it in the console. The console marks declared items as managed in Git and shows no edit controls for them.
+In kora, the models, environments, agents, integrations, trigger sources, triggers, Graders, skill bundles and roles a tenant runs can live in a Git repository as Kubernetes resources. The kora operator applies each resource, and the item runs as if you had built it in the console. The console marks declared items as managed in Git and shows no edit controls for them.
 
 The following guide assumes kora is installed and your tenant exists. See [Tenants](tenants.md) to create one. The [kora examples repository](https://github.com/runkora/examples) holds complete repositories for one tenant and for several tenants.
 
@@ -245,6 +245,29 @@ spec:
 
 [Create a Grader](create-a-grader.md) describes the fields, the question types and where to read the grades.
 
+## Bundle skills
+
+A `SkillBundle` groups skills from the tenant's skill marketplaces. `metadata.name` is the bundle's slug.
+
+```yaml
+apiVersion: runkora.io/v1alpha1
+kind: SkillBundle
+metadata:
+  name: code-review
+spec:
+  name: Code review
+  description: Skills for reviewing pull requests.
+  skills:
+    - { marketplace: team-skills, path: skills/review-checklist }
+    - { marketplace: team-skills, path: skills/pdf }
+```
+
+- `name`: the bundle's display name, up to 100 characters.
+- `description`: optional, up to 500 characters.
+- `skills`: up to 50 skills in order, each a `SkillMarketplace` name in the namespace and the skill's folder in its repository. A skill can be listed once.
+
+A bundle waits until each marketplace it names exists. A skill the marketplace does not serve is kept and left out of the bundle until the marketplace serves it. See [Register a skill marketplace](register-skill-marketplace.md#bundle-skills) for the bundle API.
+
 ## Grant access with a role
 
 A `PolicyRole` grants scopes to every user in the tenant whose identity provider role claim matches `role`.
@@ -292,7 +315,7 @@ Virtual models have one switch for the platform. Set the `kora` chart value `inf
 ## Check status
 
 ```bash
-kubectl get environments,agents.runkora.io,integrations,triggersources,triggers.runkora.io,graders,policyroles -n kora-tenant-example
+kubectl get environments,agents.runkora.io,integrations,triggersources,triggers.runkora.io,graders,skillbundles,policyroles -n kora-tenant-example
 kubectl describe agents.runkora.io code-reviewer -n kora-tenant-example
 ```
 
