@@ -73,8 +73,8 @@ RUN case "$TARGETARCH" in \
 # Its own copy of the Claude CLI is skipped; the adapter runs the pinned claude through
 # CLAUDE_CODE_EXECUTABLE.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS claude-agent-acp
-ARG CLAUDE_AGENT_ACP_VERSION=0.101.0
-ARG CLAUDE_AGENT_ACP_COMMIT=85aec26ef984a421fe8064ce43f60138a3372384
+ARG CLAUDE_AGENT_ACP_VERSION=0.117.0
+ARG CLAUDE_AGENT_ACP_COMMIT=a2ed4e579da9f8b71350b4d4b0d598d5b0e9ae45
 ARG TARGETARCH
 RUN apk add --no-cache git nodejs npm
 RUN git clone --depth 1 --branch "v${CLAUDE_AGENT_ACP_VERSION}" https://github.com/agentclientprotocol/claude-agent-acp.git /src && \

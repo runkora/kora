@@ -109,8 +109,9 @@ func codexACPSubject() paritySubject {
 }
 
 // claudeACPSubject is the Claude profile on the acpRunner, fed the shapes
-// claude-agent-acp 0.101.0 sends (testdata/acp/claude): an empty input on the
-// pending call, the complete input with content, and the result in rawOutput.
+// recorded from claude-agent-acp 0.101.0 (testdata/acp/claude): an empty input
+// on the pending call, the complete input with content, and the result in
+// rawOutput.
 func claudeACPSubject() paritySubject {
 	turn := func(t *testing.T, script func(a *fakeACPAgent, id json.RawMessage)) []Event {
 		a := newFakeACPAgent(t)
