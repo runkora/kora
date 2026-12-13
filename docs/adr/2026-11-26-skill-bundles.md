@@ -90,7 +90,7 @@ CREATE TABLE skill_bundles (
 
 `SkillBundleSpec` has `name`, `description` and `skills` (`listType=map` keyed by `marketplace` and `path`). `metadata.name` is the slug. The operator registers a `skillbundles` kind with a prepare function that checks each `marketplace` against the tenant's `SkillMarketplace` resources. The declared-resources server in `backend/internal/platform/declarative/server.go` serves the bundle applier on `/internal/declared/skillbundles` in skills-service.
 
-The API adds `GET /v1/bundles`, `GET /v1/bundles/{slug}`, `POST /v1/bundles`, `PATCH /v1/bundles/{slug}` and `DELETE /v1/bundles/{slug}`. A write checks that each Marketplace exists for the tenant. A skill the Marketplace does not serve is accepted and left out of every read of the bundle. Each write publishes `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` with `events.Publish` inside its transaction.
+The API adds `GET /v1/bundles`, `GET /v1/bundles/{slug}`, `POST /v1/bundles`, `PATCH /v1/bundles/{slug}` and `DELETE /v1/bundles/{slug}`. For membership edits, PATCH applies `add_skills` and `remove_skills` to the locked row. A client that supplies `skills` replaces the complete list and cannot supply either edit field. A write checks that each Marketplace exists for the tenant. A skill the Marketplace does not serve is accepted and left out of every read of the bundle. Each write publishes `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` with `events.Publish` inside its transaction.
 
 **Consequences:** skills-service needs a database URL, a migrations entry in `cmd/migrate` and a role in the chart. The edge VirtualService routes `/v1/bundles*` to skills-service.
 
@@ -110,7 +110,7 @@ The API adds `GET /v1/bundles`, `GET /v1/bundles/{slug}`, `POST /v1/bundles`, `P
 *   **Option A (chosen):** Each bundle has a use scope, `skills:bundle:<slug>:use`. The vocabulary holds only `skills:bundle:use`, and grants accept the per-bundle form by shape. Grants accept `trigger:<id>:fire` the same way (`isTriggerFireScope` in `backend/internal/policyservice/api/service.go`).
 *   **Option B (rejected):** skills-service registers a vocabulary entry for each bundle of each tenant, as the tool-gateway registers each MCP tool scope. The vocabulary is global, and every tenant would see the bundle slugs of every other tenant.
 
-**Decision:** skills-service declares `skills:bundle:use` in `skills.Scopes()`. It covers every `skills:bundle:<slug>:use` by the prefix rule. `validateScopes` accepts `skills:bundle:<slug>:use` in a grant when the slug is a bundle slug. No built-in role holds a bundle scope, the same as MCP tool scopes. `platform-admin` holds `skills:bundle:use` through `AdminScopes`, and tenants grant bundle scopes to people through their own roles.
+**Decision:** skills-service declares `skills:bundle:use` in `skills.Scopes()`. It covers every `skills:bundle:<slug>:use` by the prefix rule. `validateScopes` accepts `skills:bundle:<slug>:use` in a grant when the slug is a bundle slug. Roles also require the registered `skills:bundle:use` vocabulary entry. No built-in role holds a bundle scope, the same as MCP tool scopes. `platform-admin` holds `skills:bundle:use` through `AdminScopes`, and tenants grant bundle scopes to people through their own roles.
 
 **Consequences:** A person can give an agent only the bundles whose scopes they hold. A tenant adds a role with `skills:bundle:use`, or with the scopes of single bundles, before its builders assign bundles.
 
@@ -153,7 +153,7 @@ Deleting a bundle leaves its slug on agents. Agent reads and run resolution skip
 *   `skills:{tenant}:{slug}:bodies:{commit}` holds the lowercased `SKILL.md` body of each skill in the same order.
 *   `skills:{tenant}:{slug}:skill:{commit}:{path}` holds the zstd-compressed manifest of one skill: `SKILL.md`, and each supporting file with its path, size, mode and Git blob SHA.
 *   `skills:{tenant}:blob:{blob sha}` holds one zstd-compressed file. A file that two of the tenant's Marketplaces or commits hold is stored once for that tenant.
-*   `skills:{tenant}:{slug}:lock:{commit}` is the ingest lock.
+*   `skills:{tenant}:ingest` holds the owner of the tenant’s ingest lease.
 *   `skills:{tenant}:{slug}:failure` keeps its current meaning.
 
 Content keys (`summaries`, `bodies`, `skill`, `blob`) carry a TTL of 30 days. An ingest stores its blobs for one hour and gives them the 30 days when it stores the commit. An ingest that keeps failing holds at most an hour of files outside the tenant budget. A check that keeps the served commit resets it for that commit's keys and blobs once a day. When a new commit is stored, the keys of the commit it replaced and the blobs only that commit held get a TTL of one hour. `head` has no TTL.
@@ -169,7 +169,7 @@ Content keys (`summaries`, `bodies`, `skill`, `blob`) carry a TTL of 30 days. An
 *   **Archive entries:** an entry is read only when it is a regular file whose path below the archive's top folder is a file of the selected tree, with the tree's size. Absolute paths, `..` segments, symbolic links, hard links, devices and entries outside the tree are skipped before their body is read.
 *   **Verification:** every file read, by blob or from the archive, must hash to its tree blob SHA. The `export-ignore`, `eol` and `export-subst` attributes can leave a file out of the archive or change it there. Such a file is read by its SHA within `fallbackReads`. A blob read that does not match fails the ingest. A file that is not UTF-8 text is left out of the manifest and not stored.
 *   **Write order:** blobs, then manifests, then summaries and bodies, then `head`. A reader that finds `head` finds the rest. A failed ingest stores the blobs it verified, and the next ingest reads only the rest.
-*   **Coalescing:** within a replica, one ingest runs per `(tenant, slug)` through `singleflight`. Across replicas, the replica that takes `lock:{commit}` with `SET NX PX` ingests. The other replicas keep serving the previous `head` and read the new one when it lands. A replica with no previous head polls for the winner's `head`, and takes the lock and ingests if the winner releases it without one.
+*   **Coalescing:** `singleflight` shares a Marketplace check within a replica. Across replicas, one owner holds the tenant lease from checking the current head through publication. This keeps simultaneous ingests from spending the same tenant budget. Readers can still use a warm head. A cold reader waits for a head or the lease.
 *   **Failure:** a failed ingest leaves `head` on the last good commit. GitHub errors keep the existing classification and failure key.
 
 **Freshness:** each replica checks every tenant Marketplace every `marketplace.checkIntervalSecs` (600), with 20% jitter, through `GET /repos/{owner}/{repo}/commits/{ref}` with the stored ETag. A `304` does not count against the installation's rate limit, and a replica's first check of a Marketplace falls anywhere in the interval. A changed commit starts an ingest, and `checkIntervalSecs` replaces the 12-hour `cacheTTLSecs`. A request is served `head` without a check for 1.5 intervals and with a check behind it for one hour past the interval. After that hour a request waits for the check. A revoked credential is served for at most that long. A refused credential or a missing repository at a check deletes `head`, and nothing of that Marketplace is served until an ingest succeeds.
@@ -178,7 +178,7 @@ Content keys (`summaries`, `bodies`, `skill`, `blob`) carry a TTL of 30 days. An
 
 **Reads:** each replica holds the summaries and bodies of recent commits in memory, up to 16 MiB. `ListSkills` and the search over title, name, description and body read only that copy. `GetSkill` reads one manifest, and `GetSkillFile` reads one blob. A manifest or blob that Redis evicted is read again from GitHub by commit or by SHA before the request is answered. A manifest never outlives the possibility to read its blobs.
 
-**Ingest slots:** a replica runs at most four ingests at once and at most one per tenant. A tenant's slow or large ingests hold only that tenant's slot. An ingest that holds a slot ends after two minutes. A replica has at most 50 `git/blobs` reads in flight, ingests and evicted-blob reads together.
+**Ingest slots:** each replica runs up to four ingests. A tenant has one ingest across all replicas. A tenant's slow or large ingests hold only that tenant's slot. An ingest that holds a slot ends after two minutes. A replica has at most 50 `git/blobs` reads in flight, ingests and evicted-blob reads together.
 
 **Memory:** the chart sets `MEMORY_LIMIT_BYTES` from the container's memory limit, and skills-service sets its Go memory limit to 85% of it unless `GOMEMLIMIT` is set. `skillsService.runResolutions` (2) bounds the run resolutions one replica holds in memory at once.
 
@@ -222,7 +222,7 @@ A typed client in `backend/internal/platform/clients/skills/client.go` embeds `h
 *   **Option D (chosen in part):** session-manager fetches the files of a run's skills from skills-service by blob SHA into a per-tenant store. kora-agents resolves the skills and passes the manifests. The route takes the tenant from the caller's platform token and checks the run's bundle scopes.
 *   **Option E (rejected):** kora-agents passes every file to session-manager on each run start. A burst of hundreds of run starts moves the same files hundreds of times through kora-agents, and every run start depends on Redis holding every file.
 
-**Decision:** `CreateSessionRequest` and its mirror in `sessionmanager/server.go` gain `Skills []SessionSkill`, each with the skill's name and manifest and no file content. session-manager keeps a content store at `<workspaces volume>/.skills-store/<blob sha>`. The store is outside every run folder and never mounted into a sandbox. Before a run starts, session-manager makes one `POST /internal/v1/blobs` call that lists every skill of the run and its bundles, with the SHAs the store lacks. It checks each file's Git blob SHA on arrival and writes it atomically and read-only. A stored file that no longer hashes to its SHA is fetched again. Concurrent run starts on one pod fetch each SHA once. A fetch that fails answers the session request with `503`, and kora-agents retries the start. A refused bundle answers it with `403`, and the run fails. session-manager then copies each skill's files from the store into the skill folder under `ConfigDir/skills`, with the manifest's mode. Every folder and file is created through an `os.Root` on the skills root. A symlink in the run folder cannot send a write outside it. Each run gets its own copy. A run that changes a skill file changes neither the store nor another run. A run's copy costs at most `skills.runSkillBytes` of writes.
+**Decision:** `CreateSessionRequest` and its mirror in `sessionmanager/server.go` gain `Skills []SessionSkill`, each with the skill's name and manifest and no file content. session-manager keeps a content store at `<workspaces volume>/.skills-store/<blob sha>`. The store is outside every run folder and never mounted into a sandbox. Before a run starts, session-manager calls `POST /internal/v1/blobs` for every resolved skill, including cache hits. Each request names all assigned bundles and at most 500 skills. The client splits requests above 1 MiB. Only missing SHAs need content. It checks each file's Git blob SHA on arrival and writes it atomically and read-only. A stored file that no longer hashes to its SHA is fetched again. Concurrent run starts on one pod fetch each SHA once. A fetch that fails answers the session request with `503`, and kora-agents retries the start. A refused bundle answers it with `403`, and the run fails. session-manager then copies each skill's files from the store into the skill folder under `ConfigDir/skills`, with the manifest's mode. Every folder and file is created through an `os.Root` on the skills root. A symlink in the run folder cannot send a write outside it. Each run gets its own copy. A run that changes a skill file changes neither the store nor another run. A run's copy costs at most `skills.runSkillBytes` of writes.
 
 The store is a cache. Deleting it costs refetches on the next runs. Files that no run copied for 7 days are removed.
 
@@ -266,19 +266,19 @@ It announces each `SKILL.md` path once per `sandbox-exec` process. When a comman
 *   **Option A (chosen):** A `runs.skills` JSONB column with the resolution result without file content, and the delivered skills in the digest.
 *   **Option B (rejected):** A `run_skills` table. The record is written once with the run and read whole with it.
 
-**Decision:** `startClaimed` calls the resolution API before `InitRunAgentConfig`. The attempt that creates the session stores the response without files in `runs.skills`, with the digest. `agentConfigDigest` sets `Skills` to the sorted `marketplace:path@commit` of each delivered skill. The run API returns `skills`. A call to skills-service that fails starts the run with no skills and records `"error": "skills_unavailable"` with the run's bundles. The record carries each skill's manifest digest beside its commit.
+**Decision:** `startClaimed` calls the resolution API before `InitRunAgentConfig`. The first attempt stores only the digest. Once the pod confirms session creation, the scheduler stores the winning digest and `runs.skills` together without file contents. A retry after a lost reply recovers that pair from the existing session. `agentConfigDigest` sets `Skills` to the sorted `marketplace:path@commit` of each delivered skill. The run API returns `skills`. A resolution call that fails starts the run with no skills and records `"error": "skills_unavailable"` with the run's bundles. The record carries each skill's manifest digest beside its commit.
 
 **Consequences:** Two runs of an agent before and after a Marketplace commit have different digests. Grades compare them as different configurations.
 
 ### Decision 9: skills-service Availability
 
-**Context:** Every run start now calls skills-service. One replica restart blocks run starts.
+**Context:** Runs with assigned bundles depend on skills-service during resolution and delivery.
 
 *   **Option A (chosen):** Two replicas with a PodDisruptionBudget.
 
 **Decision:** `skillsService.replicas` defaults to 2 with a PodDisruptionBudget of `minAvailable: 1`.
 
-**Consequences:** Two replicas coalesce one ingest per commit through the Redis lock. Each replica checks every Marketplace on its own schedule. A `304` costs no rate limit.
+**Consequences:** The replicas coordinate ingests through the tenant lease. Each replica checks every Marketplace on its own schedule. A `304` costs no rate limit.
 
 ---
 
@@ -311,7 +311,7 @@ Bundles live in skills-service beside the catalog they reference. One service ow
 *   Claude Code, Codex and OpenCode each list a bundle skill from the first turn and run its script in the sandbox (Implementation step 1).
 *   A run's `skills` record lists the skills session-manager wrote to `ConfigDir/skills`, and the digest changes when a Marketplace commit changes a delivered skill.
 *   After a Redis flush, skills-service refills each tenant Marketplace by read-through with one tarball on its next request or check.
-*   With skills-service down, a run starts without bundle skills and records `skills_unavailable`.
+*   A failed resolution starts the run without skills and records `skills_unavailable`. A failed blob fetch retries the start. A denied bundle stops it.
 
 ---
 
@@ -325,10 +325,9 @@ Bundles live in skills-service beside the catalog they reference. One service ow
 ### Negative
 
 *   skills-service gains a database and a declared-resources applier.
-*   Every run start depends on skills-service. A failed call starts the run without skills.
+*   A run with no assigned bundles skips resolution. A run with resolved skills checks its permissions again at delivery, including when all files are cached.
 *   Each tenant that registers a repository stores its own copy of the content in Redis and on its volume.
 *   Repository skills reach Codex and OpenCode as command output, outside their native skill lists.
-*   Every run start with skills makes one call to skills-service, also when the pod's store holds every file.
 
 ### Neutral
 
