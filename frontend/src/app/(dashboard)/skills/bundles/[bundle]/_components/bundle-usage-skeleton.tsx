@@ -15,7 +15,7 @@ import {
   TableRoot,
   TableRow,
 } from '@runkora/hades';
-import { pageSize, previewRows } from '../../../_components/usage-types';
+import { pageSize, previewRows } from '../../../_types/usage';
 
 function MetricPlaceholder() {
   return (

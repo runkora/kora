@@ -12,7 +12,8 @@ import {
 import { MARKETPLACE_FIXTURES, skillsPage } from '../../../_components/skills-story-fixtures';
 import { BundleDetail } from './bundle-detail';
 
-import { BundleUsage } from './bundle-usage';
+import { isPeriod } from '../../../../agents/_lib/spend';
+import { invocationOptions } from '../../../_types/usage';
 import {
   workload,
   names,
@@ -24,6 +25,32 @@ import {
 
 type Story = StoryObj<typeof BundleDetail>;
 
+type Mode = Scenario | 'loading' | 'error' | 'denied';
+
+function usageResponse(mode: Mode = 'empty') {
+  return ({ url }: MockRequest) => {
+    if (mode === 'loading') return new Promise<never>(() => {});
+    if (mode === 'error' || mode === 'denied')
+      return new Response(null, { status: mode === 'denied' ? 403 : 500 });
+    const params = url.searchParams;
+    const period = params.get('period') ?? '';
+    const calls = params.getAll('calls');
+    return {
+      data: workload(isPeriod(period) ? period : '30d', mode, {
+        page: Number(params.get('page')),
+        query: params.get('q') ?? '',
+        sort: params.get('sort') === 'calls' ? 'calls' : 'at',
+        dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
+        agents: params.getAll('agent'),
+        skills: params.getAll('skill'),
+        invocations: invocationOptions
+          .filter(({ value }) => calls.includes(value))
+          .map(({ label }) => label),
+      }),
+    };
+  };
+}
+
 const meta: Meta<typeof BundleDetail> = {
   title: 'Pages/Skills/Bundle',
   component: BundleDetail,
@@ -32,11 +59,13 @@ const meta: Meta<typeof BundleDetail> = {
     nextjs: { appDirectory: true, navigation: { pathname: '/skills/bundles/code-review-kit' } },
   },
   decorators: [
-    bundlesPage({
-      'GET /api/skills': ({ url }: MockRequest) => ({
-        data: skillsPage(toBrowse(Object.fromEntries(url.searchParams))),
-      }),
-    }),
+    (Story, context) =>
+      bundlesPage({
+        'GET /api/agents/runs/skill-usage': usageResponse(context.parameters.usageMode),
+        'GET /api/skills': ({ url }: MockRequest) => ({
+          data: skillsPage(toBrowse(Object.fromEntries(url.searchParams))),
+        }),
+      })(Story, context),
   ],
   args: {
     initialBundle: bundleFixture('code-review-kit'),
@@ -141,39 +170,24 @@ const bundle = {
   }),
 };
 
-const usage = (mode: Scenario | 'loading' | 'error' | 'denied' = 'regular'): Story => ({
+const usage = (mode: Mode = 'regular'): Story => ({
   parameters: {
     readOnly: true,
+    usageMode: mode,
     nextjs: { appDirectory: true, navigation: { pathname: '/skills/bundles/product-definition' } },
   },
   args: {
     initialBundle: bundle,
     agents: agentNames.map((name) => ({ name, slug: slug(name), state: 'active' })),
+    runHref: ({ id }) =>
+      './iframe.html?' +
+      new URLSearchParams({
+        id: 'pages-skills-bundle-run--detail',
+        viewMode: 'story',
+        run: id,
+        scenario: mode,
+      }),
   },
-  render: (args) => (
-    <BundleDetail
-      {...args}
-      usage={
-        <BundleUsage
-          load={async (period, filters) => {
-            if (mode === 'loading') return new Promise<never>(() => {});
-            if (mode === 'error') return 500;
-            if (mode === 'denied') return 403;
-            return workload(period, mode, filters);
-          }}
-          runHref={({ id }) =>
-            './iframe.html?' +
-            new URLSearchParams({
-              id: 'pages-skills-bundle-run--detail',
-              viewMode: 'story',
-              run: id,
-              scenario: mode,
-            })
-          }
-        />
-      }
-    />
-  ),
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Usage' }));
   },

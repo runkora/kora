@@ -12,6 +12,7 @@ import {
   Icon,
   Input,
   Stack,
+  Skeleton,
   Text,
 } from '@runkora/hades';
 import { fmtNum as fmt } from '@runkora/utils';
@@ -23,7 +24,8 @@ import {
   type UsageWindow,
   type RunFilters,
   type HistoryQuery,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
+import { HistoryError } from '../../../_components/history-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 
 const started = new Intl.DateTimeFormat('en-GB', {
@@ -38,6 +40,8 @@ type Props = {
   data: UsageWindow;
   runHref?: RunHref;
   pending: boolean;
+  error: boolean;
+  retry: () => void;
   filters: HistoryQuery;
   onChange: (changes: Partial<HistoryQuery>) => void;
   onPage: (n: number) => void;
@@ -81,7 +85,16 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
   );
 }
 
-export function RunHistory({ data, pending, filters, onChange, onPage, runHref }: Props) {
+export function RunHistory({
+  data,
+  pending,
+  error,
+  retry,
+  filters,
+  onChange,
+  onPage,
+  runHref,
+}: Props) {
   const [open, setOpen] = useState('');
   const { page, query, sort, dir } = filters;
   function change(changes: Partial<HistoryQuery>) {
@@ -99,7 +112,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
   const choices = {
     agents: data.agents,
     skills: data.skills,
-    invocations: invocationOptions.map((name) => ({ key: name, name })),
+    invocations: invocationOptions.map(({ label: name }) => ({ key: name, name })),
   };
   function filter(field: keyof RunFilters): DataTableServerFilter {
     const values = choices[field].map(({ key, name }) => ({ label: name, value: key }));
@@ -128,8 +141,8 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
       cell: (run) => (
         <Stack direction="horizontal" align="center" gap="snug">
           <Icon name={open === run.id ? 'chevron-down' : 'chevron-right'} size="xs" />
-          <Text mono size="supporting">
-            #{run.id}
+          <Text mono size="supporting" truncate title={run.id}>
+            #{run.id.slice(0, 8)}
           </Text>
         </Stack>
       ),
@@ -189,7 +202,16 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
     <Stack gap="none">
       <DataTable
         noun="Run history"
-        data={data.runs}
+        data={pending || error ? [] : data.runs}
+        bodyState={
+          error ? (
+            <HistoryError retry={retry} />
+          ) : pending ? (
+            <Stack role="status" aria-label="Loading run history" padding="comfortable">
+              <Skeleton shape="block" size="xl" />
+            </Stack>
+          ) : undefined
+        }
         columns={columns}
         columnToggle={false}
         getRowKey={(run) => run.id}
@@ -198,7 +220,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
         onExpandedChange={(id, expanded) => setOpen(expanded ? id : '')}
         renderExpanded={(run) => (
           <SkillCalls
-            href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agentSlug, run.id)}
+            href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agent_slug, run.id)}
             used={run.skills}
           />
         )}
@@ -211,7 +233,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           <Stack gap="none">
             <Text weight="emphasis">Run history</Text>
             <Text size="caption" color="muted">
-              {pending ? 'Loading…' : usageCount(data.matches, 'run')}
+              {pending ? 'Loading…' : error ? null : usageCount(data.matches, 'run')}
             </Text>
           </Stack>
         }
@@ -253,7 +275,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           </Stack>
         }
       />
-      {data.matches > 0 && (
+      {!pending && !error && data.matches > 0 && (
         <Stack
           direction="horizontal"
           justify="between"
@@ -269,7 +291,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
             <Button
               variant="ghost"
               size="sm"
-              disabled={!page || pending}
+              disabled={!page}
               onClick={() => {
                 setOpen('');
                 onPage(page - 1);
@@ -280,7 +302,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
             <Button
               variant="ghost"
               size="sm"
-              disabled={pending || (page + 1) * pageSize >= data.matches}
+              disabled={(page + 1) * pageSize >= data.matches}
               onClick={() => {
                 setOpen('');
                 onPage(page + 1);

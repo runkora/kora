@@ -499,6 +499,8 @@ export const ApiRoute = {
     /** The live run list: SSE with the list's filters, `after` resuming past a seq. */
     stream: (params: URLSearchParams): `${typeof API_BASE}/agents/runs/stream?${string}` =>
       `${API_BASE}/agents/runs/stream?${params.toString()}`,
+    skillUsage: (params: URLSearchParams): `${typeof API_BASE}/agents/runs/skill-usage?${string}` =>
+      `${API_BASE}/agents/runs/skill-usage?${params.toString()}`,
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,

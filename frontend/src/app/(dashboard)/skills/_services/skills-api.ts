@@ -1,13 +1,24 @@
 // Client-side fetch helpers for the /api/skills BFF routes. Never calls skills-service directly.
 
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
+import { skillUsageParams } from '@runkora/shared/skill-usage';
 import type {
   CreateBundleRequest,
   SkillBundle,
   SkillFile,
+  SkillUsageResponse,
   SkillsPage,
   UpdateBundleRequest,
 } from '@runkora/shared/api';
+import {
+  invocationOptions,
+  skillOutcomes,
+  type HistoryQuery,
+  type SkillHistoryQuery,
+  type SkillUsageWindow,
+  type UsageLoader,
+  type UsageWindow,
+} from '../_types/usage';
 import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: SkillsLoadError };
@@ -74,4 +85,53 @@ export function updateBundle(
 
 export function deleteBundle(slug: string): Promise<FetchResult<null>> {
   return getData(ApiRoute.skillBundle.DELETE(slug), undefined, { method: 'DELETE' });
+}
+
+export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {
+  return async (period, filters, signal) => {
+    const params = skillUsageParams({
+      bundle: slug,
+      period,
+      page: String(filters.page),
+      sort: filters.sort,
+      dir: filters.dir,
+      q: filters.query.trim(),
+      agent: filters.agents,
+      skill: filters.skills,
+      calls: invocationOptions
+        .filter(({ label }) => filters.invocations.includes(label))
+        .map(({ value }) => value),
+    });
+    const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
+    return result.error ? result.error.status : result.data;
+  };
+}
+
+export function skillUsage(
+  marketplace: string,
+  path: string,
+): UsageLoader<SkillHistoryQuery, SkillUsageWindow> {
+  return async (period, filters, signal) => {
+    const params = skillUsageParams({
+      marketplace,
+      path,
+      period,
+      page: String(filters.page),
+      q: filters.query.trim(),
+      agent: filters.agent,
+      in_bundle: filters.bundle,
+      calls: skillOutcomes.find(({ label }) => label === filters.outcome)?.value,
+    });
+    const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
+    if (result.error) return result.error.status;
+    return {
+      ...result.data,
+      runs: result.data.runs.map((run) => ({
+        ...run,
+        name: run.name || path.split('/').pop()!,
+        marketplace: run.marketplace || marketplace,
+        title: run.title || run.id,
+      })),
+    };
+  };
 }

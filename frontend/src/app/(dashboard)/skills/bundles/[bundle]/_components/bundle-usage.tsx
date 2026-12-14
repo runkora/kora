@@ -30,7 +30,7 @@ import {
 } from '@runkora/hades';
 import { fmtNum as fmt } from '@runkora/utils';
 import { formatRate, usageRate } from '../../../_components/usage-format';
-import { StatTile } from '../../../../agents/_components/agent-stat-tiles';
+import { StatTile } from '@runkora/components';
 import { PERIOD_OPTIONS, type Period } from '../../../../agents/_lib/spend';
 import { BundleUsageSkeleton } from './bundle-usage-skeleton';
 import { RunHistory } from './run-history';
@@ -42,7 +42,7 @@ import {
   type UsageWindow,
   type UsageLoader,
   type RunHref,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 import { useUsage } from '../../../_components/use-usage';
 
 const date = (ms: number) =>
@@ -77,7 +77,6 @@ function Summary({
       <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
         <StatTile
           label="Bundle usage rate"
-          icon="activity"
           value={formatRate(total.used, total.attached)}
           segments={[
             { label: 'used', value: total.used, text: fmt(total.used) },
@@ -92,7 +91,6 @@ function Summary({
         />
         <StatTile
           label="Skill invocations"
-          icon="zap"
           value={fmt(total.calls)}
           period="Runs repeating a skill"
           trailing={fmt(data.repeats)}
@@ -255,9 +253,9 @@ export function BundleUsage({
   return (
     <Stack gap="comfortable">
       <Stack direction="horizontal" align="center" justify="between" wrap>
-        {data ? (
+        {data?.buckets.length ? (
           <Text size="supporting" color="muted">
-            {period === '24h'
+            {date(data.buckets[0]!.at) === date(data.buckets.at(-1)!.at)
               ? date(data.buckets[0]!.at)
               : date(data.buckets[0]!.at) + ' – ' + date(data.buckets.at(-1)!.at)}
           </Text>
@@ -413,6 +411,8 @@ export function BundleUsage({
               data={data}
               filters={filters}
               pending={pending}
+              error={status !== null}
+              retry={retry}
               runHref={runHref}
               onChange={updateHistory}
               onPage={(page) => {

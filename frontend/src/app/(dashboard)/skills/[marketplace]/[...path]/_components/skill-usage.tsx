@@ -3,6 +3,7 @@
 /** @tier 3 — skills-scoped. Skill adoption by agent and bundle. */
 import { Fragment, useState } from 'react';
 import {
+  Anchor,
   Button,
   Card,
   EmptyState,
@@ -27,15 +28,19 @@ import {
 } from '@runkora/hades';
 import { fmtNum as format } from '@runkora/utils';
 import { formatRate, usageCount } from '../../../_components/usage-format';
+import { ClampedList } from '@runkora/components';
+import type { SkillUsageTotals } from '@runkora/shared/api';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { HistoryError } from '../../../_components/history-error';
 import { useUsage } from '../../../_components/use-usage';
 import {
   pageSize,
+  skillOutcomes,
   type UsageLoader,
   type SkillHistoryQuery,
   type SkillUsageRun,
   type SkillUsageWindow,
-  type UsageTotals,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 
 const options = (labels: string[]) => labels.map((label) => ({ label, value: label }));
 const timestamp = (at: string) =>
@@ -47,7 +52,6 @@ const timestamp = (at: string) =>
 
 function statusOf(run: SkillUsageRun) {
   if (!run.commit) return 'Not delivered';
-  if (run.untracked) return 'Untracked';
   return run.calls ? 'Used' : 'No use recorded';
 }
 
@@ -64,13 +68,22 @@ function RunEvidence({ run }: { run: SkillUsageRun }) {
         <Text size="supporting">
           {run.calls ? usageCount(run.calls, 'invocation') : statusOf(run)}
         </Text>
+        {run.agent_slug && (
+          <Anchor
+            href={APP_ROUTES.agents.run(run.agent_slug, run.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open run ↗
+          </Anchor>
+        )}
       </Stack>
     </Stack>
   );
 }
 
-function UsageSummary({ total }: { total: UsageTotals }) {
-  const { attached, used, calls, unknown } = total;
+function UsageSummary({ total }: { total: SkillUsageTotals }) {
+  const { attached, used, calls } = total;
   return (
     <Grid cols={{ base: 1, sm: 3 }} gap="comfortable">
       <StatCard
@@ -78,11 +91,7 @@ function UsageSummary({ total }: { total: UsageTotals }) {
         value={formatRate(used, attached)}
         detail={format(used) + ' of ' + usageCount(attached, 'run')}
       />
-      <StatCard
-        label="Runs with skill attached"
-        value={format(attached)}
-        detail={unknown ? format(unknown) + ' untracked' : undefined}
-      />
+      <StatCard label="Runs with skill attached" value={format(attached)} />
       <StatCard label="Skill invocations" value={format(calls)} />
     </Grid>
   );
@@ -115,7 +124,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
         description="Ask your administrator for access to usage metrics and run history."
       />
     );
-  if (status !== null)
+  if (!data && status !== null)
     return (
       <Card>
         <CardHeader
@@ -146,6 +155,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
   const filter = filters[field];
   const focus = groups.find((entry) => entry.key === filter);
   const { matches, runs } = data;
+  const ready = !pending && status === null;
   return (
     <Stack gap="comfortable">
       <UsageSummary total={data.total} />
@@ -178,7 +188,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
             </TableHeader>
             <TableBody>
               {groups.map((g) => {
-                const { key, attached, used, calls, latest, unknown = 0 } = g;
+                const { key, attached, used, calls, latest } = g;
                 const active = filter === key;
                 return (
                   <TableRow key={key} data-selected={active}>
@@ -206,14 +216,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                         </Text>
                       )}
                     </TableCell>
-                    <TableCell align="right">
-                      {format(attached)}
-                      {unknown > 0 && (
-                        <Text size="caption" color="subtle">
-                          {format(unknown)} untracked
-                        </Text>
-                      )}
-                    </TableCell>
+                    <TableCell align="right">{format(attached)}</TableCell>
                     <TableCell align="right">{format(used)}</TableCell>
                     <TableCell>
                       <Stack direction="horizontal" align="center" gap="snug">
@@ -242,7 +245,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
         <CardHeader
           compact
           title={focus ? 'Runs · ' + focus.name : 'Run history'}
-          description={usageCount(matches, 'run')}
+          description={pending ? 'Loading…' : !ready ? undefined : usageCount(matches, 'run')}
           action={
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               <Stack style={{ width: 170 }}>
@@ -260,13 +263,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
               <InlineSelect
                 aria-label="Filter runs"
                 value={outcome}
-                options={options([
-                  'All runs',
-                  'Used',
-                  'No use recorded',
-                  'Not delivered',
-                  'Untracked',
-                ])}
+                options={options(['All runs', ...skillOutcomes.map(({ label }) => label)])}
                 onValueChange={(v) => {
                   change({ outcome: v });
                 }}
@@ -287,7 +284,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
           divider
         />
         <TableRoot>
-          <Table aria-label="Run history">
+          <Table aria-label="Run history" aria-busy={pending} style={{ tableLayout: 'fixed' }}>
             <TableHeader>
               <TableRow>
                 {['Run', 'Agent', 'Bundle', 'Invocations'].map((label) => (
@@ -296,48 +293,86 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
               </TableRow>
             </TableHeader>
             <TableBody>
-              {matches === 0 && (
+              {status !== null && (
+                <TableRow>
+                  <TableCell colSpan={4}>
+                    <HistoryError retry={retry} />
+                  </TableCell>
+                </TableRow>
+              )}
+              {pending && (
+                <TableRow>
+                  <TableCell colSpan={4}>
+                    <Skeleton shape="block" size="xl" />
+                  </TableCell>
+                </TableRow>
+              )}
+              {ready && matches === 0 && (
                 <TableRow>
                   <TableCell colSpan={4}>No runs match these filters.</TableCell>
                 </TableRow>
               )}
-              {runs.map((run) => (
-                <Fragment key={run.id}>
-                  <TableRow data-selected={selected === run.id}>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="tile"
-                        aria-expanded={selected === run.id}
-                        onClick={() => setSelected(selected === run.id ? '' : run.id)}
-                      >
-                        <Text as="span" align="start" size="supporting">
-                          {run.title}
-                        </Text>
-                        <Icon
-                          name={selected === run.id ? 'chevron-down' : 'chevron-right'}
-                          size="xs"
-                          color="subtle"
-                        />
-                      </Button>
-                    </TableCell>
-                    <TableCell>{run.agent}</TableCell>
-                    <TableCell>{run.bundles.join(', ')}</TableCell>
-                    <TableCell>{run.calls ? format(run.calls) : statusOf(run)}</TableCell>
-                  </TableRow>
-                  {selected === run.id && (
-                    <TableRow>
-                      <TableCell colSpan={4}>
-                        <RunEvidence run={run} />
+              {ready &&
+                runs.map((run) => (
+                  <Fragment key={run.id}>
+                    <TableRow data-selected={selected === run.id}>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="tile"
+                          aria-expanded={selected === run.id}
+                          style={{ maxWidth: '100%' }}
+                          onClick={() => setSelected(selected === run.id ? '' : run.id)}
+                        >
+                          <Text
+                            as="span"
+                            align="start"
+                            size="supporting"
+                            truncate
+                            title={run.title}
+                          >
+                            {run.title}
+                          </Text>
+                          <Icon
+                            name={selected === run.id ? 'chevron-down' : 'chevron-right'}
+                            size="xs"
+                            color="subtle"
+                          />
+                        </Button>
                       </TableCell>
+                      <TableCell>
+                        <Text size="supporting" truncate title={run.agent}>
+                          {run.agent}
+                        </Text>
+                      </TableCell>
+                      <TableCell>
+                        <ClampedList
+                          noun="bundles"
+                          items={run.bundles}
+                          getKey={(name) => name}
+                          maxRows={1}
+                          renderItem={(name) => (
+                            <Text size="supporting" truncate title={name}>
+                              {name}
+                            </Text>
+                          )}
+                        />
+                      </TableCell>
+                      <TableCell>{run.calls ? format(run.calls) : statusOf(run)}</TableCell>
                     </TableRow>
-                  )}
-                </Fragment>
-              ))}
+                    {selected === run.id && (
+                      <TableRow>
+                        <TableCell colSpan={4}>
+                          <RunEvidence run={run} />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                ))}
             </TableBody>
           </Table>
         </TableRoot>
-        {matches > pageSize && (
+        {ready && matches > pageSize && (
           <Stack
             direction="horizontal"
             align="center"
@@ -354,7 +389,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Previous page"
-                disabled={pending || !offset}
+                disabled={!offset}
                 onClick={() => change({ page: page - 1 })}
               >
                 <Icon name="chevron-left" size="xs" />
@@ -363,7 +398,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Next page"
-                disabled={pending || offset + pageSize >= matches}
+                disabled={offset + pageSize >= matches}
                 onClick={() => change({ page: page + 1 })}
               >
                 <Icon name="chevron-right" size="xs" />

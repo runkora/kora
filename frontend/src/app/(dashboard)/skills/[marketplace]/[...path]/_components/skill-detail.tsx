@@ -3,7 +3,7 @@
 /** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page, composed as the agent detail page is: the
  * header, then Overview and Files tabs with a main column beside a card column. */
 
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Alert,
@@ -33,6 +33,8 @@ import { LoadErrorAlert } from '../../../_components/load-error-alert';
 import { formatBytes } from '../../../_components/skill-format';
 import { SKILL_MD, useSkillFiles } from '../../../_hooks/use-skill-files';
 import { BUNDLES_WRITE_SCOPE, type BundleRow, type SkillsLoadError } from '../../../_types';
+import { skillUsage } from '../../../_services/skills-api';
+import { SkillUsage } from './skill-usage';
 import { useSkillBundles } from '../_hooks/use-skill-bundles';
 import { AddToBundle } from './add-to-bundle';
 import { SkillBundlesCard } from './skill-bundles-card';
@@ -59,7 +61,6 @@ interface SkillDetailProps {
   marketplace?: Marketplace;
   /** Every Marketplace, for the New bundle wizard's catalog. */
   marketplaces: Marketplace[];
-  usage?: ReactNode;
   bundles: BundleRow[];
   /** Why the bundles could not be loaded. */
   bundlesError?: string;
@@ -77,10 +78,13 @@ export function SkillDetail({
   marketplaces,
   bundles,
   bundlesError,
-  usage,
 }: SkillDetailProps) {
   const router = useRouter();
   const { files, selected, content, failure, open } = useSkillFiles(skill);
+  const loadUsage = useMemo(
+    () => skillUsage(skill.marketplace, skill.path),
+    [skill.marketplace, skill.path],
+  );
   const bundled = useMemo(() => asBundleSkill(skill), [skill]);
   const { holding, candidates, add, pending, error } = useSkillBundles(bundled, bundles);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE) && !bundlesError;
@@ -106,13 +110,13 @@ export function SkillDetail({
           <TabsTrigger value="files" icon="folder">
             Files
           </TabsTrigger>
-          {usage && (
-            <TabsTrigger value="usage" icon="bar-chart">
-              Usage
-            </TabsTrigger>
-          )}
+          <TabsTrigger value="usage" icon="bar-chart">
+            Usage
+          </TabsTrigger>
         </TabsList>
-        {usage && <TabsContent value="usage">{usage}</TabsContent>}
+        <TabsContent value="usage">
+          <SkillUsage key={skill.marketplace + '/' + skill.path} load={loadUsage} />
+        </TabsContent>
 
         <TabsContent value="overview">
           {/* The agent overview's columns: full width stacked, side by side from xl. */}
