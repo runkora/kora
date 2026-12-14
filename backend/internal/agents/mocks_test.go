@@ -85,6 +85,8 @@ type mockRepository struct {
 	// Run stats: the canned result and the arguments the service passed.
 	statsResult  RunStats
 	statsScope   RunScope
+	usageScope   RunScope
+	usageTenant  string
 	getBySlugErr error
 }
 
@@ -387,7 +389,8 @@ func (m *mockRepository) RunUsageTotals(_ context.Context, _ string, runIDs []st
 	return out, nil
 }
 
-func (m *mockRepository) ReadSkillUsage(_ context.Context, _ string, _ RunScope, _ SkillUsageQuery) (SkillUsage, error) {
+func (m *mockRepository) ReadSkillUsage(_ context.Context, tenant string, scope RunScope, _ SkillUsageQuery) (SkillUsage, error) {
+	m.usageScope, m.usageTenant = scope, tenant
 	return SkillUsage{}, nil
 }
 

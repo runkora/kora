@@ -104,11 +104,12 @@ func TestInitScopeRegistrationPublishesRoutesAndSlugScopes(t *testing.T) {
 	for _, s := range reg.Scopes {
 		declared[s.Scope] = struct{}{}
 	}
-	// Every route's required scope must be in the vocabulary, or the policy
-	// service rejects a tenant registration outright. Authenticated-only routes
-	// carry no scope.
+	// The skills service owns this shared scope. Agents only binds it to the usage route.
+	if _, owned := declared["skills:read"]; owned {
+		t.Fatal("agents claimed the skills service's scope")
+	}
 	for _, r := range reg.Routes {
-		if r.RequiredScope == "" {
+		if r.RequiredScope == "" || (r.PathPrefix == "/api/v1/runs/skill-usage" && r.RequiredScope == "skills:read") {
 			continue
 		}
 		if _, ok := declared[r.RequiredScope]; !ok {

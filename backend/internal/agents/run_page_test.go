@@ -559,3 +559,22 @@ func TestMatchesRun_Filters(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillUsage_ScopeIsReadableAgentsUnderVisibility(t *testing.T) {
+	c, repo, _, _ := newTestControllerWithEval(t, auditorEval)
+	seedAgentType(t, repo, AgentType{ID: "at-auto", TenantID: "t1", Slug: "helper"})
+	seedDelegatedAgentType(t, repo, "at-del", "t1", "reviewer")
+	seedAgentType(t, repo, AgentType{ID: "at-other", TenantID: "t2", Slug: "elsewhere"})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/skill-usage?bundle=product", nil)
+	req = req.WithContext(withRunCallerCtx(req.Context(), "t1", "alice"))
+	w := httptest.NewRecorder()
+	c.handleSkillUsage(w, req)
+	if w.Code != http.StatusOK || repo.usageTenant != "t1" {
+		t.Fatalf("status %d, tenant %q", w.Code, repo.usageTenant)
+	}
+	slices.Sort(repo.usageScope.AgentTypeIDs)
+	want := RunScope{AgentTypeIDs: []string{"at-auto", "at-del"}, Vis: RunVisibility{Subject: "alice"}, Own: true}
+	if !reflect.DeepEqual(repo.usageScope, want) {
+		t.Errorf("scope = %+v, want %+v", repo.usageScope, want)
+	}
+}

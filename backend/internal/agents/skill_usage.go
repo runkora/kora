@@ -74,7 +74,6 @@ type skillUsageRun struct {
 	Name        string         `json:"name,omitempty"`
 	Marketplace string         `json:"marketplace,omitempty"`
 	Commit      string         `json:"commit,omitempty"`
-	Untracked   bool           `json:"untracked"`
 }
 
 // SkillUsage reports the viewer's full period and one page of matching runs.

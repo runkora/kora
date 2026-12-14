@@ -549,7 +549,6 @@ func agentRoutes() []routescopes.RouteScope {
 // Static top-level scopes are always included; per-slug scopes are added dynamically.
 func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 	decls := []routescopes.ScopeDeclaration{
-		{Scope: "skills:read", ResourceType: "skills", Action: "read", Description: "Browse skill Marketplaces, read skills and read skill bundles"},
 		{Scope: "agents:types:read", ResourceType: "agents", PathSegments: []string{"types"}, Action: "read", Description: "View and list every agent type definition (prefix-covers the per-agent type scopes)"},
 		{Scope: "agents:types:write", ResourceType: "agents", PathSegments: []string{"types"}, Action: "write", Description: "Create and mutate agent type definitions of any identity mode (prefix-covers the delegated and autonomous child scopes)"},
 		// Mode-qualified creation scopes (delegated-agent-identity ADR,

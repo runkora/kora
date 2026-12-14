@@ -19,17 +19,19 @@ WITH visible AS (
 // The selected subject is either a bundle (one row per member) or a skill
 // (one row per bundle). Collapse the latter with max to avoid counting a load twice.
 const usageSummarySQL = `
+), members AS (
+ SELECT v.*, a.run_id, a.bundle_slug, a.bundle_name, a.marketplace, a.path, a.name, a.commit_sha, a.delivered
+ FROM visible v JOIN run_skill_attachments a ON a.run_id = v.id
+ WHERE ($4 <> '' AND a.bundle_slug = $4)
+    OR ($4 = '' AND a.marketplace = $5 AND md5(a.path) = md5($6) AND a.path = $6)
 ), loads AS (
  SELECT i.run_id, i.marketplace, i.path, count(*) AS calls, max(i.created_at) AS latest
- FROM visible v JOIN run_skill_invocations i ON i.run_id = v.id
- WHERE $4 <> '' OR (i.marketplace = $5 AND i.path = $6)
+ FROM run_skill_invocations i
+ WHERE EXISTS (SELECT FROM members m WHERE m.id = i.run_id AND m.marketplace = i.marketplace AND m.path = i.path)
  GROUP BY i.run_id, i.marketplace, i.path
 ), activity AS (
- SELECT v.*, a.bundle_slug, a.bundle_name, a.marketplace, a.path, a.name, a.commit_sha, a.delivered,
-        a.marketplace || '/' || a.path AS skill_key, COALESCE(l.calls,0) AS calls, l.latest
- FROM visible v JOIN run_skill_attachments a ON a.run_id = v.id
- LEFT JOIN loads l USING (run_id, marketplace, path)
- WHERE ($4 <> '' AND a.bundle_slug = $4) OR ($4 = '' AND a.marketplace = $5 AND a.path = $6)
+ SELECT m.*, m.marketplace || '/' || m.path AS skill_key, COALESCE(l.calls,0) AS calls, l.latest
+ FROM members m LEFT JOIN loads l USING (run_id, marketplace, path)
 ), per_run AS (
  SELECT id, started, agent_id,
         CASE WHEN $4 = '' THEN max(calls) ELSE sum(calls) END AS calls,
@@ -37,8 +39,10 @@ const usageSummarySQL = `
  FROM activity GROUP BY id, started, agent_id
 ), breakdown AS (
  SELECT CASE WHEN $4 = '' THEN bundle_slug ELSE skill_key END AS key,
-        max(CASE WHEN $4 = '' THEN COALESCE(NULLIF(bundle_name,''),bundle_slug)
-                 ELSE COALESCE(NULLIF(name,''),path) END) AS name,
+        COALESCE((array_agg(NULLIF(CASE WHEN $4 = '' THEN bundle_name ELSE name END,'')
+                   ORDER BY started DESC, id DESC)
+                   FILTER (WHERE NULLIF(CASE WHEN $4 = '' THEN bundle_name ELSE name END,'') IS NOT NULL))[1],
+                 max(CASE WHEN $4 = '' THEN bundle_slug ELSE path END)) AS name,
         count(*) AS attached, count(*) FILTER (WHERE calls > 0) AS used, sum(calls) AS calls, max(latest) AS latest
  FROM activity WHERE marketplace <> '' GROUP BY 1
 ), agents AS (
