@@ -3,6 +3,7 @@
 /** @tier 3 — skills-scoped. Skill adoption by agent and bundle. */
 import { Fragment, useState } from 'react';
 import {
+  Anchor,
   Button,
   Card,
   EmptyState,
@@ -27,6 +28,7 @@ import {
 } from '@runkora/hades';
 import { fmtNum as format } from '@runkora/utils';
 import { formatRate, usageCount } from '../../../_components/usage-format';
+import { APP_ROUTES } from '@runkora/lib/routing';
 import { useUsage } from '../../../_components/use-usage';
 import {
   pageSize,
@@ -64,6 +66,15 @@ function RunEvidence({ run }: { run: SkillUsageRun }) {
         <Text size="supporting">
           {run.calls ? usageCount(run.calls, 'invocation') : statusOf(run)}
         </Text>
+        {run.agentSlug && (
+          <Anchor
+            href={APP_ROUTES.agents.run(run.agentSlug, run.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Open run ↗
+          </Anchor>
+        )}
       </Stack>
     </Stack>
   );
@@ -265,7 +276,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                   'Used',
                   'No use recorded',
                   'Not delivered',
-                  'Untracked',
+                  ...(data.total.unknown ? ['Untracked'] : []),
                 ])}
                 onValueChange={(v) => {
                   change({ outcome: v });

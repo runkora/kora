@@ -3,8 +3,7 @@
 /** @tier 3 — skills/bundles/[bundle]-scoped. One bundle as a two-column detail, its skills on the left and its
  * agents on the right. Edit opens the bundle wizard. */
 
-import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -41,6 +40,8 @@ import {
   skillKey,
   type BundleAgent,
 } from '../../../_types';
+import { bundleUsage } from '../../../_services/skills-api';
+import { BundleUsage } from './bundle-usage';
 import { useBundle } from '../_hooks/use-bundle';
 
 interface Props {
@@ -130,6 +131,7 @@ export function BundleDetail({ initialBundle, agents, marketplaces, usage }: Pro
   const router = useRouter();
   const { bundle, replace, removeSkill, remove, pending, error, clearError } =
     useBundle(initialBundle);
+  const loadUsage = useMemo(() => bundleUsage(bundle.slug), [bundle.slug]);
   const editable = useHasScope(BUNDLES_WRITE_SCOPE) && !isDeclared(bundle);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -199,22 +201,20 @@ export function BundleDetail({ initialBundle, agents, marketplaces, usage }: Pro
           </Text>
         </Alert>
       )}
-      {usage ? (
-        <Tabs defaultValue="overview">
-          <TabsList>
-            <TabsTrigger value="overview" icon="activity">
-              Overview
-            </TabsTrigger>
-            <TabsTrigger value="usage" icon="bar-chart">
-              Usage
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="overview">{overview}</TabsContent>
-          <TabsContent value="usage">{usage}</TabsContent>
-        </Tabs>
-      ) : (
-        overview
-      )}
+      <Tabs defaultValue="overview">
+        <TabsList>
+          <TabsTrigger value="overview" icon="activity">
+            Overview
+          </TabsTrigger>
+          <TabsTrigger value="usage" icon="bar-chart">
+            Usage
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview">{overview}</TabsContent>
+        <TabsContent value="usage">
+          {usage ?? <BundleUsage key={bundle.slug} load={loadUsage} />}
+        </TabsContent>
+      </Tabs>
       <ConfirmDialog
         open={!!removing}
         onClose={close}

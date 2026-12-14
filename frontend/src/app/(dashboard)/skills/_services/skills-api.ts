@@ -5,9 +5,17 @@ import type {
   CreateBundleRequest,
   SkillBundle,
   SkillFile,
+  SkillUsageResponse,
   SkillsPage,
   UpdateBundleRequest,
 } from '@runkora/shared/api';
+import type {
+  HistoryQuery,
+  SkillHistoryQuery,
+  SkillUsageWindow,
+  UsageLoader,
+  UsageWindow,
+} from '../_components/usage-types';
 import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: SkillsLoadError };
@@ -74,4 +82,62 @@ export function updateBundle(
 
 export function deleteBundle(slug: string): Promise<FetchResult<null>> {
   return getData(ApiRoute.skillBundle.DELETE(slug), undefined, { method: 'DELETE' });
+}
+
+const callsFilter: Record<string, string> = {
+  'No invocations': 'none',
+  'One invocation': 'one',
+  'Multiple invocations': 'multiple',
+  'Repeated skill': 'repeated',
+  Used: 'used',
+  'No use recorded': 'unused',
+  'Not delivered': 'undelivered',
+  Untracked: 'untracked',
+};
+
+export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {
+  return async (period, filters, signal) => {
+    const params = new URLSearchParams({
+      bundle: slug,
+      period,
+      page: String(filters.page),
+      sort: filters.sort,
+      dir: filters.dir,
+    });
+    if (filters.query.trim()) params.set('q', filters.query.trim());
+    for (const agent of filters.agents) params.append('agent', agent);
+    for (const skill of filters.skills) params.append('skill', skill);
+    for (const option of filters.invocations) params.append('calls', callsFilter[option]!);
+    const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
+    if (result.error) return result.error.status;
+    return {
+      ...result.data,
+      runs: result.data.runs.map((run) => ({ ...run, agentSlug: run.agent_slug })),
+    };
+  };
+}
+
+export function skillUsage(
+  marketplace: string,
+  path: string,
+): UsageLoader<SkillHistoryQuery, SkillUsageWindow> {
+  return async (period, filters, signal) => {
+    const params = new URLSearchParams({ marketplace, path, period, page: String(filters.page) });
+    if (filters.query.trim()) params.set('q', filters.query.trim());
+    if (filters.agent) params.set('agent', filters.agent);
+    if (filters.bundle) params.set('in_bundle', filters.bundle);
+    if (filters.outcome !== 'All runs') params.set('calls', callsFilter[filters.outcome]!);
+    const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
+    if (result.error) return result.error.status;
+    return {
+      ...result.data,
+      runs: result.data.runs.map((run) => ({
+        ...run,
+        agentSlug: run.agent_slug,
+        name: run.name || path.split('/').pop()!,
+        marketplace: run.marketplace || marketplace,
+        title: run.title || run.id,
+      })),
+    };
+  };
 }

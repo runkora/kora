@@ -255,7 +255,7 @@ export function BundleUsage({
   return (
     <Stack gap="comfortable">
       <Stack direction="horizontal" align="center" justify="between" wrap>
-        {data ? (
+        {data?.buckets.length ? (
           <Text size="supporting" color="muted">
             {period === '24h'
               ? date(data.buckets[0]!.at)

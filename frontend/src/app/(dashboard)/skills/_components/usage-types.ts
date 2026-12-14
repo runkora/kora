@@ -1,4 +1,5 @@
 /** @tier 3 — Skill and bundle usage views share aggregates and page history independently. */
+import type { SkillUsageTotals, SkillUsageResponse } from '@runkora/shared/api';
 import type { Period } from '../../agents/_lib/spend';
 
 export const pageSize = 8;
@@ -28,35 +29,18 @@ export const invocationOptions = [
   'Repeated skill',
 ];
 
-export type UsageTotals = {
-  attached: number;
-  used: number;
-  calls: number;
-  unknown?: number;
-  latest?: string;
-};
+export type UsageTotals = SkillUsageTotals & { unknown?: number };
 
 export type UsageGroup = UsageTotals & { key: string; name: string };
 
-export type UsageRun = {
-  id: string;
-  agent: string;
+export type UsageRun = Pick<
+  SkillUsageResponse['runs'][number],
+  'id' | 'agent' | 'at' | 'calls' | 'skills'
+> & {
   agentSlug: string;
-  at: number;
-  calls: number;
-  skills: { key: string; name: string; count: number }[];
 };
 
-export type UsageWindow = {
-  total: UsageTotals;
-  single: number;
-  repeats: number;
-  buckets: { at: number; attached: number; used: number }[];
-  skills: UsageGroup[];
-  agents: UsageGroup[];
-  runs: UsageRun[];
-  matches: number;
-};
+export type UsageWindow = Omit<SkillUsageResponse, 'runs' | 'bundles'> & { runs: UsageRun[] };
 
 export type SkillHistoryQuery = {
   page: number;
@@ -70,6 +54,7 @@ export type SkillUsageRun = {
   id: string;
   title: string;
   agent: string;
+  agentSlug?: string;
   bundles: string[];
   name: string;
   marketplace: string;

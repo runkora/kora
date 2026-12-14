@@ -12,7 +12,6 @@ import {
 import type { MockRun } from '../_lib/run-page-mock-data';
 import { RUN_GRADES } from '../_lib/run-grades-mock-data';
 import { RunProvider, useRunContext } from '../_context/run-context';
-import type { RunSkillView } from '../_lib/run-view';
 import { toRunView } from '../_lib/to-run-view';
 import { RunRail } from './run-rail';
 
@@ -333,40 +332,30 @@ export const LinkedSources: StoryObj = (() => {
 
 const usageExamples = [
   { label: 'Invoked', usage: [1, 2, 0] },
-  { label: 'Skipped delivery', usage: [0, 0, undefined] },
-  { label: 'Untracked', usage: [null, null, null] },
-].map((item, i) => ({
-  ...item,
-  run: withSkills(
-    'usage-' + i,
-    runSkills(
-      [REVIEW],
-      undefined,
-      i === 1 ? { 'skills/test-driven-development': 'too_large' } : {},
-    ),
-  ),
-}));
-
-function UsageRail({ usage }: { usage: RunSkillView['invocations'][] }) {
-  const run = toRunView(useRunContext());
-  if (!run.record) return null;
-  const bundles = run.record.bundles.map((b) => ({
-    ...b,
-    skills: b.skills.map((s, i) => ({ ...s, invocations: usage[i] })),
-  }));
-  return <RunRail run={{ ...run, record: { ...run.record, bundles } }} />;
-}
+  { label: 'Skipped delivery', usage: [0, 0], skipped: true },
+  { label: 'Untracked', usage: [] },
+].map(({ label, usage, skipped }, i) => {
+  const snapshot = runSkills(
+    [REVIEW],
+    undefined,
+    skipped ? { 'skills/test-driven-development': 'too_large' } : {},
+  );
+  snapshot.skills.forEach((skill, k) => {
+    skill.invocations = usage[k];
+  });
+  return { label, run: withSkills('usage-' + i, snapshot) };
+});
 
 export const SkillUsage: StoryObj = {
   decorators: runStory(usageExamples.map((s) => s.run)),
   render: () => (
     <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
       <Stack direction="horizontal" gap="loose" wrap>
-        {usageExamples.map(({ label, run, usage }) => (
+        {usageExamples.map(({ label, run }) => (
           <Stack key={label} gap="snug">
             <Heading variant="subsection">{label}</Heading>
             <RunProvider slug="code-reviewer" runId={run.body.data.id}>
-              <UsageRail usage={usage} />
+              <Rail />
             </RunProvider>
           </Stack>
         ))}

@@ -29,7 +29,13 @@ describe('runBundles', () => {
 
   it('gives each skill its commit, or none when it was not delivered', () => {
     expect(runBundles(skills)[0]!.skills).toEqual([
-      { name: 'pdf', marketplace: 'team', path: 'skills/pdf', commit: 'abc1234def' },
+      {
+        name: 'pdf',
+        marketplace: 'team',
+        path: 'skills/pdf',
+        commit: 'abc1234def',
+        invocations: null,
+      },
       {
         name: 'tdd',
         marketplace: 'partner',
@@ -39,6 +45,18 @@ describe('runBundles', () => {
       },
     ]);
     expect(runBundles(undefined)).toEqual([]);
+  });
+
+  it.each([0, 2])('retains %i invocations for a skill shared by two bundles', (invocations) => {
+    const bundles = runBundles({
+      ...skills,
+      skills: [{ ...skills.skills[0]!, invocations }, skills.skills[1]!],
+    });
+    expect(bundles.map((bundle) => bundle.skills[0]?.invocations)).toEqual([
+      invocations,
+      invocations,
+    ]);
+    expect(bundles[0]?.skills[1]).not.toHaveProperty('invocations');
   });
 
   it('says why each skill was not delivered', () => {

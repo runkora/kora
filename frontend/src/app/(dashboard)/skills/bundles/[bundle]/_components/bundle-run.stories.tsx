@@ -51,6 +51,7 @@ function mock(): MockRun {
           skills: refs.map((ref, i) => ({
             ...ref,
             name: slug(names[i]!),
+            invocations: row.counts[i]!,
             commit: '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b',
             bundles: [bundle],
           })),

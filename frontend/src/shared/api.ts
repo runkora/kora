@@ -1722,6 +1722,8 @@ export interface RunSkills {
     name?: string;
     commit?: string;
     bundles: string[];
+    /** Completed loads of this delivered revision. Absent when usage was not tracked. */
+    invocations?: number;
     /** The SHA-256 of the skill's manifest, for a delivered skill. */
     digest?: string;
     /** Set for a skill not delivered, such as `marketplace_unavailable` or `duplicate_name`. */
@@ -1729,6 +1731,45 @@ export interface RunSkills {
   }[];
   /** `skills_unavailable` when the run's skills could not be loaded; it then started with none. */
   error?: string;
+}
+
+export interface SkillUsageTotals {
+  attached: number;
+  used: number;
+  calls: number;
+  latest?: string;
+}
+
+export interface SkillUsageGroup extends SkillUsageTotals {
+  /** A Marketplace and path, an agent ID or a bundle slug. */
+  key: string;
+  name: string;
+}
+
+/** GET /api/v1/runs/skill-usage. Run history filters apply only to matches and runs. */
+export interface SkillUsageResponse {
+  total: SkillUsageTotals;
+  single: number;
+  repeats: number;
+  buckets: { at: number; attached: number; used: number }[];
+  agents: SkillUsageGroup[];
+  skills: SkillUsageGroup[];
+  bundles: SkillUsageGroup[];
+  matches: number;
+  runs: {
+    id: string;
+    at: number;
+    title: string;
+    agent: string;
+    agent_slug: string;
+    calls: number;
+    skills: { key: string; name: string; count: number }[];
+    bundles: string[];
+    name?: string;
+    marketplace?: string;
+    commit?: string;
+    untracked: boolean;
+  }[];
 }
 
 /** A skill in a bundle, by its Marketplace slug and folder path. */

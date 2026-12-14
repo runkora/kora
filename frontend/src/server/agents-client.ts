@@ -20,6 +20,7 @@ import type {
   RunGradesResponse,
   RunLinkChainResponse,
   RunsPage,
+  SkillUsageResponse,
 } from '@runkora/shared/api';
 
 // ---------------------------------------------------------------------------
@@ -114,6 +115,13 @@ export async function listRuns(
   signal?: AbortSignal,
 ): Promise<RunsPage | undefined> {
   return request<RunsPage>(`/api/v1/runs?${params.toString()}`, accessToken, { signal });
+}
+
+/** Usage of a bundle or skill across the caller's visible runs. */
+export function fetchSkillUsage(accessToken: string, params: URLSearchParams, signal: AbortSignal) {
+  return request<SkillUsageResponse>(`/api/v1/runs/skill-usage?${params.toString()}`, accessToken, {
+    signal,
+  });
 }
 
 /** Opens GET /api/v1/runs/stream. The caller passes the body through as SSE. */

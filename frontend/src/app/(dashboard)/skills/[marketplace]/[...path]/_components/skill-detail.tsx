@@ -33,6 +33,8 @@ import { LoadErrorAlert } from '../../../_components/load-error-alert';
 import { formatBytes } from '../../../_components/skill-format';
 import { SKILL_MD, useSkillFiles } from '../../../_hooks/use-skill-files';
 import { BUNDLES_WRITE_SCOPE, type BundleRow, type SkillsLoadError } from '../../../_types';
+import { skillUsage } from '../../../_services/skills-api';
+import { SkillUsage } from './skill-usage';
 import { useSkillBundles } from '../_hooks/use-skill-bundles';
 import { AddToBundle } from './add-to-bundle';
 import { SkillBundlesCard } from './skill-bundles-card';
@@ -81,6 +83,10 @@ export function SkillDetail({
 }: SkillDetailProps) {
   const router = useRouter();
   const { files, selected, content, failure, open } = useSkillFiles(skill);
+  const loadUsage = useMemo(
+    () => skillUsage(skill.marketplace, skill.path),
+    [skill.marketplace, skill.path],
+  );
   const bundled = useMemo(() => asBundleSkill(skill), [skill]);
   const { holding, candidates, add, pending, error } = useSkillBundles(bundled, bundles);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE) && !bundlesError;
@@ -106,13 +112,13 @@ export function SkillDetail({
           <TabsTrigger value="files" icon="folder">
             Files
           </TabsTrigger>
-          {usage && (
-            <TabsTrigger value="usage" icon="bar-chart">
-              Usage
-            </TabsTrigger>
-          )}
+          <TabsTrigger value="usage" icon="bar-chart">
+            Usage
+          </TabsTrigger>
         </TabsList>
-        {usage && <TabsContent value="usage">{usage}</TabsContent>}
+        <TabsContent value="usage">
+          {usage ?? <SkillUsage key={skill.marketplace + '/' + skill.path} load={loadUsage} />}
+        </TabsContent>
 
         <TabsContent value="overview">
           {/* The agent overview's columns: full width stacked, side by side from xl. */}

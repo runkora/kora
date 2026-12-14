@@ -128,8 +128,8 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
       cell: (run) => (
         <Stack direction="horizontal" align="center" gap="snug">
           <Icon name={open === run.id ? 'chevron-down' : 'chevron-right'} size="xs" />
-          <Text mono size="supporting">
-            #{run.id}
+          <Text mono size="supporting" truncate title={run.id}>
+            #{run.id.slice(0, 8)}
           </Text>
         </Stack>
       ),
