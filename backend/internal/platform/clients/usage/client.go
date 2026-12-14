@@ -7,6 +7,7 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -23,6 +24,10 @@ const (
 	// basePath is the base path of the services that serve a count endpoint.
 	basePath = "/api/v1"
 )
+
+// ErrUnexpectedStatus is the span status and error type of a count endpoint that
+// answers with anything but 200. The status and limit name ride in the wrapped error.
+var ErrUnexpectedStatus = errors.New("unexpected status from count endpoint")
 
 // Client reads the count endpoint of one limit as this binary's SYSTEM identity.
 type Client struct {
@@ -59,7 +64,7 @@ func (c *Client) Count(ctx context.Context, tenantID string) (int64, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return 0, c.HandleErrorResponse(span, resp, fmt.Errorf("count %s failed: status %d", c.name, resp.StatusCode))
+		return 0, fmt.Errorf("count %s: %w", c.name, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus))
 	}
 	var out limits.CountResponse
 	if err := c.DecodeJSON(span, resp, &out); err != nil {

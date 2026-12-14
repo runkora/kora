@@ -45,8 +45,8 @@ func TestCountFailures(t *testing.T) {
 	c := NewClient(srv.URL, "triggers", func(context.Context) (string, error) { return "tok", nil }, logger)
 	for _, st := range []int{http.StatusForbidden, http.StatusInternalServerError} {
 		status = st
-		if _, err := c.Count(context.Background(), "acme"); err == nil {
-			t.Errorf("status %d returned no error", st)
+		if _, err := c.Count(context.Background(), "acme"); !errors.Is(err, ErrUnexpectedStatus) {
+			t.Errorf("status %d returned %v, want ErrUnexpectedStatus", st, err)
 		}
 	}
 
