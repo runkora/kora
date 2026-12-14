@@ -13,8 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/bundle"
 	"github.com/open-policy-agent/opa/v1/rego"
+	"github.com/open-policy-agent/opa/v1/storage"
+	"github.com/open-policy-agent/opa/v1/storage/inmem"
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
@@ -189,99 +192,24 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		denied, _ = grantsDoc["denied"].(bool)
 	}
 
-	// Compile the decision query (allow/reason).
-	r := rego.New(
-		rego.Query(decisionQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	pq, err := r.PrepareForEval(ctx)
+	q, err := prepareQueries(ctx, tenantID, &b, decisionQuery, scopesQuery, grantDetailQuery, roleDetailQuery,
+		budgetQuery, budgetCategoriesQuery, roleBudgetsQuery, allBudgetsQuery, tenantBudgetQuery)
 	if err != nil {
-		return fmt.Errorf("prepare rego eval: %w", err)
+		return err
 	}
 
-	// Reuse the same parsed bundle — rego.New reads from it without mutation.
-	rs := rego.New(
-		rego.Query(scopesQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	sq, err := rs.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare scopes rego eval: %w", err)
-	}
-
-	gd := rego.New(
-		rego.Query(grantDetailQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	gdq, err := gd.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare grant detail rego eval: %w", err)
-	}
-
-	rd := rego.New(
-		rego.Query(roleDetailQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	rdq, err := rd.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare role detail rego eval: %w", err)
-	}
-
-	bq := rego.New(
-		rego.Query(budgetQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	bqq, err := bq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare budget rego eval: %w", err)
-	}
-
-	cq := rego.New(
-		rego.Query(budgetCategoriesQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	cqq, err := cq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare budget categories rego eval: %w", err)
-	}
-
-	rbq := rego.New(
-		rego.Query(roleBudgetsQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	rbqq, err := rbq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare role budgets rego eval: %w", err)
-	}
-
-	ab := rego.New(
-		rego.Query(allBudgetsQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	abq, err := ab.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare all budgets rego eval: %w", err)
-	}
-
-	tbq, err := rego.New(
-		rego.Query(tenantBudgetQuery),
-		rego.ParsedBundle(tenantID, &b),
-	).PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare tenant budget rego eval: %w", err)
-	}
-
+	// The new bundle replaces the old one whole, and the old store and compiler are released with it.
 	e.mu.Lock()
 	e.bundles[tenantID] = &tenantBundle{
-		query:             pq,
-		scopesQuery:       sq,
-		grantDetailQuery:  gdq,
-		roleDetailQuery:   rdq,
-		budgetQuery:       bqq,
-		categoriesQuery:   cqq,
-		roleBudgetsQuery:  rbqq,
-		allBudgetsQuery:   abq,
-		tenantBudgetQuery: tbq,
+		query:             q[0],
+		scopesQuery:       q[1],
+		grantDetailQuery:  q[2],
+		roleDetailQuery:   q[3],
+		budgetQuery:       q[4],
+		categoriesQuery:   q[5],
+		roleBudgetsQuery:  q[6],
+		allBudgetsQuery:   q[7],
+		tenantBudgetQuery: q[8],
 		loadedAt:          time.Now().UTC(),
 		revision:          revision,
 		digest:            sha256.Sum256(bundleBytes),
@@ -290,6 +218,34 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 	e.mu.Unlock()
 
 	return nil
+}
+
+// prepareQueries activates the bundle once into a new store and compiler and
+// prepares every query against them. A copy per query cost about 25 MiB per tenant.
+func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, queries ...string) ([]rego.PreparedEvalQuery, error) {
+	store := inmem.New()
+	// rego.New builds the same compiler when it is given none.
+	compiler := ast.NewCompiler().WithUseTypeCheckAnnotations(true)
+	txn, err := store.NewTransaction(ctx, storage.WriteParams)
+	if err != nil {
+		return nil, fmt.Errorf("open bundle transaction: %w", err)
+	}
+	prepared := make([]rego.PreparedEvalQuery, len(queries))
+	for i, query := range queries {
+		opts := []func(*rego.Rego){rego.Query(query), rego.Store(store), rego.Compiler(compiler), rego.Transaction(txn)}
+		if i == 0 {
+			opts = append(opts, rego.ParsedBundle(name, b))
+		}
+		prepared[i], err = rego.New(opts...).PrepareForEval(ctx)
+		if err != nil {
+			store.Abort(ctx, txn)
+			return nil, fmt.Errorf("prepare query %q: %w", query, err)
+		}
+	}
+	if err := store.Commit(ctx, txn); err != nil {
+		return nil, fmt.Errorf("commit bundle: %w", err)
+	}
+	return prepared, nil
 }
 
 // Delegation binding deny reasons. Static sentinels: they surface in span
