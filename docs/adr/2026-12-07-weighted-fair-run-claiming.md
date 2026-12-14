@@ -1,6 +1,6 @@
 # Weighted Fair Run Claiming
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-12)  
 **Date:** 2026-12-07  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Tenant Limits and Fair Scheduling](../prd/tenant-limits-and-fair-scheduling.md). Pending runs are claimed across tenants in proportion to each tenant's weight, and a tenant at its concurrent run limit is skipped.  
