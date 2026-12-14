@@ -99,6 +99,14 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 	if err := r.SetRunAgentConfig(ctx, id, "first", json.RawMessage(`{"bundles":[{"slug":"old","skills":[]}],"skills":null}`)); err != nil {
 		t.Fatal(err)
 	}
+	var longPath strings.Builder
+	for range 180 {
+		longPath.WriteString(uuid.NewString())
+	}
+	unavailable := json.RawMessage(fmt.Sprintf(`{"bundles":[{"slug":"old","skills":[{"marketplace":"m","path":%q}]}]}`, longPath.String()))
+	if err := r.SetRunAgentConfig(ctx, id, "long", unavailable); err != nil {
+		t.Fatalf("long unavailable path blocked the run: %v", err)
+	}
 	if err := r.SetRunAgentConfig(ctx, id, "empty", nil); err != nil {
 		t.Fatal(err)
 	}
