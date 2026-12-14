@@ -66,6 +66,46 @@ To define the tenant's agents, triggers and roles as resources, or to lock the t
 
 Once the tenant is ready, configure access for its principals with [policy and roles](policy-and-roles.md).
 
+## Limits, placement and scheduling
+
+Three optional blocks on the `KoraTenant` spec set what one tenant may use and where its workloads run. Set them only through the `KoraTenant`. kora has no API or console form for them. A field you leave unset applies no limit and keeps the install-wide value.
+
+```yaml
+spec:
+  limits:
+    agents: 20
+    triggers: 100
+    roles: 30
+    concurrentRuns: 10
+    concurrentSandboxes: 10
+    sandboxSize:
+      cpu: "2"
+      memory: 4Gi
+      disk: 20Gi
+    requestsPerMinute: 600
+  placement:
+    nodeSelector:
+      pool: team-a
+    tolerations:
+      - key: dedicated
+        operator: Equal
+        value: team-a
+        effect: NoSchedule
+    poolSize: 2
+    warming:
+      enabled: true
+  scheduling:
+    weight: 2
+```
+
+`limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the exception: a run over it waits in the queue and is never refused. A limit of `0` refuses every create of a counted resource. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
+
+`placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`. `poolSize` is at most `1000`, each toleration needs a `key`, and a node selector holds at most 32 entries. The operator ignores the whole placement when a node selector has an invalid label key or value, or a toleration has an invalid label key, an unknown operator or effect, an `Equal` value that is not a valid label value, an `Exists` operator with a value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition, and the tenant keeps the install-wide placement for every field, including `poolSize` and `warming`.
+
+`scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
+
+A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when use passes 50%, 80% and 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
+
 ## Sharing an email domain
 
 Each email domain reaches one tenant by default. The operator marks a tenant `Invalid` when it claims a domain that an older tenant already holds.

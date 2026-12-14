@@ -15,6 +15,7 @@ export type EventTab =
   | 'environments'
   | 'triggers'
   | 'budgets'
+  | 'limits'
   | 'identity'
   | 'policy'
   | 'declared';
@@ -32,6 +33,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
     categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery', 'triggers.feedback'],
   },
   { value: 'budgets', label: 'Budgets', categories: ['inference.budget', 'policy.tenant_budget'] },
+  { value: 'limits', label: 'Limits', categories: ['tenant.limit'] },
   {
     value: 'identity',
     label: 'Identity',
@@ -126,6 +128,10 @@ export function eventTone(type: string): EventTone {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
+/** The limit an event names, as words: `concurrent_runs` reads `concurrent runs`. */
+const limitName = (entity: Record<string, unknown>): string =>
+  (str(entity.limit) ?? 'a resource').replaceAll('_', ' ');
+
 const ENTITY_NOUN: Record<string, string> = {
   'policy.grant': 'Grant',
   'policy.role': 'Role',
@@ -200,6 +206,10 @@ export function eventSummary(e: KoraEvent): string {
       return `Budget passed ${String(entity.level ?? '')}% of its limit`;
     case 'inference.budget.exceeded':
       return 'Exhausted budget refused a request';
+    case 'tenant.limit.threshold_crossed':
+      return `Tenant limit on ${limitName(entity)} passed ${String(entity.level ?? '')}%`;
+    case 'tenant.limit.exceeded':
+      return `Tenant limit on ${limitName(entity)} refused an action`;
     case 'identity.session.created':
       return e.koraprincipaltype === 'AGENT' ? 'Agent session started' : 'Signed in';
     case 'identity.pat.created':
@@ -230,6 +240,7 @@ const RESOURCE_KIND: Record<string, string> = {
   triggers: 'Trigger',
   sources: 'Source',
   budgets: 'Budget',
+  limits: 'Tenant limit',
   sessions: 'Session',
   pats: 'Access token',
   delegations: 'Delegation',

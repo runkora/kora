@@ -518,6 +518,13 @@ const SPECS: Spec[] = [
     agent: 'cost-sweeper',
   },
   {
+    ago: 45,
+    type: 'tenant.limit.threshold_crossed.v1',
+    by: 'kora-agents',
+    subject: 'limits/agents',
+    entity: { limit: 'agents', level: 80, used: 16, max: 20 },
+  },
+  {
     ago: 52,
     type: 'agents.run.terminated.v1',
     by: 'Sam Okafor',
