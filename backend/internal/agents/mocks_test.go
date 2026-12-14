@@ -363,6 +363,15 @@ func (m *mockRepository) runIdentityModeLocked(r *Run) IdentityMode {
 	return r.IdentityMode.OrDefault()
 }
 
+func (m *mockRepository) RunSkillsWithUsage(_ context.Context, tenantID, runID string) (json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if run := m.runs[runID]; run != nil && run.TenantID == tenantID {
+		return run.Skills, nil
+	}
+	return nil, ErrNotFound
+}
+
 // RunUsageTotals returns the seeded totals and counts the calls, so a test can
 // assert a page costs one query.
 func (m *mockRepository) RunUsageTotals(_ context.Context, _ string, runIDs []string) (map[string]RunUsage, error) {
