@@ -140,7 +140,7 @@ Bound the ranking by the number of tenants and the batch. Take the first `$1` du
 *   A run can be claimed and then returned to the queue when placement finds the tenant at its limit.
 *   The claim ranking sorts the due pending runs of every tenant on every tick, under the claim lock, with or without tenant settings. One claim took 31 to 46 ms with 20,050 pending runs, 215 ms with 200,050 and 358 ms with 400,050. A plain index on `(tenant_id, created_at, id)` does not bound it. Past a few hundred thousand pending runs several replicas keep the lock busy and claims skip ticks ([Appendix: Claim Cost](#appendix-claim-cost)).
 *   Virtual time is a `BIGINT` that the claim rebases at 2^62. It cannot overflow.
-*   The reaper sets no age bound on the pending runs a tenant holds at its concurrent run limit, so that backlog grows and the claim ranking sorts it every tick. Raising the limit or deleting runs bounds it.
+*   The reaper sets no age bound on the pending runs a tenant holds at its concurrent run limit, so that backlog grows and the claim ranking sorts it every tick. Raising the limit or terminating runs bounds it.
 
 ### Neutral
 
