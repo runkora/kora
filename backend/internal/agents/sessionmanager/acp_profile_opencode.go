@@ -126,9 +126,21 @@ func (p *openCodeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 // AdapterSignal reads nothing: OpenCode sends no retry or background-work signals.
 func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 
-// ToolView is the default: OpenCode's titles and rawOutput are what kora records.
+// OpenCode retitles a skill call on completion. Its metadata names the source directory.
 func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	return acpDefaultToolView(c, u)
+	view := acpDefaultToolView(c, u)
+	if c.title == "skill" {
+		in, _ := c.input.(map[string]any)
+		name, _ := in["name"].(string)
+		out, _ := acpRaw(u.RawOutput).(map[string]any)
+		meta, _ := out["metadata"].(map[string]any)
+		reported, _ := meta["name"].(string)
+		dir, _ := meta["dir"].(string)
+		if name == reported && c.skills.owns(name, dir) {
+			view.SkillLoad = &SkillLoad{Name: name, Harness: "opencode", Kind: "native"}
+		}
+	}
+	return view
 }
 
 var _ acpProfile = (*openCodeProfile)(nil)

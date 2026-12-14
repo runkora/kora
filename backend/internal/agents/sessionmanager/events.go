@@ -68,16 +68,25 @@ type ToolUsePayload struct {
 	ParentToolUseID string          `json:"parent_tool_use_id,omitempty"`
 }
 
+// SkillLoad identifies the structured evidence for one delivered skill.
+// The run snapshot owns revision and bundle attribution.
+type SkillLoad struct {
+	Name    string `json:"name"`
+	Harness string `json:"harness"`
+	Kind    string `json:"kind"`
+}
+
 // ToolResultPayload carries the result of a tool invocation. Content is always
 // text: array results are flattened so every consumer reads one shape. Content
 // past maxToolResultBytes is cut; Truncated and OriginalBytes say by how much.
 type ToolResultPayload struct {
-	ToolUseID       string `json:"tool_use_id"`
-	Content         string `json:"content"`
-	IsError         bool   `json:"is_error"`
-	ParentToolUseID string `json:"parent_tool_use_id,omitempty"`
-	Truncated       bool   `json:"truncated,omitempty"`
-	OriginalBytes   int    `json:"original_bytes,omitempty"`
+	ToolUseID       string     `json:"tool_use_id"`
+	Content         string     `json:"content"`
+	IsError         bool       `json:"is_error"`
+	ParentToolUseID string     `json:"parent_tool_use_id,omitempty"`
+	Truncated       bool       `json:"truncated,omitempty"`
+	OriginalBytes   int        `json:"original_bytes,omitempty"`
+	SkillLoad       *SkillLoad `json:"skill_load,omitempty"`
 }
 
 // maxToolResultBytes caps a recorded tool result. Subagent and MCP results run

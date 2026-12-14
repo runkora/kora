@@ -178,6 +178,8 @@ func (p *codexProfile) AdapterSignal(msg acpAdapterMessage) acpSignal {
 	return acpSignal{Retry: &retry}
 }
 
+const codexCommandExecution = "commandExecution"
+
 // ToolView rebuilds the App Server item behind a codex-acp tool call and records
 // it through the App Server item mapping.
 func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
@@ -194,7 +196,32 @@ func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVie
 	}
 	name, input := codexToolCall(it)
 	out, failed := codexItemResult(it, c.output.String())
-	return acpToolView{Name: name, Input: input, Output: out, IsError: failed}
+	view := acpToolView{Name: name, Input: input, Output: out, IsError: failed}
+	if it.Type == codexCommandExecution && c.kind == acp.ToolKindRead {
+		view.SkillLoad = c.codexSkillRead(u, it.ExitCode)
+	}
+	return view
+}
+
+// Codex sends the read location before its exit status. A command that
+// reports several different locations cannot identify one skill load.
+func (c *acpToolCall) codexSkillRead(u acp.ToolCallUpdate, exit *int) *SkillLoad {
+	locations, _ := u.Locations.Value()
+	for _, loc := range locations {
+		if loc.Path == "" || c.location != "" && c.location != loc.Path {
+			c.ambiguous = true
+		}
+		c.location = loc.Path
+	}
+	if exit == nil || *exit != 0 || c.ambiguous || filepath.Base(c.location) != "SKILL.md" {
+		return nil
+	}
+	dir := filepath.Dir(c.location)
+	name := filepath.Base(dir)
+	if c.location != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) {
+		return nil
+	}
+	return &SkillLoad{Name: name, Harness: "codex", Kind: "manifest_read"}
 }
 
 // codexACPItem is the App Server item behind a codex-acp call: its own fields
@@ -210,7 +237,7 @@ func codexACPItem(c *acpToolCall, u acp.ToolCallUpdate) (codexItem, bool) {
 	case it.ReceiverThreadIDs != nil:
 		it.Type, it.Tool = "collabAgentToolCall", c.title
 	case c.kind == acp.ToolKindExecute || c.kind == acp.ToolKindRead || c.kind == acp.ToolKindSearch:
-		it.Type = "commandExecution"
+		it.Type = codexCommandExecution
 		exit, _ := acpMeta(u)["terminal_exit"].(map[string]any)
 		raw, _ := acpRaw(u.RawOutput).(map[string]any)
 		for _, m := range []map[string]any{exit, raw} {
@@ -339,8 +366,8 @@ func unwrapShell(command string) string {
 // Items that are not tool calls (messages, reasoning, plans) have no name.
 func codexToolCall(it codexItem) (name string, input any) {
 	switch it.Type {
-	case "commandExecution":
-		return "commandExecution", map[string]string{"command": unwrapShell(it.Command), "cwd": it.Cwd}
+	case codexCommandExecution:
+		return codexCommandExecution, map[string]string{"command": unwrapShell(it.Command), "cwd": it.Cwd}
 	case "fileChange":
 		return "fileChange", map[string]json.RawMessage{"changes": it.Changes}
 	case "mcpToolCall":
@@ -354,7 +381,7 @@ func codexToolCall(it codexItem) (name string, input any) {
 // codexItemResult is a finished tool item's result as text, and whether it failed.
 func codexItemResult(it codexItem, streamed string) (string, bool) {
 	switch it.Type {
-	case "commandExecution":
+	case codexCommandExecution:
 		out := streamed
 		if it.AggregatedOutput != nil {
 			out = *it.AggregatedOutput

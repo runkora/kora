@@ -283,7 +283,15 @@ func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVi
 	if b, ok := u.RawOutput.Value(); ok && len(b) > 0 {
 		out = toolResultText(b)
 	}
-	return acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: u.Content.IsUnset()}
+	view := acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: u.Content.IsUnset()}
+	if c.name == "Skill" {
+		in, _ := c.input.(map[string]any)
+		name, _ := in["skill"].(string)
+		if c.skills.names[name] {
+			view.SkillLoad = &SkillLoad{Name: name, Harness: "claude-code", Kind: "native"}
+		}
+	}
+	return view
 }
 
 var _ acpProfile = (*claudeProfile)(nil)
