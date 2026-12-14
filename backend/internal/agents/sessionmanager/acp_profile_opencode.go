@@ -13,6 +13,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/harnesses"
 )
 
 // OpenCodeRunnerConfig holds the per-run settings of an OpenCode session.
@@ -126,9 +127,21 @@ func (p *openCodeProfile) IsQuestion(acp.ToolCallUpdate) bool { return false }
 // AdapterSignal reads nothing: OpenCode sends no retry or background-work signals.
 func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return acpSignal{} }
 
-// ToolView is the default: OpenCode's titles and rawOutput are what kora records.
+// OpenCode retitles a skill call on completion. Its metadata names the source directory.
 func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	return acpDefaultToolView(c, u)
+	view := acpDefaultToolView(c, u)
+	if c.title == "skill" {
+		in, _ := c.input.(map[string]any)
+		name, _ := in["name"].(string)
+		out, _ := acpRaw(u.RawOutput).(map[string]any)
+		meta, _ := out["metadata"].(map[string]any)
+		reported, _ := meta["name"].(string)
+		dir, _ := meta["dir"].(string)
+		if name == reported && c.skills.owns(name, dir) {
+			view.SkillLoad = &SkillLoad{Name: name, Harness: harnesses.OpenCode, Kind: harnesses.SkillLoadNative}
+		}
+	}
+	return view
 }
 
 var _ acpProfile = (*openCodeProfile)(nil)
@@ -208,7 +221,7 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		"share":      "disabled",
 		"autoupdate": false,
 		// The run's bundle skills, read once when the session starts.
-		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), ".agents", "skills")}},
+		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), skillsAgentsDir)}},
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
 		// Both fetch from this container, outside the sandbox's egress policy.

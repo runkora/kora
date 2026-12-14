@@ -19,12 +19,19 @@ const acpProgressEvery = 5 * time.Second
 // terminal error is among the latest.
 const acpMaxTurnMessages = 64
 
+type acpCallKey struct {
+	parent, id string
+}
+
 type acpToolCall struct {
-	name   string
-	title  string
-	parent string
-	kind   acp.ToolKind
-	input  any
+	skills    acpSkills
+	location  string
+	ambiguous bool
+	name      string
+	title     string
+	parent    string
+	kind      acp.ToolKind
+	input     any
 	// output is streamed output a profile collects across updates.
 	output     strings.Builder
 	recorded   bool // tool_use emitted
@@ -40,7 +47,8 @@ type acpTranslator struct {
 	mu        sync.Mutex
 	text      turnText
 	thinking  strings.Builder
-	tools     map[string]*acpToolCall
+	tools     map[acpCallKey]*acpToolCall
+	skills    acpSkills
 	subagents map[string]bool // child sessions already recorded
 	root      string          // the run's session; empty until it is open
 	retries   int             // api_retry events this turn
@@ -54,7 +62,7 @@ type acpTranslator struct {
 }
 
 func newACPTranslator(emit func(EventType, any), classify func(acpTurnEnd) acpTurnVerdict) *acpTranslator {
-	return &acpTranslator{tools: make(map[string]*acpToolCall), subagents: make(map[string]bool), emitFn: emit, classify: classify, view: acpDefaultToolView, now: time.Now}
+	return &acpTranslator{tools: make(map[acpCallKey]*acpToolCall), subagents: make(map[string]bool), emitFn: emit, classify: classify, view: acpDefaultToolView, now: time.Now}
 }
 
 // emit drops events while a session/load replays history already recorded.
@@ -71,7 +79,7 @@ func (t *acpTranslator) setReplaying(on bool) {
 	if !on {
 		t.text.Reset()
 		t.thinking.Reset()
-		t.tools = make(map[string]*acpToolCall)
+		t.tools = make(map[acpCallKey]*acpToolCall)
 		t.messages = nil
 		t.hadText = false
 	}
@@ -124,11 +132,17 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 		if status == "" {
 			status = acp.ToolCallStatusPending // the spec's default for a new call
 		}
-		kind := c.Kind
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: acp.PatchSet(c.Title), Kind: acp.PatchSet(kind), Status: acp.PatchSet(status), RawInput: acpPatchIfSet(c.RawInput), RawOutput: acpPatchIfSet(c.RawOutput), Content: acpPatchIfSet(c.Content), Meta: acpPatchIfSet(c.Meta)}, parent)
+		t.toolCall(acp.ToolCallUpdate{
+			ToolCallId: c.ToolCallId, Title: acp.PatchSet(c.Title), Kind: acp.PatchSet(c.Kind), Status: acp.PatchSet(status),
+			RawInput: acpPatchIfSet(c.RawInput), RawOutput: acpPatchIfSet(c.RawOutput),
+			Content: acpPatchIfSet(c.Content), Meta: acpPatchIfSet(c.Meta), Locations: acpPatchIfSet(c.Locations),
+		}, parent, true)
 	case u.ToolCallUpdate != nil:
 		c := u.ToolCallUpdate
-		t.toolCall(acp.ToolCallUpdate{ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status, RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta}, parent)
+		t.toolCall(acp.ToolCallUpdate{
+			ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status,
+			RawInput: c.RawInput, RawOutput: c.RawOutput, Content: c.Content, Meta: c.Meta, Locations: c.Locations,
+		}, parent, false)
 	}
 	return true
 }
@@ -152,23 +166,43 @@ func (t *acpTranslator) subagent(child string, view acpToolView, result string) 
 	t.emit(EventTypeToolResult, newToolResult(child, result, false, ""))
 }
 
+// Claude can omit the parent on a later update. Recover it only for a
+// unique call in the same session. ACP child sessions have their own IDs.
+func (t *acpTranslator) callKey(parent, id string, initial bool, claude map[string]any) acpCallKey {
+	if p, _ := claude["parentToolUseId"].(string); p != "" {
+		parent = p
+	}
+	key := acpCallKey{parent, id}
+	if parent != "" || initial || t.tools[key] != nil {
+		return key
+	}
+	for k := range t.tools {
+		if k.id == id && !t.subagents[k.parent] {
+			if key.parent != "" {
+				return acpCallKey{id: id}
+			}
+			key = k
+		}
+	}
+	return key
+}
+
 // toolCall follows a tool call through its updates. Name, title and rawInput
 // carry forward, since adapters stream the input over several updates after the
 // pending one, and tool_use waits for the first update past pending that has a
 // complete input (one the view does not mark streaming) or a running status.
-func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
+func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bool) {
 	id := string(u.ToolCallId)
-	c, ok := t.tools[id]
+	claude, _ := acpMeta(u)["claudeCode"].(map[string]any)
+	key := t.callKey(parent, id, initial, claude)
+	c, ok := t.tools[key]
 	if !ok {
-		c = &acpToolCall{startedAt: t.now(), parent: parent}
-		t.tools[id] = c
+		c = &acpToolCall{startedAt: t.now(), parent: key.parent, skills: t.skills}
+		t.tools[key] = c
 	}
-	c.carry(u)
+	c.carry(u, claude)
 	view := t.view(c, u)
-	var status acp.ToolCallStatus
-	if v, ok := u.Status.Value(); ok {
-		status = v
-	}
+	status, _ := u.Status.Value()
 	if c.done || status == acp.ToolCallStatusPending {
 		return
 	}
@@ -182,7 +216,11 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 	switch {
 	case terminal:
 		c.done = true
-		t.emit(EventTypeToolResult, newToolResult(id, view.Output, view.IsError || status == acp.ToolCallStatusFailed, c.parent))
+		result := newToolResult(id, view.Output, view.IsError || status == acp.ToolCallStatusFailed, c.parent)
+		if !result.IsError && id != "" {
+			result.SkillLoad = view.SkillLoad
+		}
+		t.emit(EventTypeToolResult, result)
 	case t.now().Sub(c.progressAt) >= acpProgressEvery:
 		c.progressAt = t.now()
 		t.emit(EventTypeToolProgress, ToolProgressPayload{
@@ -194,22 +232,24 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string) {
 	}
 }
 
-// carry keeps the first title, the name, the parent and the latest non-empty
-// input of a call. The first title names the tool; OpenCode retitles a shell
-// call with its command once the input arrives.
-func (c *acpToolCall) carry(u acp.ToolCallUpdate) {
+// carry keeps the first title and kind, the name, the latest non-empty input
+// and the read location. OpenCode can retitle a shell call with its command.
+func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
+	locations, _ := u.Locations.Value()
+	for _, loc := range locations {
+		if loc.Path == "" || c.location != "" && c.location != loc.Path {
+			c.ambiguous = true
+		}
+		c.location = loc.Path
+	}
 	if v, ok := u.Title.Value(); ok && c.title == "" {
 		c.title = v
 	}
 	if v, ok := u.Kind.Value(); ok && c.kind == "" {
 		c.kind = v
 	}
-	claude, _ := acpMeta(u)["claudeCode"].(map[string]any)
 	if n, _ := claude["toolName"].(string); n != "" {
 		c.name = n
-	}
-	if p, _ := claude["parentToolUseId"].(string); p != "" {
-		c.parent = p
 	}
 	if in := acpRaw(u.RawInput); hasACPInput(in) {
 		c.input = in

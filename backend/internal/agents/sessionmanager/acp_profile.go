@@ -39,10 +39,11 @@ type acpProfile interface {
 // acpToolView is a tool call as kora records it. Output and IsError matter once
 // the call has ended.
 type acpToolView struct {
-	Name    string
-	Input   any
-	Output  string
-	IsError bool
+	SkillLoad *SkillLoad
+	Name      string
+	Input     any
+	Output    string
+	IsError   bool
 	// Streaming marks input that is still arriving: tool_use waits for an
 	// update without it, or for the call to run.
 	Streaming bool

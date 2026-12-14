@@ -229,6 +229,7 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 			r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
 		}
 	}
+	r.tr.skills = indexACPSkills(workDir, r.cfg.Skills)
 	env, err := r.cfg.Profile.Prepare(workDir)
 	if err != nil {
 		r.out.close() // no process, so nothing else ends the event stream

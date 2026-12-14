@@ -21,13 +21,25 @@ type Harness struct {
 	Description string
 }
 
-// Default is the harness an agent type gets when none is given on create.
-const Default = "claude-code"
+// IDs identify a harness in agent configuration and tool events.
+const (
+	ClaudeCode = "claude-code"
+	Codex      = "codex"
+	OpenCode   = "opencode"
+	// Default is the harness an agent type gets when none is given on create.
+	Default = ClaudeCode
+)
+
+// Evidence kinds distinguish native skill calls from observed manifest reads.
+const (
+	SkillLoadNative       = "native"
+	SkillLoadManifestRead = "manifest_read"
+)
 
 var all = []Harness{
-	{ID: "claude-code", Label: "Claude Code", Description: "Anthropic's agentic coding harness."},
-	{ID: "codex", Label: "Codex", Description: "OpenAI's coding agent runtime."},
-	{ID: "opencode", Label: "OpenCode", Description: "Open-source, model-agnostic agent."},
+	{ID: ClaudeCode, Label: "Claude Code", Description: "Anthropic's agentic coding harness."},
+	{ID: Codex, Label: "Codex", Description: "OpenAI's coding agent runtime."},
+	{ID: OpenCode, Label: "OpenCode", Description: "Open-source, model-agnostic agent."},
 }
 
 // All returns the supported harnesses in display order.
