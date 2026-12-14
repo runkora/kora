@@ -234,6 +234,8 @@ interface RunRecord {
 
 /** A skill delivered to the run, at the commit its Marketplace resolved to when the run started. */
 export interface RunSkillView {
+  /** Native Skill calls observed in this run. A missing result is never a success. */
+  calls?: { attempts: number; succeeded: number; failed: number };
   name: string;
   marketplace: string;
   path: string;

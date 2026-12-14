@@ -396,9 +396,40 @@ function firstLineOf(turns: RunChatState['turns'], run: RunWithAttribution | nul
   return `${atWord.length >= TITLE_MAX / 2 ? atWord.slice(0, TITLE_MAX) : line.slice(0, TITLE_MAX)}…`;
 }
 
+/** Count native Skill calls once by tool ID, including retries with new IDs.
+ * Bundle membership comes from the run snapshot, never the current catalog. */
+function skillCalls(turns: RunChatState['turns']) {
+  const calls = new Map<string, ToolCall>();
+  for (const turn of turns) {
+    if (turn.type !== 'agent') continue;
+    for (const el of turn.elements) {
+      if (el.kind !== 'tool' || el.tool.name !== 'Skill' || !el.tool.id) continue;
+      const previous = calls.get(el.tool.id);
+      if (previous?.status !== 'done' && previous?.status !== 'error') {
+        calls.set(el.tool.id, el.tool);
+      }
+    }
+  }
+  const counts = new Map<string, { attempts: number; succeeded: number; failed: number }>();
+  for (const call of calls.values()) {
+    const name = call.input.skill;
+    if (typeof name !== 'string') continue;
+    const use = counts.get(name) ?? { attempts: 0, succeeded: 0, failed: 0 };
+    use.attempts++;
+    if (call.status === 'done') use.succeeded++;
+    if (call.status === 'error') use.failed++;
+    counts.set(name, use);
+  }
+  return counts;
+}
+
 /** The run's bundles with each skill's commit, or null for a skill that was not delivered. */
-export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
+export function runBundles(
+  skills: RunSkills | undefined,
+  turns: RunChatState['turns'] = [],
+): RunBundleView[] {
   if (!skills) return [];
+  const counts = skillCalls(turns);
   const byKey = new Map(skills.skills.map((s) => [`${s.marketplace}:${s.path}`, s]));
   return skills.bundles.map((b) => ({
     name: b.name || b.slug,
@@ -410,6 +441,9 @@ export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
         marketplace: ref.marketplace,
         path: ref.path,
         commit: s && !s.error && s.commit ? s.commit : null,
+        ...(s?.name && s.commit && !s.error && counts.has(s.name)
+          ? { calls: counts.get(s.name)! }
+          : {}),
         ...(s?.error ? { reason: s.error } : {}),
       };
     }),
@@ -465,7 +499,7 @@ export function toRunView(s: UseRunReturn): RunView {
               connection: c.connection,
               actions: c.actions,
             })),
-            bundles: runBundles(run.skills),
+            bundles: runBundles(run.skills, s.turns),
             skillsUnavailable: run.skills?.error === 'skills_unavailable',
           },
         }

@@ -6,9 +6,44 @@ import { triggerEventOf } from '../_components/trigger-event';
 import { elapsedMs, participantsOf, stepOf, type Entry } from './run-view';
 import { stateLabel } from '../_components/run-header';
 import { acpCallOf, earlierRunsOf, entriesOf, runBundles, toRunView } from './to-run-view';
-import { deliveredLabel, notDeliveredReason } from '../_components/run-rail';
+import { deliveredLabel, invocationLabel, notDeliveredReason } from '../_components/run-rail';
 
 describe('runBundles', () => {
+  it('counts distinct Skill calls across retries, duplicate events and overlapping bundles', () => {
+    const call = (
+      id: string,
+      status: ToolCall['status'],
+      skill = 'pdf',
+      name = 'Skill',
+    ): ToolCall => ({ id, name, input: { skill }, status, result: '' });
+    const tools = [
+      call('1', 'running'),
+      call('1', 'done'),
+      call('1', 'done'),
+      call('2', 'error'),
+      call('3', 'stopped'),
+      call('4', 'running'),
+      call('5', 'done', 'pdf', 'Read'),
+      call('6', 'done', 'tdd'),
+      call('7', 'done', 'unknown'),
+    ];
+    const turns: Turn[] = [
+      {
+        type: 'agent',
+        id: 'turn',
+        timestamp: '',
+        elements: tools.map((tool) => ({ kind: 'tool', tool })),
+      },
+    ];
+    const bundles = runBundles(skills, turns);
+    expect(invocationLabel(bundles)).toBe('1 skill invoked across 2 of 2 bundles');
+    expect(invocationLabel(runBundles(skills))).toBe('0 skills invoked across 0 of 2 bundles');
+    const expected = { attempts: 4, succeeded: 1, failed: 1 };
+    expect(bundles[0]!.skills[0]!.calls).toEqual(expected);
+    expect(bundles[1]!.skills[0]!.calls).toEqual(expected);
+    expect(bundles[0]!.skills[1]!.calls).toBeUndefined();
+  });
+
   const skills = {
     bundles: [
       {

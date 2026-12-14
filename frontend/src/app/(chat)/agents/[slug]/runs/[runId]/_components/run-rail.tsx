@@ -392,7 +392,8 @@ function skillCounts(bundles: RunBundleView[]) {
     bundles.flatMap((b) => b.skills.map((s) => [`${s.marketplace}:${s.path}`, s] as const)),
   );
   const missing = [...all.values()].filter((s) => !s.commit).length;
-  return { total: all.size, delivered: all.size - missing };
+  const invoked = [...all.values()].filter((s) => s.calls?.succeeded).length;
+  return { total: all.size, delivered: all.size - missing, invoked };
 }
 
 /** The warning mark, in a box the width of the rail's lead icons so titles beside it align. */
@@ -439,6 +440,13 @@ function SkillRow({ s }: { s: RunSkillView }) {
             </Text>
           )}
         </Stack>
+        {s.calls && (
+          <Text size="caption" color="muted">
+            {s.calls.succeeded} of {countOf(s.calls.attempts, 'call', 'calls')} succeeded
+            {s.calls.failed > 0 && ` · ${s.calls.failed} failed`}
+            {s.calls.attempts > s.calls.succeeded + s.calls.failed && ' · missing result'}
+          </Text>
+        )}
         {!s.commit && (
           <Text size="caption" color="muted">
             {notDeliveredReason(s)}
@@ -450,8 +458,8 @@ function SkillRow({ s }: { s: RunSkillView }) {
 }
 
 /** One bundle, collapsed unless a skill in it was not delivered. */
-function BundleGroup({ b }: { b: RunBundleView }) {
-  const { total, delivered } = skillCounts([b]);
+function BundleGroup({ b, showCalls }: { b: RunBundleView; showCalls: boolean }) {
+  const { total, delivered, invoked } = skillCounts([b]);
   const [open, setOpen] = useState(delivered < total);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -474,7 +482,9 @@ function BundleGroup({ b }: { b: RunBundleView }) {
             </Stack>
             {delivered < total && <NotDeliveredMark />}
             <Text as="span" size="caption" color="subtle" tabular>
-              {delivered < total ? `${delivered} of ${total}` : total}
+              {showCalls && delivered
+                ? `${invoked} of ${delivered} invoked`
+                : `${delivered} of ${total} delivered`}
             </Text>
           </Stack>
         </Button>
@@ -497,7 +507,15 @@ export function deliveredLabel(bundles: RunBundleView[]): string {
   return delivered === total ? all : `${delivered} of ${all}`;
 }
 
+/** A shared skill counts once overall and contributes to each containing bundle. */
+export function invocationLabel(bundles: RunBundleView[]) {
+  const used = bundles.filter((b) => skillCounts([b]).invoked > 0).length;
+  const invoked = countOf(skillCounts(bundles).invoked, 'skill', 'skills');
+  return `${invoked} invoked across ${used} of ${countOf(bundles.length, 'bundle', 'bundles')}`;
+}
+
 function Skills({ run }: { run: RunView }) {
+  const showCalls = run.harness === 'claude-code';
   const bundles = run.record?.bundles ?? [];
   if (!bundles.length) return null;
   // The run started with no skills: its bundles are listed by name, with nothing to open.
@@ -525,8 +543,13 @@ function Skills({ run }: { run: RunView }) {
   return (
     <Stack gap="cozy">
       <Label aside={deliveredLabel(bundles)}>Skills</Label>
+      {showCalls && (
+        <Text size="caption" color="muted">
+          {invocationLabel(bundles)}
+        </Text>
+      )}
       {bundles.map((b) => (
-        <BundleGroup key={b.slug} b={b} />
+        <BundleGroup key={b.slug} b={b} showCalls={showCalls} />
       ))}
     </Stack>
   );
