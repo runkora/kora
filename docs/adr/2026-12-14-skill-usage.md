@@ -9,7 +9,7 @@
 
 [Skill Bundles](2026-11-26-skill-bundles.md) records the winning session's bundle membership and delivered revisions in `runs.skills`. A bundle can change between runs. Several bundles can supply the same skill to a run.
 
-The [ACP harness protocol](2026-11-07-acp-agent-harness-protocol.md) delivers tool calls in updates. The adapters expose different evidence of a skill load. The generic command view can discard the file location. A session load can replay earlier updates.
+The [ACP harness protocol](2026-11-07-acp-agent-harness-protocol.md) delivers tool calls in updates. The adapters expose different evidence of a skill load. The generic command view can discard the file location before the service stores the event. A session load can replay earlier updates.
 
 Usage introduces a read of run data from the Skills page. The [agents authorisation model](2026-06-04-orbit-agents-authorization-model.md) determines which runs the caller can read. The change keeps the run's principal, delegation, credential handling and skill delivery permissions intact.
 
@@ -54,6 +54,6 @@ The dashboard will forward the caller's identity through the existing backend cl
 ## Consequences
 
 *   An indexed attachment can contribute to the denominator without any recorded calls.
-*   Usage measures recorded loads. Silent preloads remain invisible. A manifest read does not establish how the model used its contents.
+*   Silent preloads remain invisible to usage reporting. A manifest read does not establish how the model used the contents of a skill.
 *   Each adapter change can affect measurement. Replay tests will cover completed calls, partial updates, failure, repeated delivery and unrelated reads.
 *   The agents database will store membership and invocation rows in addition to the run record. PostgreSQL tests will cover visibility, shared skills, aggregate counts and paging.

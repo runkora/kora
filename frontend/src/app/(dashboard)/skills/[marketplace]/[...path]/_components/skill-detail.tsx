@@ -3,7 +3,7 @@
 /** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page, composed as the agent detail page is: the
  * header, then Overview and Files tabs with a main column beside a card column. */
 
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Alert,
@@ -59,6 +59,7 @@ interface SkillDetailProps {
   marketplace?: Marketplace;
   /** Every Marketplace, for the New bundle wizard's catalog. */
   marketplaces: Marketplace[];
+  usage?: ReactNode;
   bundles: BundleRow[];
   /** Why the bundles could not be loaded. */
   bundlesError?: string;
@@ -76,6 +77,7 @@ export function SkillDetail({
   marketplaces,
   bundles,
   bundlesError,
+  usage,
 }: SkillDetailProps) {
   const router = useRouter();
   const { files, selected, content, failure, open } = useSkillFiles(skill);
@@ -104,7 +106,13 @@ export function SkillDetail({
           <TabsTrigger value="files" icon="folder">
             Files
           </TabsTrigger>
+          {usage && (
+            <TabsTrigger value="usage" icon="bar-chart">
+              Usage
+            </TabsTrigger>
+          )}
         </TabsList>
+        {usage && <TabsContent value="usage">{usage}</TabsContent>}
 
         <TabsContent value="overview">
           {/* The agent overview's columns: full width stacked, side by side from xl. */}
