@@ -1,6 +1,6 @@
 # Run Scheduling
 
-**Status:** Accepted (the HPA, the free-slot pod selection and the start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10; the `minReplicas` value of 2 superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-21; the StatefulSet and the pod ordinal on the run superseded in part by [Agent Cold Tier](2026-11-22-agent-cold-tier.md) 2026-11-23)  
+**Status:** Accepted (the HPA, the free-slot pod selection and the start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10; the `minReplicas` value of 2 superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-21; the StatefulSet and the pod ordinal on the run superseded in part by [Agent Cold Tier](2026-11-22-agent-cold-tier.md) 2026-11-23. Amended 2026-12-11; the claim orders runs by tenant weight and the reaper spares queued runs of a tenant at its concurrent run limit)  
 **Date:** 2026-10-12  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [#495](https://github.com/clear-route/orbit/issues/495), [#496](https://github.com/clear-route/orbit/issues/496)  
@@ -148,6 +148,12 @@ These behaviors were checked on the local k3d cluster with Kubernetes 1.36 and I
 
 ---
 
+## Amendment 1 (2026-12-11): Tenant weights and the concurrent run limit
+
+[Weighted Fair Run Claiming](2026-12-07-weighted-fair-run-claiming.md) changes two rules above. The claim no longer orders every pending run by `created_at` across the install: with several tenants it serves them by weight, and runs inside a tenant keep the `created_at` order. A tenant at its concurrent run limit is skipped.
+
+The stale-run reaper still fails a run that stayed `pending`, with one exception. An unclaimed pending run of a tenant that has a concurrent run limit and is at it stays queued, and so does one whose tenant was at the limit within the last minute. A run held by an agent's own `max_concurrent_runs` and every run of a tenant with no limit are reaped on the stale window as before.
+
 ## Related Decisions
 
 *   [Run & Session Lifecycle](2026-05-11-run-and-session-lifecycle.md), Amendment 1
@@ -157,4 +163,4 @@ These behaviors were checked on the local k3d cluster with Kubernetes 1.36 and I
 
 ---
 
-**Last Updated:** 2026-10-12
+**Last Updated:** 2026-12-11 (Amendment 1: tenant weights and the concurrent run limit)

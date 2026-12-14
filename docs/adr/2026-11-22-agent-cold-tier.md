@@ -1,6 +1,6 @@
 # Agent Cold Tier
 
-**Status:** Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size)  
+**Status:** Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size. Amended 2026-12-11; a tenant sets its own pool size and placement)  
 **Date:** 2026-11-22  
 **Deciders:** Justin Wilkin  
 **Technical Story:** An agent idle past a threshold holds no pod. A run wakes it by binding a pre-started per-tenant pool pod.  
@@ -302,6 +302,11 @@ A t3a.large on-demand node costs $0.095 per hour in ap-southeast-2.
 *   Consequences, Neutral: the pool's 40 pods at 0.35Gi at 20x.
 *   Implementation, step 7: the fallback of a Deferred grow to the next pool pod.
 
+
+## Amendment 3 (2026-12-11): Per-tenant pool size and placement
+
+`agents.pool.size` (D5, S1) sets the pool Deployment replicas of each tenant only while the tenant's `KoraTenant` leaves `placement.poolSize` unset. A tenant that sets it overrides the install value for its own pool, and the scaler counts bind demand toward the pool of such a tenant only. The tenant's `placement.nodeSelector` and tolerations apply to its pool Deployment, and a placement change rolls the pool pods. See [Tenant Limits, Placement and Usage](2026-12-07-tenant-limits-placement-and-usage.md) Decisions 8 and 9.
+
 ---
 
 ## Related Decisions
@@ -318,4 +323,4 @@ A t3a.large on-demand node costs $0.095 per hour in ap-southeast-2.
 
 ---
 
-**Last Updated:** 2026-11-29 (Amendment 2: pool pods at full size)
+**Last Updated:** 2026-12-11 (Amendment 3: per-tenant pool size and placement)
