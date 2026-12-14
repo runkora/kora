@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
@@ -85,8 +86,8 @@ func confirmedSkillLoad(e RunEvent) *skillLoadResult {
 		return nil
 	}
 	l := result.Load
-	if (l.Kind == "native" && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkOpenCode)) ||
-		(l.Kind == "manifest_read" && l.Harness == AgentFrameworkCodex) {
+	if (l.Kind == harnesses.SkillLoadNative && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkOpenCode)) ||
+		(l.Kind == harnesses.SkillLoadManifestRead && l.Harness == AgentFrameworkCodex) {
 		return &result
 	}
 	return nil
