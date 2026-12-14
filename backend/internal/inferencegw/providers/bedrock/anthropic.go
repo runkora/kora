@@ -113,29 +113,38 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	return ch, nil
 }
 
-// bedrockThinkingDisplay rewrites an adaptive thinking display that Bedrock
-// does not accept to "summarized". Bedrock accepts only "summarized" and
-// "omitted" and answers anything else with a 400. Claude Code sends
-// "updates", the value the Anthropic API added with the
+// bedrockThinkingDisplay rewrites a thinking display that Bedrock does not
+// accept to "summarized", for both adaptive and enabled thinking. Bedrock
+// accepts only "summarized" and "omitted" and answers anything else with a
+// 400. Claude Code sends "updates", the value the Anthropic API added with the
 // thinking-display-updates-2026-08-18 beta, so without this every Claude Code
-// request with adaptive thinking fails on Bedrock. "summarized" is the closest
-// value Bedrock has: thinking still comes back, as summaries.
+// request with thinking fails on Bedrock. "summarized" is the closest value
+// Bedrock has: thinking still comes back, as summaries.
 //
 // The thinking config is copied before the change. params arrives by value,
-// but Thinking.OfAdaptive is a pointer the caller shares, and a request that
-// fails over to Bedrock must reach any later target exactly as the client sent
-// it.
+// but Thinking.OfAdaptive and Thinking.OfEnabled are pointers the caller
+// shares, and a request that fails over to Bedrock must reach any later target
+// exactly as the client sent it.
 func bedrockThinkingDisplay(params anthropic.MessageNewParams) anthropic.MessageNewParams {
-	adaptive := params.Thinking.OfAdaptive
-	if adaptive == nil {
-		return params
+	if adaptive := params.Thinking.OfAdaptive; adaptive != nil && !bedrockDisplay(string(adaptive.Display)) {
+		rewritten := *adaptive
+		rewritten.Display = anthropic.ThinkingConfigAdaptiveDisplaySummarized
+		params.Thinking.OfAdaptive = &rewritten
 	}
-	switch adaptive.Display {
-	case "", anthropic.ThinkingConfigAdaptiveDisplaySummarized, anthropic.ThinkingConfigAdaptiveDisplayOmitted:
-		return params
+	if enabled := params.Thinking.OfEnabled; enabled != nil && !bedrockDisplay(string(enabled.Display)) {
+		rewritten := *enabled
+		rewritten.Display = anthropic.ThinkingConfigEnabledDisplaySummarized
+		params.Thinking.OfEnabled = &rewritten
 	}
-	rewritten := *adaptive
-	rewritten.Display = anthropic.ThinkingConfigAdaptiveDisplaySummarized
-	params.Thinking.OfAdaptive = &rewritten
 	return params
+}
+
+// bedrockDisplay reports whether Bedrock accepts a thinking display value. An
+// empty value means the field is absent and is left to Bedrock's default.
+func bedrockDisplay(display string) bool {
+	switch display {
+	case "", "summarized", "omitted":
+		return true
+	}
+	return false
 }

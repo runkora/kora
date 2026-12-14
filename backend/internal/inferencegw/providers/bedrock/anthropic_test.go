@@ -49,7 +49,11 @@ func TestBedrockThinkingDisplay(t *testing.T) {
 		{"adaptive summarized is kept", `{"type":"adaptive","display":"summarized"}`, `{"display":"summarized","type":"adaptive"}`},
 		{"adaptive omitted is kept", `{"type":"adaptive","display":"omitted"}`, `{"display":"omitted","type":"adaptive"}`},
 		{"adaptive without display is kept", `{"type":"adaptive"}`, `{"type":"adaptive"}`},
-		{"enabled is untouched", `{"type":"enabled","budget_tokens":2048,"display":"updates"}`, `{"budget_tokens":2048,"display":"updates","type":"enabled"}`},
+		{"enabled updates is rewritten", `{"type":"enabled","budget_tokens":2048,"display":"updates"}`, `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`},
+		{"enabled unknown value is rewritten", `{"type":"enabled","budget_tokens":2048,"display":"verbose"}`, `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`},
+		{"enabled summarized is kept", `{"type":"enabled","budget_tokens":2048,"display":"summarized"}`, `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`},
+		{"enabled omitted is kept", `{"type":"enabled","budget_tokens":2048,"display":"omitted"}`, `{"budget_tokens":2048,"display":"omitted","type":"enabled"}`},
+		{"enabled without display is kept", `{"type":"enabled","budget_tokens":2048}`, `{"budget_tokens":2048,"type":"enabled"}`},
 		{"disabled is untouched", `{"type":"disabled"}`, `{"type":"disabled"}`},
 	}
 	for _, tc := range cases {
@@ -83,26 +87,34 @@ func TestBedrockThinkingDisplay_NoThinking(t *testing.T) {
 // fails over from Bedrock still reaches the next target as the client sent it.
 func TestBedrockThinkingDisplay_LeavesCallerParams(t *testing.T) {
 	t.Parallel()
-	params := decodeParams(t, `{"model":"claude","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive","display":"updates"}}`)
-	before, err := json.Marshal(params)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
+	for _, thinking := range []string{
+		`{"type":"adaptive","display":"updates"}`,
+		`{"type":"enabled","budget_tokens":2048,"display":"updates"}`,
+	} {
+		t.Run(thinking, func(t *testing.T) {
+			t.Parallel()
+			params := decodeParams(t, `{"model":"claude","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"thinking":`+thinking+`}`)
+			before, err := json.Marshal(params)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
 
-	rewritten := bedrockThinkingDisplay(params)
+			rewritten := bedrockThinkingDisplay(params)
 
-	if rewritten.Thinking.OfAdaptive == params.Thinking.OfAdaptive {
-		t.Error("rewrite shares the caller's thinking config")
-	}
-	if got := params.Thinking.OfAdaptive.Display; got != "updates" {
-		t.Errorf("caller display = %q, want updates", got)
-	}
-	after, err := json.Marshal(params)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	if string(before) != string(after) {
-		t.Errorf("caller params changed:\nbefore %s\nafter  %s", before, after)
+			if params.Thinking.OfAdaptive != nil && rewritten.Thinking.OfAdaptive == params.Thinking.OfAdaptive {
+				t.Error("rewrite shares the caller's adaptive thinking config")
+			}
+			if params.Thinking.OfEnabled != nil && rewritten.Thinking.OfEnabled == params.Thinking.OfEnabled {
+				t.Error("rewrite shares the caller's enabled thinking config")
+			}
+			after, err := json.Marshal(params)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if string(before) != string(after) {
+				t.Errorf("caller params changed:\nbefore %s\nafter  %s", before, after)
+			}
+		})
 	}
 }
 
