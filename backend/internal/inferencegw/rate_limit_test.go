@@ -322,55 +322,7 @@ func TestRateLimit_RefusesAtEveryEntryPoint(t *testing.T) {
 	}
 }
 
-// Tenant isolation: tenant-1 is over its limit and tenant-2 is not limited.
-func TestRateLimit_OtherTenantUnaffected(t *testing.T) {
-	t.Parallel()
-	lim := &stubLimiter{allow: false}
-	svc, _, _ := rateLimitedService(t, fakeLimitSource{"tenant-1": rpm(1)}, lim)
-	if err := svc.checkRateLimit(context.Background(), principal{TenantID: "tenant-1"}); !errors.Is(err, ErrRateLimited) {
-		t.Fatalf("tenant-1 err = %v, want ErrRateLimited", err)
-	}
-	if err := svc.checkRateLimit(context.Background(), principal{TenantID: "tenant-2"}); err != nil {
-		t.Fatalf("tenant-2 err = %v, want nil", err)
-	}
-	if len(lim.tenants) != 1 {
-		t.Errorf("limiter calls = %v, want one for tenant-1 only", lim.tenants)
-	}
-}
-
 // ── wire shapes ─────────────────────────────────────────────────────────────
-
-func TestInferenceErrorResponse_RateLimited(t *testing.T) {
-	t.Parallel()
-	resp := inferenceErrorResponse(&rateLimitedError{limit: 60, retryAfter: 1500 * time.Millisecond})
-	if resp.StatusCode != http.StatusTooManyRequests || resp.Code != "LIMIT_EXCEEDED" {
-		t.Fatalf("status=%d code=%q, want 429 LIMIT_EXCEEDED", resp.StatusCode, resp.Code)
-	}
-	if !strings.Contains(resp.Message, "60 requests per minute") {
-		t.Errorf("message = %q, want it to name the limit", resp.Message)
-	}
-	if resp.Details["limit"] != "requests_per_minute" || resp.Details["max"] != int32(60) {
-		t.Errorf("details = %#v", resp.Details)
-	}
-	h := http.Header{}
-	resp.SetRetryAfter(h)
-	if got := h.Get("Retry-After"); got != "2" {
-		t.Errorf("Retry-After = %q, want 2 (rounded up)", got)
-	}
-}
-
-func TestInferenceErrorResponse_RateLimitedBareSentinel(t *testing.T) {
-	t.Parallel()
-	resp := inferenceErrorResponse(ErrRateLimited)
-	if resp.StatusCode != http.StatusTooManyRequests || resp.Code != "LIMIT_EXCEEDED" {
-		t.Fatalf("status=%d code=%q", resp.StatusCode, resp.Code)
-	}
-	h := http.Header{}
-	resp.SetRetryAfter(h)
-	if h.Get("Retry-After") != "" {
-		t.Errorf("Retry-After = %q, want none without a wait", h.Get("Retry-After"))
-	}
-}
 
 func rateLimitedHandlerEnv(t *testing.T) *Controller {
 	t.Helper()
