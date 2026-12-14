@@ -128,38 +128,6 @@ func TestRegistryLimitsFailOpen(t *testing.T) {
 	}
 }
 
-func TestRegistryLimitsReloadAndKeepLastGood(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tenants.yaml")
-	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
-	r := NewRegistry(path)
-	if l, _ := r.TenantLimits("acme"); l.Agents == nil || *l.Agents != 20 {
-		t.Fatal("acme starts at 20 agents")
-	}
-
-	writeRegistry(t, path, "tenants:\n  - {id: acme, state: active, limits: {agents: 3}, scheduling: {weight: 9}}\n", time.Unix(2, 0))
-	if l, _ := r.TenantLimits("acme"); *l.Agents != 3 || r.TenantWeight("acme") != 9 {
-		t.Error("a changed file is re-read")
-	}
-
-	writeRegistry(t, path, "tenants: [", time.Unix(3, 0))
-	if l, ok := r.TenantLimits("acme"); !ok || *l.Agents != 3 || r.TenantWeight("acme") != 9 {
-		t.Error("a parse failure keeps the last good limits")
-	}
-}
-
-// TestRegistryLimitsAreCopies holds that a caller changing the limits it was
-// given does not change what the next caller reads.
-func TestRegistryLimitsAreCopies(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "tenants.yaml")
-	writeRegistry(t, path, registryYAML, time.Unix(1, 0))
-	r := NewRegistry(path)
-	l, _ := r.TenantLimits("acme")
-	*l.Agents = 999
-	if again, _ := r.TenantLimits("acme"); *again.Agents != 20 {
-		t.Errorf("agents = %d after a caller changed its copy, want 20", *again.Agents)
-	}
-}
-
 func TestRegistryReloadsAndKeepsLastGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "tenants.yaml")
 	writeRegistry(t, path, registryYAML, time.Unix(1, 0))

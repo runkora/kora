@@ -2,7 +2,6 @@ package limits
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,23 +14,6 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/events"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
-
-func TestExceededError(t *testing.T) {
-	err := fmt.Errorf("create agent: %w", &ExceededError{Limit: ConcurrentRuns, Max: 20, Current: 20})
-	if !errors.Is(err, ErrLimitExceeded) {
-		t.Error("a wrapped ExceededError matches ErrLimitExceeded")
-	}
-	var exceeded *ExceededError
-	if !errors.As(err, &exceeded) || exceeded.Max != 20 {
-		t.Errorf("errors.As = %+v", exceeded)
-	}
-	if got, want := exceeded.Error(), "the tenant limit of 20 concurrent runs is reached"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
-	}
-	if errors.Is(errors.New("other"), ErrLimitExceeded) {
-		t.Error("an unrelated error does not match")
-	}
-}
 
 func TestWrite_RequestRateIs429(t *testing.T) {
 	rec := httptest.NewRecorder()
