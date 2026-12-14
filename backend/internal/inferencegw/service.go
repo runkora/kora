@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -57,6 +58,13 @@ type Service struct {
 	events *storage.Pool
 	// metrics counts persisted usage. Nil records nothing.
 	metrics *usageMetrics
+	// tenantLimits and limiter enforce the per-tenant request rate limit. Nil
+	// enforces none.
+	tenantLimits tenantLimitSource
+	limiter      requestLimiter
+	// refusalLogged holds the window each tenant's last logged refusal fell in, so a flood of refused
+	// requests logs once per tenant per window instead of once per request.
+	refusalLogged sync.Map
 }
 
 // NewService constructs a Service with all required dependencies.
@@ -186,6 +194,11 @@ func (s *Service) ChatCompletion(
 		usageStatus, usageCode, spanErr := modelPolicyFailure(err)
 		observability.RecordFailure(span, err, spanErr)
 		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
 		return nil, err
 	}
 
@@ -329,6 +342,12 @@ func (s *Service) ChatCompletionStream(
 		observability.RecordFailure(span, err, spanErr)
 		span.End()
 		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
+		span.End()
 		return nil, err
 	}
 
@@ -1805,6 +1824,11 @@ func (s *Service) Embeddings(
 		return nil, err
 	}
 
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
+		return nil, err
+	}
+
 	if err = s.checkBudget(ctx, p); err != nil {
 		observability.RecordFailure(span, err, ErrBudgetExceeded)
 		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nil, nil, nil, UsageStatusBudgetExceeded, "BUDGET_EXCEEDED", nil, 0)
@@ -1909,6 +1933,11 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 		usageStatus, usageCode, spanErr := modelPolicyFailure(err)
 		observability.RecordFailure(span, err, spanErr)
 		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
 		return nil, err
 	}
 
@@ -2024,6 +2053,11 @@ func (s *Service) Responses(
 		usageStatus, usageCode, spanErr := modelPolicyFailure(err)
 		observability.RecordFailure(span, err, spanErr)
 		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
 		return nil, err
 	}
 
@@ -2149,6 +2183,12 @@ func (s *Service) ResponsesStream(
 		observability.RecordFailure(span, err, spanErr)
 		span.End()
 		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
+		span.End()
 		return nil, err
 	}
 
@@ -2367,6 +2407,11 @@ func (s *Service) AnthropicMessages(
 		return nil, err
 	}
 
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
+		return nil, err
+	}
+
 	// ── Budget check ─────────────────────────────────────────────────────────
 	if err = s.checkBudget(ctx, p); err != nil {
 		observability.RecordFailure(span, err, ErrBudgetExceeded)
@@ -2494,6 +2539,12 @@ func (s *Service) AnthropicMessagesStream(
 		observability.RecordFailure(span, err, spanErr)
 		span.End()
 		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nil, nil, nil, usageStatus, usageCode, nil, 0)
+		return nil, err
+	}
+
+	if err = s.checkRateLimit(ctx, p); err != nil {
+		observability.RecordFailure(span, err, ErrRateLimited)
+		span.End()
 		return nil, err
 	}
 

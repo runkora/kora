@@ -3,9 +3,11 @@ package inferencegw
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 	"github.com/runkora/kora/backend/internal/platform/clients/routescopes"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	mw "github.com/runkora/kora/backend/internal/platform/middleware"
 	"github.com/runkora/kora/backend/internal/platform/policy"
@@ -155,6 +157,21 @@ func connectorClientErrorResponse(err error) *api.APIError {
 	return nil
 }
 
+// rateLimitedResponse is the 429 for a request the tenant request rate limit
+// refused. It is a 429, unlike the budget refusal: the limit is per minute, so
+// the wait is short and the agent runtimes' automatic retry, which honors
+// Retry-After, is the behavior wanted.
+func rateLimitedResponse(err error) *api.APIError {
+	resp := api.TooManyRequestsError(api.ErrCodeLimitExceeded,
+		"the tenant request rate limit has been reached; retry after the Retry-After interval", nil)
+	if limited, ok := errors.AsType[*rateLimitedError](err); ok {
+		resp.Message = fmt.Sprintf("the tenant request rate limit of %d requests per minute has been reached; retry after the Retry-After interval", limited.limit)
+		resp.Details = map[string]any{"limit": limits.RequestsPerMinute, "max": limited.limit}
+		resp.RetryAfter = limited.retryAfter
+	}
+	return resp
+}
+
 // inferenceErrorResponse maps service-layer sentinel errors to API error responses.
 // Shared by every dialect handler (chat completions, messages, embeddings, responses).
 func inferenceErrorResponse(err error) *api.APIError {
@@ -182,6 +199,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 			msg = wrapped
 		}
 		return &api.APIError{Code: "BUDGET_EXCEEDED", Message: msg, StatusCode: 403}
+	case errors.Is(err, ErrRateLimited):
+		return rateLimitedResponse(err)
 	case errors.Is(err, ErrModelNotFound):
 		return api.NotFoundError("model_not_found", err.Error(), nil)
 	case errors.Is(err, ErrPolicyDenied):

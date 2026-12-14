@@ -316,6 +316,7 @@ Kubernetes: `>=1.34.0-0`
 | inferenceGateway.resources.requests.memory | string | `"128Mi"` |  |
 | inferenceGateway.serviceAccount.annotations | object | `{}` |  |
 | inferenceGateway.shutdownTimeoutSecs | int | `120` | Seconds the gateway keeps serving in-flight streams after SIGTERM. The pod's terminationGracePeriodSeconds and the Istio sidecar's terminationDrainDuration are derived from it. |
+| inferenceGateway.tenantsConfigMap | string | `"kora-tenants"` | Operator-owned tenant registry ConfigMap; the gateway reads each tenant's requests per minute limit from it. |
 | inferenceGateway.tolerations | list | `[]` |  |
 | inferenceGateway.topologySpreadConstraints | list | `[]` |  |
 | ingressGateway.autoscaling.enabled | bool | `false` |  |

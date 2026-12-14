@@ -27,6 +27,11 @@ type Config struct {
 		// exchanges its SVID there for the platform token it registers routes with.
 		InternalURL string `yaml:"internalURL"`
 	} `yaml:"identity"`
+	Kubernetes struct {
+		// TenantsPath is where the chart mounts the kora-tenants registry. The
+		// gateway reads each tenant's requestsPerMinute limit from it.
+		TenantsPath string `yaml:"tenantsPath"`
+	} `yaml:"kubernetes"`
 	Agents struct {
 		// InternalURL is the in-cluster base URL for kora-agents. The run usage
 		// meter asks it whether the caller may read the run.

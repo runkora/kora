@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -370,5 +371,48 @@ func TestClassifyReadError_OtherFailure(t *testing.T) {
 	apiErr := ClassifyReadError(err)
 	if apiErr.StatusCode != http.StatusBadRequest || apiErr.Code != "invalid_request" {
 		t.Errorf("ClassifyReadError() = %d %q, want 400 invalid_request", apiErr.StatusCode, apiErr.Code)
+	}
+}
+
+func TestErrorResponse_RetryAfter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		wait  time.Duration
+		want  string
+		wantH bool
+	}{
+		{"whole seconds", 30 * time.Second, "30", true},
+		{"rounded up", 1200 * time.Millisecond, "2", true},
+		{"sub second is one", time.Millisecond, "1", true},
+		{"none", 0, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			ErrorResponse(context.Background(), rec, logging.NewLoggerWithOutput(io.Discard),
+				&APIError{Code: "LIMIT_EXCEEDED", Message: "m", StatusCode: http.StatusTooManyRequests, RetryAfter: tt.wait}, nil)
+			if got := rec.Header().Get("Retry-After"); got != tt.want {
+				t.Errorf("Retry-After = %q, want %q", got, tt.want)
+			}
+			if strings.Contains(rec.Body.String(), "RetryAfter") || strings.Contains(rec.Body.String(), "retry") {
+				t.Errorf("body leaks the wait: %s", rec.Body.String())
+			}
+		})
+	}
+}
+
+type quietErr struct{}
+
+func (quietErr) Error() string { return "quiet" }
+func (quietErr) Quiet() bool   { return true }
+
+func TestIsQuiet(t *testing.T) {
+	if !IsQuiet(fmt.Errorf("wrapped: %w", quietErr{})) {
+		t.Error("a wrapped QuietError is not quiet")
+	}
+	if IsQuiet(errors.New("plain")) || IsQuiet(nil) {
+		t.Error("a plain or nil error is quiet")
 	}
 }

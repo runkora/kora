@@ -18,11 +18,15 @@ import (
 type usageMetrics struct {
 	tokens metric.Int64Counter
 	cost   metric.Float64Counter
+	// rateLimited counts requests refused by a tenant's requests per minute
+	// limit. It has no attributes, for the reason above.
+	rateLimited metric.Int64Counter
 }
 
 // newUsageMetrics builds the counters on meter. The Prometheus exporter exposes
-// them as kora_inference_gateway_tokens_total and
-// kora_inference_gateway_cost_usd_total.
+// them as kora_inference_gateway_tokens_total,
+// kora_inference_gateway_cost_usd_total and
+// kora_inference_gateway_rate_limited_total.
 func newUsageMetrics(meter metric.Meter) (*usageMetrics, error) {
 	tokens, err := meter.Int64Counter(
 		"kora.inference_gateway.tokens",
@@ -38,7 +42,14 @@ func newUsageMetrics(meter metric.Meter) (*usageMetrics, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create cost counter: %w", err)
 	}
-	return &usageMetrics{tokens: tokens, cost: cost}, nil
+	rateLimited, err := meter.Int64Counter(
+		"kora.inference_gateway.rate_limited",
+		metric.WithDescription("Requests refused because a tenant exceeded its requests per minute limit"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create rate limited counter: %w", err)
+	}
+	return &usageMetrics{tokens: tokens, cost: cost, rateLimited: rateLimited}, nil
 }
 
 // usageModelLabel is the resolved provider model of rec, as provider/model. It
@@ -73,6 +84,14 @@ func (m *usageMetrics) record(ctx context.Context, rec InferenceUsageRecord) {
 	if rec.EstimatedCostUSD > 0 {
 		m.cost.Add(ctx, rec.EstimatedCostUSD, metric.WithAttributes(model))
 	}
+}
+
+// recordRateLimited counts one refusal by the tenant request rate limit.
+func (m *usageMetrics) recordRateLimited(ctx context.Context) {
+	if m == nil {
+		return
+	}
+	m.rateLimited.Add(ctx, 1)
 }
 
 // WithMetrics exports usage counters on meter.
