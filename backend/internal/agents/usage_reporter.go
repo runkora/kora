@@ -252,15 +252,20 @@ func (u *UsageReporter) report(ctx context.Context, tenantID string) error {
 	return nil
 }
 
-// publishRises records the threshold event of each entry whose level is above the level the status held, which is 0
+// publishRises records the threshold event of each entry with a limit above 0 whose level is above the level the status held, which is 0
 // for an entry the status lacked. It runs after the patch, so a failed patch repeats no event at the next pass.
 func (u *UsageReporter) publishRises(ctx context.Context, tenantID string, current, next map[string]limits.Usage) {
 	for _, name := range slices.Sorted(maps.Keys(next)) {
 		n := next[name]
-		if n.Level <= current[name].Level {
+		// A limit of 0 refuses every create, so its level of 100 is not a rise anyone needs told of.
+		if n.Limit <= 0 || n.Level <= current[name].Level {
 			continue
 		}
-		if err := u.events.PublishLimitThreshold(ctx, tenantID, name, n); err != nil {
+		// A stalled events database must not hold a worker, so the publish has the deadline of a status call.
+		pubCtx, cancel := context.WithTimeout(ctx, u.statusTimeout)
+		err := u.events.PublishLimitThreshold(pubCtx, tenantID, name, n)
+		cancel()
+		if err != nil {
 			u.logger.Warn(ctx, "usage.threshold_event_failed",
 				logging.Field{Key: "tenant_id", Value: tenantID},
 				logging.Field{Key: "limit", Value: name},

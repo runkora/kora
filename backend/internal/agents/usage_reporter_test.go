@@ -132,9 +132,12 @@ type usageEvent struct {
 	usage         limits.Usage
 }
 
-func (f *fakeUsageEvents) PublishLimitThreshold(_ context.Context, tenantID, name string, u limits.Usage) error {
+func (f *fakeUsageEvents) PublishLimitThreshold(ctx context.Context, tenantID, name string, u limits.Usage) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, ok := ctx.Deadline(); !ok {
+		return errors.New("publish without a deadline")
+	}
 	if f.err != nil {
 		return f.err
 	}
@@ -259,6 +262,18 @@ func TestUsageReporterPublishesOneEventForAJump(t *testing.T) {
 	f.pass()
 	if len(f.events.events) != 1 || f.events.events[0].usage.Level != 80 {
 		t.Fatalf("events = %+v, want one for level 80", f.events.events)
+	}
+}
+
+// A limit of 0 reports level 100 in the status and publishes no event, since it refuses every create from the start.
+func TestUsageReporterPublishesNothingForALimitOfZero(t *testing.T) {
+	f := newReporter(t, usageRegistry{"acme": {Agents: new(int32(0))}})
+	f.pass()
+	if got := f.status.usage["acme"][limits.Agents].Level; got != 100 {
+		t.Fatalf("level = %d, want 100", got)
+	}
+	if len(f.events.events) != 0 {
+		t.Fatalf("events = %+v, want none", f.events.events)
 	}
 }
 
