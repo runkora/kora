@@ -69,4 +69,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Integration Providers](integration-providers.md) | Approved | [plane-integration](../adr/2026-12-02-plane-integration.md), [gitlab-integration](../adr/2026-12-03-gitlab-integration.md), [atlassian-integration](../adr/2026-12-03-atlassian-integration.md) |
 | [Integration Feedback](integration-feedback.md) | Approved | [integration-feedback](../adr/2026-12-05-integration-feedback.md) |
 | [Skill Bundles](skill-bundles.md) | Approved | [skill-bundles](../adr/2026-11-26-skill-bundles.md) |
+| [Skill and Bundle Usage](skill-usage.md) | Approved | TBD |
 
