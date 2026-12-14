@@ -25,6 +25,8 @@ import {
   TableCell,
   Text,
 } from '@runkora/hades';
+import { fmtNum as format } from '@runkora/utils';
+import { formatRate, usageCount } from '../../../_components/usage-format';
 import { useUsage } from '../../../_components/use-usage';
 import {
   pageSize,
@@ -34,10 +36,6 @@ import {
   type SkillUsageWindow,
   type UsageTotals,
 } from '../../../_components/usage-types';
-
-const format = new Intl.NumberFormat('en-US').format;
-const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 })
-  .format;
 
 const options = (labels: string[]) => labels.map((label) => ({ label, value: label }));
 const timestamp = (at: string) =>
@@ -64,11 +62,7 @@ function RunEvidence({ run }: { run: SkillUsageRun }) {
           {run.marketplace} {run.commit?.slice(0, 7)}
         </Text>
         <Text size="supporting">
-          {run.calls
-            ? run.calls === 1
-              ? '1 invocation'
-              : format(run.calls) + ' invocations'
-            : statusOf(run)}
+          {run.calls ? usageCount(run.calls, 'invocation') : statusOf(run)}
         </Text>
       </Stack>
     </Stack>
@@ -81,8 +75,8 @@ function UsageSummary({ total }: { total: UsageTotals }) {
     <Grid cols={{ base: 1, sm: 3 }} gap="comfortable">
       <StatCard
         label="Usage rate"
-        value={attached ? percent(used / attached) : '—'}
-        detail={format(used) + ' of ' + format(attached) + (attached === 1 ? ' run' : ' runs')}
+        value={formatRate(used, attached)}
+        detail={format(used) + ' of ' + usageCount(attached, 'run')}
       />
       <StatCard
         label="Runs with skill attached"
@@ -232,7 +226,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                           />
                         </Stack>
                         <Text size="supporting" tabular>
-                          {attached ? percent(used / attached) : '—'}
+                          {formatRate(used, attached)}
                         </Text>
                       </Stack>
                     </TableCell>
@@ -248,7 +242,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
         <CardHeader
           compact
           title={focus ? 'Runs · ' + focus.name : 'Run history'}
-          description={format(matches) + ' ' + (matches === 1 ? 'run' : 'runs')}
+          description={usageCount(matches, 'run')}
           action={
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               <Stack style={{ width: 170 }}>

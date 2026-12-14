@@ -14,6 +14,8 @@ import {
   Stack,
   Text,
 } from '@runkora/hades';
+import { fmtNum as fmt } from '@runkora/utils';
+import { usageCount } from '../../../_components/usage-format';
 import {
   type RunHref,
   pageSize,
@@ -24,7 +26,6 @@ import {
 } from '../../../_components/usage-types';
 import { APP_ROUTES } from '@runkora/lib/routing';
 
-const fmt = new Intl.NumberFormat('en-US').format;
 const started = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
   month: 'short',
@@ -61,7 +62,7 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
                 </Text>
                 <Stack noWrap>
                   <Text tabular size="caption" color="muted">
-                    {count === 1 ? '1 invocation' : fmt(count) + ' invocations'}
+                    {usageCount(count, 'invocation')}
                   </Text>
                 </Stack>
               </Stack>
@@ -210,7 +211,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           <Stack gap="none">
             <Text weight="emphasis">Run history</Text>
             <Text size="caption" color="muted">
-              {pending ? 'Loading…' : fmt(data.matches) + (data.matches === 1 ? ' run' : ' runs')}
+              {pending ? 'Loading…' : usageCount(data.matches, 'run')}
             </Text>
           </Stack>
         }

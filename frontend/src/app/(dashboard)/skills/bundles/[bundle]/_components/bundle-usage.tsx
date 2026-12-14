@@ -28,6 +28,8 @@ import {
   Text,
   donutSegmentColor,
 } from '@runkora/hades';
+import { fmtNum as fmt } from '@runkora/utils';
+import { formatRate, usageRate } from '../../../_components/usage-format';
 import { StatTile } from '../../../../agents/_components/agent-stat-tiles';
 import { PERIOD_OPTIONS, type Period } from '../../../../agents/_lib/spend';
 import { BundleUsageSkeleton } from './bundle-usage-skeleton';
@@ -43,8 +45,6 @@ import {
 } from '../../../_components/usage-types';
 import { useUsage } from '../../../_components/use-usage';
 
-const fmt = new Intl.NumberFormat('en-US').format;
-const pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format;
 const date = (ms: number) =>
   new Date(ms).toLocaleDateString('en-GB', {
     month: 'short',
@@ -78,7 +78,7 @@ function Summary({
         <StatTile
           label="Bundle usage rate"
           icon="activity"
-          value={pct(total.used / total.attached)}
+          value={formatRate(total.used, total.attached)}
           segments={[
             { label: 'used', value: total.used, text: fmt(total.used) },
             {
@@ -230,7 +230,7 @@ export function BundleUsage({
       key === 'name'
         ? a.name.localeCompare(b.name)
         : key === 'rate'
-          ? a.used / a.attached - b.used / b.attached
+          ? usageRate(a.used, a.attached) - usageRate(b.used, b.attached)
           : a[key] - b[key];
     return (ascending ? delta : -delta) || a.name.localeCompare(b.name);
   });
@@ -270,7 +270,7 @@ export function BundleUsage({
           options={PERIOD_OPTIONS}
           onChange={(v) => {
             setPeriod(v as Period);
-            updateHistory({});
+            setFilters(initialHistory);
           }}
         />
       </Stack>
@@ -377,13 +377,13 @@ export function BundleUsage({
                           <Stack grow>
                             <Progress
                               label={r.name + ' usage rate'}
-                              max={r.attached}
+                              max={r.attached || 1}
                               value={r.used}
                               size="sm"
                             />
                           </Stack>
                           <Text tabular size="supporting">
-                            {pct(r.used / r.attached)}
+                            {formatRate(r.used, r.attached)}
                           </Text>
                         </Stack>
                       </TableCell>

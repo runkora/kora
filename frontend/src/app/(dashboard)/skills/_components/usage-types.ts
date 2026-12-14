@@ -86,6 +86,7 @@ export type SkillUsageWindow = {
   matches: number;
 };
 
+// Keep the loader stable for each subject. A new loader clears the previous report.
 export type UsageLoader<Query, Data> = (
   period: Period,
   filters: Query,

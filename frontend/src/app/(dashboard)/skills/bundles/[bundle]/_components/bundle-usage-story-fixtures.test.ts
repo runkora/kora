@@ -55,7 +55,7 @@ it('keeps the two invocation shortcuts disjoint and limits repeated skills to mu
   expect(workload('90d', 'regular', { query: run.id }).runs).toEqual([run]);
 });
 
-it('keeps a large run consistent across history, skill filters and run detail', () => {
+it('returns the same large run from history and skill filters', () => {
   const { runs, skills } = workload('30d');
   const run = runs.find((r) => r.counts.filter(Boolean).length >= 8);
   expect(run).toBeDefined();
