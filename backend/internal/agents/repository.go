@@ -49,6 +49,8 @@ type RunRepository interface {
 	// RunUsageTotals returns the inference totals of the given runs in one
 	// query, keyed by run id. A run with no usage rows is absent from the map.
 	RunUsageTotals(ctx context.Context, tenantID string, runIDs []string) (map[string]RunUsage, error)
+	// ReadSkillUsage restricts totals and breakdowns to the tenant and scope.
+	// History filters and paging apply only to the matching runs.
 	ReadSkillUsage(ctx context.Context, tenantID string, scope RunScope, q SkillUsageQuery) (SkillUsage, error)
 	// CountRunOutcomes counts the completed and failed runs in scope that
 	// finished in [from, to).

@@ -108,6 +108,8 @@ func TestInitScopeRegistrationPublishesRoutesAndSlugScopes(t *testing.T) {
 	if _, owned := declared["skills:read"]; owned {
 		t.Fatal("agents claimed the skills service's scope")
 	}
+	// All other required scopes must be declared in this vocabulary.
+	// Authenticated-only routes carry no scope.
 	for _, r := range reg.Routes {
 		if r.RequiredScope == "" || (r.PathPrefix == "/api/v1/runs/skill-usage" && r.RequiredScope == "skills:read") {
 			continue

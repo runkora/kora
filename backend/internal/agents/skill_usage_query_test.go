@@ -87,6 +87,10 @@ func TestPostgres_SkillUsage(t *testing.T) {
 		}
 		return out
 	}
+	hourly := read("bundle=product&period=24h")
+	if len(hourly.Buckets) != 24 || hourly.Buckets[1].At-hourly.Buckets[0].At != time.Hour.Milliseconds() || hourly.Total.Attached != 12 {
+		t.Fatalf("hourly usage %+v", hourly)
+	}
 	got := read("bundle=product")
 	if got.Total.Attached != 12 || got.Total.Calls != 13 || got.Total.Used != 11 || got.Matches != 12 || len(got.Runs) != 8 || len(got.Skills) != 2 || len(got.Agents) != 2 || got.Single != 10 || got.Repeats != 1 || len(got.Buckets) != 30 {
 		t.Fatalf("bundle %+v", got)

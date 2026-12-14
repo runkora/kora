@@ -578,3 +578,30 @@ func TestSkillUsage_ScopeIsReadableAgentsUnderVisibility(t *testing.T) {
 		t.Errorf("scope = %+v, want %+v", repo.usageScope, want)
 	}
 }
+
+func TestHandleSkillUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		readErr     error
+		want        int
+	}{
+		{"missing subject", "period=24h", nil, http.StatusBadRequest},
+		{"bad period", "bundle=product&period=1y", nil, http.StatusBadRequest},
+		{"read failure", "bundle=product", errors.New("connection reset"), http.StatusInternalServerError},
+		{"hourly", "bundle=product&period=24h", nil, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, repo, _, _ := newTestControllerWithEval(t, auditorEval)
+			repo.usageReadErr = tc.readErr
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/skill-usage?"+tc.query, nil)
+			w := httptest.NewRecorder()
+			c.handleSkillUsage(w, req.WithContext(withRunCallerCtx(req.Context(), "t1", "alice")))
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d (body %s)", w.Code, tc.want, w.Body.String())
+			}
+			if tc.want == http.StatusBadRequest && repo.usageTenant != "" {
+				t.Fatal("invalid request reached repository")
+			}
+		})
+	}
+}

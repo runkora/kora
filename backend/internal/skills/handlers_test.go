@@ -342,6 +342,15 @@ func TestAPI_KeysAreCapped(t *testing.T) {
 	}
 }
 
+func TestOwnsSharedSkillsReadScope(t *testing.T) {
+	for _, s := range Scopes() {
+		if s.Scope == "skills:read" && s.ResourceType == "skills" && s.Action == "read" {
+			return
+		}
+	}
+	t.Fatal("missing skills:read declaration used by the agents usage route")
+}
+
 func TestRoutes(t *testing.T) {
 	var got []string
 	for _, r := range Routes() {

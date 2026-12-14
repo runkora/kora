@@ -23,6 +23,7 @@ const usageSummarySQL = `
  SELECT v.*, a.run_id, a.bundle_slug, a.bundle_name, a.marketplace, a.path, a.name, a.commit_sha, a.delivered
  FROM visible v JOIN run_skill_attachments a ON a.run_id = v.id
  WHERE ($4 <> '' AND a.bundle_slug = $4)
+    -- The hash selects the bounded index key. Compare the full path for identity.
     OR ($4 = '' AND a.marketplace = $5 AND md5(a.path) = md5($6) AND a.path = $6)
 ), loads AS (
  SELECT i.run_id, i.marketplace, i.path, count(*) AS calls, max(i.created_at) AS latest
@@ -69,6 +70,7 @@ const usageSummarySQL = `
      OR p.calls>0 AND 'used'=ANY($11)
      OR p.calls=0 AND p.delivered AND 'unused'=ANY($11)
      OR NOT p.delivered AND 'undelivered'=ANY($11))
+   -- Bundle history searches the run ID. Skill history also accepts an agent or title.
    AND ($12='' OR strpos(lower(p.id),lower($12))>0 OR
      ($4='' AND (strpos(lower(at.name),lower($12))>0 OR strpos(lower(r.summary),lower($12))>0)))
 ), page AS (

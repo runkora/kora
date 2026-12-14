@@ -153,6 +153,7 @@ func parseSkillUsage(v url.Values, now time.Time) (SkillUsageQuery, error) {
 	if err := q.parseOrder(v); err != nil {
 		return q, err
 	}
+	// Skills opens on 30 days. The shared Agents report opens on seven.
 	period, err := usagewindow.Parse(v.Get("period"))
 	if err != nil {
 		return q, err
@@ -160,7 +161,8 @@ func parseSkillUsage(v url.Values, now time.Time) (SkillUsageQuery, error) {
 	if !v.Has("period") {
 		period = usagewindow.Period30d
 	}
-	// Include the current UTC hour or day in the requested number of buckets.
+	// The Skills chart has one point per UTC hour or day, including the
+	// current partial bucket. Only the period length comes from usagewindow.
 	q.Bucket = 24 * time.Hour
 	if period == usagewindow.Period24h {
 		q.Bucket = time.Hour
@@ -170,6 +172,8 @@ func parseSkillUsage(v url.Values, now time.Time) (SkillUsageQuery, error) {
 	return q, nil
 }
 
+// The controller's ScopeEnforcementMiddleware checks skills:read before
+// this handler. SkillUsage then limits the report to readable runs.
 func (c *Controller) handleSkillUsage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q, err := parseSkillUsage(r.URL.Query(), time.Now())
