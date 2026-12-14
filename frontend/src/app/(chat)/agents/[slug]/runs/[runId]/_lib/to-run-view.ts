@@ -24,6 +24,7 @@ import {
   ENDED,
   stepOf,
   str,
+  type RunSkillView,
   type AcpKind,
   type AcpToolCall,
   type Entry,
@@ -410,14 +411,23 @@ function skillCalls(turns: RunChatState['turns']) {
       }
     }
   }
-  const counts = new Map<string, { attempts: number; succeeded: number; failed: number }>();
+  const counts = new Map<string, NonNullable<RunSkillView['calls']>>();
   for (const call of calls.values()) {
+    // Bundled folders retain their exact name. A qualified plugin may share a suffix.
     const name = call.input.skill;
     if (typeof name !== 'string') continue;
-    const use = counts.get(name) ?? { attempts: 0, succeeded: 0, failed: 0 };
+    const use = counts.get(name) ?? {
+      attempts: 0,
+      succeeded: 0,
+      failed: 0,
+      running: 0,
+      stopped: 0,
+    };
     use.attempts++;
     if (call.status === 'done') use.succeeded++;
     if (call.status === 'error') use.failed++;
+    if (call.status === 'running') use.running++;
+    if (call.status === 'stopped') use.stopped++;
     counts.set(name, use);
   }
   return counts;

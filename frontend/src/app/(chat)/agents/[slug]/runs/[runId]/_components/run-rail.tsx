@@ -421,8 +421,21 @@ export function notDeliveredReason(s: RunSkillView): string {
   }
 }
 
-/** A skill: its name, then its Marketplace and commit, or why it was not delivered. */
-function SkillRow({ s }: { s: RunSkillView }) {
+/** Only Claude Code reports native Skill calls in this format. */
+export function skillCallLabel(calls: RunSkillView['calls'], showCalls: boolean) {
+  if (!calls || !showCalls) return '';
+  return [
+    `${calls.succeeded} of ${countOf(calls.attempts, 'call', 'calls')} succeeded`,
+    calls.failed && `${calls.failed} failed`,
+    calls.running && `${calls.running} running`,
+    calls.stopped && `${calls.stopped} stopped`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function SkillRow({ s, showCalls }: { s: RunSkillView; showCalls: boolean }) {
+  const label = skillCallLabel(s.calls, showCalls);
   return (
     <Stack direction="horizontal" align="start" gap="snug">
       {s.commit ? <Stack shrink style={{ width: 14 }} /> : <NotDeliveredMark />}
@@ -440,11 +453,9 @@ function SkillRow({ s }: { s: RunSkillView }) {
             </Text>
           )}
         </Stack>
-        {s.calls && (
+        {label && (
           <Text size="caption" color="muted">
-            {s.calls.succeeded} of {countOf(s.calls.attempts, 'call', 'calls')} succeeded
-            {s.calls.failed > 0 && ` · ${s.calls.failed} failed`}
-            {s.calls.attempts > s.calls.succeeded + s.calls.failed && ' · missing result'}
+            {label}
           </Text>
         )}
         {!s.commit && (
@@ -482,17 +493,20 @@ function BundleGroup({ b, showCalls }: { b: RunBundleView; showCalls: boolean })
             </Stack>
             {delivered < total && <NotDeliveredMark />}
             <Text as="span" size="caption" color="subtle" tabular>
-              {showCalls && delivered
-                ? `${invoked} of ${delivered} invoked`
-                : `${delivered} of ${total} delivered`}
+              {delivered} of {total} delivered
             </Text>
           </Stack>
         </Button>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <Stack gap="cozy" paddingTop="cozy">
+          {showCalls && delivered > 0 && (
+            <Text size="caption" color="muted">
+              {invoked} of {delivered} invoked
+            </Text>
+          )}
           {b.skills.map((s) => (
-            <SkillRow key={`${s.marketplace}:${s.path}`} s={s} />
+            <SkillRow key={`${s.marketplace}:${s.path}`} s={s} showCalls={showCalls} />
           ))}
         </Stack>
       </CollapsibleContent>
