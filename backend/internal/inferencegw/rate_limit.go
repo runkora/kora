@@ -112,6 +112,11 @@ func (l *RedisRequestLimiter) Allow(ctx context.Context, tenantID string, limit 
 	}
 	n, err := l.rdb.Eval(ctx, rateLimitScript, []string{rateLimitKey(tenantID, now)}, rateLimitKeyTTL).Int64()
 	if err != nil {
+		// A cancelled request context is a client that went away, not a Redis fault, so it
+		// neither counts as a failed check nor marks the limiter degraded.
+		if ctx.Err() != nil {
+			return true, 0, fmt.Errorf("count request: %w", err)
+		}
 		l.failOpen(ctx, "request rate check failed", err)
 		return true, 0, fmt.Errorf("count request: %w", err)
 	}

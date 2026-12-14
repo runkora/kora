@@ -167,6 +167,21 @@ func TestRedisRequestLimiter_FailsOpen(t *testing.T) {
 			t.Fatalf("ok=%v err=%v, want allowed with the error", ok, err)
 		}
 	})
+	t.Run("a cancelled request does not mark the limiter degraded", func(t *testing.T) {
+		t.Parallel()
+		rdb := newFakeRateRedis()
+		rdb.err = context.Canceled
+		l := newTestLimiter(rdb, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		ok, _, err := l.Allow(ctx, "acme", 1, rateTestNow)
+		if !ok || err == nil {
+			t.Fatalf("ok=%v err=%v, want allowed with the error", ok, err)
+		}
+		if l.degraded.Load() {
+			t.Error("a cancelled request marked the limiter degraded")
+		}
+	})
 }
 
 func TestRedisRequestLimiter_LogsOncePerTransition(t *testing.T) {
