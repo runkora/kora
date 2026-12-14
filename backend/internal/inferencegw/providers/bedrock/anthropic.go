@@ -40,6 +40,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 		}
 	}
 
+	params = bedrockThinkingDisplay(params)
 	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params), inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: AnthropicMessages stream error",
@@ -84,6 +85,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 		}
 	}
 
+	params = bedrockThinkingDisplay(params)
 	stream := c.anthropicClient.Messages.NewStreaming(ctx, params)
 
 	ch := make(chan inferencegw.AnthropicStreamEvent, 32)
@@ -109,4 +111,31 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	}()
 
 	return ch, nil
+}
+
+// bedrockThinkingDisplay rewrites an adaptive thinking display that Bedrock
+// does not accept to "summarized". Bedrock accepts only "summarized" and
+// "omitted" and answers anything else with a 400. Claude Code sends
+// "updates", the value the Anthropic API added with the
+// thinking-display-updates-2026-08-18 beta, so without this every Claude Code
+// request with adaptive thinking fails on Bedrock. "summarized" is the closest
+// value Bedrock has: thinking still comes back, as summaries.
+//
+// The thinking config is copied before the change. params arrives by value,
+// but Thinking.OfAdaptive is a pointer the caller shares, and a request that
+// fails over to Bedrock must reach any later target exactly as the client sent
+// it.
+func bedrockThinkingDisplay(params anthropic.MessageNewParams) anthropic.MessageNewParams {
+	adaptive := params.Thinking.OfAdaptive
+	if adaptive == nil {
+		return params
+	}
+	switch adaptive.Display {
+	case "", anthropic.ThinkingConfigAdaptiveDisplaySummarized, anthropic.ThinkingConfigAdaptiveDisplayOmitted:
+		return params
+	}
+	rewritten := *adaptive
+	rewritten.Display = anthropic.ThinkingConfigAdaptiveDisplaySummarized
+	params.Thinking.OfAdaptive = &rewritten
+	return params
 }
