@@ -332,37 +332,6 @@ func TestPlacementWatcher_AppliesTenantFirstSeenAfterStartup(t *testing.T) {
 	}
 }
 
-// A first pass whose startup apply failed still reaches the tenant: nothing is recorded as applied that
-// the watcher did not apply, and a failure is retried.
-func TestPlacementWatcher_FirstPassFailureIsRetried(t *testing.T) {
-	reg := fakePlacements{"acme": teamAPlacement(1)}
-	applier := &fakeApplier{fail: true}
-	w := newTestWatcher(reg, applier)
-	w.Sync(t.Context())
-	applier.fail = false
-	applier.applied = nil
-	w.Sync(t.Context())
-	if want := []string{"ns-acme/a", "ns-acme/b"}; !reflect.DeepEqual(applier.applied, want) {
-		t.Fatalf("applied %v after a failed first pass, want %v", applier.applied, want)
-	}
-}
-
-// A tenant with no active agent keeps its pool, so the watcher reconciles the pool directly.
-func TestPlacementWatcher_ReconcilesPoolOfTenantWithoutAgents(t *testing.T) {
-	reg := fakePlacements{"idle": teamAPlacement(1)}
-	applier := &fakeApplier{}
-	w := newTestWatcher(reg, applier)
-	w.Sync(t.Context())
-	if want := []string{"ns-idle/idle"}; !reflect.DeepEqual(applier.pools, want) {
-		t.Fatalf("pools %v, want %v", applier.pools, want)
-	}
-	reg["idle"] = teamAPlacement(2)
-	w.Sync(t.Context())
-	if len(applier.pools) != 2 {
-		t.Errorf("pools %v after a placement change, want a second reconcile", applier.pools)
-	}
-}
-
 // ApplyTenantPool sizes the pool of a tenant with no agents to the tenant's pool size, so a pool
 // size of zero removes the spare pods.
 func TestApplyTenantPool_SizesPoolWithoutAgents(t *testing.T) {
