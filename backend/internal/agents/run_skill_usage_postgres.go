@@ -34,6 +34,8 @@ func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, diges
 		if !saved || len(skills) == 0 {
 			return nil
 		}
+		// Bundle validation rejects repeated references and ResolveRun includes
+		// each bundle once. A shared skill has a row for each distinct bundle.
 		_, err = r.pool.Exec(ctx, `
 			INSERT INTO run_skill_attachments (run_id, bundle_slug, bundle_name, marketplace, path, name, commit_sha, delivered)
 			SELECT $1, b->>'slug', COALESCE(b->>'name', ''),
@@ -56,14 +58,17 @@ func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, diges
 	return storage.WithTransaction(ctx, r.pool, save)
 }
 
+// Leave room for the run ID and PostgreSQL tuple overhead in the invocation key.
+const maxSkillCallIDBytes = 2048
+
 type skillLoadResult struct {
 	ToolID   string `json:"tool_use_id"`
 	ParentID string `json:"parent_tool_use_id"`
 	IsError  *bool  `json:"is_error"`
 	Load     struct {
-		Name    string `json:"name"`
-		Harness string `json:"harness"`
-		Kind    string `json:"kind"`
+		Name    string         `json:"name"`
+		Harness AgentFramework `json:"harness"`
+		Kind    string         `json:"kind"`
 	} `json:"skill_load"`
 }
 
@@ -76,12 +81,12 @@ func confirmedSkillLoad(e RunEvent) *skillLoadResult {
 		return nil
 	}
 	// Oversized IDs cannot form a PostgreSQL index key. Keep the original event.
-	if result.ToolID == "" || result.Load.Name == "" || len(result.ParentID)+len(result.ToolID) > 2048 {
+	if result.ToolID == "" || result.Load.Name == "" || len(result.ParentID)+len(result.ToolID) > maxSkillCallIDBytes {
 		return nil
 	}
 	l := result.Load
-	if (l.Kind == "native" && (l.Harness == "claude-code" || l.Harness == "opencode")) ||
-		(l.Kind == "manifest_read" && l.Harness == "codex") {
+	if (l.Kind == "native" && (l.Harness == AgentFrameworkClaudeCode || l.Harness == AgentFrameworkOpenCode)) ||
+		(l.Kind == "manifest_read" && l.Harness == AgentFrameworkCodex) {
 		return &result
 	}
 	return nil

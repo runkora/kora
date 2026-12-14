@@ -78,7 +78,8 @@ type RunRepository interface {
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
 	// InitRunAgentConfig records the digest of the agent config a start attempt sends, when none is set.
 	InitRunAgentConfig(ctx context.Context, runID, digest string) error
-	// SetRunAgentConfig replaces the digest and the skills with those of the session a start attempt created.
+	// SetRunAgentConfig replaces the digest and skills with the session's snapshot.
+	// A retry after the first recorded skill load leaves the snapshot unchanged.
 	SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error
 	// RunSkillsWithUsage adds observed loads to the run's skill snapshot for the run detail.
 	RunSkillsWithUsage(ctx context.Context, tenantID, runID string) (json.RawMessage, error)

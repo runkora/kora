@@ -33,7 +33,7 @@ func TestConfirmedSkillLoad(t *testing.T) {
 		{"failed", skillResult("3", "", "review", "claude-code", "native", true), false},
 		{"wrong kind", skillResult("3", "", "review", "codex", "native", false), false},
 		{"unknown harness", skillResult("3", "", "review", "other", "native", false), false},
-		{"oversized id", skillResult(strings.Repeat("x", 2049), "", "review", "opencode", "native", false), false},
+		{"oversized id", skillResult(strings.Repeat("x", maxSkillCallIDBytes+1), "", "review", "opencode", "native", false), false},
 		{"no id", skillResult("", "", "review", "opencode", "native", false), false},
 		{"no name", skillResult("3", "", "", "claude-code", "native", false), false},
 		{"ordinary result", RunEvent{EventType: "tool_result", Payload: json.RawMessage(`{"tool_use_id":"x","is_error":false,"content":"skill_load"}`)}, false},
@@ -150,6 +150,10 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 	})
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
+	}
+	var persisted bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM run_events WHERE run_id=$1 AND payload->>'tool_use_id'='rollback')`, id).Scan(&persisted); err != nil || persisted {
+		t.Fatalf("event persisted without the invocation: %t, %v", persisted, err)
 	}
 	assertCount(0, 0, -1)
 	first := appendResult(ctx, "1", "", "review")

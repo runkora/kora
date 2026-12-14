@@ -1326,6 +1326,8 @@ func (r *PostgresRepository) AppendRunEvent(ctx context.Context, e RunEvent) (in
 		if seqNo, err = r.insertRunEvent(ctx, e); err != nil {
 			return err
 		}
+		// A failed projection must fail the durable write. PublishEvent still
+		// fans out the result and reports the failure to the session manager.
 		if load != nil {
 			return r.recordSkillInvocation(ctx, e, seqNo, load)
 		}
