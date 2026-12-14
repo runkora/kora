@@ -163,6 +163,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
+- [Skill and Bundle Usage](2026-12-14-skill-usage.md) — `Accepted` · 2026-12-14
 
 ### MCP / Tool Gateway
 
@@ -390,4 +391,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-09 | [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md) | Accepted | — |
 | 2026-12-09 | [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
+| 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
