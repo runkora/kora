@@ -27,7 +27,7 @@ A team may attach a bundle to a small share of its agents. Counting every run in
 
 ### Review a bundle
 
-An agent owner opens a bundle and selects Usage. The page will show the last 30 days by default. The owner can switch to 24 hours, 7 days or 90 days. The chart will group runs by UTC hour for the last 24 hours and by UTC day for longer periods.
+An agent owner opens a bundle and selects Usage. The page will show the last 30 days by default. The owner can switch to 24 hours, 7 days or 90 days. The chart will group runs by UTC hour for the last 24 hours and by UTC day for longer periods. Each period includes the current partial hour or day.
 
 The owner can sort skills and agents by name, runs with recorded use, usage rate or invocations. The table will show the highest usage rates first. The preview and the full table will use the same ordering.
 
