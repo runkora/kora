@@ -197,7 +197,14 @@ func (s *Scaler) deleteOrphanedPods(ctx context.Context, active map[string]bool)
 		return
 	}
 	for _, pod := range orphans {
-		if current, err := s.stillActive(ctx, pod.AgentTypeID); current || err != nil {
+		current, err := s.stillActive(ctx, pod.AgentTypeID)
+		if err != nil {
+			s.logger.Warn(ctx, "read agent of orphaned pod failed",
+				logging.Field{Key: "pod", Value: pod.Name}, logging.Field{Key: "agent_type_id", Value: pod.AgentTypeID},
+				logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
+		if current {
 			continue
 		}
 		if err := s.deletePod(ctx, pod.Namespace, pod.Name); err != nil {
