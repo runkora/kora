@@ -6,10 +6,10 @@ import (
 )
 
 func TestExpandRequires(t *testing.T) {
-	reqMap := map[string][]string{
+	reqMap := newRequiresIndex(map[string][]string{
 		"mcp:kora:agents:list:use":   {"agents:types:read"},
 		"mcp:kora:agents:create:use": {"agents:types:write"},
-	}
+	})
 	tests := []struct {
 		name string
 		in   []string
@@ -34,10 +34,10 @@ func TestExpandRequires(t *testing.T) {
 // grant holding mcp:kora:use passes the gateway PEP AND holds each tool's
 // upstream platform scope.
 func TestExpandRequires_PrefixAware(t *testing.T) {
-	reqMap := map[string][]string{
+	reqMap := newRequiresIndex(map[string][]string{
 		"mcp:kora:agents:list:use": {"agents:types:read"},
 		"mcp:kora:models:list:use": {"inference:list"},
-	}
+	})
 
 	// The server-level family confers every covered leaf's requires.
 	all := strings.Join(expandRequires([]string{"mcp:kora:use"}, reqMap), ",")
@@ -58,7 +58,7 @@ func TestExpandRequires_PrefixAware(t *testing.T) {
 }
 
 func TestExpandRequires_CycleSafe(t *testing.T) {
-	reqMap := map[string][]string{"a": {"b"}, "b": {"a"}}
+	reqMap := newRequiresIndex(map[string][]string{"a": {"b"}, "b": {"a"}})
 	got := expandRequires([]string{"a"}, reqMap)
 	if strings.Join(got, ",") != "a,b" {
 		t.Errorf("cycle: got %v, want [a b]", got)

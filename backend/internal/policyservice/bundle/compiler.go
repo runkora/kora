@@ -547,19 +547,36 @@ func marshalBudgetDocs(tenantGrants []*grants.Grant, roleEntries []*roles.RoleEn
 	return budgetsJSON, roleBudgetsJSON, tenantBudgetJSON, nil
 }
 
-// buildBundle constructs the .tar.gz bytes for a tenant's OPA bundle.
-// requiresFromVocab builds the scope→requires adjacency used to expand grants.
+// requiresFromVocab builds the scope→requires index used to expand grants.
 // A grant holding a scope with requires confers those scopes in the compiled
 // effective set (never the stored grant), for example a GitHub category scope
 // conferring the metadata read. Empty for ordinary scopes.
-func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) map[string][]string {
+func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) requiresIndex {
 	m := make(map[string][]string)
 	for _, e := range vocabEntries {
 		if len(e.Requires) > 0 {
 			m[e.Scope] = e.Requires
 		}
 	}
-	return m
+	return newRequiresIndex(m)
+}
+
+// requiresIndex holds the requires edges and the leaves each scope covers.
+// A compile builds it once and expands every grant and role with it.
+type requiresIndex struct {
+	requires map[string][]string
+	// coveredBy lists each scope's covered leaves in sorted order, which keeps the bundle hash deterministic.
+	coveredBy map[string][]string
+}
+
+func newRequiresIndex(requiresMap map[string][]string) requiresIndex {
+	coveredBy := make(map[string][]string, len(requiresMap))
+	for _, leaf := range slices.Sorted(maps.Keys(requiresMap)) {
+		for _, c := range policy.CoveringScopes(leaf) {
+			coveredBy[c] = append(coveredBy[c], leaf)
+		}
+	}
+	return requiresIndex{requires: requiresMap, coveredBy: coveredBy}
 }
 
 // expandRequires returns scopes plus, transitively, every scope required by a
@@ -569,22 +586,7 @@ func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) map[string][]strin
 // it *covers* (via the same ScopeCovers hierarchy the edge authorizes with), not
 // only the leaf whose key matches it exactly. So a family/parent grant or role
 // such as mcp:<server>:use confers each covered tool's requires.
-// requiresMap keys are iterated in sorted order so the output (and thus the
-// compiled bundle hash) is deterministic.
-func expandRequires(scopes []string, requiresMap map[string][]string) []string {
-	leaves := make([]string, 0, len(requiresMap))
-	for k := range requiresMap {
-		leaves = append(leaves, k)
-	}
-	sort.Strings(leaves)
-	// The leaves each scope covers, in sorted order, keyed by the covering scope.
-	coveredBy := make(map[string][]string, len(leaves))
-	for _, leaf := range leaves {
-		for _, c := range policy.CoveringScopes(leaf) {
-			coveredBy[c] = append(coveredBy[c], leaf)
-		}
-	}
-
+func expandRequires(scopes []string, idx requiresIndex) []string {
 	seen := make(map[string]struct{}, len(scopes))
 	out := make([]string, 0, len(scopes))
 	queue := append([]string(nil), scopes...)
@@ -597,8 +599,8 @@ func expandRequires(scopes []string, requiresMap map[string][]string) []string {
 		seen[s] = struct{}{}
 		out = append(out, s)
 		// A leaf's covering scopes include the leaf, so this also handles the exact-leaf case.
-		for _, leaf := range coveredBy[s] {
-			queue = append(queue, requiresMap[leaf]...)
+		for _, leaf := range idx.coveredBy[s] {
+			queue = append(queue, idx.requires[leaf]...)
 		}
 	}
 	return out
@@ -608,7 +610,7 @@ func expandRequires(scopes []string, requiresMap map[string][]string) []string {
 // tenant's stored roles. A stored row under a reserved name cannot override a
 // reserved role. Every role except the built-ins takes its transitive requires,
 // as grants do, for a role bundling an MCP tool scope to confer the tool's upstream scope.
-func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, requiresMap map[string][]string) map[string][]string {
+func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, requires requiresIndex) map[string][]string {
 	merged := maps.Clone(reserved)
 	for _, e := range stored {
 		if !IsReservedRole(e.Role) {
@@ -617,7 +619,7 @@ func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, require
 	}
 	for role, scopes := range merged {
 		if !IsBuiltinRole(role) {
-			merged[role] = expandRequires(scopes, requiresMap)
+			merged[role] = expandRequires(scopes, requires)
 		}
 	}
 	return merged
@@ -663,7 +665,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 	// Build grants data document, expanding each grant's scopes with their
 	// transitive requires (from the vocabulary) so both the edge OPA and upstream
 	// services authorize on the effective set.
-	requiresMap := requiresFromVocab(vocabEntries)
+	requires := requiresFromVocab(vocabEntries)
 	grantDoc := grantsDocument{Grants: make([]grantEntry, 0, len(tenantGrants)), ByPrincipal: map[string]map[string][]int{}, Denied: denied}
 	reserved := ReservedRoles(vocabEntries)
 	if denied {
@@ -674,7 +676,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 			ID:                 g.ID,
 			PrincipalType:      string(g.PrincipalType),
 			PrincipalID:        g.PrincipalID,
-			Scopes:             expandRequires(g.Scopes, requiresMap),
+			Scopes:             expandRequires(g.Scopes, requires),
 			DelegationRequired: g.DelegationRequired,
 		})
 	}
@@ -695,7 +697,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 		return nil, "", err
 	}
 
-	rolesDoc := newRolesDocument(mergeRoles(reserved, roleEntries, requiresMap))
+	rolesDoc := newRolesDocument(mergeRoles(reserved, roleEntries, requires))
 	rolesJSON, err := json.Marshal(rolesDoc)
 	if err != nil {
 		return nil, "", fmt.Errorf("marshal roles: %w", err)
@@ -858,7 +860,7 @@ func buildGatewayBundle(
 
 	// Expand requires here as the per-tenant bundle does; edge and sidecar
 	// must authorize on the same effective set.
-	requiresMap := requiresFromVocab(vocabEntries)
+	requires := requiresFromVocab(vocabEntries)
 	reservedRoles := ReservedRoles(vocabEntries)
 	for _, tenantID := range tenantIDs {
 		tenantGrants, tenantRoles, tenantPrincipalRoles, tenantReserved := allGrants[tenantID], allRoles[tenantID], allPrincipalRoles[tenantID], reservedRoles
@@ -871,7 +873,7 @@ func buildGatewayBundle(
 				ID:                 g.ID,
 				PrincipalType:      string(g.PrincipalType),
 				PrincipalID:        g.PrincipalID,
-				Scopes:             expandRequires(g.Scopes, requiresMap),
+				Scopes:             expandRequires(g.Scopes, requires),
 				DelegationRequired: g.DelegationRequired,
 			})
 		}
@@ -881,7 +883,7 @@ func buildGatewayBundle(
 			return nil, "", fmt.Errorf("marshal grants for tenant %s: %w", tenantID, err)
 		}
 
-		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, tenantRoles, requiresMap))
+		gatewayRoles := newRolesDocument(mergeRoles(tenantReserved, tenantRoles, requires))
 		gatewayRoles.RoleScopes = nil
 		rolesJSON, err = json.Marshal(gatewayRoles)
 		if err != nil {
