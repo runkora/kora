@@ -535,6 +535,7 @@ func agentRoutes() []routescopes.RouteScope {
 		// caller's own runs. A route-level parent scope would lock out every
 		// per-agent holder.
 		{PathPrefix: "/api/v1/runs", Method: "GET", RequiredScope: ""},
+		{PathPrefix: "/api/v1/runs/skill-usage", Method: "GET", RequiredScope: "skills:read"},
 		{PathPrefix: "/api/v1/run-outcomes", Method: "GET", RequiredScope: ""},
 		// One agent's run counts and durations. A sibling prefix of /api/v1/agent-types/.
 		{PathPrefix: "/api/v1/run-stats/", Method: "GET", RequiredScope: ""},

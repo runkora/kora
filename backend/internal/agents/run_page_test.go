@@ -559,3 +559,49 @@ func TestMatchesRun_Filters(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillUsage_ScopeIsReadableAgentsUnderVisibility(t *testing.T) {
+	c, repo, _, _ := newTestControllerWithEval(t, auditorEval)
+	seedAgentType(t, repo, AgentType{ID: "at-auto", TenantID: "t1", Slug: "helper"})
+	seedDelegatedAgentType(t, repo, "at-del", "t1", "reviewer")
+	seedAgentType(t, repo, AgentType{ID: "at-other", TenantID: "t2", Slug: "elsewhere"})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/skill-usage?bundle=product", nil)
+	req = req.WithContext(withRunCallerCtx(req.Context(), "t1", "alice"))
+	w := httptest.NewRecorder()
+	c.handleSkillUsage(w, req)
+	if w.Code != http.StatusOK || repo.usageTenant != "t1" {
+		t.Fatalf("status %d, tenant %q", w.Code, repo.usageTenant)
+	}
+	slices.Sort(repo.usageScope.AgentTypeIDs)
+	want := RunScope{AgentTypeIDs: []string{"at-auto", "at-del"}, Vis: RunVisibility{Subject: "alice"}, Own: true}
+	if !reflect.DeepEqual(repo.usageScope, want) {
+		t.Errorf("scope = %+v, want %+v", repo.usageScope, want)
+	}
+}
+
+func TestHandleSkillUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		readErr     error
+		want        int
+	}{
+		{"missing subject", "period=24h", nil, http.StatusBadRequest},
+		{"bad period", "bundle=product&period=1y", nil, http.StatusBadRequest},
+		{"read failure", "bundle=product", errors.New("connection reset"), http.StatusInternalServerError},
+		{"hourly", "bundle=product&period=24h", nil, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, repo, _, _ := newTestControllerWithEval(t, auditorEval)
+			repo.usageReadErr = tc.readErr
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/skill-usage?"+tc.query, nil)
+			w := httptest.NewRecorder()
+			c.handleSkillUsage(w, req.WithContext(withRunCallerCtx(req.Context(), "t1", "alice")))
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d (body %s)", w.Code, tc.want, w.Body.String())
+			}
+			if tc.want == http.StatusBadRequest && repo.usageTenant != "" {
+				t.Fatal("invalid request reached repository")
+			}
+		})
+	}
+}
