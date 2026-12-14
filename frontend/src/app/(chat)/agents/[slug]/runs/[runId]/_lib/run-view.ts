@@ -234,6 +234,8 @@ interface RunRecord {
 
 /** A skill delivered to the run, at the commit its Marketplace resolved to when the run started. */
 export interface RunSkillView {
+  /** Absent when usage is unavailable, null for an untracked harness. */
+  invocations?: number | null;
   name: string;
   marketplace: string;
   path: string;

@@ -3,6 +3,7 @@
 /** @tier 3 — skills/bundles/[bundle]-scoped. One bundle as a two-column detail, its skills on the left and its
  * agents on the right. Edit opens the bundle wizard. */
 
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,6 +19,10 @@ import {
   Heading,
   Icon,
   Stack,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Text,
 } from '@runkora/hades';
 import { ManagedInGitNotice, StatusBadge } from '@runkora/components';
@@ -43,6 +48,7 @@ interface Props {
   /** Null when the agents could not be read. */
   agents: BundleAgent[] | null;
   marketplaces: Marketplace[];
+  usage?: ReactNode;
 }
 
 /** Why the last skill cannot be removed. */
@@ -120,7 +126,7 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
   );
 }
 
-export function BundleDetail({ initialBundle, agents, marketplaces }: Props) {
+export function BundleDetail({ initialBundle, agents, marketplaces, usage }: Props) {
   const router = useRouter();
   const { bundle, replace, removeSkill, remove, pending, error, clearError } =
     useBundle(initialBundle);
@@ -136,6 +142,31 @@ export function BundleDetail({ initialBundle, agents, marketplaces }: Props) {
     setDeleting(false);
     clearError();
   };
+
+  const overview = (
+    <Stack direction="horizontal" align="start" gap="relaxed">
+      <Stack grow minWidth="none">
+        <DataTable
+          data={bundle.skills}
+          columns={bundleSkillColumns(
+            editable && !pending ? askRemove : undefined,
+            bundle.skills.length === 1 ? LAST_SKILL : undefined,
+          )}
+          getRowKey={skillKey}
+          onRowClick={(s) => router.push(APP_ROUTES.skills.skill(s.marketplace, s.path))}
+          rowLabel={(s) => `Open ${bundleSkillTitle(s)}`}
+          toolbarTitle={<SkillCountTitle count={bundle.skills.length} />}
+          hideHeader
+          columnToggle={false}
+          noun="skills"
+          emptyMessage="No skills."
+        />
+      </Stack>
+      <Stack minWidth="detail-panel" maxWidth="detail-panel">
+        <AgentsCard agents={agents} />
+      </Stack>
+    </Stack>
+  );
 
   return (
     <Stack gap="relaxed">
@@ -168,28 +199,22 @@ export function BundleDetail({ initialBundle, agents, marketplaces }: Props) {
           </Text>
         </Alert>
       )}
-      <Stack direction="horizontal" align="start" gap="relaxed">
-        <Stack grow minWidth="none">
-          <DataTable
-            data={bundle.skills}
-            columns={bundleSkillColumns(
-              editable && !pending ? askRemove : undefined,
-              bundle.skills.length === 1 ? LAST_SKILL : undefined,
-            )}
-            getRowKey={skillKey}
-            onRowClick={(s) => router.push(APP_ROUTES.skills.skill(s.marketplace, s.path))}
-            rowLabel={(s) => `Open ${bundleSkillTitle(s)}`}
-            toolbarTitle={<SkillCountTitle count={bundle.skills.length} />}
-            hideHeader
-            columnToggle={false}
-            noun="skills"
-            emptyMessage="No skills."
-          />
-        </Stack>
-        <Stack minWidth="detail-panel" maxWidth="detail-panel">
-          <AgentsCard agents={agents} />
-        </Stack>
-      </Stack>
+      {usage ? (
+        <Tabs defaultValue="overview">
+          <TabsList>
+            <TabsTrigger value="overview" icon="activity">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="usage" icon="bar-chart">
+              Usage
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="overview">{overview}</TabsContent>
+          <TabsContent value="usage">{usage}</TabsContent>
+        </Tabs>
+      ) : (
+        overview
+      )}
       <ConfirmDialog
         open={!!removing}
         onClose={close}

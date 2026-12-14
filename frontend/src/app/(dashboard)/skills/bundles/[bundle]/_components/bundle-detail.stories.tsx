@@ -12,6 +12,16 @@ import {
 import { MARKETPLACE_FIXTURES, skillsPage } from '../../../_components/skills-story-fixtures';
 import { BundleDetail } from './bundle-detail';
 
+import { BundleUsage } from './bundle-usage';
+import {
+  workload,
+  names,
+  agentNames,
+  slug,
+  skillPath,
+  type Scenario,
+} from './bundle-usage-story-fixtures';
+
 type Story = StoryObj<typeof BundleDetail>;
 
 const meta: Meta<typeof BundleDetail> = {
@@ -89,3 +99,89 @@ export const Unassigned: Story = {
 
 /** Without skills:bundles:write: no Edit, Remove or Delete. */
 export const ReadOnly: Story = { parameters: { readOnly: true } };
+
+const source = bundleFixture('code-review-kit');
+const bundle = {
+  ...source,
+  id: 'product-definition',
+  slug: 'product-definition',
+  name: 'Product definition',
+  description: 'Define requirements, assess journey impact and specify acceptance criteria.',
+  agentCount: agentNames.length,
+  skills: names.map((title, i) => {
+    const skill = source.skills[i % source.skills.length]!;
+    const path = skillPath(title);
+    return {
+      ...skill,
+      marketplace: 'runkora-skills',
+      repository: 'runkora/skills',
+      path,
+      skill: {
+        ...skill.skill!,
+        name: slug(title),
+        marketplace: 'runkora-skills',
+        path,
+        title,
+        description: [
+          'Write testable acceptance criteria.',
+          'Identify requirements and dependencies.',
+          'Assess which steps in a customer journey would change.',
+          'Summarise options and trade-offs.',
+          'Group user stories by journey step.',
+          'Identify risks and propose mitigations.',
+          'Check release criteria and outstanding blockers.',
+          'Map dependencies between teams and services.',
+          'Check the proposed scope against the objective.',
+          'Review accessibility requirements.',
+          'Derive test scenarios from acceptance criteria.',
+          'Identify who needs to review a change.',
+        ][i]!,
+      },
+    };
+  }),
+};
+
+const usage = (mode: Scenario | 'loading' | 'error' | 'denied' = 'regular'): Story => ({
+  parameters: {
+    readOnly: true,
+    nextjs: { appDirectory: true, navigation: { pathname: '/skills/bundles/product-definition' } },
+  },
+  args: {
+    initialBundle: bundle,
+    agents: agentNames.map((name) => ({ name, slug: slug(name), state: 'active' })),
+  },
+  render: (args) => (
+    <BundleDetail
+      {...args}
+      usage={
+        <BundleUsage
+          load={async (period, filters) => {
+            if (mode === 'loading') return new Promise<never>(() => {});
+            if (mode === 'error') return 500;
+            if (mode === 'denied') return 403;
+            return workload(period, mode, filters);
+          }}
+          runHref={({ id }) =>
+            './iframe.html?' +
+            new URLSearchParams({
+              id: 'pages-skills-bundle-run--detail',
+              viewMode: 'story',
+              run: id,
+              scenario: mode,
+            })
+          }
+        />
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Usage' }));
+  },
+});
+export const Usage = usage();
+export const Empty = usage('empty');
+export const SingleRun = usage('single');
+export const Outlier = usage('outlier');
+export const Loading = usage('loading');
+export const LoadError = usage('error');
+export const NoPermission = usage('denied');
