@@ -17,6 +17,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
@@ -198,21 +199,14 @@ func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVie
 	out, failed := codexItemResult(it, c.output.String())
 	view := acpToolView{Name: name, Input: input, Output: out, IsError: failed}
 	if it.Type == codexCommandExecution && c.kind == acp.ToolKindRead {
-		view.SkillLoad = c.codexSkillRead(u, it.ExitCode)
+		view.SkillLoad = c.codexSkillRead(it.ExitCode)
 	}
 	return view
 }
 
 // Codex sends the read location before its exit status. A command that
 // reports several different locations cannot identify one skill load.
-func (c *acpToolCall) codexSkillRead(u acp.ToolCallUpdate, exit *int) *SkillLoad {
-	locations, _ := u.Locations.Value()
-	for _, loc := range locations {
-		if loc.Path == "" || c.location != "" && c.location != loc.Path {
-			c.ambiguous = true
-		}
-		c.location = loc.Path
-	}
+func (c *acpToolCall) codexSkillRead(exit *int) *SkillLoad {
 	if exit == nil || *exit != 0 || c.ambiguous || filepath.Base(c.location) != "SKILL.md" {
 		return nil
 	}
@@ -221,7 +215,7 @@ func (c *acpToolCall) codexSkillRead(u acp.ToolCallUpdate, exit *int) *SkillLoad
 	if c.location != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) {
 		return nil
 	}
-	return &SkillLoad{Name: name, Harness: "codex", Kind: "manifest_read"}
+	return &SkillLoad{Name: name, Harness: harnesses.Codex, Kind: harnesses.SkillLoadManifestRead}
 }
 
 // codexACPItem is the App Server item behind a codex-acp call: its own fields

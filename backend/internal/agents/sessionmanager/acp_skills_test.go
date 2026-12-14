@@ -2,6 +2,7 @@ package sessionmanager
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 // Load the same ACP updates the adapters send, including the fields stripped
 // from the recorded tool input.
 func TestACPSkillLoads(t *testing.T) {
-	const work = "/workspaces/run"
+	work := t.TempDir()
 	dir := filepath.Join(runfs.SkillsDir(work), ".agents/skills/review")
 	manifest := dir + "/SKILL.md"
 	claude := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"Preparing","_meta":{"claudeCode":{"toolName":"Skill"}},"rawInput":{}}`
@@ -89,7 +90,7 @@ func TestACPSkillLoadsPerSession(t *testing.T) {
 	tr.subagent("child", acpToolView{Name: "worker"}, "started")
 	results = nil
 	tr.view = (&claudeProfile{}).ToolView
-	tr.skills = indexACPSkills("/workspaces/run", []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})
+	tr.skills = indexACPSkills(t.TempDir(), []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})
 	start := acp.SessionUpdate{ToolCall: &acp.SessionUpdateToolCall{ToolCallId: "same", Status: acp.ToolCallStatusPending, Meta: acp.Meta{"claudeCode": json.RawMessage(`{"toolName":"Skill"}`)}, RawInput: json.RawMessage(`{"skill":"review"}`)}}
 	end := acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{ToolCallId: "same", Status: acp.PatchSet(acp.ToolCallStatusCompleted)}}
 	tr.setReplaying(true)
@@ -102,5 +103,33 @@ func TestACPSkillLoadsPerSession(t *testing.T) {
 	tr.handleSessionUpdate(end, "root")
 	if len(results) != 2 || results[0].ParentToolUseID != "child" || results[1].ParentToolUseID != "" || results[0].SkillLoad == nil || results[1].SkillLoad == nil {
 		t.Fatalf("results = %+v", results)
+	}
+}
+
+func TestClaudeSkillNameCollision(t *testing.T) {
+	work := t.TempDir()
+	skills := []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"}), skill(&fakeBlobs{}, "skipped", map[string]string{"README.md": "instructions"})}
+	index := indexACPSkills(work, skills)
+	if !index.uniqueClaudeSkill("review") || index.uniqueClaudeSkill("skipped") {
+		t.Fatal("expected only the written skill")
+	}
+	if err := os.MkdirAll(filepath.Join(work, skillsClaudeDir, "review"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if index.uniqueClaudeSkill("review") {
+		t.Fatal("attributed a skill shadowed by the checkout")
+	}
+}
+
+func TestACPCallKeyMissingParent(t *testing.T) {
+	tr := newACPTranslator(nil, nil)
+	one := acpCallKey{parent: "one", id: "same"}
+	tr.tools[one] = &acpToolCall{}
+	if got := tr.callKey("", "same", false, nil); got != one {
+		t.Fatalf("lost parent: %+v", got)
+	}
+	tr.tools[acpCallKey{parent: "two", id: "same"}] = &acpToolCall{}
+	if got := tr.callKey("", "same", false, nil); got != (acpCallKey{id: "same"}) {
+		t.Fatalf("guessed parent: %+v", got)
 	}
 }

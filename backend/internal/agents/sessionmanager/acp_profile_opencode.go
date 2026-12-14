@@ -13,6 +13,7 @@ import (
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/harnesses"
 )
 
 // OpenCodeRunnerConfig holds the per-run settings of an OpenCode session.
@@ -137,7 +138,7 @@ func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpTool
 		reported, _ := meta["name"].(string)
 		dir, _ := meta["dir"].(string)
 		if name == reported && c.skills.owns(name, dir) {
-			view.SkillLoad = &SkillLoad{Name: name, Harness: "opencode", Kind: "native"}
+			view.SkillLoad = &SkillLoad{Name: name, Harness: harnesses.OpenCode, Kind: harnesses.SkillLoadNative}
 		}
 	}
 	return view
@@ -220,7 +221,7 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		"share":      "disabled",
 		"autoupdate": false,
 		// The run's bundle skills, read once when the session starts.
-		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), ".agents", "skills")}},
+		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), skillsAgentsDir)}},
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
 		// Both fetch from this container, outside the sandbox's egress policy.

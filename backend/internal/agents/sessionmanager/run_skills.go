@@ -15,7 +15,10 @@ import (
 
 // skillsClaudeDir holds one folder per skill under the skills root. .agents/skills
 // links to it, so Claude Code and Codex find the same skills.
-const skillsClaudeDir = ".claude/skills"
+const (
+	skillsClaudeDir = ".claude/skills"
+	skillsAgentsDir = ".agents/skills"
+)
 
 // skippedSkill is a skill writeRunSkills left out, with why.
 type skippedSkill struct {
@@ -57,7 +60,7 @@ func writeRunSkills(workDir string, skills []SessionSkill, store *skillStore) ([
 	if err := root.Mkdir(".agents", 0o700); err != nil {
 		return nil, fmt.Errorf("create .agents: %w", err)
 	}
-	if err := root.Symlink("../.claude/skills", ".agents/skills"); err != nil {
+	if err := root.Symlink("../"+skillsClaudeDir, skillsAgentsDir); err != nil {
 		return nil, fmt.Errorf("link .agents/skills: %w", err)
 	}
 	var skipped []skippedSkill

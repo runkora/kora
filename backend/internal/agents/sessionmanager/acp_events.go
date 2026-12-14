@@ -232,10 +232,16 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bo
 	}
 }
 
-// carry keeps the first title, the name, the parent and the latest non-empty
-// input of a call. The first title names the tool; OpenCode retitles a shell
-// call with its command once the input arrives.
+// carry keeps the first title and kind, the name, the latest non-empty input
+// and the read location. OpenCode can retitle a shell call with its command.
 func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
+	locations, _ := u.Locations.Value()
+	for _, loc := range locations {
+		if loc.Path == "" || c.location != "" && c.location != loc.Path {
+			c.ambiguous = true
+		}
+		c.location = loc.Path
+	}
 	if v, ok := u.Title.Value(); ok && c.title == "" {
 		c.title = v
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/agents/sandbox/runfs"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/harnesses"
 )
 
 // claudeACPBinary is the Claude Code ACP adapter in the session-manager image.
@@ -287,8 +288,8 @@ func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVi
 	if c.name == "Skill" {
 		in, _ := c.input.(map[string]any)
 		name, _ := in["skill"].(string)
-		if c.skills.names[name] {
-			view.SkillLoad = &SkillLoad{Name: name, Harness: "claude-code", Kind: "native"}
+		if c.skills.uniqueClaudeSkill(name) {
+			view.SkillLoad = &SkillLoad{Name: name, Harness: harnesses.ClaudeCode, Kind: harnesses.SkillLoadNative}
 		}
 	}
 	return view
