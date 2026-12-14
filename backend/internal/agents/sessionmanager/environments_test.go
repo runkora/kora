@@ -229,3 +229,93 @@ func TestHTTPNotifier_SandboxNotReady(t *testing.T) {
 		t.Fatalf("err = %v, detail %q, want ErrSandboxNotReady with the pod's state", err, notReadyDetail(err))
 	}
 }
+
+// A LIMIT_EXCEEDED refusal from kora-agents is a terminal ErrSandboxLimit that carries its message.
+func TestHTTPNotifier_SandboxLimitExceeded(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"LIMIT_EXCEEDED","message":"the tenant limit of 3 concurrent sandboxes is reached","details":{"limit":"concurrent_sandboxes","max":3,"current":3}}`))
+	}))
+	defer srv.Close()
+	n := NewHTTPNotifier(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+
+	_, err := n.ProvisionSandbox(context.Background(), "run-1", "", false)
+	if !errors.Is(err, ErrSandboxLimit) || !strings.Contains(err.Error(), "3 concurrent sandboxes") {
+		t.Fatalf("err = %v, want ErrSandboxLimit with the message", err)
+	}
+	if errors.Is(err, ErrEnvironmentRejected) {
+		t.Error("a limit refusal is not a refused environment")
+	}
+}
+
+// A 403 without the limit code is not a limit refusal.
+func TestHTTPNotifier_ForbiddenWithoutLimitCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"no"}`))
+	}))
+	defer srv.Close()
+	n := NewHTTPNotifier(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+
+	if _, err := n.ProvisionSandbox(context.Background(), "run-1", "", false); errors.Is(err, ErrSandboxLimit) || err == nil {
+		t.Fatalf("err = %v, want an unexpected-status error", err)
+	}
+}
+
+// limitNotifier refuses every provision as a tenant at its sandbox limit.
+type limitNotifier struct {
+	envNotifier
+}
+
+func (n *limitNotifier) ProvisionSandbox(_ context.Context, _ string, _ string, _ bool) (Sandbox, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.calls++
+	return Sandbox{}, fmt.Errorf("%w: the tenant limit of 3 concurrent sandboxes is reached", ErrSandboxLimit)
+}
+
+// A limit refusal is not retried and does not lose the sandbox.
+func TestProvisionSandbox_LimitIsNotRetriedOrALoss(t *testing.T) {
+	n := &limitNotifier{}
+	reg, _ := newTestRegistry(t, n)
+	setGuardrails(reg, fastGuardrails())
+	hostSession(reg, "run-1")
+
+	_, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false)
+	if !errors.Is(err, ErrSandboxLimit) {
+		t.Fatalf("err = %v, want ErrSandboxLimit", err)
+	}
+	if n.calls != 1 {
+		t.Errorf("calls = %d, want one: a limit does not lift on a retry", n.calls)
+	}
+	if n.runErrors != 0 || reg.sessions["run-1"].sandboxLost.Load() {
+		t.Error("a limit refusal marked the sandbox lost")
+	}
+}
+
+// The provision route answers a limit refusal with 403 and the message alone, so the agent reads it.
+func TestHandleProvisionSandbox_LimitIsForbidden(t *testing.T) {
+	n := &limitNotifier{}
+	c, ws := sandboxTestController(t)
+	c.registry.notifier = n
+	setGuardrails(c.registry, fastGuardrails())
+	hostSession(c.registry, "run-1")
+	tok, err := mintRunToken(ws, "run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/internal/session/run-1/provision-sandbox", strings.NewReader(`{}`))
+	req.SetPathValue("runID", "run-1")
+	req.Header.Set(runTokenHeader, tok)
+	w := httptest.NewRecorder()
+	c.handleProvisionSandbox(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", w.Code)
+	}
+	var apiErr struct{ Code, Message string }
+	_ = json.Unmarshal(w.Body.Bytes(), &apiErr)
+	if apiErr.Code != "LIMIT_EXCEEDED" || apiErr.Message != "the tenant limit of 3 concurrent sandboxes is reached" {
+		t.Errorf("body = %+v, want LIMIT_EXCEEDED and the message alone", apiErr)
+	}
+}

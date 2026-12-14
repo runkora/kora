@@ -136,8 +136,8 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		if err == nil {
 			return sandbox, attempt, nil
 		}
-		// A refused environment choice fails the same way on every attempt.
-		if errors.Is(err, ErrEnvironmentRejected) {
+		// A refused environment choice or a tenant limit fails the same way on every attempt.
+		if sandboxRefused(err) {
 			return Sandbox{}, attempt, err
 		}
 		lastErr = err

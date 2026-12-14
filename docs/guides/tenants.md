@@ -122,7 +122,25 @@ The console shows the message. A declared resource over a limit reports the `Inv
 
 Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset applies no limit, and neither does a registry that cannot be read or has not loaded an entry for the tenant yet.
 
-To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers` or `limits/roles` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
+To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers`, `limits/roles` or `limits/concurrent_sandboxes` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
+
+### Sandbox limits
+
+`concurrentSandboxes` caps the sandbox pods the tenant has at one time, and `sandboxSize` caps the size of one sandbox.
+
+kora counts the tenant's sandbox pods when a run asks for a sandbox. Finished and terminating pods do not count, and neither do the warming and headroom pods.
+
+- A run that already has its sandbox is never refused for it. A retry of a provision succeeds at the limit.
+- Replacing a sandbox with one in another environment needs room for the new pod. kora removes the old pod only after the limit admits the new one. A refusal leaves the run the sandbox it has.
+- An agent with no environment attached runs in the built-in default environment. Its size is the install default, lowered to the `sandboxSize` cap.
+- Provisions of one tenant take turns. A replace of a live sandbox holds the tenant's turn until the new pod exists, up to a minute, and the tenant's other provisions wait. [Sandboxes](../architecture/sandboxes.md) describes the lock.
+- The refusal is `403` with `LIMIT_EXCEEDED`, and no retryable status. The agent reads the message as the tool error. The session-manager neither retries the provision nor marks the sandbox lost.
+
+`sandboxSize` takes a `cpu`, `memory` and `disk` quantity, and a dimension you leave out stays at the install-wide maximum. An environment above a cap is refused when you create or update it, through the API and in git alike. The refusal is `LIMIT_EXCEEDED` and names the dimension. Its `details` hold `limit` (`sandbox_size`), `dimension`, `max_text` and `current_text`, for example `memory`, `4Gi` and `8Gi`.
+
+A declared environment over a cap reports the `Invalid` outcome with that message. An environment saved before you lowered the cap stays as it is, and a run that asks for a sandbox in it is refused at provision with the same error until you edit the environment or raise the cap.
+
+`GET /api/v1/environment-sizes` returns the default and maximum size for the calling tenant. Each maximum dimension is the smaller of the tenant's cap and the install-wide maximum, and the default size is lowered to that maximum. The console size picker reads it.
 
 ### Placement and scheduling
 

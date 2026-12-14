@@ -21,6 +21,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/inference"
 	"github.com/runkora/kora/backend/internal/platform/clients/sessionmanager"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
 
@@ -102,6 +103,11 @@ type RunService struct {
 	grades     gradeReader
 	chains     linkChainReader
 	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	// tenantLimits and sandboxLimiter enforce the concurrent sandbox limit and the sandbox size cap; nil = no limit.
+	tenantLimits   limitSource
+	sandboxLimiter sandboxLimiter
+	// sandboxSlots holds, per tenant, the one-place queue in front of the sandbox lock; see holdSandboxSlot.
+	sandboxSlots sync.Map
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -1372,9 +1378,14 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	}
 	spec.KubeClusters = kubeClusters
 	spec.PlaceholderEnvs = s.sandboxPlaceholderEnvs(ctx, *at)
+	spec.Limit = s.sandboxLimit(run.TenantID)
 
 	if switching {
-		if _, err = s.k8s.DeleteSandbox(ctx, runID, namespace); err != nil {
+		// Under a limit the provision removes the old pod itself, after the limit has admitted the
+		// successor. A refusal then leaves the run the sandbox it has.
+		if spec.Limit != nil {
+			spec.Limit.ReplaceExisting = true
+		} else if _, err = s.k8s.DeleteSandbox(ctx, runID, namespace); err != nil {
 			return Sandbox{}, failSpan(span, errProvisionPod, fmt.Errorf("delete sandbox: %w", err))
 		}
 		// The target is recorded before the start to keep a failed start on the requested environment.
@@ -1383,6 +1394,7 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 		}
 	}
 	sandbox, err := s.k8s.ProvisionSandbox(ctx, *run, at.Slug, namespace, spec)
+	s.recordSandboxRefusal(ctx, run, spec.Limit, switching, err)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errProvisionPod, fmt.Errorf("provision sandbox pod: %w", err))
 	}
@@ -1407,6 +1419,16 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	return sandbox, nil
 }
 
+// restoreRunEnvironment writes the environment the run record held before a replacement recorded its target.
+func (s *RunService) restoreRunEnvironment(ctx context.Context, run *Run) {
+	if err := s.envs.SetRunEnvironment(ctx, run.ID, run.EnvironmentID); err != nil {
+		s.logger.Warn(ctx, "restoring the run's environment failed",
+			logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
+}
+
 // chooseSandbox resolves the environment and spec of the run's next sandbox.
 // switching reports a live sandbox in another environment that a replacement removes first.
 func (s *RunService) chooseSandbox(ctx context.Context, span trace.Span, run Run, at AgentType, namespace, environment string, replace bool) (spec SandboxSpec, switching bool, err error) {
@@ -1425,6 +1447,9 @@ func (s *RunService) chooseSandbox(ctx context.Context, span trace.Span, run Run
 	switching = live && env.ID != current
 	if switching && !replace {
 		return SandboxSpec{}, false, failSpan(span, errResolveEnvironment, fmt.Errorf("%w; call replace_environment to switch to %q", ErrEnvironmentSwitch, env.Slug))
+	}
+	if err = s.sandboxSizeRefusal(run.TenantID, env.Size); err != nil {
+		return SandboxSpec{}, false, failSpan(span, limits.ErrLimitExceeded, err)
 	}
 	spec, err = s.sandboxSpec(ctx, namespace, env)
 	if err != nil {

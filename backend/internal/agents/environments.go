@@ -155,6 +155,26 @@ func (s EnvironmentSize) positive() error {
 	return nil
 }
 
+// clampedTo returns the size with each dimension lowered to limit's where limit's is a
+// smaller quantity. An empty or unparseable limit dimension leaves the dimension as it is.
+func (s EnvironmentSize) clampedTo(limit EnvironmentSize) EnvironmentSize {
+	lower := func(value, bound string) string {
+		v, err := resource.ParseQuantity(value)
+		if err != nil {
+			return value
+		}
+		if b, err := resource.ParseQuantity(bound); err == nil && b.Cmp(v) < 0 {
+			return bound
+		}
+		return value
+	}
+	return EnvironmentSize{
+		CPU:    lower(s.CPU, limit.CPU),
+		Memory: lower(s.Memory, limit.Memory),
+		Disk:   lower(s.Disk, limit.Disk),
+	}
+}
+
 // withDefaults fills each empty dimension from def.
 func (s EnvironmentSize) withDefaults(def EnvironmentSize) EnvironmentSize {
 	if s.CPU == "" {
@@ -247,7 +267,13 @@ type EnvironmentService struct {
 	authoring authoringSwitch
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
+	// tenantLimits supplies the tenant's sandbox size cap; nil applies none.
+	tenantLimits limitSource
 }
+
+// SetTenantLimits installs the source of the tenant's sandbox size cap. Without it an
+// environment is held to the install-wide maximum only.
+func (s *EnvironmentService) SetTenantLimits(src limitSource) { s.tenantLimits = src }
 
 // SetScopeResolver installs the resolver that checks connector actions.
 func (s *EnvironmentService) SetScopeResolver(r *ScopeResolver) { s.resolver = r }
@@ -306,9 +332,18 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	return s.repo.ListEnvironments(ctx, tenantFromContext(ctx))
 }
 
-// Sizes are the install's default and maximum environment sizes.
-func (s *EnvironmentService) Sizes() EnvironmentSizes {
-	return s.cfg.EnvironmentSizes
+// SizesFor is the default and maximum environment size the tenant can use. Each maximum
+// dimension is the smaller of the install-wide maximum and the tenant's sandbox size cap,
+// and the default is clamped to that maximum. A tenant with no cap gets the install's sizes.
+func (s *EnvironmentService) SizesFor(tenantID string) EnvironmentSizes {
+	sizes := s.cfg.EnvironmentSizes
+	capped := sandboxSizeCap(s.tenantLimits, tenantID)
+	if capped == nil {
+		return sizes
+	}
+	sizes.Max = sizes.Max.clampedTo(EnvironmentSize{CPU: capped.CPU, Memory: capped.Memory, Disk: capped.Disk})
+	sizes.Default = sizes.Default.clampedTo(sizes.Max)
+	return sizes
 }
 
 // UpdateEnvironment replaces an environment's fields and recompiles the grants
@@ -386,6 +421,8 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 	}
 }
 
+// fromRequest builds the environment a request describes. A size dimension the request omits comes from the
+// tenant's default, which is clamped to its size cap, so a tenant is never refused for a size it did not write.
 func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentRequest) Environment {
 	connectors := req.Connectors
 	if connectors == nil {
@@ -403,14 +440,22 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 		Name:         strings.TrimSpace(req.Name),
 		Description:  req.Description,
 		SandboxImage: image,
-		Size:         req.Size.withDefaults(s.cfg.EnvironmentSizes.Default),
+		Size:         req.Size.withDefaults(s.SizesFor(tenantID).Default),
 		EgressHosts:  trimNonEmpty(req.EgressHosts),
 		Connectors:   connectors,
 	}
 }
 
 // validate checks the fields and that the named SandboxImage is valid.
+// A size above the tenant's cap returns a *limits.ExceededError naming the dimension; it is the
+// smaller of the cap and EnvironmentSizes.Max that refuses.
 func (s *EnvironmentService) validate(ctx context.Context, env Environment) error {
+	if err := env.Size.positive(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
+	}
+	if exceeded := exceedsSizeCap(env.Size, sandboxSizeCap(s.tenantLimits, env.TenantID), s.cfg.EnvironmentSizes.Max); exceeded != nil {
+		return exceeded
+	}
 	if err := env.Validate(s.cfg.EnvironmentSizes.Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
