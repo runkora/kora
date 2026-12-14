@@ -92,7 +92,6 @@ const callsFilter: Record<string, string> = {
   Used: 'used',
   'No use recorded': 'unused',
   'Not delivered': 'undelivered',
-  Untracked: 'untracked',
 };
 
 export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {
@@ -109,11 +108,7 @@ export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow
     for (const skill of filters.skills) params.append('skill', skill);
     for (const option of filters.invocations) params.append('calls', callsFilter[option]!);
     const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
-    if (result.error) return result.error.status;
-    return {
-      ...result.data,
-      runs: result.data.runs.map((run) => ({ ...run, agentSlug: run.agent_slug })),
-    };
+    return result.error ? result.error.status : result.data;
   };
 }
 
@@ -133,7 +128,6 @@ export function skillUsage(
       ...result.data,
       runs: result.data.runs.map((run) => ({
         ...run,
-        agentSlug: run.agent_slug,
         name: run.name || path.split('/').pop()!,
         marketplace: run.marketplace || marketplace,
         title: run.title || run.id,

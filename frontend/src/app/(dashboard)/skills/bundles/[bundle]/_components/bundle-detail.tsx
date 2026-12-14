@@ -3,7 +3,7 @@
 /** @tier 3 — skills/bundles/[bundle]-scoped. One bundle as a two-column detail, its skills on the left and its
  * agents on the right. Edit opens the bundle wizard. */
 
-import { type ReactNode, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -41,6 +41,7 @@ import {
   type BundleAgent,
 } from '../../../_types';
 import { bundleUsage } from '../../../_services/skills-api';
+import type { RunHref } from '../../../_components/usage-types';
 import { BundleUsage } from './bundle-usage';
 import { useBundle } from '../_hooks/use-bundle';
 
@@ -49,7 +50,7 @@ interface Props {
   /** Null when the agents could not be read. */
   agents: BundleAgent[] | null;
   marketplaces: Marketplace[];
-  usage?: ReactNode;
+  runHref?: RunHref;
 }
 
 /** Why the last skill cannot be removed. */
@@ -127,7 +128,7 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
   );
 }
 
-export function BundleDetail({ initialBundle, agents, marketplaces, usage }: Props) {
+export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: Props) {
   const router = useRouter();
   const { bundle, replace, removeSkill, remove, pending, error, clearError } =
     useBundle(initialBundle);
@@ -212,7 +213,7 @@ export function BundleDetail({ initialBundle, agents, marketplaces, usage }: Pro
         </TabsList>
         <TabsContent value="overview">{overview}</TabsContent>
         <TabsContent value="usage">
-          {usage ?? <BundleUsage key={bundle.slug} load={loadUsage} />}
+          <BundleUsage key={bundle.slug} load={loadUsage} runHref={runHref} />
         </TabsContent>
       </Tabs>
       <ConfirmDialog

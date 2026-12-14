@@ -38,7 +38,7 @@ export const agentNames = [
   'Feedback triage',
   'Documentation assistant',
 ];
-export const end = Date.UTC(2026, 11, 15);
+const end = Date.UTC(2026, 11, 15);
 const hour = 3600000;
 export type Scenario = 'regular' | 'empty' | 'single' | 'outlier';
 const counter = (name: string) => ({ name, attached: 0, used: 0, calls: 0 });
@@ -189,10 +189,13 @@ export function workload(
       .sort((a, b) => b.attached - a.attached)
       .map((a) => ({ ...a, key: slug(a.name) })),
     buckets,
+    bundles: [],
     total,
     runs: runs.slice(page * pageSize, (page + 1) * pageSize).map((r) => ({
       ...r,
-      agentSlug: slug(r.agent),
+      agent_slug: slug(r.agent),
+      title: r.agent + ' · Run #' + r.id,
+      bundles: ['Product definition'],
       skills: r.counts
         .flatMap((count, i) =>
           count ? [{ key: skillKey(names[i]!), name: names[i]!, count }] : [],

@@ -30,7 +30,7 @@ import {
 } from '@runkora/hades';
 import { fmtNum as fmt } from '@runkora/utils';
 import { formatRate, usageRate } from '../../../_components/usage-format';
-import { StatTile } from '../../../../agents/_components/agent-stat-tiles';
+import { StatTile } from '@runkora/components';
 import { PERIOD_OPTIONS, type Period } from '../../../../agents/_lib/spend';
 import { BundleUsageSkeleton } from './bundle-usage-skeleton';
 import { RunHistory } from './run-history';
@@ -77,7 +77,6 @@ function Summary({
       <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
         <StatTile
           label="Bundle usage rate"
-          icon="activity"
           value={formatRate(total.used, total.attached)}
           segments={[
             { label: 'used', value: total.used, text: fmt(total.used) },
@@ -92,7 +91,6 @@ function Summary({
         />
         <StatTile
           label="Skill invocations"
-          icon="zap"
           value={fmt(total.calls)}
           period="Runs repeating a skill"
           trailing={fmt(data.repeats)}
@@ -257,7 +255,7 @@ export function BundleUsage({
       <Stack direction="horizontal" align="center" justify="between" wrap>
         {data?.buckets.length ? (
           <Text size="supporting" color="muted">
-            {period === '24h'
+            {date(data.buckets[0]!.at) === date(data.buckets.at(-1)!.at)
               ? date(data.buckets[0]!.at)
               : date(data.buckets[0]!.at) + ' – ' + date(data.buckets.at(-1)!.at)}
           </Text>

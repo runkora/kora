@@ -4,7 +4,7 @@
 
 import { Card, CardContent, CardHeader, Grid, Stack, Text } from '@runkora/hades';
 import { fmtTokens, fmtUsd } from '@runkora/utils';
-import { StatTile } from '../../_components/agent-stat-tiles';
+import { StatTile } from '@runkora/components';
 import { Breakdown } from '../../_components/agents-spend-card';
 import { DEFAULT_PERIOD, PERIOD_DAYS, PERIOD_TEXT, changeText } from '../../_lib/spend';
 import type { AgentOverview } from '../../_lib/overview';
@@ -98,7 +98,6 @@ export function AgentOverviewTab({
             <>
               <StatTile
                 label="Total runs"
-                icon="play"
                 value={String(runs.total)}
                 segments={[
                   { label: 'triggered', value: runs.triggered },
@@ -109,7 +108,6 @@ export function AgentOverviewTab({
               />
               <StatTile
                 label="Completed runs"
-                icon="circle-check"
                 value={String(runs.completed)}
                 segments={[
                   { label: 'completed', value: runs.completed },
@@ -122,7 +120,6 @@ export function AgentOverviewTab({
               />
               <StatTile
                 label="Median duration"
-                icon="clock"
                 value={runs.finished > 0 ? formatDuration(runs.durations.median_ms) : '–'}
                 period={periodText}
                 trailing={runs.finished > 0 ? `${runs.finished} finished` : 'No runs yet'}
@@ -135,7 +132,6 @@ export function AgentOverviewTab({
             <>
               <StatTile
                 label="Tokens"
-                icon="zap"
                 value={fmtTokens(usage.tokens.total)}
                 segments={[
                   {
@@ -161,7 +157,6 @@ export function AgentOverviewTab({
               />
               <StatTile
                 label="Spend"
-                icon="dollar-sign"
                 value={fmtUsd(usage.spend)}
                 segments={modelSegments(usage.models)}
                 period={periodText}

@@ -1,5 +1,5 @@
 /** @tier 3 — Skill and bundle usage views share aggregates and page history independently. */
-import type { SkillUsageTotals, SkillUsageResponse } from '@runkora/shared/api';
+import type { SkillUsageResponse } from '@runkora/shared/api';
 import type { Period } from '../../agents/_lib/spend';
 
 export const pageSize = 8;
@@ -29,18 +29,8 @@ export const invocationOptions = [
   'Repeated skill',
 ];
 
-export type UsageTotals = SkillUsageTotals & { unknown?: number };
-
-export type UsageGroup = UsageTotals & { key: string; name: string };
-
-export type UsageRun = Pick<
-  SkillUsageResponse['runs'][number],
-  'id' | 'agent' | 'at' | 'calls' | 'skills'
-> & {
-  agentSlug: string;
-};
-
-export type UsageWindow = Omit<SkillUsageResponse, 'runs' | 'bundles'> & { runs: UsageRun[] };
+type UsageRun = SkillUsageResponse['runs'][number];
+export type UsageWindow = SkillUsageResponse;
 
 export type SkillHistoryQuery = {
   page: number;
@@ -50,25 +40,12 @@ export type SkillHistoryQuery = {
   bundle: string;
 };
 
-export type SkillUsageRun = {
-  id: string;
-  title: string;
-  agent: string;
-  agentSlug?: string;
-  bundles: string[];
-  name: string;
-  marketplace: string;
-  commit?: string;
-  calls: number;
-  untracked: boolean;
-};
-
-export type SkillUsageWindow = {
-  total: UsageTotals;
-  agents: UsageGroup[];
-  bundles: UsageGroup[];
+export type SkillUsageRun = UsageRun & { name: string; marketplace: string };
+export type SkillUsageWindow = Pick<
+  SkillUsageResponse,
+  'total' | 'agents' | 'bundles' | 'matches'
+> & {
   runs: SkillUsageRun[];
-  matches: number;
 };
 
 // Keep the loader stable for each subject. A new loader clears the previous report.

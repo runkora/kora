@@ -1,12 +1,8 @@
 /** @tier 3 — Skill usage examples for the PDF skill in two bundles. */
 import { bundleFixture } from '../../../_components/bundle-story-fixtures';
-import {
-  pageSize,
-  type UsageLoader,
-  type SkillHistoryQuery,
-  type SkillUsageWindow,
-  type SkillUsageRun,
-} from '../../../_components/usage-types';
+import { pageSize, type SkillUsageRun } from '../../../_components/usage-types';
+import type { MockRequest } from '@runkora/storybook/mock-api';
+import type { SkillUsageResponse } from '@runkora/shared/api';
 import { pdfSkill } from '../../../_components/skills-story-fixtures';
 
 const office = bundleFixture('office-documents');
@@ -14,30 +10,33 @@ const engineering = bundleFixture('engineering-basics');
 const { name, marketplace, commit } = pdfSkill();
 
 function example(
+  id: string,
   title: string,
   agent: string,
   bundles: (typeof office)[],
   calls: number | null,
 ): SkillUsageRun {
   return {
-    id: title,
+    id,
+    at: Date.UTC(2026, 11, 14, 12) - (900000 - Number(id)) * 3600000,
+    agent_slug: agent.toLowerCase().replaceAll(' ', '-'),
+    skills: [],
     title,
     agent,
     bundles: bundles.map((b) => b.name),
     name,
     marketplace,
-    commit,
+    commit: calls === null ? undefined : commit,
     calls: calls ?? 0,
-    untracked: calls === null,
   };
 }
 const rows = [
-  example('Compare agreements', 'Contract Summariser', [office], 2),
-  example('Publish release notes', 'Release Bot', [office], 0),
-  example('Review specifications', 'Code Reviewer', [office, engineering], 1),
-  example('Review templates', 'Code Reviewer', [office], 0),
-  example('Compile changes', 'Release Bot', [office], null),
-  example('Check API documentation', 'Code Reviewer', [engineering], 0),
+  example('899999', 'Compare agreements', 'Contract Summariser', [office], 2),
+  example('899998', 'Publish release notes', 'Release Bot', [office], 0),
+  example('899997', 'Review specifications', 'Code Reviewer', [office, engineering], 1),
+  example('899996', 'Review templates', 'Code Reviewer', [office], 0),
+  example('899995', 'Compile changes', 'Release Bot', [office], null),
+  example('899994', 'Check API documentation', 'Code Reviewer', [engineering], 0),
 ];
 
 function totals(runs: SkillUsageRun[]) {
@@ -45,7 +44,6 @@ function totals(runs: SkillUsageRun[]) {
     attached: runs.length,
     used: runs.filter((r) => r.calls).length,
     calls: runs.reduce((sum, r) => sum + r.calls, 0),
-    unknown: runs.filter((r) => r.untracked).length,
   };
 }
 
@@ -60,30 +58,35 @@ const bundles = [office, engineering].map((b) => ({
   ...totals(rows.filter((r) => r.bundles.includes(b.name))),
 }));
 
-export const loadSkillUsage: UsageLoader<SkillHistoryQuery, SkillUsageWindow> = async (
-  _,
-  filters,
-) => {
-  const query = filters.query.trim().toLowerCase();
-  const agent = agents.find((a) => a.key === filters.agent);
-  const bundle = bundles.find((b) => b.key === filters.bundle);
+export function skillUsageResponse({ url }: MockRequest) {
+  const params = url.searchParams;
+  const query = params.get('q')?.toLowerCase();
+  const agent = params.get('agent');
+  const bundle = bundles.find((b) => b.key === params.get('in_bundle'));
+  const calls = params.get('calls');
+  const page = Number(params.get('page'));
   const runs = rows.filter((run) => {
-    if (agent && run.agent !== agent.name) return false;
+    if (agent && run.agent_slug !== agent) return false;
     if (bundle && !run.bundles.includes(bundle.name)) return false;
     if (
       query &&
-      !run.title.toLowerCase().includes(query) &&
-      !run.agent.toLowerCase().includes(query)
+      ![run.id, run.title, run.agent].some((field) => field.toLowerCase().includes(query))
     )
       return false;
-    const status = run.untracked ? 'Untracked' : run.calls ? 'Used' : 'No use recorded';
-    return filters.outcome === 'All runs' || filters.outcome === status;
+    const status = !run.commit ? 'undelivered' : run.calls ? 'used' : 'unused';
+    return !calls || calls === status;
   });
   return {
-    total: totals(rows),
-    agents,
-    bundles,
-    runs: runs.slice(filters.page * pageSize, (filters.page + 1) * pageSize),
-    matches: runs.length,
+    data: {
+      total: totals(rows),
+      agents,
+      bundles,
+      skills: [],
+      single: 1,
+      repeats: 1,
+      buckets: [],
+      runs: runs.slice(page * pageSize, (page + 1) * pageSize),
+      matches: runs.length,
+    } satisfies SkillUsageResponse,
   };
-};
+}

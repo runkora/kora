@@ -1768,7 +1768,6 @@ export interface SkillUsageResponse {
     name?: string;
     marketplace?: string;
     commit?: string;
-    untracked: boolean;
   }[];
 }
 

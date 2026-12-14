@@ -12,6 +12,7 @@ import {
   Icon,
   Input,
   Stack,
+  Skeleton,
   Text,
 } from '@runkora/hades';
 import { fmtNum as fmt } from '@runkora/utils';
@@ -189,7 +190,14 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
     <Stack gap="none">
       <DataTable
         noun="Run history"
-        data={data.runs}
+        data={pending ? [] : data.runs}
+        bodyState={
+          pending ? (
+            <Stack role="status" aria-label="Loading run history" padding="comfortable">
+              <Skeleton shape="block" size="xl" />
+            </Stack>
+          ) : undefined
+        }
         columns={columns}
         columnToggle={false}
         getRowKey={(run) => run.id}
@@ -198,7 +206,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
         onExpandedChange={(id, expanded) => setOpen(expanded ? id : '')}
         renderExpanded={(run) => (
           <SkillCalls
-            href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agentSlug, run.id)}
+            href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agent_slug, run.id)}
             used={run.skills}
           />
         )}
@@ -253,7 +261,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           </Stack>
         }
       />
-      {data.matches > 0 && (
+      {!pending && data.matches > 0 && (
         <Stack
           direction="horizontal"
           justify="between"
@@ -269,7 +277,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
             <Button
               variant="ghost"
               size="sm"
-              disabled={!page || pending}
+              disabled={!page}
               onClick={() => {
                 setOpen('');
                 onPage(page - 1);
@@ -280,7 +288,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
             <Button
               variant="ghost"
               size="sm"
-              disabled={pending || (page + 1) * pageSize >= data.matches}
+              disabled={(page + 1) * pageSize >= data.matches}
               onClick={() => {
                 setOpen('');
                 onPage(page + 1);
