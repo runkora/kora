@@ -112,6 +112,8 @@ export const APP_ROUTES = {
   triggerDelivery: (id: string) =>
     `/triggers?${TRIGGER_LINK.tab}=${TRIGGER_LINK.deliveriesTab}&${TRIGGER_LINK.delivery}=${encodeURIComponent(id)}` as const,
   events: '/events',
+  /** The tenant's limits and how much of each it uses. */
+  limits: '/limits',
   mcpGateway: {
     server: (slug: string) => `/mcp-gateway/${slug}` as const,
   },
