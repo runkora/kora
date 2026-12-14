@@ -154,7 +154,7 @@ func TestPostgres_TriggerCRUD(t *testing.T) {
 		Enabled:        true,
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 
@@ -235,7 +235,7 @@ func TestPostgres_DeleteSourceKeepsTriggers(t *testing.T) {
 		Enabled:        true,
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	if got, _ := r.GetTrigger(ctx, tenant, tr.ID); got.SourceMissing {
@@ -294,7 +294,7 @@ func TestPostgres_ScheduledAndManualTriggerCRUD(t *testing.T) {
 		Enabled:        true,
 	}
 	admissionDefaults(scheduled)
-	if err := r.CreateTrigger(ctx, scheduled); err != nil {
+	if err := r.CreateTrigger(ctx, scheduled, nil); err != nil {
 		t.Fatalf("CreateTrigger (scheduled): %v", err)
 	}
 	got, err := r.GetTrigger(ctx, tenant, scheduled.ID)
@@ -323,7 +323,7 @@ func TestPostgres_ScheduledAndManualTriggerCRUD(t *testing.T) {
 		Enabled:        true,
 	}
 	admissionDefaults(manual)
-	if err := r.CreateTrigger(ctx, manual); err != nil {
+	if err := r.CreateTrigger(ctx, manual, nil); err != nil {
 		t.Fatalf("CreateTrigger (manual): %v", err)
 	}
 	if _, err := r.GetTrigger(ctx, tenant, manual.ID); err != nil {
@@ -694,7 +694,7 @@ func seedPendingTrigger(t *testing.T, r *postgresRepository, tenant, sourceID, n
 	}
 	admissionDefaults(tr)
 	tr.MaxParallel = maxParallel
-	if err := r.CreateTrigger(context.Background(), tr); err != nil {
+	if err := r.CreateTrigger(context.Background(), tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	t.Cleanup(func() {
@@ -1806,7 +1806,7 @@ func TestPostgres_WebhookSenderRestriction(t *testing.T) {
 		SenderRestriction: &SenderRestriction{IDs: []string{"alice"}, Roles: []string{"MEMBER"}},
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	got, err := r.GetTrigger(ctx, tenant, tr.ID)
@@ -1848,7 +1848,7 @@ func TestPostgres_WebhookMatchContains(t *testing.T) {
 		SenderRestriction: &SenderRestriction{Roles: []string{"MEMBER"}},
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	got, err := r.GetTrigger(ctx, tenant, tr.ID)
@@ -2350,7 +2350,7 @@ func TestPostgres_WebhookCoalesce(t *testing.T) {
 		SenderRestriction: &SenderRestriction{IDs: []string{"alice"}},
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	got, err := r.GetTrigger(ctx, tenant, tr.ID)
@@ -2463,7 +2463,7 @@ func TestPostgres_DeclaredColumns(t *testing.T) {
 		Repository: "github.com/acme/triggers",
 	}
 	admissionDefaults(tr)
-	if err := r.CreateTrigger(ctx, tr); err != nil {
+	if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 		t.Fatalf("CreateTrigger: %v", err)
 	}
 	stored, err := r.GetDeclaredTrigger(ctx, tenant, "review-on-pr")
@@ -2525,7 +2525,7 @@ func TestPostgres_DeclaredRoundTrip(t *testing.T) {
 		tr.ID, tr.TenantID, tr.Name, tr.PromptTemplate = uuid.NewString(), tenant, name, "p"
 		tr.GrantID, tr.Enabled, tr.Source, tr.ResourceUID = &gid, true, declarative.SourceCRD, "uid-"+name
 		admissionDefaults(tr)
-		if err := r.CreateTrigger(ctx, tr); err != nil {
+		if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 			t.Fatalf("%s: CreateTrigger: %v", name, err)
 		}
 		stored, err := r.GetDeclaredTrigger(ctx, tenant, name)
@@ -2565,12 +2565,12 @@ func TestPostgres_TriggerNameAcrossSources(t *testing.T) {
 		{"declared", declarative.SourceCRD, nil},
 		{"declared", declarative.SourceAPI, ErrDeclaredNameTaken},
 	} {
-		if err := r.CreateTrigger(ctx, trigger(tc.name, tc.source)); !errors.Is(err, tc.want) {
+		if err := r.CreateTrigger(ctx, trigger(tc.name, tc.source), nil); !errors.Is(err, tc.want) {
 			t.Errorf("create %s %s: err = %v, want %v", tc.source, tc.name, err, tc.want)
 		}
 	}
 	api := trigger("renamed", declarative.SourceAPI)
-	if err := r.CreateTrigger(ctx, api); err != nil {
+	if err := r.CreateTrigger(ctx, api, nil); err != nil {
 		t.Fatal(err)
 	}
 	api.Name = "declared"

@@ -62,7 +62,7 @@ func seedRunAgentType(t *testing.T, r *PostgresRepository, tenant string, mode I
 		Connectors:        []Connector{},
 		MCPTools:          []string{},
 	}
-	if err := r.CreateAgentType(context.Background(), at); err != nil {
+	if err := r.CreateAgentType(context.Background(), at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	return at

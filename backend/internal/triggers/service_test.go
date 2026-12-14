@@ -153,7 +153,7 @@ func newAdmissionTrigger(t *testing.T, deps *testDeps, overflow string, maxParal
 		Overflow: overflow, MaxParallel: maxParallel, MaxQueueDepth: depth,
 		AutopauseEnabled: true,
 	}
-	if err := deps.repo.CreateTrigger(context.Background(), trig); err != nil {
+	if err := deps.repo.CreateTrigger(context.Background(), trig, nil); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
 	return *trig

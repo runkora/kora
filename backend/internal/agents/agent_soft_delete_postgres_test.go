@@ -14,7 +14,7 @@ func TestPostgres_SoftDeleteAgentType(t *testing.T) {
 	ctx := context.Background()
 	env := testEnvironment(t, r, tenant, "go")
 	at := testAgentType(tenant, AgentEnvironment{EnvironmentID: env.ID, IsDefault: true})
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	now := time.Now().UTC()
@@ -99,7 +99,7 @@ func TestPostgres_SoftDeleteAgentType(t *testing.T) {
 
 	reused := testAgentType(tenant)
 	reused.Slug = at.Slug
-	if err := r.CreateAgentType(ctx, reused); err != nil {
+	if err := r.CreateAgentType(ctx, reused, nil); err != nil {
 		t.Fatalf("CreateAgentType with a deleted agent's slug: %v", err)
 	}
 	live, err := r.GetAgentTypeBySlug(ctx, tenant, at.Slug)
@@ -108,7 +108,7 @@ func TestPostgres_SoftDeleteAgentType(t *testing.T) {
 	}
 	dup := testAgentType(tenant)
 	dup.Slug = at.Slug
-	if err := r.CreateAgentType(ctx, dup); !errors.Is(err, ErrSlugTaken) {
+	if err := r.CreateAgentType(ctx, dup, nil); !errors.Is(err, ErrSlugTaken) {
 		t.Errorf("second live agent with the slug = %v, want ErrSlugTaken", err)
 	}
 }

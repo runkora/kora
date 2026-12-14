@@ -12,6 +12,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/roles"
@@ -73,7 +74,11 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err == nil && sameDeclaredRole(stored, &entry) {
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: stored.ID, Ready: true}, nil
 	}
-	err = a.svc.roleRepo.UpsertDeclared(ctx, &entry)
+	err = a.svc.roleRepo.UpsertDeclared(ctx, &entry, a.svc.rolesLimit(entry.TenantID))
+	if limits.RecordRefusal(ctx, a.svc.logger, a.svc.roleRepo, entry.TenantID, err) {
+		// A limit refusal is invalid until the limit or the resources change; the message names the limit.
+		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: err.Error()}, nil
+	}
 	if errors.Is(err, roles.ErrRoleTaken) {
 		return declarative.Result{Outcome: declarative.OutcomeNameConflict,
 			Message: fmt.Sprintf("role %s is held by a role built through the API or by another PolicyRole", entry.Role)}, nil

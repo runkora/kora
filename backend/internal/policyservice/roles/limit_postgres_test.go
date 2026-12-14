@@ -1,0 +1,152 @@
+package roles
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
+)
+
+// limitEventLevels returns the level of each limit event of a type a tenant recorded, oldest first.
+func limitEventLevels(t *testing.T, repo Repository, tenant string, typ events.Type) []int {
+	t.Helper()
+	rows, err := repo.(*postgresRepository).pool.Query(context.Background(),
+		`SELECT COALESCE((envelope->'data'->'entity'->>'level')::int, 0) FROM event_outbox WHERE tenant_id = $1 AND type = $2 ORDER BY id`,
+		tenant, string(typ))
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return levels
+}
+
+func newRole(tenant, role string) *RoleEntry {
+	return &RoleEntry{TenantID: tenant, Role: role, Scopes: []string{"agents:read"}}
+}
+
+func TestPostgres_RoleLimit(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	ctx := context.Background()
+	limit := &Limit{Max: 5, Exclude: []string{"reserved"}}
+
+	// A stored row under an excluded name does not count.
+	if err := repo.Upsert(ctx, newRole(tenant, "reserved"), limit); err != nil {
+		t.Fatalf("excluded role: %v", err)
+	}
+	for _, role := range []string{"a", "b", "c", "d", "e"} {
+		if err := repo.Upsert(ctx, newRole(tenant, role), limit); err != nil {
+			t.Fatalf("create %s below the limit: %v", role, err)
+		}
+	}
+	// A create records no threshold event, at the 50, 80 and 100 percent boundaries included.
+	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 0 {
+		t.Errorf("%d threshold events after the creates, want none", len(got))
+	}
+
+	err := repo.Upsert(ctx, newRole(tenant, "f"), limit)
+	var exceeded *limits.ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Limit != limits.Roles || exceeded.Max != 5 || exceeded.Current != 5 {
+		t.Fatalf("create at the limit = %v, want ExceededError 5 of 5", err)
+	}
+	if n, _ := repo.CountByTenant(ctx, tenant, nil); n != 6 {
+		t.Errorf("%d rows stored, want 6", n)
+	}
+
+	// An update of a stored role is never refused.
+	updated := newRole(tenant, "a")
+	updated.Scopes = []string{"agents:read", "runs:read"}
+	if err := repo.Upsert(ctx, updated, limit); err != nil {
+		t.Errorf("update at the limit: %v", err)
+	}
+
+	for range 3 {
+		if err := repo.RecordLimitExceeded(ctx, tenant, exceeded); err != nil {
+			t.Fatalf("RecordLimitExceeded: %v", err)
+		}
+	}
+	if got := limitEventLevels(t, repo, tenant, events.LimitExceeded); len(got) != 1 {
+		t.Errorf("%d exceeded events after three refusals, want 1", len(got))
+	}
+
+	// A deleted role frees its place, and no limit applies without one.
+	if err := repo.Delete(ctx, tenant, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Upsert(ctx, newRole(tenant, "g"), limit); err != nil {
+		t.Errorf("create after a delete: %v", err)
+	}
+	if err := repo.Upsert(ctx, newRole(tenant, "h"), nil); err != nil {
+		t.Errorf("create with no limit: %v", err)
+	}
+}
+
+func TestPostgres_RoleLimitDeclared(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	ctx := context.Background()
+	limit := &Limit{Max: 2}
+	declared := func(role, resource string) *RoleEntry {
+		e := newRole(tenant, role)
+		e.ResourceName, e.ResourceUID = resource, "uid-"+resource
+		return e
+	}
+
+	if err := repo.UpsertDeclared(ctx, declared("sre", "oncall"), limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Upsert(ctx, newRole(tenant, "eng"), limit); err != nil {
+		t.Fatal(err)
+	}
+
+	// At the limit a rename replaces the row, so the count stays, and a replace of the same role is no new row.
+	if err := repo.UpsertDeclared(ctx, declared("ops", "oncall"), limit); err != nil {
+		t.Errorf("rename at the limit: %v", err)
+	}
+	if err := repo.UpsertDeclared(ctx, declared("ops", "oncall"), limit); err != nil {
+		t.Errorf("re-apply at the limit: %v", err)
+	}
+	if n, _ := repo.CountByTenant(ctx, tenant, nil); n != 2 {
+		t.Errorf("%d rows after a rename, want 2", n)
+	}
+
+	// A limit lowered below the count does not block a rename, which adds no role.
+	if err := repo.UpsertDeclared(ctx, declared("sre", "oncall"), &Limit{Max: 1}); err != nil {
+		t.Errorf("rename with the limit below the count: %v", err)
+	}
+	if n, _ := repo.CountByTenant(ctx, tenant, nil); n != 2 {
+		t.Errorf("%d rows after a rename under a lowered limit, want 2", n)
+	}
+
+	// A new declared role over the limit is refused and writes nothing.
+	err := repo.UpsertDeclared(ctx, declared("audit", "auditors"), limit)
+	var exceeded *limits.ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Max != 2 || exceeded.Current != 2 {
+		t.Fatalf("new declared role at the limit = %v, want ExceededError 2 of 2", err)
+	}
+	if n, _ := repo.CountByTenant(ctx, tenant, nil); n != 2 {
+		t.Errorf("%d rows after a refusal, want 2", n)
+	}
+}
+
+// Concurrent creates against a limit admit exactly the limit.
+func TestPostgres_RoleLimitConcurrentCreates(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	const attempts, max = 16, 5
+	limitstest.RunConcurrentCreates(t, attempts, max, func(i int) error {
+		return repo.Upsert(context.Background(), newRole(tenant, fmt.Sprintf("role-%d", i)), &Limit{Max: max})
+	})
+	if n, _ := repo.CountByTenant(context.Background(), tenant, nil); n != max {
+		t.Errorf("%d roles stored, want %d", n, max)
+	}
+	if got := limitEventLevels(t, repo, tenant, events.LimitThresholdCrossed); len(got) != 0 {
+		t.Errorf("%d threshold events, want none", len(got))
+	}
+}

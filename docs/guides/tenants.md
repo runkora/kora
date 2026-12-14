@@ -100,6 +100,32 @@ spec:
 
 `limits` holds hard ceilings. An action that would pass one is refused with a `403` and the code `LIMIT_EXCEEDED`, and the response names the limit, its value and the current use. `concurrentRuns` is the exception: a run over it waits in the queue and is never refused. A limit of `0` refuses every create of a counted resource. `requestsPerMinute` is at least `1`, and a request over it returns `429` with the same code. `sandboxSize` bounds one sandbox and applies together with the install-wide maximum, and the smaller value wins.
 
+### Count limits
+
+`agents`, `triggers` and `roles` cap how many of each the tenant holds. kora counts them as follows:
+
+- `agents` counts live agents. A deleted agent frees its place, and drafts do not count.
+- `triggers` counts every trigger of the tenant, of any kind. Trigger sources do not count.
+- `roles` counts the roles the tenant defines. The reserved roles do not count, and changing a role that exists or renaming a declared one does not add to the count.
+
+The limit applies to creates through the API and to resources declared in git alike. A create that would pass the limit is refused and writes nothing:
+
+```json
+{
+  "code": "LIMIT_EXCEEDED",
+  "message": "the tenant limit of 20 agents is reached",
+  "details": { "limit": "agents", "max": 20, "current": 20 }
+}
+```
+
+The console shows the message. A declared resource over a limit reports the `Invalid` outcome with the same message, and recovers the next time the operator applies it after you raise the limit or free a place. Lowering a limit below the current count removes nothing. It refuses further creates until deletes bring the count under it.
+
+Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset applies no limit, and neither does a registry that cannot be read or has not loaded an entry for the tenant yet.
+
+To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers` or `limits/roles` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
+
+### Placement and scheduling
+
 `placement` steers the tenant's agent pool pods and sandbox pods with a node selector and tolerations, sets the number of pool pods with `poolSize`, and turns the tenant's sandbox image warmers on or off with `warming.enabled`. `poolSize` is at most `1000`, each toleration needs a `key`, and a node selector holds at most 32 entries. The operator ignores the whole placement when a node selector has an invalid label key or value, or a toleration has an invalid label key, an unknown operator or effect, an `Equal` value that is not a valid label value, an `Exists` operator with a value, or `tolerationSeconds` without `NoExecute`. It reports the reason in the `PlacementValid` condition, and the tenant keeps the install-wide placement for every field, including `poolSize` and `warming`.
 
 Placement layers over the install-wide values in this order: the `agents.workloads` values, then the tenant's `placement`, then [manifest patches](advanced-customisations.md). A tenant `nodeSelector` key replaces the same key from the install and leaves the others. Tenant `tolerations` follow the install's. The tenant placement applies to agent runtime pods. A sandbox pod takes the tenant `nodeSelector` only when the workspace is `ReadWriteMany`. Over `ReadWriteOnce` storage kora pins the sandbox to the node of its agent runtime pod and skips the tenant `nodeSelector`. The tenant `tolerations` apply to sandbox pods in both cases. When the install places the two on different node pools, the workspace must still be `ReadWriteMany`, as in [Configure sandboxes on your cluster](sandbox-nodes.md#move-sandboxes-to-their-own-node-pool).
@@ -112,7 +138,7 @@ kora-agents checks the registry every 30 seconds and re-renders the pool of a te
 
 `scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`.
 
-A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when use passes 50%, 80% and 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
+A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 
 ## Sharing an email domain
 

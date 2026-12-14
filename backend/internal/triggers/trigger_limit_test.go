@@ -1,0 +1,383 @@
+package triggers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/runkora/kora/backend/internal/platform/declarative"
+	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
+	"github.com/runkora/kora/backend/internal/platform/limits/limitstest"
+)
+
+// fakeLimits is the registry fake the limit tests share.
+type fakeLimits = limitstest.Limits
+
+// grantCount returns how many policy grants the fake policy client has made.
+func grantCount(deps *testDeps) int {
+	deps.policy.mu.Lock()
+	defer deps.policy.mu.Unlock()
+	return deps.policy.counter
+}
+
+func manualRequest(name string) CreateTriggerRequest {
+	return CreateTriggerRequest{Kind: KindManual, Name: name, AgentTypeID: "at-1", PromptTemplate: "go"}
+}
+
+func TestTriggersLimitUnsetChangesNothing(t *testing.T) {
+	for name, l := range map[string]fakeLimits{
+		"no entry":      {},
+		"other limits":  {testTenant: {Agents: new(int32(1))}},
+		"other tenants": {"globex": {Triggers: new(int32(0))}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, deps := newTestService(t)
+			deps.triggers.SetTenantLimits(l)
+			for _, n := range []string{"a", "b", "c"} {
+				if _, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, manualRequest(n)); err != nil {
+					t.Fatalf("create %s: %v", n, err)
+				}
+			}
+			for i, got := range deps.repo.createLimits {
+				if got != nil {
+					t.Errorf("create %d passed limit %d, want none", i, *got)
+				}
+			}
+		})
+	}
+}
+
+func TestTriggersLimitRefusesAtTheLimit(t *testing.T) {
+	_, deps := newTestService(t)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(2))}})
+	ctx := context.Background()
+	for _, n := range []string{"a", "b"} {
+		if _, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest(n)); err != nil {
+			t.Fatalf("create %s below the limit: %v", n, err)
+		}
+	}
+	granted := grantCount(deps)
+
+	_, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest("c"))
+	var exceeded *limits.ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Limit != limits.Triggers || exceeded.Max != 2 || exceeded.Current != 2 {
+		t.Fatalf("create at the limit = %v, want a triggers ExceededError of 2 of 2", err)
+	}
+	if len(deps.repo.triggers) != 2 {
+		t.Errorf("%d triggers stored, want 2", len(deps.repo.triggers))
+	}
+	if len(deps.repo.refusals) != 1 || deps.repo.refusals[0] != exceeded {
+		t.Errorf("recorded refusals = %v, want the refusal", deps.repo.refusals)
+	}
+	// The pre-check refuses before any grant exists.
+	made := grantCount(deps) - granted
+	if made != 0 || len(deps.policy.created) != granted {
+		t.Errorf("refused create made %d grants; %d remain, want none made and the %d of the stored triggers", made, len(deps.policy.created), granted)
+	}
+}
+
+// A count that is stale at the pre-check still meets the locked check in the insert, and the grants made
+// before it are removed with the refusal.
+func TestTriggersLimitLockedCheckRefusesAfterAStalePrecheck(t *testing.T) {
+	_, deps := newTestService(t)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(2))}})
+	ctx := context.Background()
+	for _, n := range []string{"a", "b"} {
+		if _, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest(n)); err != nil {
+			t.Fatalf("create %s below the limit: %v", n, err)
+		}
+	}
+	granted := grantCount(deps)
+	deps.repo.countTriggersOverride = new(int64(1))
+
+	_, err := deps.triggers.CreateTrigger(ctx, testTenant, nil, manualRequest("c"))
+	if !errors.Is(err, limits.ErrLimitExceeded) {
+		t.Fatalf("create past a stale pre-check = %v, want the locked check to refuse", err)
+	}
+	made := grantCount(deps) - granted
+	if made == 0 || len(deps.policy.created) != granted {
+		t.Errorf("refused create made %d grants; %d remain, want the %d of the stored triggers", made, len(deps.policy.created), granted)
+	}
+}
+
+func TestTriggersLimitOfZeroRefusesEveryCreate(t *testing.T) {
+	_, deps := newTestService(t)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
+	if _, err := deps.triggers.CreateTrigger(context.Background(), testTenant, nil, manualRequest("a")); !errors.Is(err, limits.ErrLimitExceeded) {
+		t.Fatalf("create = %v, want a limit refusal", err)
+	}
+}
+
+// A declared trigger over the limit is reported invalid with the message of the refusal.
+func TestTriggersLimitRefusesADeclaredTrigger(t *testing.T) {
+	_, deps := newTestService(t)
+	src := projectedSource(t, deps, "uid-s")
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
+	res, err := deps.triggers.Apply(context.Background(), triggerItem(t, "uid-t", webhookSpec("code-reviewer"), agentRefs(src.ID)))
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if res.Outcome != declarative.OutcomeInvalid || res.Message != "the tenant limit of 0 triggers is reached" {
+		t.Errorf("result = %+v, want OutcomeInvalid naming the limit", res)
+	}
+}
+
+func TestTriggersLimitHandlerWritesARefusal(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
+	w := call(t, c.handleCreateTrigger, http.MethodPost, "/triggers", nil, manualRequest("a"))
+	limitstest.AssertRefusalBody(t, w, "triggers", "the tenant limit of 0 triggers is reached")
+}
+
+// limitEvents returns the limit events a tenant recorded, as type and payload.
+func limitEvents(t *testing.T, r *postgresRepository, tenant string) ([]events.Type, []events.LimitPayload) {
+	t.Helper()
+	return limitstest.Events(t, r.pool, tenant)
+}
+
+func limitTrigger(tenant, name string) *Trigger {
+	return &Trigger{
+		ID: name + "-" + tenant, TenantID: tenant, Kind: KindManual, Name: name, Enabled: true,
+		AgentTypeID: "at-1", PromptTemplate: "go", MaxParallel: 1, MaxQueueDepth: 1,
+		Overflow: DefaultOverflowForKind(KindManual),
+	}
+}
+
+func TestPostgres_TriggerLimit(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	max := new(int64(5))
+
+	for _, n := range []string{"a", "b", "c", "d", "e"} {
+		if err := r.CreateTrigger(ctx, limitTrigger(tenant, n), max); err != nil {
+			t.Fatalf("create %s below the limit: %v", n, err)
+		}
+	}
+	// A create records no threshold event, at the 50, 80 and 100 percent boundaries included.
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after the creates, want none", len(types))
+	}
+
+	err := r.CreateTrigger(ctx, limitTrigger(tenant, "f"), max)
+	var exceeded *limits.ExceededError
+	if !errors.As(err, &exceeded) || exceeded.Max != 5 || exceeded.Current != 5 || exceeded.Limit != limits.Triggers {
+		t.Fatalf("create at the limit = %v, want ExceededError 5 of 5", err)
+	}
+	if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 5 {
+		t.Errorf("%d triggers, want 5", len(list))
+	}
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events after a refusal, want none", len(types))
+	}
+
+	for range 3 {
+		if err := r.RecordLimitExceeded(ctx, tenant, exceeded); err != nil {
+			t.Fatalf("RecordLimitExceeded: %v", err)
+		}
+	}
+	types, payloads := limitEvents(t, r, tenant)
+	if len(types) != 1 || types[0] != events.LimitExceeded || payloads[0].Used != 5 {
+		t.Errorf("events after three refusals = %v %+v, want one exceeded event", types, payloads)
+	}
+
+	// A deleted trigger frees its place; trigger sources never counted.
+	if err := r.DeleteTrigger(ctx, tenant, limitTrigger(tenant, "a").ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.CreateTrigger(ctx, limitTrigger(tenant, "g"), max); err != nil {
+		t.Errorf("create after a delete: %v", err)
+	}
+	seedSource(t, r, tenant)
+	if err := r.CreateTrigger(ctx, limitTrigger(tenant, "h"), max); !errors.Is(err, limits.ErrLimitExceeded) {
+		t.Errorf("create at the limit again = %v", err)
+	}
+	if err := r.CreateTrigger(ctx, limitTrigger(tenant, "i"), nil); err != nil {
+		t.Errorf("create with no limit: %v", err)
+	}
+}
+
+func TestPostgres_TriggerLimitConcurrentCreates(t *testing.T) {
+	r, tenant := testRepo(t)
+	const attempts, max = 16, 5
+	limitstest.RunConcurrentCreates(t, attempts, max, func(i int) error {
+		return r.CreateTrigger(context.Background(), limitTrigger(tenant, "t"+string(rune('a'+i))), new(int64(max)))
+	})
+	if list, _ := r.ListTriggers(context.Background(), tenant, ""); len(list) != max {
+		t.Errorf("%d triggers stored, want %d", len(list), max)
+	}
+	if types, _ := limitEvents(t, r, tenant); len(types) != 0 {
+		t.Errorf("%d limit events, want none", len(types))
+	}
+}
+
+// A declared trigger that a new resource UID replaces is deleted and created again. The replacement adds no
+// trigger, so a limit lowered below the count does not refuse it and strand the tenant without the trigger.
+func TestTriggersLimitAdmitsADeclaredReplacement(t *testing.T) {
+	_, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	created := mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(0))}})
+	recreated := mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	if recreated.ID == created.ID {
+		t.Error("a new UID kept the trigger id")
+	}
+	if _, err := deps.repo.GetTrigger(ctx, testTenant, recreated.ID); err != nil {
+		t.Errorf("replacement trigger not stored: %v", err)
+	}
+}
+
+// A replacement at the limit succeeds and no concurrent create takes the place its delete frees: the
+// delete and the insert commit together under the triggers lock, so the count never shows the gap.
+func TestPostgres_TriggerReplaceHoldsItsPlaceAtTheLimit(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	max := new(int64(2))
+	for _, n := range []string{"a", "b"} {
+		if err := r.CreateTrigger(ctx, limitTrigger(tenant, n), max); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const rounds, creators = 10, 6
+	current := limitTrigger(tenant, "a")
+	for round := range rounds {
+		next := limitTrigger(tenant, fmt.Sprintf("r%d", round))
+		next.ID = fmt.Sprintf("replacement-%d-%s", round, tenant)
+		var (
+			wg      sync.WaitGroup
+			created atomic.Int32
+		)
+		for i := range creators {
+			wg.Go(func() {
+				extra := limitTrigger(tenant, fmt.Sprintf("x%d-%d", round, i))
+				if err := r.CreateTrigger(ctx, extra, max); err == nil {
+					created.Add(1)
+				} else if !errors.Is(err, limits.ErrLimitExceeded) {
+					t.Errorf("create: %v", err)
+				}
+			})
+		}
+		if err := r.ReplaceTrigger(ctx, tenant, current.ID, next, max); err != nil {
+			t.Fatalf("replace at the limit, round %d: %v", round, err)
+		}
+		wg.Wait()
+		if created.Load() != 0 {
+			t.Fatalf("round %d: %d creates took a place at the limit", round, created.Load())
+		}
+		if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 2 {
+			t.Fatalf("round %d: %d triggers, want 2", round, len(list))
+		}
+		current = next
+	}
+
+	// A limit lowered below the count still lets the replacement through, and a failed replacement keeps the old row.
+	if err := r.ReplaceTrigger(ctx, tenant, current.ID, limitTrigger(tenant, "late"), new(int64(1))); err != nil {
+		t.Errorf("replace under a lowered limit: %v", err)
+	}
+	err := r.ReplaceTrigger(ctx, tenant, "missing", limitTrigger(tenant, "other"), max)
+	if !errors.Is(err, ErrTriggerNotFound) {
+		t.Errorf("replace of a missing trigger = %v", err)
+	}
+	if list, _ := r.ListTriggers(ctx, tenant, ""); len(list) != 2 {
+		t.Errorf("%d triggers after a failed replacement, want 2", len(list))
+	}
+}
+
+// A declared replacement at the limit succeeds, and one whose insert fails keeps the stored trigger.
+func TestTriggersLimitReplacementIsAtomicAtTheLimit(t *testing.T) {
+	_, deps := newTestService(t)
+	ctx := context.Background()
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	deps.triggers.SetTenantLimits(fakeLimits{testTenant: {Triggers: new(int32(1))}})
+
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	if len(deps.repo.replaceLimits) != 1 || deps.repo.replaceLimits[0] == nil {
+		t.Errorf("replace limits = %v, want the limit passed so the repository locks", deps.repo.replaceLimits)
+	}
+
+	stored, err := deps.repo.GetDeclaredTrigger(ctx, testTenant, "review-on-pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.repo.createTriggerErr = errors.New("insert failed")
+	if res, applyErr := deps.triggers.Apply(ctx, triggerItem(t, "uid-t3", webhookSpec("code-reviewer"), refs)); applyErr == nil && res.Outcome == declarative.OutcomeProjected {
+		t.Fatalf("apply = %+v, want the insert failure", res)
+	}
+	deps.repo.createTriggerErr = nil
+	if kept, err := deps.repo.GetTrigger(ctx, testTenant, stored.ID); err != nil || kept.ResourceUID != "uid-t2" {
+		t.Errorf("stored trigger after a failed replacement = %+v, %v, want it kept", kept, err)
+	}
+}
+
+// waitingDeclaredTrigger applies a declared trigger and queues three waiting fires on it. It returns the stored
+// trigger, the fires, and the references a replacement applies with.
+func waitingDeclaredTrigger(t *testing.T) (*testDeps, *Trigger, []string, map[string]string) {
+	t.Helper()
+	svc, deps := newTestService(t)
+	src := projectedSource(t, deps, "uid-s")
+	refs := agentRefs(src.ID)
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+	stored, err := deps.repo.GetDeclaredTrigger(context.Background(), testTenant, "review-on-pr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := *stored
+	waiting.Overflow, waiting.MaxParallel, waiting.MaxQueueDepth = OverflowWait, 1, 32
+	ids := enqueue(t, svc, deps, waiting, 3)
+	if len(deps.repo.pendingFor(stored.ID)) == 0 {
+		t.Fatal("no fire is waiting")
+	}
+	return deps, stored, ids, refs
+}
+
+// A declared replacement cancels the stored trigger's waiting fires once the swap has committed, so each is
+// recorded as cancelled and none is left for a worker to claim.
+func TestDeclaredReplacementCancelsWaitingFiresAfterTheSwap(t *testing.T) {
+	deps, stored, ids, refs := waitingDeclaredTrigger(t)
+
+	var waitingAtSwap = -1
+	deps.repo.beforeReplace = func(oldID string) { waitingAtSwap = len(deps.repo.pendingFor(oldID)) }
+	mustApply(t, deps.triggers, triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs), declarative.OutcomeProjected)
+
+	if waitingAtSwap == 0 {
+		t.Error("the waiting fires were cancelled before the swap, want after it commits")
+	}
+	if left := len(deps.repo.pendingFor(stored.ID)); left != 0 {
+		t.Errorf("%d fires still waiting after the swap, want none", left)
+	}
+	cancelled := 0
+	for _, id := range ids {
+		for _, run := range deps.repo.deliveryRunsFor(id) {
+			if run.Status == RunStatusCancelled {
+				cancelled++
+			}
+		}
+	}
+	if cancelled == 0 {
+		t.Error("no waiting fire was recorded as cancelled")
+	}
+}
+
+// A replacement whose swap fails leaves the stored trigger and its waiting fires untouched.
+func TestDeclaredReplacementKeepsWaitingFiresWhenTheSwapFails(t *testing.T) {
+	deps, stored, _, refs := waitingDeclaredTrigger(t)
+	before := len(deps.repo.pendingFor(stored.ID))
+
+	deps.repo.createTriggerErr = errors.New("insert failed")
+	if res, applyErr := deps.triggers.Apply(context.Background(), triggerItem(t, "uid-t2", webhookSpec("code-reviewer"), refs)); applyErr == nil && res.Outcome == declarative.OutcomeProjected {
+		t.Fatalf("apply = %+v, want the insert failure", res)
+	}
+	if after := len(deps.repo.pendingFor(stored.ID)); after != before {
+		t.Errorf("%d fires waiting after a failed swap, want the %d it had", after, before)
+	}
+}

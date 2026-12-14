@@ -20,6 +20,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/events"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 	"github.com/runkora/kora/backend/internal/platform/storage"
 )
 
@@ -67,8 +68,14 @@ var ErrRoleTaken = errors.New("role is held by another item")
 // Repository defines the role→scope storage contract.
 type Repository interface {
 	// Upsert creates or replaces the scope mapping for a role within a tenant.
-	// If the role already exists, its scopes are replaced in full.
-	Upsert(ctx context.Context, entry *RoleEntry) error
+	// If the role already exists, its scopes are replaced in full. A non-nil limit
+	// bounds the roles the tenant may have; a role that does not exist yet and would
+	// pass it returns a *limits.ExceededError, while a replace is never refused.
+	Upsert(ctx context.Context, entry *RoleEntry, limit *Limit) error
+
+	// RecordLimitExceeded records that the roles limit refused a write, after the
+	// refused transaction rolled back.
+	RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error
 
 	// UpdateBudget sets or clears a role's budget and leaves its scopes alone.
 	// It returns the updated entry, or ErrRoleNotFound.
@@ -95,7 +102,7 @@ type Repository interface {
 	// UpsertDeclared writes a crd row keyed by tenant and role, scopes and budget in full.
 	// It drops the resource's row under a previous role name. It returns ErrRoleTaken
 	// when an api row or another resource's row holds the role.
-	UpsertDeclared(ctx context.Context, entry *RoleEntry) error
+	UpsertDeclared(ctx context.Context, entry *RoleEntry, limit *Limit) error
 
 	// ListDeclared returns the resource behind each of the tenant's crd rows.
 	ListDeclared(ctx context.Context, tenantID string) ([]declarative.Declared, error)
@@ -103,6 +110,14 @@ type Repository interface {
 	// DeleteDeclared removes the tenant's crd row projected from the named
 	// resource. It reports whether a row was deleted.
 	DeleteDeclared(ctx context.Context, tenantID, resourceName string) (bool, error)
+}
+
+// Limit is the most roles a tenant may have. Exclude names the roles that do not count: the
+// reserved roles are derived and never stored, and a stored row under a reserved name is never
+// compiled.
+type Limit struct {
+	Max     int64
+	Exclude []string
 }
 
 type postgresRepository struct {
@@ -114,7 +129,7 @@ func NewPostgresRepository(pool *storage.Pool) Repository {
 	return &postgresRepository{pool: pool}
 }
 
-func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error {
+func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry, limit *Limit) error {
 	if entry.ID == "" {
 		entry.ID = uuid.New().String()
 	}
@@ -132,7 +147,7 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := r.existing(ctx, entry.TenantID, entry.Role)
+		before, err := r.admit(ctx, entry, limit)
 		if err != nil {
 			return err
 		}
@@ -160,7 +175,34 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error
 	})
 }
 
-func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntry) error {
+// admit reads the stored role and, under the tenant's role limit, counts the stored roles and refuses
+// a role that does not exist yet when they fill it. The lock comes before the read so two writes of
+// one new role queue, and the second finds the first and replaces it.
+func (r *postgresRepository) admit(ctx context.Context, entry *RoleEntry, limit *Limit) (before *RoleEntry, err error) {
+	if limit != nil {
+		if err = limits.Lock(ctx, r.pool, entry.TenantID, limits.Roles); err != nil {
+			return nil, err
+		}
+	}
+	if before, err = r.existing(ctx, entry.TenantID, entry.Role); err != nil || before != nil || limit == nil {
+		return before, err
+	}
+	count, err := r.CountByTenant(ctx, entry.TenantID, limit.Exclude)
+	if err != nil {
+		return nil, err
+	}
+	return nil, limits.Check(limits.Roles, limit.Max, int64(count))
+}
+
+// RecordLimitExceeded records that the roles limit refused a write. It runs outside the refused
+// transaction, which rolled back.
+func (r *postgresRepository) RecordLimitExceeded(ctx context.Context, tenantID string, e *limits.ExceededError) error {
+	return limits.PublishExceeded(ctx, r.pool, tenantID, e, time.Now())
+}
+
+// UpsertDeclared creates or replaces the crd row of a resource. It takes the limit as Upsert does.
+// A rename drops the old row first, so it leaves the count unchanged.
+func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntry, limit *Limit) error {
 	if entry.ID == "" {
 		entry.ID = uuid.New().String()
 	}
@@ -176,11 +218,25 @@ func (r *postgresRepository) UpsertDeclared(ctx context.Context, entry *RoleEntr
 	}
 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		if _, err := r.deleteWhere(ctx, `tenant_id = $1 AND source = 'crd' AND resource_name = $2 AND role <> $3`,
-			entry.TenantID, entry.ResourceName, entry.Role); err != nil {
+		// The tenant's lock comes before the rename's row locks, as in every create path.
+		if limit != nil {
+			if err := limits.Lock(ctx, r.pool, entry.TenantID, limits.Roles); err != nil {
+				return err
+			}
+		}
+		dropped, err := r.deleteWhere(ctx, `tenant_id = $1 AND source = 'crd' AND resource_name = $2 AND role <> $3`,
+			entry.TenantID, entry.ResourceName, entry.Role)
+		if err != nil {
 			return fmt.Errorf("drop renamed declared role: %w", err)
 		}
-		before, err := r.existing(ctx, entry.TenantID, entry.Role)
+		// A rename replaces a role it just dropped, so it adds none: it takes no admission, which a limit
+		// lowered below the current count would refuse. The conflict clause
+		// below still keeps another holder's role.
+		admitted := limit
+		if dropped > 0 {
+			admitted = nil
+		}
+		before, err := r.admit(ctx, entry, admitted)
 		if err != nil {
 			return err
 		}

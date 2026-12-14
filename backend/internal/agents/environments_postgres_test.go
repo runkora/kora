@@ -172,7 +172,7 @@ func TestPostgres_AgentEnvironments(t *testing.T) {
 		AgentEnvironment{EnvironmentID: nodeEnv.ID},
 		AgentEnvironment{EnvironmentID: goEnv.ID, IsDefault: true},
 	)
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	got, err := r.GetAgentType(ctx, at.ID)
@@ -224,7 +224,7 @@ func TestPostgres_DeleteAttachedEnvironment(t *testing.T) {
 	ctx := context.Background()
 	env := testEnvironment(t, r, tenant, "go")
 	at := testAgentType(tenant, AgentEnvironment{EnvironmentID: env.ID, IsDefault: true})
-	if err := r.CreateAgentType(ctx, at); err != nil {
+	if err := r.CreateAgentType(ctx, at, nil); err != nil {
 		t.Fatalf("CreateAgentType: %v", err)
 	}
 	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID}

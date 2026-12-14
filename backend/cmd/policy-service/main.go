@@ -110,6 +110,7 @@ func realMain() error {
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, routeRepo, logger)
+	svc.SetTenantLimits(tenantRegistry)
 
 	// Build every bundle before serving so an enforcement point's first poll
 	// finds one. The loop then rebuilds on a timer and on each write's kick.

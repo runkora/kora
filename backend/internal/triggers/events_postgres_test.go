@@ -96,7 +96,7 @@ func TestPostgres_SourceAndTriggerEvents(t *testing.T) {
 			AgentTypeID: "at-1", AgentSlug: "code-reviewer", PromptTemplate: "p", Enabled: true,
 		}
 		admissionDefaults(tr)
-		if err := r.CreateTrigger(ctx, tr); err != nil {
+		if err := r.CreateTrigger(ctx, tr, nil); err != nil {
 			t.Fatalf("CreateTrigger: %v", err)
 		}
 		tr.PromptTemplate = "prompt-secret"

@@ -99,7 +99,7 @@ func TestTickScheduledRootsRunTrace(t *testing.T) {
 		PrincipalID: "trigger:sched-trace", AgentTypeID: "at-1", Enabled: true,
 		Overflow: OverflowReplace, MaxParallel: 1, MaxQueueDepth: 8,
 	}
-	if err := deps.repo.CreateTrigger(context.Background(), trig); err != nil {
+	if err := deps.repo.CreateTrigger(context.Background(), trig, nil); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
 

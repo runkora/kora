@@ -11,6 +11,7 @@ import (
 	policyclient "github.com/runkora/kora/backend/internal/platform/clients/policy"
 	"github.com/runkora/kora/backend/internal/platform/declarative"
 	"github.com/runkora/kora/backend/internal/platform/declarative/v1alpha1"
+	"github.com/runkora/kora/backend/internal/platform/limits"
 )
 
 // The operator projects Environment, Agent and Grader resources through these Appliers, which write
@@ -41,6 +42,7 @@ type agentWriter interface {
 	CreateAgentType(ctx context.Context, req CreateAgentTypeRequest) (*AgentType, error)
 	UpdateAgentType(ctx context.Context, req UpdateAgentTypeRequest) (*AgentType, error)
 	DeleteAgentType(ctx context.Context, id string) error
+	ReplaceAgentType(ctx context.Context, oldID string, req CreateAgentTypeRequest) (*AgentType, error)
 }
 
 // ── Environment ─────────────────────────────────────────────────────────────
@@ -165,7 +167,7 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 		return declarative.Result{}, err
 	}
 	ctx = withDeclaredWrite(ctx, item)
-	row, conflict, err := a.currentRow(ctx, item)
+	row, conflict, replaceID, err := a.currentRow(ctx, item)
 	if err != nil {
 		return declarative.Result{}, err
 	}
@@ -178,9 +180,12 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 
 	create := agentCreateRequest(item.Name, spec, envs)
 	var at *AgentType
-	if row == nil {
+	switch {
+	case replaceID != "":
+		at, err = a.writer.ReplaceAgentType(ctx, replaceID, create)
+	case row == nil:
 		at, err = a.writer.CreateAgentType(ctx, create)
-	} else {
+	default:
 		at, err = a.writer.UpdateAgentType(ctx, agentUpdateRequest(row.ID, create))
 	}
 	return agentWriteResult(item.Name, at, err)
@@ -191,7 +196,8 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 	switch {
 	case errors.Is(err, ErrSlugTaken):
 		return nameConflictResult("agent", name), nil
-	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable):
+	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable), errors.Is(err, limits.ErrLimitExceeded):
+		// A limit refusal is invalid until the limit or the resources change; the message names the limit.
 		return invalidResult(err), nil
 	case errors.Is(err, policyclient.ErrScopeNotInVocabulary):
 		// Another resource may publish the scope later, so the operator applies this one again.
@@ -203,24 +209,22 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 }
 
 // currentRow returns the item's declared row, or nil when it has none. conflict reports a
-// dashboard-built agent with the slug. The row of a deleted and recreated resource is deleted
-// first: a recreated agent is a new agent with a new id.
-func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, conflict bool, err error) {
+// dashboard-built agent with the slug. replaceID is the id of the agent a deleted and recreated
+// resource leaves behind: a recreated agent is a new agent with a new id, and the write replaces
+// the old one in a single transaction.
+func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, conflict bool, replaceID string, err error) {
 	row, err = a.store.GetAgentTypeBySlug(ctx, item.TenantID, item.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):
-		return nil, false, nil
+		return nil, false, "", nil
 	case err != nil:
-		return nil, false, fmt.Errorf("get agent type %q: %w", item.Name, err)
+		return nil, false, "", fmt.Errorf("get agent type %q: %w", item.Name, err)
 	case row.Source != declarative.SourceCRD:
-		return nil, true, nil
+		return nil, true, "", nil
 	case row.ResourceUID != item.UID:
-		if err = a.writer.DeleteAgentType(ctx, row.ID); err != nil {
-			return nil, false, fmt.Errorf("delete agent type of a replaced resource: %w", err)
-		}
-		return nil, false, nil
+		return nil, false, row.ID, nil
 	}
-	return row, false, nil
+	return row, false, "", nil
 }
 
 // Delete soft-deletes the declared agent.
