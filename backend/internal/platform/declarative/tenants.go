@@ -44,7 +44,9 @@ type Events struct {
 
 // Limits holds the hard ceilings of one tenant. It is declared on KoraTenant.
 // A field that is unset applies no limit, and a value of 0 refuses every
-// create. See docs/adr/2026-12-07-tenant-limits-placement-and-usage.md.
+// create of a counted resource. A ConcurrentRuns of 0 refuses nothing: it
+// queues every run and starts none. See
+// docs/adr/2026-12-07-tenant-limits-placement-and-usage.md.
 //
 // +kubebuilder:object:generate=true
 type Limits struct {
