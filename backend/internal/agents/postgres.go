@@ -1019,16 +1019,6 @@ func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, dige
 	return nil
 }
 
-// SetRunAgentConfig replaces the run's agent config digest and the skills it
-// started with. Zero rows affected (run gone) is not an error.
-func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error {
-	_, err := r.pool.Exec(ctx, `UPDATE runs SET agent_config=$1, skills=$2, updated_at=$3 WHERE id=$4`, digest, skills, time.Now().UTC(), runID)
-	if err != nil {
-		return fmt.Errorf("set run agent config: %w", err)
-	}
-	return nil
-}
-
 // TerminateRun ends a live run as terminated and marks the run deleted. A run that already ended
 // keeps its state. The row and its run_events stay. Returns ErrNotFound for a run already terminated.
 func (r *PostgresRepository) TerminateRun(ctx context.Context, id string) (*Run, error) {
@@ -1326,7 +1316,8 @@ func (r *PostgresRepository) AppendRunEvent(ctx context.Context, e RunEvent) (in
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = eventTime()
 	}
-	if !recordsActivity[e.EventType] {
+	load := confirmedSkillLoad(e)
+	if load == nil && !recordsActivity[e.EventType] {
 		return r.insertRunEvent(ctx, e)
 	}
 	var seqNo int64
@@ -1334,6 +1325,9 @@ func (r *PostgresRepository) AppendRunEvent(ctx context.Context, e RunEvent) (in
 		var err error
 		if seqNo, err = r.insertRunEvent(ctx, e); err != nil {
 			return err
+		}
+		if load != nil {
+			return r.recordSkillInvocation(ctx, e, seqNo, load)
 		}
 		run, err := r.GetRun(ctx, e.RunID)
 		if err != nil {
