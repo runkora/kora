@@ -24,7 +24,7 @@ import {
   type UsageWindow,
   type RunFilters,
   type HistoryQuery,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 import { HistoryError } from '../../../_components/history-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 
@@ -40,7 +40,8 @@ type Props = {
   data: UsageWindow;
   runHref?: RunHref;
   pending: boolean;
-  retry?: () => void;
+  error: boolean;
+  retry: () => void;
   filters: HistoryQuery;
   onChange: (changes: Partial<HistoryQuery>) => void;
   onPage: (n: number) => void;
@@ -84,7 +85,16 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
   );
 }
 
-export function RunHistory({ data, pending, retry, filters, onChange, onPage, runHref }: Props) {
+export function RunHistory({
+  data,
+  pending,
+  error,
+  retry,
+  filters,
+  onChange,
+  onPage,
+  runHref,
+}: Props) {
   const [open, setOpen] = useState('');
   const { page, query, sort, dir } = filters;
   function change(changes: Partial<HistoryQuery>) {
@@ -192,9 +202,9 @@ export function RunHistory({ data, pending, retry, filters, onChange, onPage, ru
     <Stack gap="none">
       <DataTable
         noun="Run history"
-        data={pending || retry ? [] : data.runs}
+        data={pending || error ? [] : data.runs}
         bodyState={
-          retry ? (
+          error ? (
             <HistoryError retry={retry} />
           ) : pending ? (
             <Stack role="status" aria-label="Loading run history" padding="comfortable">
@@ -223,7 +233,7 @@ export function RunHistory({ data, pending, retry, filters, onChange, onPage, ru
           <Stack gap="none">
             <Text weight="emphasis">Run history</Text>
             <Text size="caption" color="muted">
-              {pending ? 'Loading…' : retry ? null : usageCount(data.matches, 'run')}
+              {pending ? 'Loading…' : error ? null : usageCount(data.matches, 'run')}
             </Text>
           </Stack>
         }
@@ -265,7 +275,7 @@ export function RunHistory({ data, pending, retry, filters, onChange, onPage, ru
           </Stack>
         }
       />
-      {!pending && !retry && data.matches > 0 && (
+      {!pending && !error && data.matches > 0 && (
         <Stack
           direction="horizontal"
           justify="between"

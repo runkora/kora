@@ -40,7 +40,7 @@ import {
   type SkillHistoryQuery,
   type SkillUsageRun,
   type SkillUsageWindow,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 
 const options = (labels: string[]) => labels.map((label) => ({ label, value: label }));
 const timestamp = (at: string) =>

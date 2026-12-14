@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@runkora/test-utils';
 import type { SkillUsageResponse } from '@runkora/shared/api';
+import { bundleUsage, skillUsage } from '../_services/skills-api';
 import { BundleDetail } from '../bundles/[bundle]/_components/bundle-detail';
 import { SkillDetail } from '../[marketplace]/[...path]/_components/skill-detail';
 import { BUNDLE_FIXTURES, bundleFixture } from './bundle-story-fixtures';
@@ -77,6 +78,54 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe('Usage query parameters', () => {
+  it('sends bundle paging, order and repeated history filters', async () => {
+    const requests = respond();
+    await bundleUsage('review')(
+      '7d',
+      {
+        page: 2,
+        sort: 'calls',
+        dir: 'asc',
+        query: '  run-12  ',
+        agents: ['a', 'b'],
+        skills: ['team/skills/pdf', 'team/skills/docx'],
+        invocations: ['No invocations', 'Repeated skill'],
+      },
+      new AbortController().signal,
+    );
+
+    expect(requests[0]?.toString()).toBe(
+      'bundle=review&period=7d&page=2&q=run-12&sort=calls&dir=asc&agent=a&agent=b&skill=team%2Fskills%2Fpdf&skill=team%2Fskills%2Fdocx&calls=none&calls=repeated',
+    );
+  });
+
+  it.each([
+    ['Used', 'used'],
+    ['No use recorded', 'unused'],
+    ['Not delivered', 'undelivered'],
+    ['All runs', ''],
+  ])('maps the skill outcome %s and bundle membership', async (outcome, calls) => {
+    const requests = respond();
+    await skillUsage('team', 'skills/pdf')(
+      '24h',
+      {
+        page: 1,
+        query: '  Q&A  ',
+        agent: 'a',
+        bundle: 'review',
+        outcome,
+      },
+      new AbortController().signal,
+    );
+
+    expect(requests[0]?.toString()).toBe(
+      'marketplace=team&path=skills%2Fpdf&period=24h&page=1&q=Q%26A&agent=a&in_bundle=review' +
+        (calls ? '&calls=' + calls : ''),
+    );
+  });
+});
 
 describe('Usage', () => {
   it('loads on demand and filters the bundle history by key before opening the run', async () => {

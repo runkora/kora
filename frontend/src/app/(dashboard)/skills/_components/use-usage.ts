@@ -3,7 +3,7 @@
 /** @tier 3 — Keep the current period visible while filtering or paging its run history. */
 import { useEffect, useRef, useState } from 'react';
 import type { Period } from '../../agents/_lib/spend';
-import type { UsageLoader } from './usage-types';
+import type { UsageLoader } from '../_types/usage';
 
 export function useUsage<Query extends { query: string }, Data>(
   load: UsageLoader<Query, Data>,

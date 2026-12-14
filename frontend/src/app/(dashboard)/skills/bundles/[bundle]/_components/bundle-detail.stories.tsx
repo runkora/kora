@@ -13,7 +13,7 @@ import { MARKETPLACE_FIXTURES, skillsPage } from '../../../_components/skills-st
 import { BundleDetail } from './bundle-detail';
 
 import { isPeriod } from '../../../../agents/_lib/spend';
-import { invocationOptions } from '../../../_components/usage-types';
+import { invocationOptions } from '../../../_types/usage';
 import {
   workload,
   names,

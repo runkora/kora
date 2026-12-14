@@ -6,7 +6,7 @@ import {
   pageSize,
   type HistoryQuery,
   type UsageWindow,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 export const slug = (name: string) => name.toLowerCase().replaceAll(' ', '-');
 export const skillPath = (name: string) => 'skills/product/' + slug(name);
 const skillKey = (name: string) => 'runkora-skills/' + skillPath(name);

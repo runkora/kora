@@ -42,7 +42,7 @@ import {
   type UsageWindow,
   type UsageLoader,
   type RunHref,
-} from '../../../_components/usage-types';
+} from '../../../_types/usage';
 import { useUsage } from '../../../_components/use-usage';
 
 const date = (ms: number) =>
@@ -411,7 +411,8 @@ export function BundleUsage({
               data={data}
               filters={filters}
               pending={pending}
-              retry={status === null ? undefined : retry}
+              error={status !== null}
+              retry={retry}
               runHref={runHref}
               onChange={updateHistory}
               onPage={(page) => {

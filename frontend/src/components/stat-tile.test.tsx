@@ -29,9 +29,18 @@ describe('StatTile', () => {
     }
   });
 
-  it('accepts a new metric and icon with a custom body in place of the legend', () => {
+  it.each([
+    ['Tokens', 'clock', 'clock'],
+    ['Tokens', undefined, 'zap'],
+    ['Input tokens', undefined, 'activity'],
+  ] as const)('renders the %s icon with override %s as %s', (label, icon, expected) => {
+    const { container } = render(<StatTile {...props} label={label} icon={icon} />);
+    expect(container.querySelector('[data-slot="icon"]')).toHaveClass('lucide-' + expected);
+  });
+
+  it('shows a custom body in place of the legend', () => {
     render(
-      <StatTile {...props} label="Input tokens" icon="activity">
+      <StatTile {...props} label="Input tokens">
         <Text>Per model</Text>
       </StatTile>,
     );

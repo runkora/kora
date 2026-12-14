@@ -41,7 +41,7 @@ import {
   type BundleAgent,
 } from '../../../_types';
 import { bundleUsage } from '../../../_services/skills-api';
-import type { RunHref } from '../../../_components/usage-types';
+import type { RunHref } from '../../../_types/usage';
 import { BundleUsage } from './bundle-usage';
 import { useBundle } from '../_hooks/use-bundle';
 

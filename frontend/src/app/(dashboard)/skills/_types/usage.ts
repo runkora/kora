@@ -1,4 +1,4 @@
-/** @tier 3 — Skill and bundle usage views share aggregates and page history independently. */
+/** Skill and bundle usage views share aggregates and page history independently. */
 import type { SkillUsageResponse } from '@runkora/shared/api';
 import type { Period } from '../../agents/_lib/spend';
 

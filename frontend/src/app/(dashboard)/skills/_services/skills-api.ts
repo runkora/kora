@@ -1,6 +1,7 @@
 // Client-side fetch helpers for the /api/skills BFF routes. Never calls skills-service directly.
 
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
+import { skillUsageParams } from '@runkora/shared/skill-usage';
 import type {
   CreateBundleRequest,
   SkillBundle,
@@ -17,7 +18,7 @@ import {
   type SkillUsageWindow,
   type UsageLoader,
   type UsageWindow,
-} from '../_components/usage-types';
+} from '../_types/usage';
 import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: SkillsLoadError };
@@ -88,19 +89,19 @@ export function deleteBundle(slug: string): Promise<FetchResult<null>> {
 
 export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {
   return async (period, filters, signal) => {
-    const params = new URLSearchParams({
+    const params = skillUsageParams({
       bundle: slug,
       period,
       page: String(filters.page),
       sort: filters.sort,
       dir: filters.dir,
+      q: filters.query.trim(),
+      agent: filters.agents,
+      skill: filters.skills,
+      calls: invocationOptions
+        .filter(({ label }) => filters.invocations.includes(label))
+        .map(({ value }) => value),
     });
-    if (filters.query.trim()) params.set('q', filters.query.trim());
-    for (const agent of filters.agents) params.append('agent', agent);
-    for (const skill of filters.skills) params.append('skill', skill);
-    for (const { label, value } of invocationOptions) {
-      if (filters.invocations.includes(label)) params.append('calls', value);
-    }
     const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
     return result.error ? result.error.status : result.data;
   };
@@ -111,12 +112,16 @@ export function skillUsage(
   path: string,
 ): UsageLoader<SkillHistoryQuery, SkillUsageWindow> {
   return async (period, filters, signal) => {
-    const params = new URLSearchParams({ marketplace, path, period, page: String(filters.page) });
-    if (filters.query.trim()) params.set('q', filters.query.trim());
-    if (filters.agent) params.set('agent', filters.agent);
-    if (filters.bundle) params.set('in_bundle', filters.bundle);
-    const outcome = skillOutcomes.find(({ label }) => label === filters.outcome);
-    if (outcome) params.set('calls', outcome.value);
+    const params = skillUsageParams({
+      marketplace,
+      path,
+      period,
+      page: String(filters.page),
+      q: filters.query.trim(),
+      agent: filters.agent,
+      in_bundle: filters.bundle,
+      calls: skillOutcomes.find(({ label }) => label === filters.outcome)?.value,
+    });
     const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
     if (result.error) return result.error.status;
     return {

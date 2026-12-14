@@ -8,13 +8,27 @@ Before writing any UI boilerplate, check this list. If a component already cover
 
 ## StatTile
 
-The Agents and Skills pages use `StatTile` for a metric with a breakdown. Pass a formatted `value`, a `label`, the `period` or scope and a `trailing` detail. The optional `icon` overrides the default for the metric. New labels default to the activity icon.
+**Import:** `import { StatTile } from '@runkora/components'`
+
+**When to use:** Show a dashboard metric with a breakdown, its reporting period and one related figure. The Agents and Skills pages use these tiles.
+
+```tsx
+interface StatTileProps {
+  label: string;
+  icon?: IconName;
+  value: string;
+  segments?: { label: string; value: number; text?: string }[];
+  children?: React.ReactNode;
+  period: string;
+  trailing: string;
+}
+```
+
+Pass a formatted `value`. The optional `icon` overrides the default for the metric. New labels default to the activity icon.
 
 Each entry in `segments` supplies a label and a numeric value for the proportional bar. Set `text` for a formatted count in the legend. Pass children to replace the bar and legend with a chart or controls.
 
 ```tsx
-import { StatTile } from '@runkora/components';
-
 <StatTile
   label="Completed runs"
   value="936"
@@ -24,7 +38,7 @@ import { StatTile } from '@runkora/components';
   ]}
   period="Last 7 days"
   trailing="93.6% success"
-/>;
+/>
 ```
 
 ---

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { workload, slug } from './bundle-usage-story-fixtures';
-import { pageSize } from '../../../_components/usage-types';
+import { pageSize } from '../../../_types/usage';
 
 describe('bundle usage windows', () => {
   it.each(['24h', '7d', '30d', '90d'] as const)(

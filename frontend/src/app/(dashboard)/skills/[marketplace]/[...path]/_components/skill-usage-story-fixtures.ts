@@ -1,6 +1,6 @@
 /** @tier 3 — Skill usage examples for the PDF skill in two bundles. */
 import { bundleFixture } from '../../../_components/bundle-story-fixtures';
-import { pageSize, type SkillUsageRun } from '../../../_components/usage-types';
+import { pageSize, type SkillUsageRun } from '../../../_types/usage';
 import type { MockRequest } from '@runkora/storybook/mock-api';
 import type { SkillUsageResponse } from '@runkora/shared/api';
 import { pdfSkill } from '../../../_components/skills-story-fixtures';
@@ -14,7 +14,7 @@ function example(
   title: string,
   agent: string,
   bundles: (typeof office)[],
-  calls: number | null,
+  calls: number | 'undelivered',
 ): SkillUsageRun {
   return {
     id,
@@ -26,8 +26,8 @@ function example(
     bundles: bundles.map((b) => b.name),
     name,
     marketplace,
-    commit: calls === null ? undefined : commit,
-    calls: calls ?? 0,
+    commit: calls === 'undelivered' ? undefined : commit,
+    calls: calls === 'undelivered' ? 0 : calls,
   };
 }
 const rows = [
@@ -35,7 +35,7 @@ const rows = [
   example('899998', 'Publish release notes', 'Release Bot', [office], 0),
   example('899997', 'Review specifications', 'Code Reviewer', [office, engineering], 1),
   example('899996', 'Review templates', 'Code Reviewer', [office], 0),
-  example('899995', 'Compile changes', 'Release Bot', [office], null),
+  example('899995', 'Compile changes', 'Release Bot', [office], 'undelivered'),
   example('899994', 'Check API documentation', 'Code Reviewer', [engineering], 0),
 ];
 
