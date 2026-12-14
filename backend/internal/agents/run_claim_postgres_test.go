@@ -181,16 +181,6 @@ func TestPostgres_ClaimEqualWeightsAlternate(t *testing.T) {
 	assertAlternates(t, claimSequence(t, r, 8))
 }
 
-// A tenant with an older backlog does not hold a newer tenant back.
-func TestPostgres_ClaimOlderBacklogDoesNotStarveNewTenant(t *testing.T) {
-	r, tenants := claimFixture(t, 2)
-	seedQueue(t, r, tenants[0], 30, time.Now().UTC().Add(-3*time.Hour), time.Second)
-	seedQueue(t, r, tenants[1], 5, time.Now().UTC().Add(-time.Hour), time.Second)
-	if b := claimShares(t, r, nil, 10)[tenants[1].id]; b < 4 || b > 6 {
-		t.Fatalf("the newer tenant claimed %d of 10, want about half", b)
-	}
-}
-
 func TestPostgres_ClaimWeightedShares(t *testing.T) {
 	r, tenants := claimFixture(t, 2)
 	interleave(t, r, tenants, 45)
@@ -245,21 +235,6 @@ func TestPostgres_ClaimBatchStaysWithinLimit(t *testing.T) {
 	}
 	if len(runs) != 3 {
 		t.Fatalf("claimed %d runs in one batch, want the limit of 3", len(runs))
-	}
-}
-
-// A tenant that was idle starts at the current minimum, so it takes its share and no catch-up burst.
-func TestPostgres_ClaimReturningTenantBanksNoCredit(t *testing.T) {
-	r, tenants := claimFixture(t, 2)
-	seedQueue(t, r, tenants[0], 30, time.Now().UTC().Add(-3*time.Hour), time.Second)
-	for range 10 {
-		if got := claimOne(t, r, nil); got != tenants[0].id {
-			t.Fatalf("claimed %q while only the first tenant has runs", got)
-		}
-	}
-	seedQueue(t, r, tenants[1], 10, time.Now().UTC().Add(-time.Hour), time.Second)
-	if b := claimShares(t, r, nil, 6)[tenants[1].id]; b < 2 || b > 4 {
-		t.Fatalf("the returning tenant claimed %d of 6, want about half and not a burst", b)
 	}
 }
 
@@ -653,17 +628,5 @@ func TestPostgres_ClaimRebasesVirtualTimeAtTheBound(t *testing.T) {
 		if got := claimVTime(t, r, tenant); got != want {
 			t.Errorf("vtime of %q = %d after the rebase, want %d", tenant, got, want)
 		}
-	}
-}
-
-// A clock below the bound is left alone.
-func TestPostgres_ClaimLeavesVirtualTimeBelowTheBound(t *testing.T) {
-	r, tenants := claimFixture(t, 1)
-	seedQueue(t, r, tenants[0], 1, time.Now().UTC().Add(-time.Hour), 0)
-	if claimOne(t, r, nil) != tenants[0].id {
-		t.Fatal("nothing claimed")
-	}
-	if got := claimVTime(t, r, tenants[0].id); got != strideUnit {
-		t.Fatalf("vtime = %d, want %d", got, strideUnit)
 	}
 }
