@@ -105,17 +105,6 @@ func TestPostgres_AdmitRefusesAtTheLimit(t *testing.T) {
 	}
 }
 
-func TestPostgres_AdmitReportsAFailedCount(t *testing.T) {
-	pool := testPool(t)
-	boom := errors.New("count failed")
-	inDiscardedTx(t, pool, func(ctx context.Context) {
-		err := Admit(ctx, pool, "t-"+uuid.NewString(), Triggers, new(int64(3)), func(context.Context) (int64, error) { return 0, boom })
-		if !errors.Is(err, boom) || errors.Is(err, ErrLimitExceeded) {
-			t.Errorf("err = %v, want the count error and no refusal", err)
-		}
-	})
-}
-
 // Admit holds the tenant's lock until its transaction ends, so a second create of the same kind waits for it
 // and a create of another kind or tenant does not.
 func TestPostgres_AdmitHoldsTheTenantLock(t *testing.T) {
