@@ -87,9 +87,9 @@ Weights and limits reach the query as `unnest` arrays built from the registry. A
 
 #### Release
 
-A claim charges the tenant at claim time. `ReleaseRunClaim` (`backend/internal/agents`) keeps its claim-token check and `not_before` delay and takes the weight of the run's tenant as a parameter, passed by the scheduler from the registry. The same statement subtracts the stride of that weight from `vtime` and clamps the result at V. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error.
+A claim charges the tenant at claim time. `ReleaseRunClaim` (`backend/internal/agents`) keeps its claim-token check and `not_before` delay and takes the weight of the run's tenant as a parameter, passed by the scheduler from the registry. The release takes the run's tenant row lock in a statement of its own, and a later statement subtracts the stride of that weight from `vtime` and clamps the result at V. The statements are split so the refund reads the clock V after any rebase that was waiting on the row has committed. One statement that waited on the row would clamp at a V from before the rebase. A weight change between claim and release makes the refund differ from the charge by the weight change, and the clamp to V bounds the error.
 
-A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents`). A tenant that cannot be placed ranks behind the tenants that can.
+A release after a placement wait, where no pod, agent total or tenant limit could take the run, keeps the charge instead (`ReleaseUnplacedRunClaim`, a new function in `backend/internal/agents/run_claim.go`). A tenant that cannot be placed ranks behind the tenants that can.
 
 #### Unplaced Charge Cap
 
@@ -167,6 +167,12 @@ The audit database held tenants with no limit and one limited tenant. The rerun 
 `idx_runs_tenant_claimed` removes a smaller cost. Without it the claimed pending leg of the in-flight count scanned a limited tenant's runs through `runs_trigger_delivery_key` and removed 50,020 rows by filter to find 50, at 6,223 buffers. With it the leg is an index only scan of 3 buffers. The stale-run reaper counts the same set through the same index. The claim time changed by less than 10 ms. The ranking sort dominates it. A partial index on `(tenant_id, created_at, id)` for unclaimed pending runs did not help: the audit measured 23 ms at 20,050 runs and 188 ms at 200,050 with it. The joins to `agent_types` and the live count sit between the scan and the window.
 
 At three replicas and a 1 Hz tick, a claim of 300 ms keeps the lock busy about 90 percent of the time. A claim that waits longer than the 2 second lock timeout skips its tick and is counted in `kora_agents_claim_skipped_total`.
+
+---
+
+## Amendment 1 (2026-12-12): Threshold events come from the usage reporter
+
+Decision 5 first had placement publish the `concurrent_runs` threshold events when a run start found the tenant at or past a level. The usage reporter publishes them instead, from the same count it reports. Placement publishes none.
 
 ---
 

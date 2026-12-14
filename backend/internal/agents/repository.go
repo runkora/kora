@@ -96,13 +96,15 @@ type RunRepository interface {
 	RecordSandboxDeleted(ctx context.Context, run Run) error
 	// ReapStaleRuns ends runs stuck in transient states for longer than
 	// staleDuration and returns them in their new state:
-	//   - failed:    runs transitioned pending|starting|active → failed
+	//   - failed:    runs transitioned pending|starting|active → failed. An unclaimed
+	//                pending run of a tenant at its concurrent run limit, with the limit
+	//                listed in tenants, waits for a slot and is not reaped.
 	//   - completed: runs transitioned idle → completed (idle timeout missed
 	//                due to a session-manager restart)
 	//
 	// An active run is ended after activeSilence with no events instead; zero, or a value
 	// above staleDuration, means staleDuration.
-	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error)
+	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration, tenants []TenantClaimConfig) ([]Run, error)
 
 	// ── Events ────────────────────────────────────────────────────────────────
 
