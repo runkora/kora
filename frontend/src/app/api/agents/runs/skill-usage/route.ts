@@ -25,5 +25,11 @@ export const GET = withAuth(async (req, session) => {
     for (const value of req.nextUrl.searchParams.getAll(field)) params.append(field, value);
   }
   const data = await fetchSkillUsage(session.accessToken, params, req.signal);
-  return NextResponse.json({ data: data ?? null });
+  if (!data) {
+    return NextResponse.json(
+      { code: 'upstream_error', message: 'The usage service returned no data.' },
+      { status: 502 },
+    );
+  }
+  return NextResponse.json({ data });
 });

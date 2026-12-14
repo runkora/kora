@@ -31,9 +31,11 @@ import { formatRate, usageCount } from '../../../_components/usage-format';
 import { ClampedList } from '@runkora/components';
 import type { SkillUsageTotals } from '@runkora/shared/api';
 import { APP_ROUTES } from '@runkora/lib/routing';
+import { HistoryError } from '../../../_components/history-error';
 import { useUsage } from '../../../_components/use-usage';
 import {
   pageSize,
+  skillOutcomes,
   type UsageLoader,
   type SkillHistoryQuery,
   type SkillUsageRun,
@@ -122,7 +124,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
         description="Ask your administrator for access to usage metrics and run history."
       />
     );
-  if (status !== null)
+  if (!data && status !== null)
     return (
       <Card>
         <CardHeader
@@ -153,6 +155,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
   const filter = filters[field];
   const focus = groups.find((entry) => entry.key === filter);
   const { matches, runs } = data;
+  const ready = !pending && status === null;
   return (
     <Stack gap="comfortable">
       <UsageSummary total={data.total} />
@@ -242,7 +245,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
         <CardHeader
           compact
           title={focus ? 'Runs · ' + focus.name : 'Run history'}
-          description={pending ? 'Loading…' : usageCount(matches, 'run')}
+          description={pending ? 'Loading…' : !ready ? undefined : usageCount(matches, 'run')}
           action={
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               <Stack style={{ width: 170 }}>
@@ -260,7 +263,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
               <InlineSelect
                 aria-label="Filter runs"
                 value={outcome}
-                options={options(['All runs', 'Used', 'No use recorded', 'Not delivered'])}
+                options={options(['All runs', ...skillOutcomes.map(({ label }) => label)])}
                 onValueChange={(v) => {
                   change({ outcome: v });
                 }}
@@ -290,6 +293,13 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
               </TableRow>
             </TableHeader>
             <TableBody>
+              {status !== null && (
+                <TableRow>
+                  <TableCell colSpan={4}>
+                    <HistoryError retry={retry} />
+                  </TableCell>
+                </TableRow>
+              )}
               {pending && (
                 <TableRow>
                   <TableCell colSpan={4}>
@@ -297,12 +307,12 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
                   </TableCell>
                 </TableRow>
               )}
-              {!pending && matches === 0 && (
+              {ready && matches === 0 && (
                 <TableRow>
                   <TableCell colSpan={4}>No runs match these filters.</TableCell>
                 </TableRow>
               )}
-              {!pending &&
+              {ready &&
                 runs.map((run) => (
                   <Fragment key={run.id}>
                     <TableRow data-selected={selected === run.id}>
@@ -362,7 +372,7 @@ export function SkillUsage({ load }: { load: UsageLoader<SkillHistoryQuery, Skil
             </TableBody>
           </Table>
         </TableRoot>
-        {!pending && matches > pageSize && (
+        {ready && matches > pageSize && (
           <Stack
             direction="horizontal"
             align="center"

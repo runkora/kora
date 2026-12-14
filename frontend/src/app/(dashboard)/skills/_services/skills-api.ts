@@ -9,12 +9,14 @@ import type {
   SkillsPage,
   UpdateBundleRequest,
 } from '@runkora/shared/api';
-import type {
-  HistoryQuery,
-  SkillHistoryQuery,
-  SkillUsageWindow,
-  UsageLoader,
-  UsageWindow,
+import {
+  invocationOptions,
+  skillOutcomes,
+  type HistoryQuery,
+  type SkillHistoryQuery,
+  type SkillUsageWindow,
+  type UsageLoader,
+  type UsageWindow,
 } from '../_components/usage-types';
 import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
 
@@ -84,16 +86,6 @@ export function deleteBundle(slug: string): Promise<FetchResult<null>> {
   return getData(ApiRoute.skillBundle.DELETE(slug), undefined, { method: 'DELETE' });
 }
 
-const callsFilter: Record<string, string> = {
-  'No invocations': 'none',
-  'One invocation': 'one',
-  'Multiple invocations': 'multiple',
-  'Repeated skill': 'repeated',
-  Used: 'used',
-  'No use recorded': 'unused',
-  'Not delivered': 'undelivered',
-};
-
 export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {
   return async (period, filters, signal) => {
     const params = new URLSearchParams({
@@ -106,7 +98,9 @@ export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow
     if (filters.query.trim()) params.set('q', filters.query.trim());
     for (const agent of filters.agents) params.append('agent', agent);
     for (const skill of filters.skills) params.append('skill', skill);
-    for (const option of filters.invocations) params.append('calls', callsFilter[option]!);
+    for (const { label, value } of invocationOptions) {
+      if (filters.invocations.includes(label)) params.append('calls', value);
+    }
     const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
     return result.error ? result.error.status : result.data;
   };
@@ -121,7 +115,8 @@ export function skillUsage(
     if (filters.query.trim()) params.set('q', filters.query.trim());
     if (filters.agent) params.set('agent', filters.agent);
     if (filters.bundle) params.set('in_bundle', filters.bundle);
-    if (filters.outcome !== 'All runs') params.set('calls', callsFilter[filters.outcome]!);
+    const outcome = skillOutcomes.find(({ label }) => label === filters.outcome);
+    if (outcome) params.set('calls', outcome.value);
     const result = await getData<SkillUsageResponse>(ApiRoute.runs.skillUsage(params), signal);
     if (result.error) return result.error.status;
     return {

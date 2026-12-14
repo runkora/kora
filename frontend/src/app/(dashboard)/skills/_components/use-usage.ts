@@ -16,7 +16,8 @@ export function useUsage<Query extends { query: string }, Data>(
     period: Period;
     filters: Query;
     attempt: number;
-    value: Data | number;
+    data: Data | null;
+    status: number | null;
   }>();
   const lastQuery = useRef('');
   useEffect(() => {
@@ -26,7 +27,18 @@ export function useUsage<Query extends { query: string }, Data>(
       void load(period, filters, controller.signal)
         .catch(() => 500)
         .then((value) => {
-          if (!controller.signal.aborted) setResponse({ load, period, filters, attempt, value });
+          if (controller.signal.aborted) return;
+          setResponse((previous) => {
+            const request = { load, period, filters, attempt };
+            if (typeof value !== 'number') return { ...request, data: value, status: null };
+            // Only the period summary is reusable. Never retain it after loss of access.
+            const retain =
+              value !== 401 &&
+              value !== 403 &&
+              previous?.load === load &&
+              previous.period === period;
+            return { ...request, data: retain ? previous.data : null, status: value };
+          });
         });
     }
     // Only typing waits. A cleared search, paging or a new filter loads immediately.
@@ -40,14 +52,12 @@ export function useUsage<Query extends { query: string }, Data>(
     request();
     return () => controller.abort();
   }, [load, period, filters, attempt]);
-  const result =
-    response?.load === load && response.period === period && response.attempt === attempt
-      ? response.value
-      : null;
+  const current = response?.load === load && response.period === period ? response : undefined;
+  const pending = current?.filters !== filters || current?.attempt !== attempt;
   return {
-    data: typeof result === 'number' ? null : result,
-    status: typeof result === 'number' ? result : null,
-    pending: response?.filters !== filters,
+    data: current?.data ?? null,
+    status: pending ? null : current.status,
+    pending,
     retry: () => retry((n) => n + 1),
   };
 }

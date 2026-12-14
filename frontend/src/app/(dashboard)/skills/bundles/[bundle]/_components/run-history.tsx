@@ -25,6 +25,7 @@ import {
   type RunFilters,
   type HistoryQuery,
 } from '../../../_components/usage-types';
+import { HistoryError } from '../../../_components/history-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 
 const started = new Intl.DateTimeFormat('en-GB', {
@@ -39,6 +40,7 @@ type Props = {
   data: UsageWindow;
   runHref?: RunHref;
   pending: boolean;
+  retry?: () => void;
   filters: HistoryQuery;
   onChange: (changes: Partial<HistoryQuery>) => void;
   onPage: (n: number) => void;
@@ -82,7 +84,7 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
   );
 }
 
-export function RunHistory({ data, pending, filters, onChange, onPage, runHref }: Props) {
+export function RunHistory({ data, pending, retry, filters, onChange, onPage, runHref }: Props) {
   const [open, setOpen] = useState('');
   const { page, query, sort, dir } = filters;
   function change(changes: Partial<HistoryQuery>) {
@@ -100,7 +102,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
   const choices = {
     agents: data.agents,
     skills: data.skills,
-    invocations: invocationOptions.map((name) => ({ key: name, name })),
+    invocations: invocationOptions.map(({ label: name }) => ({ key: name, name })),
   };
   function filter(field: keyof RunFilters): DataTableServerFilter {
     const values = choices[field].map(({ key, name }) => ({ label: name, value: key }));
@@ -190,9 +192,11 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
     <Stack gap="none">
       <DataTable
         noun="Run history"
-        data={pending ? [] : data.runs}
+        data={pending || retry ? [] : data.runs}
         bodyState={
-          pending ? (
+          retry ? (
+            <HistoryError retry={retry} />
+          ) : pending ? (
             <Stack role="status" aria-label="Loading run history" padding="comfortable">
               <Skeleton shape="block" size="xl" />
             </Stack>
@@ -219,7 +223,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           <Stack gap="none">
             <Text weight="emphasis">Run history</Text>
             <Text size="caption" color="muted">
-              {pending ? 'Loading…' : usageCount(data.matches, 'run')}
+              {pending ? 'Loading…' : retry ? null : usageCount(data.matches, 'run')}
             </Text>
           </Stack>
         }
@@ -261,7 +265,7 @@ export function RunHistory({ data, pending, filters, onChange, onPage, runHref }
           </Stack>
         }
       />
-      {!pending && data.matches > 0 && (
+      {!pending && !retry && data.matches > 0 && (
         <Stack
           direction="horizontal"
           justify="between"

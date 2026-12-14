@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 2 — Agent, run and skill metrics on the dashboard. */
+/** @tier 2 — Agent, run and skill metrics on the dashboard. Used by: agents, skills. */
 import {
   Card,
   CardContent,
@@ -14,17 +14,17 @@ import {
 } from '@runkora/hades';
 import type { IconName } from '@runkora/hades';
 
-const metricIcons = {
-  Agents: 'bot',
-  'Active runs': 'activity',
-  'Total runs': 'play',
-  'Completed runs': 'circle-check',
-  'Median duration': 'clock',
-  Tokens: 'zap',
-  Spend: 'dollar-sign',
-  'Bundle usage rate': 'activity',
-  'Skill invocations': 'zap',
-} satisfies Record<string, IconName>;
+const metricIcons = new Map<string, IconName>([
+  ['Agents', 'bot'],
+  ['Active runs', 'activity'],
+  ['Total runs', 'play'],
+  ['Completed runs', 'circle-check'],
+  ['Median duration', 'clock'],
+  ['Tokens', 'zap'],
+  ['Spend', 'dollar-sign'],
+  ['Bundle usage rate', 'activity'],
+  ['Skill invocations', 'zap'],
+]);
 
 interface TileSegment {
   label: string;
@@ -77,7 +77,8 @@ function SegmentLegend({ segments }: { segments: TileSegment[] }) {
 }
 
 interface StatTileProps {
-  label: keyof typeof metricIcons;
+  label: string;
+  icon?: IconName;
   value: string;
   segments?: TileSegment[];
   /** A custom body shown instead of the bar and legend, for a figure that is not a composition. */
@@ -91,6 +92,7 @@ interface StatTileProps {
 /** Every tile has the same four parts in the same places: figure, bar, legend, footer. */
 export function StatTile({
   label,
+  icon,
   value,
   segments = [],
   children,
@@ -103,7 +105,7 @@ export function StatTile({
         <Stack gap="cozy" align="stretch">
           <Stack direction="horizontal" align="center" justify="between">
             <Eyebrow>{label}</Eyebrow>
-            <Icon name={metricIcons[label]} size="xs" />
+            <Icon name={icon ?? metricIcons.get(label) ?? 'activity'} size="xs" />
           </Stack>
           <Heading variant="metric">{value}</Heading>
           {children ?? (

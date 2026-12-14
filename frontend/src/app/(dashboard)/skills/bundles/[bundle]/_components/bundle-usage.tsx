@@ -411,6 +411,7 @@ export function BundleUsage({
               data={data}
               filters={filters}
               pending={pending}
+              retry={status === null ? undefined : retry}
               runHref={runHref}
               onChange={updateHistory}
               onPage={(page) => {

@@ -39,6 +39,13 @@ describe('GET /api/agents/runs/skill-usage', () => {
     expect(await res.json()).toEqual({ data: { matches: 0, runs: [] } });
   });
 
+  it('returns a gateway error for an empty upstream response', async () => {
+    server.use(http.get(upstream, () => new HttpResponse(null, { status: 204 })));
+    const res = await get('bundle=review');
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: 'upstream_error' });
+  });
+
   it.each([400, 403, 500])('preserves an upstream %i on a skill query', async (status) => {
     const query = 'marketplace=team&path=skills%2Fpdf&in_bundle=review';
     const seen = vi.fn();

@@ -244,3 +244,75 @@ describe('Usage history refresh', () => {
     expect(await screen.findByText(caption)).toBeVisible();
   });
 });
+
+describe.each([
+  {
+    name: 'Bundle',
+    render: renderBundle,
+    metric: 'Bundle usage rate',
+    row: 'Run run-12',
+    role: 'row',
+  },
+  {
+    name: 'Skill',
+    render: renderSkill,
+    metric: 'Usage rate',
+    row: 'Review the contract',
+    role: 'button',
+  },
+])('$name history failures', ({ render, metric, row, role, name }) => {
+  async function searchWithFailure(status: number) {
+    respond();
+    render();
+    await open();
+    expect(await screen.findByRole(role, { name: row })).toBeVisible();
+    server.use(http.get(url, () => HttpResponse.json({ message: 'Failed' }, { status })));
+    const input = screen.getByRole('searchbox', { name: 'Find runs' });
+    await userEvent.type(input, 'run-12');
+  }
+
+  it('keeps the summary and filters while retrying a failed search without stale links', async () => {
+    await searchWithFailure(502);
+    expect(await screen.findByText('Couldn’t load run history.')).toBeVisible();
+    expect(screen.getAllByText(metric)[0]).toBeVisible();
+    expect(screen.getByRole('searchbox', { name: 'Find runs' })).toHaveValue('run-12');
+    expect(screen.queryByRole(role, { name: row })).toBeNull();
+    const requests = respond();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole(role, { name: row })).toBeVisible();
+    expect(requests[0]?.get('q')).toBe('run-12');
+  });
+
+  it.each([401, 403])('clears the summary and history on %i', async (status) => {
+    await searchWithFailure(status);
+    expect(
+      await screen.findByText(
+        status === 403 ? name + ' usage is restricted' : 'Couldn’t load usage',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(metric)).toBeNull();
+    expect(screen.queryByRole(role, { name: row })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Find runs' })).toBeNull();
+  });
+});
+
+it('shows zero for a tracked skill with no loads and distinguishes failed delivery', async () => {
+  const run = { ...data.runs[0]!, calls: 0 };
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        data: {
+          ...data,
+          total: { attached: 2, used: 0, calls: 0 },
+          matches: 2,
+          runs: [run, { ...run, id: 'run-13', title: 'Check terms', commit: undefined }],
+        },
+      }),
+    ),
+  );
+  renderSkill();
+  await open();
+  const history = within(await screen.findByRole('table', { name: 'Run history' }));
+  expect(history.getByText('No use recorded')).toBeVisible();
+  expect(history.getByText('Not delivered')).toBeVisible();
+});

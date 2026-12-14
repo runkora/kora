@@ -23,11 +23,17 @@ export const initialHistory: HistoryQuery = {
 };
 
 export const invocationOptions = [
-  'No invocations',
-  'One invocation',
-  'Multiple invocations',
-  'Repeated skill',
-];
+  { label: 'No invocations', value: 'none' },
+  { label: 'One invocation', value: 'one' },
+  { label: 'Multiple invocations', value: 'multiple' },
+  { label: 'Repeated skill', value: 'repeated' },
+] as const;
+
+export const skillOutcomes = [
+  { label: 'Used', value: 'used' },
+  { label: 'No use recorded', value: 'unused' },
+  { label: 'Not delivered', value: 'undelivered' },
+] as const;
 
 type UsageRun = SkillUsageResponse['runs'][number];
 export type UsageWindow = SkillUsageResponse;

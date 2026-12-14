@@ -43,9 +43,9 @@ function usageResponse(mode: Mode = 'empty') {
         dir: params.get('dir') === 'asc' ? 'asc' : 'desc',
         agents: params.getAll('agent'),
         skills: params.getAll('skill'),
-        invocations: invocationOptions.filter((_, i) =>
-          calls.includes(['none', 'one', 'multiple', 'repeated'][i]!),
-        ),
+        invocations: invocationOptions
+          .filter(({ value }) => calls.includes(value))
+          .map(({ label }) => label),
       }),
     };
   };
