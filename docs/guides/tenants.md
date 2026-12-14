@@ -122,7 +122,37 @@ The console shows the message. A declared resource over a limit reports the `Inv
 
 Concurrent creates cannot overshoot a limit. kora serializes them per tenant and limit. A limit that is unset applies no limit, and neither does a registry that cannot be read or has not loaded an entry for the tenant yet.
 
-To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers`, `limits/roles` or `limits/concurrent_sandboxes` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
+To see how close a tenant is, read the events. `GET /v1/events?type=tenant.limit.threshold_crossed.v1` lists each time the level of use rose to 50%, 80% or 100%, and the subject `limits/agents`, `limits/triggers`, `limits/roles`, `limits/concurrent_runs` or `limits/concurrent_sandboxes` names the limit. `tenant.limit.exceeded.v1` records a refused create, at most once a minute for each limit. kora reads use about every 15 seconds and records one event for the level it finds. An event can arrive that late, a use that jumps past several levels records one event, and a use that rises and falls between two reads records none. Use that falls records no event and climbs to the level again records it again.
+
+### Usage
+
+`status.usage` on the `KoraTenant` reports the tenant's use of each count limit it sets. Each entry holds `used`, `limit`, `level` and `updatedAt`. `level` is the highest of `0`, `50`, `80` and `100` that `used` has reached of `limit`. A limit of `0` reports level `100` and records no threshold event.
+
+```bash
+kubectl get koratenant example -o jsonpath='{.status.usage}' | jq
+```
+
+`kora-agents` is the only writer. Every 15 seconds it counts the use of each limit the tenant sets and writes the entry when the value, the limit or the level changes, and at least once a minute otherwise. It counts agents, runs and sandboxes from its own tables and pods, and reads the triggers from `kora-triggers` and the roles from `kora-policy-service`. A limit the tenant does not set has no entry, and an entry goes when the limit is removed from the spec. A tenant that sets no limit has no `usage`. If a count fails, the entry keeps its last value until the next pass.
+
+`requestsPerMinute` and `sandboxSize` have no usage and no threshold events. The inference gateway counts the request rate in one-minute windows in Redis and keeps no total to report, and `sandboxSize` is a size cap with no count. The usage API and the console show both as configured values.
+
+A tenant admin reads the same map with `GET /api/v1/tenant/usage`. The route needs `platform:limits:read`, and `platform-admin` holds it. The response also carries a `configured` object with the `requestsPerMinute` and `sandboxSize` values from the tenant's registry entry. A value the tenant does not set is left out.
+
+```json
+{
+  "usage": {
+    "agents": { "used": 8, "limit": 10, "level": 80, "updatedAt": "2026-12-07T10:15:00Z" }
+  },
+  "configured": {
+    "requestsPerMinute": 600,
+    "sandboxSize": { "cpu": "2", "memory": "4Gi" }
+  }
+}
+```
+
+The usage map is empty when the tenant sets no limit, `kora-agents` has not written its usage yet, or the tenant is not active. A suspended tenant keeps its last `status.usage`, and the endpoint does not serve it. The status can lag the tables by up to 15 seconds. The refusal of a create is the exact check.
+
+The `kora-agents` ClusterRole holds `patch` on `koratenants/status` for this. `kora-triggers` and `kora-policy-service` serve the counts at `/api/v1/internal/usage/triggers` and `/api/v1/internal/usage/roles`. Only `kora-agents` may call them, the edge does not route them, and each takes the tenant as the `tenant_id` query parameter.
 
 ### Request rate limit
 
@@ -172,7 +202,7 @@ kora-agents checks the registry every 30 seconds and re-renders the pool of a te
 
 `concurrentRuns` caps the runs the tenant has holding a pod at one time. A run holds a pod from `starting` until it ends. An `idle` run counts. A run over the limit is never refused. `StartRun` accepts it, it stays `pending`, and the claimer skips the tenant until a run ends and frees a place. Runs of other tenants are not held back. The per-agent `max_concurrent_runs` keeps its meaning and applies together with the tenant limit.
 
-kora checks the limit twice. The claim counts the tenant's live runs and its claimed runs that are still pending, and takes no more than the room that is left. Placement then counts again under the agent lock and a per-tenant lock, and returns the run to the queue if the tenant is at the limit. Two replicas cannot pass the limit together. The threshold events for `limits/concurrent_runs` record when a run starts.
+kora checks the limit twice. The claim counts the tenant's live runs and its claimed runs that are still pending, and takes no more than the room that is left. Placement then counts again under the agent lock and a per-tenant lock, and returns the run to the queue if the tenant is at the limit. Two replicas cannot pass the limit together. The usage reporter records the threshold events for `limits/concurrent_runs` on its next pass.
 
 `scheduling.weight` is the tenant's share of run claims, from `1` to `1000`. A tenant with weight `2` claims twice as often as one with weight `1` while both have runs waiting. The default is `1`. Each tenant has a counter, its virtual time. It rises by one stride for each run the tenant claims, a stride being `1,000,000,000` divided by the tenant's weight, and the claimer takes runs from the tenants with the lowest virtual time first. Shares hold across polls and replicas. A tenant that had no runs waiting starts at the lowest virtual time of the tenants that claim and does not catch up on the time it was idle. Inside a tenant, runs claim in the order they were created. A run that placement returns to the queue gives its stride back, and a claim that a dead replica left is released without a refund.
 
@@ -182,7 +212,7 @@ Each claim ranks every due pending run of every tenant under one lock. Past a fe
 
 The stale-run reaper fails an unclaimed pending run after the stale window. A pending unclaimed run of a tenant at its `concurrentRuns` limit is not reaped and stays queued until a place frees. The same holds for one minute after a claimed run of that tenant ends. Runs held by an agent's own `max_concurrent_runs`, runs of a tenant below its limit and runs of a tenant with no limit are reaped on the stale window.
 
-A change reaches the services in about a minute. The tenant's use of each limit is reported under `status.usage` on the `KoraTenant`. kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
+A change reaches the services in about a minute. The tenant's use of each count, run and sandbox limit is reported under `status.usage` on the `KoraTenant` (see [Usage](#usage)). kora records the event `tenant.limit.threshold_crossed.v1` when the level of use rises to 50%, 80% or 100% of a count, run or sandbox limit, and `tenant.limit.exceeded.v1` when a limit refuses an action. See the [events reference](../reference/events.md).
 
 ## Sharing an email domain
 

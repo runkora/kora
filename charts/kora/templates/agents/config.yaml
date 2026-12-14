@@ -67,6 +67,7 @@ cmd/kora-agents:
     identityServiceURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-identity") | toJson }}
     policyServiceURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-policy-service") | toJson }}
     inferenceGatewayURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-inference-gateway") | toJson }}
+    triggersURL: {{ include "kora.serviceURL" (dict "root" . "name" "kora-triggers") | toJson }}
     eventsURL: {{ printf "%s:8099" (include "kora.serviceURL" (dict "root" . "name" "kora-events")) | toJson }}
     skillsServiceURL: {{ printf "%s:8098" (include "kora.serviceURL" (dict "root" . "name" "kora-skills-service")) | toJson }}
   policy:
