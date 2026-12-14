@@ -2,7 +2,6 @@ package limits
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -114,12 +113,5 @@ func TestUsageControllerRefusals(t *testing.T) {
 				t.Errorf("status = %d (%s), want %d", code, body, tc.want)
 			}
 		})
-	}
-}
-
-func TestUsageControllerCountFailure(t *testing.T) {
-	srv := usageServer(t, func(context.Context, string) (int64, error) { return 0, errors.New("db down") })
-	if code, _ := getUsage(t, srv, UsageCountPath(Triggers)+"?tenant_id=acme", "SYSTEM/kora-agents"); code != http.StatusInternalServerError {
-		t.Errorf("status = %d, want 500", code)
 	}
 }

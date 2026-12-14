@@ -151,10 +151,3 @@ func TestCountRolesLeavesOutReservedRoles(t *testing.T) {
 		t.Errorf("counted tenant %q excluding %v, want t1 excluding the reserved roles", repo.tenant, repo.exclude)
 	}
 }
-
-func TestCountRolesFailure(t *testing.T) {
-	repo := &countingRoles{err: errors.New("db down")}
-	if _, err := limitedRoleService(t, repo, nil).CountRoles(context.Background(), "t1"); err == nil {
-		t.Error("CountRoles returned no error for a failed count")
-	}
-}

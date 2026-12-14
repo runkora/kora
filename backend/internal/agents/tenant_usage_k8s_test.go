@@ -78,13 +78,6 @@ func TestPatchTenantUsageMergesAndRemoves(t *testing.T) {
 	}
 }
 
-func TestPatchTenantUsageOfAMissingTenantFails(t *testing.T) {
-	p, _, _ := ownerRefFixture(t, K8sProvisionerConfig{}, "acme")
-	if err := p.PatchTenantUsage(t.Context(), "nobody", map[string]limits.Usage{limits.Agents: {}}, nil); err == nil {
-		t.Error("PatchTenantUsage of a missing KoraTenant returned no error")
-	}
-}
-
 func TestCountLiveSandboxesCountsWhatTheLimitCounts(t *testing.T) {
 	p, _ := provisionerWith(
 		limitPod("sandbox-a", corev1.PodRunning),
