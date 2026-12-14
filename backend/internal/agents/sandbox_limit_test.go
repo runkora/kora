@@ -523,12 +523,16 @@ func TestEnvironmentSizeCap_OmittedSizeFollowsTheClampedDefault(t *testing.T) {
 	}
 }
 
-// A cap above the install maximum leaves the install maximum as the refusal.
+// A cap above the install maximum leaves the install maximum as the refusal. The second request is above the
+// cap as well, so only the skip of a cap that is not below the install maximum keeps it from being a limit
+// refusal.
 func TestEnvironmentSizeCap_InstallMaximumStillApplies(t *testing.T) {
 	ctx := withTenantCtx(t.Context(), "t-1")
-	_, err := limitedEnvironmentService(declarative.SandboxSizeCap{Memory: "128Gi"}).CreateEnvironment(ctx, EnvironmentRequest{Name: "huge", Size: EnvironmentSize{Memory: "64Gi"}})
-	if !errors.Is(err, ErrInvalidEnvironment) || errors.Is(err, limits.ErrLimitExceeded) {
-		t.Fatalf("err = %v, want the install maximum's invalid environment", err)
+	for _, memory := range []string{"64Gi", "256Gi"} {
+		_, err := limitedEnvironmentService(declarative.SandboxSizeCap{Memory: "128Gi"}).CreateEnvironment(ctx, EnvironmentRequest{Name: "huge", Size: EnvironmentSize{Memory: memory}})
+		if !errors.Is(err, ErrInvalidEnvironment) || errors.Is(err, limits.ErrLimitExceeded) {
+			t.Errorf("%s: err = %v, want the install maximum's invalid environment", memory, err)
+		}
 	}
 }
 
