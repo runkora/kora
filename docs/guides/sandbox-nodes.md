@@ -44,6 +44,8 @@ agents:
 
 If the two placements differ and the workspace is not `ReadWriteMany`, the chart fails to render.
 
+A tenant can add its own node selector and tolerations in `placement` on its `KoraTenant`, and over `ReadWriteOnce` storage a sandbox takes the tolerations only. See [Limits, placement and scheduling](tenants.md#limits-placement-and-scheduling).
+
 ## Size sandboxes
 
 An [environment](create-an-environment.md) requests a sandbox size. `agents.environments.defaultSize` applies when an environment sets none, and `agents.environments.maxSize` caps what an environment can request. `maxSize` defaults to `defaultSize`. The `disk` value sizes the sandbox's local volume for its home directory, caches and installed tools.
@@ -87,6 +89,8 @@ agents:
       go:
         warm: true
 ```
+
+Image warmers run per tenant, on the nodes the tenant's placement selects. A tenant turns them off with `placement.warming.enabled: false` on its `KoraTenant`.
 
 ### Hold nodes open
 

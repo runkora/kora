@@ -872,3 +872,123 @@ func TestScalerCountsResizingPodFull(t *testing.T) {
 		t.Errorf("memory reads = %d, want none of the resizing pod", len(f.readLocked))
 	}
 }
+
+// A scale-up and a roll step each bind a pool pod, so each counts toward the pool size like a cold wake.
+// A tenant whose pool size is zero then keeps the replacements it needs.
+func TestScalerCountsBindDemandTowardThePool(t *testing.T) {
+	f := &scalerFake{t: t, counts: AgentRunCounts{Pending: 20}, pods: scaleTestPods(readyPods(2)), memory: fullPod}
+	s := newTestScaler(f)
+	s.cfg.TenantSetsPoolSize = func(string) bool { return true }
+	s.waits = map[string]int32{scaleTestNS: 0}
+	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.waits[scaleTestNS]; got != 1 {
+		t.Errorf("scale-up counted %d waits, want 1", got)
+	}
+
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	f = &scalerFake{t: t, pods: scaleTestPods(old), counts: AgentRunCounts{}, memory: fullPod}
+	s = newTestScaler(f)
+	s.cfg.TenantSetsPoolSize = func(string) bool { return true }
+	s.waits = map[string]int32{scaleTestNS: 0}
+	if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.waits[scaleTestNS]; got != 1 {
+		t.Errorf("roll step counted %d waits, want 1", got)
+	}
+}
+
+// A tenant whose placement sets no pool size is sized by cold wakes alone, as on an install with no placement:
+// a roll step or a scale-up adds no spare pool pod.
+func TestScalerCountsNoBindDemandWithoutAPoolSize(t *testing.T) {
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	for name, f := range map[string]*scalerFake{
+		"scale-up":  {t: t, counts: AgentRunCounts{Pending: 20}, pods: scaleTestPods(readyPods(2)), memory: fullPod},
+		"roll step": {t: t, pods: scaleTestPods(old), counts: AgentRunCounts{}, memory: fullPod},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newTestScaler(f)
+			s.waits = map[string]int32{scaleTestNS: 0}
+			if err := s.scale(context.Background(), scaleTestAgent); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.waits[scaleTestNS]; got != 0 {
+				t.Errorf("%s counted %d waits with no placement, want 0", name, got)
+			}
+			s.cfg.TenantSetsPoolSize = func(string) bool { return false }
+			s.noteBindDemand(scaleTestAgent, scaleTestNS, scaleInput{rolling: true})
+			if got := s.waits[scaleTestNS]; got != 0 {
+				t.Errorf("a tenant that sets no pool size counted %d waits, want 0", got)
+			}
+		})
+	}
+}
+
+// A tenant whose pool size is zero keeps its pool as it is when an agent's pass ends before the agent's bind
+// demand is counted: the agent lock wait timed out, or a deferred pod was replaced. A pool sized to zero then
+// would leave the agent's roll or scale-up with no pool pod to bind.
+func TestScalerLeavesThePoolWhenAnAgentIsNotCounted(t *testing.T) {
+	old := readyPods(2)
+	for i := range old {
+		old[i].Template = "t0"
+	}
+	deferred := readyPods(2)
+	deferred[1].DeferredSince = time.Now().Add(-time.Minute)
+	tests := []struct {
+		name string
+		f    *scalerFake
+	}{
+		{"lock wait timed out during a roll", &scalerFake{busy: true, pods: scaleTestPods(old), memory: fullPod}},
+		{"lock wait timed out during a scale-up", &scalerFake{busy: true, counts: AgentRunCounts{Pending: 20},
+			pods: scaleTestPods(readyPods(2)), memory: fullPod}},
+		{"deferred pod replaced", &scalerFake{counts: AgentRunCounts{Active: 1}, pods: scaleTestPods(deferred), memory: fullPod,
+			occupied: map[string]int{deferred[0].Name: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.f.t = t
+			tt.f.agents = []AgentType{scaleTestAgent}
+			s := newTestScaler(tt.f)
+			s.cfg.TenantSetsPoolSize = func(string) bool { return true }
+			s.pass(context.Background())
+			if got, ok := tt.f.sized[scaleTestNS]; ok {
+				t.Errorf("pool sized to %d, want it left as it is", got)
+			}
+		})
+	}
+}
+
+// A tenant with no pool size counts no bind demand, so an agent it has skipped leaves its pool sized by cold waits.
+func TestScalerSizesThePoolOfATenantWithNoPoolSize(t *testing.T) {
+	deferred := readyPods(2)
+	deferred[1].DeferredSince = time.Now().Add(-time.Minute)
+	tests := []struct {
+		name string
+		f    *scalerFake
+	}{
+		{"lock wait timed out", &scalerFake{busy: true, counts: AgentRunCounts{Pending: 20},
+			pods: scaleTestPods(readyPods(2)), memory: fullPod}},
+		{"deferred pod replaced", &scalerFake{counts: AgentRunCounts{Active: 1}, pods: scaleTestPods(deferred), memory: fullPod,
+			occupied: map[string]int{deferred[0].Name: 1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.f.t = t
+			tt.f.agents = []AgentType{scaleTestAgent}
+			s := newTestScaler(tt.f)
+			s.cfg.TenantSetsPoolSize = func(string) bool { return false }
+			s.pass(context.Background())
+			if _, ok := tt.f.sized[scaleTestNS]; !ok {
+				t.Error("pool not sized, want it sized as without a placement")
+			}
+		})
+	}
+}

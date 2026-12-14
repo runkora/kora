@@ -423,6 +423,28 @@ func bindCandidate(pod *corev1.Pod, template string) bool {
 	return pod.DeletionTimestamp == nil && podReady(pod) && (template == "" || pod.Annotations[poolTemplateAnnotation] == template)
 }
 
+// ApplyTenantPool reconciles the tenant's pool Deployment with the tenant's placement: the rendered
+// template and the replicas. It serves a tenant with no active agent, whose pool survives the last
+// agent and which the scaler therefore never sizes. A tenant with no pool is left without one. Until the pool
+// Deployment cache has synced, an absent Deployment may only be a cache that has not listed it yet, so the
+// call fails and the placement watcher retries rather than recording the tenant as applied.
+func (p *K8sProvisioner) ApplyTenantPool(ctx context.Context, tenantID, namespace string) error {
+	if !p.pool.Apps().V1().Deployments().Informer().HasSynced() {
+		return fmt.Errorf("%w: pool deployments of %s", errPoolCacheNotSynced, namespace)
+	}
+	_, err := p.pool.Apps().V1().Deployments().Lister().Deployments(namespace).Get(poolName)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read cached pool deployment of %s: %w", namespace, err)
+	}
+	if err = p.ensureTenantPool(ctx, tenantID, namespace, p.tenantOwnerRef(ctx, tenantID), true); err != nil {
+		return err
+	}
+	return p.SizePool(ctx, namespace, 0)
+}
+
 // noPoolPod is the bind error of a tenant pool with no pod to bind. An empty template means the cache holds
 // no pool Deployment for the tenant.
 func noPoolPod(namespace, template string) error {
@@ -432,8 +454,10 @@ func noPoolPod(namespace, template string) error {
 	return fmt.Errorf("%w in %s", errNoPoolPod, namespace)
 }
 
-// SizePool sets the tenant pool's replicas to agents.pool.size plus waits, the agents in the namespace with a
-// pending run and no bound pod (docs/adr/2026-11-22-agent-cold-tier.md, D5). A bound pod leaves the pool's
+// SizePool sets the tenant pool's replicas to the tenant's placement pool size, or agents.pool.size when the
+// tenant sets none, plus waits, the agents in the namespace with a
+// pending run and no bound pod (docs/adr/2026-11-22-agent-cold-tier.md, D5) and the agents that need a pool pod
+// for a roll step or a scale-up. A pool size of zero keeps no spare pods and still provides those. A bound pod leaves the pool's
 // ReplicaSet, which refills it, so the size counts only the pods the pool keeps. A pool already at that size
 // is left alone.
 func (p *K8sProvisioner) SizePool(ctx context.Context, namespace string, waits int32) error {
@@ -444,7 +468,7 @@ func (p *K8sProvisioner) SizePool(ctx context.Context, namespace string, waits i
 	if err != nil {
 		return fmt.Errorf("read cached pool deployment of %s: %w", namespace, err)
 	}
-	want := p.cfg.PoolSize + waits
+	want := p.tenantPlacement(dep.Labels[tenantLabel]).PoolSizeOr(p.cfg.PoolSize) + waits
 	if dep.Spec.Replicas != nil && *dep.Spec.Replicas == want {
 		return nil
 	}
