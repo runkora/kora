@@ -387,6 +387,10 @@ func (m *mockRepository) RunUsageTotals(_ context.Context, _ string, runIDs []st
 	return out, nil
 }
 
+func (m *mockRepository) ReadSkillUsage(_ context.Context, _ string, _ RunScope, _ SkillUsageQuery) (SkillUsage, error) {
+	return SkillUsage{}, nil
+}
+
 func (m *mockRepository) CountRunOutcomes(_ context.Context, _ string, scope RunScope, _, _ time.Time) (RunOutcomes, error) {
 	m.outcomesScope = scope
 	return RunOutcomes{}, nil

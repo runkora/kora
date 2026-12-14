@@ -169,3 +169,10 @@ func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillUsageScope(t *testing.T) {
+	got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/runs/skill-usage")
+	if !ok || got != "skills:read" {
+		t.Fatalf("skill usage requires skills:read, got %q", got)
+	}
+}
