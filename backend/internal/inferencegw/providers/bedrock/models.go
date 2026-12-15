@@ -234,7 +234,9 @@ func inferModalities(id string) (input, output []inferencegw.Modality) {
 // Rules:
 //   - No text in output -> no chat dialect (embedding, image-gen, reranker).
 //   - Text output + Anthropic model ID -> ["openai", "anthropic"].
-//   - Text output + non-Anthropic model ID -> ["openai"].
+//   - Text output + Mantle /openai/v1 model (GPT, Grok) -> ["responses"]; that
+//     path serves the Responses API only.
+//   - Text output + any other non-Anthropic model ID -> ["openai"].
 func computeDialects(canonicalID string, outputMods []inferencegw.Modality) []inferencegw.APIDialect {
 	hasTextOutput := slices.Contains(outputMods, inferencegw.ModalityText)
 	if !hasTextOutput {
@@ -242,6 +244,9 @@ func computeDialects(canonicalID string, outputMods []inferencegw.Modality) []in
 	}
 	if isAnthropicModel(canonicalID) {
 		return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}
+	}
+	if isMantleOpenAIV1Model(canonicalID) {
+		return []inferencegw.APIDialect{inferencegw.DialectResponses}
 	}
 	return []inferencegw.APIDialect{inferencegw.DialectOpenAI}
 }
