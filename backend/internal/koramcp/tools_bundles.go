@@ -23,6 +23,14 @@ func checkBundleSlug(slug string) error {
 
 // registerSkillBundleTools wires the tools that manage skill bundles.
 func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
+	registerBundleList(srv, b, jc)
+	registerBundleGet(srv, b, jc)
+	registerBundleCreate(srv, b, jc)
+	registerBundleUpdate(srv, b, jc)
+	registerBundleDelete(srv, b, jc)
+}
+
+func registerBundleList(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.list",
 		"List the tenant's skill bundles, one page at a time: slug, name, description, source and skill count, "+
 			"with the total. Page with offset and limit (default 20, at most 100). Read a bundle's skills with "+
@@ -38,7 +46,9 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 			}
 			return jsonResult(shaped, nil)
 		})
+}
 
+func registerBundleGet(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.get",
 		"Read one skill bundle by slug: its name, description, source and skills.",
 		func(ctx context.Context, a bundleSlugArgs) (*sdk.CallToolResult, error) {
@@ -47,7 +57,9 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 			}
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Skills, "/v1/bundles/{slug}", nil, a.Slug))
 		})
+}
 
+func registerBundleCreate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.create",
 		"Create a skill bundle. Each skill is a marketplace slug and a path, both from skills.list. "+
 			"Returns the created bundle.",
@@ -63,7 +75,9 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 			}
 			return jsonResult(jc.Post(ctx, caller(ctx), b.Skills, "/v1/bundles", a))
 		})
+}
 
+func registerBundleUpdate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.update",
 		"Update a skill bundle by slug. Only the fields you supply change. skills replaces the whole list "+
 			"(it cannot be empty: a bundle holds at least one skill); add_skills and remove_skills edit it and cannot be combined with skills. "+
@@ -84,7 +98,9 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 			body := updateBundleBody{Name: a.Name, Description: a.Description, Skills: a.Skills, AddSkills: a.AddSkills, RemoveSkills: a.RemoveSkills}
 			return jsonResult(jc.Patch(ctx, caller(ctx), b.Skills, "/v1/bundles/{slug}", body, a.Slug))
 		})
+}
 
+func registerBundleDelete(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.delete",
 		"Delete a skill bundle by slug. A bundle declared by a SkillBundle resource cannot be deleted here.",
 		func(ctx context.Context, a bundleSlugArgs) (*sdk.CallToolResult, error) {
