@@ -166,9 +166,11 @@ type acpRunner struct {
 	turnResult bool
 	lateResult bool
 	queue      []string
-	closing    bool
-	gone       bool
-	pending    map[string]*acpPending
+	// prefix leads the first prompt of a new session, then is cleared.
+	prefix  string
+	closing bool
+	gone    bool
+	pending map[string]*acpPending
 }
 
 func newACPRunner(cfg acpRunnerConfig) *acpRunner {
@@ -333,6 +335,7 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		r.warn("adapter does not advertise additional directories", nil)
 	}
 	sid := acp.SessionId(r.cfg.ResumeSessionID)
+	prefix := "" // a resumed thread already holds the system prompt in its history
 	switch {
 	case sid == "":
 		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
@@ -342,6 +345,9 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		}
 		if sid = res.SessionId; sid == "" {
 			return errACPNoSessionID
+		}
+		if p, ok := r.cfg.Profile.(acpPromptPrefixer); ok {
+			prefix = p.PromptPrefix()
 		}
 	case agentCaps.SessionCapabilities.Resume != nil:
 		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
@@ -376,6 +382,7 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	r.canClose = agentCaps.SessionCapabilities.Close != nil
 	r.steering, _ = steering["supported"].(bool)
 	r.ownTurns = sp.OwnTurns
+	r.prefix = prefix
 	r.mu.Unlock()
 	return nil
 }
@@ -401,6 +408,9 @@ func (r *acpRunner) handle(ctx context.Context, method string, params json.RawMe
 		return nil, acp.NewInvalidRequest(errACPRequestTooLarge.Error())
 	case acpSubagentMethod:
 		r.onSubagent(params)
+		return nil, nil
+	case acpSessionMessageMethod:
+		r.onSessionMessage(params)
 		return nil, nil
 	}
 	if strings.HasPrefix(method, "_") {
@@ -435,15 +445,47 @@ func (r *acpRunner) onUpdate(params json.RawMessage) {
 func (r *acpRunner) onSubagent(params json.RawMessage) {
 	var n struct {
 		Update struct {
-			SessionID   string `json:"sessionId"`
-			Description string `json:"description"`
+			SessionID string `json:"sessionId"`
 		} `json:"update"`
 	}
 	if json.Unmarshal(params, &n) != nil || n.Update.SessionID == "" {
 		return
 	}
-	view, result := codexSubagentView(n.Update.SessionID, n.Update.Description)
-	r.tr.subagent(n.Update.SessionID, view, result)
+	r.tr.subagent(n.Update.SessionID, codexSubagentView)
+}
+
+// onSessionMessage records the task of a spawn: the root's outgoing
+// session_message to a child. The child's view of the same message, the link-back
+// and messages between other sessions are ignored.
+func (r *acpRunner) onSessionMessage(params json.RawMessage) {
+	var n struct {
+		SessionID string `json:"sessionId"`
+		Update    struct {
+			Sender    string `json:"senderSessionId"`
+			Recipient string `json:"recipientSessionId"`
+			Content   []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	root := r.tr.rootSession()
+	if root == "" || n.SessionID != root || n.Update.Sender != root || !strings.Contains(n.Update.Recipient, ":subagent:") {
+		return
+	}
+	var parts []string
+	for _, c := range n.Update.Content {
+		if c.Type == "text" {
+			parts = append(parts, c.Text)
+		}
+	}
+	if len(parts) == 0 {
+		return
+	}
+	r.tr.spawnPrompt(n.Update.Recipient, strings.Join(parts, "\n"))
 }
 
 func (r *acpRunner) onAdapterMessage(msg acpAdapterMessage) {
@@ -726,9 +768,14 @@ func (r *acpRunner) runTurns(text string) {
 		r.mu.Lock()
 		sid := r.sessionID
 		r.answered, r.turnResult, r.lateResult = false, false, false
+		prompt := []acp.ContentBlock{acp.TextBlock(text)}
+		if r.prefix != "" {
+			prompt = []acp.ContentBlock{acp.TextBlock(r.prefix), prompt[0]}
+			r.prefix = ""
+		}
 		r.mu.Unlock()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
-			acp.PromptRequest{SessionId: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
+			acp.PromptRequest{SessionId: sid, Prompt: prompt})
 		r.mu.Lock()
 		gone := r.exited()
 		// The SDK has handled every message sent before the response. A turn end seen after it is late.

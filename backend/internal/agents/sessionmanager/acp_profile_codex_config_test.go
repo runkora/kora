@@ -45,3 +45,22 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 		t.Errorf("runtime env lacks the run id:\n%s", env)
 	}
 }
+
+// The agent's system prompt stays out of config.toml: Codex copies
+// developer_instructions into every spawned thread.
+func TestWriteCodexHome_SystemPromptNotInConfig(t *testing.T) {
+	p := testCodexProfile()
+	p.cfg.SystemPrompt = "SYS"
+	workDir := t.TempDir()
+	if _, err := p.Prepare(workDir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(workDir, ".codex", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if strings.Contains(got, "SYS") || !strings.Contains(got, sandboxToolInstructions) {
+		t.Errorf("config.toml = %s", got)
+	}
+}

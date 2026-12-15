@@ -151,3 +151,9 @@ func acpGatewayServers(gatewayURL string, names []string) []acp.McpServer {
 
 // acpDefaultErrorCode is the run_error code when the profile has no better one.
 const acpDefaultErrorCode = events.RunErrorRunnerError
+
+// acpPromptPrefixer is implemented by a profile whose harness takes the agent's
+// system prompt as a leading text block of the session's first prompt.
+type acpPromptPrefixer interface {
+	PromptPrefix() string
+}

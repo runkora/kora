@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,19 +51,22 @@ type acpTranslator struct {
 	tools     map[acpCallKey]*acpToolCall
 	skills    acpSkills
 	subagents map[string]bool // child sessions already recorded
-	root      string          // the run's session; empty until it is open
-	retries   int             // api_retry events this turn
-	messages  []acpAdapterMessage
-	replaying bool
-	emitFn    func(EventType, any)
-	classify  func(acpTurnEnd) acpTurnVerdict
-	hadText   bool // text_block recorded this turn
-	view      func(*acpToolCall, acp.ToolCallUpdate) acpToolView
-	now       func() time.Time
+	// pending holds spawn records until the task arrives; spawnOrder keeps their order.
+	pending    map[string]func(prompt string) (acpToolView, string)
+	spawnOrder []string
+	root       string // the run's session; empty until it is open
+	retries    int    // api_retry events this turn
+	messages   []acpAdapterMessage
+	replaying  bool
+	emitFn     func(EventType, any)
+	classify   func(acpTurnEnd) acpTurnVerdict
+	hadText    bool // text_block recorded this turn
+	view       func(*acpToolCall, acp.ToolCallUpdate) acpToolView
+	now        func() time.Time
 }
 
 func newACPTranslator(emit func(EventType, any), classify func(acpTurnEnd) acpTurnVerdict) *acpTranslator {
-	return &acpTranslator{tools: make(map[acpCallKey]*acpToolCall), subagents: make(map[string]bool), emitFn: emit, classify: classify, view: acpDefaultToolView, now: time.Now}
+	return &acpTranslator{tools: make(map[acpCallKey]*acpToolCall), subagents: make(map[string]bool), pending: make(map[string]func(string) (acpToolView, string)), emitFn: emit, classify: classify, view: acpDefaultToolView, now: time.Now}
 }
 
 // emit drops events while a session/load replays history already recorded.
@@ -114,6 +118,9 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 	case t.root != "" && session != t.root:
 		return false
 	}
+	if u.ToolCall != nil || u.ToolCallUpdate != nil {
+		t.flushSpawns() // a child's call never precedes its spawn
+	}
 	switch {
 	case parent != "" && (u.AgentMessageChunk != nil || u.AgentThoughtChunk != nil):
 	case u.AgentMessageChunk != nil:
@@ -153,16 +160,56 @@ func (t *acpTranslator) setRoot(session string) {
 	t.root = session
 }
 
-// subagent records a child session as a finished call keyed by its session id,
-// so the child's calls nest under it. A child is recorded once.
-func (t *acpTranslator) subagent(child string, view acpToolView, result string) {
+func (t *acpTranslator) rootSession() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.root
+}
+
+// subagent marks a child session as a subagent at once, so its calls nest and
+// its text stays out, and holds the spawn call it replaces, keyed by the child's
+// session id, until spawnPrompt, the next tool call or the end of the turn. A
+// child is recorded once. While a session replays nothing is held or emitted.
+func (t *acpTranslator) subagent(child string, view func(child, prompt string) (acpToolView, string)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.subagents[child] {
 		return
 	}
 	t.subagents[child] = true
-	t.recordToolUse(child, &acpToolCall{startedAt: t.now(), done: true}, view)
+	t.flushText() // the spawn ends the text block when announced, as a call would
+	if t.replaying {
+		return
+	}
+	t.pending[child] = func(prompt string) (acpToolView, string) { return view(child, prompt) }
+	t.spawnOrder = append(t.spawnOrder, child)
+}
+
+// spawnPrompt records a held spawn with the task it was given. The first task
+// per child wins; one for a child that is not held is ignored.
+func (t *acpTranslator) spawnPrompt(child, prompt string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.flushSpawn(child, prompt)
+}
+
+// flushSpawns records every held spawn with an empty prompt.
+func (t *acpTranslator) flushSpawns() {
+	for _, child := range t.spawnOrder {
+		t.flushSpawn(child, "")
+	}
+	t.spawnOrder = nil
+}
+
+func (t *acpTranslator) flushSpawn(child, prompt string) {
+	build, ok := t.pending[child]
+	if !ok {
+		return
+	}
+	delete(t.pending, child)
+	t.spawnOrder = slices.DeleteFunc(t.spawnOrder, func(c string) bool { return c == child })
+	view, result := build(prompt)
+	t.emitToolUse(child, &acpToolCall{startedAt: t.now(), done: true}, view)
 	t.emit(EventTypeToolResult, newToolResult(child, result, false, ""))
 }
 
@@ -257,15 +304,26 @@ func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 }
 
 func (t *acpTranslator) recordToolUse(id string, c *acpToolCall, view acpToolView) {
-	c.recorded, c.progressAt = true, t.now()
-	if c.parent == "" && t.text.wasTaken() {
+	if c.parent == "" {
+		t.flushText()
+	}
+	t.emitToolUse(id, c, view)
+}
+
+// flushText ends the reply's text block before a call of the run's own.
+func (t *acpTranslator) flushText() {
+	if t.text.wasTaken() {
 		t.hadText = true
 	}
-	if t.text.Len() > 0 && c.parent == "" {
+	if t.text.Len() > 0 {
 		t.emit(EventTypeTextBlock, TextBlockPayload{Content: t.text.String()})
 		t.text.Reset()
 		t.hadText = true
 	}
+}
+
+func (t *acpTranslator) emitToolUse(id string, c *acpToolCall, view acpToolView) {
+	c.recorded, c.progressAt = true, t.now()
 	input := json.RawMessage(`{}`)
 	if view.Input != nil {
 		if b, err := json.Marshal(view.Input); err == nil {
@@ -368,6 +426,7 @@ func (t *acpTranslator) pruneTools(cutShort bool) {
 func (t *acpTranslator) endTurn(stop acp.StopReason, rpcErr *acp.RequestError) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.flushSpawns()
 	turn := acpTurnEnd{StopReason: stop, RPCErr: rpcErr, Messages: t.messages, Text: t.text.String(), HadText: t.hadText || t.text.wasTaken()}
 	t.messages = nil
 	t.retries = 0
