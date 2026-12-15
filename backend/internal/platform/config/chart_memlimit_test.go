@@ -38,10 +38,10 @@ func renderedContainers(t *testing.T, out string) map[string]corev1.Container {
 	return containers
 }
 
-// Every Go container gets one GOMEMLIMIT at 90% of its memory limit: a
-// fractional limit, a plain byte count and a decimal suffix included. An
-// extraEnv GOMEMLIMIT replaces it. A zero limit or a form the helper does not
-// read sets none. The frontend runs Node and the ingress gateway runs Envoy.
+// Every Go container gets one GOMEMLIMIT at 90% of its memory limit, in any
+// quantity form: fractions, plain bytes, exponents, decimal and binary
+// suffixes. An extraEnv GOMEMLIMIT replaces it where the workload renders
+// extraEnv. A zero limit sets none. The frontend runs Node and the ingress gateway runs Envoy.
 func TestChartGoMemLimit(t *testing.T) {
 	out := renderChart(t, `sandboxMount:
   enabled: true
@@ -56,6 +56,12 @@ koraEvents:
   resources: {limits: {memory: "0"}}
 slackMcp:
   resources: {limits: {memory: "1e9"}}
+koraMcp:
+  resources: {limits: {memory: .5Gi}}
+inferenceGateway:
+  resources: {limits: {memory: 1Pi}}
+opaGateway:
+  extraEnv: [{name: GOMEMLIMIT, value: 1MiB}]
 `)
 	ninetyPercent := func(c corev1.Container) []string {
 		return []string{strconv.FormatInt(c.Resources.Limits.Memory().Value()*9/10, 10)}
@@ -64,15 +70,15 @@ slackMcp:
 		"kora-frontend/kora-frontend":                   func(corev1.Container) []string { return nil },
 		"kora-gateway/istio-proxy":                      func(corev1.Container) []string { return nil },
 		"kora-events/kora-events":                       func(corev1.Container) []string { return nil },
-		"kora-slack-mcp/kora-slack-mcp":                 func(corev1.Container) []string { return nil },
+		"kora-slack-mcp/kora-slack-mcp":                 func(corev1.Container) []string { return []string{"900000000"} },
+		"kora-mcp/kora-mcp":                             func(corev1.Container) []string { return []string{"483183820"} },
+		"kora-inference-gateway/kora-inference-gateway": func(corev1.Container) []string { return []string{"1013309916158361"} },
 		"kora-identity/kora-identity":                   func(corev1.Container) []string { return []string{"100MiB"} },
 		"kora-triggers/kora-triggers":                   func(corev1.Container) []string { return []string{"120795955"} },
 		"kora-policy-service/kora-policy-service":       func(corev1.Container) []string { return []string{"1449551462"} },
 		"kora-sandbox-mount/sandbox-mount":              func(corev1.Container) []string { return []string{"900000000"} },
 		"kora-agents/kora-agents":                       ninetyPercent,
 		"kora-egress-gateway/kora-egress-gateway":       ninetyPercent,
-		"kora-inference-gateway/kora-inference-gateway": ninetyPercent,
-		"kora-mcp/kora-mcp":                             ninetyPercent,
 		"kora-opa-gateway/opa":                          ninetyPercent,
 		"kora-operator/operator":                        ninetyPercent,
 		"kora-skills-service/kora-skills-service":       ninetyPercent,
@@ -101,5 +107,13 @@ slackMcp:
 		if _, ok := containers[name]; !ok {
 			t.Errorf("%s: expected container not rendered", name)
 		}
+	}
+}
+
+// A memory limit that is not a Kubernetes quantity fails the render and names the workload.
+func TestChartGoMemLimitRejectsUnreadableLimit(t *testing.T) {
+	out, err := helmTemplate(t, "policyService:\n  resources: {limits: {memory: 1.5.5Gi}}\n")
+	if err == nil || !strings.Contains(out, "policyService.resources.limits.memory") {
+		t.Errorf("render with an unreadable limit: err = %v, want an error naming the value\n%s", err, out)
 	}
 }

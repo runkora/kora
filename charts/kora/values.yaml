@@ -257,6 +257,7 @@ operator:
       memory: 128Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 512Mi
   nodeSelector: {}
   tolerations: []
@@ -286,6 +287,7 @@ operator:
           memory: 64Mi
         limits:
           cpu: 250m
+          # -- The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit.
           memory: 128Mi
     # -- Resources of each sidecar on a sandbox pod, set as both requests and
     # limits so the pod reserves what it can use. An environment's size is what
@@ -326,6 +328,7 @@ identityProxy:
       memory: 32Mi
     limits:
       cpu: 200m
+      # -- The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit.
       memory: 64Mi
 
 # Schema migration Job, run as a pre-install and pre-upgrade hook before any
@@ -347,6 +350,7 @@ migrate:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -377,6 +381,7 @@ identity:
       memory: 128Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -437,6 +442,7 @@ inferenceGateway:
       memory: 128Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -482,6 +488,7 @@ slackMcp:
       memory: 64Mi
     limits:
       cpu: 250m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 128Mi
   nodeSelector: {}
   tolerations: []
@@ -516,6 +523,7 @@ koraMcp:
       memory: 64Mi
     limits:
       cpu: 250m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 128Mi
   nodeSelector: {}
   tolerations: []
@@ -548,6 +556,7 @@ toolGateway:
       memory: 64Mi
     limits:
       cpu: 250m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 128Mi
   # Request-path proxy replicas. The publisher runs one.
   proxyReplicas: 1
@@ -642,6 +651,7 @@ agents:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -973,6 +983,7 @@ sandboxMount:
       cpu: 20m
       memory: 32Mi
     limits:
+      # -- The chart sets GOMEMLIMIT to 90% of this limit.
       memory: 128Mi
   # -- Added to the tolerations of agents.workloads.sandbox and
   # agents.workloads.sessionManager, which the agent always carries.
@@ -1010,6 +1021,7 @@ policyService:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 128Mi
   nodeSelector: {}
   tolerations: []
@@ -1051,6 +1063,7 @@ skillsService:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -1103,6 +1116,7 @@ triggers:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -1164,6 +1178,7 @@ koraEvents:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -1211,6 +1226,7 @@ egressGateway:
       memory: 64Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []
@@ -1261,6 +1277,7 @@ opaGateway:
       memory: 128Mi
     limits:
       cpu: 500m
+      # -- The chart sets GOMEMLIMIT to 90% of this limit.
       memory: 256Mi
   nodeSelector: {}
   tolerations: []

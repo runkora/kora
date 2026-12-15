@@ -104,7 +104,7 @@ policyService:
       logFormat: console
 ```
 
-A service with an unknown or mistyped key fails at startup and logs the key. Use a component's `extraEnv` for secrets only.
+A service with an unknown or mistyped key fails at startup and logs the key. Use a component's `extraEnv` for secrets and for `GOMEMLIMIT`. The chart sets `GOMEMLIMIT` to 90% of each Go container's memory limit, and a `GOMEMLIMIT` in `extraEnv` replaces it.
 
 ### Skill marketplaces
 
