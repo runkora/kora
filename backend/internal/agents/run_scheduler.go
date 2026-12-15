@@ -127,6 +127,11 @@ func (s *RunService) reclaimStale(ctx context.Context) {
 	}
 }
 
+// bundleRetryWindow is how long, from run creation, a skill bundle refusal is
+// retried before it fails the run. It covers the agent's grant reaching the
+// policy service.
+const bundleRetryWindow = 30 * time.Second
+
 func (s *RunService) startBudget() time.Duration {
 	if s.cfg.StartBudget > 0 {
 		return s.cfg.StartBudget
@@ -196,6 +201,15 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
 			s.recordAgentConfig(ctx, run.ID, landed.Record.Digest, landed.Record.Skills)
 		}
+	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden):
+		s.closeSession(ctx, target, run.ID)
+		// The agent's grant may not have reached the policy bundle yet.
+		if time.Since(run.CreatedAt) < bundleRetryWindow {
+			s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
+			return
+		}
+		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent may not use a skill bundle of this run.")
+		return
 	case isRetryableSessionError(err) || ctx.Err() != nil:
 		s.closeSession(ctx, target, run.ID)
 		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))

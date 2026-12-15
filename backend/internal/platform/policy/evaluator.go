@@ -13,6 +13,13 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/token"
 )
 
+// Refresher is implemented by an Evaluator that can fetch a tenant's bundle
+// ahead of its next poll. It is separate from Evaluator so mocks need not change.
+type Refresher interface {
+	// Refresh loads the tenant's current bundle. It is throttled per tenant.
+	Refresh(ctx context.Context, tenantID string) error
+}
+
 // Evaluator provides in-process OPA policy evaluation.
 // The OPA bundle is fetched from the policy-service in the background;
 // all Check and Query calls are pure in-process evaluation — no network hop.

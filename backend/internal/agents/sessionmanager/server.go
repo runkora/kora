@@ -448,7 +448,7 @@ func (c *Controller) prepareSkills(ctx context.Context, w http.ResponseWriter, r
 	// bundle the agent may not use fails the start.
 	err := c.skills.prepare(ctx, req.RunID, req.Skills)
 	if errors.Is(err, skillsclient.ErrBundleForbidden) {
-		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
+		apiErr := api.ForbiddenError(api.ErrCodeSkillBundleForbidden, "the agent may not use a skill bundle of the run", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return false
 	}

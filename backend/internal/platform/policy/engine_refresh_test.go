@@ -83,3 +83,57 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestEngineRefresh_LoadsChangeAndThrottles(t *testing.T) {
+	v1, v2 := testBundle(t, 1), testBundle(t, 2)
+	var body atomic.Pointer[[]byte]
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetches.Add(1)
+		_, _ = w.Write(*body.Load())
+	}))
+	t.Cleanup(srv.Close)
+	e := newEngine(srv.URL, time.Hour, logging.NewLoggerWithOutput(io.Discard))
+	ctx := context.Background()
+
+	body.Store(&v1)
+	if err := e.Refresh(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	first := e.bundles["t1"]
+	if first == nil || fetches.Load() != 1 {
+		t.Fatalf("bundle = %v, fetches = %d, want a bundle and 1 fetch", first, fetches.Load())
+	}
+
+	// Inside the throttle window nothing is fetched, even though the bundle changed.
+	body.Store(&v2)
+	if err := e.Refresh(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if fetches.Load() != 1 {
+		t.Fatalf("fetches = %d inside the throttle window, want 1", fetches.Load())
+	}
+
+	// After the window the changed bundle is loaded.
+	e.forceMu.Lock()
+	e.force["t1"].started = time.Now().Add(-2 * forceRefreshInterval)
+	e.forceMu.Unlock()
+	if err := e.Refresh(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if fetches.Load() != 2 || e.bundles["t1"] == first {
+		t.Errorf("fetches = %d, bundle replaced = %v, want 2 and true", fetches.Load(), e.bundles["t1"] != first)
+	}
+
+	// An unchanged bundle is fetched but not recompiled.
+	second := e.bundles["t1"]
+	e.forceMu.Lock()
+	e.force["t1"].started = time.Now().Add(-2 * forceRefreshInterval)
+	e.forceMu.Unlock()
+	if err := e.Refresh(ctx, "t1"); err != nil {
+		t.Fatal(err)
+	}
+	if fetches.Load() != 3 || e.bundles["t1"] != second {
+		t.Errorf("fetches = %d, recompiled = %v, want 3 and false", fetches.Load(), e.bundles["t1"] != second)
+	}
+}

@@ -72,6 +72,19 @@ type engine struct {
 	bundles        map[string]*tenantBundle // tenant_id → compiled bundle
 	bundleEndpoint string
 	pollInterval   time.Duration
+
+	forceMu sync.Mutex
+	force   map[string]*forcedRefresh // tenant_id → latest forced fetch
+}
+
+// forceRefreshInterval is the least time between forced fetches for a tenant.
+const forceRefreshInterval = time.Second
+
+// forcedRefresh is one forced fetch. Callers wait on done and read err.
+type forcedRefresh struct {
+	done    chan struct{}
+	err     error
+	started time.Time
 }
 
 func newEngine(bundleEndpoint string, pollInterval time.Duration, logger logging.Logger) *engine {
@@ -80,6 +93,43 @@ func newEngine(bundleEndpoint string, pollInterval time.Duration, logger logging
 		bundles:        make(map[string]*tenantBundle),
 		bundleEndpoint: bundleEndpoint,
 		pollInterval:   pollInterval,
+	}
+}
+
+// Refresh fetches the tenant's bundle now instead of at the next poll. At most
+// one fetch per tenant runs at a time, concurrent callers share it, and calls
+// within forceRefreshInterval of the last fetch reuse its result. Implements Refresher.
+func (e *engine) Refresh(ctx context.Context, tenantID string) error {
+	e.forceMu.Lock()
+	if e.force == nil {
+		e.force = make(map[string]*forcedRefresh)
+	}
+	f := e.force[tenantID]
+	if f == nil || (isDone(f.done) && time.Since(f.started) >= forceRefreshInterval) {
+		f = &forcedRefresh{done: make(chan struct{}), started: time.Now()}
+		e.force[tenantID] = f
+		go func() {
+			// Detached so one caller's cancellation does not fail the others.
+			_, f.err = e.loadBundle(context.WithoutCancel(ctx), tenantID)
+			close(f.done)
+		}()
+	}
+	e.forceMu.Unlock()
+
+	select {
+	case <-f.done:
+		return f.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func isDone(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
 	}
 }
 

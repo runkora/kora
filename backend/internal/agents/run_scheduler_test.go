@@ -340,6 +340,8 @@ func TestStartClaimed_SessionErrors(t *testing.T) {
 		{"refused", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, RunStatePending, 1},
 		{"503", &sessionmanager.StatusError{StatusCode: 503, Err: fmt.Errorf("%w: status 503", sessionmanager.ErrUnexpectedStatus)}, RunStatePending, 1},
 		{"400", &sessionmanager.StatusError{StatusCode: 400, Err: fmt.Errorf("%w: status 400", sessionmanager.ErrUnexpectedStatus)}, RunStateFailed, 1},
+		{"bundle refusal on a young run", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrSkillBundleForbidden)}, RunStatePending, 1},
+		{"plain 403", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrUnexpectedStatus)}, RunStateFailed, 1},
 		{"conflict", fmt.Errorf("%w: status 409", sessionmanager.ErrSessionConflict), RunStateActive, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -584,6 +586,35 @@ func TestStartClaimed_InitialMessageOutlivesAttemptDeadline(t *testing.T) {
 			}
 			if sm.sendMessageCalls != tc.wantCalls {
 				t.Errorf("send calls = %d, want %d", sm.sendMessageCalls, tc.wantCalls)
+			}
+		})
+	}
+}
+
+// A bundle refusal on a run older than the retry window fails it and names the cause.
+func TestStartClaimed_BundleRefusalAfterWindowFails(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		wantMsg string
+	}{
+		{"bundle", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrSkillBundleForbidden)}, "The agent may not use a skill bundle of this run."},
+		{"plain 403", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrUnexpectedStatus)}, "The agent pod refused the run."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo, _, sm := schedulerService(t)
+			f.run.sm = &scriptedSM{mockSMClient: sm, errs: []error{tc.err}}
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t1", AgentTypeID: "at-1", State: RunStatePending, CreatedAt: time.Now().Add(-bundleRetryWindow - time.Second)})
+			run, claimedAt := claimRun(repo, "run-1")
+
+			f.run.startClaimed(context.Background(), run, claimedAt)
+
+			if got := repo.runs["run-1"].State; got != RunStateFailed {
+				t.Fatalf("state = %s, want failed", got)
+			}
+			errs := runErrors(t, repo, "run-1")
+			if len(errs) != 1 || !strings.Contains(fmt.Sprint(errs[0]), tc.wantMsg) {
+				t.Errorf("run errors = %v, want %q", errs, tc.wantMsg)
 			}
 		})
 	}

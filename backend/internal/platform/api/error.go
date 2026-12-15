@@ -182,6 +182,10 @@ const (
 	// Use with ForbiddenError when authentication succeeded but authorization failed.
 	ErrCodeForbidden = "forbidden"
 
+	// ErrCodeSkillBundleForbidden indicates the agent may not use a skill bundle of the run.
+	// The grant may not have reached the policy bundle yet, so callers may retry shortly.
+	ErrCodeSkillBundleForbidden = "skill_bundle_forbidden"
+
 	// ErrCodeInvalidCredentials indicates the provided authentication credentials are incorrect.
 	// Use with UnauthorizedError for failed login attempts.
 	ErrCodeInvalidCredentials = "invalid_credentials" // #nosec G101 -- This is an error code constant, not a credential
