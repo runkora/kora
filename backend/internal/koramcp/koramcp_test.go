@@ -1623,7 +1623,6 @@ func TestSkillBundleToolsForwardMethodPathAndBody(t *testing.T) {
 		{"update name", "skills.bundles.update", map[string]any{"slug": "docs", "name": "New"}, "PATCH", "/v1/bundles/docs", `{"name":"New"}`},
 		{"update replace", "skills.bundles.update", map[string]any{"slug": "docs", "skills": []any{ref}},
 			"PATCH", "/v1/bundles/docs", `{"skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`},
-		{"update clear", "skills.bundles.update", map[string]any{"slug": "docs", "skills": []any{}}, "PATCH", "/v1/bundles/docs", `{"skills":[]}`},
 		{"update add remove", "skills.bundles.update", map[string]any{"slug": "docs", "add_skills": []any{ref}, "remove_skills": []any{ref}},
 			"PATCH", "/v1/bundles/docs",
 			`{"add_skills":[{"marketplace":"team-skills","path":"skills/pdf"}],"remove_skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`},
@@ -1638,7 +1637,7 @@ func TestSkillBundleToolsForwardMethodPathAndBody(t *testing.T) {
 			if gotMethod != tc.method || gotPath != tc.path {
 				t.Errorf("hit %s %s, want %s %s", gotMethod, gotPath, tc.method, tc.path)
 			}
-			if tc.body != "" && gotBody != tc.body {
+			if gotBody != tc.body {
 				t.Errorf("body = %s, want %s", gotBody, tc.body)
 			}
 			if gotAuth != "Bearer caller-abc" {
@@ -1661,6 +1660,12 @@ func TestSkillBundleToolsRefuseBadInputWithoutBackendCall(t *testing.T) {
 		{"skills.bundles.delete", map[string]any{"slug": ""}},
 		{"skills.bundles.create", map[string]any{"slug": "Bad", "name": "x"}},
 		{"skills.bundles.create", map[string]any{"slug": "ok"}},
+		{"skills.bundles.create", map[string]any{"slug": "ok", "name": "x", "skills": []any{}}},
+		{"skills.bundles.update", map[string]any{"slug": "ok"}},
+		{"skills.bundles.update", map[string]any{"slug": "ok", "add_skills": []any{}}},
+		{"skills.bundles.update", map[string]any{"slug": "ok", "skills": []any{}}},
+		{"skills.bundles.update", map[string]any{"slug": "ok", "skills": ref, "remove_skills": ref}},
+		{"skills.bundles.update", map[string]any{"slug": "ok", "skills": []any{}, "add_skills": ref}},
 		{"skills.bundles.update", map[string]any{"slug": "ok", "skills": ref, "add_skills": ref}},
 	} {
 		resp := call(tc.tool, tc.args)
@@ -1710,7 +1715,7 @@ func TestSkillBundleToolsForbiddenNamesTheResource(t *testing.T) {
 	}{
 		{"skills.bundles.list", map[string]any{}},
 		{"skills.bundles.get", map[string]any{"slug": "docs"}},
-		{"skills.bundles.create", map[string]any{"slug": "docs", "name": "Docs"}},
+		{"skills.bundles.create", map[string]any{"slug": "docs", "name": "Docs", "skills": []any{map[string]any{"marketplace": "m", "path": "p"}}}},
 		{"skills.bundles.update", map[string]any{"slug": "docs", "name": "x"}},
 		{"skills.bundles.delete", map[string]any{"slug": "docs"}},
 	} {
