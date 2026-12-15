@@ -123,7 +123,7 @@ The session-manager takes the collector from `OTEL_EXPORTER_OTLP_ENDPOINT` and `
 
 ## Amendment 2 (2026-12-15): Cumulative metrics
 
-The session-manager also sets `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` for Claude Code. Claude Code exports delta sums by default. Mimir rejects delta sums over OTLP. Claude Code documents the variable with `delta` and `cumulative` as its values ([Monitoring](https://code.claude.com/docs/en/monitoring-usage)). Codex and OpenCode receive no telemetry environment and are unchanged.
+The session-manager also sets `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` for Claude Code, whose default is `delta` ([Monitoring](https://code.claude.com/docs/en/monitoring-usage)). Mimir rejects delta sums over OTLP.
 
 ---
 
@@ -140,4 +140,4 @@ The session-manager also sets `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
 
 - [Claude Code monitoring: traces (beta)](https://code.claude.com/docs/en/monitoring-usage#traces-beta)
 
-**Last Updated:** 2026-09-18
+**Last Updated:** 2026-12-15 (Amendment 2: cumulative metrics)
