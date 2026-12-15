@@ -31,6 +31,7 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 	registerBundleDelete(srv, b, jc)
 }
 
+// registerBundleList wires skills.bundles.list.
 func registerBundleList(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.list",
 		"List the tenant's skill bundles, one page at a time: slug, name, source and skill count, "+
@@ -49,6 +50,7 @@ func registerBundleList(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 }
 
+// registerBundleGet wires skills.bundles.get.
 func registerBundleGet(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.get",
 		"Read one skill bundle by slug: its name, description, source and skills.",
@@ -60,6 +62,7 @@ func registerBundleGet(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 }
 
+// registerBundleCreate wires skills.bundles.create.
 func registerBundleCreate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.create",
 		"Create a skill bundle. Each skill is a marketplace slug and a path, both from skills.list. "+
@@ -78,6 +81,7 @@ func registerBundleCreate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 }
 
+// registerBundleUpdate wires skills.bundles.update.
 func registerBundleUpdate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.update",
 		"Update a skill bundle by slug. Only the fields you supply change. skills replaces the whole list "+
@@ -101,6 +105,7 @@ func registerBundleUpdate(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 }
 
+// registerBundleDelete wires skills.bundles.delete.
 func registerBundleDelete(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.delete",
 		"Delete a skill bundle by slug. A bundle declared by a SkillBundle resource cannot be deleted here.",
