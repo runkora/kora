@@ -2,6 +2,7 @@ package koramcp
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strconv"
 	"strings"
@@ -46,18 +47,28 @@ func registerSkillTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		"Read one skill: its metadata, the SKILL.md content and the list of its supporting files. "+
 			"Take marketplace and path from skills.list.",
 		func(ctx context.Context, a skillsGetArgs) (*sdk.CallToolResult, error) {
-			path := "/v1/marketplaces/" + url.PathEscape(a.Marketplace) + "/skills/" + escapeSegments(a.Path)
-			return jsonResult(jc.Get(ctx, caller(ctx), b.Skills, path, nil))
+			tmpl, params, err := skillGetRoute(a)
+			if err != nil {
+				return toolError(err), nil
+			}
+			return jsonResult(jc.Get(ctx, caller(ctx), b.Skills, tmpl, nil, params...))
 		})
 }
 
-// escapeSegments escapes each segment of a slash-separated path.
-func escapeSegments(p string) string {
-	parts := strings.Split(strings.Trim(p, "/"), "/")
-	for i, s := range parts {
-		parts[i] = url.PathEscape(s)
+// skillGetRoute builds the path template and params for one skill. Each path
+// segment is its own placeholder, so the client escapes it and the span carries
+// the template. Empty, "." and ".." segments are refused: a normalizing proxy
+// would otherwise resolve them out of the skills route.
+func skillGetRoute(a skillsGetArgs) (string, []string, error) {
+	segs := strings.Split(strings.Trim(a.Path, "/"), "/")
+	params := append([]string{a.Marketplace}, segs...)
+	for _, s := range params {
+		if s == "" || s == "." || s == ".." {
+			return "", nil, errors.New("marketplace and path must be non-empty and contain no empty, \".\" or \"..\" segments")
+		}
 	}
-	return strings.Join(parts, "/")
+	tmpl := "/v1/marketplaces/{marketplace}/skills" + strings.Repeat("/{segment}", len(segs))
+	return tmpl, params, nil
 }
 
 type skillsListArgs struct {

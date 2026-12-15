@@ -38,6 +38,7 @@ var sizeBudgets = []sizeBudget{
 	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
 	{tool: "skills.list", args: map[string]any{}, budget: 8_000},
+	{tool: "skills.get", args: map[string]any{"marketplace": "team-skills", "path": "skills/pdf"}, budget: 20_000},
 	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes - 1_000},
 }
 
@@ -109,6 +110,10 @@ func sizeBudgetBackend(t *testing.T) *httptest.Server {
 			v = agents[0]
 		case p == "/v1/marketplaces/skills":
 			v = fixtureSkillPage(10)
+		case strings.HasPrefix(p, "/v1/marketplaces/team-skills/skills/"):
+			v = map[string]any{"marketplace": "team-skills", "path": "skills/pdf", "name": "pdf",
+				"content": strings.Repeat("Read the PDF, then summarise it.\n", 300), // ~10 KB SKILL.md
+				"files":   []string{"scripts/extract.py", "reference.md"}}
 		case p == "/api/v1/runs":
 			v = map[string]any{"runs": runs, "next_cursor": nil}
 		case strings.HasSuffix(p, "/events"):

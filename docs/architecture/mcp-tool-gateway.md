@@ -35,6 +35,12 @@ Backends are MCP servers declared as `MCPServer` custom resources. The operator 
 - The `started_by_user` argument of `runs.list` keeps runs started from an integration by a user id, or by the caller for `me`.
 - The `sender_user` argument of `triggers.deliveries.list` keeps deliveries from a user id, or from the caller for `me`.
 
+`kora-mcp` reads skill Marketplaces and skills from `skills-service`:
+
+- `skills.marketplaces.list` lists the tenant's Marketplaces.
+- `skills.list` lists skills across Marketplaces, filtered by `marketplace` or `search` and paged with `offset` and `limit`.
+- `skills.get` returns one skill's metadata, its SKILL.md and its supporting files. It refuses empty, `.` and `..` path segments.
+
 ## ADRs
 
 [mcp-tool-gateway](../adr/2026-06-29-mcp-tool-gateway.md), [scope-gated-tool-exposure-via-mcp](../adr/2026-03-05-scope-gated-tool-exposure-via-mcp.md), [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md).

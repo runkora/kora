@@ -1518,6 +1518,25 @@ func TestSkillToolsForwardMethodPathAndQuery(t *testing.T) {
 	}
 }
 
+func TestSkillGetRouteRejectsDotSegments(t *testing.T) {
+	for _, a := range []skillsGetArgs{
+		{Marketplace: "m", Path: "../../../internal/v1/bundles"},
+		{Marketplace: "m", Path: "skills/./pdf"},
+		{Marketplace: "..", Path: "skills/pdf"},
+		{Marketplace: "", Path: "skills/pdf"},
+		{Marketplace: "m", Path: "skills//pdf"},
+		{Marketplace: "m", Path: ""},
+	} {
+		if _, _, err := skillGetRoute(a); err == nil {
+			t.Errorf("skillGetRoute(%+v) = nil error, want refusal", a)
+		}
+	}
+	tmpl, params, err := skillGetRoute(skillsGetArgs{Marketplace: "m", Path: "/skills/pdf/"})
+	if err != nil || tmpl != "/v1/marketplaces/{marketplace}/skills/{segment}/{segment}" || !reflect.DeepEqual(params, []string{"m", "skills", "pdf"}) {
+		t.Errorf("got %q %v %v", tmpl, params, err)
+	}
+}
+
 func TestSkillsGetForbiddenNamesTheResource(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
