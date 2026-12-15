@@ -264,12 +264,13 @@ func TestClaudeSubprocessTelemetryEnv(t *testing.T) {
 
 	env := withRunEnv(pod, claudeTelemetryEnv(context.Background(), "http://collector:4317", "grpc", "run-1", "tenant-1", "agent-1", "triage"))
 	want := map[string]string{
-		"OTEL_TRACES_EXPORTER":        "otlp",
-		"OTEL_METRICS_EXPORTER":       "otlp",
-		"OTEL_LOGS_EXPORTER":          "otlp",
-		"OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
-		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4317",
-		"OTEL_RESOURCE_ATTRIBUTES":    "kora.run.id=run-1,kora.tenant.id=tenant-1,kora.agent.id=agent-1,kora.agent.slug=triage",
+		"OTEL_TRACES_EXPORTER":                              "otlp",
+		"OTEL_METRICS_EXPORTER":                             "otlp",
+		"OTEL_LOGS_EXPORTER":                                "otlp",
+		"OTEL_EXPORTER_OTLP_PROTOCOL":                       "grpc",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":                       "http://collector:4317",
+		"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative",
+		"OTEL_RESOURCE_ATTRIBUTES":                          "kora.run.id=run-1,kora.tenant.id=tenant-1,kora.agent.id=agent-1,kora.agent.slug=triage",
 	}
 	if got := otelEnv(env); !maps.Equal(got, want) {
 		t.Errorf("Claude OTEL env = %v, want %v", got, want)
