@@ -2,6 +2,7 @@ package operator
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -352,6 +353,50 @@ func TestMutate_PinsSandboxSidecars(t *testing.T) {
 	}
 	if _, ok := agent.Annotations[podAnnotationProxyCPU]; ok {
 		t.Errorf("agent pod carries %s, want no istio-proxy pin", podAnnotationProxyCPU)
+	}
+}
+
+// Each Go sidecar gets GOMEMLIMIT at 90% of its final memory limit: the
+// configured one on an agent pod, the pinned one on a sandbox pod, none without a limit.
+func TestMutate_SidecarGoMemLimit(t *testing.T) {
+	m := testMutator()
+	m.Config.IdentityProxyResources = corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m")},
+	}
+	m.Config.OPAResources = corev1.ResourceRequirements{
+		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("128Mi")},
+	}
+	m.Config.SandboxSidecars = SandboxSidecars{
+		IdentityProxy: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")},
+		OPA:           corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")},
+	}
+	goMemLimits := func(pod *corev1.Pod) map[string][]string {
+		out := map[string][]string{}
+		for _, c := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
+			for _, e := range c.Env {
+				if e.Name == "GOMEMLIMIT" {
+					out[c.Name] = append(out[c.Name], e.Value)
+				}
+			}
+		}
+		return out
+	}
+
+	agent := sandboxLikePod()
+	agent.Labels = map[string]string{}
+	if err := m.mutate(agent, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := goMemLimits(agent), map[string][]string{containerOPA: {"120795955"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("agent pod GOMEMLIMIT = %v, want %v", got, want)
+	}
+
+	sandbox := sandboxLikePod()
+	if err := m.mutate(sandbox, "example", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := goMemLimits(sandbox), map[string][]string{containerIdentityProxy: {"60397977"}, containerOPA: {"241591910"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sandbox pod GOMEMLIMIT = %v, want %v", got, want)
 	}
 }
 

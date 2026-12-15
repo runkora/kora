@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
 	"github.com/runkora/kora/backend/internal/platform/probes"
@@ -282,6 +283,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 	if pod.Labels[podLabelRole] == podRoleSandbox {
 		m.pinSandboxSidecars(pod, &idProxy, &opa)
 	}
+	setGoMemLimit(&idProxy)
+	setGoMemLimit(&opa)
 	ensureNativeSidecar(&pod.Spec, idProxy)
 	ensureNativeSidecar(&pod.Spec, opa)
 	return nil
@@ -304,6 +307,16 @@ func (m *PodMutator) pinSandboxSidecars(pod *corev1.Pod, idProxy, opa *corev1.Co
 		pod.Annotations[podAnnotationProxyMemory] = mem.String()
 		pod.Annotations[podAnnotationProxyMemoryLimit] = mem.String()
 	}
+}
+
+// setGoMemLimit sets GOMEMLIMIT to 90% of a Go sidecar's memory limit, as the
+// chart does for its own containers. Go reads the CPU limit from the cgroup but not the memory limit.
+func setGoMemLimit(c *corev1.Container) {
+	limit, ok := c.Resources.Limits[corev1.ResourceMemory]
+	if !ok || limit.Value()*9/10 <= 0 {
+		return
+	}
+	c.Env = append(c.Env, corev1.EnvVar{Name: "GOMEMLIMIT", Value: strconv.FormatInt(limit.Value()*9/10, 10)})
 }
 
 func pinnedResources(l corev1.ResourceList) corev1.ResourceRequirements {
