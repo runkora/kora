@@ -151,7 +151,9 @@ func cutOff(ctx context.Context, err error) bool {
 }
 
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
-// cached bundle changed: an identical bundle is not recompiled.
+// cached bundle changed: an identical bundle is not recompiled. A poll sends
+// the held bundle's ETag, keeps the bundle on a 304, and keeps it under the
+// new ETag when a 200 carries the same bytes.
 func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) {
 	e.mu.RLock()
 	cached := e.bundles[tenantID]
