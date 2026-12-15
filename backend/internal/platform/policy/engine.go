@@ -127,8 +127,8 @@ func (e *engine) refreshAll(ctx context.Context) {
 // A poll cut off by shutdown is not a failure.
 func (e *engine) refresh(ctx context.Context, tenantID string) {
 	start := time.Now()
-	changed, err := e.loadOnce(ctx, tenantID)
-	if (!changed && err == nil) || ctx.Err() != nil {
+	changed, err := e.loadOnce(ctx, tenantID, e.loadBundle)
+	if (!changed && err == nil) || cutOff(ctx, err) {
 		return
 	}
 	e.SpanSince(ctx, loadBundleSpan, start, err, errBundleRefresh)
@@ -138,6 +138,12 @@ func (e *engine) refresh(ctx context.Context, tenantID string) {
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
+}
+
+// cutOff reports whether err is the caller's own context ending. A load that
+// finished, changed or failed, before shutdown still counts.
+func cutOff(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, ctx.Err())
 }
 
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
@@ -904,7 +910,7 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 	}
 
 	// Lazy load on first request for this tenant.
-	if _, err := e.loadOnce(ctx, tenantID); err != nil {
+	if _, err := e.loadOnce(ctx, tenantID, e.loadBundle); err != nil {
 		return nil, fmt.Errorf("no bundle loaded for tenant %s: %w", tenantID, err)
 	}
 	e.mu.RLock()
@@ -913,17 +919,23 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 	return tb, nil // nil means no grants configured — caller handles
 }
 
-// loadOnce runs loadBundle for a tenant once for all callers that ask at the
-// same time. Each caller waits until its own context ends, and the load runs on for the others.
-func (e *engine) loadOnce(ctx context.Context, tenantID string) (bool, error) {
+// loadOnce runs load for a tenant once for all callers that ask at the same
+// time. Each caller waits until its own context ends, and the load runs on for the others.
+// Callers pass loadBundle.
+func (e *engine) loadOnce(ctx context.Context, tenantID string, load func(context.Context, string) (bool, error)) (bool, error) {
 	done := e.loads.DoChan(tenantID, func() (changed any, err error) {
 		// DoChan re-panics a load's panic in a new goroutine, where nothing can recover it.
 		defer func() {
 			if r := recover(); r != nil {
-				err = fmt.Errorf("%w: tenant %s: %v\n%s", errBundleLoadPanic, tenantID, r, debug.Stack())
+				e.Logger().Error(ctx, "bundle load panicked",
+					logging.Field{Key: "tenant_id", Value: tenantID},
+					logging.Field{Key: "panic", Value: fmt.Sprint(r)},
+					logging.Field{Key: "stack", Value: string(debug.Stack())},
+				)
+				err = fmt.Errorf("%w: tenant %s: %v", errBundleLoadPanic, tenantID, r)
 			}
 		}()
-		return e.loadBundle(context.WithoutCancel(ctx), tenantID)
+		return load(context.WithoutCancel(ctx), tenantID)
 	})
 	select {
 	case <-ctx.Done():

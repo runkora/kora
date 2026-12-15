@@ -37,15 +37,21 @@ func (b *lockedBuffer) count(s string) int {
 }
 
 // Concurrent first checks for one tenant share one fetch and one compile, and
-// all get the same decision.
+// all get the same decision. A fetch holds until every caller has fetched or
+// 500 ms pass, so callers that do not join the load each fetch.
 func TestEvaluator_ConcurrentFirstChecksLoadOnce(t *testing.T) {
 	const callers = 20
 	bundles := parityBundles(t)
 	var fetches atomic.Int32
-	release := make(chan struct{})
+	allFetching := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fetches.Add(1)
-		<-release
+		if fetches.Add(1) == callers {
+			close(allFetching)
+		}
+		select {
+		case <-allFetching:
+		case <-time.After(500 * time.Millisecond):
+		}
 		_, _ = w.Write(bundles["t1"])
 	}))
 	t.Cleanup(srv.Close)
@@ -57,19 +63,15 @@ func TestEvaluator_ConcurrentFirstChecksLoadOnce(t *testing.T) {
 		ResourceType: "agents", PathSegments: []string{"types"}, Action: "read",
 	}
 	results := make([]policy.Result, callers)
-	var started, done sync.WaitGroup
+	var done sync.WaitGroup
 	for i := range callers {
-		started.Add(1)
 		done.Go(func() {
-			started.Done()
 			var err error
 			if results[i], err = ev.Check(context.Background(), in); err != nil {
 				t.Errorf("check %d: %v", i, err)
 			}
 		})
 	}
-	started.Wait()
-	close(release)
 	done.Wait()
 
 	if got := fetches.Load(); got != 1 {
