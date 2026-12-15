@@ -198,60 +198,67 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		denied, _ = grantsDoc["denied"].(bool)
 	}
 
-	q, err := prepareQueries(ctx, tenantID, &b, decisionQuery, scopesQuery, grantDetailQuery, roleDetailQuery,
-		budgetQuery, budgetCategoriesQuery, roleBudgetsQuery, allBudgetsQuery, tenantBudgetQuery)
+	tb := &tenantBundle{
+		loadedAt: time.Now().UTC(),
+		revision: revision,
+		digest:   sha256.Sum256(bundleBytes),
+		denied:   denied,
+	}
+	var decision rego.PreparedEvalQuery
+	err = prepareQueries(ctx, tenantID, &b, []queryTarget{
+		{decisionQuery, &decision},
+		{scopesQuery, &tb.scopesQuery},
+		{grantDetailQuery, &tb.grantDetailQuery},
+		{roleDetailQuery, &tb.roleDetailQuery},
+		{budgetQuery, &tb.budgetQuery},
+		{budgetCategoriesQuery, &tb.categoriesQuery},
+		{roleBudgetsQuery, &tb.roleBudgetsQuery},
+		{allBudgetsQuery, &tb.allBudgetsQuery},
+		{tenantBudgetQuery, &tb.tenantBudgetQuery},
+	})
 	if err != nil {
 		return err
 	}
+	tb.query = decision
 
 	// The new bundle replaces the old one whole, and the old store and compiler are released with it.
 	e.mu.Lock()
-	e.bundles[tenantID] = &tenantBundle{
-		query:             q[0],
-		scopesQuery:       q[1],
-		grantDetailQuery:  q[2],
-		roleDetailQuery:   q[3],
-		budgetQuery:       q[4],
-		categoriesQuery:   q[5],
-		roleBudgetsQuery:  q[6],
-		allBudgetsQuery:   q[7],
-		tenantBudgetQuery: q[8],
-		loadedAt:          time.Now().UTC(),
-		revision:          revision,
-		digest:            sha256.Sum256(bundleBytes),
-		denied:            denied,
-	}
+	e.bundles[tenantID] = tb
 	e.mu.Unlock()
 
 	return nil
 }
 
-// prepareQueries activates the bundle once into a new store and compiler and
-// prepares every query against them. A copy per query cost about 25 MiB per tenant.
-func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, queries ...string) ([]rego.PreparedEvalQuery, error) {
+// queryTarget is a query and the field its prepared form goes to.
+type queryTarget struct {
+	query string
+	dst   *rego.PreparedEvalQuery
+}
+
+// prepareQueries activates the bundle into a new store and compiler in one
+// write transaction, and prepares every query against that one store and compiler.
+func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, targets []queryTarget) error {
 	store := inmem.New()
 	// rego.New builds the same compiler when it is given none.
 	compiler := ast.NewCompiler().WithUseTypeCheckAnnotations(true)
 	txn, err := store.NewTransaction(ctx, storage.WriteParams)
 	if err != nil {
-		return nil, fmt.Errorf("open bundle transaction: %w", err)
+		return fmt.Errorf("open bundle transaction: %w", err)
 	}
-	prepared := make([]rego.PreparedEvalQuery, len(queries))
-	for i, query := range queries {
-		opts := []func(*rego.Rego){rego.Query(query), rego.Store(store), rego.Compiler(compiler), rego.Transaction(txn)}
+	for i, t := range targets {
+		opts := []func(*rego.Rego){rego.Query(t.query), rego.Store(store), rego.Compiler(compiler), rego.Transaction(txn)}
 		if i == 0 {
 			opts = append(opts, rego.ParsedBundle(name, b))
 		}
-		prepared[i], err = rego.New(opts...).PrepareForEval(ctx)
-		if err != nil {
+		if *t.dst, err = rego.New(opts...).PrepareForEval(ctx); err != nil {
 			store.Abort(ctx, txn)
-			return nil, fmt.Errorf("prepare query %q: %w", query, err)
+			return fmt.Errorf("prepare query %q: %w", t.query, err)
 		}
 	}
 	if err := store.Commit(ctx, txn); err != nil {
-		return nil, fmt.Errorf("commit bundle: %w", err)
+		return fmt.Errorf("commit bundle: %w", err)
 	}
-	return prepared, nil
+	return nil
 }
 
 // Delegation binding deny reasons. Static sentinels: they surface in span
