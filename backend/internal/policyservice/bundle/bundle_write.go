@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// writeBundle serves a compiled bundle as the gzip tarball OPA downloads.
-// api.JSON would encode the bytes, so the status is written directly here.
-// OPA sends the last ETag it loaded as If-None-Match; an unchanged bundle
-// answers 304 with no body, and OPA keeps the bundle it has.
+// writeBundle serves a compiled bundle as the gzip tarball OPA and the
+// in-process evaluators download. api.JSON would encode the bytes, so the status is written directly here.
+// A poller sends the last ETag it loaded as If-None-Match. An unchanged bundle
+// answers 304 with no body, and the poller keeps the bundle it has.
 func writeBundle(w http.ResponseWriter, r *http.Request, cached *CachedBundle) {
 	etag := fmt.Sprintf("%q", cached.Revision)
 	w.Header().Set("ETag", etag)

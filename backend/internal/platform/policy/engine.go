@@ -193,11 +193,18 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return false, fmt.Errorf("read bundle for tenant %s: %w", tenantID, err)
 	}
 
+	revision := resp.Header.Get("ETag")
 	if cached != nil && cached.digest == sha256.Sum256(bundleBytes) {
+		// The same bundle under a new ETag keeps its compiled queries and sends the new ETag from now on.
+		if cached.revision != revision {
+			renamed := *cached
+			renamed.revision = revision
+			e.mu.Lock()
+			e.bundles[tenantID] = &renamed
+			e.mu.Unlock()
+		}
 		return false, nil
 	}
-
-	revision := resp.Header.Get("ETag")
 
 	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision); err != nil {
 		return false, fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
