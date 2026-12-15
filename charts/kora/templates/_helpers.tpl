@@ -331,7 +331,7 @@ The runtime then collects harder near the limit instead of being OOM-killed.
 Go reads the CPU limit from the cgroup but not the memory limit.
 Reads every Kubernetes quantity form and fails the render on a limit it cannot
 read. Renders nothing without a memory limit or for a zero limit. A GOMEMLIMIT
-in the workload's extraEnv replaces this one, since an env name may appear once.
+in the workload's extraEnv replaces this one. An env name may appear once.
 Takes (dict "root" $ "name" "<values key>"), with "extraEnv" false for a workload that renders no extraEnv.
 */}}
 {{- define "kora.goMemLimitEnv" -}}
@@ -349,12 +349,16 @@ Takes (dict "root" $ "name" "<values key>"), with "extraEnv" false for a workloa
 {{- $bytes := 0.0 }}
 {{- if kindIs "string" $limit }}
 {{- $suffixes := "[eE][+-]?[0-9]+|Ki|Mi|Gi|Ti|Pi|Ei|n|u|m|k|M|G|T|P|E" }}
-{{- if not (regexMatch (printf "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(%s)?$" $suffixes) $limit) }}
+{{- if not (regexMatch (printf "^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(%s)?$" $suffixes) $limit) }}
 {{- fail (printf "%s.resources.limits.memory %q is not a Kubernetes quantity the chart can read for GOMEMLIMIT" .name $limit) }}
 {{- end }}
 {{- $suffix := regexFind (printf "(%s)$" $suffixes) $limit }}
 {{- if regexMatch "^[eE][+-]?[0-9]+$" $suffix }}
 {{- $bytes = float64 $limit }}
+{{- /* float64 reads an overflowing exponent as 0. */}}
+{{- if and (eq $bytes 0.0) (ne (trimSuffix $suffix $limit | float64) 0.0) (not (regexMatch "^[eE]-" $suffix)) }}
+{{- fail (printf "%s.resources.limits.memory %q is too large for GOMEMLIMIT" .name $limit) }}
+{{- end }}
 {{- else }}
 {{- $units := dict "" 1.0 "n" 1e-9 "u" 1e-6 "m" 1e-3 "k" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "Ei" 1152921504606846976.0 }}
 {{- $bytes = mulf (trimSuffix $suffix $limit | float64) (index $units $suffix) }}
@@ -362,7 +366,8 @@ Takes (dict "root" $ "name" "<values key>"), with "extraEnv" false for a workloa
 {{- else }}
 {{- $bytes = float64 $limit }}
 {{- end }}
-{{- $bytes = mulf $bytes 0.9 | floor }}
+{{- /* Kubernetes rounds a limit up to whole bytes. */}}
+{{- $bytes = mulf (ceil $bytes) 0.9 | floor }}
 {{- if ge $bytes 9.2e18 }}
 {{- fail (printf "%s.resources.limits.memory %v is too large for GOMEMLIMIT" .name $limit) }}
 {{- end }}

@@ -62,6 +62,8 @@ inferenceGateway:
   resources: {limits: {memory: 1Pi}}
 opaGateway:
   extraEnv: [{name: GOMEMLIMIT, value: 1MiB}]
+egressGateway:
+  resources: {limits: {memory: +1.1Gi}}
 `)
 	ninetyPercent := func(c corev1.Container) []string {
 		return []string{strconv.FormatInt(c.Resources.Limits.Memory().Value()*9/10, 10)}
@@ -78,7 +80,7 @@ opaGateway:
 		"kora-policy-service/kora-policy-service":       func(corev1.Container) []string { return []string{"1449551462"} },
 		"kora-sandbox-mount/sandbox-mount":              func(corev1.Container) []string { return []string{"900000000"} },
 		"kora-agents/kora-agents":                       ninetyPercent,
-		"kora-egress-gateway/kora-egress-gateway":       ninetyPercent,
+		"kora-egress-gateway/kora-egress-gateway":       func(corev1.Container) []string { return []string{"1063004406"} },
 		"kora-opa-gateway/opa":                          ninetyPercent,
 		"kora-operator/operator":                        ninetyPercent,
 		"kora-skills-service/kora-skills-service":       ninetyPercent,
@@ -110,10 +112,13 @@ opaGateway:
 	}
 }
 
-// A memory limit that is not a Kubernetes quantity fails the render and names the workload.
+// A memory limit that is not a Kubernetes quantity, or too large for
+// GOMEMLIMIT, fails the render and names the workload.
 func TestChartGoMemLimitRejectsUnreadableLimit(t *testing.T) {
-	out, err := helmTemplate(t, "policyService:\n  resources: {limits: {memory: 1.5.5Gi}}\n")
-	if err == nil || !strings.Contains(out, "policyService.resources.limits.memory") {
-		t.Errorf("render with an unreadable limit: err = %v, want an error naming the value\n%s", err, out)
+	for _, limit := range []string{"1.5.5Gi", `"1e400"`} {
+		out, err := helmTemplate(t, "policyService:\n  resources: {limits: {memory: "+limit+"}}\n")
+		if err == nil || !strings.Contains(out, "policyService.resources.limits.memory") {
+			t.Errorf("render with memory %s: err = %v, want an error naming the value\n%s", limit, err, out)
+		}
 	}
 }
