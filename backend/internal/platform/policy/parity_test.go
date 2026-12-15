@@ -2,6 +2,7 @@ package policy_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -139,7 +140,10 @@ func TestEvaluatorParity_SharedStore(t *testing.T) {
 	same := func(name string, a, b any) {
 		t.Helper()
 		if !reflect.DeepEqual(a, b) {
-			t.Errorf("%s: shared store %+v, store per query %+v", name, a, b)
+			// JSON follows the pointers some methods return, so the message shows values.
+			gotJSON, _ := json.Marshal(a)
+			wantJSON, _ := json.Marshal(b)
+			t.Errorf("%s: shared store %s, store per query %s", name, gotJSON, wantJSON)
 		}
 	}
 	for _, claims := range principals {
