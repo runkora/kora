@@ -124,10 +124,11 @@ func (e *engine) refreshAll(ctx context.Context) {
 }
 
 // refresh records a summary span only for a changed bundle or a failed poll.
+// A poll cut off by shutdown is not a failure.
 func (e *engine) refresh(ctx context.Context, tenantID string) {
 	start := time.Now()
 	changed, err := e.loadOnce(ctx, tenantID)
-	if !changed && err == nil {
+	if (!changed && err == nil) || ctx.Err() != nil {
 		return
 	}
 	e.SpanSince(ctx, loadBundleSpan, start, err, errBundleRefresh)

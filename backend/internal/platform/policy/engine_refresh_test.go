@@ -58,9 +58,12 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 		status     int
 		wantSpans  int
 		wantStatus codes.Code
+		// shutdown polls with a context that has already ended.
+		shutdown bool
 	}{
 		{name: "unchanged bundle records no span", body: v1, status: http.StatusOK, wantSpans: 0},
 		{name: "changed bundle records a span", body: v2, status: http.StatusOK, wantSpans: 1, wantStatus: codes.Unset},
+		{name: "poll cut off by shutdown records no span", body: v2, status: http.StatusInternalServerError, shutdown: true, wantSpans: 0},
 		{name: "failed poll records an error span", body: v2, status: http.StatusInternalServerError, wantSpans: 1, wantStatus: codes.Error},
 		{name: "evicting the bundle records a span", status: http.StatusNotFound, wantSpans: 1, wantStatus: codes.Unset},
 		{name: "evicted tenant is not polled again", status: http.StatusNotFound, wantSpans: 0},
@@ -71,7 +74,12 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 			status.Store(int32(tt.status))
 			before := len(recorder.Ended())
 
-			e.refreshAll(context.Background())
+			ctx, cancel := context.WithCancel(context.Background())
+			if tt.shutdown {
+				cancel()
+			}
+			e.refreshAll(ctx)
+			cancel()
 
 			spans := recorder.Ended()[before:]
 			if len(spans) != tt.wantSpans {
