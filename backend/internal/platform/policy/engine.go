@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/bundle"
+	"github.com/open-policy-agent/opa/v1/metrics"
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/open-policy-agent/opa/v1/storage"
 	"github.com/open-policy-agent/opa/v1/storage/inmem"
@@ -235,8 +237,8 @@ type queryTarget struct {
 	dst   *rego.PreparedEvalQuery
 }
 
-// prepareQueries activates the bundle into a new store and compiler in one
-// write transaction, and prepares every query against that one store and compiler.
+// prepareQueries activates the bundle into a new store and compiler, then
+// prepares every query against them. The queries keep no reference to the parsed bundle.
 func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, targets []queryTarget) error {
 	store := inmem.New()
 	// rego.New builds the same compiler when it is given none.
@@ -245,18 +247,23 @@ func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, targets 
 	if err != nil {
 		return fmt.Errorf("open bundle transaction: %w", err)
 	}
-	for i, t := range targets {
-		opts := []func(*rego.Rego){rego.Query(t.query), rego.Store(store), rego.Compiler(compiler), rego.Transaction(txn)}
-		if i == 0 {
-			opts = append(opts, rego.ParsedBundle(name, b))
-		}
-		if *t.dst, err = rego.New(opts...).PrepareForEval(ctx); err != nil {
-			store.Abort(ctx, txn)
+	// The same activation rego.ParsedBundle runs inside PrepareForEval.
+	err = bundle.Activate(&bundle.ActivateOpts{
+		Ctx: ctx, Store: store, Txn: txn, Metrics: metrics.New(),
+		Compiler: compiler.WithPathConflictsCheck(storage.NonEmpty(ctx, store, txn)),
+		Bundles:  map[string]*bundle.Bundle{name: b},
+	})
+	if err != nil {
+		store.Abort(ctx, txn)
+		return fmt.Errorf("activate bundle: %w", err)
+	}
+	if err = store.Commit(ctx, txn); err != nil {
+		return fmt.Errorf("commit bundle: %w", err)
+	}
+	for _, t := range targets {
+		if *t.dst, err = rego.New(rego.Query(t.query), rego.Store(store), rego.Compiler(compiler)).PrepareForEval(ctx); err != nil {
 			return fmt.Errorf("prepare query %q: %w", t.query, err)
 		}
-	}
-	if err := store.Commit(ctx, txn); err != nil {
-		return fmt.Errorf("commit bundle: %w", err)
 	}
 	return nil
 }
@@ -906,21 +913,26 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 }
 
 // loadOnce runs loadBundle for a tenant once for all callers that ask at the
-// same time. The load ignores the first caller's cancellation, since the others wait on it.
+// same time. Each caller waits until its own context ends, and the load runs on for the others.
 func (e *engine) loadOnce(ctx context.Context, tenantID string) (bool, error) {
-	changed, err, _ := e.loads.Do(tenantID, func() (changed any, err error) {
-		// singleflight re-panics where no handler can recover, which would end the process.
+	done := e.loads.DoChan(tenantID, func() (changed any, err error) {
+		// DoChan re-panics a load's panic in a new goroutine, where nothing can recover it.
 		defer func() {
 			if r := recover(); r != nil {
-				err = fmt.Errorf("%w: tenant %s: %v", errBundleLoadPanic, tenantID, r)
+				err = fmt.Errorf("%w: tenant %s: %v\n%s", errBundleLoadPanic, tenantID, r, debug.Stack())
 			}
 		}()
 		return e.loadBundle(context.WithoutCancel(ctx), tenantID)
 	})
-	if err != nil {
-		return false, err
+	select {
+	case <-ctx.Done():
+		return false, fmt.Errorf("wait for bundle of tenant %s: %w", tenantID, ctx.Err())
+	case res := <-done:
+		if res.Err != nil {
+			return false, res.Err
+		}
+		return res.Val.(bool), nil
 	}
-	return changed.(bool), nil
 }
 
 func evalResult(rs rego.ResultSet) Result {

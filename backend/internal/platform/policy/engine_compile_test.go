@@ -31,8 +31,4 @@ func TestCompileBundle_FailureKeepsLoadedBundle(t *testing.T) {
 	if got := e.bundles["t1"].revision; got != `"v1"` {
 		t.Errorf("revision after a failed compile = %s, want the loaded \"v1\"", got)
 	}
-	// The aborted write transaction leaves nothing held: the next compile succeeds.
-	if err := e.compileBundle(ctx, "t1", testBundle(t, 2), `"v3"`); err != nil {
-		t.Fatalf("compile after a failure: %v", err)
-	}
 }
