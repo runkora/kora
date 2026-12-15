@@ -47,7 +47,7 @@ spec:
             - "--log-format=json"
           securityContext:
             {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
-          {{- with include "kora.goMemLimitEnv" .Values.opaGateway.resources }}
+          {{- with include "kora.goMemLimitEnv" (dict "root" $ "name" "opaGateway") }}
           env:
             {{- . | nindent 12 }}
           {{- end }}

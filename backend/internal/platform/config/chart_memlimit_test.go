@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,37 +38,46 @@ func renderedContainers(t *testing.T, out string) map[string]corev1.Container {
 	return containers
 }
 
-// Every Go container gets GOMEMLIMIT at 90% of its memory limit. The frontend
-// runs Node and the ingress gateway runs Envoy, so they get none.
+// Every Go container gets one GOMEMLIMIT at 90% of its memory limit, a plain
+// byte count included. An extraEnv GOMEMLIMIT replaces it, and a zero limit
+// sets none. The frontend runs Node and the ingress gateway runs Envoy.
 func TestChartGoMemLimit(t *testing.T) {
-	out := renderChart(t, "sandboxMount:\n  enabled: true\n  resources:\n    limits:\n      memory: 1G\n")
-	notGo := map[string]bool{"kora-frontend/kora-frontend": true, "kora-gateway/istio-proxy": true}
+	out := renderChart(t, `sandboxMount:
+  enabled: true
+  resources: {limits: {memory: 1G}}
+triggers:
+  resources: {limits: {memory: 134217728}}
+identity:
+  extraEnv: [{name: GOMEMLIMIT, value: 100MiB}]
+koraEvents:
+  resources: {limits: {memory: "0"}}
+`)
+	fixed := map[string][]string{
+		"kora-frontend/kora-frontend": nil,
+		"kora-gateway/istio-proxy":    nil,
+		"kora-events/kora-events":     nil,
+		"kora-identity/kora-identity": {"100MiB"},
+		"kora-triggers/kora-triggers": {"120795955"},
+	}
 	checked := 0
 	for name, c := range renderedContainers(t, out) {
-		var got string
+		var got []string
 		for _, e := range c.Env {
 			if e.Name == "GOMEMLIMIT" {
-				got = e.Value
+				got = append(got, e.Value)
 			}
 		}
-		if notGo[name] {
-			if got != "" {
-				t.Errorf("%s: GOMEMLIMIT = %q, want none", name, got)
-			}
-			continue
+		want, ok := fixed[name]
+		if !ok {
+			want = []string{strconv.FormatInt(c.Resources.Limits.Memory().Value()*9/10, 10)}
 		}
-		limit := c.Resources.Limits.Memory()
-		if limit.IsZero() {
-			t.Errorf("%s: no memory limit", name)
-			continue
-		}
-		if want := strconv.FormatInt(limit.Value()*9/10, 10); got != want {
-			t.Errorf("%s: GOMEMLIMIT = %q, want %s (90%% of %s)", name, got, want, limit)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: GOMEMLIMIT = %q, want %q (limit %s)", name, got, want, c.Resources.Limits.Memory())
 		}
 		checked++
 	}
-	if checked < 16 {
-		t.Errorf("checked %d Go containers, want every Go workload of the chart", checked)
+	if checked < 18 {
+		t.Errorf("checked %d containers, want every workload of the chart", checked)
 	}
 }
 

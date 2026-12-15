@@ -50,7 +50,7 @@ spec:
             {{- include "kora.containerSecurityContext" (dict "readOnlyRootFilesystem" false) | nindent 12 }}
           env:
             {{- include "kora.telemetryEnv" (dict "root" $ "name" "skillsService") | nindent 12 }}
-            {{- include "kora.goMemLimitEnv" .Values.skillsService.resources | nindent 12 }}
+            {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "skillsService") | nindent 12 }}
             - name: SPIFFE_ENDPOINT_SOCKET
               value: "unix:///run/secrets/workload-spiffe-uds/socket"
             {{- include "kora.platformEnv" (dict "root" $ "name" "skillsService" "telemetry" true "keys" (list "DB_PASSWORD" "REDIS_PASSWORD")) | nindent 12 }}

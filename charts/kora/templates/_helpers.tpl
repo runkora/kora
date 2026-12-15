@@ -329,18 +329,33 @@ ServiceMonitors and the scrape NetworkPolicy render only then.
 GOMEMLIMIT at 90% of a Go container's memory limit, from its resources block.
 The runtime then collects harder near the limit instead of being OOM-killed.
 Go reads the CPU limit from the cgroup but not the memory limit.
-Renders nothing without a memory limit. Takes the container's resources.
+Renders nothing without a memory limit, or when the workload's extraEnv sets
+GOMEMLIMIT, since an env name may appear once.
+Takes (dict "root" $ "name" "<values key>").
 */}}
 {{- define "kora.goMemLimitEnv" -}}
-{{- with dig "limits" "memory" "" (. | default dict) | toString }}
-{{- if not (regexMatch "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$" .) }}
-{{- fail (printf "memory limit %q: use a whole number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix" .) }}
+{{- $values := index .root.Values .name }}
+{{- $limit := dig "resources" "limits" "memory" "" $values }}
+{{- if kindIs "float64" $limit }}
+{{- $limit = printf "%d" (int64 $limit) }}
+{{- end }}
+{{- $limit = toString $limit }}
+{{- range $values.extraEnv | default list }}
+{{- if eq .name "GOMEMLIMIT" }}
+{{- $limit = "" }}
+{{- end }}
+{{- end }}
+{{- if $limit }}
+{{- if not (regexMatch "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$" $limit) }}
+{{- fail (printf "%s memory limit %q: use a whole number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix" .name $limit) }}
 {{- end }}
 {{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 }}
-{{- $suffix := regexFind "[A-Za-z]+$" . }}
-{{- $bytes := mul (trimSuffix $suffix . | int64) (index $units $suffix) }}
+{{- $suffix := regexFind "[A-Za-z]+$" $limit }}
+{{- $bytes := div (mul (trimSuffix $suffix $limit | int64) (index $units $suffix) 9) 10 }}
+{{- if gt $bytes 0 }}
 - name: GOMEMLIMIT
-  value: {{ div (mul $bytes 9) 10 | quote }}
+  value: {{ $bytes | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 
