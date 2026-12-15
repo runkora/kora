@@ -168,11 +168,17 @@ func TestSkillsServiceRunPrefixPolicy(t *testing.T) {
 	}
 	op := func(r any, key string) []any {
 		to, _ := field(r, "to").([]any)
+		if len(to) == 0 {
+			t.Fatalf("rule %v has no to", r)
+		}
 		v, _ := field(to[0], "operation", key).([]any)
 		return v
 	}
 	src := func(r any, key string) []any {
 		from, _ := field(r, "from").([]any)
+		if len(from) == 0 {
+			t.Fatalf("rule %v has no from", r)
+		}
 		v, _ := field(from[0], "source", key).([]any)
 		return v
 	}
