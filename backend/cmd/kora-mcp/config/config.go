@@ -31,6 +31,7 @@ type Config struct {
 		Triggers    string `yaml:"triggers"`
 		ToolGateway string `yaml:"toolGateway"`
 		Events      string `yaml:"events"`
+		Skills      string `yaml:"skills"`
 	} `yaml:"backends"`
 
 	Observability struct {

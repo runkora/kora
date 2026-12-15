@@ -37,6 +37,7 @@ var sizeBudgets = []sizeBudget{
 	{tool: "agents.get", args: map[string]any{"agent_type_id": "at-1"}, budget: 15_000},
 	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
+	{tool: "skills.list", args: map[string]any{}, budget: 8_000},
 	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes - 1_000},
 }
 
@@ -66,6 +67,19 @@ func fixtureRun(i int) map[string]any {
 	}
 }
 
+// fixtureSkillPage is a full default page (skills-service defaults to 10).
+func fixtureSkillPage(n int) map[string]any {
+	skills := make([]map[string]any, n)
+	for i := range skills {
+		skills[i] = map[string]any{
+			"marketplace": "team-skills", "path": fmt.Sprintf("skills/skill-%d", i+1), "name": fmt.Sprintf("skill-%d", i+1),
+			"title": "A skill", "description": strings.Repeat("Does one thing well. ", 20), "version": "1.0.0",
+			"tags": []string{"docs", "pdf"}, "tools": []string{"Read", "Write", "Bash"}, "manualOnly": false,
+		}
+	}
+	return map[string]any{"skills": skills, "total": 120, "offset": 0, "limit": n}
+}
+
 func fixtureEvents(n int) []map[string]any {
 	out := make([]map[string]any, n)
 	for i := range out {
@@ -93,6 +107,8 @@ func sizeBudgetBackend(t *testing.T) *httptest.Server {
 			v = map[string]any{"agent_types": agents, "next_cursor": nil}
 		case strings.HasPrefix(p, "/api/v1/agent-types/"):
 			v = agents[0]
+		case p == "/v1/marketplaces/skills":
+			v = fixtureSkillPage(10)
 		case p == "/api/v1/runs":
 			v = map[string]any{"runs": runs, "next_cursor": nil}
 		case strings.HasSuffix(p, "/events"):
@@ -135,7 +151,7 @@ func checkResponse(b sizeBudget, isError bool, text string) string {
 func TestDefaultResponsesStayWithinSizeBudget(t *testing.T) {
 	backend := sizeBudgetBackend(t)
 	defer backend.Close()
-	srv := NewServer(Backends{Agents: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	srv := NewServer(Backends{Agents: backend.URL, Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
 	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
 	defer gw.Close()
 	call := mcpCaller(t, gw.URL)

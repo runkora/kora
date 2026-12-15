@@ -13,6 +13,7 @@ cmd/kora-mcp:
     triggers: {{ include "kora.serviceURL" (dict "root" . "name" "kora-triggers") | toJson }}
     toolGateway: {{ include "kora.serviceURL" (dict "root" . "name" "kora-tool-gateway") | toJson }}
     events: {{ printf "%s:8099" (include "kora.serviceURL" (dict "root" . "name" "kora-events")) | toJson }}
+    skills: {{ printf "%s:8098" (include "kora.serviceURL" (dict "root" . "name" "kora-skills-service")) | toJson }}
 {{ include "kora.observabilityConfigModule" . }}
 {{ include "kora.brandConfigModule" . }}
 {{- end }}

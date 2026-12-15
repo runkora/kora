@@ -36,6 +36,7 @@ type Backends struct {
 	Triggers    string
 	ToolGateway string
 	Events      string
+	Skills      string
 }
 
 // productNamer is the one brand method the server calls.
@@ -129,6 +130,7 @@ var accessNouns = map[string]string{
 	"events.":                  "platform events",
 	"integrations.":            "integrations",
 	"analytics.":               "usage analytics",
+	"skills.":                  "skills",
 }
 
 // noAccess is the tool result for a platform 403: a plain sentence naming the

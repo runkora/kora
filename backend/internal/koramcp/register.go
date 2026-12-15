@@ -21,4 +21,5 @@ func registerTools(srv *sdk.Server, b Backends, jc *korajson.Client, product str
 	registerEventTools(srv, b, jc)
 	registerIntegrationTools(srv, b, jc)
 	registerAnalyticsTools(srv, b, jc)
+	registerSkillTools(srv, b, jc)
 }
