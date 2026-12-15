@@ -1734,7 +1734,7 @@ func TestSkillBundleToolsForbiddenNamesTheResource(t *testing.T) {
 
 func TestShapeBundleList(t *testing.T) {
 	var bs []string
-	for i := 0; i < 130; i++ {
+	for i := range 130 {
 		bs = append(bs, fmt.Sprintf(`{"slug":"b%d","name":"B%d","description":"long","source":"api","skills":[{"name":"a"},{"name":"b"}]}`, i, i))
 	}
 	body := json.RawMessage(`{"bundles":[` + strings.Join(bs, ",") + `]}`)
