@@ -784,15 +784,55 @@ func TestMarshalResponsesEvent_MessageItemInOutputItemAdded(t *testing.T) {
 
 // ─── handleResponsesStream — immediate failure ────────────────────────────────
 
-// TestWriteResponsesSSE_ImmediateErrorStartsAtZero covers a provider that fails
-// before emitting anything. A Responses stream starts at sequence 0, so the
-// error event that is the stream's only event has to carry 0 rather than
-// skipping to 1.
-func TestWriteResponsesSSE_ImmediateErrorStartsAtZero(t *testing.T) {
+// TestWriteResponsesSSE_ImmediateErrorReturnsHTTPStatus covers a provider that
+// fails before emitting anything: the client gets the mapped HTTP status and
+// the provider's message, not a 200 stream.
+func TestWriteResponsesSSE_ImmediateErrorReturnsHTTPStatus(t *testing.T) {
 	t.Parallel()
 
 	events := make(chan ResponsesStreamResult, 1)
-	events <- ResponsesStreamResult{Err: ErrProviderError}
+	events <- ResponsesStreamResult{Err: &ConnectorError{
+		Provider:        ProviderBedrock,
+		Code:            "UNAUTHORIZED",
+		HTTPStatus:      401,
+		ProviderMessage: "Your subscription to the model is being set up",
+	}}
+	close(events)
+
+	c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+	w := httptest.NewRecorder()
+
+	c.writeResponsesSSE(context.Background(), w, events)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusServiceUnavailable)
+	}
+	if ct := w.Header().Get("Content-Type"); strings.Contains(ct, "event-stream") {
+		t.Errorf("Content-Type = %q, want a non-stream error response", ct)
+	}
+	if !strings.Contains(w.Body.String(), "Your subscription to the model is being set up") {
+		t.Errorf("body %q does not carry the provider message", w.Body.String())
+	}
+}
+
+// TestWriteResponsesSSE_MidStreamErrorEmitsErrorEvent covers a provider that
+// fails after the stream has started: an error event carrying the provider
+// message follows the forwarded events, with the next sequence number.
+func TestWriteResponsesSSE_MidStreamErrorEmitsErrorEvent(t *testing.T) {
+	t.Parallel()
+
+	var ev responses.ResponseStreamEventUnion
+	if err := json.Unmarshal([]byte(`{"type":"response.created","sequence_number":0}`), &ev); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ResponsesStreamResult, 2)
+	events <- ResponsesStreamResult{Event: ev}
+	events <- ResponsesStreamResult{Err: &ConnectorError{
+		Provider:        ProviderBedrock,
+		Code:            "UNAUTHORIZED",
+		HTTPStatus:      401,
+		ProviderMessage: "Your subscription to the model is being set up",
+	}}
 	close(events)
 
 	c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
@@ -801,21 +841,16 @@ func TestWriteResponsesSSE_ImmediateErrorStartsAtZero(t *testing.T) {
 	c.writeResponsesSSE(context.Background(), w, events)
 
 	body := w.Body.String()
-	_, data, found := strings.Cut(body, "data: ")
-	if !found {
-		t.Fatalf("no SSE data frame in %q", body)
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 for a started stream", w.Code)
 	}
-	var payload struct {
-		Type     string `json:"type"`
-		Sequence int64  `json:"sequence_number"`
+	if !strings.Contains(body, "event: error") {
+		t.Fatalf("no error event in %q", body)
 	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &payload); err != nil {
-		t.Fatalf("unmarshal error event: %v (frame %q)", err, data)
+	if !strings.Contains(body, "Your subscription to the model is being set up") {
+		t.Errorf("error event does not carry the provider message: %q", body)
 	}
-	if payload.Type != "error" {
-		t.Errorf("type = %q, want error", payload.Type)
-	}
-	if payload.Sequence != 0 {
-		t.Errorf("sequence_number = %d, want 0", payload.Sequence)
+	if !strings.Contains(body, `"sequence_number":1`) {
+		t.Errorf("error event should carry sequence 1: %q", body)
 	}
 }

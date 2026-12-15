@@ -3,6 +3,7 @@ package inferencegw
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -511,10 +512,34 @@ func (c *Controller) handleResponsesStream(
 	c.writeResponsesSSE(ctx, w, events)
 }
 
+// streamProviderError makes sure an error read off a provider stream maps to
+// the provider-error response carrying the provider's message. Connectors
+// send their *ConnectorError unwrapped, which would otherwise fall through to
+// the generic internal error and hide the message from the client.
+func streamProviderError(err error) error {
+	if errors.Is(err, ErrProviderError) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrProviderError, err)
+}
+
 // writeResponsesSSE forwards a Responses event channel to the client as SSE.
 // Split from handleResponsesStream so the wire output can be exercised from a
 // channel the test supplies.
 func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWriter, events <-chan ResponsesStreamResult) {
+	// Peek at the first event before committing to a 200 stream. A provider
+	// that fails before emitting anything is answered with the mapped HTTP
+	// status and error body, so the client sees the failure instead of a
+	// stream that drops.
+	first, hasFirst := <-events
+	if hasFirst && first.Err != nil {
+		c.logger.Error(ctx, "responses stream error",
+			logging.Field{Key: "error", Value: first.Err.Error()},
+		)
+		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(streamProviderError(first.Err)), first.Err)
+		return
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -544,12 +569,25 @@ func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWrite
 	// produce the stream's first event at sequence 0, which is where a
 	// Responses stream starts.
 	lastSeq := int64(-1)
-	for result := range events {
+	pending := hasFirst
+	next := func() (ResponsesStreamResult, bool) {
+		if pending {
+			pending = false
+			return first, true
+		}
+		r, ok := <-events
+		return r, ok
+	}
+	for {
+		result, ok := next()
+		if !ok {
+			break
+		}
 		if result.Err != nil {
 			c.logger.Error(ctx, "responses stream error",
 				logging.Field{Key: "error", Value: result.Err.Error()},
 			)
-			apiErr := inferenceErrorResponse(result.Err)
+			apiErr := inferenceErrorResponse(streamProviderError(result.Err))
 			// The Responses API "error" event is a flat object, not the
 			// chat-completions {"error":{...}} envelope; ai-sdk (OpenCode's
 			// runtime) validates streamed events against the Responses schema
