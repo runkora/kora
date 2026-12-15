@@ -21,6 +21,7 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
+	"golang.org/x/sync/singleflight"
 )
 
 // ErrBundleUnexpectedStatus is returned when the bundle endpoint responds
@@ -71,8 +72,10 @@ type tenantBundle struct {
 // caches a PreparedEvalQuery per tenant. All evaluation is in-process.
 type engine struct {
 	*httpclient.Base
-	mu             sync.RWMutex
-	bundles        map[string]*tenantBundle // tenant_id → compiled bundle
+	mu      sync.RWMutex
+	bundles map[string]*tenantBundle // tenant_id → compiled bundle
+	// loads joins concurrent loads of one tenant, so a cold start compiles each tenant once.
+	loads          singleflight.Group
 	bundleEndpoint string
 	pollInterval   time.Duration
 }
@@ -118,7 +121,7 @@ func (e *engine) refreshAll(ctx context.Context) {
 // refresh records a summary span only for a changed bundle or a failed poll.
 func (e *engine) refresh(ctx context.Context, tenantID string) {
 	start := time.Now()
-	changed, err := e.loadBundle(ctx, tenantID)
+	changed, err := e.loadOnce(ctx, tenantID)
 	if !changed && err == nil {
 		return
 	}
@@ -883,13 +886,25 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 	}
 
 	// Lazy load on first request for this tenant.
-	if _, err := e.loadBundle(ctx, tenantID); err != nil {
+	if _, err := e.loadOnce(ctx, tenantID); err != nil {
 		return nil, fmt.Errorf("no bundle loaded for tenant %s: %w", tenantID, err)
 	}
 	e.mu.RLock()
 	tb = e.bundles[tenantID]
 	e.mu.RUnlock()
 	return tb, nil // nil means no grants configured — caller handles
+}
+
+// loadOnce runs loadBundle for a tenant once for all callers that ask at the
+// same time. The load ignores the first caller's cancellation, since the others wait on it.
+func (e *engine) loadOnce(ctx context.Context, tenantID string) (bool, error) {
+	changed, err, _ := e.loads.Do(tenantID, func() (any, error) {
+		return e.loadBundle(context.WithoutCancel(ctx), tenantID)
+	})
+	if err != nil {
+		return false, err
+	}
+	return changed.(bool), nil
 }
 
 func evalResult(rs rego.ResultSet) Result {

@@ -1,0 +1,86 @@
+package policy_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/logging"
+	"github.com/runkora/kora/backend/internal/platform/policy"
+	"github.com/runkora/kora/backend/internal/platform/token"
+)
+
+// lockedBuffer collects log output written from several goroutines.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) count(s string) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Count(b.buf.String(), s)
+}
+
+// Concurrent first checks for one tenant share one fetch and one compile, and
+// all get the same decision.
+func TestEvaluator_ConcurrentFirstChecksLoadOnce(t *testing.T) {
+	const callers = 20
+	bundles := parityBundles(t)
+	var fetches atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetches.Add(1)
+		<-release
+		_, _ = w.Write(bundles["t1"])
+	}))
+	t.Cleanup(srv.Close)
+	logs := &lockedBuffer{}
+	ev := policy.NewEvaluator(srv.URL, time.Hour, logging.NewLoggerWithOutput(logs))
+
+	in := policy.CheckInput{
+		Claims:       parityClaims("t1", token.PrincipalTypeHuman, "user-1", nil),
+		ResourceType: "agents", PathSegments: []string{"types"}, Action: "read",
+	}
+	results := make([]policy.Result, callers)
+	var started, done sync.WaitGroup
+	for i := range callers {
+		started.Add(1)
+		done.Go(func() {
+			started.Done()
+			var err error
+			if results[i], err = ev.Check(context.Background(), in); err != nil {
+				t.Errorf("check %d: %v", i, err)
+			}
+		})
+	}
+	started.Wait()
+	// The first fetch holds until every caller has had time to ask for the tenant.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	done.Wait()
+
+	if got := fetches.Load(); got != 1 {
+		t.Errorf("fetches = %d, want 1", got)
+	}
+	if got := logs.count("bundle loaded"); got != 1 {
+		t.Errorf("compiles = %d, want 1", got)
+	}
+	for i, r := range results {
+		if r != results[0] || !r.Allow {
+			t.Errorf("check %d = %+v, want the allow every caller got: %+v", i, r, results[0])
+		}
+	}
+}
