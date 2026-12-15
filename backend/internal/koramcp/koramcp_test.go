@@ -1537,6 +1537,29 @@ func TestSkillGetRouteRejectsDotSegments(t *testing.T) {
 	}
 }
 
+func TestSkillsGetRefusesDotSegmentsWithoutBackendCall(t *testing.T) {
+	var hits int
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	resp := call("tools/call", map[string]any{"name": "skills.get", "arguments": map[string]any{"marketplace": "m", "path": "../../../internal/v1/bundles"}})
+	result, _ := resp["result"].(map[string]any)
+	if result["isError"] != true {
+		t.Errorf("result = %v, want an error result", result)
+	}
+	if hits != 0 {
+		t.Errorf("backend got %d requests, want none", hits)
+	}
+}
+
 func TestSkillsGetForbiddenNamesTheResource(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
