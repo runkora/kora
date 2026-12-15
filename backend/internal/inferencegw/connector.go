@@ -270,6 +270,7 @@ type ProviderModel struct {
 	// Only populated for models with CapabilityChat.
 	// ["openai"]             - OpenAI Chat Completions (POST /v1/chat/completions)
 	// ["openai","anthropic"] - both Chat Completions and Anthropic Messages API
+	// ["responses"]          - OpenAI Responses API only (POST /v1/responses)
 	Dialects []APIDialect
 
 	// Capabilities lists the endpoint families this model supports.

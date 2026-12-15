@@ -213,6 +213,7 @@ func TestComputeDialects(t *testing.T) {
 	}{
 		{"mantle gpt", "openai.gpt-6-sol", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
 		{"mantle gpt cross-region", "us.openai.gpt-6-2-sol", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
+		{"mantle grok", "xai.grok-4", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
 		{"gpt-oss", "openai.gpt-oss-120b-1:0", text, []inferencegw.APIDialect{inferencegw.DialectOpenAI}},
 		{"anthropic", "anthropic.claude-sonnet-4-5-20250929-v1:0", text, []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}},
 		{"no text output", "openai.gpt-6-sol", []inferencegw.Modality{inferencegw.ModalityEmbedding}, nil},
