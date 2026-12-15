@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1581,5 +1582,146 @@ func TestSkillsGetForbiddenNamesTheResource(t *testing.T) {
 	}
 	if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skills." {
 		t.Errorf("text = %q", text)
+	}
+}
+
+func bundleToolCaller(t *testing.T, h http.HandlerFunc) func(string, map[string]any) map[string]any {
+	t.Helper()
+	backend := httptest.NewServer(h)
+	t.Cleanup(backend.Close)
+	srv := NewServer(Backends{Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	t.Cleanup(gw.Close)
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+	return func(tool string, args map[string]any) map[string]any {
+		return call("tools/call", map[string]any{"name": tool, "arguments": args})
+	}
+}
+
+func TestSkillBundleToolsForwardMethodPathAndBody(t *testing.T) {
+	var gotMethod, gotPath, gotBody, gotAuth string
+	call := bundleToolCaller(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotMethod, gotPath, gotBody, gotAuth = r.Method, r.URL.Path, strings.TrimSpace(string(b)), r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	ref := map[string]any{"marketplace": "team-skills", "path": "skills/pdf"}
+	cases := []struct {
+		name   string
+		tool   string
+		args   map[string]any
+		method string
+		path   string
+		body   string
+	}{
+		{"list", "skills.bundles.list", map[string]any{}, "GET", "/v1/bundles", ""},
+		{"get", "skills.bundles.get", map[string]any{"slug": "docs"}, "GET", "/v1/bundles/docs", ""},
+		{"create", "skills.bundles.create", map[string]any{"slug": "docs", "name": "Docs", "description": "d", "skills": []any{ref}},
+			"POST", "/v1/bundles", `{"slug":"docs","name":"Docs","description":"d","skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`},
+		{"update name", "skills.bundles.update", map[string]any{"slug": "docs", "name": "New"}, "PATCH", "/v1/bundles/docs", `{"name":"New"}`},
+		{"update replace", "skills.bundles.update", map[string]any{"slug": "docs", "skills": []any{ref}},
+			"PATCH", "/v1/bundles/docs", `{"skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`},
+		{"update clear", "skills.bundles.update", map[string]any{"slug": "docs", "skills": []any{}}, "PATCH", "/v1/bundles/docs", `{"skills":[]}`},
+		{"update add remove", "skills.bundles.update", map[string]any{"slug": "docs", "add_skills": []any{ref}, "remove_skills": []any{ref}},
+			"PATCH", "/v1/bundles/docs",
+			`{"add_skills":[{"marketplace":"team-skills","path":"skills/pdf"}],"remove_skills":[{"marketplace":"team-skills","path":"skills/pdf"}]}`},
+		{"delete", "skills.bundles.delete", map[string]any{"slug": "docs"}, "DELETE", "/v1/bundles/docs", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := call(tc.tool, tc.args)
+			if r, _ := resp["result"].(map[string]any); r["isError"] == true {
+				t.Fatalf("result = %v", r)
+			}
+			if gotMethod != tc.method || gotPath != tc.path {
+				t.Errorf("hit %s %s, want %s %s", gotMethod, gotPath, tc.method, tc.path)
+			}
+			if tc.body != "" && gotBody != tc.body {
+				t.Errorf("body = %s, want %s", gotBody, tc.body)
+			}
+			if gotAuth != "Bearer caller-abc" {
+				t.Errorf("auth = %q", gotAuth)
+			}
+		})
+	}
+}
+
+func TestSkillBundleToolsRefuseBadInputWithoutBackendCall(t *testing.T) {
+	var hits int
+	call := bundleToolCaller(t, func(w http.ResponseWriter, _ *http.Request) { hits++ })
+	ref := []any{map[string]any{"marketplace": "m", "path": "p"}}
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"skills.bundles.get", map[string]any{"slug": ".."}},
+		{"skills.bundles.get", map[string]any{"slug": "a/b"}},
+		{"skills.bundles.delete", map[string]any{"slug": ""}},
+		{"skills.bundles.create", map[string]any{"slug": "Bad", "name": "x"}},
+		{"skills.bundles.create", map[string]any{"slug": "ok"}},
+		{"skills.bundles.update", map[string]any{"slug": "ok", "skills": ref, "add_skills": ref}},
+	} {
+		resp := call(tc.tool, tc.args)
+		if r, _ := resp["result"].(map[string]any); r["isError"] != true {
+			t.Errorf("%s %v: result = %v, want error", tc.tool, tc.args, r)
+		}
+	}
+	if hits != 0 {
+		t.Errorf("backend got %d requests, want none", hits)
+	}
+}
+
+func TestSkillBundleToolsDeclaredRefusalIsToolError(t *testing.T) {
+	call := bundleToolCaller(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"code":"managed_by_resource","message":"this item is managed by a declarative resource; change the resource instead"}`))
+	})
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"skills.bundles.update", map[string]any{"slug": "docs", "name": "x"}},
+		{"skills.bundles.delete", map[string]any{"slug": "docs"}},
+	} {
+		resp := call(tc.tool, tc.args)
+		result, _ := resp["result"].(map[string]any)
+		content := asSlice(result["content"])
+		if result["isError"] != true || len(content) != 1 {
+			t.Fatalf("%s: result = %v, want one error content", tc.tool, result)
+		}
+		if text, _ := content[0].(map[string]any)["text"].(string); !strings.Contains(text, "managed by a declarative resource") {
+			t.Errorf("%s: text = %q", tc.tool, text)
+		}
+	}
+}
+
+func TestSkillBundleToolsForbiddenNamesTheResource(t *testing.T) {
+	call := bundleToolCaller(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
+	})
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"skills.bundles.list", map[string]any{}},
+		{"skills.bundles.get", map[string]any{"slug": "docs"}},
+		{"skills.bundles.create", map[string]any{"slug": "docs", "name": "Docs"}},
+		{"skills.bundles.update", map[string]any{"slug": "docs", "name": "x"}},
+		{"skills.bundles.delete", map[string]any{"slug": "docs"}},
+	} {
+		resp := call(tc.tool, tc.args)
+		result, _ := resp["result"].(map[string]any)
+		content := asSlice(result["content"])
+		if result["isError"] != true || len(content) != 1 {
+			t.Fatalf("%s: result = %v, want one error content", tc.tool, result)
+		}
+		if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skills." {
+			t.Errorf("%s: text = %q", tc.tool, text)
+		}
 	}
 }
