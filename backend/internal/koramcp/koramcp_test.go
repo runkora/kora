@@ -3,6 +3,7 @@ package koramcp
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"github.com/runkora/kora/backend/internal/platform/brand"
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
 	"io"
@@ -1728,5 +1729,74 @@ func TestSkillBundleToolsForbiddenNamesTheResource(t *testing.T) {
 		if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skills." {
 			t.Errorf("%s: text = %q", tc.tool, text)
 		}
+	}
+}
+
+func TestShapeBundleList(t *testing.T) {
+	var bs []string
+	for i := 0; i < 130; i++ {
+		bs = append(bs, fmt.Sprintf(`{"slug":"b%d","name":"B%d","description":"long","source":"api","skills":[{"name":"a"},{"name":"b"}]}`, i, i))
+	}
+	body := json.RawMessage(`{"bundles":[` + strings.Join(bs, ",") + `]}`)
+	cases := []struct {
+		name            string
+		offset, limit   int
+		wantLen         int
+		wantLimit       int
+		wantErr         bool
+		raw             json.RawMessage
+		wantFailuresKey bool
+	}{
+		{name: "defaults", wantLen: 20, wantLimit: 20},
+		{name: "clamped", limit: 500, wantLen: 100, wantLimit: 100},
+		{name: "offset past end", offset: 200, limit: 5, wantLen: 0, wantLimit: 5},
+		{name: "partial last page", offset: 125, limit: 10, wantLen: 5, wantLimit: 10},
+		{name: "negative offset", offset: -1, wantErr: true},
+		{name: "negative limit", limit: -1, wantErr: true},
+		{name: "malformed", raw: json.RawMessage(`not json`), wantErr: true},
+		{name: "failures kept", raw: json.RawMessage(`{"bundles":[],"failures":[{"marketplace":"m"}]}`), wantLimit: 20, wantFailuresKey: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := body
+			if tc.raw != nil {
+				in = tc.raw
+			}
+			out, err := shapeBundleList(in, tc.offset, tc.limit)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("want error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(out, &got); err != nil {
+				t.Fatal(err)
+			}
+			var page []map[string]any
+			if err := json.Unmarshal(got["bundles"], &page); err != nil {
+				t.Fatal(err)
+			}
+			if len(page) != tc.wantLen {
+				t.Fatalf("page len = %d, want %d", len(page), tc.wantLen)
+			}
+			for _, b := range page {
+				if _, ok := b["description"]; ok {
+					t.Fatal("summary carries description")
+				}
+				if b["skill_count"] != float64(2) {
+					t.Fatalf("skill_count = %v", b["skill_count"])
+				}
+			}
+			if string(got["limit"]) != fmt.Sprint(tc.wantLimit) {
+				t.Fatalf("limit = %s, want %d", got["limit"], tc.wantLimit)
+			}
+			if _, ok := got["failures"]; ok != tc.wantFailuresKey {
+				t.Fatalf("failures present = %v, want %v", ok, tc.wantFailuresKey)
+			}
+		})
 	}
 }

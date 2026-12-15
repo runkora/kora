@@ -40,7 +40,7 @@ Backends are MCP servers declared as `MCPServer` custom resources. The operator 
 - `skills.marketplaces.list` lists the tenant's Marketplaces.
 - `skills.list` lists skills across Marketplaces, filtered by `marketplace` or `search` and paged with `offset` and `limit`.
 - `skills.get` returns one skill's metadata, its SKILL.md and its supporting files. It refuses empty, `.` and `..` path segments.
-- `skills.bundles.list` lists bundle summaries (slug, name, description, source, skill count) paged with `offset` and `limit`. `skills.bundles.get` returns one bundle with its skills.
+- `skills.bundles.list` lists bundle summaries (slug, name, source, skill count) with the total. `kora-mcp` fetches all bundles and pages them itself, unlike `skills.list`: `limit` defaults to 20 and is at most 100, and `offset` defaults to 0. `skills.bundles.get` returns one bundle with its skills.
 - `skills.bundles.create`, `skills.bundles.update` and `skills.bundles.delete` write bundles and need `skills:bundles:write`. A bundle holds at least one skill, so `create` and a `skills` replacement refuse an empty list. `skills-service` refuses changes to a bundle declared by a `SkillBundle` resource, and the tool returns that error.
 
 ## ADRs

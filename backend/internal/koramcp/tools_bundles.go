@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -32,7 +33,7 @@ func registerSkillBundleTools(srv *sdk.Server, b Backends, jc *korajson.Client) 
 
 func registerBundleList(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.bundles.list",
-		"List the tenant's skill bundles, one page at a time: slug, name, description, source and skill count, "+
+		"List the tenant's skill bundles, one page at a time: slug, name, source and skill count, "+
 			"with the total. Page with offset and limit (default 20, at most 100). Read a bundle's skills with "+
 			"skills.bundles.get.",
 		func(ctx context.Context, a bundlesListArgs) (*sdk.CallToolResult, error) {
@@ -156,7 +157,8 @@ const (
 )
 
 // shapeBundleList turns the unpaged /v1/bundles body into one page of
-// summaries, so the response stays small however many bundles or skills exist.
+// summaries without descriptions or skills, so a full page stays under the
+// response cap however many bundles or skills exist.
 func shapeBundleList(body json.RawMessage, offset, limit int) (json.RawMessage, error) {
 	if offset < 0 || limit < 0 {
 		return nil, errors.New("offset and limit must not be negative")
@@ -169,30 +171,32 @@ func shapeBundleList(body json.RawMessage, offset, limit int) (json.RawMessage, 
 	}
 	var resp struct {
 		Bundles []struct {
-			Slug        string            `json:"slug"`
-			Name        string            `json:"name"`
-			Description string            `json:"description"`
-			Source      string            `json:"source"`
-			Skills      []json.RawMessage `json:"skills"`
+			Slug   string            `json:"slug"`
+			Name   string            `json:"name"`
+			Source string            `json:"source"`
+			Skills []json.RawMessage `json:"skills"`
 		} `json:"bundles"`
 		Failures json.RawMessage `json:"failures,omitempty"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, errors.New("skills-service returned an unreadable bundle list")
+		return nil, fmt.Errorf("skills-service returned an unreadable bundle list: %w", err)
 	}
 	type summary struct {
-		Slug        string `json:"slug"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Source      string `json:"source"`
-		SkillCount  int    `json:"skill_count"`
+		Slug       string `json:"slug"`
+		Name       string `json:"name"`
+		Source     string `json:"source"`
+		SkillCount int    `json:"skill_count"`
 	}
 	total := len(resp.Bundles)
 	start := min(offset, total)
 	end := min(start+limit, total)
 	page := make([]summary, 0, end-start)
 	for _, b := range resp.Bundles[start:end] {
-		page = append(page, summary{b.Slug, b.Name, b.Description, b.Source, len(b.Skills)})
+		page = append(page, summary{b.Slug, b.Name, b.Source, len(b.Skills)})
 	}
-	return json.Marshal(map[string]any{"bundles": page, "total": total, "offset": offset, "limit": limit, "failures": resp.Failures})
+	out := map[string]any{"bundles": page, "total": total, "offset": offset, "limit": limit}
+	if len(resp.Failures) > 0 && string(resp.Failures) != "null" {
+		out["failures"] = resp.Failures
+	}
+	return json.Marshal(out)
 }
