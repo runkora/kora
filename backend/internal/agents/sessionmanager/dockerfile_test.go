@@ -55,7 +55,8 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`(?m)^model_catalog_json = "/etc/codex/models\.json"$`, `(?m)^\[features\]\nunified_exec = false$`} {
+	for _, want := range []string{`(?m)^model_catalog_json = "/etc/codex/models\.json"$`, `(?m)^\[features\]\nunified_exec = false$`,
+		`(?m)^guardian_approval = false$`, `(?m)^guardian_ext = false$`, `(?m)^guardianv2 = false$`, `(?m)^guardianv3 = false$`} {
 		if !regexp.MustCompile(want).Match(req) {
 			t.Errorf("codex-requirements.toml lacks %s:\n%s", want, req)
 		}

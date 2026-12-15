@@ -442,6 +442,34 @@ const codexProvider = "kora"
 
 // writeCodexHome writes the run's config.toml into CODEX_HOME (workDir/.codex)
 // and returns that directory.
+// codexReviewModelTOML names the run's model for /review, a top-level key.
+// Empty when no model is set, so Codex keeps its default.
+func codexReviewModelTOML(model string) string {
+	if model == "" {
+		return ""
+	}
+	return fmt.Sprintf("# The /review feature picks its own model unless told.\nreview_model = %q\n", model)
+}
+
+// codexModelTablesTOML points the other model-valued settings at the run's
+// model: Codex otherwise sends subagent and memory requests for models the
+// grant does not hold. Empty when no model is set.
+func codexModelTablesTOML(model string) string {
+	if model == "" {
+		return ""
+	}
+	return fmt.Sprintf(`
+# Spawned subagents would use Codex's own default model.
+[agents]
+default_subagent_model = %[1]q
+
+# Memory extraction and consolidation each name a model.
+[memories]
+extract_model = %[1]q
+consolidation_model = %[1]q
+`, model)
+}
+
 func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 	if cfg.InferenceGatewayURL == "" {
 		return "", fmt.Errorf("InferenceGatewayURL must not be empty")
@@ -485,12 +513,16 @@ model = %q
 sandbox_mode = "danger-full-access"
 # Headless: no human can answer an approval, and the platform's gateways enforce policy.
 approval_policy = "never"
+# Auto-review ("guardian") would send each approval to a classifier model Codex
+# names itself (gpt-5.6-luna), which the gateway refuses: the grant holds one
+# model. "user" is the schema default, written so nothing can route it on.
+approvals_reviewer = "user"
 # The agent pod reaches only platform services
 # (docs/adr/2026-09-30-agent-pod-egress-lockdown.md): no update check, and no
 # hosted web search tool, as for Claude Code.
 check_for_update_on_startup = false
 web_search = "disabled"
-%s
+%s%s
 [analytics]
 enabled = false
 
@@ -520,7 +552,19 @@ plugins = false
 # would execute on this pod instead of the sandbox.
 skill_mcp_dependency_install = false
 hooks = false
-%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+# Each of these features sends requests for a model Codex hard-codes, which the
+# gateway refuses: the grant holds one model. The guardian gates are pinned in
+# the image's requirements too, in case config.toml is not the file honoured.
+guardian_approval = false
+guardian_ext = false
+guardianv2 = false
+guardianv3 = false
+# Memory extraction and consolidation run background model calls.
+memories = false
+memory_tool = false
+# experimental_realtime_ws_model names its own model.
+realtime_conversation = false
+%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n"+codexReviewModelTOML(cfg.Model), codexModelTablesTOML(cfg.Model), codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
