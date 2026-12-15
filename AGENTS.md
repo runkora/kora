@@ -26,7 +26,7 @@ Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-de
 
 ## Development Setup
 
-**Language**: Go 1.27.4 (control plane)
+**Language**: Go 1.27.5 (control plane)
 
 Local development runs in Kubernetes. There is one environment. For the full walkthrough see **[docs/contributing/local-development.md](docs/contributing/local-development.md)**.
 
@@ -384,7 +384,7 @@ Promoting Tier 3 → 2 → 1 is easy; splitting an over-generalised component is
 
 All `src/` filenames must be kebab-case. Files in `src/app/**` that import React client hooks need `"use client"` as the first line; files in `src/server/**` and Route Handlers need `import "server-only"` as the very first import. Before marking any frontend task complete: `cd frontend && pnpm lint && pnpm tsc --noEmit`; both must pass with zero errors.
 
-**Reference docs:** [`frontend/docs/reference/component-placement.md`](frontend/docs/reference/component-placement.md) (full Hades component inventory, Storybook conventions, authoring rules) · [`frontend/docs/reference/app-components.md`](frontend/docs/reference/app-components.md) (Tier 2 component API: StatusBadge, RunStateIcon, StarterMark) · [`frontend/docs/reference/hades-design-system.md`](frontend/docs/reference/hades-design-system.md) (full Hades usage, props, examples, verification checklist) · [`frontend/docs/golden-paths/frontend-state-pattern.md`](frontend/docs/golden-paths/frontend-state-pattern.md) (fetching, caching, reactive state) · [`frontend/docs/golden-paths/table-layout.md`](frontend/docs/golden-paths/table-layout.md) (column sizing, truncation and list clamping for tables)
+**Reference docs:** [`frontend/docs/reference/component-placement.md`](frontend/docs/reference/component-placement.md) (full Hades component inventory, Storybook conventions, authoring rules) · [`frontend/docs/reference/app-components.md`](frontend/docs/reference/app-components.md) (Tier 2 component API: StatusBadge, RunStateIcon, StarterMark, StatTile) · [`frontend/docs/reference/hades-design-system.md`](frontend/docs/reference/hades-design-system.md) (full Hades usage, props, examples, verification checklist) · [`frontend/docs/golden-paths/frontend-state-pattern.md`](frontend/docs/golden-paths/frontend-state-pattern.md) (fetching, caching, reactive state) · [`frontend/docs/golden-paths/table-layout.md`](frontend/docs/golden-paths/table-layout.md) (column sizing, truncation and list clamping for tables)
 
 ## Getting Help
 
