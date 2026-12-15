@@ -41,6 +41,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 	addEnumTool(srv, "agents.create",
 		"Create an agent type (agent definition) in the caller's tenant. Returns the created agent type. "+
 			"Supplying name, slug and model_id is enough — grant_scopes are auto-derived from the model. "+
+			"Pass bundles (skill bundle slugs) to attach skill bundles. "+
 			guardrailsDescription(product),
 		map[string][]any{"framework": agentFrameworks, "identity_mode": agentIdentityModes},
 		func(ctx context.Context, a createAgentArgs) (*sdk.CallToolResult, error) {
@@ -53,6 +54,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *korajson.Client, produc
 	addEnumTool(srv, "agents.update",
 		"Update an agent type by id. Only the fields you supply are changed; omitted fields are left untouched. "+
 			"If you change model_id without setting grant_scopes, the inference grant_scopes are re-derived to match. "+
+			"bundles replaces the attached skill bundles; an empty array clears them. "+
 			guardrailsDescription(product),
 		map[string][]any{"framework": agentFrameworks},
 		func(ctx context.Context, a updateAgentArgs) (*sdk.CallToolResult, error) {
@@ -142,6 +144,7 @@ type createAgentArgs struct {
 	Connectors        []connectorArg   `json:"connectors,omitempty" jsonschema:"credential connections the agent may use and the actions allowed — call the agents.connectors tool to list available connections"`
 	MCPTools          []string         `json:"mcp_tools,omitempty" jsonschema:"governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. The coarse mcp:invoke gate is derived automatically"`
 	Environments      []environmentRef `json:"environments,omitempty" jsonschema:"sandbox environments to attach; mark one is_default. Omit for the built-in default environment. Call agents.environments.list for ids"`
+	Bundles           []string         `json:"bundles,omitempty" jsonschema:"skill bundle slugs to attach to the agent"`
 	MaxConcurrentRuns int              `json:"max_concurrent_runs,omitempty" jsonschema:"concurrent runs of the agent across all its pods (0 = service default)"`
 	IdleTimeoutSecs   int              `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run of the agent may stay idle before its session closes, when a person or another agent starts it (not a trigger, which sets its own), 1 to 86400 (0 = install default)"`
 	Guardrails        *guardrailsArg   `json:"guardrails,omitempty" jsonschema:"loop-guard thresholds for this agent's runs; omitted fields take the platform defaults"`
@@ -201,6 +204,7 @@ type updateAgentArgs struct {
 	Connectors        []connectorArg    `json:"connectors,omitempty" jsonschema:"replacement set of connectors — call the agents.connectors tool to list available connections"`
 	MCPTools          []string          `json:"mcp_tools,omitempty" jsonschema:"replacement set of governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. An empty array clears all MCP tool access; the coarse mcp:invoke gate is derived automatically"`
 	Environments      *[]environmentRef `json:"environments,omitempty" jsonschema:"replacement set of attached environments; mark one is_default. An empty array leaves the built-in default. Call agents.environments.list for ids"`
+	Bundles           *[]string         `json:"bundles,omitempty" jsonschema:"replacement set of skill bundle slugs; replaces the attached bundles, and an empty array clears them. Omit to leave them unchanged"`
 }
 
 // agentSummaryFields are the fields agents.list returns for every agent.
