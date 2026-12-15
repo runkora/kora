@@ -31,6 +31,9 @@ var ErrBundleUnexpectedStatus = errors.New("bundle endpoint returned unexpected 
 // errBundleRefresh is the static span status for a periodic refresh that failed.
 var errBundleRefresh = errors.New("bundle refresh failed")
 
+// errBundleLoadPanic wraps a panic while loading a bundle, which fails the load instead of the process.
+var errBundleLoadPanic = errors.New("bundle load panicked")
+
 const loadBundleSpan = "policy.engine.refresh"
 
 const decisionQuery = "x := {\"allow\": data.kora.authz.allow, \"reason\": data.kora.authz.reason}"
@@ -74,7 +77,7 @@ type engine struct {
 	*httpclient.Base
 	mu      sync.RWMutex
 	bundles map[string]*tenantBundle // tenant_id → compiled bundle
-	// loads joins concurrent loads of one tenant, so a cold start compiles each tenant once.
+	// loads joins concurrent loads of one tenant. A cold start compiles each tenant once.
 	loads          singleflight.Group
 	bundleEndpoint string
 	pollInterval   time.Duration
@@ -898,7 +901,13 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 // loadOnce runs loadBundle for a tenant once for all callers that ask at the
 // same time. The load ignores the first caller's cancellation, since the others wait on it.
 func (e *engine) loadOnce(ctx context.Context, tenantID string) (bool, error) {
-	changed, err, _ := e.loads.Do(tenantID, func() (any, error) {
+	changed, err, _ := e.loads.Do(tenantID, func() (changed any, err error) {
+		// singleflight re-panics where no handler can recover, which would end the process.
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("%w: tenant %s: %v", errBundleLoadPanic, tenantID, r)
+			}
+		}()
 		return e.loadBundle(context.WithoutCancel(ctx), tenantID)
 	})
 	if err != nil {
