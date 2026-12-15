@@ -38,52 +38,68 @@ func renderedContainers(t *testing.T, out string) map[string]corev1.Container {
 	return containers
 }
 
-// Every Go container gets one GOMEMLIMIT at 90% of its memory limit, a plain
-// byte count included. An extraEnv GOMEMLIMIT replaces it, and a zero limit
-// sets none. The frontend runs Node and the ingress gateway runs Envoy.
+// Every Go container gets one GOMEMLIMIT at 90% of its memory limit: a
+// fractional limit, a plain byte count and a decimal suffix included. An
+// extraEnv GOMEMLIMIT replaces it. A zero limit or a form the helper does not
+// read sets none. The frontend runs Node and the ingress gateway runs Envoy.
 func TestChartGoMemLimit(t *testing.T) {
 	out := renderChart(t, `sandboxMount:
   enabled: true
   resources: {limits: {memory: 1G}}
 triggers:
   resources: {limits: {memory: 134217728}}
+policyService:
+  resources: {limits: {memory: 1.5Gi}}
 identity:
   extraEnv: [{name: GOMEMLIMIT, value: 100MiB}]
 koraEvents:
   resources: {limits: {memory: "0"}}
+slackMcp:
+  resources: {limits: {memory: "1e9"}}
 `)
-	fixed := map[string][]string{
-		"kora-frontend/kora-frontend": nil,
-		"kora-gateway/istio-proxy":    nil,
-		"kora-events/kora-events":     nil,
-		"kora-identity/kora-identity": {"100MiB"},
-		"kora-triggers/kora-triggers": {"120795955"},
+	ninetyPercent := func(c corev1.Container) []string {
+		return []string{strconv.FormatInt(c.Resources.Limits.Memory().Value()*9/10, 10)}
 	}
-	checked := 0
-	for name, c := range renderedContainers(t, out) {
+	want := map[string]func(corev1.Container) []string{
+		"kora-frontend/kora-frontend":                   func(corev1.Container) []string { return nil },
+		"kora-gateway/istio-proxy":                      func(corev1.Container) []string { return nil },
+		"kora-events/kora-events":                       func(corev1.Container) []string { return nil },
+		"kora-slack-mcp/kora-slack-mcp":                 func(corev1.Container) []string { return nil },
+		"kora-identity/kora-identity":                   func(corev1.Container) []string { return []string{"100MiB"} },
+		"kora-triggers/kora-triggers":                   func(corev1.Container) []string { return []string{"120795955"} },
+		"kora-policy-service/kora-policy-service":       func(corev1.Container) []string { return []string{"1449551462"} },
+		"kora-sandbox-mount/sandbox-mount":              func(corev1.Container) []string { return []string{"900000000"} },
+		"kora-agents/kora-agents":                       ninetyPercent,
+		"kora-egress-gateway/kora-egress-gateway":       ninetyPercent,
+		"kora-inference-gateway/kora-inference-gateway": ninetyPercent,
+		"kora-mcp/kora-mcp":                             ninetyPercent,
+		"kora-opa-gateway/opa":                          ninetyPercent,
+		"kora-operator/operator":                        ninetyPercent,
+		"kora-skills-service/kora-skills-service":       ninetyPercent,
+		"kora-tool-gateway/kora-tool-gateway":           ninetyPercent,
+		"kora-tool-gateway-publisher/kora-tool-gateway": ninetyPercent,
+		"kora-migrate/migrate":                          ninetyPercent,
+	}
+	containers := renderedContainers(t, out)
+	for name, c := range containers {
+		wantFor, ok := want[name]
+		if !ok {
+			t.Errorf("%s: rendered container missing from the expected list", name)
+			continue
+		}
 		var got []string
 		for _, e := range c.Env {
 			if e.Name == "GOMEMLIMIT" {
 				got = append(got, e.Value)
 			}
 		}
-		want, ok := fixed[name]
-		if !ok {
-			want = []string{strconv.FormatInt(c.Resources.Limits.Memory().Value()*9/10, 10)}
+		if w := wantFor(c); !slices.Equal(got, w) {
+			t.Errorf("%s: GOMEMLIMIT = %q, want %q (limit %s)", name, got, w, c.Resources.Limits.Memory())
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s: GOMEMLIMIT = %q, want %q (limit %s)", name, got, want, c.Resources.Limits.Memory())
+	}
+	for name := range want {
+		if _, ok := containers[name]; !ok {
+			t.Errorf("%s: expected container not rendered", name)
 		}
-		checked++
-	}
-	if checked < 18 {
-		t.Errorf("checked %d containers, want every workload of the chart", checked)
-	}
-}
-
-// A memory limit the helper cannot read in whole units fails the render.
-func TestChartGoMemLimitRejectsFractionalLimit(t *testing.T) {
-	if out, err := helmTemplate(t, "policyService:\n  resources:\n    limits:\n      memory: 1.5Gi\n"); err == nil || !strings.Contains(out, "memory limit") {
-		t.Errorf("render with a fractional limit: err = %v, want the memory limit error\n%s", err, out)
 	}
 }

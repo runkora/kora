@@ -329,33 +329,30 @@ ServiceMonitors and the scrape NetworkPolicy render only then.
 GOMEMLIMIT at 90% of a Go container's memory limit, from its resources block.
 The runtime then collects harder near the limit instead of being OOM-killed.
 Go reads the CPU limit from the cgroup but not the memory limit.
-Renders nothing without a memory limit, or when the workload's extraEnv sets
-GOMEMLIMIT, since an env name may appear once.
+Reads a number with an optional fraction and a Ki, Mi, Gi, Ti, k, M, G or T
+suffix. Renders nothing for other quantity forms, without a memory limit, or
+when the workload's extraEnv sets GOMEMLIMIT, since an env name may appear once.
 Takes (dict "root" $ "name" "<values key>").
 */}}
 {{- define "kora.goMemLimitEnv" -}}
 {{- $values := index .root.Values .name }}
 {{- $limit := dig "resources" "limits" "memory" "" $values }}
+{{- $bytes := 0 }}
 {{- if kindIs "float64" $limit }}
-{{- $limit = printf "%d" (int64 $limit) }}
+{{- $bytes = mulf $limit 0.9 | floor | int64 }}
+{{- else if regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$" (toString $limit) }}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 }}
+{{- $suffix := regexFind "[A-Za-z]+$" (toString $limit) }}
+{{- $bytes = mulf (trimSuffix $suffix (toString $limit) | float64) (index $units $suffix) 0.9 | floor | int64 }}
 {{- end }}
-{{- $limit = toString $limit }}
 {{- range $values.extraEnv | default list }}
 {{- if eq .name "GOMEMLIMIT" }}
-{{- $limit = "" }}
+{{- $bytes = 0 }}
 {{- end }}
 {{- end }}
-{{- if $limit }}
-{{- if not (regexMatch "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$" $limit) }}
-{{- fail (printf "%s memory limit %q: use a whole number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix" .name $limit) }}
-{{- end }}
-{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 }}
-{{- $suffix := regexFind "[A-Za-z]+$" $limit }}
-{{- $bytes := div (mul (trimSuffix $suffix $limit | int64) (index $units $suffix) 9) 10 }}
 {{- if gt $bytes 0 }}
 - name: GOMEMLIMIT
   value: {{ $bytes | quote }}
-{{- end }}
 {{- end }}
 {{- end }}
 
