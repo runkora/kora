@@ -123,6 +123,7 @@ spec:
           image: {{ include "kora.imageRef" (dict "root" $ "image" $m.image) | quote }}
           imagePullPolicy: {{ include "kora.imagePullPolicy" (dict "root" $ "name" "sandboxMount") }}
           env:
+            {{- include "kora.goMemLimitEnv" $m.resources | nindent 12 }}
             - name: NODE_NAME
               valueFrom:
                 fieldRef:

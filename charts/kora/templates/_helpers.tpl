@@ -326,6 +326,25 @@ ServiceMonitors and the scrape NetworkPolicy render only then.
 {{- end }}
 
 {{/*
+GOMEMLIMIT at 90% of a Go container's memory limit, from its resources block.
+The runtime then collects harder near the limit instead of being OOM-killed.
+Go reads the CPU limit from the cgroup but not the memory limit.
+Renders nothing without a memory limit. Takes the container's resources.
+*/}}
+{{- define "kora.goMemLimitEnv" -}}
+{{- with dig "limits" "memory" "" (. | default dict) | toString }}
+{{- if not (regexMatch "^[0-9]+(Ki|Mi|Gi|Ti|k|M|G|T)?$" .) }}
+{{- fail (printf "memory limit %q: use a whole number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix" .) }}
+{{- end }}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 }}
+{{- $suffix := regexFind "[A-Za-z]+$" . }}
+{{- $bytes := mul (trimSuffix $suffix . | int64) (index $units $suffix) }}
+- name: GOMEMLIMIT
+  value: {{ div (mul $bytes 9) 10 | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
 Telemetry env for a workload that exports metrics or traces, in the
 OpenTelemetry SDK environment variables:
 - OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_PROTOCOL=grpc from
