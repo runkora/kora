@@ -1754,6 +1754,7 @@ func TestShapeBundleList(t *testing.T) {
 		{name: "negative offset", offset: -1, wantErr: true},
 		{name: "negative limit", limit: -1, wantErr: true},
 		{name: "malformed", raw: json.RawMessage(`not json`), wantErr: true},
+		{name: "null failures omitted", raw: json.RawMessage(`{"bundles":[],"failures":null}`), wantLimit: 20},
 		{name: "failures kept", raw: json.RawMessage(`{"bundles":[],"failures":[{"marketplace":"m"}]}`), wantLimit: 20, wantFailuresKey: true},
 	}
 	for _, tc := range cases {
