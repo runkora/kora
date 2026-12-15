@@ -2,6 +2,7 @@ package operator
 
 import (
 	"encoding/json"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -353,6 +354,44 @@ func TestMutate_PinsSandboxSidecars(t *testing.T) {
 	}
 	if _, ok := agent.Annotations[podAnnotationProxyCPU]; ok {
 		t.Errorf("agent pod carries %s, want no istio-proxy pin", podAnnotationProxyCPU)
+	}
+}
+
+// The operator gives a sidecar the GOMEMLIMIT the shared table expects for its
+// limit. The chart test checks its helper against the same table.
+func TestMutate_SidecarGoMemLimitTable(t *testing.T) {
+	raw, err := os.ReadFile("testdata/gomemlimit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Limit, GOMEMLIMIT string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		m := testMutator()
+		m.Config.OPAResources = corev1.ResourceRequirements{
+			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(tc.Limit)},
+		}
+		pod := sandboxLikePod()
+		pod.Labels = map[string]string{}
+		if err := m.mutate(pod, "example", ""); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, c := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
+			if c.Name != containerOPA {
+				continue
+			}
+			for _, e := range c.Env {
+				if e.Name == "GOMEMLIMIT" {
+					got = e.Value
+				}
+			}
+		}
+		if got != tc.GOMEMLIMIT {
+			t.Errorf("limit %s: GOMEMLIMIT = %q, want %q", tc.Limit, got, tc.GOMEMLIMIT)
+		}
 	}
 }
 

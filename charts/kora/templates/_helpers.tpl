@@ -366,8 +366,9 @@ Takes (dict "root" $ "name" "<values key>"), with "extraEnv" false for a workloa
 {{- else }}
 {{- $bytes = float64 $limit }}
 {{- end }}
-{{- /* Kubernetes rounds a limit up to whole bytes. */}}
-{{- $bytes = mulf (ceil $bytes) 0.9 | floor }}
+{{- /* Kubernetes rounds a limit up to whole bytes, then the share rounds down. The operator's goMemLimitPercent is the same share. */}}
+{{- $percent := 90.0 }}
+{{- $bytes = divf (mulf (ceil $bytes) $percent) 100 | floor }}
 {{- if ge $bytes 9.2e18 }}
 {{- fail (printf "%s.resources.limits.memory %v is too large for GOMEMLIMIT" .name $limit) }}
 {{- end }}

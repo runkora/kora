@@ -287,11 +287,12 @@ operator:
           memory: 64Mi
         limits:
           cpu: 250m
-          # -- The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit.
+          # -- The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.opa`.
           memory: 128Mi
     # -- Resources of each sidecar on a sandbox pod, set as both requests and
     # limits so the pod reserves what it can use. An environment's size is what
-    # the sandbox's own container gets, and these sit on top of it.
+    # the sandbox's own container gets, and these sit on top of it. The operator
+    # sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values.
     sandboxSidecars:
       istioProxy:
         cpu: 200m
@@ -328,7 +329,7 @@ identityProxy:
       memory: 32Mi
     limits:
       cpu: 200m
-      # -- The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit.
+      # -- The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.identityProxy`.
       memory: 64Mi
 
 # Schema migration Job, run as a pre-install and pre-upgrade hook before any

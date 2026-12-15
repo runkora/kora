@@ -1,0 +1,15 @@
+[
+  {"limit": "64Mi", "gomemlimit": "60397977"},
+  {"limit": "128Mi", "gomemlimit": "120795955"},
+  {"limit": "256Mi", "gomemlimit": "241591910"},
+  {"limit": "1.1Gi", "gomemlimit": "1063004406"},
+  {"limit": ".5Gi", "gomemlimit": "483183820"},
+  {"limit": "+1Gi", "gomemlimit": "966367641"},
+  {"limit": "1G", "gomemlimit": "900000000"},
+  {"limit": "1e9", "gomemlimit": "900000000"},
+  {"limit": "134217728", "gomemlimit": "120795955"},
+  {"limit": "1Pi", "gomemlimit": "1013309916158361"},
+  {"limit": "1", "gomemlimit": ""},
+  {"limit": "500m", "gomemlimit": ""},
+  {"limit": "0", "gomemlimit": ""}
+]

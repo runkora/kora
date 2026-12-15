@@ -309,14 +309,24 @@ func (m *PodMutator) pinSandboxSidecars(pod *corev1.Pod, idProxy, opa *corev1.Co
 	}
 }
 
-// setGoMemLimit sets GOMEMLIMIT to 90% of a Go sidecar's memory limit, as the
-// chart does for its own containers. Go reads the CPU limit from the cgroup but not the memory limit.
+// goMemLimitPercent is the share of a Go sidecar's memory limit set as its
+// GOMEMLIMIT. The chart's kora.goMemLimitEnv helper uses the same share and rounding.
+const goMemLimitPercent = 90
+
+// setGoMemLimit sets a Go sidecar's GOMEMLIMIT from its memory limit, rounded
+// up to whole bytes as Kubernetes does, then down. Go reads the CPU limit from the cgroup but not the memory limit.
 func setGoMemLimit(c *corev1.Container) {
 	limit, ok := c.Resources.Limits[corev1.ResourceMemory]
-	if !ok || limit.Value()*9/10 <= 0 {
+	if !ok {
 		return
 	}
-	c.Env = append(c.Env, corev1.EnvVar{Name: "GOMEMLIMIT", Value: strconv.FormatInt(limit.Value()*9/10, 10)})
+	// Value rounds up to whole bytes. Splitting the product keeps it inside int64.
+	v := limit.Value()
+	bytes := v/100*goMemLimitPercent + v%100*goMemLimitPercent/100
+	if bytes <= 0 {
+		return
+	}
+	c.Env = append(c.Env, corev1.EnvVar{Name: "GOMEMLIMIT", Value: strconv.FormatInt(bytes, 10)})
 }
 
 func pinnedResources(l corev1.ResourceList) corev1.ResourceRequirements {

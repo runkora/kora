@@ -287,7 +287,7 @@ Kubernetes: `>=1.34.0-0`
 | identityProxy.image.repository | string | `"kora-identity-proxy"` |  |
 | identityProxy.image.tag | string | `""` |  |
 | identityProxy.resources.limits.cpu | string | `"200m"` |  |
-| identityProxy.resources.limits.memory | string | `"64Mi"` | The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit. |
+| identityProxy.resources.limits.memory | string | `"64Mi"` | The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.identityProxy`. |
 | identityProxy.resources.requests.cpu | string | `"50m"` |  |
 | identityProxy.resources.requests.memory | string | `"32Mi"` |  |
 | inferenceGateway.affinity | object | `{}` |  |
@@ -442,10 +442,10 @@ Kubernetes: `>=1.34.0-0`
 | operator.injection.opa.bundlePolling.minDelaySeconds | int | `30` |  |
 | operator.injection.opa.logLevel | string | `"info"` |  |
 | operator.injection.opa.resources.limits.cpu | string | `"250m"` |  |
-| operator.injection.opa.resources.limits.memory | string | `"128Mi"` | The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit. |
+| operator.injection.opa.resources.limits.memory | string | `"128Mi"` | The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.opa`. |
 | operator.injection.opa.resources.requests.cpu | string | `"50m"` |  |
 | operator.injection.opa.resources.requests.memory | string | `"64Mi"` |  |
-| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"istioProxy":{"cpu":"200m","memory":"128Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. |
+| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"istioProxy":{"cpu":"200m","memory":"128Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. The operator sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values. |
 | operator.leaderElection | bool | `true` |  |
 | operator.nodeSelector | object | `{}` |  |
 | operator.podAnnotations | object | `{}` |  |

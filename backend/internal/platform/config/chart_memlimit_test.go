@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"encoding/json"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,6 +11,32 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
+
+// The chart helper gives a container the GOMEMLIMIT the shared table expects
+// for its limit. The operator test checks its sidecars against the same table.
+func TestChartGoMemLimitTable(t *testing.T) {
+	raw, err := os.ReadFile("../../operator/testdata/gomemlimit.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Limit, GOMEMLIMIT string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		out := renderChart(t, "", "--set-string", "policyService.resources.limits.memory="+tc.Limit,
+			"--show-only", "templates/policy-service/deployment.yaml")
+		var got string
+		for _, e := range renderedContainers(t, out)["kora-policy-service/kora-policy-service"].Env {
+			if e.Name == "GOMEMLIMIT" {
+				got = e.Value
+			}
+		}
+		if got != tc.GOMEMLIMIT {
+			t.Errorf("limit %s: GOMEMLIMIT = %q, want %q", tc.Limit, got, tc.GOMEMLIMIT)
+		}
+	}
+}
 
 // renderedContainers returns every container of the rendered Deployments,
 // DaemonSets and Jobs, keyed by workload and container name.
