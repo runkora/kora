@@ -386,6 +386,7 @@ func (s *Service) ChatCompletionStream(
 	}
 
 	// ── 5. Proxy stream + write usage ─────────────────────────────────────────
+	s.metrics.firstEvent(ctx, start, DialectOpenAI)
 	out := make(chan OpenAIStreamResult, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy
@@ -2237,6 +2238,7 @@ func (s *Service) ResponsesStream(
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
+	s.metrics.firstEvent(ctx, start, DialectResponses)
 	out := make(chan ResponsesStreamResult, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy
@@ -2593,6 +2595,7 @@ func (s *Service) AnthropicMessagesStream(
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
+	s.metrics.firstEvent(ctx, start, DialectAnthropic)
 	out := make(chan AnthropicStreamEvent, 16)
 	capturedTarget := usedTarget
 	capturedStrategy := strategy
