@@ -51,7 +51,7 @@ func (e metricsEnv) collect(t *testing.T) (tokens map[[2]string]int64, cost map[
 	tokens, cost = map[[2]string]int64{}, map[string]float64{}
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
-			if m.Name == latencyName || m.Name == firstName || m.Name == retryName {
+			if m.Name == outcomesName || m.Name == latencyName || m.Name == firstName || m.Name == retryName {
 				continue
 			}
 			switch d := m.Data.(type) {
@@ -194,7 +194,7 @@ func TestTimingMetricsUseBoundedLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.record(t.Context(), InferenceUsageRecord{Status: UsageStatusSuccess, APIDialect: DialectOpenAI, LatencyMS: 1500, RetryCount: 1, ModelID: "private"})
+	m.observe(t.Context(), InferenceUsageRecord{Status: UsageStatusSuccess, APIDialect: DialectOpenAI, LatencyMS: 1500, RetryCount: 1, ModelID: "private"})
 	m.firstEvent(t.Context(), time.Now(), DialectOpenAI)
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(t.Context(), &rm); err != nil {
@@ -220,5 +220,49 @@ func TestTimingMetricsUseBoundedLabels(t *testing.T) {
 	}
 	if seen != 3 {
 		t.Fatalf("saw %d metrics", seen)
+	}
+}
+
+func TestMetricsSeparateMeasuredLatencyAndPersistedOutcomes(t *testing.T) {
+	env := newMetricsEnv(t, &systemOneStub{}, nil)
+	ctx := t.Context()
+	if err := env.svc.writeUsage(ctx, InferenceUsageRecord{Status: UsageStatusPolicyDenied, APIDialect: DialectOpenAI}); err != nil {
+		t.Fatal(err)
+	}
+	env.usage.createErr = errors.New("db unavailable")
+	if err := env.svc.writeUsage(ctx, InferenceUsageRecord{Status: UsageStatusSuccess, APIDialect: DialectOpenAI, LatencyMS: 500, RetryCount: 2}); err == nil {
+		t.Fatal("expected write failure")
+	}
+	var rm metricdata.ResourceMetrics
+	if err := env.reader.Collect(ctx, &rm); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			switch m.Name {
+			case outcomesName:
+				points := m.Data.(metricdata.Sum[int64]).DataPoints
+				status, _ := points[0].Attributes.Value(observability.InferenceOutcomeKey)
+				if len(points) != 1 || points[0].Value != 1 || status.AsString() != string(UsageStatusPolicyDenied) {
+					t.Errorf("outcomes %v", points)
+				}
+				seen++
+			case latencyName:
+				points := m.Data.(metricdata.Histogram[float64]).DataPoints
+				if len(points) != 1 || points[0].Count != 1 || points[0].Sum != 0.5 {
+					t.Errorf("latency %v", points)
+				}
+				seen++
+			case retryName:
+				if m.Data.(metricdata.Histogram[int64]).DataPoints[0].Sum != 2 {
+					t.Error("missing retries")
+				}
+				seen++
+			}
+		}
+	}
+	if seen != 3 {
+		t.Errorf("saw %d metrics", seen)
 	}
 }
