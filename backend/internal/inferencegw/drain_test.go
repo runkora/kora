@@ -297,3 +297,19 @@ func TestDrainResponsesStream_ClientDisconnect(t *testing.T) {
 		t.Fatalf("expected errClientDisconnected, got %v", err)
 	}
 }
+
+// TestDrainResponsesStream_ProviderErrorKeepsCode checks that the error the
+// usage record is written from still carries the provider's error code.
+func TestDrainResponsesStream_ProviderErrorKeepsCode(t *testing.T) {
+	t.Parallel()
+
+	upstream := make(chan ResponsesStreamResult, 1)
+	upstream <- ResponsesStreamResult{Err: &ConnectorError{Provider: ProviderBedrock, Code: "UNAUTHORIZED"}}
+	close(upstream)
+	out := make(chan ResponsesStreamResult, 4)
+
+	_, _, _, _, err := drainResponsesStream(context.Background(), upstream, out)
+	if got := extractErrorCode(err); got != "UNAUTHORIZED" {
+		t.Errorf("extractErrorCode = %q, want UNAUTHORIZED", got)
+	}
+}
