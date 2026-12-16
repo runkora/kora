@@ -381,7 +381,7 @@ func (s *Service) ChatCompletionStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
@@ -741,6 +741,7 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 		rec.DelegatorID = &delegatorID
 		rec.DelegatorPrincipalType = &delegatorType
 	}
+	s.metrics.observe(ctx, rec)
 	if err := s.usage.Create(ctx, rec); err != nil {
 		return err
 	}
@@ -2234,7 +2235,7 @@ func (s *Service) ResponsesStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
@@ -2591,7 +2592,7 @@ func (s *Service) AnthropicMessagesStream(
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), int(time.Since(start).Milliseconds()))
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 

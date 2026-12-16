@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -231,9 +232,11 @@ func TestStreamDeadlines(t *testing.T) {
 
 func TestParallelDisconnectsCancelUpstream(t *testing.T) {
 	const clients = 128
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	stopped := make(chan struct{}, clients)
 	for range clients {
-		go func() {
+		workers.Go(func() {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			same := func(e error) error { return e }
@@ -251,7 +254,7 @@ func TestParallelDisconnectsCancelUpstream(t *testing.T) {
 			cancel()
 			for range ch {
 			}
-		}()
+		})
 	}
 	timeout := time.After(5 * time.Second)
 	for i := range clients {
