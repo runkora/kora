@@ -28,18 +28,17 @@ def cleanup(endpoint):
             raise
 
 
-def wait_for_marker(run):
+def wait_for_marker(run, marker, cursor=0):
     deadline = time.monotonic() + 120
-    cursor = 0
     while time.monotonic() < deadline:
         page = api(f"runs/{run}/events?after_seq={cursor}&limit=200")
         for event in page["events"] or []:
             cursor = event["sequence_no"]
             kind = event["event_type"]
-            if kind == "message_complete" and "GATEWAY_OK" in event["payload"].get(
+            if kind == "message_complete" and marker in event["payload"].get(
                 "text", ""
             ):
-                return
+                return cursor
             if kind == "run_error":
                 raise RuntimeError("session returned a run error")
         if not page["has_more"]:
@@ -71,14 +70,20 @@ def check(options):
             "runs",
             {
                 "agent_type_id": agent_id,
-                "initial_message": "Join GATEWAY and OK with one underscore. Return only that result. Do not use tools.",
+                "initial_message": "Reply with exactly GATEWAY_OK. Do not use tools.",
             },
         )
         run_id = run["id"]
         print("started run", run_id, flush=True)
         try:
-            wait_for_marker(run_id)
-            print("session returned marker", flush=True)
+            cursor = wait_for_marker(run_id, "GATEWAY_OK")
+            print("first marker received", flush=True)
+            api(
+                "runs/" + run_id + "/messages",
+                {"content": "Reply with exactly FOLLOWUP_OK. No tools."},
+            )
+            wait_for_marker(run_id, "FOLLOWUP_OK", cursor)
+            print("follow-up marker received", flush=True)
         finally:
             cleanup("runs/" + run_id)
     finally:

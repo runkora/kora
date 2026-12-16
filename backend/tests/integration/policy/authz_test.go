@@ -247,70 +247,38 @@ func ensureGrant(t *testing.T, principalType, principalID string, scopes []strin
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != 201 && resp.StatusCode != 200 && resp.StatusCode != 409 {
+	// A conflict or idempotent response can refer to a pre-existing grant.
+	// Only revoke a grant that this request created.
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusConflict:
+		return
+	case http.StatusCreated:
+	default:
 		t.Fatalf("create grant: unexpected status %d", resp.StatusCode)
 	}
-
-	// Clean up the grant when the test finishes so subsequent runs are hermetic.
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil || created.ID == "" {
+		t.Fatalf("create grant: missing grant ID: %v", err)
+	}
 	t.Cleanup(func() {
-		revokeGrants(t, principalType, principalID)
-	})
-}
-
-// revokeGrants deletes all grants for the given principal. Best-effort — logs
-// failures but does not fail the test, since cleanup runs after assertions.
-func revokeGrants(t *testing.T, principalType, principalID string) {
-	t.Helper()
-
-	base := policyServiceURL(t)
-	userToken := loadUserToken(t)
-
-	listURL := fmt.Sprintf("%s/api/v1/policy/grants?principal_type=%s&principal_id=%s&tenant_id=%s",
-		base, principalType, principalID, defaultTenantID)
-
-	req, err := http.NewRequest("GET", listURL, nil)
-	if err != nil {
-		t.Logf("cleanup: create list request: %v", err)
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+userToken)
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Logf("cleanup: list grants: %v", err)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		t.Logf("cleanup: list grants returned %d", resp.StatusCode)
-		return
-	}
-
-	var body struct {
-		Grants []struct {
-			ID string `json:"id"`
-		} `json:"grants"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Logf("cleanup: decode grant list: %v", err)
-		return
-	}
-
-	for _, g := range body.Grants {
-		delReq, err := http.NewRequest("DELETE", fmt.Sprintf("%s/api/v1/policy/grants/%s", base, g.ID), nil)
+		delReq, err := http.NewRequest(http.MethodDelete, url+"/api/v1/policy/grants/"+created.ID, nil)
 		if err != nil {
-			t.Logf("cleanup: create delete request: %v", err)
-			continue
+			t.Errorf("cleanup grant: %v", err)
+			return
 		}
 		delReq.Header.Set("Authorization", "Bearer "+userToken)
-		delResp, err := http.DefaultClient.Do(delReq)
+		deleted, err := http.DefaultClient.Do(delReq)
 		if err != nil {
-			t.Logf("cleanup: delete grant %s: %v", g.ID, err)
-			continue
+			t.Errorf("cleanup grant: %v", err)
+			return
 		}
-		delResp.Body.Close()
-	}
+		defer deleted.Body.Close()
+		if deleted.StatusCode != http.StatusNoContent && deleted.StatusCode != http.StatusNotFound {
+			t.Errorf("cleanup grant %s: status %d", created.ID, deleted.StatusCode)
+		}
+	})
 }
 
 func loadUserToken(t *testing.T) string {
