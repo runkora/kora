@@ -1,16 +1,15 @@
 package bridge
 
 import (
+	"context"
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
-)
 
-func unsupportedSampling(p *openai.ChatCompletionNewParams) bool {
-	return len(p.LogitBias) > 0 || p.Seed.Valid() || p.FrequencyPenalty.Value != 0 || p.PresencePenalty.Value != 0
-}
+	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
+)
 
 func validateChat(p *openai.ChatCompletionNewParams) error {
 	switch {
@@ -22,8 +21,6 @@ func validateChat(p *openai.ChatCompletionNewParams) error {
 		return unavailable("modalities")
 	case len(p.Functions) > 0 || !param.IsOmitted(p.FunctionCall):
 		return unsupported("legacy functions")
-	case unsupportedSampling(p):
-		return unavailable("sampling controls")
 	case !param.IsOmitted(p.Prediction):
 		return unavailable("prediction")
 	case !param.IsOmitted(p.WebSearchOptions):
@@ -32,6 +29,13 @@ func validateChat(p *openai.ChatCompletionNewParams) error {
 		return unsupported("tool choice")
 	}
 	return nil
+}
+
+func chatRequestForRoute(ctx context.Context, c responsesTarget, p openai.ChatCompletionNewParams) (responses.ResponseNewParams, error) {
+	if err := convert.CheckSampling(ctx, c.Name(), &p); err != nil {
+		return responses.ResponseNewParams{}, err
+	}
+	return chatRequest(p)
 }
 
 func chatRequest(p openai.ChatCompletionNewParams) (responses.ResponseNewParams, error) {

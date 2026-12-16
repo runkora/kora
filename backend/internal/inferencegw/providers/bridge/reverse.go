@@ -169,7 +169,7 @@ func responseMessage(r *responses.Response) (anthropic.Message, error) {
 }
 
 func ChatViaResponses(ctx context.Context, c responsesTarget, p openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
-	q, err := chatRequest(p)
+	q, err := chatRequestForRoute(ctx, c, p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/runkora/kora/backend/internal/platform/api"
 )
@@ -13,23 +14,24 @@ const lossHeader = "X-Kora-Translation-Loss"
 
 type fidelityKey struct{}
 
-// Only use during synchronous request setup, before writing headers.
+// Messages may be generating on another goroutine when the handler commits.
 type fidelity struct {
 	mode    string
-	header  http.Header
+	mu      sync.Mutex
+	losses  []string
 	ingress []string
 }
 
 func (c *Controller) translation(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		mode := strings.Join(r.Header.Values("X-Kora-Translation"), ",")
+		mode := strings.ToLower(strings.TrimSpace(strings.Join(r.Header.Values("X-Kora-Translation"), ",")))
 		switch mode {
 		case "", "compatible", "strict", "best_effort":
 		default:
 			api.ErrorResponse(r.Context(), w, c.logger, api.BadRequestError("invalid_request", "X-Kora-Translation must be strict, compatible or best_effort", nil), nil)
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), fidelityKey{}, &fidelity{mode: mode, header: w.Header()})))
+		next(w, r.WithContext(context.WithValue(r.Context(), fidelityKey{}, &fidelity{mode: mode})))
 	}
 }
 
@@ -40,9 +42,20 @@ func requestFidelity(ctx context.Context) *fidelity {
 
 func (f *fidelity) reset() {
 	if f != nil {
-		f.header.Del(lossHeader)
-		if len(f.ingress) > 0 {
-			f.header[http.CanonicalHeaderKey(lossHeader)] = slices.Clone(f.ingress)
+		f.mu.Lock()
+		f.losses = slices.Clone(f.ingress)
+		f.mu.Unlock()
+	}
+}
+
+// Only the HTTP handler publishes the snapshot. Later attempts cannot
+// mutate headers already committed by a keepalive.
+func publishLosses(ctx context.Context, w http.ResponseWriter) {
+	if f := requestFidelity(ctx); f != nil {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if len(f.losses) > 0 {
+			w.Header()[http.CanonicalHeaderKey(lossHeader)] = slices.Clone(f.losses)
 		}
 	}
 }
@@ -53,8 +66,10 @@ func AllowTranslationLoss(ctx context.Context, feature string) bool {
 	if f == nil {
 		return true
 	}
-	if !slices.Contains(f.header.Values(lossHeader), feature) {
-		f.header.Add(lossHeader, feature)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !slices.Contains(f.losses, feature) {
+		f.losses = append(f.losses, feature)
 	}
 	return f.mode != "strict"
 }
@@ -64,6 +79,8 @@ func allowUnknownTools(ctx context.Context) bool {
 	if f == nil || !AllowTranslationLoss(ctx, "unknown_tool") || f.mode != "best_effort" {
 		return false
 	}
-	f.ingress = slices.Clone(f.header.Values(lossHeader))
+	f.mu.Lock()
+	f.ingress = slices.Clone(f.losses)
+	f.mu.Unlock()
 	return true
 }
