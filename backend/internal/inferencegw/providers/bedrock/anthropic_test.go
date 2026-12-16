@@ -130,12 +130,16 @@ func TestAnthropicMessages_RewritesThinkingDisplay(t *testing.T) {
 		display  func(anthropic.MessageNewParams) string
 	}{
 		{
-			"adaptive", `{"type":"adaptive","display":"updates"}`, `{"display":"summarized","type":"adaptive"}`,
-			func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfAdaptive.Display) },
+			name:     "adaptive",
+			thinking: `{"type":"adaptive","display":"updates"}`,
+			want:     `{"display":"summarized","type":"adaptive"}`,
+			display:  func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfAdaptive.Display) },
 		},
 		{
-			"enabled", `{"type":"enabled","budget_tokens":2048,"display":"updates"}`, `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`,
-			func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfEnabled.Display) },
+			name:     "enabled",
+			thinking: `{"type":"enabled","budget_tokens":2048,"display":"updates"}`,
+			want:     `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`,
+			display:  func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfEnabled.Display) },
 		},
 	}
 
