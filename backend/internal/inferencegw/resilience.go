@@ -9,15 +9,32 @@ import (
 	"time"
 )
 
+const (
+	firstEventTimeout = 2 * time.Minute
+	streamIdleTimeout = 90 * time.Second
+	maxHealthEntries  = 4096
+	breakerThreshold  = 5
+	breakerCooldown   = 30 * time.Second
+	// Allow sequential stalls to count together, even at the first-event deadline.
+	failureTTL    = 2 * firstEventTimeout
+	minBackoff    = 250 * time.Millisecond
+	backoffJitter = 500 * time.Millisecond
+	timeoutCode   = "UPSTREAM_TIMEOUT"
+)
+
+var errCircuitOpen = errors.New("route circuit open")
+
 type routeKey struct {
+	tenant     string
 	provider   ProviderName
 	model      string
 	capability ModelCapability
 }
 type breakerState struct {
-	failures int
-	until    time.Time
-	probing  bool
+	lastFailure time.Time
+	failures    int
+	until       time.Time
+	probing     bool
 }
 type routeHealth struct {
 	mu      sync.Mutex
@@ -37,6 +54,18 @@ func (h *routeHealth) allow(key routeKey, now time.Time) bool {
 	}
 	return true
 }
+func transientFailure(err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if ce, ok := errors.AsType[*ConnectorError](err); ok {
+		// A silence timeout after the first event is a health signal even though
+		// restarting the stream would duplicate already delivered output.
+		return !ce.RequestRejected && ce.Code != "MODEL_NOT_SUPPORTED" && (ce.Retryable || ce.Code == timeoutCode)
+	}
+	return errors.Is(err, io.ErrUnexpectedEOF)
+}
+
 func (h *routeHealth) finish(key routeKey, now time.Time, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -48,8 +77,7 @@ func (h *routeHealth) finish(key routeKey, now time.Time, err error) {
 		delete(h.entries, key)
 		return
 	}
-	ce, ok := errors.AsType[*ConnectorError](err)
-	if !ok || !ce.Retryable || ce.RequestRejected {
+	if !transientFailure(err) {
 		if state.probing {
 			state.probing = false
 			h.entries[key] = state
@@ -59,27 +87,31 @@ func (h *routeHealth) finish(key routeKey, now time.Time, err error) {
 	if h.entries == nil {
 		h.entries = make(map[routeKey]breakerState)
 	}
-	if state.failures == 0 && len(h.entries) >= 4096 {
+	if state.failures == 0 && len(h.entries) >= maxHealthEntries {
 		for k, v := range h.entries {
 			if !v.probing && !v.until.After(now) {
 				delete(h.entries, k)
 				break
 			}
 		}
-		if len(h.entries) >= 4096 {
+		if len(h.entries) >= maxHealthEntries {
 			return
 		}
 	}
+	if !state.probing && now.Sub(state.lastFailure) > failureTTL {
+		state.failures = 0
+	}
+	state.lastFailure = now
 	state.failures++
 	state.probing = false
-	if state.failures >= 5 {
-		state.until = now.Add(30 * time.Second)
+	if state.failures >= breakerThreshold {
+		state.until = now.Add(breakerCooldown)
 	}
 	h.entries[key] = state
 }
 
 func backoff(ctx context.Context) error {
-	delay := 250*time.Millisecond + rand.N(500*time.Millisecond) // #nosec G404 -- retry jitter only
+	delay := minBackoff + rand.N(backoffJitter) // #nosec G404 -- retry jitter only
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
@@ -89,7 +121,7 @@ func backoff(ctx context.Context) error {
 }
 
 func streamTimeout(provider ProviderName, retry bool) error {
-	return &ConnectorError{Provider: provider, Code: "UPSTREAM_TIMEOUT", Retryable: retry, Underlying: context.DeadlineExceeded}
+	return &ConnectorError{Provider: provider, Code: timeoutCode, Retryable: retry, Underlying: context.DeadlineExceeded}
 }
 
 // Keep setup inside the retry boundary. After the first event the caller owns
@@ -99,21 +131,18 @@ func openStream[T any](ctx context.Context, provider ProviderName, first, idle t
 	timer := time.AfterFunc(first, cancel)
 	in, err := open(upstream)
 	var head T
+	var received bool
 	if err == nil {
-		select {
-		case <-upstream.Done():
-			err = upstream.Err()
-		case item, ok := <-in:
-			if !ok {
-				err = io.ErrUnexpectedEOF
-			} else {
-				head = item
-				err = eventErr(item)
-			}
-		}
+		head, received = firstStreamEvent(upstream, in)
 	}
-	if !timer.Stop() {
+	expired := !timer.Stop()
+	switch {
+	case received:
+		err = eventErr(head)
+	case expired:
 		err = streamTimeout(provider, true)
+	case err == nil:
+		err = io.ErrUnexpectedEOF
 	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -135,6 +164,20 @@ func openStream[T any](ctx context.Context, provider ProviderName, first, idle t
 	}()
 	return out, nil
 }
+
+// Prefer an already available event when the timer and input become ready together.
+func firstStreamEvent[T any](ctx context.Context, in <-chan T) (v T, ok bool) {
+	select {
+	case v, ok = <-in:
+	case <-ctx.Done():
+		select {
+		case v, ok = <-in:
+		default:
+		}
+	}
+	return
+}
+
 func forwardStream[T any](ctx context.Context, in <-chan T, out chan<- T, idle time.Duration, timeout T) {
 	t := time.NewTimer(idle)
 	defer t.Stop()
@@ -200,7 +243,7 @@ func retryDecision(err error) (*ConnectorError, bool) {
 	if ce.RequestRejected {
 		return nil, true
 	}
-	if !ce.Retryable {
+	if !ce.Retryable || ce.Code == "MODEL_NOT_SUPPORTED" {
 		return nil, false
 	}
 	return ce, false
@@ -211,7 +254,7 @@ func (s *Service) beginAttempt(ctx context.Context, key routeKey, retry *Connect
 		return ctx.Err()
 	}
 	if !s.health.allow(key, time.Now()) {
-		return &ConnectorError{Provider: key.provider, Code: "CIRCUIT_OPEN", Retryable: true}
+		return &ConnectorError{Provider: key.provider, Code: "CIRCUIT_OPEN", Retryable: true, Underlying: errCircuitOpen}
 	}
 	if retry != nil {
 		if err := backoff(ctx); err != nil {

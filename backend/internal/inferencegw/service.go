@@ -370,14 +370,12 @@ func (s *Service) ChatCompletionStream(
 		IncludeUsage: openai.Bool(true),
 	}
 
-	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
+	upstream, usedTarget, streamRetryCount, callErr := retryStream(ctx, s, targets, "retrying after retryable provider error",
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan OpenAIStreamResult, error) {
-				return c.ChatCompletionStream(callCtx, q)
-			}, func(e OpenAIStreamResult) error { return e.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
-		})
+			return c.ChatCompletionStream(callCtx, q)
+		}, func(e OpenAIStreamResult) error { return e.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
@@ -401,6 +399,7 @@ func (s *Service) ChatCompletionStream(
 		defer close(out)
 
 		promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainOpenAIStream(ctx, upstream, out)
+		s.health.finish(healthKey(ctx, *usedTarget, CapabilityChat), time.Now(), attemptError(ctx, streamErr))
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
@@ -1698,10 +1697,6 @@ func extractErrorCode(err error) string {
 	return "UNKNOWN"
 }
 
-// retryTargets is the shared retry scaffolding used by all call paths.
-// It iterates targets, calling fn for each, and retries retryable errors within
-// each target up to the engine's per-target and total attempt limits. A target
-// whose model is described for another route than route is skipped uncalled.
 func retryTargets[T any](
 	ctx context.Context,
 	s *Service,
@@ -1709,8 +1704,42 @@ func retryTargets[T any](
 	route ModelCapability,
 	logMsg string,
 	fn func(ProviderConnector, RouteTarget) (T, error),
+) (T, *RouteTarget, int, error) {
+	return retryAttempts(ctx, s, targets, route, logMsg, false, fn)
+}
+
+// A successful stream only reports its health after the drain sees the terminal event.
+func retryStream[T any](ctx context.Context, s *Service, targets []RouteTarget, logMsg string,
+	open func(context.Context, ProviderConnector, RouteTarget) (<-chan T, error), eventErr func(T) error, fail func(error) T,
+) (<-chan T, *RouteTarget, int, error) {
+	return retryAttempts(ctx, s, targets, CapabilityChat, logMsg, true, func(c ProviderConnector, target RouteTarget) (<-chan T, error) {
+		return openStream(ctx, target.Provider, firstEventTimeout, streamIdleTimeout, func(callCtx context.Context) (<-chan T, error) {
+			return open(callCtx, c, target)
+		}, eventErr, fail)
+	})
+}
+
+func healthKey(ctx context.Context, target RouteTarget, route ModelCapability) routeKey {
+	k := routeKey{provider: target.Provider, model: target.ModelID, capability: route}
+	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
+		k.tenant = claims.Kora.TenantID
+	}
+	return k
+}
+
+// retryAttempts is the shared retry scaffolding used by all call paths.
+// It iterates targets, calling fn for each, and retries retryable errors within
+// each target up to the engine's per-target and total attempt limits. A target
+// whose model is described for another route than route is skipped uncalled.
+func retryAttempts[T any](
+	ctx context.Context,
+	s *Service,
+	targets []RouteTarget,
+	route ModelCapability,
+	logMsg string,
+	streaming bool,
+	fn func(ProviderConnector, RouteTarget) (T, error),
 ) (result T, usedTarget *RouteTarget, retryCount int, callErr error) {
-	var retry *ConnectorError
 	attempts := 0
 	for _, target := range targets {
 		connector, ok := s.router.Connector(target.Provider)
@@ -1721,7 +1750,8 @@ func retryTargets[T any](
 			callErr = firstFailure(callErr, err)
 			continue
 		}
-		key := routeKey{target.Provider, target.ModelID, route}
+		key := healthKey(ctx, target, route)
+		var retry *ConnectorError
 		for attempt := 0; attempt < s.router.MaxAttemptsPerTarget(); attempt++ {
 			if attempts >= s.router.MaxTotalAttempts() {
 				return
@@ -1735,14 +1765,18 @@ func retryTargets[T any](
 				break
 			}
 			if retry != nil {
-				retryCount++
 				s.logger.Info(ctx, logMsg, logging.Field{Key: "provider", Value: string(target.Provider)}, logging.Field{Key: "attempt", Value: attempt + 1}, logging.Field{Key: "error_code", Value: retry.Code})
 			}
+			// Usage counts additional dispatches, including a failover. Backoff
+			// and retry logging only apply to another try on the same target.
+			retryCount = attempts
 			attempts++
 			requestFidelity(ctx).reset()
 			result, callErr = fn(connector, target)
 			callErr = attemptError(ctx, callErr)
-			s.health.finish(key, time.Now(), callErr)
+			if !streaming || callErr != nil {
+				s.health.finish(key, time.Now(), callErr)
+			}
 			if callErr == nil {
 				usedTarget = &target
 				return
@@ -2188,14 +2222,12 @@ func (s *Service) ResponsesStream(
 	}
 	nameModelSpan(span, "chat", params.Model)
 
-	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
-		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
+	upstream, usedTarget, streamRetryCount, callErr := retryStream(ctx, s, targets, "retrying after retryable provider error",
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan ResponsesStreamResult, error) {
-				return c.ResponsesStream(callCtx, q)
-			}, func(e ResponsesStreamResult) error { return e.Err }, func(err error) ResponsesStreamResult { return ResponsesStreamResult{Err: err} })
-		})
+			return c.ResponsesStream(callCtx, q)
+		}, func(e ResponsesStreamResult) error { return e.Err }, func(err error) ResponsesStreamResult { return ResponsesStreamResult{Err: err} })
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
@@ -2216,6 +2248,7 @@ func (s *Service) ResponsesStream(
 		defer close(out)
 
 		inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainResponsesStream(ctx, upstream, out)
+		s.health.finish(healthKey(ctx, *usedTarget, CapabilityChat), time.Now(), attemptError(ctx, streamErr))
 		latencyMS := int(time.Since(start).Milliseconds())
 
 		if streamErr != nil {
@@ -2545,14 +2578,12 @@ func (s *Service) AnthropicMessagesStream(
 		}
 	}
 
-	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable anthropic stream setup error",
-		func(c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
+	upstream, usedTarget, streamRetryCount, callErr := retryStream(ctx, s, targets, "retrying after retryable anthropic stream setup error",
+		func(callCtx context.Context, c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
 			q := params
 			q.Model = target.ModelID
-			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan AnthropicStreamEvent, error) {
-				return c.AnthropicMessagesStream(callCtx, q)
-			}, func(e AnthropicStreamEvent) error { return e.Err }, func(err error) AnthropicStreamEvent { return AnthropicStreamEvent{Err: err} })
-		})
+			return c.AnthropicMessagesStream(callCtx, q)
+		}, func(e AnthropicStreamEvent) error { return e.Err }, func(err error) AnthropicStreamEvent { return AnthropicStreamEvent{Err: err} })
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
@@ -2572,6 +2603,7 @@ func (s *Service) AnthropicMessagesStream(
 		defer close(out)
 
 		usage, streamErr := drainAnthropicStream(ctx, upstream, out)
+		s.health.finish(healthKey(ctx, *usedTarget, CapabilityChat), time.Now(), attemptError(ctx, streamErr))
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
