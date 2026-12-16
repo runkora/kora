@@ -4,7 +4,7 @@
 
 The local cluster ran gateway revision `2d029d4e` with image digest `sha256:1d83550422293e05fb9b3303c1d8bea1fea698467ac665446a2097e11d9542e1`. We tested authenticated ingress with 80 Bedrock chat entries, including aliases, across Messages, Chat Completions and Responses, each buffered and streaming.
 
-71 entries returned text and a terminal state on all six paths, up from 70 in the [initial audit](inference-gateway-audit-2026-12-16.md). Nemotron Nano 12B v2 completed all six this time. Of 480 requests, 423 returned the requested marker, three completed with different text, 48 encountered provider rejections and six hit the probe deadline.
+71 entries returned text and a terminal state on all six paths, up from 70 in the [initial audit](inference-gateway-audit-2026-12-16.md). Nemotron Nano 12B v2 completed all six this time. Of 480 requests, 423 contained the requested marker, three completed with different text, 48 encountered provider rejections and six hit the probe deadline. A stricter check of saved output found 394 exact matches after trimming whitespace. Of the 71 entries that completed every path, 61 returned an exact match on all six. These counts describe the original deployment. Subsequent probes require exact markers.
 
 | Entries | Finding |
 | --- | --- |
