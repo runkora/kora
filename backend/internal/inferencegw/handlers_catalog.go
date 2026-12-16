@@ -166,6 +166,8 @@ type setProviderModelEnabledRequest struct {
 }
 
 type providerModelJSON struct {
+	Evidence modelEvidence `json:"metadata,omitzero"`
+	TokenLimits
 	Provider         string            `json:"provider"`
 	ModelID          string            `json:"model_id"`
 	DisplayName      string            `json:"display_name"`
@@ -479,7 +481,8 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 		for i, d := range m.Dialects {
 			dialects[i] = string(d)
 		}
-		items = append(items, providerModelJSON{
+		e := c.store.router.metadata.evidence(&m, time.Now())
+		items = append(items, providerModelJSON{Evidence: e, TokenLimits: e.limits(),
 			Provider:         string(m.Provider),
 			ModelID:          m.ModelID,
 			DisplayName:      m.DisplayName,

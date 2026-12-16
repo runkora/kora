@@ -3,6 +3,8 @@ package config
 import (
 	"time"
 
+	"github.com/runkora/kora/backend/internal/inferencegw"
+
 	"github.com/runkora/kora/backend/internal/platform/config"
 	platformmetrics "github.com/runkora/kora/backend/internal/platform/metrics"
 )
@@ -53,6 +55,7 @@ func (c *ProvidersConfig) MaxDecisionTimeout() time.Duration {
 
 // CatalogConfig holds the platform switches for the virtual model catalog.
 type CatalogConfig struct {
+	ModelLimits []inferencegw.DeploymentLimit `yaml:"modelLimits"`
 	// APIAuthoring false makes every virtual model read-only through the API.
 	// VirtualModel resources still project.
 	APIAuthoring bool `yaml:"apiAuthoring"`

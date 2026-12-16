@@ -183,6 +183,7 @@ func (c *Connector) listChatModels(ctx context.Context) ([]inferencegw.ProviderM
 		for iter.Next() {
 			m := c.Describe(iter.Current().ID)
 			m.Price = parsePrice(iter.Current().RawJSON())
+			m.PublishedLimits = inferencegw.ListedLimits(iter.Current().RawJSON())
 			models = append(models, m)
 		}
 		if err := iter.Err(); err != nil {
@@ -192,7 +193,10 @@ func (c *Connector) listChatModels(ctx context.Context) ([]inferencegw.ProviderM
 	}
 	iter := c.anthropic.Models.ListAutoPaging(ctx, anthropic.ModelListParams{})
 	for iter.Next() {
-		models = append(models, c.Describe(iter.Current().ID))
+		entry := iter.Current()
+		m := c.Describe(entry.ID)
+		m.PublishedLimits = inferencegw.TokenLimits{Input: entry.MaxInputTokens, Output: entry.MaxTokens}
+		models = append(models, m)
 	}
 	if err := iter.Err(); err != nil {
 		return nil, fmt.Errorf("%s: list models: %w", c.name, err)

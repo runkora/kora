@@ -193,6 +193,7 @@ type modelObjectPricing struct {
 // Both sets of clients ignore unknown fields, so a single response satisfies both dialects
 // without needing to detect which one is asking.
 type modelObject struct {
+	TokenLimits
 	ID               string              `json:"id"`
 	Object           string              `json:"object"`     // always "model" (OpenAI format)
 	Type             string              `json:"type"`       // always "model" (Anthropic format)
@@ -491,23 +492,26 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 		disabledRoutes = snap.disabledRoutes
 	}
 
+	connectors := c.svc.router.connectorMap()
 	now := time.Now().Unix()
 	data := make([]modelObject, 0, len(vms))
 	for _, vm := range vms {
-		status := vmAvailabilityStatus(vm, snap, c.svc.router.connectorMap())
+		status := vmAvailabilityStatus(vm, snap, connectors)
 
 		var inputMods []Modality
 		var outputMods []Modality
 		var dialects []APIDialect
 		var caps []ModelCapability
+		var limits TokenLimits
 		if status == "available" {
 			inputMods, outputMods, dialects, caps = aggregateVMMetadata(vm, pmIdx)
+			limits = c.svc.router.metadata.commonLimits(vm, pmIdx, disabledRoutes, connectors)
 		}
 		if !matchesCapabilityFilter(caps, wantCaps) {
 			continue
 		}
 
-		data = append(data, modelObject{
+		data = append(data, modelObject{TokenLimits: limits,
 			ID:               vm.FullID(),
 			Object:           "model",
 			Type:             "model",
@@ -521,7 +525,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 			OutputModalities: outputMods,
 			Dialects:         dialects,
 			Capabilities:     caps,
-			Pricing:          vmEffectivePricing(vm, c.svc.pricing.Price, disabledRoutes, c.svc.router.connectorMap()),
+			Pricing:          vmEffectivePricing(vm, c.svc.pricing.Price, disabledRoutes, connectors),
 		})
 	}
 
