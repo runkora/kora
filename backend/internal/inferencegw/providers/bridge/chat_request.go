@@ -84,7 +84,7 @@ func chatRequest(p openai.ChatCompletionNewParams) (responses.ResponseNewParams,
 	if f := p.ToolChoice.OfFunctionToolChoice; f != nil {
 		q.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: f.Function.Name}
 	}
-	i := responseInput{pending: pendingCalls{}, items: make(responses.ResponseInputParam, 0, len(p.Messages))}
+	i := responseInput{pending: convert.PendingCalls{}, items: make(responses.ResponseInputParam, 0, len(p.Messages))}
 	for _, m := range p.Messages {
 		if err := i.chat(m); err != nil {
 			return q, err

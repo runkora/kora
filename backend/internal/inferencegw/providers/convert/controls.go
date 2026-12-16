@@ -66,7 +66,7 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 			return &TranslationError{Message: "use tool_calls for function history"}
 		}
 	}
-	return nil
+	return validateChatCalls(params.Messages)
 }
 
 func validateResponses(p *responses.ResponseNewParams) error {
@@ -76,7 +76,7 @@ func validateResponses(p *responses.ResponseNewParams) error {
 	if !param.IsOmitted(p.ToolChoice) && p.ToolChoice.OfFunctionTool == nil && !p.ToolChoice.OfToolChoiceMode.Valid() {
 		return &TranslationError{TargetSpecific: true, Message: "requested tool choice requires a native Responses route"}
 	}
-	return nil
+	return validateResponseItems(p.Input.OfInputItemList)
 }
 
 func outputHistory(m *responses.ResponseOutputMessageParam) string {

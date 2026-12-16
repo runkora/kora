@@ -300,8 +300,7 @@ func extractEasyMessageBlocks(m *responses.EasyInputMessageParam) []anthropic.Co
 
 // extractContentBlocks converts a Responses API content list to Anthropic
 // content blocks. Text parts become text blocks; image parts become image
-// blocks (URL or base64 data URI). File-ID-only images and file attachments
-// have no Anthropic equivalent and are silently skipped.
+// blocks (URL or base64 data URI). Validation rejects unsupported attachments before conversion.
 func extractContentBlocks(parts responses.ResponseInputMessageContentListParam) []anthropic.ContentBlockParamUnion {
 	blocks := make([]anthropic.ContentBlockParamUnion, 0, len(parts))
 	for _, part := range parts {
