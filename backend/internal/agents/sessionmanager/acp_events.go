@@ -192,12 +192,20 @@ func (t *acpTranslator) spawnPrompt(child, prompt string) {
 	t.flushSpawn(child, prompt)
 }
 
-// flushSpawns records every held spawn with an empty prompt.
+// flushSpawns records every held spawn with an empty prompt, in spawn order.
+// flushSpawn removes each child from spawnOrder, so the loop takes the head.
 func (t *acpTranslator) flushSpawns() {
-	for _, child := range t.spawnOrder {
-		t.flushSpawn(child, "")
+	for len(t.spawnOrder) > 0 {
+		t.flushSpawn(t.spawnOrder[0], "")
 	}
-	t.spawnOrder = nil
+}
+
+// endSpawns records every held spawn when the adapter exits mid-turn, so no
+// spawn is lost with the process.
+func (t *acpTranslator) endSpawns() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.flushSpawns()
 }
 
 func (t *acpTranslator) flushSpawn(child, prompt string) {

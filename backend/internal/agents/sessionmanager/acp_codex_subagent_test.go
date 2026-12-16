@@ -129,6 +129,45 @@ func TestCodexSubagent_FlushedAtEndOfTurn(t *testing.T) {
 	}
 }
 
+// Spawns held together are all recorded, in the order they were announced.
+func TestCodexSubagent_ParallelSpawnsAllRecorded(t *testing.T) {
+	children := []string{"sess-1:subagent:thr-1", "sess-1:subagent:thr-2", "sess-1:subagent:thr-3"}
+	spawns, _ := runSubagentStream(t, func(a *fakeACPAgent) {
+		for _, c := range children {
+			a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": c}})
+		}
+	})
+	if len(spawns) != len(children) {
+		t.Fatalf("spawns = %+v", spawns)
+	}
+	for i, c := range children {
+		if spawns[i].ID != c {
+			t.Errorf("spawn %d = %s, want %s", i, spawns[i].ID, c)
+		}
+	}
+}
+
+// A spawn still held when the adapter exits mid-turn is recorded before the
+// stream closes.
+func TestCodexSubagent_FlushedOnExit(t *testing.T) {
+	a := newFakeACPAgent(t)
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, _, _ json.RawMessage) {
+		subAnnounce(a)
+		a.exit()
+	}
+	r := startACP(t, a, testCodexProfile(), nil)
+	prompt(t, r, "go")
+	var spawns int
+	for ev := range r.Events() {
+		if ev.Type == EventTypeToolUse && payloadOf[ToolUsePayload](t, ev).ID == subChild {
+			spawns++
+		}
+	}
+	if spawns != 1 {
+		t.Errorf("spawn records = %d, want 1", spawns)
+	}
+}
+
 // Replaying the same lines records one spawn.
 func TestCodexSubagent_RepeatedLinesRecordOnce(t *testing.T) {
 	task := "once"
@@ -165,6 +204,29 @@ func TestCodexSystemPrompt_FirstPromptOnly(t *testing.T) {
 	eventsUntilStop(t, r)
 	got := promptBlocks(t, a)
 	if len(got) != 2 || strings.Join(got[0], "|") != "Be \"brief\".\nAlways.|one" || strings.Join(got[1], "|") != "two" {
+		t.Errorf("prompts = %q", got)
+	}
+}
+
+// A first prompt the adapter refuses leaves the system prompt for the next one.
+func TestCodexSystemPrompt_KeptAfterFailedPrompt(t *testing.T) {
+	a := newFakeACPAgent(t)
+	failed := false
+	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
+		if !failed {
+			failed = true
+			a.respondErr(id, acpInternalErrorCode, "refused")
+			return
+		}
+		a.respond(id, map[string]any{"stopReason": "end_turn"})
+	}
+	r := startACP(t, a, testCodexProfile(), nil)
+	prompt(t, r, "one")
+	eventsUntilStop(t, r)
+	prompt(t, r, "two")
+	eventsUntilStop(t, r)
+	got := promptBlocks(t, a)
+	if len(got) != 2 || strings.Join(got[0], "|") != "Be \"brief\".\nAlways.|one" || strings.Join(got[1], "|") != "Be \"brief\".\nAlways.|two" {
 		t.Errorf("prompts = %q", got)
 	}
 }

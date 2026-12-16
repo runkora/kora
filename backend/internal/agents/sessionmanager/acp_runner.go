@@ -568,6 +568,7 @@ func (r *acpRunner) exit() {
 	r.inFlight, r.ending, r.queue, r.gone = false, false, nil, true
 	r.mu.Unlock()
 	r.cancelPending()
+	r.tr.endSpawns()
 	r.out.close()
 }
 
@@ -775,22 +776,33 @@ func (r *acpRunner) exited() bool {
 	}
 }
 
+// takePrompt builds a turn's prompt. The session's prefix, if still unsent,
+// leads it as its own text block and is returned so a failed prompt can put it
+// back. The caller holds r.mu.
+func (r *acpRunner) takePrompt(text string) ([]acp.ContentBlock, string) {
+	prefix := r.prefix
+	r.prefix = ""
+	if prefix == "" {
+		return []acp.ContentBlock{acp.TextBlock(text)}, ""
+	}
+	return []acp.ContentBlock{acp.TextBlock(prefix), acp.TextBlock(text)}, prefix
+}
+
 // runTurns prompts with text, then with each message queued meanwhile.
 func (r *acpRunner) runTurns(text string) {
 	for {
 		r.mu.Lock()
 		sid := r.sessionID
 		r.answered, r.turnResult, r.lateResult = false, false, false
-		prompt := []acp.ContentBlock{acp.TextBlock(text)}
-		if r.prefix != "" {
-			prompt = []acp.ContentBlock{acp.TextBlock(r.prefix), prompt[0]}
-			r.prefix = ""
-		}
+		prompt, prefix := r.takePrompt(text)
 		r.mu.Unlock()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
 			acp.PromptRequest{SessionId: sid, Prompt: prompt})
 		r.mu.Lock()
 		gone := r.exited()
+		if err != nil {
+			r.prefix += prefix // a failed first prompt leaves the next one to carry it
+		}
 		// The SDK has handled every message sent before the response. A turn end seen after it is late.
 		r.answered = true
 		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
