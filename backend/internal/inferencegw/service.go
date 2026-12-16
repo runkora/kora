@@ -47,6 +47,7 @@ type principal struct {
 // Auth is handled upstream by AuthMiddleware — the service reads
 // the verified principal from context, never from raw headers.
 type Service struct {
+	commitments   *commitmentLedger
 	health        routeHealth
 	policy        policy.Evaluator
 	router        *RoutingEngine
@@ -177,6 +178,7 @@ func (s *Service) ChatCompletion(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -322,6 +324,7 @@ func (s *Service) ChatCompletionStream(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -745,6 +748,7 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 	if err := s.usage.Create(ctx, rec); err != nil {
 		return err
 	}
+	s.settleMetered(ctx, rec)
 	s.metrics.record(ctx, rec)
 	return nil
 }
@@ -1599,6 +1603,14 @@ func (s *Service) writeFailedUsage(
 	failureDetails *FailureDetails,
 	latencyMS int,
 ) {
+	switch errorCode {
+	case "BUDGET_EXCEEDED":
+		status = UsageStatusBudgetExceeded
+	case "UPSTREAM_TIMEOUT":
+		status = UsageStatusTimeout
+	case "CLIENT_DISCONNECTED":
+		status = UsageStatusCanceled
+	}
 	var errCodePtr *string
 	if errorCode != "" {
 		errCodePtr = &errorCode
@@ -1689,6 +1701,14 @@ func (s *Service) logProviderError(ctx context.Context, model string, err error)
 }
 
 func extractErrorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrBudgetExceeded):
+		return "BUDGET_EXCEEDED"
+	case errors.Is(err, errCommitmentUnavailable):
+		return "COMMITMENT_UNAVAILABLE"
+	case errors.Is(err, context.Canceled):
+		return "CLIENT_DISCONNECTED"
+	}
 	if err == nil {
 		return ""
 	}
@@ -1774,7 +1794,7 @@ func retryAttempts[T any](
 			retryCount = attempts
 			attempts++
 			requestFidelity(ctx).reset()
-			result, callErr = fn(connector, target)
+			result, callErr = dispatchAttempt(ctx, s, connector, target, fn)
 			callErr = attemptError(ctx, callErr)
 			if !streaming || callErr != nil {
 				s.health.finish(key, time.Now(), callErr)
@@ -1851,6 +1871,7 @@ func (s *Service) Embeddings(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -1958,6 +1979,7 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: model}
 
@@ -2073,6 +2095,7 @@ func (s *Service) Responses(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2197,6 +2220,7 @@ func (s *Service) ResponsesStream(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2412,6 +2436,7 @@ func (s *Service) AnthropicMessages(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2541,6 +2566,7 @@ func (s *Service) AnthropicMessagesStream(
 	}
 
 	setPrincipalAttributes(span, p)
+	ctx = s.withAdmission(ctx, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 

@@ -1,0 +1,116 @@
+package inferencegw
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/runkora/kora/backend/internal/platform/storage"
+)
+
+func TestPostgres_ConcurrentCommitments(t *testing.T) {
+	_, pool, tenant := testUsageRepo(t)
+	ctx := t.Context()
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM inference_commitments WHERE tenant_id=$1", tenant)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM inference_commitment_balances WHERE tenant_id=$1", tenant)
+	})
+	ledger := commitmentLedger{db: storage.NewPool(pool)}
+	key := pmKey{"bedrock:test", "model"}
+	newAdmission := func() *admission {
+		return &admission{principal: principal{TenantID: tenant, PrincipalID: "principal"}, ceiling: tenantCeiling{limit: 100}}
+	}
+	// A full balance from the previous month must not block new work.
+	if _, err := pool.Exec(ctx, `INSERT INTO inference_commitment_balances VALUES($1,date_trunc('month',now() AT TIME ZONE 'UTC')::date - interval '1 month',100)`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	ids := make(chan string, 40)
+	var wg sync.WaitGroup
+	for range cap(ids) {
+		wg.Go(func() {
+			a := newAdmission()
+			err := ledger.hold(ctx, a, key, 10)
+			if err == nil {
+				ids <- a.id
+			} else if !errors.Is(err, ErrBudgetExceeded) {
+				t.Errorf("hold: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if len(ids) != 10 {
+		t.Fatalf("admitted %d, want 10", len(ids))
+	}
+	id := <-ids
+	for range 8 {
+		wg.Go(func() {
+			if err := ledger.settle(ctx, id, 3); err != nil {
+				t.Errorf("settle: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if err := ledger.hold(ctx, newAdmission(), key, 8); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("duplicate refund: %v", err)
+	}
+	if err := ledger.hold(ctx, newAdmission(), key, 7); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommitmentPolicy(t *testing.T) {
+	s := retryTestService()
+	s.router = NewRoutingEngine(map[ProviderName]ProviderConnector{"bedrock:test": &stubConnector{name: "bedrock:test"}}, nil, nil)
+	config := CommitmentCeiling{TenantID: "t", MonthlyMicros: 100, Deployments: []AttemptMaximum{{Provider: "bedrock:test", ModelID: "test", MaximumMicros: 10}}}
+	if err := s.ConfigureCommitments(&storage.Pool{}, []CommitmentCeiling{config, config}); err == nil {
+		t.Fatal("duplicate setting")
+	}
+	if err := s.ConfigureCommitments(&storage.Pool{}, []CommitmentCeiling{config}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := s.withAdmission(t.Context(), principal{TenantID: "t"})
+	for _, model := range []string{"test", "missing"} {
+		_, _, _, err := retryTargets(ctx, s, []RouteTarget{{Provider: "bedrock:test", ModelID: model}}, CapabilityChat, "retry", func(ProviderConnector, RouteTarget) (string, error) {
+			t.Fatal("dispatched without price or bound")
+			return "", nil
+		})
+		if !errors.Is(err, errCommitmentUnavailable) {
+			t.Fatalf("model %s: %v", model, err)
+		}
+	}
+	if err := s.reserveAttempt(s.withAdmission(t.Context(), principal{TenantID: "other"}), RouteTarget{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPostgres_CommitmentLifecycle(t *testing.T) {
+	_, pool, tenant := testUsageRepo(t)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM inference_commitments WHERE tenant_id=$1", tenant)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM inference_commitment_balances WHERE tenant_id=$1", tenant)
+	})
+	s := retryTestService()
+	s.router = NewRoutingEngine(map[ProviderName]ProviderConnector{"bedrock:test": &stubConnector{name: "bedrock:test"}}, nil, nil)
+	s.pricing = NewStaticPricingCache([]ModelPricing{{Provider: "bedrock:test", ModelID: "test", InputCostPerMillion: 1}})
+	config := CommitmentCeiling{TenantID: tenant, MonthlyMicros: 100, Deployments: []AttemptMaximum{{Provider: "bedrock:test", ModelID: "test", MaximumMicros: 10}}}
+	if err := s.ConfigureCommitments(storage.NewPool(pool), []CommitmentCeiling{config}); err != nil {
+		t.Fatal(err)
+	}
+	target := RouteTarget{Provider: "bedrock:test", ModelID: "test"}
+	for _, result := range []error{&ConnectorError{BeforeDispatch: true}, context.Canceled, nil} {
+		ctx := s.withAdmission(t.Context(), principal{TenantID: tenant, PrincipalID: "test"})
+		_, err := dispatchAttempt(ctx, s, nil, target, func(ProviderConnector, RouteTarget) (string, error) { return "", result })
+		if err != result {
+			t.Fatalf("unexpected attempt %v", err)
+		}
+		if err == nil {
+			s.settleMetered(ctx, InferenceUsageRecord{Status: UsageStatusSuccess, EstimatedCostUSD: 0.0000025})
+		}
+	}
+	var total int64
+	if err := pool.QueryRow(t.Context(), `SELECT committed_micros FROM inference_commitment_balances WHERE tenant_id=$1 AND period=$2`, tenant, periodStart(cadenceMonthly, time.Now())).Scan(&total); err != nil || total != 13 {
+		t.Fatalf("total %d, want 13, err %v", total, err)
+	}
+}
