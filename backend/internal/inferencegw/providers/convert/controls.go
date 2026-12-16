@@ -1,7 +1,6 @@
 package convert
 
 import (
-	"encoding/json"
 	"strings"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -50,6 +49,7 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 		return &TranslationError{TargetSpecific: true, Message: "unsupported choice or legacy function"}
 	}
 
+	pending := PendingCalls{}
 	for _, m := range params.Messages {
 		switch {
 		case m.OfUser != nil:
@@ -59,14 +59,18 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 				}
 			}
 		case m.OfAssistant != nil:
-			if err := validateAssistant(m); err != nil {
+			if err := validateAssistant(m, pending); err != nil {
+				return err
+			}
+		case m.OfTool != nil:
+			if err := pending.Resolve(m.OfTool.ToolCallID); err != nil {
 				return err
 			}
 		case m.OfFunction != nil:
 			return &TranslationError{Message: "use tool_calls for function history"}
 		}
 	}
-	return validateChatCalls(params.Messages)
+	return pending.Complete()
 }
 
 func validateResponses(p *responses.ResponseNewParams) error {
@@ -115,7 +119,7 @@ func messageToolResult(f *responses.ResponseInputItemFunctionCallOutputParam) (a
 	return anthropic.ContentBlockParamUnion{OfToolResult: result}, nil
 }
 
-func validateAssistant(m openai.ChatCompletionMessageParamUnion) error {
+func validateAssistant(m openai.ChatCompletionMessageParamUnion, pending PendingCalls) error {
 	if f := m.GetFunctionCall(); f != nil && !param.IsOmitted(*f) {
 		return &TranslationError{Message: "use tool_calls for function history"}
 	}
@@ -123,9 +127,9 @@ func validateAssistant(m openai.ChatCompletionMessageParamUnion) error {
 		if tc.OfFunction == nil {
 			return &TranslationError{Message: "unsupported tool call"}
 		}
-		args := strings.TrimSpace(tc.OfFunction.Function.Arguments)
-		if args != "" && (args[0] != '{' || !json.Valid([]byte(args))) {
-			return &TranslationError{Message: "tool arguments must be a JSON object"}
+		f := tc.OfFunction
+		if err := pending.Add(f.ID, f.Function.Name, f.Function.Arguments); err != nil {
+			return err
 		}
 	}
 	return nil
