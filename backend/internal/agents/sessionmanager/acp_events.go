@@ -118,9 +118,6 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 	case t.root != "" && session != t.root:
 		return false
 	}
-	if u.ToolCall != nil || u.ToolCallUpdate != nil {
-		t.flushSpawns() // a child's call never precedes its spawn
-	}
 	switch {
 	case parent != "" && (u.AgentMessageChunk != nil || u.AgentThoughtChunk != nil):
 	case u.AgentMessageChunk != nil:
@@ -134,6 +131,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			t.emit(EventTypeThinkingDelta, ThinkingDeltaPayload{Delta: c.Text})
 		}
 	case u.ToolCall != nil:
+		t.flushSpawns() // a child's call never precedes its spawn
 		c := u.ToolCall
 		status := c.Status
 		if status == "" {
@@ -145,6 +143,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			Content: acpPatchIfSet(c.Content), Meta: acpPatchIfSet(c.Meta), Locations: acpPatchIfSet(c.Locations),
 		}, parent, true)
 	case u.ToolCallUpdate != nil:
+		t.flushSpawns()
 		c := u.ToolCallUpdate
 		t.toolCall(acp.ToolCallUpdate{
 			ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status,

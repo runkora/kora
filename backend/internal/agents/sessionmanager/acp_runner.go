@@ -334,38 +334,9 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		// The directories are still sent; an adapter that ignores them starts without the run's skills.
 		r.warn("adapter does not advertise additional directories", nil)
 	}
-	sid := acp.SessionId(r.cfg.ResumeSessionID)
-	prefix := "" // a resumed thread already holds the system prompt in its history
-	switch {
-	case sid == "":
-		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
-			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
-		if err != nil {
-			return fmt.Errorf("session/new: %w", err)
-		}
-		if sid = res.SessionId; sid == "" {
-			return errACPNoSessionID
-		}
-		if p, ok := r.cfg.Profile.(acpPromptPrefixer); ok {
-			prefix = p.PromptPrefix()
-		}
-	case agentCaps.SessionCapabilities.Resume != nil:
-		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
-			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories}); err != nil {
-			return fmt.Errorf("session/resume: %w", err)
-		}
-	case agentCaps.LoadSession:
-		// The SDK answers after the replayed updates are handled, so the
-		// translator is back to empty before the first prompt.
-		r.tr.setReplaying(true)
-		_, err := acp.SendRequest[acp.LoadSessionResponse](r.conn, ctx, acp.AgentMethodSessionLoad,
-			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
-		r.tr.setReplaying(false)
-		if err != nil {
-			return fmt.Errorf("session/load: %w", err)
-		}
-	default:
-		return fmt.Errorf("resume session %q: %w", sid, errACPCannotResume)
+	sid, prefix, err := r.startSession(ctx, agentCaps, sp)
+	if err != nil {
+		return err
 	}
 	if sp.Mode != "" {
 		if _, err := acp.SendRequest[acp.SetSessionConfigOptionResponse](r.conn, ctx, acp.AgentMethodSessionSetConfigOption,
@@ -385,6 +356,48 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	r.prefix = prefix
 	r.mu.Unlock()
 	return nil
+}
+
+// startSession creates the session, or resumes or loads the one being resumed.
+// It returns the session id and the text that leads the session's first prompt:
+// the profile's prefix on a new session, and nothing on a resumed one, whose
+// history already holds it.
+func (r *acpRunner) startSession(ctx context.Context, agentCaps acp.AgentCapabilities, sp acpSessionParams) (acp.SessionId, string, error) {
+	sid := acp.SessionId(r.cfg.ResumeSessionID)
+	switch {
+	case sid == "":
+		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
+			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
+		if err != nil {
+			return "", "", fmt.Errorf("session/new: %w", err)
+		}
+		if res.SessionId == "" {
+			return "", "", errACPNoSessionID
+		}
+		prefix := ""
+		if p, ok := r.cfg.Profile.(acpPromptPrefixer); ok {
+			prefix = p.PromptPrefix()
+		}
+		return res.SessionId, prefix, nil
+	case agentCaps.SessionCapabilities.Resume != nil:
+		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
+			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories}); err != nil {
+			return "", "", fmt.Errorf("session/resume: %w", err)
+		}
+	case agentCaps.LoadSession:
+		// The SDK answers after the replayed updates are handled, so the
+		// translator is back to empty before the first prompt.
+		r.tr.setReplaying(true)
+		_, err := acp.SendRequest[acp.LoadSessionResponse](r.conn, ctx, acp.AgentMethodSessionLoad,
+			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
+		r.tr.setReplaying(false)
+		if err != nil {
+			return "", "", fmt.Errorf("session/load: %w", err)
+		}
+	default:
+		return "", "", fmt.Errorf("resume session %q: %w", sid, errACPCannotResume)
+	}
+	return sid, "", nil
 }
 
 // handle answers everything the adapter sends. Notifications run in order on
