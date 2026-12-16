@@ -440,27 +440,17 @@ func codexErrorClass(raw json.RawMessage) (string, *int) {
 // codexProvider is Codex's config-table key for the inference gateway, not the product name.
 const codexProvider = "kora"
 
-// codexReviewModelTOML names the run's model for /review, a top-level key.
-// Empty when no model is set, so Codex keeps its default.
-func codexReviewModelTOML(model string) string {
-	if model == "" {
-		return ""
-	}
-	return fmt.Sprintf("# The /review feature picks its own model unless told.\nreview_model = %q\n", model)
-}
-
-// codexModelTablesTOML points the other model-valued settings at the run's
-// model: Codex otherwise sends subagent and memory requests for models the
-// grant does not hold. Empty when no model is set.
+// codexModelTablesTOML points the memory models at the run's model: Codex
+// otherwise names models the grant does not hold. Empty when no model is set.
+// Subagents and /review need no key: each runs on the parent turn's model when
+// none is named. For subagents a key would also break spawning:
+// agents.default_subagent_model must name a slug in Codex's own catalog, which
+// the run's gateway model id is not.
 func codexModelTablesTOML(model string) string {
 	if model == "" {
 		return ""
 	}
 	return fmt.Sprintf(`
-# Spawned subagents would use Codex's own default model.
-[agents]
-default_subagent_model = %[1]q
-
 # Memory extraction and consolidation each name a model.
 [memories]
 extract_model = %[1]q
@@ -560,7 +550,7 @@ guardianv2 = false
 guardianv3 = false
 # Memories run background extraction and consolidation model calls.
 memories = false
-%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n"+codexReviewModelTOML(cfg.Model), codexModelTablesTOML(cfg.Model), codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexModelTablesTOML(cfg.Model), codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
