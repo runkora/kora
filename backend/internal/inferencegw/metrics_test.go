@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"testing"
+	"time"
 
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -50,6 +51,9 @@ func (e metricsEnv) collect(t *testing.T) (tokens map[[2]string]int64, cost map[
 	tokens, cost = map[[2]string]int64{}, map[string]float64{}
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
+			if m.Name == latencyName || m.Name == firstName || m.Name == retryName {
+				continue
+			}
 			switch d := m.Data.(type) {
 			case metricdata.Sum[int64]:
 				for _, dp := range d.DataPoints {
@@ -182,4 +186,39 @@ func TestUsageMetrics_NilIsNoop(t *testing.T) {
 	}
 	var m *usageMetrics
 	m.record(context.Background(), InferenceUsageRecord{PromptTokens: 1})
+}
+
+func TestTimingMetricsUseBoundedLabels(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	m, err := newUsageMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.record(t.Context(), InferenceUsageRecord{Status: UsageStatusSuccess, APIDialect: DialectOpenAI, LatencyMS: 1500, RetryCount: 1, ModelID: "private"})
+	m.firstEvent(t.Context(), time.Now(), DialectOpenAI)
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(t.Context(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, sm := range rm.ScopeMetrics {
+		for _, v := range sm.Metrics {
+			switch v.Name {
+			case firstName, latencyName:
+				p := v.Data.(metricdata.Histogram[float64]).DataPoints[0]
+				if p.Attributes.HasValue(observability.UsageModelKey) || (v.Name == latencyName && p.Sum != 1.5) {
+					t.Errorf("bad observation %v", p)
+				}
+				seen++
+			case retryName:
+				if v.Data.(metricdata.Histogram[int64]).DataPoints[0].Sum != 1 {
+					t.Error("missing retry")
+				}
+				seen++
+			}
+		}
+	}
+	if seen != 3 {
+		t.Fatalf("saw %d metrics", seen)
+	}
 }

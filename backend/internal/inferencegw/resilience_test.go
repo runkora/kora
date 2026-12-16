@@ -228,3 +228,37 @@ func TestStreamDeadlines(t *testing.T) {
 		}
 	}
 }
+
+func TestParallelDisconnectsCancelUpstream(t *testing.T) {
+	const clients = 128
+	stopped := make(chan struct{}, clients)
+	for range clients {
+		go func() {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			same := func(e error) error { return e }
+			ch, err := openStream(ctx, ProviderBedrock, time.Second, time.Second, func(up context.Context) (<-chan error, error) {
+				in := make(chan error, 1)
+				in <- nil
+				go func() { <-up.Done(); close(in); stopped <- struct{}{} }()
+				return in, nil
+			}, same, same)
+			if err != nil {
+				t.Errorf("open: %v", err)
+				return
+			}
+			<-ch
+			cancel()
+			for range ch {
+			}
+		}()
+	}
+	timeout := time.After(5 * time.Second)
+	for i := range clients {
+		select {
+		case <-stopped:
+		case <-timeout:
+			t.Fatalf("only %d streams cancelled", i)
+		}
+	}
+}

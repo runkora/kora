@@ -64,3 +64,27 @@ func BenchmarkBridge(b *testing.B) {
 		}
 	})
 }
+
+// Exercise long tool histories with a shared, immutable request at multiple
+// GOMAXPROCS settings. The provider is deliberately outside this measurement.
+func BenchmarkParallelToolHistory(b *testing.B) {
+	var p anthropic.MessageNewParams
+	if err := json.Unmarshal([]byte(`{"model":"m","max_tokens":512,"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"lookup","input":{"index":42}},{"type":"tool_use","id":"b","name":"lookup","input":{"index":123}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"a","content":"ok"},{"type":"tool_result","tool_use_id":"b","content":"ok"}]}]}`), &p); err != nil {
+		b.Fatal(err)
+	}
+	pair := p.Messages
+	for range 63 {
+		p.Messages = append(p.Messages, pair...)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			q, err := messagesResponsesRequest(p)
+			if err != nil || len(q.Input.OfInputItemList) != 256 {
+				b.Errorf("translation: %v", err)
+				return
+			}
+		}
+	})
+}
