@@ -3,6 +3,7 @@
 
 import argparse
 import concurrent.futures
+import http.client
 import json
 import ssl
 import time
@@ -13,67 +14,124 @@ from pathlib import Path
 paths = ["messages", "chat/completions", "responses"]
 
 
-def real(path, body):
+def open_local(path, body, tls, *, method=None):
+    # A fixed local origin keeps the platform bearer token on the test cluster.
     token = json.loads(Path("/tmp/kora_credentials.json").read_text())["access_token"]
     req = urllib.request.Request(
-        "https://api.local.runkora.io/v1/" + path,
-        json.dumps(body).encode(),
-        {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        "https://api.local.runkora.io" + path,
+        json.dumps(body).encode() if body is not None else None,
+        {
+            "Authorization": "Bearer " + token,
+            "Accept": (
+                "text/event-stream"
+                if body and body.get("stream")
+                else "application/json"
+            ),
+            "Content-Type": "application/json",
+        },
+        method=method,
     )
-    with urllib.request.urlopen(req, context=tls, timeout=45) as r:
-        s = r.read(4 << 20).decode()
-        if not body.get("stream"):
-            return json.loads(s)
-        return [
-            json.loads(line[6:])
-            for line in s.splitlines()
-            if line.startswith("data: ") and line[6:] != "[DONE]"
-        ]
+    return urllib.request.urlopen(req, context=tls, timeout=45)
 
 
-def streamed(path, b):
-    if len(b.get("messages", b.get("input", []))) > 1:
-        return real(path, b)
-    events = real(path, dict(b, stream=True))
-    if not events or events[-1].get("error") or events[-1].get("type") == "error":
-        raise ValueError(str(events[-1:])[:230])
+def reply(path, body, *, tools=False):
+    with open_local("/v1/" + path, body, tls) as response:
+        data = response.read((4 << 20) + 1)
+    assert len(data) <= 4 << 20, "response_too_large"
+    if body.get("stream"):
+        r = streamed(path, data.decode())
+    else:
+        r = json.loads(data)
+    if not body.get("stream") or path != "chat/completions":
+        assert r.get("usage"), "missing_usage"
     if path == "messages":
-        assert events[-1]["type"] == "message_stop"
+        assert r["stop_reason"] == ("tool_use" if tools else "end_turn"), (
+            "message_stop_reason"
+        )
+    elif path == "chat/completions":
+        reason = r["choices"][0]["finish_reason"]
+        assert reason == ("tool_calls" if tools else "stop"), "chat_finish_reason"
+    else:
+        assert r["status"] == "completed", "response_status"
+    return r
+
+
+def streamed(path, data):
+    frames = [
+        line[5:].strip() for line in data.splitlines() if line.startswith("data:")
+    ]
+    if path == "chat/completions":
+        assert frames and frames[-1] == "[DONE]", "missing_chat_done"
+    if frames and frames[-1] == "[DONE]":
+        frames.pop()
+    events = [json.loads(frame) for frame in frames]
+    assert events and not any(
+        e.get("error")
+        or e.get("type") in ("error", "response.failed", "response.incomplete")
+        for e in events
+    ), "stream_error"
+    if path == "messages":
+        assert events[-1]["type"] == "message_stop", "missing_message_stop"
         blocks = {}
         for e in events:
-            if (
-                e["type"] == "content_block_start"
-                and e["content_block"]["type"] == "tool_use"
-            ):
-                blocks[e["index"]] = dict(e["content_block"], input="")
-            if (
-                e["type"] == "content_block_delta"
-                and e["delta"]["type"] == "input_json_delta"
-            ):
-                blocks[e["index"]]["input"] += e["delta"]["partial_json"]
+            if e["type"] == "content_block_start":
+                block = e["content_block"]
+                if block["type"] == "tool_use":
+                    block["input"] = ""
+                blocks[e["index"]] = block
+            elif e["type"] == "content_block_delta":
+                block = blocks[e["index"]]
+                delta = e["delta"]
+                if delta["type"] == "input_json_delta":
+                    block["input"] += delta["partial_json"]
+                elif delta["type"] == "text_delta":
+                    block["text"] = block.get("text", "") + delta["text"]
         for v in blocks.values():
-            v["input"] = json.loads(v["input"] or "{}")
-        return {"content": list(blocks.values())}
+            if v["type"] == "tool_use":
+                v["input"] = json.loads(v["input"] or "{}")
+        final = next(e for e in reversed(events) if e["type"] == "message_delta")
+        return {
+            "content": list(blocks.values()),
+            "usage": final["usage"],
+            "stop_reason": final["delta"]["stop_reason"],
+        }
     if path == "responses":
-        assert events[-1]["type"] == "response.completed"
+        assert events[-1]["type"] == "response.completed", "missing_completed"
         return events[-1]["response"]
+    choices = [ch for e in events for ch in e["choices"]]
     calls = {}
-    for e in events:
-        for ch in e["choices"]:
-            for tc in ch["delta"].get("tool_calls") or []:
-                call = calls.setdefault(tc["index"], {"function": {"arguments": ""}})
-                if tc.get("id"):
-                    call["id"] = tc["id"]
-                fn = tc.get("function", {})
-                if fn.get("name"):
-                    call["function"]["name"] = fn["name"]
-                call["function"]["arguments"] += fn.get("arguments") or ""
-    return {"choices": [{"message": {"tool_calls": list(calls.values())}}]}
+    content = []
+    for ch in choices:
+        content.append(ch["delta"].get("content") or "")
+        for tc in ch["delta"].get("tool_calls") or []:
+            call = calls.setdefault(tc["index"], {"function": {"arguments": ""}})
+            if tc.get("id"):
+                call["id"] = tc["id"]
+            fn = tc.get("function", {})
+            if fn.get("name"):
+                call["function"]["name"] = fn["name"]
+            call["function"]["arguments"] += fn.get("arguments") or ""
+    message = {"tool_calls": list(calls.values()), "content": "".join(content)}
+    return {
+        "choices": [
+            {"message": message, "finish_reason": choices[-1].get("finish_reason")}
+        ]
+    }
+
+
+def answer(path, body):
+    r = reply(path, body)
+    if path == "messages":
+        return "".join(c.get("text", "") for c in r["content"])
+    if path == "chat/completions":
+        return r["choices"][0]["message"]["content"]
+    return "".join(
+        c.get("text", "") for item in r["output"] for c in item.get("content", [])
+    )
 
 
 def tool(model, j, stream):
     ep = paths[j]
-    call = streamed if stream else real
     fun = {
         "name": "read_number",
         "description": "read a single number",
@@ -85,7 +143,7 @@ def tool(model, j, stream):
         },
     }
     prompt = "Call read_number with key test. After its result reply with only the number from that result."
-    b = {"model": model}
+    b = {"model": model, "stream": stream}
     if j == 2:
         b.update(
             input=[{"type": "message", "role": "user", "content": prompt}],
@@ -106,10 +164,10 @@ def tool(model, j, stream):
             )
         else:
             b.update(tools=[{"type": "function", "function": fun}])
-    r = call(ep, b)
+    r = reply(ep, b, tools=True)
     if j == 0:
         c = next(x for x in r["content"] if x["type"] == "tool_use")
-        assert c["input"]["key"] == "test" and c["name"] == fun["name"]
+        assert c["input"] == {"key": "test"} and c["name"] == fun["name"]
         b["messages"] += [
             {"role": "assistant", "content": [c]},
             {
@@ -121,29 +179,20 @@ def tool(model, j, stream):
         ]
     elif j == 1:
         c = r["choices"][0]["message"]["tool_calls"][0]
-        assert (
-            c["function"]["name"] == fun["name"]
-            and json.loads(c["function"]["arguments"])["key"] == "test"
-        )
+        assert c["function"]["name"] == fun["name"] and json.loads(
+            c["function"]["arguments"]
+        ) == {"key": "test"}
+        fn = {"name": fun["name"], "arguments": c["function"]["arguments"]}
+        call = {"type": "function", "id": c["id"], "function": fn}
         b["messages"] += [
-            {
-                "role": "assistant",
-                "tool_calls": [
-                    {
-                        "type": "function",
-                        "id": c["id"],
-                        "function": {
-                            "name": fun["name"],
-                            "arguments": c["function"]["arguments"],
-                        },
-                    }
-                ],
-            },
+            {"role": "assistant", "tool_calls": [call]},
             {"role": "tool", "tool_call_id": c["id"], "content": "73491"},
         ]
     else:
         c = next(x for x in r["output"] if x["type"] == "function_call")
-        assert c["name"] == fun["name"] and json.loads(c["arguments"])["key"] == "test"
+        assert c["name"] == fun["name"] and json.loads(c["arguments"]) == {
+            "key": "test"
+        }
         b["input"] += [
             {
                 "type": "function_call",
@@ -157,16 +206,8 @@ def tool(model, j, stream):
                 "output": "73491",
             },
         ]
-    r = call(ep, b)
-    if j == 0:
-        txt = "".join(x.get("text", "") for x in r["content"])
-    if j == 1:
-        txt = r["choices"][0]["message"]["content"]
-    if j == 2:
-        txt = "".join(
-            x.get("text", "") for m in r["output"] for x in m.get("content", [])
-        )
-    assert "73491" in txt, txt[:80]
+    assert c.get("call_id" if j == 2 else "id"), "missing_tool_call_id"
+    assert answer(ep, b).strip() == "73491", "tool_result_mismatch"
 
 
 schema = {
@@ -206,16 +247,7 @@ def schema_probe(model, j):
             b.update(
                 output_config={"format": {"type": "json_schema", "schema": schema}}
             )
-    r = real(paths[j], b)
-    if j == 0:
-        txt = r["content"][0]["text"]
-    elif j == 1:
-        txt = r["choices"][0]["message"]["content"]
-    else:
-        txt = next(
-            c["text"] for m in r["output"] for c in m.get("content", []) if "text" in c
-        )
-    assert json.loads(txt) == {"value": "OK"}, txt
+    assert json.loads(answer(paths[j], b)) == {"value": "OK"}, "schema_mismatch"
 
 
 def text(model, j, stream):
@@ -226,38 +258,7 @@ def text(model, j, stream):
         b.update(input=prompt, max_output_tokens=limit)
     else:
         b.update(messages=[{"role": "user", "content": prompt}], max_tokens=limit)
-    r = real(paths[j], b)
-    if stream:
-        if not r or "error" in r[-1] or r[-1].get("type") == "error":
-            raise ValueError(str(r[-1:])[:300])
-        if j == 0:
-            assert r[-1]["type"] == "message_stop", str(r[-1])[:140]
-            txt = "".join(x.get("delta", {}).get("text", "") for x in r)
-            stop = next(
-                x["delta"]["stop_reason"] for x in r if x["type"] == "message_delta"
-            )
-            next(x["usage"] for x in r if x["type"] == "message_delta")
-        if j == 1:
-            cs = [c for x in r for c in x.get("choices", [])]
-            txt = "".join(c["delta"].get("content") or "" for c in cs)
-            stop = cs[-1].get("finish_reason")
-        if j == 2:
-            assert r[-1]["type"] == "response.completed"
-            r = r[-1]["response"]
-    if not stream or j == 2:
-        assert r.get("usage")
-        if j == 0:
-            txt = "".join(c.get("text", "") for c in r["content"])
-            stop = r["stop_reason"]
-        if j == 1:
-            txt = r["choices"][0]["message"].get("content") or ""
-            stop = r["choices"][0].get("finish_reason")
-        if j == 2:
-            txt = "".join(
-                c.get("text", "") for m in r["output"] for c in m.get("content", [])
-            )
-            stop = r["status"]
-    assert "OK" in txt.upper() and stop
+    assert answer(paths[j], b).strip() == "OK", "marker_mismatch"
 
 
 def run(job):
@@ -273,13 +274,15 @@ def run(job):
             text(model, j, stream)
     except urllib.error.HTTPError as e:
         result = "http_" + str(e.code)
+    except AssertionError as exc:
+        result = str(exc) or "tool_arguments_mismatch"
     except (
+        http.client.HTTPException,
         OSError,
         ValueError,
         KeyError,
         IndexError,
         TypeError,
-        AssertionError,
         StopIteration,
         AttributeError,
     ) as exc:
