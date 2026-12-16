@@ -222,6 +222,9 @@ func (c *Connector) collectConverse(ctx context.Context, stream <-chan inference
 }
 
 func (c *Connector) converseStream(ctx context.Context, p openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &p, true); err != nil {
+		return nil, err
+	}
 	req, err := converseRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)

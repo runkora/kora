@@ -68,3 +68,19 @@ Provider-specific fields may be sparse. An empty or failed refresh must not eras
 Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
 
 Use opt-in, bounded live checks with synthetic data alongside offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on hard budget reservations, persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
+
+## Translation fidelity and operational rollout
+
+### Context and options
+
+A fixed permissive translator hides feature loss. Rejecting every hint breaks mixed harness configurations. A global route health store would require extra coordination on every attempt. Synthetic probes on customer traffic could leak content.
+
+### Decision
+
+Accept X-Kora-Translation on inference requests. Compatible preserves harness defaults and reports known optional losses in X-Kora-Translation-Loss. Strict refuses any reported loss. Best-effort additionally allows dropping unknown optional tool variants. Reject a required choice when its tool cannot be represented. Collect only fixed feature labels during synchronous conversion. Clear route-specific evidence on each new attempt.
+
+Use a process-local, bounded circuit per configured target for repeated transient provider errors. Permit one recovery attempt after cooldown. Ignore local translation failures, caller cancellation and policy denials. Reuse existing OTel metrics and synthetic fixtures. Keep external checks opt-in and keep credentials local. This changes how an agent connects. Identity, grants, permitted targets and credential injection remain unchanged.
+
+### Consequences
+
+Health is local to a replica and resets on restart. A stream cannot retry once started. Fidelity reports describe known transformations and cannot detect future SDK field loss. Roll back by reverting the associated change and disabling scheduled probes.

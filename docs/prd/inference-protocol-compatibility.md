@@ -51,3 +51,9 @@ A harness needs the limits of the deployment it can actually reach. A context wi
 For the next increments, expose translation losses without recording content. Distinguish malformed input from a limitation of a particular target. Bound attempts and stalled streams, retain the original identity and model policy, and prevent replay after output. Exercise these rules with deterministic fault injection and a repeatable live harness suite.
 
 Track time to first output, end to end latency and cancellation under concurrency. Keep metric dimensions bounded. Test long histories, parallel tools and partial failures. For spending guarantees, separately validate reservation, settlement and expiry against concurrent requests, including unknown prices and provider disconnects. The existing soft budget semantics remain in effect until that change is rolled out.
+
+## Fidelity and operational acceptance
+
+A caller can require rejection of known lossy conversions, accept ordinary harness defaults or explicitly allow omission of optional unknown tools. Every reported loss uses a fixed feature label. A failed route must not contaminate the final response. No mode permits losing required choices, malformed tool history or policy controls.
+
+An operator needs a short recovery window for transient upstream failures, live probes that run without production prompts, a repeatable local load baseline and a dashboard for changes in latency, retries and outcomes. Budget enforcement needs a separate opt-in mode that bounds concurrent commitments and fails closed without a defensible upper bound. Exercise the full stack through the local cluster before promoting it.

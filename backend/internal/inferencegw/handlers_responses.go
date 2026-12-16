@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/openai/openai-go/v3/responses"
 
@@ -453,17 +452,12 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if len(dropped) > 0 {
-		names := make([]string, len(dropped))
-		for i, d := range dropped {
-			names[i] = fmt.Sprintf("%s(%s)", d.Name, d.Type)
+		if !allowUnknownTools(ctx) || env.Params.ToolChoice.OfFunctionTool != nil || env.Params.ToolChoice.OfToolChoiceMode.Value == "required" {
+			api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "unrecognized tool type", nil), nil)
+			return
 		}
-		c.logger.Warn(ctx, "responses: dropped unrecognized tool types — these tools will not reach the model; check knownToolTypes in handlers_responses.go and consider upgrading github.com/openai/openai-go/v3",
-			logging.Field{Key: "model", Value: env.Params.Model},
-			logging.Field{Key: "dropped_count", Value: len(dropped)},
-			logging.Field{Key: "dropped_tools", Value: strings.Join(names, ", ")},
-		)
+		c.logger.Warn(ctx, "responses discarded optional unknown tools", logging.Field{Key: "dropped_count", Value: len(dropped)})
 	}
-
 	if env.Stream {
 		c.handleResponsesStream(w, r, env.Params)
 		return
