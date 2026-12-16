@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-09-18-agent-runtime-trace-propagation.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-10-31 by [One Trace per Agent Run](2026-10-31-one-trace-per-run.md) and 2026-12-08)
+**Status:** Accepted (Amended 2026-10-31 by [One Trace per Agent Run](2026-10-31-one-trace-per-run.md), 2026-12-08 and 2026-12-15)
 **Date:** 2026-09-18
 **Deciders:** Justin Wilkin
 **Technical Story:** Show a run as one trace, from the run start in `kora-agents` through the Claude Code subprocess to the inference and tool gateway calls it makes. Builds on [2026-03-21: OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md).
@@ -121,6 +121,12 @@ The session-manager takes the collector from `OTEL_EXPORTER_OTLP_ENDPOINT` and `
 
 ---
 
+## Amendment 2 (2026-12-15): Cumulative metrics
+
+The session-manager also sets `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` for Claude Code, whose default is `delta` ([Monitoring](https://code.claude.com/docs/en/monitoring-usage)). Mimir rejects delta sums over OTLP.
+
+---
+
 ## Related Decisions
 
 - [2026-03-21: OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md)
@@ -134,4 +140,4 @@ The session-manager takes the collector from `OTEL_EXPORTER_OTLP_ENDPOINT` and `
 
 - [Claude Code monitoring: traces (beta)](https://code.claude.com/docs/en/monitoring-usage#traces-beta)
 
-**Last Updated:** 2026-09-18
+**Last Updated:** 2026-12-15 (Amendment 2: cumulative metrics)
