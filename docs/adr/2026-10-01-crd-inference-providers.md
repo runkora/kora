@@ -1,5 +1,7 @@
 # CRD-Driven Inference Providers
 
+**Amended 2026-12-16.** [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) updates the provider and protocol matrix. The original decision follows.
+
 <!-- Filename: 2026-10-01-crd-inference-providers.md  (decision date + slug; no sequential number) -->
 
 **Status:** Accepted

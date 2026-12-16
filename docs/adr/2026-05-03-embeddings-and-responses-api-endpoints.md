@@ -1,5 +1,7 @@
 # Embeddings and Responses API Endpoints
 
+**Amended 2026-12-16.** [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) updates the provider and protocol matrix. The original decision follows.
+
 **Status:** Accepted  
 **Date:** 2026-05-03
 **Deciders:** kora Core Team  

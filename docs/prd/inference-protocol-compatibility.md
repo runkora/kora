@@ -6,13 +6,13 @@
 **Owner** Inference gateway  
 **Stakeholders** Harness maintainers and tenant administrators
 
-## Executive summary
+## Executive Summary
 
 A developer should be able to select an authorised text model in Claude Code, Codex or OpenCode without changing harness protocols. Prefer a native endpoint. Translate only when the upstream lacks the requested API.
 
-## Problem statement
+## Problem Statement
 
-The compatible connector currently supports the following combinations in both response modes. Rows are incoming requests and columns are the only upstream API available.
+Before this change, the compatible connector supported the following combinations in both response modes. Rows are incoming requests and columns are the only upstream API available.
 
 | Client | Messages | Chat Completions | Responses |
 | --- | --- | --- | --- |
@@ -22,13 +22,17 @@ The compatible connector currently supports the following combinations in both r
 
 A listed model can therefore fail before inference. A successful HTTP status can also hide lost tool arguments, incomplete output or missing usage.
 
-## Goals and user stories
+## Goals and Objectives
+
+Support the three native paths and six translations in both response modes. Preserve the caller, tool history and usage through each conversion.
+
+## User Stories
 
 - As a harness user I can send text, instructions, model controls, images where supported and a complete function call and result turn on each supported pair.
 - As an operator I can distinguish unsupported features, provider failures and interrupted streams. Preserve usage and cache accounting across translations.
 - As a tenant administrator I expect the same caller, policy, budget, provider credentials and audit trail on every path.
 
-## Requirements and acceptance
+## Requirements and Acceptance Criteria
 
 1. Exercise all nine combinations with and without streaming against deterministic upstream fixtures. Keep native requests on native paths. Advertise only working dialects. Cover model-specific routes on managed providers separately.
 2. Preserve argument precision, call IDs, order, stop reasons and limits. Reject unrepresentable required features before dispatch. Document optional losses such as provider cache hints. Never silently discard a tool or convert an interrupted stream to success.
@@ -36,6 +40,6 @@ A listed model can therefore fail before inference. A successful HTTP status can
 4. Smoke test each authorised chat model on each advertised API with bounded synthetic prompts. Record exclusions separately from failures. Verify a tool round trip before claiming harness compatibility.
 5. Own all six directional conversions in Go. Measure time and allocations for tool history and replies against the previous library implementation. Support structured output, function strictness and parallel-call controls where the destination supports them.
 
-## Non-goals and rollout
+## Non-Goals and Rollout
 
 No legacy text completions endpoint, emulation of hosted tools or cross-provider conversation storage. Embeddings and decisions keep their own routes. Start with compatible endpoints and enable managed routes only after checking their model dispatch. Roll back by withdrawing the new dialect and routing together.

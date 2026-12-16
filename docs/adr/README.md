@@ -62,7 +62,6 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Policy Bundle Grants Index](2026-11-06-policy-bundle-grants-index.md) — `Accepted (Amended 2026-11-26)` · 2026-11-06
 
 ### Inference Gateway
-- [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) — `Accepted` · 2026-12-16
 
 - [Inference Gateway Architecture](2026-04-01-inference-gateway-architecture.md) — `Accepted` · 2026-04-01
 - [Provider Model Catalog and Alias Routing](2026-04-01-provider-model-catalog-and-alias-routing.md) — `Accepted (Amended 2025-07-22)` · 2026-04-01
@@ -84,6 +83,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) — `Accepted` · 2026-07-24
 - [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02)` · 2026-10-01
 - [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) — `Accepted` · 2026-10-10
+- [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) — `Accepted` · 2026-12-16
 
 ### Agents Control Plane & Execution
 
