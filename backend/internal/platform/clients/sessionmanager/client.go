@@ -267,7 +267,11 @@ func (c *Client) CreateSession(ctx context.Context, pod Pod, req CreateSessionRe
 		sentinel := ErrUnexpectedStatus
 		if resp.StatusCode == http.StatusForbidden {
 			// Read the body once, then restore it for HandleErrorResponse.
-			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			if readErr != nil {
+				// Without the whole body the code is unknown. Return the transport error so it is not read as a real refusal.
+				return fmt.Errorf("read session refusal: %w", readErr)
+			}
 			resp.Body = io.NopCloser(bytes.NewReader(raw))
 			var apiErr struct {
 				Code string `json:"code"`

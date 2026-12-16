@@ -192,7 +192,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Skills: skills.record}
-	if !s.sessionCreated(ctx, span, run, *at, claimedAt, target, pod, digest, skills.record, s.sm.CreateSession(ctx, target, req)) {
+	if !s.sessionCreated(ctx, span, run, at.UpdatedAt, claimedAt, target, pod, *req.Record, s.sm.CreateSession(ctx, target, req)) {
 		return
 	}
 	// The session exists now, so the attempt timeout must not strand the run in starting.
@@ -229,12 +229,13 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 
 // sessionCreated records the agent config of a created session and reports true. On a failed create it
 // closes the session, releases or fails the run, and reports false.
-func (s *RunService) sessionCreated(ctx context.Context, span trace.Span, run Run, at AgentType, claimedAt time.Time,
-	target sessionmanager.Pod, pod, digest string, skills json.RawMessage, err error,
+// agentChanged is when the run's agent type last changed.
+func (s *RunService) sessionCreated(ctx context.Context, span trace.Span, run Run, agentChanged, claimedAt time.Time,
+	target sessionmanager.Pod, pod string, record sessionmanager.StartRecord, err error,
 ) bool {
 	switch {
 	case err == nil:
-		s.recordAgentConfig(ctx, run.ID, digest, skills)
+		s.recordAgentConfig(ctx, run.ID, record.Digest, record.Skills)
 		return true
 	case errors.Is(err, sessionmanager.ErrSessionConflict):
 		// A later attempt may have landed after the first failed. Older pods
@@ -246,7 +247,7 @@ func (s *RunService) sessionCreated(ctx context.Context, span trace.Span, run Ru
 	}
 	s.closeSession(ctx, target, run.ID)
 	switch {
-	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden) && time.Since(at.UpdatedAt) < bundleGrantWindow:
+	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden) && time.Since(agentChanged) < bundleGrantWindow:
 		// The agent changed moments ago, so its grant may not have reached the policy bundle yet.
 		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
 	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden):

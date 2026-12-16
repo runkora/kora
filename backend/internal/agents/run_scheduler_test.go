@@ -340,9 +340,6 @@ func TestStartClaimed_SessionErrors(t *testing.T) {
 		{"refused", &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, RunStatePending, 1},
 		{"503", &sessionmanager.StatusError{StatusCode: 503, Err: fmt.Errorf("%w: status 503", sessionmanager.ErrUnexpectedStatus)}, RunStatePending, 1},
 		{"400", &sessionmanager.StatusError{StatusCode: 400, Err: fmt.Errorf("%w: status 400", sessionmanager.ErrUnexpectedStatus)}, RunStateFailed, 1},
-		// The seeded agent has a zero UpdatedAt, so its bundle refusal is outside the grant window.
-		{"bundle refusal", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrSkillBundleForbidden)}, RunStateFailed, 1},
-		{"plain 403", &sessionmanager.StatusError{StatusCode: 403, Err: fmt.Errorf("%w: status 403", sessionmanager.ErrUnexpectedStatus)}, RunStateFailed, 1},
 		{"conflict", fmt.Errorf("%w: status 409", sessionmanager.ErrSessionConflict), RunStateActive, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

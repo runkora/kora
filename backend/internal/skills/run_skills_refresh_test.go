@@ -14,16 +14,19 @@ import (
 type refreshEvaluator struct {
 	policy.Evaluator
 	refreshed  int
+	checks     int
 	allowAfter bool
+	refreshErr error
 }
 
 func (r *refreshEvaluator) Check(context.Context, policy.CheckInput) (policy.Result, error) {
+	r.checks++
 	return policy.Result{Allow: r.refreshed > 0 && r.allowAfter, Reason: "no grant"}, nil
 }
 
 func (r *refreshEvaluator) Refresh(context.Context, string) error {
 	r.refreshed++
-	return nil
+	return r.refreshErr
 }
 
 func bundleClaims() *token.PlatformClaims {
@@ -50,5 +53,17 @@ func TestAuthorize_StillDeniedAfterRefresh(t *testing.T) {
 	}
 	if eval.refreshed != 1 {
 		t.Errorf("refreshes = %d, want 1", eval.refreshed)
+	}
+}
+
+func TestAuthorize_RefreshFailureKeepsDenial(t *testing.T) {
+	eval := &refreshEvaluator{allowAfter: true, refreshErr: errors.New("policy-service down")}
+	c := &BlobController{eval: eval, logger: discard()}
+	err := c.authorize(context.Background(), bundleClaims(), []string{"pdf"})
+	if !errors.Is(err, ErrBundleForbidden) {
+		t.Fatalf("err = %v, want ErrBundleForbidden", err)
+	}
+	if eval.checks != 1 {
+		t.Errorf("checks = %d, want 1 (no re-check after a failed refresh)", eval.checks)
 	}
 }
