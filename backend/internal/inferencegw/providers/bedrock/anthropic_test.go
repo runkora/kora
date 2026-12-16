@@ -118,52 +118,69 @@ func TestBedrockThinkingDisplay_LeavesCallerParams(t *testing.T) {
 	}
 }
 
-// Both Messages paths must send the rewritten display to Bedrock.
+// Both Messages paths must send the rewritten display to Bedrock, for
+// adaptive and enabled thinking.
 func TestAnthropicMessages_RewritesThinkingDisplay(t *testing.T) {
 	t.Parallel()
-	const reqBody = `{"model":"anthropic.claude-sonnet-4-6","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive","display":"updates"}}`
-	const want = `{"display":"summarized","type":"adaptive"}`
+	const prefix = `{"model":"anthropic.claude-sonnet-4-6","max_tokens":10,"messages":[{"role":"user","content":"hi"}],"thinking":`
+	kinds := []struct {
+		name     string
+		thinking string
+		want     string
+		display  func(anthropic.MessageNewParams) string
+	}{
+		{
+			"adaptive", `{"type":"adaptive","display":"updates"}`, `{"display":"summarized","type":"adaptive"}`,
+			func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfAdaptive.Display) },
+		},
+		{
+			"enabled", `{"type":"enabled","budget_tokens":2048,"display":"updates"}`, `{"budget_tokens":2048,"display":"summarized","type":"enabled"}`,
+			func(p anthropic.MessageNewParams) string { return string(p.Thinking.OfEnabled.Display) },
+		},
+	}
 
-	for _, stream := range []bool{false, true} {
-		name := "non-streaming"
-		if stream {
-			name = "streaming"
-		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			sent := make(chan []byte, 1)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				body, _ := io.ReadAll(r.Body)
-				sent <- body
-				w.Header().Set("Content-Type", "text/event-stream")
-				_, _ = w.Write([]byte(claudeSSE))
-			}))
-			defer srv.Close()
-
-			client := anthropic.NewClient(anthropicOption.WithBaseURL(srv.URL), anthropicOption.WithAPIKey("k"), anthropicOption.WithMaxRetries(0))
-			c := &Connector{anthropicClient: &client, logger: logging.NewLogger()}
-			params := decodeParams(t, reqBody)
-
+	for _, kind := range kinds {
+		for _, stream := range []bool{false, true} {
+			name := kind.name + "/non-streaming"
 			if stream {
-				ch, err := c.AnthropicMessagesStream(context.Background(), params)
-				if err != nil {
-					t.Fatalf("AnthropicMessagesStream: %v", err)
-				}
-				for ev := range ch {
-					if ev.Err != nil {
-						t.Fatalf("stream event error: %v", ev.Err)
-					}
-				}
-			} else if _, err := c.AnthropicMessages(context.Background(), params); err != nil {
-				t.Fatalf("AnthropicMessages: %v", err)
+				name = kind.name + "/streaming"
 			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				sent := make(chan []byte, 1)
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					sent <- body
+					w.Header().Set("Content-Type", "text/event-stream")
+					_, _ = w.Write([]byte(claudeSSE))
+				}))
+				defer srv.Close()
 
-			if got := thinkingJSON(t, <-sent); got != want {
-				t.Errorf("thinking sent to Bedrock = %s, want %s", got, want)
-			}
-			if got := params.Thinking.OfAdaptive.Display; got != "updates" {
-				t.Errorf("caller display = %q, want updates", got)
-			}
-		})
+				client := anthropic.NewClient(anthropicOption.WithBaseURL(srv.URL), anthropicOption.WithAPIKey("k"), anthropicOption.WithMaxRetries(0))
+				c := &Connector{anthropicClient: &client, logger: logging.NewLogger()}
+				params := decodeParams(t, prefix+kind.thinking+`}`)
+
+				if stream {
+					ch, err := c.AnthropicMessagesStream(context.Background(), params)
+					if err != nil {
+						t.Fatalf("AnthropicMessagesStream: %v", err)
+					}
+					for ev := range ch {
+						if ev.Err != nil {
+							t.Fatalf("stream event error: %v", ev.Err)
+						}
+					}
+				} else if _, err := c.AnthropicMessages(context.Background(), params); err != nil {
+					t.Fatalf("AnthropicMessages: %v", err)
+				}
+
+				if got := thinkingJSON(t, <-sent); got != kind.want {
+					t.Errorf("thinking sent to Bedrock = %s, want %s", got, kind.want)
+				}
+				if got := kind.display(params); got != "updates" {
+					t.Errorf("caller display = %q, want updates", got)
+				}
+			})
+		}
 	}
 }
