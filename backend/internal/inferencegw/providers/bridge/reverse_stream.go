@@ -152,7 +152,7 @@ func (s *messageStream) finish(msg anthropic.Message) error {
 }
 
 func ChatStreamViaResponses(ctx context.Context, c responsesTarget, p openai.ChatCompletionNewParams) (<-chan chatEvent, error) {
-	q, err := chatRequest(p)
+	q, err := chatRequestForRoute(ctx, c, p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
 	}

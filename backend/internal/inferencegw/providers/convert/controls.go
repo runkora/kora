@@ -47,7 +47,7 @@ func strictTool(t anthropic.ToolUnionParam, strict param.Opt[bool]) anthropic.To
 // meaning of its result in the next model turn.
 func validateHistory(params *openai.ChatCompletionNewParams) error {
 	if params.N.Value > 1 || params.ToolChoice.OfAllowedTools != nil || params.ToolChoice.OfCustomToolChoice != nil || len(params.Functions) > 0 {
-		return &TranslationError{Message: "unsupported choice or legacy function"}
+		return &TranslationError{TargetSpecific: true, Message: "unsupported choice or legacy function"}
 	}
 
 	for _, m := range params.Messages {
@@ -55,7 +55,7 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 		case m.OfUser != nil:
 			for _, p := range m.OfUser.Content.OfArrayOfContentParts {
 				if p.OfText == nil && p.OfImageURL == nil {
-					return &TranslationError{Message: "unsupported user content"}
+					return &TranslationError{TargetSpecific: true, Message: "unsupported user content"}
 				}
 			}
 		case m.OfAssistant != nil:
@@ -71,10 +71,10 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 
 func validateResponses(p *responses.ResponseNewParams) error {
 	if p.Background.Value || !param.IsOmitted(p.Conversation) || p.Prompt.ID != "" {
-		return &TranslationError{Message: "stateful Responses features require a native Responses route"}
+		return &TranslationError{TargetSpecific: true, Message: "stateful Responses features require a native Responses route"}
 	}
 	if !param.IsOmitted(p.ToolChoice) && p.ToolChoice.OfFunctionTool == nil && !p.ToolChoice.OfToolChoiceMode.Valid() {
-		return &TranslationError{Message: "requested tool choice requires a native Responses route"}
+		return &TranslationError{TargetSpecific: true, Message: "requested tool choice requires a native Responses route"}
 	}
 	return nil
 }

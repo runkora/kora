@@ -24,8 +24,7 @@ import (
 
 // TranslationError is returned by translation functions when the caller
 // supplied an invalid request (e.g. unsupported field). Bridges convert
-// this to a ConnectorError with Code "INVALID_REQUEST" and Retryable false,
-// so the gateway returns a 400 rather than a 503.
+// this to INVALID_REQUEST. Only target-specific limits permit a fallback.
 type TranslationError struct {
 	TargetSpecific bool
 	Message        string

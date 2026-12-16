@@ -494,16 +494,11 @@ func TestHandleResponses_WarnOnDroppedTools(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 
-	// The handler will emit the dropped-tools Warn before calling c.svc.Responses().
-	// The service will also produce a Warn (via api.ErrorResponse) because there are
-	// no claims in the request context. We assert on the *first* Warn, which is always
-	// the dropped-tools one.
-	func() {
-		defer func() { recover() }() // absorb any panic from the zero-value Service
-		req.Header.Set("X-Kora-Translation", "best_effort")
-		c.translation(c.handleResponses)(w, req)
-	}()
-
+	req.Header.Set("X-Kora-Translation", "best_effort")
+	c.translation(c.handleResponses)(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected auth failure after sanitizing tools, got %d", w.Code)
+	}
 	if cl.warnCount() == 0 {
 		t.Fatalf("no Warn calls recorded, want at least one about dropped tools")
 	}
@@ -539,6 +534,7 @@ func TestTranslationPolicy(t *testing.T) {
 				t.Errorf("hint mode %q", mode)
 			}
 			f.reset()
+			publishLosses(ctx, w)
 			if strings.Contains(strings.Join(w.Header().Values(lossHeader), ","), "cache_control") {
 				t.Fatal("previous attempt leaked")
 			}
@@ -867,5 +863,45 @@ func TestNativeFailureEndsWithoutSuccessTrailer(t *testing.T) {
 	new(Controller).writeResponsesSSE(t.Context(), w, ch)
 	if got := w.Body.String(); !strings.Contains(got, "response.failed") || strings.Contains(got, "[DONE]") {
 		t.Fatal(got)
+	}
+}
+
+func TestRejectUnknownRequiredTools(t *testing.T) {
+	c := Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+	for _, tc := range []struct{ mode, choice string }{
+		{"strict", `"auto"`}, {"compatible", `"auto"`}, {"best_effort", `"required"`}, {"best_effort", `{"type":"function","name":"f"}`}, {"best_effort", `{"type":"web_search"}`}, {"best_effort", `{"type":"custom","name":"future"}`}, {"best_effort", `{"type":"allowed_tools","mode":"auto","tools":[]}`},
+	} {
+		body := `{"input":"hi","tools":[{"type":"future_tool"}],"tool_choice":` + tc.choice + `}`
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("X-Kora-Translation", tc.mode)
+		w := httptest.NewRecorder()
+		c.translation(c.handleResponses)(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s: %d", tc.mode, tc.choice, w.Code)
+		}
+	}
+}
+
+func TestDetachedLossSnapshot(t *testing.T) {
+	c := Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("X-Kora-Translation", " Strict ")
+	w := httptest.NewRecorder()
+	c.translation(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		if AllowTranslationLoss(ctx, "sampling") {
+			t.Fatal("strict mode lost")
+		}
+		publishLosses(ctx, w)
+		done := make(chan struct{})
+		go func() { defer close(done); requestFidelity(ctx).reset(); AllowTranslationLoss(ctx, "thinking") }()
+		w.Header().Set("Content-Type", "application/json")
+		<-done
+		if w.Header().Get(lossHeader) != "sampling" {
+			t.Fatal("late writes changed the header")
+		}
+	})(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status %d", w.Code)
 	}
 }
