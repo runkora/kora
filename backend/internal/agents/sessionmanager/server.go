@@ -887,6 +887,8 @@ func claudeTelemetryEnv(ctx context.Context, endpoint, protocol, runID, tenantID
 		"OTEL_LOGS_EXPORTER=otlp",
 		"OTEL_EXPORTER_OTLP_PROTOCOL=" + protocol,
 		"OTEL_EXPORTER_OTLP_ENDPOINT=" + endpoint,
+		// Claude Code exports delta sums by default, and Mimir rejects delta sums over OTLP.
+		"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative",
 		// ANTHROPIC_BASE_URL points at the inference gateway, and Claude Code
 		// only sends traceparent to a non-Anthropic base URL when told to.
 		"CLAUDE_CODE_PROPAGATE_TRACEPARENT=1",
