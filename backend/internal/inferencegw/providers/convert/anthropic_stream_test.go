@@ -149,7 +149,7 @@ func TestAnthropicStreamToOpenAIChunksTreatsEOFAsTheEnd(t *testing.T) {
 
 func TestAccumulateAnthropicStreamReportsAcceptanceOnFirstEvent(t *testing.T) {
 	ctx, accepted := inferencegw.WithAcceptedSignal(context.Background())
-	if _, _, err := AccumulateAnthropicStream(ctx, streamOf(t, io.EOF), "compatible:x"); err != nil {
+	if _, _, err := AccumulateAnthropicStream(ctx, streamOf(t, io.EOF), "compatible:x"); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
 	select {

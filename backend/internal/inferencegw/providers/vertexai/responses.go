@@ -6,12 +6,17 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
+	"github.com/runkora/kora/backend/internal/inferencegw/providers/bridge"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // Responses calls the Vertex AI OpenAI-compatible responses endpoint.
 func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
+	if isClaudeModel(params.Model) {
+		return bridge.NewAnthropicResponsesBridge(&c.anthropicClient.Messages, c.name, c.logger).Execute(ctx, params)
+	}
+
 	c.logger.Debug(ctx, "vertexai: responses start",
 		logging.Field{Key: "model", Value: params.Model},
 	)
@@ -29,6 +34,10 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 
 // ResponsesStream opens a streaming responses request via the Vertex AI OpenAI-compatible endpoint.
 func (c *Connector) ResponsesStream(ctx context.Context, params responses.ResponseNewParams) (<-chan inferencegw.ResponsesStreamResult, error) {
+	if isClaudeModel(params.Model) {
+		return bridge.NewAnthropicResponsesBridge(&c.anthropicClient.Messages, c.name, c.logger).ExecuteStream(ctx, params)
+	}
+
 	c.logger.Debug(ctx, "vertexai: responsesStream start",
 		logging.Field{Key: "model", Value: params.Model},
 	)

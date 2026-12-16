@@ -144,7 +144,7 @@ func publisherModelToProviderModel(provider inferencegw.ProviderName, publisher,
 
 	// Derive modalities, dialects, and capabilities from publisher and model ID.
 	inputMods, outputMods := inferVertexModalities(publisher, modelID)
-	dialects := inferVertexDialects(publisher, modelID, outputMods)
+	dialects := inferVertexDialects(outputMods)
 	caps := inferVertexCapabilities(modelID, outputMods)
 
 	return &inferencegw.ProviderModel{
@@ -233,19 +233,12 @@ func inferVertexCapabilities(modelID string, outputMods []inferencegw.Modality) 
 	return caps
 }
 
-// inferVertexDialects returns the gateway wire protocols supported for a Vertex AI model.
-// Embedding and image-gen models get no dialect (they don't use chat APIs).
-// Claude models get both openai and anthropic dialects.
-// All other text-output models get openai dialect only.
-func inferVertexDialects(publisher, modelID string, outputMods []inferencegw.Modality) []inferencegw.APIDialect {
-	hasTextOutput := slices.Contains(outputMods, inferencegw.ModalityText)
-	if !hasTextOutput {
+// Text models support native and bridged dialects.
+func inferVertexDialects(outputMods []inferencegw.Modality) []inferencegw.APIDialect {
+	if !slices.Contains(outputMods, inferencegw.ModalityText) {
 		return nil
 	}
-	if publisher == "anthropic" || isClaudeModel(modelID) {
-		return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}
-	}
-	return []inferencegw.APIDialect{inferencegw.DialectOpenAI}
+	return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic, inferencegw.DialectResponses}
 }
 
 // stripVersionSuffix removes the Anthropic @YYYYMMDD version-pinning suffix

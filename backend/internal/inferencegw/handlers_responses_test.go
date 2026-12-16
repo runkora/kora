@@ -819,3 +819,19 @@ func TestWriteResponsesSSE_ImmediateErrorStartsAtZero(t *testing.T) {
 		t.Errorf("sequence_number = %d, want 0", payload.Sequence)
 	}
 }
+
+func TestSyntheticResponseDeltaWire(t *testing.T) {
+	for _, tc := range []struct {
+		event responses.ResponseStreamEventUnion
+		want  string
+	}{
+		{responses.ResponseStreamEventUnion{Type: "response.function_call_arguments.delta", Arguments: "{"}, `"delta":"{"`},
+		{responses.ResponseStreamEventUnion{Type: "response.function_call_arguments.done", Arguments: "{}"}, `"arguments":"{}"`},
+		{responses.ResponseStreamEventUnion{Type: "response.content_part.done", Text: "hello"}, `"part":{"annotations":[],"text":"hello","type":"output_text"}`},
+	} {
+		b, err := marshalResponsesEvent(tc.event)
+		if err != nil || !bytes.Contains(b, []byte(tc.want)) {
+			t.Fatalf("expected %s, got %s (%v)", tc.want, b, err)
+		}
+	}
+}

@@ -2,7 +2,6 @@ package bridge
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	openai "github.com/openai/openai-go/v3"
@@ -10,108 +9,56 @@ import (
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
-	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
-// ChatCompletionsResponsesBridge translates Responses API calls to the OpenAI
-// Chat Completions API. Used for models that support Chat Completions but lack
-// native Responses API support (e.g. non-Anthropic, non-Mantle Bedrock models).
-// It is provider-agnostic — any connector holding an *openai.Client can use it.
-type ChatCompletionsResponsesBridge struct {
-	client   *openai.Client
-	provider inferencegw.ProviderName
-	logger   logging.Logger
+// ResponsesViaChat uses the connector's selected Chat transport, including
+// provider-specific model names and authentication.
+func ResponsesViaChat(ctx context.Context, c chatTarget, p responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
+	q, err := convert.ResponsesParamsToChatCompletionParams(p)
+	if err != nil {
+		return nil, convert.WrapTranslationError(c.Name(), err)
+	}
+	r, err := c.ChatCompletion(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if len(r.Completion.Choices) == 0 {
+		return nil, invalidReply(c.Name(), io.ErrUnexpectedEOF)
+	}
+	return &inferencegw.ResponsesResult{Response: convert.ChatCompletionToResponsesResponse(r.Completion, convert.ResponsesToolNames(p.Tools)), CacheCreationTokens: r.CacheCreationTokens}, nil
 }
 
-// NewChatCompletionsResponsesBridge constructs a bridge for the given OpenAI-compatible client.
-func NewChatCompletionsResponsesBridge(
-	client *openai.Client,
-	provider inferencegw.ProviderName,
-	logger logging.Logger,
-) *ChatCompletionsResponsesBridge {
-	return &ChatCompletionsResponsesBridge{
-		client:   client,
-		provider: provider,
-		logger:   logger,
-	}
-}
+type responseEvent = inferencegw.ResponsesStreamResult
 
-// Execute translates a Responses API request to Chat Completions, executes it,
-// and translates the result back to a Responses API response.
-func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
-	b.logger.Debug(ctx, "bridge: chat completions responses execute start",
-		logging.Field{Key: "model", Value: params.Model},
-	)
-
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(params)
+func ResponsesStreamViaChat(ctx context.Context, c chatTarget, p responses.ResponseNewParams) (<-chan responseEvent, error) {
+	q, err := convert.ResponsesParamsToChatCompletionParams(p)
 	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
+		return nil, convert.WrapTranslationError(c.Name(), err)
 	}
-
-	completion, err := b.client.Chat.Completions.New(ctx, ccParams)
+	q.StreamOptions.IncludeUsage = openai.Bool(true)
+	in, err := c.ChatCompletionStream(ctx, q)
 	if err != nil {
-		return nil, convert.MapOpenAIError(b.provider, err)
+		return nil, err
 	}
-
-	resp := convert.ChatCompletionToResponsesResponse(completion, convert.ResponsesToolNames(params.Tools))
-	b.logger.Debug(ctx, "bridge: chat completions responses execute done",
-		logging.Field{Key: "status", Value: string(resp.Status)},
-	)
-	return &inferencegw.ResponsesResult{Response: resp}, nil
-}
-
-// ExecuteStream translates a Responses API streaming request to Chat Completions
-// streaming, translating each chunk back to Responses API stream events forwarded
-// on the returned channel.
-func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, params responses.ResponseNewParams) (<-chan inferencegw.ResponsesStreamResult, error) {
-	b.logger.Debug(ctx, "bridge: chat completions responses stream start",
-		logging.Field{Key: "model", Value: params.Model},
-	)
-
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(params)
-	if err != nil {
-		return nil, convert.WrapTranslationError(b.provider, err)
-	}
-
-	// Request usage in the trailing chunk so token counts are available for billing.
-	ccParams.StreamOptions = openai.ChatCompletionStreamOptionsParam{
-		IncludeUsage: openai.Bool(true),
-	}
-
-	stream := b.client.Chat.Completions.NewStreaming(ctx, ccParams)
-
-	ch := make(chan inferencegw.ResponsesStreamResult, 32)
-	go func() {
-		defer close(ch)
-		defer stream.Close()
-
-		state := convert.NewChatCompletionsStreamState(convert.ResponsesToolNames(params.Tools))
-		var completed bool
-		for stream.Next() {
-			for _, ev := range convert.ChatCompletionChunkToResponsesEvents(stream.Current(), state) {
-				if ev.Type == "response.completed" {
-					completed = true
+	return relay(ctx, in, func(send func(responseEvent) error) error {
+		state := convert.NewChatCompletionsStreamState(convert.ResponsesToolNames(p.Tools))
+		for v := range in {
+			if v.Err != nil {
+				return v.Err
+			}
+			for _, ev := range convert.ChatCompletionChunkToResponsesEvents(*v.Chunk, state) {
+				if err := send(responseEvent{Event: ev, CacheCreationTokens: v.CacheCreationTokens}); err != nil {
+					return err
 				}
-				ch <- inferencegw.ResponsesStreamResult{Event: ev}
+				if ev.Type == "response.completed" || ev.Type == "response.incomplete" {
+					return nil
+				}
 			}
 		}
-		// Flush the deferred response.completed if the usage chunk never arrived
-		// (provider doesn't support stream_options) — ensures the terminal event
-		// is always emitted with whatever token counts are available.
+		// A clean finish may lack a trailing usage chunk.
 		if ev := state.FlushPendingCompletion(0, 0, 0); ev != nil {
-			completed = true
-			ch <- inferencegw.ResponsesStreamResult{Event: *ev}
+			return send(responseEvent{Event: *ev})
 		}
-		// Suppress trailing errors after a terminal response.completed event —
-		// the client has the final response and emitting an error here confuses
-		// SDKs that latch on the first terminal event.
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
-			b.logger.Error(ctx, "bridge: chat completions responses stream error",
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(b.provider, err)}
-		}
-	}()
-
-	return ch, nil
+		return invalidReply(c.Name(), io.ErrUnexpectedEOF)
+	}, func(err error) responseEvent { return responseEvent{Err: err} }), nil
 }

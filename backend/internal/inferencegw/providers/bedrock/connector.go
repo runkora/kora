@@ -22,7 +22,7 @@ import (
 	openaiopt "github.com/openai/openai-go/v3/option"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
-	"github.com/runkora/kora/backend/internal/inferencegw/providers/bridge"
+
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -54,26 +54,13 @@ type Config struct {
 //     models served on the /openai/v1 path (GPT, xAI Grok). AWS serves these on /openai/v1,
 //     distinct from the /v1 path used by all other Mantle models. These models support only the
 //     Responses API.
-//
-// ChatCompletion/ChatCompletionStream dispatch to anthropicClient for Anthropic models,
-// mantleClient for Mantle models, and openaiClient for everything else.
-// anthropicBridge translates Responses API requests to the Anthropic Messages API for
-// Claude models (which lack native Responses API support on Bedrock's OpenAI-compat endpoint).
-// openAIBridge translates Responses API requests to Chat Completions for all other
-// OpenAI-compatible models (Nova, Llama, Mistral, etc.) on the standard Bedrock endpoint.
-// mantleModelIDs is populated at ListModels time; before it is populated, Mantle model
-// requests fall through to openaiClient, fail, and the router's failover advances to
-// the next target (same cold-start behavior as all provider model caches).
-// GPT and xAI Grok follow the same cold-start pattern — inferBackendID maps them to
-// backendMantleOpenAIV1 even before the registry is warm.
 type Connector struct {
 	providerName         inferencegw.ProviderName
 	openaiClient         *openai.Client
 	mantleClient         *openai.Client
 	mantleOpenAIV1Client *openai.Client
 	anthropicClient      *anthropic.Client
-	anthropicBridge      *bridge.AnthropicResponsesBridge
-	openAIBridge         *bridge.ChatCompletionsResponsesBridge
+	mantleMessages       *anthropic.MessageService
 	bedrockClient        *bedrockSDK.Client
 	runtimeClient        *bedrockruntimeSDK.Client
 	region               string // AWS region; used to prefer regionally-matching inference profiles
@@ -158,14 +145,23 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	bedrockClient := bedrockSDK.NewFromConfig(awsCfg)
 	runtimeClient := bedrockruntimeSDK.NewFromConfig(awsCfg)
 
+	// Use the same refreshable (possibly assumed-role) signing transport as
+	// OpenAI on Mantle. Do not let the SDK resolve a second identity.
+	mantleMessages, err := awsbedrock.NewMantleClient(ctx, awsbedrock.MantleClientConfig{
+		BaseURL:   fmt.Sprintf("https://bedrock-mantle.%s.api.aws/anthropic", cfg.Region),
+		AWSRegion: cfg.Region, SkipAuth: true,
+	}, anthropicOption.WithHTTPClient(httpclient.NewStreamingHTTPClient(
+		httpclient.NewTracingTransport("github.com/runkora/kora/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)))))
+	if err != nil {
+		return nil, fmt.Errorf("create Mantle Messages client: %w", err)
+	}
 	return &Connector{
 		providerName:         providerName,
 		openaiClient:         &openaiClient,
 		mantleClient:         &mantleClient,
 		mantleOpenAIV1Client: &mantleOpenAIV1Client,
 		anthropicClient:      &anthropicClient,
-		anthropicBridge:      bridge.NewAnthropicResponsesBridge(&anthropicClient, providerName, logger),
-		openAIBridge:         bridge.NewChatCompletionsResponsesBridge(&openaiClient, providerName, logger),
+		mantleMessages:       &mantleMessages.Messages,
 		bedrockClient:        bedrockClient,
 		runtimeClient:        runtimeClient,
 		region:               cfg.Region,
@@ -255,16 +251,15 @@ func (c *Connector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel
 
 	registry := make(map[string]backendID, len(models))
 	for _, m := range models {
-		if mantleIDs[m.ModelID] {
-			// GPT and xAI Grok share the Mantle credentials but require the
-			// /openai/v1 path — give them their own backend ID.
-			if isMantleOpenAIV1Model(m.ModelID) {
-				registry[m.ModelID] = backendMantleOpenAIV1
-			} else {
-				registry[m.ModelID] = backendMantle
-			}
-		} else {
+		switch {
+		case !mantleIDs[m.ModelID]:
 			registry[m.ModelID] = inferBackendID(m.ModelID)
+		case isAnthropicModel(m.ModelID):
+			registry[m.ModelID] = backendMantleMessages
+		case isMantleOpenAIV1Model(m.ModelID):
+			registry[m.ModelID] = backendMantleOpenAIV1
+		default:
+			registry[m.ModelID] = backendMantle
 		}
 	}
 	c.modelRegistry.Store(&registry)
@@ -472,4 +467,11 @@ func assumeRoleCredentials(base aws.Config, roleARN, externalID, sessionName str
 		}
 	})
 	return aws.NewCredentialsCache(provider)
+}
+
+func (c *Connector) messageService(id string) *anthropic.MessageService {
+	if c.dispatchBackend(id) == backendMantleMessages {
+		return c.mantleMessages
+	}
+	return &c.anthropicClient.Messages
 }

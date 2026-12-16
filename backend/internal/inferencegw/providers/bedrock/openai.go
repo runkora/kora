@@ -2,21 +2,17 @@ package bedrock
 
 import (
 	"context"
-	"errors"
+
 	"fmt"
 	"time"
 
 	openai "github.com/openai/openai-go/v3"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
+	"github.com/runkora/kora/backend/internal/inferencegw/providers/bridge"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
-
-// errMantleOpenAIV1NoChatCompletions is returned when a model on Mantle's /openai/v1
-// path (GPT, xAI Grok) is dispatched to the Chat Completions path. These models
-// only support the Responses API on Bedrock (use POST /v1/responses).
-var errMantleOpenAIV1NoChatCompletions = errors.New("this model does not support chat completions on Bedrock; use the Responses API (POST /v1/responses)")
 
 // ChatCompletion sends a non-streaming request via the appropriate Bedrock endpoint.
 //
@@ -27,19 +23,16 @@ var errMantleOpenAIV1NoChatCompletions = errors.New("this model does not support
 //
 // This method transparently routes to the correct transport based on model ID.
 func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
+	if usesConverse(params.Model) {
+		return c.converse(ctx, params)
+	}
 	switch c.dispatchBackend(params.Model) {
-	case backendAnthropic:
+	case backendAnthropic, backendMantleMessages:
 		return c.claudeChatCompletion(ctx, params)
 	case backendMantle:
 		return wrapCompletion(c.mantleChatCompletion(ctx, params))
 	case backendMantleOpenAIV1:
-		return nil, &inferencegw.ConnectorError{
-			Provider:        inferencegw.ProviderBedrock,
-			Code:            "INVALID_REQUEST",
-			Retryable:       false,
-			ProviderMessage: fmt.Sprintf("bedrock: model %q: %s", params.Model, errMantleOpenAIV1NoChatCompletions),
-			Underlying:      errMantleOpenAIV1NoChatCompletions,
-		}
+		return bridge.ChatViaResponses(ctx, c, params)
 	default:
 		return wrapCompletion(c.openaiChatCompletion(ctx, params))
 	}
@@ -56,19 +49,16 @@ func wrapCompletion(resp *openai.ChatCompletion, err error) (*inferencegw.OpenAI
 
 // ChatCompletionStream opens a streaming request via the appropriate Bedrock endpoint.
 func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
+	if usesConverse(params.Model) {
+		return c.converseStream(ctx, params)
+	}
 	switch c.dispatchBackend(params.Model) {
-	case backendAnthropic:
+	case backendAnthropic, backendMantleMessages:
 		return c.claudeChatCompletionStream(ctx, params)
 	case backendMantle:
 		return c.mantleChatCompletionStream(ctx, params)
 	case backendMantleOpenAIV1:
-		return nil, &inferencegw.ConnectorError{
-			Provider:        inferencegw.ProviderBedrock,
-			Code:            "INVALID_REQUEST",
-			Retryable:       false,
-			ProviderMessage: fmt.Sprintf("bedrock: model %q: %s", params.Model, errMantleOpenAIV1NoChatCompletions),
-			Underlying:      errMantleOpenAIV1NoChatCompletions,
-		}
+		return bridge.ChatStreamViaResponses(ctx, c, params)
 	default:
 		return c.openaiChatCompletionStream(ctx, params)
 	}
@@ -139,7 +129,10 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 // SDK type. This is a Bedrock topology constraint — Anthropic models are not
 // available on the OpenAI-compatible Bedrock endpoint.
 func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
-	anthropicParams := convert.OpenAIParamsToAnthropicParams(params)
+	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
+	if err != nil {
+		return nil, convert.WrapTranslationError(c.Name(), err)
+	}
 	c.logger.Debug(ctx, "bedrock: claudeChatCompletion start",
 		logging.Field{Key: "model", Value: anthropicParams.Model},
 		logging.Field{Key: "max_tokens", Value: fmt.Sprintf("%d", anthropicParams.MaxTokens)},
@@ -149,7 +142,7 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 	startedAt := time.Now().Unix()
 	// Stream and accumulate: a synchronous invoke is rejected when max_tokens
 	// implies a call longer than 10 minutes.
-	msg, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, anthropicParams), inferencegw.ProviderBedrock)
+	msg, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.messageService(params.Model).NewStreaming(ctx, anthropicParams), inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: claudeChatCompletion error",
 			logging.Field{Key: "error", Value: err.Error()},
@@ -171,14 +164,17 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 // the Bedrock Anthropic Messages API and converts events to OpenAI chat.completion.chunk
 // objects.
 func (c *Connector) claudeChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
-	anthropicParams := convert.OpenAIParamsToAnthropicParams(params)
+	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
+	if err != nil {
+		return nil, convert.WrapTranslationError(c.Name(), err)
+	}
 	c.logger.Debug(ctx, "bedrock: claudeChatCompletionStream start",
 		logging.Field{Key: "model", Value: anthropicParams.Model},
 		logging.Field{Key: "max_tokens", Value: fmt.Sprintf("%d", anthropicParams.MaxTokens)},
 		logging.Field{Key: "msg_count", Value: fmt.Sprintf("%d", len(anthropicParams.Messages))},
 	)
 
-	stream := c.anthropicClient.Messages.NewStreaming(ctx, anthropicParams)
+	stream := c.messageService(params.Model).NewStreaming(ctx, anthropicParams)
 	return convert.AnthropicStreamToOpenAIChunks(stream, inferencegw.ProviderBedrock, func(events int, err error) {
 		if err != nil {
 			c.logger.Error(ctx, "bedrock: claudeChatCompletionStream error",

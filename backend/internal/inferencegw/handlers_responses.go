@@ -238,11 +238,20 @@ func fixResponseOutputItems(m map[string]json.RawMessage, output []responses.Res
 // so encoding/json dumps all zero-value fields producing massively bloated output.
 // This function emits only the fields Codex CLI actually reads.
 func marshalResponsesResponse(resp *responses.Response) ([]byte, error) {
+	// Native responses can contain provider fields and output variants that
+	// the SDK does not know how to marshal. Preserve the original envelope.
+	if raw := resp.RawJSON(); raw != "" {
+		return []byte(raw), nil
+	}
 	m := map[string]json.RawMessage{
 		"id":     mustMarshal(resp.ID),
 		"object": mustMarshal(string(resp.Object)),
 		"model":  mustMarshal(resp.Model),
 		"status": mustMarshal(string(resp.Status)),
+	}
+
+	if reason := resp.IncompleteDetails.Reason; reason != "" {
+		m["incomplete_details"] = mustMarshal(map[string]string{"reason": reason})
 	}
 
 	// Output items — only present when there are actual output items.
@@ -321,6 +330,7 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 		m["output_index"] = mustMarshal(ev.OutputIndex)
 		m["content_index"] = mustMarshal(ev.ContentIndex)
 
+		m["part"] = mustMarshal(map[string]any{"type": "output_text", "text": ev.Text, "annotations": []any{}})
 	case "response.output_text.delta":
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
@@ -342,7 +352,11 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 	case "response.function_call_arguments.delta", "response.function_call_arguments.done":
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
-		m["arguments"] = mustMarshal(ev.Arguments)
+		if ev.Type == "response.function_call_arguments.delta" {
+			m["delta"] = mustMarshal(ev.Arguments)
+		} else {
+			m["arguments"] = mustMarshal(ev.Arguments)
+		}
 
 	case "error":
 		m["code"] = mustMarshal(ev.Code)

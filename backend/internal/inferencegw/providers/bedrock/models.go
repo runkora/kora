@@ -230,20 +230,12 @@ func inferModalities(id string) (input, output []inferencegw.Modality) {
 	}
 }
 
-// computeDialects returns the gateway wire protocols supported for a model.
-// Rules:
-//   - No text in output -> no chat dialect (embedding, image-gen, reranker).
-//   - Text output + Anthropic model ID -> ["openai", "anthropic"].
-//   - Text output + non-Anthropic model ID -> ["openai"].
-func computeDialects(canonicalID string, outputMods []inferencegw.Modality) []inferencegw.APIDialect {
-	hasTextOutput := slices.Contains(outputMods, inferencegw.ModalityText)
-	if !hasTextOutput {
+// Text models support native and bridged dialects.
+func computeDialects(outputMods []inferencegw.Modality) []inferencegw.APIDialect {
+	if !slices.Contains(outputMods, inferencegw.ModalityText) {
 		return nil
 	}
-	if isAnthropicModel(canonicalID) {
-		return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}
-	}
-	return []inferencegw.APIDialect{inferencegw.DialectOpenAI}
+	return []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic, inferencegw.DialectResponses}
 }
 
 // computeCapabilities derives the endpoint families a model supports from its
@@ -400,7 +392,7 @@ func buildProviderModel(canonicalID, name string, inputMods, outputMods []infere
 		Aliases:          aliases(canonicalID),
 		InputModalities:  inputMods,
 		OutputModalities: outputMods,
-		Dialects:         computeDialects(canonicalID, outputMods),
+		Dialects:         computeDialects(outputMods),
 		Capabilities:     computeCapabilities(canonicalID, outputMods),
 	}
 }

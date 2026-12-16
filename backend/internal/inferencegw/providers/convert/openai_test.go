@@ -472,7 +472,7 @@ func TestOpenAIParamsToAnthropicParams_FallsBackToModelMaxWhenUnset(t *testing.T
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 	if got.MaxTokens != 64_000 {
 		t.Errorf("MaxTokens = %d, want 64000 (claude-haiku-4-5 model max)", got.MaxTokens)
 	}
@@ -491,7 +491,7 @@ func TestOpenAIParamsToAnthropicParams_LegacyModelUsesItsOwnMax(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 	if got.MaxTokens != 4_096 {
 		t.Errorf("MaxTokens = %d, want 4096 (claude-3-haiku model max)", got.MaxTokens)
 	}
@@ -510,7 +510,7 @@ func TestOpenAIParamsToAnthropicParams_ExplicitMaxTokens(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 	if got.MaxTokens != 2048 {
 		t.Errorf("MaxTokens = %d, want 2048", got.MaxTokens)
 	}
@@ -533,7 +533,7 @@ func TestOpenAIParamsToAnthropicParams_SystemMessage(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 
 	if len(got.System) != 1 {
 		t.Fatalf("System len = %d, want 1", len(got.System))
@@ -560,7 +560,7 @@ func TestOpenAIParamsToAnthropicParams_Temperature(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 	if !got.Temperature.Valid() || got.Temperature.Value != 0.7 {
 		t.Errorf("Temperature = %v, want 0.7", got.Temperature)
 	}
@@ -578,7 +578,7 @@ func TestOpenAIParamsToAnthropicParams_NoTemperatureWhenUnset(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := mustMessages(t, params)
 	if got.Temperature.Valid() {
 		t.Errorf("Temperature should not be set when not specified in request")
 	}
@@ -788,5 +788,31 @@ func TestMapAnthropicError_StreamingRequiredNotRetryable(t *testing.T) {
 	}
 	if connErr.Retryable {
 		t.Error("Retryable = true, want false")
+	}
+}
+
+func mustMessages(t *testing.T, p openai.ChatCompletionNewParams) anthropic.MessageNewParams {
+	t.Helper()
+	m, err := convert.OpenAIParamsToAnthropicParams(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestChatToolChoiceNoneAndInvalidInputs(t *testing.T) {
+	var p openai.ChatCompletionNewParams
+	if err := json.Unmarshal([]byte(`{"model":"m","messages":[{"role":"user","content":"ping"}],"tool_choice":"none","parallel_tool_calls":false,"tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if q := mustMessages(t, p); q.ToolChoice.OfNone == nil || q.ToolChoice.OfAuto != nil {
+		t.Fatalf("tool_choice=none lost: %+v", q.ToolChoice)
+	}
+	var bad openai.ChatCompletionNewParams
+	if err := json.Unmarshal([]byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"read","arguments":"[123]"}}]}]}`), &bad); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := convert.OpenAIParamsToAnthropicParams(bad); convert.AsTranslationError(err) == nil {
+		t.Fatal("silently replaced malformed arguments")
 	}
 }
