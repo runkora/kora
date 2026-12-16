@@ -16,12 +16,8 @@ import (
 
 // ChatCompletion sends a non-streaming request via the appropriate Bedrock endpoint.
 //
-// Bedrock has three physically separate endpoints:
-//   - OpenAI-compatible endpoint (/openai/v1): Titan, Nova, Llama, Mistral, etc.
-//   - Anthropic Messages endpoint: Claude models only (anthropic. prefix)
-//   - Bedrock Mantle endpoint: OpenAI models (openai. prefix) hosted by AWS
-//
-// This method transparently routes to the correct transport based on model ID.
+// Selected Nova and Mistral models use Converse. Claude uses Messages.
+// Responses-only deployments use the Chat bridge. Other models use native Chat.
 func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
 	if usesConverse(params.Model) {
 		return c.converse(ctx, params)

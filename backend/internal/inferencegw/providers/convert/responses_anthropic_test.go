@@ -929,3 +929,50 @@ func functionCallOutput(callID, output string) responses.ResponseInputItemUnionP
 	item.Output.OfString = param.NewOpt(output)
 	return responses.ResponseInputItemUnionParam{OfFunctionCallOutput: &item}
 }
+
+func TestStreamUsageCorrectionsAndToolBeforeText(t *testing.T) {
+	a := convert.NewAnthropicResponsesStreamState(nil)
+	c := convert.NewAnthropicStreamState()
+	var seen []int64
+	var chat, resp bool
+	for _, raw := range []string{
+		`{"type":"message_start","message":{"id":"m","usage":{"input_tokens":12,"cache_read_input_tokens":8,"cache_creation_input_tokens":2}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"lookup"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"hi"}}`,
+		`{"type":"content_block_stop","index":1}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":0,"cache_creation_input_tokens":3,"output_tokens":6}}`,
+		`{"type":"message_stop"}`,
+	} {
+		var ev anthropic.MessageStreamEventUnion
+		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ch, ok := convert.AnthropicEventToOpenAIChunk(ev, c); ok && ch.Usage.TotalTokens > 0 {
+			chat = ch.Usage.PromptTokens == 11 && ch.Usage.CompletionTokens == 6 && c.Usage.CacheCreationInputTokens == 3
+		}
+		for _, e := range convert.AnthropicEventToResponsesEvents(ev, a) {
+			switch e.Type {
+			case "response.output_item.added":
+				seen = append(seen, e.OutputIndex)
+			case "response.completed":
+				resp = e.Response.Usage.InputTokens == 11 && e.Response.Usage.OutputTokens == 6 && a.CacheWriteTokens() == 3 && len(e.Response.Output) == 2 && e.Response.Output[0].Type == "function_call"
+			}
+		}
+	}
+	if !chat || !resp || len(seen) != 2 || seen[0] != 0 || seen[1] != 1 {
+		t.Fatalf("chat %v response %v indices %v", chat, resp, seen)
+	}
+}
+
+func TestTextGroupsAroundTool(t *testing.T) {
+	var msg anthropic.Message
+	if err := json.Unmarshal([]byte(`{"id":"m","content":[{"type":"text","text":"a"},{"type":"tool_use","id":"t","name":"f","input":{}},{"type":"text","text":"b"}]}`), &msg); err != nil {
+		t.Fatal(err)
+	}
+	out := convert.AnthropicMessageToResponsesResponse(&msg, nil).Output
+	if len(out) != 3 || out[0].Content[0].Text != "a" || out[1].CallID != "t" || out[2].Content[0].Text != "b" || out[0].ID == out[2].ID {
+		t.Fatalf("lost order %v", out)
+	}
+}

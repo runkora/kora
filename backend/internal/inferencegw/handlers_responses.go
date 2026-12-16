@@ -325,12 +325,8 @@ func marshalResponsesEventFields(ev responses.ResponseStreamEventUnion, m map[st
 			m["item"] = b
 		}
 
-	case "response.content_part.added", "response.content_part.done":
-		m["item_id"] = mustMarshal(ev.ItemID)
-		m["output_index"] = mustMarshal(ev.OutputIndex)
-		m["content_index"] = mustMarshal(ev.ContentIndex)
-
-		m["part"] = mustMarshal(map[string]any{"type": "output_text", "text": ev.Text, "annotations": []any{}})
+	case "response.content_part.added", "response.content_part.done", "response.refusal.delta", "response.refusal.done":
+		marshalContentPart(ev, m)
 	case "response.output_text.delta":
 		m["item_id"] = mustMarshal(ev.ItemID)
 		m["output_index"] = mustMarshal(ev.OutputIndex)
@@ -597,6 +593,9 @@ func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWrite
 				return
 			}
 		}
+		if result.Event.Type == "response.failed" || result.Event.Type == "error" {
+			return
+		}
 	}
 
 	if _, err := fmt.Fprint(w, "data: [DONE]\n\n"); err != nil {
@@ -606,5 +605,23 @@ func (c *Controller) writeResponsesSSE(ctx context.Context, w http.ResponseWrite
 	}
 	if canFlush {
 		flusher.Flush()
+	}
+}
+
+func marshalContentPart(ev responses.ResponseStreamEventUnion, m map[string]json.RawMessage) {
+	m["item_id"] = mustMarshal(ev.ItemID)
+	m["output_index"] = mustMarshal(ev.OutputIndex)
+	m["content_index"] = mustMarshal(ev.ContentIndex)
+	switch ev.Type {
+	case "response.refusal.delta":
+		m["delta"] = mustMarshal(ev.Delta)
+	case "response.refusal.done":
+		m["refusal"] = mustMarshal(ev.Refusal)
+	default:
+		if ev.Part.Type == "refusal" {
+			m["part"] = mustMarshal(map[string]string{"type": "refusal", "refusal": ev.Part.Refusal})
+		} else {
+			m["part"] = mustMarshal(map[string]any{"type": "output_text", "text": ev.Text, "annotations": []any{}})
+		}
 	}
 }

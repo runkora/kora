@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/runkora/kora/backend/internal/inferencegw"
+
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
@@ -37,6 +39,9 @@ func functionItem(id, callID, namespace, name, args, status string) responses.Re
 }
 
 func newFunctionCallItem(id, callID, namespace, name, arguments string) responses.ResponseOutputItemUnion {
+	if !json.Valid([]byte(arguments)) || !strings.HasPrefix(strings.TrimSpace(arguments), "{") {
+		return functionItem(id, callID, namespace, name, arguments, "incomplete")
+	}
 	return functionItem(id, callID, namespace, name, arguments, "completed")
 }
 
@@ -449,29 +454,27 @@ func responsesUsage(uncachedInput, cacheRead, cacheWrite, output int64) response
 // equivalent shapes for tool calls.
 func AnthropicMessageToResponsesResponse(msg *anthropic.Message, names ToolNames) *responses.Response {
 	status, details := responseFinish(string(msg.StopReason))
-	var textBuf strings.Builder
-	var toolItems []responses.ResponseOutputItemUnion
-
+	var text strings.Builder
+	var output []responses.ResponseOutputItemUnion
+	flush := func() {
+		if text.Len() == 0 {
+			return
+		}
+		itemID := messageItemID(msg.ID, len(output))
+		output = append(output, newMessageItem(itemID, string(status), []responses.ResponseOutputMessageContentUnion{newOutputTextContent(text.String())}))
+		text.Reset()
+	}
 	for _, block := range msg.Content {
 		switch block.Type {
 		case "text":
-			textBuf.WriteString(block.Text)
+			text.WriteString(block.Text)
 		case blockTypeToolUse:
+			flush()
 			namespace, name := names.split(block.Name)
-			toolItems = append(toolItems, newFunctionCallItem(
-				block.ID, block.ID, namespace, name, string(block.Input),
-			))
+			output = append(output, newFunctionCallItem(block.ID, block.ID, namespace, name, string(block.Input)))
 		}
 	}
-
-	var output []responses.ResponseOutputItemUnion
-	if textBuf.Len() > 0 {
-		output = append(output, newMessageItem(msg.ID, string(status), []responses.ResponseOutputMessageContentUnion{
-			newOutputTextContent(textBuf.String()),
-		}))
-	}
-	output = append(output, toolItems...)
-
+	flush()
 	return &responses.Response{
 		ID:                msg.ID,
 		Object:            constant.Response("response"),
@@ -483,6 +486,13 @@ func AnthropicMessageToResponsesResponse(msg *anthropic.Message, names ToolNames
 	}
 }
 
+func messageItemID(id string, index int) string {
+	if index == 0 {
+		return id
+	}
+	return fmt.Sprintf("%s_%d", id, index)
+}
+
 // AnthropicResponsesStreamState holds inter-event state for translating a
 // sequence of Anthropic SSE events into Responses API stream events.
 // Create one per stream with NewAnthropicResponsesStreamState.
@@ -491,12 +501,10 @@ type AnthropicResponsesStreamState struct {
 	Model             string
 	textBuf           strings.Builder
 	toolUses          map[int64]*pendingToolUse // anthropic block index → accumulated tool_use
-	toolOrder         []int64                   // block indices in the order they appeared
+	output            []responses.ResponseOutputItemUnion
+	itemID            string
 	seqNum            int64
-	inputTokens       int64
-	outputTokens      int64
-	cacheReadTokens   int64
-	cacheWriteTokens  int64
+	usage             anthropic.Usage
 	stopReason        string
 	messageIndex      int64
 	sentMsgOutputItem bool // whether response.output_item.added (message) was emitted
@@ -520,7 +528,7 @@ func NewAnthropicResponsesStreamState(names ToolNames) *AnthropicResponsesStream
 // CacheWriteTokens reports what the turn wrote to cache. Responses usage has no
 // field for it, so the bridge hands it to billing beside the stream.
 func (s *AnthropicResponsesStreamState) CacheWriteTokens() int64 {
-	return s.cacheWriteTokens
+	return s.usage.CacheCreationInputTokens
 }
 
 func (s *AnthropicResponsesStreamState) nextSeq() int64 {
@@ -537,22 +545,6 @@ func (s *AnthropicResponsesStreamState) partialResponse() responses.Response {
 	}
 }
 
-// completedToolItems produces a stable-ordered slice of function_call output
-// items from the accumulated tool_use blocks.
-func (s *AnthropicResponsesStreamState) completedToolItems() []responses.ResponseOutputItemUnion {
-	out := make([]responses.ResponseOutputItemUnion, 0, len(s.toolOrder))
-	for _, idx := range s.toolOrder {
-		t := s.toolUses[idx]
-		args := t.inputBuf.String()
-		if args == "" {
-			args = "{}"
-		}
-		namespace, name := s.names.split(t.name)
-		out = append(out, newFunctionCallItem(t.id, t.id, namespace, name, args))
-	}
-	return out
-}
-
 // AnthropicEventToResponsesEvents translates one Anthropic stream event into
 // zero or more Responses API stream events. The caller must process events in
 // order; state carries context across events within the same stream.
@@ -566,9 +558,7 @@ func AnthropicEventToResponsesEvents(event anthropic.MessageStreamEventUnion, s 
 	case "message_start":
 		s.MessageID = event.Message.ID
 		s.Model = event.Message.Model
-		s.inputTokens = event.Message.Usage.InputTokens
-		s.cacheReadTokens = event.Message.Usage.CacheReadInputTokens
-		s.cacheWriteTokens = event.Message.Usage.CacheCreationInputTokens
+		s.usage = event.Message.Usage
 		r := s.partialResponse()
 		return []responses.ResponseStreamEventUnion{
 			{Type: "response.created", SequenceNumber: s.nextSeq(), Response: r},
@@ -581,7 +571,7 @@ func AnthropicEventToResponsesEvents(event anthropic.MessageStreamEventUnion, s 
 	case "content_block_stop":
 		return s.handleContentBlockStop(event)
 	case "message_delta":
-		s.outputTokens = event.Usage.OutputTokens
+		inferencegw.MergeMessageUsage(&s.usage, event.Usage)
 		s.stopReason = string(event.Delta.StopReason)
 		return nil
 	case "message_stop":
@@ -594,45 +584,32 @@ func (s *AnthropicResponsesStreamState) handleContentBlockStart(event anthropic.
 	switch event.ContentBlock.Type {
 	case "text":
 		if !s.sentMsgOutputItem {
-			s.messageIndex = int64(len(s.toolOrder))
+			s.messageIndex = int64(len(s.output))
+			s.itemID = messageItemID(s.MessageID, len(s.output))
 			s.sentMsgOutputItem = true
 			return []responses.ResponseStreamEventUnion{
 				{
 					Type:           "response.output_item.added",
 					SequenceNumber: s.nextSeq(),
 					OutputIndex:    s.messageIndex,
-					Item:           newMessageItem(s.MessageID, "in_progress", nil),
+					Item:           newMessageItem(s.itemID, "in_progress", nil),
 				},
 				{
 					Type:           "response.content_part.added",
 					SequenceNumber: s.nextSeq(),
-					ItemID:         s.MessageID,
+					ItemID:         s.itemID,
 					OutputIndex:    s.messageIndex,
 					ContentIndex:   0,
 				},
 			}
 		}
 	case blockTypeToolUse:
-		if _, ok := s.toolUses[event.Index]; !ok {
-			idx := int64(len(s.toolOrder))
-			if s.sentMsgOutputItem {
-				idx++
-			}
-			s.toolUses[event.Index] = &pendingToolUse{index: idx,
-				id:   event.ContentBlock.ID,
-				name: event.ContentBlock.Name,
-			}
-			s.toolOrder = append(s.toolOrder, event.Index)
-		}
-		outputIdx := s.toolOutputIndex(event.Index)
-		return []responses.ResponseStreamEventUnion{
-			{
-				Type:           "response.output_item.added",
-				SequenceNumber: s.nextSeq(),
-				OutputIndex:    outputIdx,
-				Item:           s.inProgressToolItem(event.ContentBlock.ID, event.ContentBlock.Name),
-			},
-		}
+		events := s.finishText("completed")
+		t := &pendingToolUse{index: int64(len(s.output)), id: event.ContentBlock.ID, name: event.ContentBlock.Name}
+		s.toolUses[event.Index] = t
+		item := s.inProgressToolItem(t.id, t.name)
+		s.output = append(s.output, item)
+		return append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: t.index, Item: item})
 	}
 	return nil
 }
@@ -650,7 +627,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 			{
 				Type:           "response.output_text.delta",
 				SequenceNumber: s.nextSeq(),
-				ItemID:         s.MessageID,
+				ItemID:         s.itemID,
 				OutputIndex:    s.messageIndex,
 				ContentIndex:   0,
 				Text:           event.Delta.Text,
@@ -659,7 +636,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 	case "input_json_delta":
 		if t, ok := s.toolUses[event.Index]; ok {
 			t.inputBuf.WriteString(event.Delta.PartialJSON)
-			outputIdx := s.toolOutputIndex(event.Index)
+			outputIdx := t.index
 			return []responses.ResponseStreamEventUnion{
 				{
 					Type:           "response.function_call_arguments.delta",
@@ -683,9 +660,11 @@ func (s *AnthropicResponsesStreamState) handleContentBlockStop(event anthropic.M
 	if args == "" {
 		args = "{}"
 	}
-	outputIdx := s.toolOutputIndex(event.Index)
+	outputIdx := t.index
 	namespace, name := s.names.split(t.name)
 	completed := newFunctionCallItem(t.id, t.id, namespace, name, args)
+	s.output[outputIdx] = completed
+	delete(s.toolUses, event.Index)
 	return []responses.ResponseStreamEventUnion{
 		{
 			Type:           "response.function_call_arguments.done",
@@ -703,57 +682,33 @@ func (s *AnthropicResponsesStreamState) handleContentBlockStop(event anthropic.M
 	}
 }
 
-func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.ResponseStreamEventUnion {
-	fullText := s.textBuf.String()
-	toolItems := s.completedToolItems()
-	status, details := responseFinish(s.stopReason)
-
-	var output []responses.ResponseOutputItemUnion
-	var events []responses.ResponseStreamEventUnion
-
-	if s.sentMsgOutputItem {
-		var content []responses.ResponseOutputMessageContentUnion
-		if fullText != "" {
-			content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(fullText)}
-		}
-		msgItem := newMessageItem(s.MessageID, string(status), content)
-		output = append(output, toolItems[:s.messageIndex]...)
-		output = append(output, msgItem)
-		toolItems = toolItems[s.messageIndex:]
-		events = append(events,
-			responses.ResponseStreamEventUnion{
-				Type:           "response.output_text.done",
-				SequenceNumber: s.nextSeq(),
-				ItemID:         s.MessageID,
-				OutputIndex:    s.messageIndex,
-				ContentIndex:   0,
-				Text:           fullText,
-			},
-			responses.ResponseStreamEventUnion{
-				Type: "response.content_part.done", Text: fullText,
-				SequenceNumber: s.nextSeq(),
-				ItemID:         s.MessageID,
-				OutputIndex:    s.messageIndex,
-				ContentIndex:   0,
-			},
-			responses.ResponseStreamEventUnion{
-				Type:           "response.output_item.done",
-				SequenceNumber: s.nextSeq(),
-				OutputIndex:    s.messageIndex,
-				Item:           msgItem,
-			},
-		)
+func (s *AnthropicResponsesStreamState) finishText(status string) []responses.ResponseStreamEventUnion {
+	if !s.sentMsgOutputItem {
+		return nil
 	}
-	output = append(output, toolItems...)
+	text := s.textBuf.String()
+	s.textBuf.Reset()
+	s.sentMsgOutputItem = false
+	item := newMessageItem(s.itemID, status, []responses.ResponseOutputMessageContentUnion{newOutputTextContent(text)})
+	s.output = append(s.output, item)
+	return []responses.ResponseStreamEventUnion{
+		{Type: "response.output_text.done", SequenceNumber: s.nextSeq(), ItemID: s.itemID, OutputIndex: s.messageIndex, Text: text},
+		{Type: "response.content_part.done", SequenceNumber: s.nextSeq(), ItemID: s.itemID, OutputIndex: s.messageIndex, Text: text},
+		{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), OutputIndex: s.messageIndex, Item: item},
+	}
+}
 
+func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.ResponseStreamEventUnion {
+	status, details := responseFinish(s.stopReason)
+	events := s.finishText(string(status))
 	completedResp := responses.Response{
 		ID:                s.MessageID,
 		Object:            constant.Response("response"),
 		Model:             s.Model,
 		Status:            status,
 		IncompleteDetails: details,
-		Output:            output,
-		Usage:             responsesUsage(s.inputTokens, s.cacheReadTokens, s.cacheWriteTokens, s.outputTokens),
+		Output:            s.output,
+		Usage:             responsesUsage(s.usage.InputTokens, s.usage.CacheReadInputTokens, s.usage.CacheCreationInputTokens, s.usage.OutputTokens),
 	}
 	events = append(events, responses.ResponseStreamEventUnion{
 		Type:           "response." + string(status),
@@ -761,12 +716,6 @@ func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.Response
 		Response:       completedResp,
 	})
 	return events
-}
-
-// A provider can send a tool before the first text block. Once published,
-// an item's index must remain stable for every delta and terminal event.
-func (s *AnthropicResponsesStreamState) toolOutputIndex(blockIdx int64) int64 {
-	return s.toolUses[blockIdx].index
 }
 
 // responseFinish keeps the event, response and message statuses in sync.

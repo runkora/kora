@@ -404,13 +404,11 @@ func AnthropicMessageToOpenAI(msg *anthropic.Message, createdAt int64) *openai.C
 // Anthropic SSE events into a sequence of OpenAI chat.completion.chunk objects.
 // Create one per stream with NewAnthropicStreamState.
 type AnthropicStreamState struct {
-	MessageID           string
-	Model               string
-	InputTokens         int64           // captured from message_start; emitted in the message_delta usage chunk
-	CacheReadTokens     int64           // cache_read_input_tokens from message_start
-	CacheCreationTokens int64           // cache_creation_input_tokens from message_start
-	toolCallIdx         map[int64]int64 // Anthropic content-block index -> OpenAI tool_calls slot index
-	nextTCIdx           int64
+	MessageID   string
+	Model       string
+	Usage       anthropic.Usage
+	toolCallIdx map[int64]int64 // Anthropic content-block index -> OpenAI tool_calls slot index
+	nextTCIdx   int64
 }
 
 // NewAnthropicStreamState initializes an AnthropicStreamState for a new stream.
@@ -433,9 +431,7 @@ func AnthropicEventToOpenAIChunk(event anthropic.MessageStreamEventUnion, s *Ant
 		// Defer emitting usage to message_delta so the client sees a single final
 		// chunk with both prompt and completion tokens (matches standard OpenAI
 		// streaming behavior).
-		s.InputTokens = event.Message.Usage.InputTokens
-		s.CacheReadTokens = event.Message.Usage.CacheReadInputTokens
-		s.CacheCreationTokens = event.Message.Usage.CacheCreationInputTokens
+		s.Usage = event.Message.Usage
 		return &openai.ChatCompletionChunk{
 			ID:      s.MessageID,
 			Object:  "chat.completion.chunk",
@@ -518,7 +514,8 @@ func AnthropicEventToOpenAIChunk(event anthropic.MessageStreamEventUnion, s *Ant
 		}
 
 	case "message_delta":
-		promptTokens := s.InputTokens + s.CacheReadTokens + s.CacheCreationTokens
+		inferencegw.MergeMessageUsage(&s.Usage, event.Usage)
+		promptTokens := s.Usage.InputTokens + s.Usage.CacheReadInputTokens + s.Usage.CacheCreationInputTokens
 		return &openai.ChatCompletionChunk{
 			ID:    s.MessageID,
 			Model: s.Model,
@@ -541,7 +538,7 @@ func AnthropicEventToOpenAIChunk(event anthropic.MessageStreamEventUnion, s *Ant
 				CompletionTokens: event.Usage.OutputTokens,
 				TotalTokens:      promptTokens + event.Usage.OutputTokens,
 				PromptTokensDetails: openai.CompletionUsagePromptTokensDetails{
-					CachedTokens: s.CacheReadTokens,
+					CachedTokens: s.Usage.CacheReadInputTokens,
 				},
 			},
 		}, true

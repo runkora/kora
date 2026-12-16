@@ -44,16 +44,8 @@ type Config struct {
 }
 
 // Connector implements inferencegw.ProviderConnector for AWS Bedrock.
-// It wraps three separate endpoints:
-//   - openaiClient: OpenAI-compatible Bedrock endpoint (bedrock-runtime.{region}.amazonaws.com/openai/v1)
-//     for non-Anthropic, non-Mantle models (Titan, Nova, Llama, Mistral, etc.)
-//   - anthropicClient: Anthropic Messages API on Bedrock for Claude models
-//   - mantleClient: Bedrock Mantle endpoint (bedrock-mantle.{region}.api.aws/v1) for OpenAI
-//     models (e.g. openai.gpt-oss-120b) hosted by AWS. Supports ChatCompletion and Responses API.
-//   - mantleOpenAIV1Client: Bedrock Mantle endpoint (bedrock-mantle.{region}.api.aws/openai/v1) for
-//     models served on the /openai/v1 path (GPT, xAI Grok). AWS serves these on /openai/v1,
-//     distinct from the /v1 path used by all other Mantle models. These models support only the
-//     Responses API.
+// Runtime handles Converse, Messages and OpenAI-compatible calls.
+// Mantle has separate Messages, Chat and Responses clients.
 type Connector struct {
 	providerName         inferencegw.ProviderName
 	openaiClient         *openai.Client

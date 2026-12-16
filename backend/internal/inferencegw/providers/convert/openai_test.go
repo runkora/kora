@@ -219,8 +219,8 @@ func TestAnthropicEventToOpenAIChunk_MessageStart(t *testing.T) {
 		t.Errorf("PromptTokens = %d, want 0 (deferred to message_delta)", chunk.Usage.PromptTokens)
 	}
 	// Input tokens are captured in state for emission in the combined usage chunk.
-	if s.InputTokens != 20 {
-		t.Errorf("state.InputTokens = %d, want 20", s.InputTokens)
+	if s.Usage.InputTokens != 20 {
+		t.Errorf("state.InputTokens = %d, want 20", s.Usage.InputTokens)
 	}
 	if s.MessageID != "msg_stream" {
 		t.Errorf("state.MessageID = %q, want msg_stream", s.MessageID)
@@ -318,7 +318,7 @@ func TestAnthropicEventToOpenAIChunk_MessageDelta(t *testing.T) {
 	t.Parallel()
 	s := convert.NewAnthropicStreamState()
 	s.MessageID = "msg_1"
-	s.InputTokens = 20 // captured from message_start in real streams
+	s.Usage.InputTokens = 20 // captured from message_start in real streams
 	ev := anthropic.MessageStreamEventUnion{
 		Type: "message_delta",
 		Delta: anthropic.MessageStreamEventUnionDelta{
@@ -398,8 +398,8 @@ func TestAnthropicEventToOpenAIChunk_CombinedUsage(t *testing.T) {
 	}
 	// Only the cached subset has a wire field, so the write count reaches the
 	// service layer on the stream state instead.
-	if s.CacheCreationTokens != 60 {
-		t.Errorf("state.CacheCreationTokens = %d, want 60", s.CacheCreationTokens)
+	if s.Usage.CacheCreationInputTokens != 60 {
+		t.Errorf("state.Usage.CacheCreationInputTokens = %d, want 60", s.Usage.CacheCreationInputTokens)
 	}
 }
 

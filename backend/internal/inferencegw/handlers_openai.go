@@ -596,12 +596,12 @@ type sseUsage struct {
 	PromptTokensDetails     *ssePromptTokensDetails     `json:"prompt_tokens_details,omitempty"`
 }
 
-// ssePromptTokensDetails names the cached subset of prompt_tokens. Clients that
-// meter spend read it to tell a cache hit from a full-price prompt.
 type sseCompletionTokensDetails struct {
 	ReasoningTokens int64 `json:"reasoning_tokens"`
 }
 
+// ssePromptTokensDetails names the cached subset of prompt_tokens. Clients that
+// meter spend read it to tell a cache hit from a full-price prompt.
 type ssePromptTokensDetails struct {
 	CachedTokens int64 `json:"cached_tokens"`
 }

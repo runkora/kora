@@ -47,7 +47,7 @@ func strictTool(t anthropic.ToolUnionParam, strict param.Opt[bool]) anthropic.To
 // meaning of its result in the next model turn.
 func validateHistory(params *openai.ChatCompletionNewParams) error {
 	if params.N.Value > 1 || params.ToolChoice.OfAllowedTools != nil || params.ToolChoice.OfCustomToolChoice != nil || len(params.Functions) > 0 {
-		return &TranslationError{Message: "unsupported Messages choice or legacy function"}
+		return &TranslationError{Message: "unsupported choice or legacy function"}
 	}
 
 	for _, m := range params.Messages {
@@ -55,7 +55,7 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 		case m.OfUser != nil:
 			for _, p := range m.OfUser.Content.OfArrayOfContentParts {
 				if p.OfText == nil && p.OfImageURL == nil {
-					return &TranslationError{Message: "unsupported Messages user content"}
+					return &TranslationError{Message: "unsupported user content"}
 				}
 			}
 		case m.OfAssistant != nil:
@@ -63,7 +63,7 @@ func validateHistory(params *openai.ChatCompletionNewParams) error {
 				return err
 			}
 		case m.OfFunction != nil:
-			return &TranslationError{Message: "use tool_calls for Messages history"}
+			return &TranslationError{Message: "use tool_calls for function history"}
 		}
 	}
 	return nil
@@ -105,7 +105,7 @@ func messageToolResult(f *responses.ResponseInputItemFunctionCallOutputParam) (a
 		case part.OfInputImage != nil && part.OfInputImage.ImageURL.Valid():
 			content.OfImage = imageURLToAnthropicBlock(part.OfInputImage.ImageURL.Value).OfImage
 		default:
-			return anthropic.ContentBlockParamUnion{}, &TranslationError{Message: "unsupported Messages tool result content"}
+			return anthropic.ContentBlockParamUnion{}, &TranslationError{Message: "unsupported tool result content"}
 		}
 		result.Content = append(result.Content, content)
 	}
@@ -117,11 +117,11 @@ func messageToolResult(f *responses.ResponseInputItemFunctionCallOutputParam) (a
 
 func validateAssistant(m openai.ChatCompletionMessageParamUnion) error {
 	if f := m.GetFunctionCall(); f != nil && !param.IsOmitted(*f) {
-		return &TranslationError{Message: "use tool_calls for Messages history"}
+		return &TranslationError{Message: "use tool_calls for function history"}
 	}
 	for _, tc := range m.OfAssistant.ToolCalls {
 		if tc.OfFunction == nil {
-			return &TranslationError{Message: "unsupported Messages tool call"}
+			return &TranslationError{Message: "unsupported tool call"}
 		}
 		args := strings.TrimSpace(tc.OfFunction.Function.Arguments)
 		if args != "" && (args[0] != '{' || !json.Valid([]byte(args))) {
