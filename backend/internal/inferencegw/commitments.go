@@ -71,15 +71,14 @@ type admission struct {
 	principal principal
 	ceiling   tenantCeiling
 	id        string
+	maximum   int64
 }
 
 func (s *Service) withAdmission(ctx context.Context, p principal) context.Context {
-	if s.commitments != nil {
-		if c, ok := s.commitments.tenants[p.TenantID]; ok {
-			return context.WithValue(ctx, commitmentContextKey{}, &admission{principal: p, ceiling: c})
-		}
+	if s.commitments == nil {
+		return ctx
 	}
-	return ctx
+	return context.WithValue(ctx, commitmentContextKey{}, &admission{principal: p, ceiling: s.commitments.tenants[p.TenantID]})
 }
 
 func (l *commitmentLedger) hold(ctx context.Context, a *admission, key pmKey, amount int64) error {
@@ -109,7 +108,7 @@ func (l *commitmentLedger) hold(ctx context.Context, a *admission, key pmKey, am
 		return nil
 	})
 	if err == nil {
-		a.id = id
+		a.id, a.maximum = id, amount
 	}
 	return err
 }
@@ -131,18 +130,24 @@ func (l *commitmentLedger) settle(ctx context.Context, id string, cost int64) er
 	return nil
 }
 
-var errCommitmentUnavailable = errors.New("inference commitment unavailable")
+var (
+	errCommitmentUnavailable = errors.New("inference commitment unavailable")
+	errUnboundedTarget       = fmt.Errorf("%w: deployment has no price or maximum", errCommitmentUnavailable)
+)
 
 func (s *Service) reserveAttempt(ctx context.Context, target RouteTarget) error {
 	a, _ := ctx.Value(commitmentContextKey{}).(*admission)
-	if a == nil {
+	if a == nil || a.principal.TenantID == "" || a.principal.PrincipalID == "" {
+		return errCommitmentUnavailable
+	}
+	if a.ceiling.limit == 0 {
 		return nil
 	}
 	a.id = ""
 	key := pmKey{target.Provider, target.ModelID}
 	maximum := a.ceiling.maximum[key]
 	if maximum == 0 || s.resolvePricing(key.provider, key.modelID).priceUnknown {
-		return errCommitmentUnavailable
+		return errUnboundedTarget
 	}
 	if err := s.commitments.hold(ctx, a, key, maximum); err != nil {
 		if errors.Is(err, ErrBudgetExceeded) {
@@ -163,15 +168,28 @@ func (s *Service) settleAttempt(ctx context.Context, cost int64) {
 	defer cancel()
 	if err := s.commitments.settle(writeCtx, a.id, cost); err != nil {
 		s.logger.Error(writeCtx, "inference commitment retained", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	if cost > a.maximum {
+		s.logger.Error(writeCtx, "inference settlement exceeded certified maximum",
+			logging.Field{Key: "commitment_id", Value: a.id},
+			logging.Field{Key: "maximum_micros", Value: a.maximum},
+			logging.Field{Key: "settled_micros", Value: cost})
 	}
 }
 
 func (s *Service) settleMetered(ctx context.Context, rec InferenceUsageRecord) {
-	if s.commitments == nil || rec.Status != UsageStatusSuccess || rec.PriceUnknown || rec.EstimatedCostUSD <= 0 {
+	if s.commitments == nil || rec.Status != UsageStatusSuccess || rec.PriceUnknown || rec.EstimatedCostUSD < 0 || ctx.Err() != nil {
+		return
+	}
+	// An absent usage object decodes to all zeros. Only priced token buckets
+	// prove that a free response was metered.
+	if max(rec.PromptTokens, rec.CompletionTokens, rec.CacheReadInputTokens, rec.CacheCreationInputTokens) <= 0 ||
+		min(rec.PromptTokens, rec.CompletionTokens, rec.CacheReadInputTokens, rec.CacheCreationInputTokens) < 0 {
 		return
 	}
 	micros := math.Ceil(rec.EstimatedCostUSD * 1e6)
-	if micros > 0 && micros < math.MaxInt64 {
+	if micros < math.MaxInt64 {
 		s.settleAttempt(ctx, int64(micros))
 	}
 }

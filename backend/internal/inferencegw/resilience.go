@@ -236,6 +236,11 @@ func attemptError(ctx context.Context, err error) error {
 }
 
 func retryDecision(err error) (*ConnectorError, bool) {
+	// Only a missing deployment bound or price is target-specific. Stop on
+	// storage failure or exhausted tenant budget.
+	if errors.Is(err, errUnboundedTarget) {
+		return nil, false
+	}
 	if errors.Is(err, ErrBudgetExceeded) || errors.Is(err, errCommitmentUnavailable) {
 		return nil, true
 	}

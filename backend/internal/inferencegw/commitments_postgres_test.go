@@ -70,7 +70,13 @@ func TestCommitmentPolicy(t *testing.T) {
 	if err := s.ConfigureCommitments(&storage.Pool{}, []CommitmentCeiling{config}); err != nil {
 		t.Fatal(err)
 	}
-	ctx := s.withAdmission(t.Context(), principal{TenantID: "t"})
+	if err := s.reserveAttempt(t.Context(), RouteTarget{}); !errors.Is(err, errCommitmentUnavailable) {
+		t.Fatalf("missing admission: %v", err)
+	}
+	if resp := inferenceErrorResponse(errUnboundedTarget); resp.StatusCode != 503 || resp.Code != "COMMITMENT_UNAVAILABLE" {
+		t.Fatalf("unbounded response: %+v", resp)
+	}
+	ctx := s.withAdmission(t.Context(), principal{TenantID: "t", PrincipalID: "test"})
 	for _, model := range []string{"test", "missing"} {
 		_, _, _, err := retryTargets(ctx, s, []RouteTarget{{Provider: "bedrock:test", ModelID: model}}, CapabilityChat, "retry", func(ProviderConnector, RouteTarget) (string, error) {
 			t.Fatal("dispatched without price or bound")
@@ -80,7 +86,7 @@ func TestCommitmentPolicy(t *testing.T) {
 			t.Fatalf("model %s: %v", model, err)
 		}
 	}
-	if err := s.reserveAttempt(s.withAdmission(t.Context(), principal{TenantID: "other"}), RouteTarget{}); err != nil {
+	if err := s.reserveAttempt(s.withAdmission(t.Context(), principal{TenantID: "other", PrincipalID: "test"}), RouteTarget{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -99,18 +105,59 @@ func TestPostgres_CommitmentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := RouteTarget{Provider: "bedrock:test", ModelID: "test"}
-	for _, result := range []error{&ConnectorError{BeforeDispatch: true}, context.Canceled, nil} {
-		ctx := s.withAdmission(t.Context(), principal{TenantID: tenant, PrincipalID: "test"})
-		_, err := dispatchAttempt(ctx, s, nil, target, func(ProviderConnector, RouteTarget) (string, error) { return "", result })
-		if err != result {
-			t.Fatalf("unexpected attempt %v", err)
-		}
-		if err == nil {
-			s.settleMetered(ctx, InferenceUsageRecord{Status: UsageStatusSuccess, EstimatedCostUSD: 0.0000025})
+	check := func(want int64) {
+		t.Helper()
+		var total int64
+		if err := pool.QueryRow(t.Context(), "SELECT committed_micros FROM inference_commitment_balances WHERE tenant_id=$1 AND period=$2", tenant, periodStart(cadenceMonthly, time.Now())).Scan(&total); err != nil || total != want {
+			t.Fatalf("total %d, want %d, err %v", total, want, err)
 		}
 	}
-	var total int64
-	if err := pool.QueryRow(t.Context(), `SELECT committed_micros FROM inference_commitment_balances WHERE tenant_id=$1 AND period=$2`, tenant, periodStart(cadenceMonthly, time.Now())).Scan(&total); err != nil || total != 13 {
-		t.Fatalf("total %d, want 13, err %v", total, err)
+	start := func() context.Context {
+		return s.withAdmission(t.Context(), principal{TenantID: tenant, PrincipalID: "test"})
+	}
+	_, err := dispatchAttempt(start(), s, nil, target, func(ProviderConnector, RouteTarget) (string, error) { return "", &ConnectorError{BeforeDispatch: true} })
+	if err == nil {
+		t.Fatal("expected local rejection")
+	}
+	check(0)
+	ctx, cancel := context.WithCancel(start())
+	defer cancel()
+	_, err = dispatchAttempt(ctx, s, nil, target, func(ProviderConnector, RouteTarget) (string, error) { cancel(); return "", ctx.Err() })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("disconnect: %v", err)
+	}
+	check(10)
+	repo := newMockUsageRepo()
+	s.usage = repo
+	for _, tc := range []struct {
+		name     string
+		rec      InferenceUsageRecord
+		writeErr error
+		want     int64
+	}{
+		{"missing usage", InferenceUsageRecord{}, nil, 20},
+		{"unknown price", InferenceUsageRecord{PromptTokens: 1, PriceUnknown: true}, nil, 30},
+		{"free output", InferenceUsageRecord{CompletionTokens: 1}, nil, 30},
+		{"metered after insert failure", InferenceUsageRecord{PromptTokens: 1, EstimatedCostUSD: 0.000001}, errors.New("insert failed"), 31},
+		{"round up", InferenceUsageRecord{PromptTokens: 2, EstimatedCostUSD: 0.0000025}, nil, 34},
+	} {
+		t.Log(tc.name)
+		ctx := start()
+		unbounded := RouteTarget{Provider: target.Provider, ModelID: "unbounded"}
+		_, used, _, err := retryTargets(ctx, s, []RouteTarget{unbounded, target}, CapabilityChat, "retry", func(_ ProviderConnector, got RouteTarget) (string, error) {
+			if got.ModelID != target.ModelID {
+				t.Fatalf("unbounded dispatch: %s", got.ModelID)
+			}
+			return "", nil
+		})
+		if err != nil || used == nil {
+			t.Fatalf("fallback: %v", err)
+		}
+		repo.createErr = tc.writeErr
+		tc.rec.Status = UsageStatusSuccess
+		if err := s.writeUsage(ctx, tc.rec); !errors.Is(err, tc.writeErr) {
+			t.Fatalf("write: %v", err)
+		}
+		check(tc.want)
 	}
 }
