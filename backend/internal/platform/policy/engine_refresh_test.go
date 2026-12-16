@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,5 +136,39 @@ func TestEngineRefresh_LoadsChangeAndThrottles(t *testing.T) {
 	}
 	if fetches.Load() != 3 || e.bundles["t1"] != second {
 		t.Errorf("fetches = %d, recompiled = %v, want 3 and false", fetches.Load(), e.bundles["t1"] != second)
+	}
+}
+
+// Concurrent refreshes of one tenant share one fetch.
+func TestEngineRefresh_ConcurrentCallersShareFetch(t *testing.T) {
+	v1 := testBundle(t, 1)
+	release := make(chan struct{})
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetches.Add(1)
+		<-release
+		_, _ = w.Write(v1)
+	}))
+	t.Cleanup(srv.Close)
+	e := newEngine(srv.URL, time.Hour, logging.NewLoggerWithOutput(io.Discard))
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 5)
+	for range 5 {
+		wg.Go(func() { errs <- e.Refresh(context.Background(), "t1") })
+	}
+	for fetches.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fetches.Load() != 1 || e.bundles["t1"] == nil {
+		t.Errorf("fetches = %d, bundle loaded = %v, want 1 and true", fetches.Load(), e.bundles["t1"] != nil)
 	}
 }

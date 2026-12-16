@@ -75,6 +75,7 @@ type engine struct {
 
 	forceMu sync.Mutex
 	force   map[string]*forcedRefresh // tenant_id → latest forced fetch
+	fetchMu map[string]*sync.Mutex    // tenant_id → held while a fetch of the tenant's bundle runs
 }
 
 // forceRefreshInterval is the least time between forced fetches for a tenant.
@@ -122,6 +123,22 @@ func (e *engine) Refresh(ctx context.Context, tenantID string) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// lockFetch takes the tenant's fetch lock and returns its release.
+func (e *engine) lockFetch(tenantID string) func() {
+	e.forceMu.Lock()
+	if e.fetchMu == nil {
+		e.fetchMu = make(map[string]*sync.Mutex)
+	}
+	m := e.fetchMu[tenantID]
+	if m == nil {
+		m = &sync.Mutex{}
+		e.fetchMu[tenantID] = m
+	}
+	e.forceMu.Unlock()
+	m.Lock()
+	return m.Unlock
 }
 
 func isDone(c <-chan struct{}) bool {
@@ -181,6 +198,10 @@ func (e *engine) refresh(ctx context.Context, tenantID string) {
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
 // cached bundle changed: an identical bundle is not recompiled.
 func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) {
+	// The poller and a forced refresh fetch one tenant in turn. Overlapping
+	// fetches could store an older bundle over a newer one.
+	unlock := e.lockFetch(tenantID)
+	defer unlock()
 	_, span, resp, err := e.Do(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: e.bundleEndpoint, Path: "/{tenant_id}", Params: []string{tenantID},
 	})

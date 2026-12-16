@@ -127,10 +127,11 @@ func (s *RunService) reclaimStale(ctx context.Context) {
 	}
 }
 
-// bundleRetryWindow is how long, from run creation, a skill bundle refusal is
-// retried before it fails the run. It covers the agent's grant reaching the
-// policy service.
-const bundleRetryWindow = 30 * time.Second
+// bundleGrantWindow is how long after an agent changes a skill bundle refusal
+// returns its run to the queue instead of failing it. An agent update writes
+// its grant in the background, so a run started at once can reach skills-service
+// before the grant does. A refusal outside the window is a real denial and fails the run.
+const bundleGrantWindow = 30 * time.Second
 
 func (s *RunService) startBudget() time.Duration {
 	if s.cfg.StartBudget > 0 {
@@ -191,27 +192,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Skills: skills.record}
-	err = s.sm.CreateSession(ctx, target, req)
-	switch {
-	case err == nil:
-		s.recordAgentConfig(ctx, run.ID, digest, skills.record)
-	case errors.Is(err, sessionmanager.ErrSessionConflict):
-		// A later attempt may have landed after the first failed. Older pods
-		// cannot report the winner, so retain only the initial digest.
-		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
-			s.recordAgentConfig(ctx, run.ID, landed.Record.Digest, landed.Record.Skills)
-		}
-	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden):
-		s.closeSession(ctx, target, run.ID)
-		s.handleBundleForbidden(ctx, span, run, claimedAt, pod, err)
-		return
-	case isRetryableSessionError(err) || ctx.Err() != nil:
-		s.closeSession(ctx, target, run.ID)
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
-		return
-	default:
-		s.closeSession(ctx, target, run.ID)
-		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent pod refused the run.")
+	if !s.sessionCreated(ctx, span, run, *at, claimedAt, target, pod, digest, skills.record, s.sm.CreateSession(ctx, target, req)) {
 		return
 	}
 	// The session exists now, so the attempt timeout must not strand the run in starting.
@@ -246,14 +227,36 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	)
 }
 
-// handleBundleForbidden releases a run whose skill bundle was refused while its agent's grant may not have
-// reached the policy bundle yet, and fails the run once the retry window has passed.
-func (s *RunService) handleBundleForbidden(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, pod string, err error) {
-	if time.Since(run.CreatedAt) < bundleRetryWindow {
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
-		return
+// sessionCreated records the agent config of a created session and reports true. On a failed create it
+// closes the session, releases or fails the run, and reports false.
+func (s *RunService) sessionCreated(ctx context.Context, span trace.Span, run Run, at AgentType, claimedAt time.Time,
+	target sessionmanager.Pod, pod, digest string, skills json.RawMessage, err error,
+) bool {
+	switch {
+	case err == nil:
+		s.recordAgentConfig(ctx, run.ID, digest, skills)
+		return true
+	case errors.Is(err, sessionmanager.ErrSessionConflict):
+		// A later attempt may have landed after the first failed. Older pods
+		// cannot report the winner, so retain only the initial digest.
+		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
+			s.recordAgentConfig(ctx, run.ID, landed.Record.Digest, landed.Record.Skills)
+		}
+		return true
 	}
-	s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent may not use a skill bundle of this run.")
+	s.closeSession(ctx, target, run.ID)
+	switch {
+	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden) && time.Since(at.UpdatedAt) < bundleGrantWindow:
+		// The agent changed moments ago, so its grant may not have reached the policy bundle yet.
+		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
+	case errors.Is(err, sessionmanager.ErrSkillBundleForbidden):
+		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent may not use a skill bundle of this run.")
+	case isRetryableSessionError(err) || ctx.Err() != nil:
+		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on pod %s: %w", pod, err))
+	default:
+		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent pod refused the run.")
+	}
+	return false
 }
 
 // growPlaced grows a warm pod to its full requests before it takes the run. A pod a cold wake bound starts
