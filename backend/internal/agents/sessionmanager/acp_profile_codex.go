@@ -440,8 +440,6 @@ func codexErrorClass(raw json.RawMessage) (string, *int) {
 // codexProvider is Codex's config-table key for the inference gateway, not the product name.
 const codexProvider = "kora"
 
-// writeCodexHome writes the run's config.toml into CODEX_HOME (workDir/.codex)
-// and returns that directory.
 // codexReviewModelTOML names the run's model for /review, a top-level key.
 // Empty when no model is set, so Codex keeps its default.
 func codexReviewModelTOML(model string) string {
@@ -470,6 +468,8 @@ consolidation_model = %[1]q
 `, model)
 }
 
+// writeCodexHome writes the run's config.toml into CODEX_HOME (workDir/.codex)
+// and returns that directory.
 func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 	if cfg.InferenceGatewayURL == "" {
 		return "", fmt.Errorf("InferenceGatewayURL must not be empty")
@@ -552,18 +552,14 @@ plugins = false
 # would execute on this pod instead of the sandbox.
 skill_mcp_dependency_install = false
 hooks = false
-# Each of these features sends requests for a model Codex hard-codes, which the
-# gateway refuses: the grant holds one model. The guardian gates are pinned in
-# the image's requirements too, in case config.toml is not the file honoured.
+# The guardian features send approvals to a reviewer model Codex names itself,
+# which the gateway refuses: the grant holds one model. The image's
+# requirements.toml pins the same values.
 guardian_approval = false
-guardian_ext = false
 guardianv2 = false
 guardianv3 = false
-# Memory extraction and consolidation run background model calls.
+# Memories run background extraction and consolidation model calls.
 memories = false
-memory_tool = false
-# experimental_realtime_ws_model names its own model.
-realtime_conversation = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n"+codexReviewModelTOML(cfg.Model), codexModelTablesTOML(cfg.Model), codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
