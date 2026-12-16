@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -256,8 +257,9 @@ func TestSkillStore_ChecksEachRunStart(t *testing.T) {
 	}
 }
 
-// A run whose bundle the agent may not use is answered 403, which kora-agents
-// does not retry.
+// A run whose bundle the agent may not use is answered 403 with the
+// skill_bundle_forbidden code. kora-agents retries it only while the agent's
+// grant may still be landing.
 func TestHandleCreateSession_BundleForbidden(t *testing.T) {
 	c, workspaces := sandboxTestController(t)
 	c.skills = newSkillStore(workspaces, &fakeBlobs{err: skillsclient.ErrBundleForbidden}, discardLogger())
@@ -271,8 +273,8 @@ func TestHandleCreateSession_BundleForbidden(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	c.handleCreateSession(w, r)
-	if w.Code != http.StatusForbidden || c.registry.ActiveCount() != 0 {
-		t.Errorf("status = %d, sessions %d, want 403 and no session; body: %s", w.Code, c.registry.ActiveCount(), w.Body.String())
+	if w.Code != http.StatusForbidden || c.registry.ActiveCount() != 0 || !strings.Contains(w.Body.String(), `"code":"skill_bundle_forbidden"`) {
+		t.Errorf("status = %d, sessions %d, want 403 with skill_bundle_forbidden and no session; body: %s", w.Code, c.registry.ActiveCount(), w.Body.String())
 	}
 }
 
