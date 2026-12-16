@@ -47,6 +47,7 @@ type principal struct {
 // Auth is handled upstream by AuthMiddleware — the service reads
 // the verified principal from context, never from raw headers.
 type Service struct {
+	health        routeHealth
 	policy        policy.Evaluator
 	router        *RoutingEngine
 	pricing       PricingCache
@@ -373,7 +374,9 @@ func (s *Service) ChatCompletionStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			return c.ChatCompletionStream(ctx, q)
+			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan OpenAIStreamResult, error) {
+				return c.ChatCompletionStream(callCtx, q)
+			}, func(e OpenAIStreamResult) error { return e.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -1707,52 +1710,51 @@ func retryTargets[T any](
 	logMsg string,
 	fn func(ProviderConnector, RouteTarget) (T, error),
 ) (result T, usedTarget *RouteTarget, retryCount int, callErr error) {
-	totalAttempts := 0
+	var retry *ConnectorError
+	attempts := 0
 	for _, target := range targets {
-		if totalAttempts >= s.router.MaxTotalAttempts() {
-			break
-		}
 		connector, ok := s.router.Connector(target.Provider)
 		if !ok {
 			continue
 		}
 		if err := s.router.refuseByCapability(target, route); err != nil {
-			// A real upstream error from an earlier target outranks the refusal.
-			if callErr == nil {
-				callErr = err
-			}
+			callErr = firstFailure(callErr, err)
 			continue
 		}
+		key := routeKey{target.Provider, target.ModelID, route}
 		for attempt := 0; attempt < s.router.MaxAttemptsPerTarget(); attempt++ {
-			if totalAttempts >= s.router.MaxTotalAttempts() {
+			if attempts >= s.router.MaxTotalAttempts() {
+				return
+			}
+			if err := s.beginAttempt(ctx, key, retry); err != nil {
+				if ctx.Err() != nil {
+					callErr = ctx.Err()
+					return
+				}
+				callErr = firstFailure(callErr, err)
 				break
 			}
-			totalAttempts++
+			if retry != nil {
+				retryCount++
+				s.logger.Info(ctx, logMsg, logging.Field{Key: "provider", Value: string(target.Provider)}, logging.Field{Key: "attempt", Value: attempt + 1}, logging.Field{Key: "error_code", Value: retry.Code})
+			}
+			attempts++
 			requestFidelity(ctx).reset()
 			result, callErr = fn(connector, target)
+			callErr = attemptError(ctx, callErr)
+			s.health.finish(key, time.Now(), callErr)
 			if callErr == nil {
-				t := target
-				usedTarget = &t
+				usedTarget = &target
 				return
 			}
-			var connErr *ConnectorError
-			if errors.As(callErr, &connErr) && connErr.RequestRejected {
-				// An invalid request fails the same way on every target; stop
-				// here instead of sending it to each regional profile.
+			var stop bool
+			retry, stop = retryDecision(callErr)
+			if stop {
 				return
 			}
-			if !errors.As(callErr, &connErr) || !connErr.Retryable {
+			if retry == nil {
 				break
 			}
-			retryCount++
-			// Brief backoff before retrying to avoid hammering throttled providers.
-			// THROTTLED (429) errors almost always fail again if retried immediately.
-			time.Sleep(500 * time.Millisecond)
-			s.logger.Info(ctx, logMsg,
-				logging.Field{Key: "provider", Value: string(target.Provider)},
-				logging.Field{Key: "attempt", Value: attempt + 1},
-				logging.Field{Key: "error_code", Value: connErr.Code},
-			)
 		}
 	}
 	return
@@ -2190,7 +2192,9 @@ func (s *Service) ResponsesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.ResponsesStream(ctx, q)
+			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan ResponsesStreamResult, error) {
+				return c.ResponsesStream(callCtx, q)
+			}, func(e ResponsesStreamResult) error { return e.Err }, func(err error) ResponsesStreamResult { return ResponsesStreamResult{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
@@ -2545,7 +2549,9 @@ func (s *Service) AnthropicMessagesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.AnthropicMessagesStream(ctx, q)
+			return openStream(ctx, target.Provider, 2*time.Minute, 90*time.Second, func(callCtx context.Context) (<-chan AnthropicStreamEvent, error) {
+				return c.AnthropicMessagesStream(callCtx, q)
+			}, func(e AnthropicStreamEvent) error { return e.Err }, func(err error) AnthropicStreamEvent { return AnthropicStreamEvent{Err: err} })
 		})
 
 	if callErr != nil || usedTarget == nil {
