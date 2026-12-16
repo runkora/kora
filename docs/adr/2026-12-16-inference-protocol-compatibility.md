@@ -8,7 +8,11 @@
 
 [The Responses ADR](2026-05-03-embeddings-and-responses-api-endpoints.md) chose native dispatch with targeted bridges. This amends its provider matrix. A Messages client cannot reach Chat deployments and neither Messages nor Chat can reach Responses-only deployments. Protocol availability depends on the actual deployment, including the Bedrock backend selected after discovery.
 
-## Options
+## Decision Drivers
+
+Harnesses depend on ordered tool calls, incremental events and accurate metering. A provider may support only one of the three protocols for a given deployment.
+
+## Considered Options
 
 1. Implement three more independent pairs. This duplicates tool, content and usage handling.
 2. Replace every converter with [llm-translate v0.4.0](https://pkg.go.dev/github.com/xibodev/llm-translate@v0.4.0). This MIT Go module has no external dependencies. Source review found that ChatToResponses invents empty results for unmatched calls, ResponsesToChat drops text alongside function calls and ResponsesToChatChunks requires a complete response. A wholesale swap would regress streaming and existing namespace handling.
@@ -17,7 +21,11 @@
 
 ## Decision
 
-Choose option 4. The gateway must own loss handling and streaming anyway. A generic map conversion adds another parse and allocation cost on every turn. Keep native routes first and existing forward bridges. Use the connector's existing Chat methods for Messages requests to Chat deployments, and its Responses methods for Messages and Chat requests to Responses-only deployments. This is an acyclic path and each request still has a single provider dispatch per attempt. Route Claude on Vertex through Messages. Do not infer capabilities of arbitrary Azure deployment aliases from their spelling alone.
+Choose option 4. Map requests between typed provider SDK values. Use JSON for individual union variants and wire events that need their original shape.
+
+### Rationale
+
+The gateway must preserve tool ordering and account for known losses. Converting the whole history through an intermediate JSON representation on each turn would add parsing and allocation work. Keep native routes first and existing forward bridges. Use the connector's existing Chat methods for Messages requests to Chat deployments, and its Responses methods for Messages and Chat requests to Responses-only deployments. This is an acyclic path and each request still has a single provider dispatch per attempt. On Vertex use Messages for Claude and Chat Completions for other text models. Do not infer capabilities of arbitrary Azure deployment aliases from their spelling alone.
 
 This changes **how it connects**. Caller identity and delegation stay in the service. Access checks, budgets, retry selection and usage recording remain outside conversion. Provider clients retain credentials. No request is sent to a translation service. No conversion may fabricate a tool result. Return translation errors for unsupported required controls on new routes. Prefer dropping cache placement hints to dropping user content.
 
