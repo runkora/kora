@@ -46,10 +46,13 @@ func AsTranslationError(err error) *TranslationError {
 func WrapTranslationError(provider inferencegw.ProviderName, err error) error {
 	if te := AsTranslationError(err); te != nil {
 		return &inferencegw.ConnectorError{
-			Provider:   provider,
-			Code:       "INVALID_REQUEST",
-			Retryable:  false,
-			Underlying: fmt.Errorf("%s", te.Message),
+			Provider:        provider,
+			Code:            "INVALID_REQUEST",
+			Retryable:       false,
+			Underlying:      te,
+			ProviderMessage: te.Message,
+			RequestRejected: true,
+			HTTPStatus:      http.StatusBadRequest,
 		}
 	}
 	return err
@@ -66,37 +69,27 @@ func WrapTranslationError(provider inferencegw.ProviderName, err error) error {
 // bridge falls back to the model's documented maximum output (see
 // AnthropicModelMaxOutputTokens) rather than imposing an arbitrary cap —
 // silent caps truncate long-form coding-agent output and are hard to diagnose.
-func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthropic.MessageNewParams {
+func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) (anthropic.MessageNewParams, error) {
+	var zero anthropic.MessageNewParams
+	if err := validateHistory(&params); err != nil {
+		return zero, err
+	}
+	var schema map[string]any
+	if f := params.ResponseFormat.OfJSONSchema; f != nil {
+		var ok bool
+		schema, ok = f.JSONSchema.Schema.(map[string]any)
+		if !ok {
+			return zero, &TranslationError{Message: "expected a JSON schema object"}
+		}
+	}
 	maxTokens := params.MaxTokens.Value
-	if !params.MaxTokens.Valid() {
+	if params.MaxCompletionTokens.Valid() {
+		maxTokens = params.MaxCompletionTokens.Value
+	} else if !params.MaxTokens.Valid() {
 		maxTokens, _ = AnthropicModelMaxOutputTokens(params.Model)
 	}
 
-	var systemBlocks []anthropic.TextBlockParam
-	messages := make([]anthropic.MessageParam, 0, len(params.Messages))
-
-	for _, m := range params.Messages {
-		switch {
-		case m.OfSystem != nil:
-			text := systemMsgText(m.OfSystem)
-			systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: text})
-
-		case m.OfUser != nil:
-			blocks := userMsgBlocks(m.OfUser)
-			messages = append(messages, anthropic.NewUserMessage(blocks...))
-
-		case m.OfAssistant != nil:
-			blocks := assistantMsgBlocks(m.OfAssistant)
-			if len(blocks) > 0 {
-				messages = append(messages, anthropic.NewAssistantMessage(blocks...))
-			}
-
-		case m.OfTool != nil:
-			block := toolResultBlock(m.OfTool)
-			messages = append(messages, anthropic.NewUserMessage(block))
-		}
-	}
-
+	systemBlocks, messages := chatHistory(params.Messages)
 	p := anthropic.MessageNewParams{
 		Model:     params.Model,
 		MaxTokens: maxTokens,
@@ -108,14 +101,26 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 	if params.Temperature.Valid() {
 		p.Temperature = anthropic.Float(params.Temperature.Value)
 	}
+	if params.TopP.Valid() {
+		p.TopP = anthropic.Float(params.TopP.Value)
+	}
+	if params.Stop.OfString.Valid() {
+		p.StopSequences = []string{params.Stop.OfString.Value}
+	} else {
+		p.StopSequences = params.Stop.OfStringArray
+	}
 	if len(params.Tools) > 0 {
 		p.Tools = convertTools(params.Tools)
 		if tc, ok := convertToolChoice(params.ToolChoice); ok {
 			p.ToolChoice = tc
 		}
 	}
+	if len(p.Tools) != len(params.Tools) {
+		return zero, &TranslationError{Message: "Messages requires function tools"}
+	}
+	messageControls(&p, params.ParallelToolCalls, string(params.ReasoningEffort), schema)
 	applyPromptCaching(&p)
-	return p
+	return p, nil
 }
 
 // systemMsgText extracts the plain-text content from a system message param.
@@ -186,6 +191,9 @@ func assistantMsgBlocks(m *openai.ChatCompletionAssistantMessageParam) []anthrop
 		}
 	}
 
+	if m.Refusal.Valid() {
+		blocks = append(blocks, anthropic.NewTextBlock(m.Refusal.Value))
+	}
 	// Tool calls
 	for _, tc := range m.ToolCalls {
 		if tc.OfFunction == nil {
@@ -195,11 +203,9 @@ func assistantMsgBlocks(m *openai.ChatCompletionAssistantMessageParam) []anthrop
 		var input any = map[string]any{}
 		if fn.Arguments != "" {
 			var parsed map[string]any
-			if err := json.Unmarshal([]byte(fn.Arguments), &parsed); err == nil {
+			if err := decodeArguments(fn.Arguments, &parsed); err == nil {
 				input = parsed
 			}
-			// If arguments is not valid JSON, leave input as empty map rather than
-			// forwarding an unparseable string — the Anthropic API requires an object.
 		}
 		blocks = append(blocks, anthropic.NewToolUseBlock(tc.OfFunction.ID, input, fn.Name))
 	}
@@ -235,13 +241,13 @@ func convertTools(tools []openai.ChatCompletionToolUnionParam) []anthropic.ToolU
 			desc = fn.Description.Value
 		}
 		schema := openAISchemaToAnthropic(fn.Parameters)
-		out = append(out, anthropic.ToolUnionParam{
+		out = append(out, strictTool(anthropic.ToolUnionParam{
 			OfTool: &anthropic.ToolParam{
 				Name:        fn.Name,
 				Description: anthropic.String(desc),
 				InputSchema: schema,
 			},
-		})
+		}, fn.Strict))
 	}
 	return out
 }
@@ -315,7 +321,7 @@ func convertToolChoice(tc openai.ChatCompletionToolChoiceOptionUnionParam) (anth
 				OfAny: &anthropic.ToolChoiceAnyParam{},
 			}, true
 		case "none":
-			return anthropic.ToolChoiceUnionParam{}, false
+			return anthropic.ToolChoiceUnionParam{OfNone: &anthropic.ToolChoiceNoneParam{}}, true
 		}
 	}
 	return anthropic.ToolChoiceUnionParam{}, false
@@ -549,7 +555,9 @@ func mapAnthropicStopReason[T ~string](reason T) string {
 	switch string(reason) {
 	case "end_turn":
 		return "stop"
-	case "max_tokens":
+	case "refusal":
+		return "content_filter"
+	case "max_tokens", "model_context_window_exceeded":
 		return "length"
 	case "stop_sequence":
 		return "stop"
@@ -663,12 +671,16 @@ func extractAnthropicMessage(raw string) string {
 		return ""
 	}
 	var body struct {
-		Error struct {
+		Message string `json:"message"`
+		Error   struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(raw), &body); err == nil {
-		return body.Error.Message
+		if body.Error.Message != "" {
+			return body.Error.Message
+		}
+		return body.Message
 	}
 	return ""
 }
@@ -694,4 +706,57 @@ func classifyAnthropicStatus(status int) (code string, retryable bool) {
 	default:
 		return "PROVIDER_ERROR", status >= 500
 	}
+}
+
+func chatHistory(history []openai.ChatCompletionMessageParamUnion) ([]anthropic.TextBlockParam, []anthropic.MessageParam) {
+	var systemBlocks []anthropic.TextBlockParam
+	messages := make([]anthropic.MessageParam, 0, len(history))
+
+	for _, m := range history {
+		switch {
+		case m.OfDeveloper != nil:
+			d := m.OfDeveloper.Content
+			if d.OfString.Valid() {
+				systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: d.OfString.Value})
+			}
+			for _, part := range d.OfArrayOfContentParts {
+				systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: part.Text})
+			}
+		case m.OfSystem != nil:
+			text := systemMsgText(m.OfSystem)
+			systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: text})
+
+		case m.OfUser != nil:
+			blocks := userMsgBlocks(m.OfUser)
+			messages = append(messages, anthropic.NewUserMessage(blocks...))
+
+		case m.OfAssistant != nil:
+			blocks := assistantMsgBlocks(m.OfAssistant)
+			if len(blocks) > 0 {
+				messages = append(messages, anthropic.NewAssistantMessage(blocks...))
+			}
+
+		case m.OfTool != nil:
+			block := toolResultBlock(m.OfTool)
+			messages = append(messages, anthropic.NewUserMessage(block))
+		}
+	}
+
+	return systemBlocks, messages
+}
+
+// An ID in a tool input can exceed the exact integer range of float64.
+func decodeArguments(raw string, dst *map[string]any) error {
+	if !json.Valid([]byte(raw)) {
+		return errors.New("invalid JSON")
+	}
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("decode arguments: %w", err)
+	}
+	if *dst == nil {
+		return errors.New("arguments must be an object")
+	}
+	return nil
 }

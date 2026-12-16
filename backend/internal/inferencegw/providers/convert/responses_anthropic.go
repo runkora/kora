@@ -13,153 +13,51 @@ import (
 
 const blockTypeToolUse = "tool_use"
 
-// newFunctionCallItem constructs a ResponseOutputItemUnion for a completed
-// function_call output item. It round-trips through the SDK's ResponseFunctionToolCall
-// type to populate JSON.raw, which is required for the item to serialize correctly
-// to wire JSON — direct struct construction produces malformed Arguments output
-// because ResponseOutputItemUnion has no MarshalJSON and encoding/json cannot
-// handle the inline union sub-fields.
-//
-// Panics if either marshal step fails: ResponseFunctionToolCall contains only
-// plain string fields and a constant, so failure is a runtime fault, not a
-// recoverable condition. A silent error here would leave JSON.raw empty and
-// reintroduce the wire-format regression this helper exists to prevent.
+// SDK output unions need RawJSON for the wire and for AsFunctionCall. Build
+// just the active variant. In particular, Codex rejects empty phase and
+// namespace values and requires a content array even before the first delta.
+func outputItem(fields map[string]any) responses.ResponseOutputItemUnion {
+	b, err := json.Marshal(fields)
+	if err != nil {
+		panic(fmt.Sprintf("encode output item: %v", err))
+	}
+	var item responses.ResponseOutputItemUnion
+	if err := json.Unmarshal(b, &item); err != nil {
+		panic(fmt.Sprintf("decode output item: %v", err))
+	}
+	return item
+}
+
+func functionItem(id, callID, namespace, name, args, status string) responses.ResponseOutputItemUnion {
+	fields := map[string]any{"type": "function_call", "id": id, "call_id": callID, "name": name, "arguments": args, "status": status}
+	if namespace != "" {
+		fields["namespace"] = namespace
+	}
+	return outputItem(fields)
+}
+
 func newFunctionCallItem(id, callID, namespace, name, arguments string) responses.ResponseOutputItemUnion {
-	ftc := responses.ResponseFunctionToolCall{
-		ID:        id,
-		CallID:    callID,
-		Namespace: namespace,
-		Name:      name,
-		Arguments: arguments,
-		Status:    responses.ResponseFunctionToolCallStatusCompleted,
-	}
-	b, err := json.Marshal(ftc)
-	if err != nil {
-		panic(fmt.Sprintf("newFunctionCallItem: marshal ResponseFunctionToolCall: %v", err))
-	}
-	// Strip "namespace":"" — Codex CLI builds ToolName{namespace: Some(""), name: "..."}
-	// when namespace is an empty string, which fails the registry lookup (registered
-	// tools use namespace: None). Remove the key when empty so Codex gets None.
-	var m map[string]json.RawMessage
-	err = json.Unmarshal(b, &m)
-	if err != nil {
-		panic(fmt.Sprintf("newFunctionCallItem: unmarshal for cleanup: %v", err))
-	}
-	if v, ok := m["namespace"]; ok && (string(v) == `""` || string(v) == "null") {
-		delete(m, "namespace")
-	}
-	cleaned, err := json.Marshal(m)
-	if err != nil {
-		panic(fmt.Sprintf("newFunctionCallItem: re-marshal after cleanup: %v", err))
-	}
-	var item responses.ResponseOutputItemUnion
-	err = json.Unmarshal(cleaned, &item)
-	if err != nil {
-		panic(fmt.Sprintf("newFunctionCallItem: unmarshal into ResponseOutputItemUnion: %v", err))
-	}
-	return item
+	return functionItem(id, callID, namespace, name, arguments, "completed")
 }
 
-// newInProgressFunctionCallItem constructs a ResponseOutputItemUnion for an
-// in_progress function_call item (used in response.output_item.added events
-// before arguments have been accumulated). Same round-trip approach as
-// newFunctionCallItem to ensure correct wire serialization.
 func newInProgressFunctionCallItem(id, callID, namespace, name string) responses.ResponseOutputItemUnion {
-	ftc := responses.ResponseFunctionToolCall{
-		ID:        id,
-		CallID:    callID,
-		Namespace: namespace,
-		Name:      name,
-		Status:    responses.ResponseFunctionToolCallStatusInProgress,
-	}
-	b, err := json.Marshal(ftc)
-	if err != nil {
-		panic(fmt.Sprintf("newInProgressFunctionCallItem: marshal: %v", err))
-	}
-	var m map[string]json.RawMessage
-	err = json.Unmarshal(b, &m)
-	if err != nil {
-		panic(fmt.Sprintf("newInProgressFunctionCallItem: unmarshal for cleanup: %v", err))
-	}
-	if v, ok := m["namespace"]; ok && (string(v) == `""` || string(v) == "null") {
-		delete(m, "namespace")
-	}
-	cleaned, err := json.Marshal(m)
-	if err != nil {
-		panic(fmt.Sprintf("newInProgressFunctionCallItem: re-marshal after cleanup: %v", err))
-	}
-	var item responses.ResponseOutputItemUnion
-	err = json.Unmarshal(cleaned, &item)
-	if err != nil {
-		panic(fmt.Sprintf("newInProgressFunctionCallItem: unmarshal: %v", err))
-	}
-	return item
+	return functionItem(id, callID, namespace, name, "", "in_progress")
 }
 
-// newMessageItem constructs a ResponseOutputItemUnion for a message output item.
-// It round-trips through the SDK's ResponseOutputMessage type to populate JSON.raw,
-// which is required for correct wire-format serialization. ResponseOutputItemUnion
-// has no MarshalJSON, so direct struct construction produces extraneous zero-value
-// fields that break Codex CLI's parsing of the response.completed event.
-//
-// content may be nil or empty for in_progress items that have no text yet.
-// Panics on marshal failure — plain fields only; failure is a runtime fault.
 func newMessageItem(id, status string, content []responses.ResponseOutputMessageContentUnion) responses.ResponseOutputItemUnion {
-	msg := responses.ResponseOutputMessage{
-		ID:      id,
-		Status:  responses.ResponseOutputMessageStatus(status),
-		Content: content,
+	parts := make([]map[string]any, 0, len(content))
+	for _, part := range content {
+		if part.Type == "refusal" {
+			parts = append(parts, map[string]any{"type": "refusal", "refusal": part.Refusal})
+			continue
+		}
+		parts = append(parts, map[string]any{"type": "output_text", "text": part.Text, "annotations": []any{}})
 	}
-	b, err := json.Marshal(msg)
-	if err != nil {
-		panic(fmt.Sprintf("newMessageItem: marshal ResponseOutputMessage: %v", err))
-	}
-	// ResponseOutputMessage always emits "phase":"" and "content":null for
-	// zero-value fields. Codex CLI deserializes ResponseItem::Message with
-	// phase as Option<MessagePhase> (an enum) — an empty string fails to parse
-	// as either None or a valid variant and silently drops the entire item.
-	// Strip "phase" when empty. A null "content" becomes [], the shape OpenAI
-	// streams on response.output_item.added; Codex drops an item without it and
-	// then rejects the text deltas that follow.
-	var m map[string]json.RawMessage
-	err = json.Unmarshal(b, &m)
-	if err != nil {
-		panic(fmt.Sprintf("newMessageItem: unmarshal for cleanup: %v", err))
-	}
-	if v, ok := m["phase"]; ok && (string(v) == `""` || string(v) == "null") {
-		delete(m, "phase")
-	}
-	if v, ok := m["content"]; !ok || string(v) == "null" {
-		m["content"] = json.RawMessage("[]")
-	}
-	cleaned, err := json.Marshal(m)
-	if err != nil {
-		panic(fmt.Sprintf("newMessageItem: re-marshal after cleanup: %v", err))
-	}
-	var item responses.ResponseOutputItemUnion
-	if err := json.Unmarshal(cleaned, &item); err != nil {
-		panic(fmt.Sprintf("newMessageItem: unmarshal into ResponseOutputItemUnion: %v", err))
-	}
-	return item
+	return outputItem(map[string]any{"type": "message", "role": "assistant", "id": id, "content": parts, "status": status})
 }
 
-// newOutputTextContent constructs a ResponseOutputMessageContentUnion for a plain
-// output_text content block, round-tripping through ResponseOutputText to populate
-// JSON.raw for correct wire serialization.
 func newOutputTextContent(text string) responses.ResponseOutputMessageContentUnion {
-	ot := responses.ResponseOutputText{
-		Text:        text,
-		Annotations: []responses.ResponseOutputTextAnnotationUnion{},
-	}
-	b, err := json.Marshal(ot)
-	if err != nil {
-		panic(fmt.Sprintf("newOutputTextContent: marshal ResponseOutputText: %v", err))
-	}
-	var cu responses.ResponseOutputMessageContentUnion
-	if err := json.Unmarshal(b, &cu); err != nil {
-		panic(fmt.Sprintf("newOutputTextContent: unmarshal into ResponseOutputMessageContentUnion: %v", err))
-	}
-	return cu
+	return responses.ResponseOutputMessageContentUnion{Type: "output_text", Text: text}
 }
 
 // ResponsesParamsToAnthropicParams translates a Responses API request to an
@@ -192,6 +90,9 @@ func ResponsesParamsToAnthropicParams(params responses.ResponseNewParams) (anthr
 		}
 	}
 
+	if err := validateResponses(&params); err != nil {
+		return anthropic.MessageNewParams{}, err
+	}
 	maxTokens := params.MaxOutputTokens.Value
 	if !params.MaxOutputTokens.Valid() {
 		maxTokens, _ = AnthropicModelMaxOutputTokens(params.Model)
@@ -223,6 +124,11 @@ func ResponsesParamsToAnthropicParams(params responses.ResponseNewParams) (anthr
 	if params.TopP.Valid() {
 		out.TopP = anthropic.Float(params.TopP.Value)
 	}
+	var schema map[string]any
+	if f := params.Text.Format.OfJSONSchema; f != nil {
+		schema = f.Schema
+	}
+	messageControls(&out, params.ParallelToolCalls, string(params.Reasoning.Effort), schema)
 	applyPromptCaching(&out)
 	return out, nil
 }
@@ -289,51 +195,33 @@ func convertResponsesItems(items []responses.ResponseInputItemUnionParam) ([]ant
 
 	for _, item := range items {
 		switch {
-		case item.OfMessage != nil:
+		case item.OfMessage != nil || item.OfInputMessage != nil || item.OfOutputMessage != nil:
 			flushPendingTool()
 			flushPendingResults()
-			if sys := easyMessageSystemText(item.OfMessage); sys != "" {
+			msg, sys := historyMessage(item)
+			if sys != "" {
 				systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: sys})
-				continue
 			}
-			if msg := convertEasyMessage(item.OfMessage); msg != nil {
+			if msg != nil {
 				msgs = append(msgs, *msg)
 			}
-
-		case item.OfInputMessage != nil:
-			flushPendingTool()
-			flushPendingResults()
-			if sys := inputMessageSystemText(item.OfInputMessage); sys != "" {
-				systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: sys})
-				continue
-			}
-			if msg := convertInputMessageParam(item.OfInputMessage); msg != nil {
-				msgs = append(msgs, *msg)
-			}
-
 		case item.OfFunctionCall != nil:
 			flushPendingResults()
 			fc := item.OfFunctionCall
-			var input any = map[string]any{}
-			if fc.Arguments != "" {
-				var parsed map[string]any
-				if err := json.Unmarshal([]byte(fc.Arguments), &parsed); err != nil {
-					return nil, nil, &TranslationError{
-						Message: fmt.Sprintf("function_call %q has invalid JSON arguments: %s", fc.Name, err.Error()),
-					}
-				}
-				input = parsed
+			input, err := functionInput(fc)
+			if err != nil {
+				return nil, nil, err
 			}
 			pendingTool = append(pendingTool, anthropic.NewToolUseBlock(fc.CallID, input, joinToolName(fc.Namespace.Value, fc.Name)))
 
 		case item.OfFunctionCallOutput != nil:
 			flushPendingTool()
 			fco := item.OfFunctionCallOutput
-			text, ok := functionCallOutputText(fco.Output)
-			if !ok {
-				return nil, nil, fmt.Errorf("responses: function_call_output item %q has no text output; image and file outputs are not supported", fco.CallID)
+			result, err := messageToolResult(fco)
+			if err != nil {
+				return nil, nil, err
 			}
-			pendingResults = append(pendingResults, anthropic.NewToolResultBlock(fco.CallID.Value, text, false))
+			pendingResults = append(pendingResults, result)
 		}
 	}
 	flushPendingTool()
@@ -510,12 +398,12 @@ func convertResponsesToolsToAnthropic(tools []responses.ToolUnionParam) []anthro
 		switch {
 		case t.OfFunction != nil:
 			fn := t.OfFunction
-			out = append(out, anthropicTool(fn.Name, fn.Description, fn.Parameters))
+			out = append(out, strictTool(anthropicTool(fn.Name, fn.Description, fn.Parameters), fn.Strict))
 		case t.OfNamespace != nil:
 			for _, inner := range t.OfNamespace.Tools {
 				if fn := inner.OfFunction; fn != nil {
 					params, _ := fn.Parameters.(map[string]any)
-					out = append(out, anthropicTool(joinToolName(t.OfNamespace.Name, fn.Name), fn.Description, params))
+					out = append(out, strictTool(anthropicTool(joinToolName(t.OfNamespace.Name, fn.Name), fn.Description, params), fn.Strict))
 				}
 			}
 		}
@@ -560,6 +448,7 @@ func responsesUsage(uncachedInput, cacheRead, cacheWrite, output int64) response
 // function_call output items so the streaming and non-streaming paths produce
 // equivalent shapes for tool calls.
 func AnthropicMessageToResponsesResponse(msg *anthropic.Message, names ToolNames) *responses.Response {
+	status, details := responseFinish(string(msg.StopReason))
 	var textBuf strings.Builder
 	var toolItems []responses.ResponseOutputItemUnion
 
@@ -577,24 +466,20 @@ func AnthropicMessageToResponsesResponse(msg *anthropic.Message, names ToolNames
 
 	var output []responses.ResponseOutputItemUnion
 	if textBuf.Len() > 0 {
-		output = append(output, newMessageItem(msg.ID, "completed", []responses.ResponseOutputMessageContentUnion{
+		output = append(output, newMessageItem(msg.ID, string(status), []responses.ResponseOutputMessageContentUnion{
 			newOutputTextContent(textBuf.String()),
 		}))
 	}
 	output = append(output, toolItems...)
 
-	status := responses.ResponseStatus("completed")
-	if msg.StopReason == "max_tokens" {
-		status = "incomplete"
-	}
-
 	return &responses.Response{
-		ID:     msg.ID,
-		Object: constant.Response("response"),
-		Model:  msg.Model,
-		Status: status,
-		Output: output,
-		Usage:  responsesUsage(msg.Usage.InputTokens, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens, msg.Usage.OutputTokens),
+		ID:                msg.ID,
+		Object:            constant.Response("response"),
+		Model:             msg.Model,
+		Status:            status,
+		IncompleteDetails: details,
+		Output:            output,
+		Usage:             responsesUsage(msg.Usage.InputTokens, msg.Usage.CacheReadInputTokens, msg.Usage.CacheCreationInputTokens, msg.Usage.OutputTokens),
 	}
 }
 
@@ -613,6 +498,7 @@ type AnthropicResponsesStreamState struct {
 	cacheReadTokens   int64
 	cacheWriteTokens  int64
 	stopReason        string
+	messageIndex      int64
 	sentMsgOutputItem bool // whether response.output_item.added (message) was emitted
 	names             ToolNames
 }
@@ -620,6 +506,7 @@ type AnthropicResponsesStreamState struct {
 // pendingToolUse accumulates a tool_use block across content_block_start /
 // content_block_delta events.
 type pendingToolUse struct {
+	index    int64
 	id       string
 	name     string
 	inputBuf strings.Builder
@@ -707,26 +594,31 @@ func (s *AnthropicResponsesStreamState) handleContentBlockStart(event anthropic.
 	switch event.ContentBlock.Type {
 	case "text":
 		if !s.sentMsgOutputItem {
+			s.messageIndex = int64(len(s.toolOrder))
 			s.sentMsgOutputItem = true
 			return []responses.ResponseStreamEventUnion{
 				{
 					Type:           "response.output_item.added",
 					SequenceNumber: s.nextSeq(),
-					OutputIndex:    0,
+					OutputIndex:    s.messageIndex,
 					Item:           newMessageItem(s.MessageID, "in_progress", nil),
 				},
 				{
 					Type:           "response.content_part.added",
 					SequenceNumber: s.nextSeq(),
 					ItemID:         s.MessageID,
-					OutputIndex:    0,
+					OutputIndex:    s.messageIndex,
 					ContentIndex:   0,
 				},
 			}
 		}
 	case blockTypeToolUse:
 		if _, ok := s.toolUses[event.Index]; !ok {
-			s.toolUses[event.Index] = &pendingToolUse{
+			idx := int64(len(s.toolOrder))
+			if s.sentMsgOutputItem {
+				idx++
+			}
+			s.toolUses[event.Index] = &pendingToolUse{index: idx,
 				id:   event.ContentBlock.ID,
 				name: event.ContentBlock.Name,
 			}
@@ -759,7 +651,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockDelta(event anthropic.
 				Type:           "response.output_text.delta",
 				SequenceNumber: s.nextSeq(),
 				ItemID:         s.MessageID,
-				OutputIndex:    0,
+				OutputIndex:    s.messageIndex,
 				ContentIndex:   0,
 				Text:           event.Delta.Text,
 			},
@@ -814,10 +706,7 @@ func (s *AnthropicResponsesStreamState) handleContentBlockStop(event anthropic.M
 func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.ResponseStreamEventUnion {
 	fullText := s.textBuf.String()
 	toolItems := s.completedToolItems()
-	status := responses.ResponseStatus("completed")
-	if s.stopReason == "max_tokens" {
-		status = "incomplete"
-	}
+	status, details := responseFinish(s.stopReason)
 
 	var output []responses.ResponseOutputItemUnion
 	var events []responses.ResponseStreamEventUnion
@@ -827,28 +716,30 @@ func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.Response
 		if fullText != "" {
 			content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(fullText)}
 		}
-		msgItem := newMessageItem(s.MessageID, "completed", content)
+		msgItem := newMessageItem(s.MessageID, string(status), content)
+		output = append(output, toolItems[:s.messageIndex]...)
 		output = append(output, msgItem)
+		toolItems = toolItems[s.messageIndex:]
 		events = append(events,
 			responses.ResponseStreamEventUnion{
 				Type:           "response.output_text.done",
 				SequenceNumber: s.nextSeq(),
 				ItemID:         s.MessageID,
-				OutputIndex:    0,
+				OutputIndex:    s.messageIndex,
 				ContentIndex:   0,
 				Text:           fullText,
 			},
 			responses.ResponseStreamEventUnion{
-				Type:           "response.content_part.done",
+				Type: "response.content_part.done", Text: fullText,
 				SequenceNumber: s.nextSeq(),
 				ItemID:         s.MessageID,
-				OutputIndex:    0,
+				OutputIndex:    s.messageIndex,
 				ContentIndex:   0,
 			},
 			responses.ResponseStreamEventUnion{
 				Type:           "response.output_item.done",
 				SequenceNumber: s.nextSeq(),
-				OutputIndex:    0,
+				OutputIndex:    s.messageIndex,
 				Item:           msgItem,
 			},
 		)
@@ -856,33 +747,70 @@ func (s *AnthropicResponsesStreamState) handleMessageStop() []responses.Response
 	output = append(output, toolItems...)
 
 	completedResp := responses.Response{
-		ID:     s.MessageID,
-		Object: constant.Response("response"),
-		Model:  s.Model,
-		Status: status,
-		Output: output,
-		Usage:  responsesUsage(s.inputTokens, s.cacheReadTokens, s.cacheWriteTokens, s.outputTokens),
+		ID:                s.MessageID,
+		Object:            constant.Response("response"),
+		Model:             s.Model,
+		Status:            status,
+		IncompleteDetails: details,
+		Output:            output,
+		Usage:             responsesUsage(s.inputTokens, s.cacheReadTokens, s.cacheWriteTokens, s.outputTokens),
 	}
 	events = append(events, responses.ResponseStreamEventUnion{
-		Type:           "response.completed",
+		Type:           "response." + string(status),
 		SequenceNumber: s.nextSeq(),
 		Response:       completedResp,
 	})
 	return events
 }
 
-// toolOutputIndex returns the output-array index for the tool_use block at
-// the given Anthropic content block index. Text message item (if present)
-// always occupies index 0, so tools are offset by 1.
+// A provider can send a tool before the first text block. Once published,
+// an item's index must remain stable for every delta and terminal event.
 func (s *AnthropicResponsesStreamState) toolOutputIndex(blockIdx int64) int64 {
-	base := int64(0)
-	if s.sentMsgOutputItem {
-		base = 1
+	return s.toolUses[blockIdx].index
+}
+
+// responseFinish keeps the event, response and message statuses in sync.
+func responseFinish(reason string) (responses.ResponseStatus, responses.ResponseIncompleteDetails) {
+	switch reason {
+	case "length", "max_tokens", "model_context_window_exceeded":
+		return "incomplete", responses.ResponseIncompleteDetails{Reason: "max_output_tokens"}
+	case "content_filter", "refusal":
+		return "incomplete", responses.ResponseIncompleteDetails{Reason: "content_filter"}
+	default:
+		return "completed", responses.ResponseIncompleteDetails{}
 	}
-	for i, idx := range s.toolOrder {
-		if idx == blockIdx {
-			return base + int64(i)
+}
+
+func functionInput(fc *responses.ResponseFunctionToolCallParam) (map[string]any, error) {
+	input := map[string]any{}
+	if fc.Arguments != "" {
+		var parsed map[string]any
+		if err := decodeArguments(fc.Arguments, &parsed); err != nil {
+			return nil, &TranslationError{
+				Message: fmt.Sprintf("function_call %q has invalid JSON arguments: %s", fc.Name, err.Error()),
+			}
 		}
+		input = parsed
 	}
-	return base + int64(len(s.toolOrder)) - 1
+	return input, nil
+}
+
+func historyMessage(item responses.ResponseInputItemUnionParam) (*anthropic.MessageParam, string) {
+	if m := item.OfMessage; m != nil {
+		if sys := easyMessageSystemText(m); sys != "" {
+			return nil, sys
+		}
+		return convertEasyMessage(m), ""
+	}
+	if m := item.OfInputMessage; m != nil {
+		if sys := inputMessageSystemText(m); sys != "" {
+			return nil, sys
+		}
+		return convertInputMessageParam(m), ""
+	}
+	if text := outputHistory(item.OfOutputMessage); text != "" {
+		msg := anthropic.NewAssistantMessage(anthropic.NewTextBlock(text))
+		return &msg, ""
+	}
+	return nil, ""
 }

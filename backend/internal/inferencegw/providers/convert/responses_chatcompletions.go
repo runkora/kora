@@ -35,6 +35,18 @@ func ResponsesParamsToChatCompletionParams(params responses.ResponseNewParams) (
 		}
 	}
 
+	if err := validateResponses(&params); err != nil {
+		return openai.ChatCompletionNewParams{}, err
+	}
+	for _, item := range params.Input.OfInputItemList {
+		if out := item.OfFunctionCallOutput; out != nil {
+			for _, part := range out.Output.OfResponseFunctionCallOutputItemArray {
+				if part.OfInputText == nil {
+					return openai.ChatCompletionNewParams{}, &TranslationError{Message: "Chat requires text tool results"}
+				}
+			}
+		}
+	}
 	var msgs []openai.ChatCompletionMessageParamUnion
 	if params.Instructions.Valid() {
 		msgs = append(msgs, openai.SystemMessage(params.Instructions.Value))
@@ -54,6 +66,9 @@ func ResponsesParamsToChatCompletionParams(params responses.ResponseNewParams) (
 		ToolChoice:        chatCompletionToolChoice(params.ToolChoice),
 		ParallelToolCalls: params.ParallelToolCalls,
 		ResponseFormat:    chatCompletionResponseFormat(params.Text.Format),
+		ReasoningEffort:   params.Reasoning.Effort, Verbosity: openai.ChatCompletionNewParamsVerbosity(params.Text.Verbosity),
+		Store: params.Store, Metadata: params.Metadata, SafetyIdentifier: params.SafetyIdentifier, PromptCacheKey: params.PromptCacheKey, User: params.User,
+		ServiceTier: openai.ChatCompletionNewParamsServiceTier(params.ServiceTier), PromptCacheRetention: openai.ChatCompletionNewParamsPromptCacheRetention(params.PromptCacheRetention),
 	}, nil
 }
 
@@ -145,6 +160,13 @@ func convertResponsesItemsToChatMessages(items []responses.ResponseInputItemUnio
 				msgs = append(msgs, *msg)
 			}
 
+		case item.OfOutputMessage != nil:
+			flushPendingTool()
+			if text := outputHistory(item.OfOutputMessage); text != "" {
+				a := openai.ChatCompletionAssistantMessageParam{}
+				a.Content.OfString = openai.String(text)
+				msgs = append(msgs, openai.ChatCompletionMessageParamUnion{OfAssistant: &a})
+			}
 		case item.OfFunctionCall != nil:
 			fc := item.OfFunctionCall
 			pendingTool = append(pendingTool, openai.ChatCompletionMessageToolCallUnionParam{
@@ -176,7 +198,7 @@ func convertEasyMessageToChat(m *responses.EasyInputMessageParam) *openai.ChatCo
 	text := extractEasyMessageText(m)
 	switch m.Role {
 	case responses.EasyInputMessageRoleUser:
-		msg := openai.UserMessage(text)
+		msg := responsesUserMessage(text, m.Content.OfInputItemContentList)
 		return &msg
 	case responses.EasyInputMessageRoleSystem, responses.EasyInputMessageRoleDeveloper:
 		msg := openai.SystemMessage(text)
@@ -192,7 +214,7 @@ func convertInputMessageParamToChat(m *responses.ResponseInputItemMessageParam) 
 	text := extractContentListText(m.Content)
 	switch m.Role {
 	case "user":
-		msg := openai.UserMessage(text)
+		msg := responsesUserMessage(text, m.Content)
 		return &msg
 	case "system", "developer":
 		msg := openai.SystemMessage(text)
@@ -214,11 +236,11 @@ func convertResponsesToolsToChatCompletion(tools []responses.ToolUnionParam) []o
 	for _, t := range tools {
 		switch {
 		case t.OfFunction != nil:
-			out = append(out, chatCompletionTool(t.OfFunction.Name, t.OfFunction.Description, t.OfFunction.Parameters))
+			out = append(out, chatCompletionTool(t.OfFunction.Name, t.OfFunction.Description, t.OfFunction.Parameters, t.OfFunction.Strict))
 		case t.OfNamespace != nil:
 			for _, inner := range t.OfNamespace.Tools {
 				if fn := inner.OfFunction; fn != nil {
-					out = append(out, chatCompletionTool(joinToolName(t.OfNamespace.Name, fn.Name), fn.Description, namespaceParams(fn.Parameters)))
+					out = append(out, chatCompletionTool(joinToolName(t.OfNamespace.Name, fn.Name), fn.Description, namespaceParams(fn.Parameters), fn.Strict))
 				}
 			}
 		}
@@ -226,10 +248,10 @@ func convertResponsesToolsToChatCompletion(tools []responses.ToolUnionParam) []o
 	return out
 }
 
-func chatCompletionTool(name string, description param.Opt[string], parameters map[string]any) openai.ChatCompletionToolUnionParam {
+func chatCompletionTool(name string, description param.Opt[string], parameters map[string]any, strict param.Opt[bool]) openai.ChatCompletionToolUnionParam {
 	def := openai.FunctionDefinitionParam{
 		Name:       name,
-		Parameters: parameters,
+		Parameters: parameters, Strict: strict,
 	}
 	if description.Valid() {
 		def.Description = openai.String(description.Value)
@@ -242,6 +264,11 @@ func chatCompletionTool(name string, description param.Opt[string], parameters m
 // Chat Completions model responses in the Responses API wire format.
 func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names ToolNames) *responses.Response {
 	var outputItems []responses.ResponseOutputItemUnion
+	var finish string
+	if len(completion.Choices) > 0 {
+		finish = completion.Choices[0].FinishReason
+	}
+	status, details := responseFinish(finish)
 
 	if len(completion.Choices) > 0 {
 		choice := completion.Choices[0]
@@ -251,7 +278,10 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		if msg.Content != "" {
 			content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(msg.Content)}
 		}
-		outputItems = append(outputItems, newMessageItem(completion.ID, "completed", content))
+		if msg.Refusal != "" {
+			content = append(content, responses.ResponseOutputMessageContentUnion{Type: "refusal", Refusal: msg.Refusal})
+		}
+		outputItems = append(outputItems, newMessageItem(completion.ID, string(status), content))
 
 		for _, tc := range msg.ToolCalls {
 			namespace, name := names.split(tc.Function.Name)
@@ -261,22 +291,14 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		}
 	}
 
-	status := responses.ResponseStatus("completed")
-	if len(completion.Choices) > 0 && completion.Choices[0].FinishReason == "length" {
-		status = "incomplete"
-	}
-
 	return &responses.Response{
-		ID:     completion.ID,
-		Object: constant.Response("response"),
-		Model:  completion.Model,
-		Status: status,
-		Output: outputItems,
-		Usage: responses.ResponseUsage{
-			InputTokens:  completion.Usage.PromptTokens,
-			OutputTokens: completion.Usage.CompletionTokens,
-			TotalTokens:  completion.Usage.TotalTokens,
-		},
+		ID:                completion.ID,
+		Object:            constant.Response("response"),
+		Model:             completion.Model,
+		Status:            status,
+		IncompleteDetails: details,
+		Output:            outputItems,
+		Usage:             chatResponseUsage(completion.Usage),
 	}
 }
 
@@ -349,7 +371,7 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion(inputTokens, outputT
 		TotalTokens:  totalTokens,
 	}
 	ev := responses.ResponseStreamEventUnion{
-		Type:           "response.completed",
+		Type:           "response." + string(s.pendingCompletedResp.Status),
 		SequenceNumber: s.nextSeq(),
 		Response:       *s.pendingCompletedResp,
 	}
@@ -363,22 +385,20 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion(inputTokens, outputT
 func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []responses.ResponseStreamEventUnion {
 	fullText := s.textBuf.String()
 	toolItems := s.completedToolItems()
-	status := responses.ResponseStatus("completed")
-	if finishReason == "length" {
-		status = "incomplete"
-	}
+	status, details := responseFinish(finishReason)
 	var content []responses.ResponseOutputMessageContentUnion
 	if fullText != "" {
 		content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(fullText)}
 	}
-	completedMsg := newMessageItem(s.CompletionID, "completed", content)
+	completedMsg := newMessageItem(s.CompletionID, string(status), content)
 	output := append([]responses.ResponseOutputItemUnion{completedMsg}, toolItems...)
 	s.pendingCompletedResp = &responses.Response{
-		ID:     s.CompletionID,
-		Object: constant.Response("response"),
-		Model:  s.Model,
-		Status: status,
-		Output: output,
+		ID:                s.CompletionID,
+		Object:            constant.Response("response"),
+		Model:             s.Model,
+		Status:            status,
+		IncompleteDetails: details,
+		Output:            output,
 	}
 	events := []responses.ResponseStreamEventUnion{
 		{
@@ -390,7 +410,7 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 			Text:           fullText,
 		},
 		{
-			Type:           "response.content_part.done",
+			Type: "response.content_part.done", Text: fullText,
 			SequenceNumber: s.nextSeq(),
 			ItemID:         s.CompletionID,
 			OutputIndex:    0,
@@ -454,15 +474,15 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 
 	for _, choice := range chunk.Choices {
 		// Accumulate text deltas and stream them through.
-		if choice.Delta.Content != "" {
-			s.textBuf.WriteString(choice.Delta.Content)
+		if text := choice.Delta.Content + choice.Delta.Refusal; text != "" {
+			s.textBuf.WriteString(text)
 			events = append(events, responses.ResponseStreamEventUnion{
 				Type:           "response.output_text.delta",
 				SequenceNumber: s.nextSeq(),
 				ItemID:         s.CompletionID,
 				OutputIndex:    0,
 				ContentIndex:   0,
-				Text:           choice.Delta.Content,
+				Text:           text,
 			})
 		}
 
@@ -495,8 +515,9 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 	// Handle the trailing usage chunk sent by providers that support
 	// stream_options.include_usage. This chunk has empty Choices and
 	// non-zero Usage; flush the deferred response.completed with real token counts.
-	if chunk.Usage.TotalTokens > 0 && s.pendingCompletedResp != nil {
-		if ev := s.FlushPendingCompletion(chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens, chunk.Usage.TotalTokens); ev != nil {
+	if hasChatUsage(chunk.Usage) {
+		if ev := s.FlushPendingCompletion(0, 0, 0); ev != nil {
+			ev.Response.Usage = chatResponseUsage(chunk.Usage)
 			events = append(events, *ev)
 		}
 	}
@@ -509,4 +530,40 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 func namespaceParams(v any) map[string]any {
 	m, _ := v.(map[string]any)
 	return m
+}
+
+func chatResponseUsage(u openai.CompletionUsage) responses.ResponseUsage {
+	total := u.TotalTokens
+	if total == 0 {
+		total = u.PromptTokens + u.CompletionTokens
+	}
+	return responses.ResponseUsage{
+		InputTokens: u.PromptTokens, OutputTokens: u.CompletionTokens, TotalTokens: total,
+		InputTokensDetails:  responses.ResponseUsageInputTokensDetails{CachedTokens: u.PromptTokensDetails.CachedTokens},
+		OutputTokensDetails: responses.ResponseUsageOutputTokensDetails{ReasoningTokens: u.CompletionTokensDetails.ReasoningTokens},
+	}
+}
+
+func hasChatUsage(u openai.CompletionUsage) bool {
+	return u.TotalTokens > 0 || u.PromptTokens > 0 || u.CompletionTokens > 0
+}
+
+// Keep the original text-only wire shape for providers that expect a string.
+func responsesUserMessage(text string, parts responses.ResponseInputMessageContentListParam) openai.ChatCompletionMessageParamUnion {
+	var out []openai.ChatCompletionContentPartUnionParam
+	hasImage := false
+	for _, part := range parts {
+		switch {
+		case part.OfInputText != nil:
+			out = append(out, openai.TextContentPart(part.OfInputText.Text))
+		case part.OfInputImage != nil && part.OfInputImage.ImageURL.Valid():
+			hasImage = true
+			img := part.OfInputImage
+			out = append(out, openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: img.ImageURL.Value, Detail: string(img.Detail)}))
+		}
+	}
+	if !hasImage {
+		return openai.UserMessage(text)
+	}
+	return openai.UserMessage(out)
 }

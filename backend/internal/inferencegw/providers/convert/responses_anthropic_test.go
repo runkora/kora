@@ -665,14 +665,14 @@ func TestAnthropicStreaming_MaxTokensIncomplete(t *testing.T) {
 
 	var completed *responses.ResponseStreamEventUnion
 	for i := range out {
-		if out[i].Type == "response.completed" {
+		if out[i].Type == "response.incomplete" {
 			completed = &out[i]
 		}
 	}
 	if completed == nil {
-		t.Fatal("expected response.completed event")
+		t.Fatal("expected response.incomplete event")
 	}
-	if completed.Response.Status != "incomplete" {
+	if completed.Response.Status != "incomplete" || completed.Response.IncompleteDetails.Reason != "max_output_tokens" {
 		t.Errorf("Status = %q, want incomplete for max_tokens", completed.Response.Status)
 	}
 }

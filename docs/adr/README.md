@@ -62,6 +62,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Policy Bundle Grants Index](2026-11-06-policy-bundle-grants-index.md) — `Accepted (Amended 2026-11-26)` · 2026-11-06
 
 ### Inference Gateway
+- [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) — `Accepted` · 2026-12-16
 
 - [Inference Gateway Architecture](2026-04-01-inference-gateway-architecture.md) — `Accepted` · 2026-04-01
 - [Provider Model Catalog and Alias Routing](2026-04-01-provider-model-catalog-and-alias-routing.md) — `Accepted (Amended 2025-07-22)` · 2026-04-01
@@ -393,5 +394,6 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-09 | [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
+| 2026-12-16 | [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) | Accepted | — |
 | 2026-12-17 | [Console settings](2026-12-17-console-settings.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

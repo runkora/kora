@@ -2,11 +2,15 @@ package bedrock
 
 import (
 	"context"
+	"strings"
+
+	openai "github.com/openai/openai-go/v3"
 
 	"github.com/openai/openai-go/v3/packages/param"
 	"github.com/openai/openai-go/v3/responses"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
+	"github.com/runkora/kora/backend/internal/inferencegw/providers/bridge"
 	"github.com/runkora/kora/backend/internal/inferencegw/providers/convert"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 )
@@ -97,102 +101,61 @@ func requiredIDVariant(item responses.ResponseInputItemUnionParam) interface{ Se
 	return nil
 }
 
-// Responses calls the Responses API on the appropriate Bedrock endpoint.
-// Mantle models (openai.* prefix) are routed to the Bedrock Mantle endpoint.
-// Anthropic/Claude models are translated via the AnthropicResponsesBridge.
-// Other models fall through to the standard OpenAI-compatible endpoint, which
-// will fail and trigger the router's failover to the next target.
-func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
-	c.logger.Debug(ctx, "bedrock: responses start",
-		logging.Field{Key: "model", Value: params.Model},
-	)
-
-	switch c.dispatchBackend(params.Model) {
+// Runtime requires the complete inference profile ID. Mantle uses bare IDs.
+func (c *Connector) responseClient(p responses.ResponseNewParams) (*openai.Client, responses.ResponseNewParams) {
+	switch c.dispatchBackend(p.Model) {
 	case backendMantleOpenAIV1:
-		// GPT and xAI Grok models use /openai/v1/responses — a separate client with a different base path.
-		resp, err := c.mantleOpenAIV1Client.Responses.New(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
-		if err != nil {
-			c.logger.Error(ctx, "bedrock: responses error",
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
+		if strings.HasPrefix(p.Model, "global.") {
+			return c.openaiClient, p
 		}
-		return &inferencegw.ResponsesResult{Response: resp}, nil
+		return c.mantleOpenAIV1Client, stripMantleUnsupportedInputItems(withMantleModelID(p))
 	case backendMantle:
-		resp, err := c.mantleClient.Responses.New(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
-		if err != nil {
-			c.logger.Error(ctx, "bedrock: responses error",
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
+		if id := mantleModelID(p.Model); id == "openai.gpt-oss-20b" || id == "openai.gpt-oss-120b" {
+			return c.mantleClient, stripMantleUnsupportedInputItems(withMantleModelID(p))
 		}
-		return &inferencegw.ResponsesResult{Response: resp}, nil
-	case backendAnthropic:
-		c.logger.Debug(ctx, "bedrock: responses dispatch via anthropic bridge",
-			logging.Field{Key: "model", Value: params.Model},
-		)
-		return c.anthropicBridge.Execute(ctx, params)
-	default:
-		c.logger.Debug(ctx, "bedrock: responses dispatch via chat completions bridge",
-			logging.Field{Key: "model", Value: params.Model},
-		)
-		return c.openAIBridge.Execute(ctx, params)
 	}
+	return nil, p
 }
 
-// ResponsesStream opens a streaming responses request via the appropriate Bedrock endpoint.
-func (c *Connector) ResponsesStream(ctx context.Context, params responses.ResponseNewParams) (<-chan inferencegw.ResponsesStreamResult, error) {
-	c.logger.Debug(ctx, "bedrock: responsesStream start",
-		logging.Field{Key: "model", Value: params.Model},
-	)
-
-	switch c.dispatchBackend(params.Model) {
-	case backendMantleOpenAIV1:
-		// GPT and xAI Grok models use /openai/v1/responses — a separate client with a different base path.
-		stream := c.mantleOpenAIV1Client.Responses.NewStreaming(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
-		ch := make(chan inferencegw.ResponsesStreamResult, 32)
-		go func() {
-			defer close(ch)
-			defer stream.Close()
-			for stream.Next() {
-				ch <- inferencegw.ResponsesStreamResult{Event: stream.Current()}
-			}
-			if err := stream.Err(); err != nil {
-				c.logger.Error(ctx, "bedrock: responsesStream error",
-					logging.Field{Key: "error", Value: err.Error()},
-				)
-				ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
-			}
-		}()
-		return ch, nil
-	case backendMantle:
-		stream := c.mantleClient.Responses.NewStreaming(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
-		ch := make(chan inferencegw.ResponsesStreamResult, 32)
-		go func() {
-			defer close(ch)
-			defer stream.Close()
-			for stream.Next() {
-				ch <- inferencegw.ResponsesStreamResult{Event: stream.Current()}
-			}
-			if err := stream.Err(); err != nil {
-				c.logger.Error(ctx, "bedrock: responsesStream error",
-					logging.Field{Key: "error", Value: err.Error()},
-				)
-				ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
-			}
-		}()
-		return ch, nil
-	case backendAnthropic:
-		c.logger.Debug(ctx, "bedrock: responsesStream dispatch via anthropic bridge",
-			logging.Field{Key: "model", Value: params.Model},
-		)
-		return c.anthropicBridge.ExecuteStream(ctx, params)
-	default:
-		c.logger.Debug(ctx, "bedrock: responsesStream dispatch via chat completions bridge",
-			logging.Field{Key: "model", Value: params.Model},
-		)
-		return c.openAIBridge.ExecuteStream(ctx, params)
+func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
+	if isAnthropicModel(params.Model) {
+		return bridge.NewAnthropicResponsesBridge(c.messageService(params.Model), c.Name(), c.logger).Execute(ctx, params)
 	}
+	client, p := c.responseClient(params)
+	if client == nil {
+		return bridge.ResponsesViaChat(ctx, c, params)
+	}
+	r, err := client.Responses.New(ctx, p)
+	if err != nil {
+		return nil, convert.MapOpenAIError(c.Name(), err)
+	}
+	return &inferencegw.ResponsesResult{Response: r}, nil
+}
+
+func (c *Connector) ResponsesStream(ctx context.Context, params responses.ResponseNewParams) (<-chan inferencegw.ResponsesStreamResult, error) {
+	if isAnthropicModel(params.Model) {
+		return bridge.NewAnthropicResponsesBridge(c.messageService(params.Model), c.Name(), c.logger).ExecuteStream(ctx, params)
+	}
+	client, p := c.responseClient(params)
+	if client == nil {
+		return bridge.ResponsesStreamViaChat(ctx, c, params)
+	}
+	stream := client.Responses.NewStreaming(ctx, p)
+	ch := make(chan inferencegw.ResponsesStreamResult, 32)
+	go func() {
+		defer close(ch)
+		defer stream.Close()
+		for stream.Next() {
+			ch <- inferencegw.ResponsesStreamResult{Event: stream.Current()}
+		}
+		if err := stream.Err(); err != nil {
+			c.logger.Error(ctx, "bedrock: responsesStream error",
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+			ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
+		}
+	}()
+	return ch, nil
 }
 
 // withMantleModelID returns params with the model rewritten to Mantle's bare ID.
