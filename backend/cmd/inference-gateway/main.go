@@ -200,6 +200,9 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		return nil, nil, fmt.Errorf("usage metrics: %w", err)
 	}
 
+	if err = svc.ConfigureCommitments(events, igc.Current.CommitmentCeilings); err != nil {
+		return nil, nil, fmt.Errorf("commitment ceilings: %w", err)
+	}
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	// Shared revoked-JTI blocklist: rejects revoked delegation tokens at the
 	// PEP before natural expiry (docs/adr/2026-07-23-delegated-agent-identity.md).

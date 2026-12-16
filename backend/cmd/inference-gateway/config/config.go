@@ -14,9 +14,10 @@ import (
 // Values are loaded from cmd/inference-gateway/config/base.yaml, its
 // {APP_ENV}.yaml overlay and the file the chart renders.
 type Config struct {
-	App           config.AppConfig    `yaml:"app"`
-	Server        config.ServerConfig `yaml:"server"`
-	Observability struct {
+	CommitmentCeilings []inferencegw.CommitmentCeiling `yaml:"commitmentCeilings"`
+	App                config.AppConfig                `yaml:"app"`
+	Server             config.ServerConfig             `yaml:"server"`
+	Observability      struct {
 		ServiceName string `yaml:"serviceName"`
 	} `yaml:"observability"`
 	Metrics   platformmetrics.Config `yaml:"metrics"`

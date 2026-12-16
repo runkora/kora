@@ -84,3 +84,19 @@ Use a process-local, bounded circuit per tenant, configured target and capabilit
 ### Consequences
 
 Health is local to a replica and resets on restart. A four-minute gap between transient failures resets the consecutive failure count before the circuit opens. A stream cannot retry once started. Fidelity reports describe known transformations and cannot detect future SDK field loss. Roll back by reverting the associated change and disabling scheduled probes.
+
+## Optional tenant commitment ceiling
+
+### Context and options
+
+The existing grant, role, tenant, run and delegation checks evaluate observed spend through policy. Concurrent requests can pass the same check. Serializing all traffic across a provider call would keep database locks open while models generate tokens. A Redis lease that expires on disconnect could release funds for work still being billed.
+
+### Decision
+
+Add an independent, opt-in monthly tenant ceiling in integer micro-USD. The operator must supply a certified maximum charge per attempt for each exact deployment, including any provider-side retries and non-token dimensions. Do not derive a guarantee from community estimates. Refuse missing prices, missing bounds and storage failures. Keep every existing policy decision in front of dispatch. This affects what can be accessed through a further spending constraint. The verified tenant and principal own each hold, with unchanged route grants and credentials.
+
+Reserve immediately before each connector attempt by atomically adding to a monthly PostgreSQL balance subject to the limit, and record the attempt in the same transaction. A successful metered turn replaces its hold with the rounded-up recorded cost once. Release known local conversion refusals. Keep ambiguous failures, missing usage and disconnects at the maximum until the UTC month rolls over. Charge the admission month even across rollover. Never hold a transaction open during inference.
+
+### Consequences
+
+This is a ceiling on gateway commitments from activation. It cannot guarantee a provider invoice if the certified maximum or prices are wrong. It leaves existing policy scopes unchanged. Enable only with consistent settings across replicas, accounting for earlier spend and in-flight requests at cutover. Disable the new setting to roll back. Keep the ledger for reconciliation. A failed settlement over-reserves until reset. Budget checks incur extra database writes only for enrolled tenants.

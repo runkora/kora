@@ -236,6 +236,9 @@ func attemptError(ctx context.Context, err error) error {
 }
 
 func retryDecision(err error) (*ConnectorError, bool) {
+	if errors.Is(err, ErrBudgetExceeded) || errors.Is(err, errCommitmentUnavailable) {
+		return nil, true
+	}
 	ce, ok := errors.AsType[*ConnectorError](err)
 	if !ok {
 		return nil, errors.Is(err, context.Canceled)

@@ -363,3 +363,21 @@ For Bedrock, `metadata.advisory` reads the existing [LiteLLM catalog](https://gi
 ### Translation controls
 
 Send `X-Kora-Translation: strict` to reject known losses before upstream dispatch. The default `compatible` mode reports optional omissions such as unsupported cache hints and optional hosted tools. Use `best_effort` to additionally allow unknown optional tool types on Responses. Required tool choices cannot opt out. A request to store a response requires a route that supports storage. A translated request with `store: true` cannot silently lose that instruction. Read all `X-Kora-Translation-Loss` response header values, including on streams. A missing header means the gateway detected no tracked loss. It cannot guarantee identical model behavior.
+
+### Optional monthly commitment ceiling
+
+Add `commitmentCeilings` to the gateway service configuration. Leave the list empty for ordinary hierarchical policy checks. Each maximum uses millionths of a US dollar and must cover an entire connector attempt, including automatic retries. Use only reviewed, deployment-specific bounds.
+
+```yaml
+commitmentCeilings:
+  - tenantID: example-tenant
+    monthlyMicros: 100000000
+    deployments:
+      - provider: bedrock:bedrock
+        modelID: eu.amazon.nova-micro-v1:0
+        maximumMicros: 1000000
+```
+
+These numbers illustrate the configuration shape. Obtain the tenant ID from the verified identity and the exact provider and model from the provider catalog. An enrolled tenant requires a price and a maximum for each deployment it uses, including fallback targets. A missing bound, unavailable ledger or unknown price prevents dispatch. Exhausted commitments return HTTP 403.
+
+Activate on all replicas together after migrations and allow for spend before activation. Check `inference_commitments` for unsettled attempts. A known local refusal releases its hold. A successful, metered request settles at the rounded-up estimated charge. Uncertain attempts retain their entire maximum for that UTC month. Monitor settlements exceeding their configured maximum and correct the deployment bounds before further use. The ceiling governs commitments, and depends on the accuracy of operator bounds and prices. It does not replace principal, role, tenant, delegation or run policy.
