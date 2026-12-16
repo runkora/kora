@@ -328,7 +328,7 @@ curl -H "Authorization: Bearer $TOKEN" "$API/v1/models?capability=embedding"
 - `compatible` endpoints that publish prices in `/models`, such as OpenRouter: synced on each discovery.
 - Other endpoints, such as Ollama, vLLM and TypeSafe: set a price override per model, on the Catalog page or with `models.pricing.set_override`. An override applies at the next pricing refresh, up to an hour later.
 
-An unpriced model records a cost of zero and does not count against budgets.
+An unpriced model records zero estimated cost under ordinary budgets. The optional monthly commitment ceiling rejects unpriced attempts.
 
 An override always wins over a synced price.
 
@@ -378,6 +378,6 @@ commitmentCeilings:
         maximumMicros: 1000000
 ```
 
-These numbers illustrate the configuration shape. Obtain the tenant ID from the verified identity and the exact provider and model from the provider catalog. An enrolled tenant requires a price and a maximum for each deployment it uses, including fallback targets. A missing bound, unavailable ledger or unknown price prevents dispatch. Exhausted commitments return HTTP 403.
+These numbers illustrate the configuration shape. Obtain the tenant ID from the verified identity and the exact provider and model from the provider catalog. An enrolled tenant requires a price and a maximum for each deployment it uses, including fallback targets. The gateway skips a target with a missing bound or unknown price. It can try another authorized deployment with its own reservation. An unavailable ledger or no eligible priced and bounded deployment returns HTTP 503. Exhausted commitments return HTTP 403.
 
-Activate on all replicas together after migrations and allow for spend before activation. Check `inference_commitments` for unsettled attempts. A known local refusal releases its hold. A successful, metered request settles at the rounded-up estimated charge. Uncertain attempts retain their entire maximum for that UTC month. Monitor settlements exceeding their configured maximum and correct the deployment bounds before further use. The ceiling governs commitments, and depends on the accuracy of operator bounds and prices. It does not replace principal, role, tenant, delegation or run policy.
+Activate on all replicas together after migrations and allow for spend before activation. Check `inference_commitments` for unsettled attempts. A known local refusal releases its hold. A successful metered request settles at the rounded-up estimated charge, including a verified zero rate. Missing usage retains the hold. A settlement above the certified maximum produces an error log. Uncertain attempts retain their entire maximum for that UTC month. Monitor settlements exceeding their configured maximum and correct the deployment bounds before further use. The ceiling governs commitments, and depends on the accuracy of operator bounds and prices. It does not replace principal, role, tenant, delegation or run policy.
