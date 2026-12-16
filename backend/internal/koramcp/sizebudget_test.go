@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,7 @@ var sizeBudgets = []sizeBudget{
 	{tool: "runs.list", args: map[string]any{}, budget: 15_000, pending: "FAC-168"},
 	{tool: "runs.get", args: map[string]any{"run_id": "run-1"}, budget: 5_000},
 	{tool: "skills.list", args: map[string]any{}, budget: 8_000},
+	{tool: "skills.list", args: map[string]any{"limit": 100}, budget: maxResponseBytes - 5_000},
 	{tool: "skills.get", args: map[string]any{"marketplace": "team-skills", "path": "skills/pdf"}, budget: 20_000},
 	{tool: "skills.bundles.list", args: map[string]any{}, budget: 8_000},
 	{tool: "runs.events", args: map[string]any{"run_id": "run-1"}, budget: maxResponseBytes - 1_000},
@@ -122,7 +124,11 @@ func sizeBudgetBackend(t *testing.T) *httptest.Server {
 		case strings.HasPrefix(p, "/api/v1/agent-types/"):
 			v = agents[0]
 		case p == "/v1/marketplaces/skills":
-			v = fixtureSkillPage(10)
+			n := 10
+			if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil {
+				n = l
+			}
+			v = fixtureSkillPage(n)
 		case strings.HasPrefix(p, "/v1/marketplaces/team-skills/skills/"):
 			v = map[string]any{"marketplace": "team-skills", "path": "skills/pdf", "name": "pdf",
 				"content": strings.Repeat("Read the PDF, then summarise it.\n", 300), // ~10 KB SKILL.md
