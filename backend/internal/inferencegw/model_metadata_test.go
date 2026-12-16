@@ -82,3 +82,27 @@ func TestListedLimits(t *testing.T) {
 		t.Fatalf("guessed limit: %+v", l)
 	}
 }
+
+func TestMetadataEligibilityAndClampedWindow(t *testing.T) {
+	l := ListedLimits(`{"context_length":64000,"max_input_tokens":64000,"max_output_tokens":4096,"top_provider":{"context_length":32000}}`)
+	if !l.valid() || l.Input != 32000 || l.Context != 32000 || l.Output != 4096 {
+		t.Fatalf("clamped limits %+v", l)
+	}
+	var r RoutingEngine
+	if err := r.ConfigureMetadata(nil, nil); err == nil || !r.metadata.contexts.expires.IsZero() {
+		t.Fatal("invalid configuration published")
+	}
+	p := []ProviderModel{
+		{Provider: "compatible:one", ModelID: "a", Dialects: []APIDialect{DialectOpenAI}},
+		{Provider: "compatible:one", ModelID: "b", Dialects: []APIDialect{DialectAnthropic}},
+		{Provider: "compatible:two", ModelID: "c", Dialects: []APIDialect{DialectResponses}},
+	}
+	var vm VirtualModel
+	for _, m := range p {
+		vm.Routes = append(vm.Routes, VirtualModelRoute{Provider: m.Provider, ModelID: m.ModelID, Enabled: true})
+	}
+	_, _, d, _ := aggregateVMMetadata(vm, buildProviderModelIndex(p), map[string]bool{"compatible:one/b": true}, map[ProviderName]ProviderConnector{"compatible:one": nil})
+	if len(d) != 1 || d[0] != DialectOpenAI {
+		t.Fatalf("unavailable dialect %v", d)
+	}
+}
