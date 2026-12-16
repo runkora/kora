@@ -993,7 +993,7 @@ func TestPlatformForbiddenNamesTheResource(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
 	}))
 	defer backend.Close()
-	b := Backends{Agents: backend.URL, Triggers: backend.URL, Policy: backend.URL, Identity: backend.URL, Inference: backend.URL, Events: backend.URL}
+	b := Backends{Agents: backend.URL, Triggers: backend.URL, Policy: backend.URL, Identity: backend.URL, Inference: backend.URL, Events: backend.URL, Skills: backend.URL}
 	srv := NewServer(b, korajson.NewClient(logging.NewLogger()), testBrand)
 	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
 	defer gw.Close()
@@ -1007,6 +1007,8 @@ func TestPlatformForbiddenNamesTheResource(t *testing.T) {
 		{"policy.roles.list", "You do not have access to policy roles."},
 		{"identity.users.list", "You do not have access to the user directory."},
 		{"events.list", "You do not have access to platform events."},
+		{"skills.marketplaces.list", "You do not have access to skills."},
+		{"skills.list", "You do not have access to skills."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -1471,5 +1473,114 @@ func TestGraderToolsForwardToRESTPaths(t *testing.T) {
 		if !isErr || !strings.Contains(msg, "not found") {
 			t.Errorf("%s for an agent the caller cannot see: isError=%v, %q", tc.tool, isErr, msg)
 		}
+	}
+}
+
+func TestSkillToolsForwardMethodPathAndQuery(t *testing.T) {
+	var gotMethod, gotPath, gotAuth string
+	var gotQuery url.Values
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotQuery, gotAuth = r.Method, r.URL.Path, r.URL.Query(), r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer backend.Close()
+
+	srv := NewServer(Backends{Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	cases := []struct {
+		tool  string
+		args  map[string]any
+		path  string
+		query url.Values
+	}{
+		{"skills.marketplaces.list", map[string]any{}, "/v1/marketplaces", url.Values{}},
+		{"skills.list", map[string]any{}, "/v1/marketplaces/skills", url.Values{}},
+		{"skills.list", map[string]any{"marketplace": "team-skills", "search": "pdf", "offset": 20, "limit": 5},
+			"/v1/marketplaces/skills", url.Values{"marketplace": {"team-skills"}, "search": {"pdf"}, "offset": {"20"}, "limit": {"5"}}},
+		{"skills.list", map[string]any{"limit": 100}, "/v1/marketplaces/skills", url.Values{"limit": {"20"}}},
+		{"skills.get", map[string]any{"marketplace": "team-skills", "path": "skills/pdf"},
+			"/v1/marketplaces/team-skills/skills/skills/pdf", url.Values{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.tool, func(t *testing.T) {
+			call("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args})
+			if gotMethod != http.MethodGet || gotPath != tc.path || !reflect.DeepEqual(gotQuery, tc.query) {
+				t.Errorf("%s hit %s %s?%v, want GET %s?%v", tc.tool, gotMethod, gotPath, gotQuery, tc.path, tc.query)
+			}
+			if gotAuth != "Bearer caller-abc" {
+				t.Errorf("%s did not forward the caller token; got %q", tc.tool, gotAuth)
+			}
+		})
+	}
+}
+
+func TestSkillGetRouteRejectsDotSegments(t *testing.T) {
+	for _, a := range []skillsGetArgs{
+		{Marketplace: "m", Path: "../../../internal/v1/bundles"},
+		{Marketplace: "m", Path: "skills/./pdf"},
+		{Marketplace: "..", Path: "skills/pdf"},
+		{Marketplace: "", Path: "skills/pdf"},
+		{Marketplace: "m", Path: "skills//pdf"},
+		{Marketplace: "m", Path: ""},
+	} {
+		if _, _, err := skillGetRoute(a); err == nil {
+			t.Errorf("skillGetRoute(%+v) = nil error, want refusal", a)
+		}
+	}
+	tmpl, params, err := skillGetRoute(skillsGetArgs{Marketplace: "m", Path: "/skills/pdf/"})
+	if err != nil || tmpl != "/v1/marketplaces/{marketplace}/skills/{segment}/{segment}" || !reflect.DeepEqual(params, []string{"m", "skills", "pdf"}) {
+		t.Errorf("got %q %v %v", tmpl, params, err)
+	}
+}
+
+func TestSkillsGetRefusesDotSegmentsWithoutBackendCall(t *testing.T) {
+	var hits int
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	resp := call("tools/call", map[string]any{"name": "skills.get", "arguments": map[string]any{"marketplace": "m", "path": "../../../internal/v1/bundles"}})
+	result, _ := resp["result"].(map[string]any)
+	if result["isError"] != true {
+		t.Errorf("result = %v, want an error result", result)
+	}
+	if hits != 0 {
+		t.Errorf("backend got %d requests, want none", hits)
+	}
+}
+
+func TestSkillsGetForbiddenNamesTheResource(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"code":"forbidden","message":"deny:no_matching_grant"}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Skills: backend.URL}, korajson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	resp := call("tools/call", map[string]any{"name": "skills.get", "arguments": map[string]any{"marketplace": "m", "path": "skills/pdf"}})
+	result, _ := resp["result"].(map[string]any)
+	content := asSlice(result["content"])
+	if result["isError"] != true || len(content) != 1 {
+		t.Fatalf("result = %v, want one error content", result)
+	}
+	if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skills." {
+		t.Errorf("text = %q", text)
 	}
 }

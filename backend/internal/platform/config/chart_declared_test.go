@@ -154,6 +154,51 @@ func TestSkillsServiceInternalPolicy(t *testing.T) {
 	}
 }
 
+// TestSkillsServiceRunPrefixPolicy checks the run-prefix policy refuses
+// prefixed paths other than the blob route, exempts kora-mcp, and keeps
+// kora-mcp off prefixed internal routes.
+func TestSkillsServiceRunPrefixPolicy(t *testing.T) {
+	docs := renderDocs(t, "templates/skills-service/authorizationpolicy-run-prefix.yaml")
+	if len(docs) != 1 {
+		t.Fatalf("rendered %d documents, want one policy", len(docs))
+	}
+	rules, _ := field(docs[0], "spec", "rules").([]any)
+	if field(docs[0], "spec", "action") != "DENY" || len(rules) != 2 {
+		t.Fatalf("policy = %v", docs[0]["spec"])
+	}
+	op := func(r any, key string) []any {
+		to, _ := field(r, "to").([]any)
+		if len(to) == 0 {
+			t.Fatalf("rule %v has no to", r)
+		}
+		v, _ := field(to[0], "operation", key).([]any)
+		return v
+	}
+	src := func(r any, key string) []any {
+		from, _ := field(r, "from").([]any)
+		if len(from) == 0 {
+			t.Fatalf("rule %v has no from", r)
+		}
+		v, _ := field(from[0], "source", key).([]any)
+		return v
+	}
+	if p := op(rules[0], "paths"); len(p) != 1 || p[0] != "/run/*" {
+		t.Errorf("rule 0 paths = %v", p)
+	}
+	if p := op(rules[0], "notPaths"); len(p) != 1 || p[0] != "/run/{*}/internal/v1/blobs" {
+		t.Errorf("rule 0 notPaths = %v", p)
+	}
+	if p := src(rules[0], "notPrincipals"); len(p) != 1 || !strings.HasSuffix(p[0].(string), "/system/kora-mcp") {
+		t.Errorf("rule 0 notPrincipals = %v", p)
+	}
+	if p := op(rules[1], "paths"); len(p) != 1 || p[0] != "/run/{*}/internal/{**}" {
+		t.Errorf("rule 1 paths = %v", p)
+	}
+	if p := src(rules[1], "principals"); len(p) != 1 || !strings.HasSuffix(p[0].(string), "/system/kora-mcp") {
+		t.Errorf("rule 1 principals = %v", p)
+	}
+}
+
 // TestOperatorAccess checks the operator may read the eight kinds and patch
 // their status, and that kora-triggers admits it only on the declared paths.
 func TestOperatorAccess(t *testing.T) {
