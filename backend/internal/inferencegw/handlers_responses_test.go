@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -852,5 +854,75 @@ func TestWriteResponsesSSE_MidStreamErrorEmitsErrorEvent(t *testing.T) {
 	}
 	if !strings.Contains(body, `"sequence_number":1`) {
 		t.Errorf("error event should carry sequence 1: %q", body)
+	}
+}
+
+// TestWriteResponsesSSE_ImmediateInvalidRequestReturns400 covers a provider
+// that rejects the request before streaming: the client gets a 400 with the
+// provider's message, as it would from the non-streaming call.
+func TestWriteResponsesSSE_ImmediateInvalidRequestReturns400(t *testing.T) {
+	t.Parallel()
+
+	events := make(chan ResponsesStreamResult, 1)
+	events <- ResponsesStreamResult{Err: &ConnectorError{
+		Provider:        ProviderBedrock,
+		Code:            "INVALID_REQUEST",
+		HTTPStatus:      400,
+		ProviderMessage: "Unsupported parameter: 'temperature'",
+	}}
+	close(events)
+
+	c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+	w := httptest.NewRecorder()
+
+	c.writeResponsesSSE(context.Background(), w, events)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", w.Code, http.StatusBadRequest)
+	}
+	if !strings.Contains(w.Body.String(), "Unsupported parameter: 'temperature'") {
+		t.Errorf("body %q does not carry the provider message", w.Body.String())
+	}
+}
+
+// TestWriteResponsesSSE_EmptyStreamEndsWithDone covers a provider stream that
+// closes without any event: the client gets a 200 stream ended by [DONE].
+func TestWriteResponsesSSE_EmptyStreamEndsWithDone(t *testing.T) {
+	t.Parallel()
+
+	events := make(chan ResponsesStreamResult)
+	close(events)
+
+	c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+	w := httptest.NewRecorder()
+
+	c.writeResponsesSSE(context.Background(), w, events)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+	if w.Body.String() != "data: [DONE]\n\n" {
+		t.Errorf("body = %q, want only the [DONE] frame", w.Body.String())
+	}
+}
+
+// TestStreamProviderError checks that only a bare connector error is wrapped
+// as a provider error. Other errors keep their own mapping and message.
+func TestStreamProviderError(t *testing.T) {
+	t.Parallel()
+
+	var connErr error = &ConnectorError{Provider: ProviderBedrock, Code: "UNKNOWN"}
+	if got := streamProviderError(connErr); !errors.Is(got, ErrProviderError) || !errors.Is(got, connErr) {
+		t.Errorf("connector error: got %v, want it wrapped in ErrProviderError", got)
+	}
+
+	wrapped := fmt.Errorf("%w: %w", ErrProviderError, connErr)
+	if got := streamProviderError(wrapped); got != wrapped {
+		t.Errorf("already wrapped: got %v, want it unchanged", got)
+	}
+
+	budget := fmt.Errorf("%w: run ceiling", ErrBudgetExceeded)
+	if got := streamProviderError(budget); got != budget {
+		t.Errorf("budget error: got %v, want it unchanged", got)
 	}
 }
