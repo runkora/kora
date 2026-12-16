@@ -63,7 +63,7 @@ The metadata changes **how it connects**. Metadata grants no access, creates no 
 
 Provider-specific fields may be sparse. An empty or failed refresh must not erase the last successful in-process catalog. Community estimates expire and cannot increase a provider limit or cause a request to be rejected. Model aliases and Azure deployments need explicit settings when their identity cannot be established.
 
-## Reliability and verification decision
+## Reliability and verification across the stack
 
 Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
 
