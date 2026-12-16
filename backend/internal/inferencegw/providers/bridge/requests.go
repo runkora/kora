@@ -38,23 +38,6 @@ func unavailable(field string) error {
 	return &convert.TranslationError{TargetSpecific: true, Message: "cannot translate " + field + " to the upstream API"}
 }
 
-type pendingCalls map[string]bool
-
-func (p pendingCalls) add(id, name string) error {
-	if id == "" || name == "" || p[id] {
-		return unsupported("invalid or duplicate tool call")
-	}
-	p[id] = true
-	return nil
-}
-func (p pendingCalls) resolve(id string) error {
-	if !p[id] {
-		return unsupported("unmatched tool result")
-	}
-	delete(p, id)
-	return nil
-}
-
 func imageURL(img *anthropic.ImageBlockParam) (string, error) {
 	if src := img.Source.OfURL; src != nil {
 		return src.URL, nil
@@ -167,19 +150,19 @@ func messagesRequest(p anthropic.MessageNewParams) (openai.ChatCompletionNewPara
 	for _, s := range p.System {
 		q.Messages = append(q.Messages, openai.SystemMessage(s.Text))
 	}
-	pending := pendingCalls{}
+	pending := convert.PendingCalls{}
 	for _, m := range p.Messages {
 		if err := appendChatMessage(&q, m, pending); err != nil {
 			return q, err
 		}
 	}
-	if len(pending) != 0 {
-		return q, unsupported("tool call without a result")
+	if err := pending.Complete(); err != nil {
+		return q, err
 	}
 	return q, nil
 }
 
-func appendChatMessage(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending pendingCalls) error {
+func appendChatMessage(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending convert.PendingCalls) error {
 	switch m.Role {
 	case "system":
 		for _, b := range m.Content {
@@ -198,7 +181,7 @@ func appendChatMessage(q *openai.ChatCompletionNewParams, m anthropic.MessagePar
 	return nil
 }
 
-func appendChatUser(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending pendingCalls) error {
+func appendChatUser(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending convert.PendingCalls) error {
 	var parts []openai.ChatCompletionContentPartUnionParam
 	flush := func() {
 		if len(parts) == 1 && parts[0].OfText != nil {
@@ -221,7 +204,7 @@ func appendChatUser(q *openai.ChatCompletionNewParams, m anthropic.MessageParam,
 		case b.OfToolResult != nil:
 			flush()
 			t := b.OfToolResult
-			if err := pending.resolve(t.ToolUseID); err != nil {
+			if err := pending.Resolve(t.ToolUseID); err != nil {
 				return err
 			}
 			var result strings.Builder
@@ -245,21 +228,21 @@ func appendChatUser(q *openai.ChatCompletionNewParams, m anthropic.MessageParam,
 
 type responseInput struct {
 	items   responses.ResponseInputParam
-	pending pendingCalls
+	pending convert.PendingCalls
 }
 
 func (i *responseInput) text(role, text string) {
 	i.items = append(i.items, responses.ResponseInputItemParamOfMessage(text, responses.EasyInputMessageRole(role)))
 }
 func (i *responseInput) call(id, name, args string) error {
-	if err := i.pending.add(id, name); err != nil {
+	if err := i.pending.Add(id, name); err != nil {
 		return err
 	}
 	i.items = append(i.items, responses.ResponseInputItemParamOfFunctionCall(args, id, name))
 	return nil
 }
 func (i *responseInput) result(id string, item responses.ResponseInputItemUnionParam) error {
-	if err := i.pending.resolve(id); err != nil {
+	if err := i.pending.Resolve(id); err != nil {
 		return err
 	}
 	item.OfFunctionCallOutput.CallID = openai.String(id)
@@ -267,8 +250,8 @@ func (i *responseInput) result(id string, item responses.ResponseInputItemUnionP
 	return nil
 }
 func (i *responseInput) finish(q responses.ResponseNewParams) (responses.ResponseNewParams, error) {
-	if len(i.pending) > 0 {
-		return q, unsupported("tool call without a result")
+	if err := i.pending.Complete(); err != nil {
+		return q, err
 	}
 	if len(i.items) == 0 {
 		return q, unsupported("empty input")
@@ -314,7 +297,7 @@ func messagesResponsesRequest(p anthropic.MessageNewParams) (responses.ResponseN
 	for idx := range p.Messages {
 		size += len(p.Messages[idx].Content)
 	}
-	i := responseInput{pending: pendingCalls{}, items: make(responses.ResponseInputParam, 0, size)}
+	i := responseInput{pending: convert.PendingCalls{}, items: make(responses.ResponseInputParam, 0, size)}
 	for _, s := range p.System {
 		i.text("system", s.Text)
 	}
@@ -392,7 +375,7 @@ func (i *responseInput) toolResult(t *anthropic.ToolResultBlockParam) error {
 	return i.result(t.ToolUseID, responses.ResponseInputItemParamOfFunctionCallOutput(parts))
 }
 
-func appendChatAssistant(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending pendingCalls) error {
+func appendChatAssistant(q *openai.ChatCompletionNewParams, m anthropic.MessageParam, pending convert.PendingCalls) error {
 	var a openai.ChatCompletionAssistantMessageParam
 	var text strings.Builder
 	for _, b := range m.Content {
@@ -401,7 +384,7 @@ func appendChatAssistant(q *openai.ChatCompletionNewParams, m anthropic.MessageP
 			text.WriteString(b.OfText.Text)
 		case b.OfToolUse != nil:
 			t := b.OfToolUse
-			if err := pending.add(t.ID, t.Name); err != nil {
+			if err := pending.Add(t.ID, t.Name); err != nil {
 				return err
 			}
 			args, err := toolArgs(t)

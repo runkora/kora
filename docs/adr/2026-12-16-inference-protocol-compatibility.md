@@ -1,7 +1,9 @@
 # Inference protocol compatibility
 
-**Status** Accepted  
-**Date** 2026-12-16  
+**Status** Accepted
+
+**Date** 2026-12-16
+
 **PRD** [Inference protocol compatibility](../prd/inference-protocol-compatibility.md)
 
 ## Context
