@@ -197,7 +197,11 @@ func TestMetadataKeysRespectTransport(t *testing.T) {
 		{"openai.gpt-oss-20b-1:0", backendMantle, "bedrock_mantle/openai.gpt-oss-20b"},
 	} {
 		keys := metadataKeys(tc.id, "eu-west-1", tc.backend)
-		if keys[1] != tc.want {
+		regionKey := "bedrock/eu-west-1/" + tc.want
+		if strings.HasPrefix(tc.want, "bedrock_mantle/") {
+			regionKey = strings.Replace(tc.want, "/", "/eu-west-1/", 1)
+		}
+		if len(keys) != 2 || keys[0] != regionKey || keys[1] != tc.want {
 			t.Errorf("%s: %v", tc.id, keys)
 		}
 	}

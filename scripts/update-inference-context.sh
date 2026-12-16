@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 if [ "$#" -eq 0 ]; then
   curl --fail --silent --show-error --max-time 30 https://models.dev/api.json > "$tmp/models.json"
 else
+  : "${AS_OF:?Set AS_OF to the date of the local snapshot (YYYY-MM-DD)}"
   cp "$1" "$tmp/models.json"
 fi
 jq -eS --arg asOf "${AS_OF:-$(date -u +%F)}" '

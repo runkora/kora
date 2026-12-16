@@ -270,7 +270,7 @@ func vmAvailabilityStatus(vm VirtualModel, snap *virtualCatalogSnapshot, connect
 // aggregateVMMetadata unions the modalities, dialects, and capabilities from
 // all enabled routes of vm, using the provider model index for enrichment.
 // Returns empty slices when the model is unavailable or no provider data exists.
-func aggregateVMMetadata(vm VirtualModel, idx map[pmKey]*ProviderModel) (
+func aggregateVMMetadata(vm VirtualModel, idx map[pmKey]*ProviderModel, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) (
 	inputMods []Modality, outputMods []Modality, dialects []APIDialect, caps []ModelCapability,
 ) {
 	inputSet := map[Modality]bool{}
@@ -279,7 +279,7 @@ func aggregateVMMetadata(vm VirtualModel, idx map[pmKey]*ProviderModel) (
 	capSet := map[ModelCapability]bool{}
 
 	for _, route := range vm.Routes {
-		if !route.Enabled {
+		if !catalogRouteEnabled(route, disabled, connectors) {
 			continue
 		}
 		pm, ok := idx[pmKey{route.Provider, route.ModelID}]
@@ -504,7 +504,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 		var caps []ModelCapability
 		var limits TokenLimits
 		if status == "available" {
-			inputMods, outputMods, dialects, caps = aggregateVMMetadata(vm, pmIdx)
+			inputMods, outputMods, dialects, caps = aggregateVMMetadata(vm, pmIdx, disabledRoutes, connectors)
 			limits = c.svc.router.metadata.commonLimits(vm, pmIdx, disabledRoutes, connectors)
 		}
 		if !matchesCapabilityFilter(caps, wantCaps) {

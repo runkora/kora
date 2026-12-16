@@ -85,6 +85,11 @@ type contextEstimate struct {
 	Tokens int64  `json:"tokens"`
 }
 
+const (
+	advisoryMaxAge = 72 * time.Hour
+	contextMaxDays = 90
+)
+
 //go:embed modeldata/bedrock-context.json
 var bedrockContextJSON []byte
 
@@ -110,8 +115,10 @@ func (r *RoutingEngine) ConfigureMetadata(overrides []DeploymentLimit, source *L
 	if err != nil {
 		return fmt.Errorf("parse context snapshot date: %w", err)
 	}
-	contexts.expires = asOf.AddDate(0, 0, 90)
-	r.metadata.contexts = contexts
+	contexts.expires = asOf.AddDate(0, 0, contextMaxDays)
+	if source == nil {
+		return fmt.Errorf("missing metadata source")
+	}
 	limits := make(map[pmKey]TokenLimits, len(overrides))
 	for _, o := range overrides {
 		k := pmKey{o.Provider, o.ModelID}
@@ -123,6 +130,7 @@ func (r *RoutingEngine) ConfigureMetadata(overrides []DeploymentLimit, source *L
 		}
 		limits[k] = o.Limits
 	}
+	r.metadata.contexts = contexts
 	r.metadata.overrides = limits
 	source.metadata = &r.metadata
 	return nil
@@ -181,7 +189,7 @@ func (m *modelMetadata) evidence(pm *ProviderModel, at time.Time) modelEvidence 
 		}
 	}
 	s := m.advisory.Load()
-	if !pm.Provider.IsBedrockFamily() || s == nil || at.Sub(s.at) > 72*time.Hour {
+	if !pm.Provider.IsBedrockFamily() || s == nil || at.Sub(s.at) > advisoryMaxAge {
 		return e
 	}
 	for _, key := range pm.MetadataKeys {
@@ -193,14 +201,16 @@ func (m *modelMetadata) evidence(pm *ProviderModel, at time.Time) modelEvidence 
 	return e
 }
 
+func catalogRouteEnabled(route VirtualModelRoute, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) bool {
+	_, ok := connectors[route.Provider]
+	return ok && route.Enabled && !disabled[string(route.Provider)+"/"+route.ModelID]
+}
+
 func (m *modelMetadata) commonLimits(vm VirtualModel, idx map[pmKey]*ProviderModel, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) TokenLimits {
 	var result TokenLimits
 	first := true
 	for _, route := range vm.Routes {
-		if !route.Enabled || disabled[string(route.Provider)+"/"+route.ModelID] {
-			continue
-		}
-		if _, ok := connectors[route.Provider]; !ok {
+		if !catalogRouteEnabled(route, disabled, connectors) {
 			continue
 		}
 		k := pmKey{route.Provider, route.ModelID}
@@ -235,7 +245,7 @@ func ListedLimits(raw string) TokenLimits {
 	// An aggregator's top provider is only a single possible deployment.
 	// Use the model-level window unless the top provider gives a smaller one.
 	if row.Top.Context > 0 && row.Context > row.Top.Context {
-		row.Context = row.Top.Context
+		row.TokenLimits = row.restrict(TokenLimits{Context: row.Top.Context})
 	}
 	return row.TokenLimits
 }
