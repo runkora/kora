@@ -18,10 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+      - uses: ./.github/actions/go-toolchain
       - name: Verify gateway and connector fixtures
         working-directory: backend
         run: go test -race -count=1 ./internal/inferencegw/... ./cmd/inference-gateway/...
@@ -34,6 +31,7 @@ jobs:
           bash -n scripts/inference/harness.sh
           python3 scripts/inference/probe.py --help
           python3 scripts/inference/session.py --help
+          python3 -m unittest discover -s scripts/inference
       - name: Warn before advisory context data expires
         run: |
           as_of=$(jq -er .as_of backend/internal/inferencegw/modeldata/bedrock-context.json)
