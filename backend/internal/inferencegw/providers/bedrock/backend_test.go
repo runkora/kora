@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	bedrockSDK "github.com/aws/aws-sdk-go-v2/service/bedrock"
 	"github.com/openai/openai-go/v3"
 
 	"github.com/openai/openai-go/v3/option"
@@ -203,6 +206,50 @@ func TestMetadataKeysRespectTransport(t *testing.T) {
 		}
 		if len(keys) != 2 || keys[0] != regionKey || keys[1] != tc.want {
 			t.Errorf("%s: %v", tc.id, keys)
+		}
+	}
+}
+
+func TestListModelsPreservesDeploymentEvidence(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/foundation-models":
+			_, _ = io.WriteString(w, `{"modelSummaries":[{"modelId":"amazon.nova-micro-v1:0","inferenceTypesSupported":["ON_DEMAND"]}]}`)
+		case "/inference-profiles":
+			_, _ = io.WriteString(w, `{"inferenceProfileSummaries":[]}`)
+		case "/v1/models":
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"openai.gpt-oss-20b","context_length":8192}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	const region = "us-east-1"
+	mantle := openai.NewClient(option.WithBaseURL(srv.URL+"/v1"), option.WithAPIKey("test"))
+	c := &Connector{
+		region: region, mantleClient: &mantle, logger: logging.NewLoggerWithOutput(io.Discard),
+		bedrockClient: bedrockSDK.New(bedrockSDK.Options{
+			Region: region, BaseEndpoint: aws.String(srv.URL), Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""), AuthSchemePreference: []string{"sigv4"},
+		}),
+	}
+	models, err := c.ListModels(t.Context())
+	if err != nil || len(models) != 2 {
+		t.Fatalf("models = %v, err = %v", models, err)
+	}
+	for _, m := range models {
+		switch m.ModelID {
+		case "amazon.nova-micro-v1:0":
+			if m.DocumentedLimits.Context != 128000 || m.PublishedLimits.Context != 0 || len(m.MetadataKeys) != 2 || m.MetadataKeys[0] != "bedrock/us-east-1/amazon.nova-micro-v1:0" {
+				t.Errorf("unexpected Runtime evidence %+v", m)
+			}
+		case "openai.gpt-oss-20b":
+			if m.PublishedLimits.Context != 8192 || m.DocumentedLimits.Context != 0 || len(m.MetadataKeys) != 2 || m.MetadataKeys[0] != "bedrock_mantle/us-east-1/openai.gpt-oss-20b" {
+				t.Errorf("unexpected Mantle evidence %+v", m)
+			}
+		default:
+			t.Errorf("unexpected model %s", m.ModelID)
 		}
 	}
 }
