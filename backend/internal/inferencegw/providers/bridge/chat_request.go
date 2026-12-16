@@ -15,19 +15,19 @@ func unsupportedSampling(p *openai.ChatCompletionNewParams) bool {
 func validateChat(p *openai.ChatCompletionNewParams) error {
 	switch {
 	case p.N.Value > 1:
-		return unsupported("multiple choices")
+		return unavailable("multiple choices")
 	case p.Stop.OfString.Valid() || len(p.Stop.OfStringArray) > 0:
-		return unsupported("stop")
+		return unavailable("stop")
 	case !param.IsOmitted(p.Audio) || len(p.Modalities) > 0:
-		return unsupported("modalities")
+		return unavailable("modalities")
 	case len(p.Functions) > 0 || !param.IsOmitted(p.FunctionCall):
 		return unsupported("legacy functions")
 	case unsupportedSampling(p):
-		return unsupported("sampling controls")
+		return unavailable("sampling controls")
 	case !param.IsOmitted(p.Prediction):
-		return unsupported("prediction")
+		return unavailable("prediction")
 	case !param.IsOmitted(p.WebSearchOptions):
-		return unsupported("web search options")
+		return unavailable("web search options")
 	case p.ToolChoice.OfAllowedTools != nil || p.ToolChoice.OfCustomToolChoice != nil:
 		return unsupported("tool choice")
 	}

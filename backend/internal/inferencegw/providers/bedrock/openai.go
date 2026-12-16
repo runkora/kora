@@ -125,6 +125,9 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 // SDK type. This is a Bedrock topology constraint — Anthropic models are not
 // available on the OpenAI-compatible Bedrock endpoint.
 func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+		return nil, err
+	}
 	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -160,6 +163,9 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 // the Bedrock Anthropic Messages API and converts events to OpenAI chat.completion.chunk
 // objects.
 func (c *Connector) claudeChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+		return nil, err
+	}
 	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)

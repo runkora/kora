@@ -271,6 +271,9 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 		return &inferencegw.OpenAIResult{Completion: resp}, nil
 	case c.serves[ip.APIMessages]:
 		startedAt := time.Now().Unix()
+		if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+			return nil, err
+		}
 		q, err := convert.OpenAIParamsToAnthropicParams(params)
 		if err != nil {
 			return nil, convert.WrapTranslationError(c.Name(), err)
@@ -301,6 +304,9 @@ func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.Chat
 				return inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 			}), nil
 	case c.serves[ip.APIMessages]:
+		if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+			return nil, err
+		}
 		q, err := convert.OpenAIParamsToAnthropicParams(params)
 		if err != nil {
 			return nil, convert.WrapTranslationError(c.Name(), err)

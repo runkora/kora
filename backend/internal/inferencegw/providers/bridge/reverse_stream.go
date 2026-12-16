@@ -44,6 +44,9 @@ type messageEvent = inferencegw.AnthropicStreamEvent
 type chatEvent = inferencegw.OpenAIStreamResult
 
 func MessagesStreamViaChat(ctx context.Context, c chatTarget, p anthropic.MessageNewParams) (<-chan messageEvent, error) {
+	if err := convert.CheckMessages(ctx, c.Name(), &p); err != nil {
+		return nil, err
+	}
 	q, err := messagesRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -231,6 +234,9 @@ func (items completedItems) restore(r *responses.Response) {
 }
 
 func MessagesStreamViaResponses(ctx context.Context, c responsesTarget, p anthropic.MessageNewParams) (<-chan messageEvent, error) {
+	if err := convert.CheckMessages(ctx, c.Name(), &p); err != nil {
+		return nil, err
+	}
 	q, err := messagesResponsesRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)

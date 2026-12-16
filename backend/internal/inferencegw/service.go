@@ -1728,6 +1728,7 @@ func retryTargets[T any](
 				break
 			}
 			totalAttempts++
+			requestFidelity(ctx).reset()
 			result, callErr = fn(connector, target)
 			if callErr == nil {
 				t := target

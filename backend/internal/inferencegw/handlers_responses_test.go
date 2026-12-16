@@ -500,14 +500,15 @@ func TestHandleResponses_WarnOnDroppedTools(t *testing.T) {
 	// the dropped-tools one.
 	func() {
 		defer func() { recover() }() // absorb any panic from the zero-value Service
-		c.handleResponses(w, req)
+		req.Header.Set("X-Kora-Translation", "best_effort")
+		c.translation(c.handleResponses)(w, req)
 	}()
 
 	if cl.warnCount() == 0 {
 		t.Fatalf("no Warn calls recorded, want at least one about dropped tools")
 	}
 	warn, ok := cl.firstWarn()
-	if !ok || !strings.Contains(warn.msg, "dropped unrecognized tool types") {
+	if !ok || !strings.Contains(warn.msg, "discarded optional unknown tools") {
 		t.Errorf("first Warn message %q does not mention dropped tools", warn.msg)
 	}
 
@@ -515,18 +516,36 @@ func TestHandleResponses_WarnOnDroppedTools(t *testing.T) {
 	for _, f := range warn.fields {
 		fieldMap[f.Key] = f.Value
 	}
-	if fieldMap["model"] != "test-model" {
-		t.Errorf("model field = %v, want test-model", fieldMap["model"])
+	if len(fieldMap) != 1 || fieldMap["dropped_count"] != 1 || w.Header().Get(lossHeader) != "unknown_tool" {
+		t.Fatalf("unsafe or missing loss report %v", fieldMap)
 	}
-	if fieldMap["dropped_count"] != 1 {
-		t.Errorf("dropped_count field = %v, want 1", fieldMap["dropped_count"])
-	}
-	droppedTools, _ := fieldMap["dropped_tools"].(string)
-	if !strings.Contains(droppedTools, "mystery_tool") {
-		t.Errorf("dropped_tools field = %q, want it to contain mystery_tool", droppedTools)
-	}
-	if !strings.Contains(droppedTools, "future_tool_xyz") {
-		t.Errorf("dropped_tools field = %q, want it to contain future_tool_xyz", droppedTools)
+}
+
+func TestTranslationPolicy(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"strict", "compatible", "best_effort", "", "invalid"} {
+		c := Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+		req := httptest.NewRequest(http.MethodPost, "/", nil)
+		req.Header.Set("X-Kora-Translation", mode)
+		w := httptest.NewRecorder()
+		c.translation(func(_ http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			if allowUnknownTools(ctx) != (mode == "best_effort") {
+				t.Errorf("unknown tool mode %q", mode)
+			}
+			f := requestFidelity(ctx)
+			f.reset()
+			if AllowTranslationLoss(ctx, "cache_control") != (mode != "strict") {
+				t.Errorf("hint mode %q", mode)
+			}
+			f.reset()
+			if strings.Contains(strings.Join(w.Header().Values(lossHeader), ","), "cache_control") {
+				t.Fatal("previous attempt leaked")
+			}
+		})(w, req)
+		if (w.Code == 400) != (mode == "invalid") {
+			t.Errorf("mode %q status %d", mode, w.Code)
+		}
 	}
 }
 
