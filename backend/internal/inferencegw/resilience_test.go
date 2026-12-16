@@ -3,13 +3,15 @@ package inferencegw
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestCircuitRecovery(t *testing.T) {
 	var h routeHealth
-	k := routeKey{ProviderBedrock, "test", CapabilityChat}
+	k := routeKey{provider: ProviderBedrock, model: "test", capability: CapabilityChat}
 	now := time.Now()
 	for range 5 {
 		if !h.allow(k, now) {
@@ -41,6 +43,164 @@ func TestNoRetryAfterCancellation(t *testing.T) {
 	})
 	if calls != 1 || retries != 0 || !errors.Is(err, context.Canceled) {
 		t.Fatalf("calls=%d retries=%d err=%v", calls, retries, err)
+	}
+}
+
+func TestOpenStreamKeepsReceivedHead(t *testing.T) {
+	// Reproduce an event that is ready at the exact point the deadline fires.
+	in := make(chan error, 1)
+	in <- nil
+	close(in)
+	same := func(e error) error { return e }
+	out, err := openStream(t.Context(), ProviderBedrock, time.Millisecond, time.Second, func(ctx context.Context) (<-chan error, error) {
+		<-ctx.Done()
+		return in, nil
+	}, same, same)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := <-out; !ok || v != nil {
+		t.Fatalf("lost first event: %v", v)
+	}
+	if _, ok := <-out; ok {
+		t.Fatal("extra event")
+	}
+}
+
+func TestFailoverStartsWithFreshRetryState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		s := retryTestService()
+		s.router.maxAttemptsPerTarget = 1
+		targets := []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}
+		calls := 0
+		_, used, retries, err := retryTargets(t.Context(), s, targets, CapabilityChat, "retry", func(_ ProviderConnector, target RouteTarget) (string, error) {
+			calls++
+			if target.Provider == ProviderBedrock {
+				return "", &ConnectorError{Retryable: true}
+			}
+			return "ok", nil
+		})
+		if err != nil || calls != 2 || used == nil || used.Provider != ProviderVertexAI || retries != 1 {
+			t.Fatalf("calls=%d used=%v retries=%d err=%v", calls, used, retries, err)
+		}
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Fatalf("backoff on fresh target: %v", elapsed)
+		}
+	})
+}
+
+func TestCircuitIsolationAndFailover(t *testing.T) {
+	s := retryTestService()
+	target := RouteTarget{Provider: ProviderBedrock, ModelID: "m"}
+	ctx := ctxFromClaims(testClaims("one"))
+	k := healthKey(ctx, target, CapabilityChat)
+	now := time.Now()
+	for range breakerThreshold {
+		s.health.finish(k, now, &ConnectorError{Retryable: true})
+	}
+	if err := s.beginAttempt(ctx, k, nil); !errors.Is(err, errCircuitOpen) {
+		t.Fatalf("expected circuit error: %v", err)
+	}
+	calls := 0
+	dispatch := func(_ ProviderConnector, target RouteTarget) (ProviderName, error) {
+		calls++
+		return target.Provider, nil
+	}
+	for _, tc := range []struct {
+		tenant string
+		want   ProviderName
+	}{{"one", ProviderVertexAI}, {"two", ProviderBedrock}} {
+		got, _, retries, err := retryTargets(ctxFromClaims(testClaims(tc.tenant)), s, []RouteTarget{target, {Provider: ProviderVertexAI}}, CapabilityChat, "retry", dispatch)
+		if err != nil || got != tc.want || retries != 0 {
+			t.Fatalf("tenant %s: %v retries=%d err=%v", tc.tenant, got, retries, err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("dispatched %d attempts", calls)
+	}
+}
+
+func TestCircuitFailedProbeAndFailureExpiry(t *testing.T) {
+	var h routeHealth
+	key := routeKey{provider: ProviderBedrock}
+	now := time.Now()
+	fail := &ConnectorError{Retryable: true}
+	for range breakerThreshold {
+		h.finish(key, now, fail)
+		now = now.Add(failureTTL + time.Second)
+	}
+	h.finish(key, now, fail)
+	if h.entries[key].failures != 1 {
+		t.Fatal("old failures still count")
+	}
+	for range breakerThreshold {
+		h.finish(key, now, NewAPINotServedError(ProviderBedrock, "messages"))
+	}
+	if h.entries[key].failures != 1 {
+		t.Fatal("permanent target limitation counted as transient failure")
+	}
+	for range breakerThreshold - 1 {
+		h.finish(key, now, fail)
+	}
+	now = now.Add(breakerCooldown)
+	if !h.allow(key, now) {
+		t.Fatal("no probe")
+	}
+	h.finish(key, now, &ConnectorError{RequestRejected: true})
+	if !h.allow(key, now) {
+		t.Fatal("probe held by request rejection")
+	}
+	h.finish(key, now, fail)
+	if h.allow(key, now) {
+		t.Fatal("failed probe did not reopen")
+	}
+}
+
+func TestCircuitTableCapacity(t *testing.T) {
+	var h routeHealth
+	now := time.Now()
+	fail := &ConnectorError{Retryable: true}
+	for i := range maxHealthEntries {
+		k := routeKey{model: strconv.Itoa(i)}
+		for range breakerThreshold {
+			h.finish(k, now, fail)
+		}
+	}
+	extra := routeKey{model: "extra"}
+	h.finish(extra, now, fail)
+	if len(h.entries) != maxHealthEntries || h.entries[extra].failures != 0 {
+		t.Fatal("evicted an open circuit")
+	}
+	h.finish(extra, now.Add(breakerCooldown), fail)
+	if len(h.entries) != maxHealthEntries || h.entries[extra].failures != 1 {
+		t.Fatal("failed to reuse an expired entry")
+	}
+}
+
+func TestStreamHealthWaitsForDrain(t *testing.T) {
+	s := retryTestService()
+	ctx := ctxWithClaims(t)
+	target := RouteTarget{Provider: ProviderBedrock, ModelID: "m"}
+	key := healthKey(ctx, target, CapabilityChat)
+	for range breakerThreshold - 1 {
+		s.health.finish(key, time.Now(), streamTimeout(ProviderBedrock, false))
+	}
+	in, used, _, err := retryStream(ctx, s, []RouteTarget{target}, "retry",
+		func(context.Context, ProviderConnector, RouteTarget) (<-chan OpenAIStreamResult, error) {
+			events := make(chan OpenAIStreamResult, 2)
+			events <- OpenAIStreamResult{}
+			events <- OpenAIStreamResult{Err: streamTimeout(ProviderBedrock, false)}
+			close(events)
+			return events, nil
+		}, func(e OpenAIStreamResult) error { return e.Err }, func(err error) OpenAIStreamResult { return OpenAIStreamResult{Err: err} })
+	if err != nil || used == nil {
+		t.Fatalf("failed to open: %v", err)
+	}
+	_, _, _, _, _, err = drainOpenAIStream(ctx, in, make(chan OpenAIStreamResult, 2))
+	s.health.finish(key, time.Now(), err)
+	if s.health.allow(key, time.Now()) {
+		t.Fatal("stream setup reset prior failures before drain")
 	}
 }
 
