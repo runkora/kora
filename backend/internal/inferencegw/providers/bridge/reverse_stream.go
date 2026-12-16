@@ -189,12 +189,9 @@ func ChatStreamViaResponses(ctx context.Context, c responsesTarget, p openai.Cha
 				choice.Delta.Content = ev.Delta
 				sent.WriteString(ev.Delta)
 			case "response.completed", "response.incomplete":
-				items.restore(&ev.Response)
-				final, err := responseChat(&ev.Response)
-				if err != nil {
+				if err := items.finish(chunk, &ev.Response, sent.String(), refused.String()); err != nil {
 					return invalidReply(c.Name(), err)
 				}
-				finishChatChunk(chunk, &final, sent.String(), refused.String())
 				done = true
 			case "error", "response.failed":
 				return invalidReply(c.Name(), errors.New("upstream response failed"))
@@ -223,11 +220,13 @@ func (items *completedItems) add(ev *responses.ResponseStreamEventUnion) {
 	(*items)[ev.OutputIndex] = ev.Item
 }
 func (items completedItems) restore(r *responses.Response) {
-	if len(r.Output) > 0 {
+	if len(items) == 0 {
 		return
 	}
 	for _, index := range slices.Sorted(maps.Keys(items)) {
-		r.Output = append(r.Output, items[index])
+		if index >= int64(len(r.Output)) {
+			r.Output = append(r.Output, items[index])
+		}
 	}
 }
 
@@ -260,9 +259,10 @@ func MessagesStreamViaResponses(ctx context.Context, c responsesTarget, p anthro
 
 type responseMessageStream struct {
 	messageStream
-	items   completedItems
-	sent    strings.Builder
-	emitted map[string]bool
+	items    completedItems
+	sent     strings.Builder
+	itemText strings.Builder
+	emitted  map[string]bool
 }
 
 func (s *responseMessageStream) next(ev *responses.ResponseStreamEventUnion) (bool, error) {
@@ -276,6 +276,7 @@ func (s *responseMessageStream) next(ev *responses.ResponseStreamEventUnion) (bo
 	}
 	switch ev.Type {
 	case "response.output_text.delta", "response.refusal.delta":
+		s.itemText.WriteString(ev.Delta)
 		s.sent.WriteString(ev.Delta)
 		return false, s.text(ev.Delta)
 	case "response.output_item.done":
@@ -342,13 +343,25 @@ func (s *responseMessageStream) replayRemaining(blocks []anthropic.ContentBlockU
 	return nil
 }
 
-func finishChatChunk(chunk *openai.ChatCompletionChunk, final *openai.ChatCompletion, sent, refused string) {
+func (items completedItems) finish(chunk *openai.ChatCompletionChunk, r *responses.Response, sent, refused string) error {
+	items.restore(r)
+	final, err := responseChat(r)
+	if err != nil {
+		return err
+	}
+	return finishChatChunk(chunk, &final, sent, refused)
+}
+
+func finishChatChunk(chunk *openai.ChatCompletionChunk, final *openai.ChatCompletion, sent, refused string) error {
 	choice := &chunk.Choices[0]
 	msg := final.Choices[0].Message
-	if rest, ok := strings.CutPrefix(msg.Content, sent); ok {
-		choice.Delta.Content = rest
+	text, textOK := strings.CutPrefix(msg.Content, sent)
+	refusal, refusalOK := strings.CutPrefix(msg.Refusal, refused)
+	if (!textOK && msg.Content != "") || (!refusalOK && msg.Refusal != "") {
+		return errors.New("inconsistent response deltas")
 	}
-	choice.Delta.Refusal, _ = strings.CutPrefix(msg.Refusal, refused)
+	choice.Delta.Content = text
+	choice.Delta.Refusal = refusal
 	for i, tc := range msg.ToolCalls {
 		choice.Delta.ToolCalls = append(choice.Delta.ToolCalls, openai.ChatCompletionChunkChoiceDeltaToolCall{
 			Index: int64(i), ID: tc.ID, Type: "function", Function: openai.ChatCompletionChunkChoiceDeltaToolCallFunction{Name: tc.Function.Name, Arguments: tc.Function.Arguments},
@@ -356,10 +369,28 @@ func finishChatChunk(chunk *openai.ChatCompletionChunk, final *openai.ChatComple
 	}
 	choice.FinishReason = final.Choices[0].FinishReason
 	chunk.Usage = final.Usage
+	return nil
 }
 
 func (s *responseMessageStream) completedItem(t *responses.ResponseOutputItemUnion) error {
-	if t.Type == "function_call" && t.Status == "completed" {
+	if t.Type == "message" {
+		var text strings.Builder
+		for _, part := range t.Content {
+			text.WriteString(part.Text)
+			text.WriteString(part.Refusal)
+		}
+		rest, ok := strings.CutPrefix(text.String(), s.itemText.String())
+		s.itemText.Reset()
+		if !ok {
+			return errors.New("inconsistent response item text")
+		}
+		if rest != "" {
+			s.sent.WriteString(rest)
+			return s.text(rest)
+		}
+		return nil
+	}
+	if t.Type == "function_call" && t.Status == completedCall {
 		if err := s.closeText(); err != nil {
 			return err
 		}

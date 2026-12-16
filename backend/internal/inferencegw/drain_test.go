@@ -330,7 +330,7 @@ func TestMessagesUsageDelta(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"input_tokens":0,"cache_read_input_tokens":20,"output_tokens":4}`), &d); err != nil {
 		t.Fatal(err)
 	}
-	mergeMessageUsage(&u, d)
+	MergeMessageUsage(&u, d)
 	if u.InputTokens != 0 || u.CacheReadInputTokens != 20 || u.CacheCreationInputTokens != 5 || u.OutputTokens != 4 {
 		t.Fatalf("incorrect usage: %+v", u)
 	}

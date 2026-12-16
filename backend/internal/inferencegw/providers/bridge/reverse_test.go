@@ -14,13 +14,7 @@ import (
 
 func TestClaudeCodeHistoryViaChat(t *testing.T) {
 	var p anthropic.MessageNewParams
-	err := json.Unmarshal([]byte(`{"model":"m","max_tokens":32000,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},
- "system":[{"type":"text","text":"rules","cache_control":{"type":"ephemeral"}}],
- "messages":[{"role":"user","content":[{"type":"text","text":"ping"}]},
- {"role":"system","content":[{"type":"text","text":"context"}]},
- {"role":"assistant","content":[{"type":"tool_use","id":"call_a","name":"lookup","input":{"id":9007199254740993}}]},
- {"role":"user","content":[{"type":"tool_result","tool_use_id":"call_a","content":"found"}]}],
- "tools":[{"name":"lookup","input_schema":{"type":"object","properties":{"id":{"type":"integer"}}}}]}`), &p)
+	err := json.Unmarshal([]byte(bridgeHistory), &p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +51,7 @@ func TestChatRequestRejectsUnpairedTool(t *testing.T) {
 
 func TestMixedResponseParallelCallsAndUsage(t *testing.T) {
 	var r responses.Response
-	err := json.Unmarshal([]byte(`{"model":"m","id":"r","status":"completed","output":[
- {"type":"message","role":"assistant","content":[{"type":"output_text","text":"checking"}]},
- {"type":"function_call","name":"read","call_id":"a","arguments":"{\"key\":9007199254740993}"},
- {"type":"function_call","name":"read","call_id":"b","arguments":"{}"}],
- "usage":{"input_tokens":15,"input_tokens_details":{"cached_tokens":10},"output_tokens":7}}`), &r)
+	err := json.Unmarshal([]byte(bridgeReply), &r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,6 +166,11 @@ func TestDirectMessagesImageToolHistory(t *testing.T) {
 }
 
 func TestDirectMessagesStreamSparseTerminal(t *testing.T) {
+	for _, delta := range []bool{false, true} {
+		testSparseTerminal(t, delta)
+	}
+}
+func testSparseTerminal(t *testing.T, delta bool) {
 	var acc anthropic.Message
 	s := responseMessageStream{messageStream: messageStream{send: func(v messageEvent) error { return acc.Accumulate(v.Event) }}}
 	events := []string{
@@ -185,6 +180,9 @@ func TestDirectMessagesStreamSparseTerminal(t *testing.T) {
 		`{"type":"response.output_item.done","output_index":1,"item":{"type":"function_call","call_id":"a","name":"read","status":"completed","arguments":"{\"id\":9007199254740993}"}}`,
 		`{"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","call_id":"b","name":"read","status":"completed","arguments":"{}"}}`,
 		`{"type":"response.completed","response":{"id":"r","model":"m","status":"completed","output":[],"usage":{"input_tokens":11,"output_tokens":5,"input_tokens_details":{"cached_tokens":4}}}}`,
+	}
+	if !delta {
+		events = append(events[:1], events[2:]...)
 	}
 	for i, raw := range events {
 		var ev responses.ResponseStreamEventUnion
@@ -230,5 +228,25 @@ func TestUnsupportedControlsAndHistory(t *testing.T) {
 		if _, err := chatRequest(p); convert.AsTranslationError(err) == nil {
 			t.Errorf("accepted %s", raw)
 		}
+	}
+}
+
+func TestIncompleteResponseOmitsPartialCalls(t *testing.T) {
+	var r responses.Response
+	if err := json.Unmarshal([]byte(`{"status":"incomplete","output":[{"type":"function_call","name":"read","call_id":"a","arguments":"{","status":"incomplete"}]}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := responseChat(&r)
+	if err != nil || len(got.Choices[0].Message.ToolCalls) > 0 || got.Choices[0].FinishReason != "length" {
+		t.Fatalf("partial call: %v %v", got, err)
+	}
+}
+
+func TestRestorePartialOutput(t *testing.T) {
+	r := responses.Response{Output: []responses.ResponseOutputItemUnion{{Type: "message"}}}
+	items := completedItems{0: {Type: "message"}, 1: {Type: "function_call", CallID: "call"}}
+	items.restore(&r)
+	if len(r.Output) != 2 || r.Output[1].CallID != "call" {
+		t.Fatalf("partial snapshot: %v", r.Output)
 	}
 }

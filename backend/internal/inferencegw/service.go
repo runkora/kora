@@ -563,7 +563,7 @@ func drainAnthropicStream(
 			case "message_start":
 				usage = ev.Event.Message.Usage
 			case "message_delta":
-				mergeMessageUsage(&usage, ev.Event.Usage)
+				MergeMessageUsage(&usage, ev.Event.Usage)
 			case "message_stop":
 				stopped = true
 			}
@@ -2801,7 +2801,8 @@ func sendStreamError[T any](ctx context.Context, out chan<- T, v T) {
 
 // message_delta carries cumulative counts. Only replace optional counters
 // actually supplied by the upstream. Some providers send them at start only.
-func mergeMessageUsage(u *anthropic.Usage, d anthropic.MessageDeltaUsage) {
+// MergeMessageUsage applies cumulative counters and retains omitted fields.
+func MergeMessageUsage(u *anthropic.Usage, d anthropic.MessageDeltaUsage) {
 	u.OutputTokens = d.OutputTokens
 	if d.JSON.InputTokens.Valid() || d.InputTokens != 0 {
 		u.InputTokens = d.InputTokens

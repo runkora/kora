@@ -11,7 +11,7 @@ import (
 )
 
 // ResponsesParamsToChatCompletionParams translates a Responses API request to an
-// OpenAI ChatCompletionNewParams. Used by the ChatCompletionsResponsesBridge to
+// OpenAI ChatCompletionNewParams. Used by the ResponsesViaChat bridge to
 // route models through Chat Completions when the client is using the Responses
 // API wire format.
 //
@@ -260,7 +260,7 @@ func chatCompletionTool(name string, description param.Opt[string], parameters m
 }
 
 // ChatCompletionToResponsesResponse converts an openai.ChatCompletion to a
-// responses.Response. Used by the ChatCompletionsResponsesBridge to return
+// responses.Response. Used by the ResponsesViaChat bridge to return
 // Chat Completions model responses in the Responses API wire format.
 func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names ToolNames) *responses.Response {
 	var outputItems []responses.ResponseOutputItemUnion
@@ -284,6 +284,9 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		outputItems = append(outputItems, newMessageItem(completion.ID, string(status), content))
 
 		for _, tc := range msg.ToolCalls {
+			if status == responses.ResponseStatusIncomplete {
+				break
+			}
 			namespace, name := names.split(tc.Function.Name)
 			outputItems = append(outputItems, newFunctionCallItem(
 				tc.ID, tc.ID, namespace, name, tc.Function.Arguments,
@@ -316,6 +319,7 @@ type ChatCompletionsStreamState struct {
 	CompletionID         string
 	Model                string
 	textBuf              strings.Builder
+	refusalBuf           strings.Builder
 	toolCalls            map[int64]*pendingChatToolCall
 	toolOrder            []int64
 	seqNum               int64
@@ -384,11 +388,18 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion(inputTokens, outputT
 // response.completed itself is NOT included — it is deferred until usage is available.
 func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []responses.ResponseStreamEventUnion {
 	fullText := s.textBuf.String()
-	toolItems := s.completedToolItems()
 	status, details := responseFinish(finishReason)
+	var toolItems []responses.ResponseOutputItemUnion
+	if status == responses.ResponseStatusCompleted {
+		toolItems = s.completedToolItems()
+	}
 	var content []responses.ResponseOutputMessageContentUnion
 	if fullText != "" {
 		content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(fullText)}
+	}
+	refusal := s.refusalBuf.String()
+	if refusal != "" {
+		content = append(content, responses.ResponseOutputMessageContentUnion{Type: "refusal", Refusal: refusal})
 	}
 	completedMsg := newMessageItem(s.CompletionID, string(status), content)
 	output := append([]responses.ResponseOutputItemUnion{completedMsg}, toolItems...)
@@ -400,29 +411,20 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 		IncompleteDetails: details,
 		Output:            output,
 	}
-	events := []responses.ResponseStreamEventUnion{
-		{
-			Type:           "response.output_text.done",
-			SequenceNumber: s.nextSeq(),
-			ItemID:         s.CompletionID,
-			OutputIndex:    0,
-			ContentIndex:   0,
-			Text:           fullText,
-		},
-		{
-			Type: "response.content_part.done", Text: fullText,
-			SequenceNumber: s.nextSeq(),
-			ItemID:         s.CompletionID,
-			OutputIndex:    0,
-			ContentIndex:   0,
-		},
-		{
-			Type:           "response.output_item.done",
-			SequenceNumber: s.nextSeq(),
-			OutputIndex:    0,
-			Item:           completedMsg,
-		},
+	var events []responses.ResponseStreamEventUnion
+	for i, part := range content {
+		ev := responses.ResponseStreamEventUnion{Type: "response.output_text.done", ItemID: s.CompletionID, ContentIndex: int64(i), SequenceNumber: s.nextSeq(), Text: part.Text}
+		if part.Type == "refusal" {
+			ev.Type = "response.refusal.done"
+			ev.Refusal = refusal
+			ev.Part = responses.ResponseStreamEventUnionPart{Type: "refusal", Refusal: refusal}
+		}
+		events = append(events, ev)
+		ev.SequenceNumber = s.nextSeq()
+		ev.Type = "response.content_part.done"
+		events = append(events, ev)
 	}
+	events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), Item: completedMsg})
 	// Each tool call is announced as its own output item. Clients such as Codex
 	// collect calls from output_item.done and ignore the output of response.completed.
 	for i, item := range toolItems {
@@ -462,30 +464,11 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 				OutputIndex:    0,
 				Item:           msgItem,
 			},
-			responses.ResponseStreamEventUnion{
-				Type:           "response.content_part.added",
-				SequenceNumber: s.nextSeq(),
-				ItemID:         s.CompletionID,
-				OutputIndex:    0,
-				ContentIndex:   0,
-			},
 		)
 	}
 
 	for _, choice := range chunk.Choices {
-		// Accumulate text deltas and stream them through.
-		if text := choice.Delta.Content + choice.Delta.Refusal; text != "" {
-			s.textBuf.WriteString(text)
-			events = append(events, responses.ResponseStreamEventUnion{
-				Type:           "response.output_text.delta",
-				SequenceNumber: s.nextSeq(),
-				ItemID:         s.CompletionID,
-				OutputIndex:    0,
-				ContentIndex:   0,
-				Text:           text,
-			})
-		}
-
+		events = s.appendContent(events, choice.Delta)
 		// Accumulate tool-call deltas. They are emitted in the final
 		// response.completed event so the streaming and non-streaming bridge
 		// outputs agree on shape for tool calls.
@@ -566,4 +549,35 @@ func responsesUserMessage(text string, parts responses.ResponseInputMessageConte
 		return openai.UserMessage(text)
 	}
 	return openai.UserMessage(out)
+}
+
+func (s *ChatCompletionsStreamState) appendContent(events []responses.ResponseStreamEventUnion, d openai.ChatCompletionChunkChoiceDelta) []responses.ResponseStreamEventUnion {
+	// Accumulate text deltas and stream them through.
+	if text := d.Content; text != "" {
+		if s.textBuf.Len() == 0 {
+			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID})
+		}
+		s.textBuf.WriteString(text)
+		events = append(events, responses.ResponseStreamEventUnion{
+			Type:           "response.output_text.delta",
+			SequenceNumber: s.nextSeq(),
+			ItemID:         s.CompletionID,
+			OutputIndex:    0,
+			ContentIndex:   0,
+			Text:           text,
+		})
+	}
+
+	if refusal := d.Refusal; refusal != "" {
+		var idx int64
+		if s.textBuf.Len() > 0 {
+			idx = 1
+		}
+		if s.refusalBuf.Len() == 0 {
+			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, ContentIndex: idx, Part: responses.ResponseStreamEventUnionPart{Type: "refusal"}})
+		}
+		s.refusalBuf.WriteString(refusal)
+		events = append(events, responses.ResponseStreamEventUnion{Type: "response.refusal.delta", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, ContentIndex: idx, Delta: refusal})
+	}
+	return events
 }

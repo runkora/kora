@@ -168,7 +168,7 @@ func TestInferBackendID_MantleRules(t *testing.T) {
 	}
 }
 
-func TestMantleOpenAIV1BridgesChat(t *testing.T) {
+func TestGlobalProfileBridgesChatViaRuntimeResponses(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if r.URL.Path != "/openai/v1/responses" || !strings.Contains(string(body), `"model":"global.openai.gpt-6-sol"`) || !strings.Contains(string(body), `"input":[`) {

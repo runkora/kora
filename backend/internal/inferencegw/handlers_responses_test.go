@@ -835,3 +835,18 @@ func TestSyntheticResponseDeltaWire(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeFailureEndsWithoutSuccessTrailer(t *testing.T) {
+	ch := make(chan ResponsesStreamResult, 1)
+	var event responses.ResponseStreamEventUnion
+	if err := json.Unmarshal([]byte(`{"type":"response.failed","response":{"status":"failed"}}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	ch <- ResponsesStreamResult{Event: event}
+	close(ch)
+	w := httptest.NewRecorder()
+	new(Controller).writeResponsesSSE(t.Context(), w, ch)
+	if got := w.Body.String(); !strings.Contains(got, "response.failed") || strings.Contains(got, "[DONE]") {
+		t.Fatal(got)
+	}
+}

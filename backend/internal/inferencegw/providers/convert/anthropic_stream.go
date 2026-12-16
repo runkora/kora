@@ -66,7 +66,7 @@ func AnthropicStreamToOpenAIChunks(s AnthropicStream, provider inferencegw.Provi
 			if chunk, ok := AnthropicEventToOpenAIChunk(event, state); ok {
 				res := inferencegw.OpenAIStreamResult{Chunk: chunk}
 				if event.Type == "message_delta" {
-					res.CacheCreationTokens = state.CacheCreationTokens
+					res.CacheCreationTokens = state.Usage.CacheCreationInputTokens
 				}
 				ch <- res
 			}

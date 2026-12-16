@@ -121,8 +121,10 @@ func MessagesViaResponses(ctx context.Context, c responsesTarget, p anthropic.Me
 	return &msg, nil
 }
 
+const completedCall = "completed"
+
 func responseMessage(r *responses.Response) (anthropic.Message, error) {
-	if r.Status != "completed" && r.Status != responses.ResponseStatusIncomplete {
+	if r.Status != responses.ResponseStatusCompleted && r.Status != responses.ResponseStatusIncomplete {
 		return anthropic.Message{}, errors.New("unsuccessful upstream response")
 	}
 	stop := "end_turn"
@@ -139,7 +141,7 @@ func responseMessage(r *responses.Response) (anthropic.Message, error) {
 				}
 			}
 		case "function_call":
-			if r.Status == responses.ResponseStatusIncomplete && item.Status != "completed" {
+			if r.Status == responses.ResponseStatusIncomplete && item.Status != completedCall {
 				continue
 			}
 			b, err := toolBlock(item.CallID, item.Name, item.Arguments.OfString)
@@ -177,7 +179,7 @@ func ChatViaResponses(ctx context.Context, c responsesTarget, p openai.ChatCompl
 }
 
 func responseChat(r *responses.Response) (openai.ChatCompletion, error) {
-	if r.Status != "completed" && r.Status != responses.ResponseStatusIncomplete {
+	if r.Status != responses.ResponseStatusCompleted && r.Status != responses.ResponseStatusIncomplete {
 		return openai.ChatCompletion{}, errors.New("unsuccessful upstream response")
 	}
 	var text, refusal strings.Builder
@@ -186,6 +188,9 @@ func responseChat(r *responses.Response) (openai.ChatCompletion, error) {
 	for _, item := range r.Output {
 		switch item.Type {
 		case "function_call":
+			if r.Status == responses.ResponseStatusIncomplete && item.Status != completedCall {
+				continue
+			}
 			if item.Name == "" || item.CallID == "" {
 				return openai.ChatCompletion{}, errors.New("invalid function call")
 			}

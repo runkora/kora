@@ -3,7 +3,9 @@ package bedrock
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	smithydoc "github.com/aws/smithy-go/document"
 	"io"
 	"math"
 	"strings"
@@ -29,13 +31,31 @@ func usesConverse(id string) bool {
 		strings.HasPrefix(base, "mistral.pixtral-large-") || strings.HasPrefix(base, "mistral.mistral-large-2402")
 }
 
+// The tool input is freshly decoded for this attempt. Smithy otherwise
+// serializes json.Number as a string, including inside arrays.
+func converseNumbers(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		return smithydoc.Number(x)
+	case []any:
+		for i, child := range x {
+			x[i] = converseNumbers(child)
+		}
+	case map[string]any:
+		for k, child := range x {
+			x[k] = converseNumbers(child)
+		}
+	}
+	return v
+}
+
 func converseBlock(b anthropic.ContentBlockParamUnion) (types.ContentBlock, error) {
 	switch {
 	case b.OfText != nil:
 		return &types.ContentBlockMemberText{Value: b.OfText.Text}, nil
 	case b.OfToolUse != nil:
 		t := b.OfToolUse
-		return &types.ContentBlockMemberToolUse{Value: types.ToolUseBlock{Name: &t.Name, ToolUseId: &t.ID, Input: document.NewLazyDocument(t.Input)}}, nil
+		return &types.ContentBlockMemberToolUse{Value: types.ToolUseBlock{Name: &t.Name, ToolUseId: &t.ID, Input: document.NewLazyDocument(converseNumbers(t.Input))}}, nil
 	case b.OfToolResult != nil:
 		t := b.OfToolResult
 		result := types.ToolResultBlock{ToolUseId: &t.ToolUseID}
@@ -82,11 +102,11 @@ func converseRequest(p openai.ChatCompletionNewParams) (*runtime.ConverseStreamI
 		cfg.TopP = aws.Float32(float32(p.TopP.Value))
 	}
 	r := &runtime.ConverseStreamInput{ModelId: &p.Model, InferenceConfig: cfg}
-	if err = converseHistory(r, a); err != nil {
-		return nil, err
-	}
 	r.ToolConfig, err = converseTools(p)
 	if err != nil {
+		return nil, err
+	}
+	if err = converseHistory(r, a); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -104,6 +124,9 @@ func converseHistory(r *runtime.ConverseStreamInput, a anthropic.MessageNewParam
 		}
 		dst := &r.Messages[len(r.Messages)-1]
 		for _, b := range m.Content {
+			if (b.OfToolUse != nil || b.OfToolResult != nil) && r.ToolConfig == nil {
+				return &convert.TranslationError{Message: "Converse needs enabled tool definitions for tool history"}
+			}
 			block, err := converseBlock(b)
 			if err != nil {
 				return err
@@ -127,6 +150,9 @@ func converseTools(p openai.ChatCompletionNewParams) (*types.ToolConfiguration, 
 				schema = openai.FunctionParameters{"type": "object", "properties": map[string]any{}}
 			}
 			spec := types.ToolSpecification{Name: &f.Name, InputSchema: &types.ToolInputSchemaMemberJson{Value: document.NewLazyDocument(schema)}}
+			if f.Strict.Valid() {
+				spec.Strict = aws.Bool(f.Strict.Value)
+			}
 			if f.Description.Value != "" {
 				spec.Description = aws.String(f.Description.Value)
 			}
@@ -147,7 +173,20 @@ func (c *Connector) converseError(err error) error {
 	if errors.As(err, &validation) {
 		return &inferencegw.ConnectorError{Provider: c.Name(), Code: "INVALID_REQUEST", Underlying: err, ProviderMessage: validation.ErrorMessage(), RequestRejected: true, HTTPStatus: 400}
 	}
-	return &inferencegw.ConnectorError{Provider: c.Name(), Code: "CONVERSE_ERROR", Underlying: err}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	ce := &inferencegw.ConnectorError{Provider: c.Name(), Code: "CONVERSE_ERROR", Underlying: err}
+	var apiErr interface{ ErrorCode() string }
+	if errors.As(err, &apiErr) {
+		switch apiErr.ErrorCode() {
+		case "ThrottlingException", "ModelNotReadyException":
+			ce.Code, ce.Retryable, ce.HTTPStatus = "RATE_LIMITED", true, 429
+		case "ServiceUnavailableException", "InternalServerException", "ModelTimeoutException", "ModelStreamErrorException":
+			ce.Code, ce.Retryable, ce.HTTPStatus = "PROVIDER_ERROR", true, 503
+		}
+	}
+	return ce
 }
 
 func (c *Connector) converse(ctx context.Context, p openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
@@ -155,6 +194,10 @@ func (c *Connector) converse(ctx context.Context, p openai.ChatCompletionNewPara
 	if err != nil {
 		return nil, err
 	}
+	return c.collectConverse(ctx, stream)
+}
+
+func (c *Connector) collectConverse(ctx context.Context, stream <-chan inferencegw.OpenAIStreamResult) (*inferencegw.OpenAIResult, error) {
 	var acc openai.ChatCompletionAccumulator
 	for ev := range stream {
 		if ev.Err != nil {
@@ -168,6 +211,12 @@ func (c *Connector) converse(ctx context.Context, p openai.ChatCompletionNewPara
 			}
 			return nil, c.converseError(errors.New("invalid Converse stream"))
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(acc.Choices) == 0 || acc.Choices[0].FinishReason == "" {
+		return nil, c.converseError(io.ErrUnexpectedEOF)
 	}
 	return &inferencegw.OpenAIResult{Completion: &acc.ChatCompletion}, nil
 }
@@ -186,7 +235,7 @@ func (c *Connector) converseStream(ctx context.Context, p openai.ChatCompletionN
 	go func() {
 		defer close(ch)
 		defer stream.Close()
-		state := converseState{id: "chatcmpl-" + uuid.NewString(), model: p.Model, created: time.Now().Unix(), toolIndex: -1}
+		state := converseState{id: "chatcmpl-" + uuid.NewString(), model: p.Model, created: time.Now().Unix()}
 		for event := range stream.Events() {
 			if chunk := state.chunk(event); chunk != nil {
 				select {
@@ -197,7 +246,7 @@ func (c *Connector) converseStream(ctx context.Context, p openai.ChatCompletionN
 			}
 		}
 		err := stream.Err()
-		if err == nil && !state.finished {
+		if err == nil && (!state.finished || state.invalid) {
 			err = io.ErrUnexpectedEOF
 		}
 		if err != nil {
@@ -211,9 +260,11 @@ func (c *Connector) converseStream(ctx context.Context, p openai.ChatCompletionN
 }
 
 type converseState struct {
-	id, model          string
-	created, toolIndex int64
-	finished           bool
+	id, model   string
+	created     int64
+	toolIndexes map[int32]int64
+	invalid     bool
+	finished    bool
 }
 
 func (s *converseState) chunk(event types.ConverseStreamOutput) *openai.ChatCompletionChunk {
@@ -227,29 +278,34 @@ func (s *converseState) chunk(event types.ConverseStreamOutput) *openai.ChatComp
 		if !ok {
 			return nil
 		}
-		s.toolIndex++
-		choice.Delta.ToolCalls = []openai.ChatCompletionChunkChoiceDeltaToolCall{{Index: s.toolIndex, ID: aws.ToString(tool.Value.ToolUseId), Type: "function", Function: openai.ChatCompletionChunkChoiceDeltaToolCallFunction{Name: aws.ToString(tool.Value.Name)}}}
+		if s.toolIndexes == nil {
+			s.toolIndexes = map[int32]int64{}
+		}
+		block := aws.ToInt32(e.Value.ContentBlockIndex)
+		if _, dup := s.toolIndexes[block]; dup {
+			s.invalid = true
+			return nil
+		}
+		index := int64(len(s.toolIndexes))
+		s.toolIndexes[block] = index
+		choice.Delta.ToolCalls = []openai.ChatCompletionChunkChoiceDeltaToolCall{{Index: index, ID: aws.ToString(tool.Value.ToolUseId), Type: "function", Function: openai.ChatCompletionChunkChoiceDeltaToolCallFunction{Name: aws.ToString(tool.Value.Name)}}}
 	case *types.ConverseStreamOutputMemberContentBlockDelta:
 		switch v := e.Value.Delta.(type) {
 		case *types.ContentBlockDeltaMemberText:
 			choice.Delta.Content = v.Value
 		case *types.ContentBlockDeltaMemberToolUse:
-			choice.Delta.ToolCalls = []openai.ChatCompletionChunkChoiceDeltaToolCall{{Index: s.toolIndex, Function: openai.ChatCompletionChunkChoiceDeltaToolCallFunction{Arguments: aws.ToString(v.Value.Input)}}}
+			index, ok := s.toolIndexes[aws.ToInt32(e.Value.ContentBlockIndex)]
+			if !ok {
+				s.invalid = true
+				return nil
+			}
+			choice.Delta.ToolCalls = []openai.ChatCompletionChunkChoiceDeltaToolCall{{Index: index, Function: openai.ChatCompletionChunkChoiceDeltaToolCallFunction{Arguments: aws.ToString(v.Value.Input)}}}
 		default:
 			return nil
 		}
 	case *types.ConverseStreamOutputMemberMessageStop:
 		s.finished = true
-		switch e.Value.StopReason {
-		case "max_tokens", "model_context_window_exceeded":
-			choice.FinishReason = "length"
-		case "tool_use":
-			choice.FinishReason = "tool_calls"
-		case "content_filtered", "guardrail_intervened":
-			choice.FinishReason = "content_filter"
-		default:
-			choice.FinishReason = "stop"
-		}
+		choice.FinishReason = converseFinish(e.Value.StopReason)
 	case *types.ConverseStreamOutputMemberMetadata:
 		u := e.Value.Usage
 		if u == nil {
@@ -272,4 +328,17 @@ func converseLimit(id string, limit int64) int64 {
 		limit = min(limit, 10000)
 	}
 	return limit
+}
+
+func converseFinish(reason types.StopReason) string {
+	switch reason {
+	case "max_tokens", "model_context_window_exceeded":
+		return "length"
+	case "tool_use":
+		return "tool_calls"
+	case "content_filtered", "guardrail_intervened":
+		return "content_filter"
+	default:
+		return "stop"
+	}
 }
