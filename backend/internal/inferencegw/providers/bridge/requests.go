@@ -235,7 +235,7 @@ func (i *responseInput) text(role, text string) {
 	i.items = append(i.items, responses.ResponseInputItemParamOfMessage(text, responses.EasyInputMessageRole(role)))
 }
 func (i *responseInput) call(id, name, args string) error {
-	if err := i.pending.Add(id, name); err != nil {
+	if err := i.pending.Add(id, name, args); err != nil {
 		return err
 	}
 	i.items = append(i.items, responses.ResponseInputItemParamOfFunctionCall(args, id, name))
@@ -384,11 +384,11 @@ func appendChatAssistant(q *openai.ChatCompletionNewParams, m anthropic.MessageP
 			text.WriteString(b.OfText.Text)
 		case b.OfToolUse != nil:
 			t := b.OfToolUse
-			if err := pending.Add(t.ID, t.Name); err != nil {
-				return err
-			}
 			args, err := toolArgs(t)
 			if err != nil {
+				return err
+			}
+			if err := pending.Add(t.ID, t.Name, args); err != nil {
 				return err
 			}
 			a.ToolCalls = append(a.ToolCalls, openai.ChatCompletionMessageToolCallUnionParam{OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{ID: t.ID, Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{Name: t.Name, Arguments: args}}})

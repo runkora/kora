@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a short-lived local test agent, run one synthetic turn and clean up."""
+"""Create a short-lived local test agent, run two synthetic turns and clean up."""
 
 import argparse
 import json
@@ -35,12 +35,17 @@ def wait_for_marker(run, marker, cursor=0):
         for event in page["events"] or []:
             cursor = event["sequence_no"]
             kind = event["event_type"]
-            if kind == "message_complete" and marker in event["payload"].get(
-                "text", ""
-            ):
+            if kind in ("run_error", "turn_stopped"):
+                raise RuntimeError(f"session returned {kind}")
+            if kind == "message_complete":
+                payload = event["payload"]
+                if payload.get("interrupted"):
+                    raise RuntimeError("interrupted turn")
+                if marker not in (
+                    line.strip() for line in payload.get("text", "").splitlines()
+                ):
+                    raise RuntimeError("marker missing")
                 return cursor
-            if kind == "run_error":
-                raise RuntimeError("session returned a run error")
         if not page["has_more"]:
             time.sleep(2)
     raise TimeoutError("no marker from the session")

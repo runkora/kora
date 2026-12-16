@@ -1,19 +1,25 @@
 package convert
 
 import (
+	"encoding/json"
 	"strings"
 
-	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 )
 
 // PendingCalls tracks outstanding functions during a single stateless
-// translation. Result order is independent of call order.
+// translation. Each result must follow its call. Parallel calls may finish
+// in any order.
 type PendingCalls map[string]bool
 
-func (p PendingCalls) Add(id, name string) error {
+func (p PendingCalls) Add(id, name, arguments string) error {
 	if id == "" || name == "" || p[id] {
 		return &TranslationError{Message: "invalid or duplicate tool call"}
+	}
+	// Validate the original object without converting large integers to float64.
+	args := strings.TrimLeft(arguments, " \t\r\n")
+	if !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) {
+		return &TranslationError{Message: "tool arguments must be a JSON object"}
 	}
 	p[id] = true
 	return nil
@@ -34,27 +40,6 @@ func (p PendingCalls) Complete() error {
 	return nil
 }
 
-func validateChatCalls(messages []openai.ChatCompletionMessageParamUnion) error {
-	pending := PendingCalls{}
-	for _, m := range messages {
-		if m.OfAssistant != nil {
-			for _, call := range m.OfAssistant.ToolCalls {
-				if f := call.OfFunction; f != nil {
-					if err := pending.Add(f.ID, f.Function.Name); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if m.OfTool != nil {
-			if err := pending.Resolve(m.OfTool.ToolCallID); err != nil {
-				return err
-			}
-		}
-	}
-	return pending.Complete()
-}
-
 func validateResponseItems(items []responses.ResponseInputItemUnionParam) error {
 	pending := PendingCalls{}
 	for i := range items {
@@ -63,7 +48,7 @@ func validateResponseItems(items []responses.ResponseInputItemUnionParam) error 
 		switch {
 		case item.OfFunctionCall != nil:
 			f := item.OfFunctionCall
-			err = pending.Add(f.CallID, f.Name)
+			err = pending.Add(f.CallID, f.Name, f.Arguments)
 		case item.OfFunctionCallOutput != nil:
 			f := item.OfFunctionCallOutput
 			if !f.Output.OfString.Valid() && len(f.Output.OfResponseFunctionCallOutputItemArray) == 0 {

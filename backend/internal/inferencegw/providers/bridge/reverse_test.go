@@ -39,6 +39,22 @@ func TestClaudeCodeHistoryViaChat(t *testing.T) {
 	}
 }
 
+func TestPairedChatCallNeedsObjectArguments(t *testing.T) {
+	var p openai.ChatCompletionNewParams
+	if err := json.Unmarshal([]byte(`{"messages":[{"role":"assistant","tool_calls":[{"id":"a","type":"function","function":{"name":"lookup","arguments":"{}"}}]},{"role":"tool","tool_call_id":"a","content":"ok"}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{"", "null", "not-json", "{", "[]", "{} {}"} {
+		p.Messages[0].OfAssistant.ToolCalls[0].OfFunction.Function.Arguments = args
+		if _, err := chatRequest(p); convert.AsTranslationError(err) == nil {
+			t.Errorf("Responses accepted %q", args)
+		}
+		if _, err := convert.OpenAIParamsToAnthropicParams(p); convert.AsTranslationError(err) == nil {
+			t.Errorf("Messages accepted %q", args)
+		}
+	}
+}
+
 func TestChatRequestRejectsUnpairedTool(t *testing.T) {
 	var p openai.ChatCompletionNewParams
 	if err := json.Unmarshal([]byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"type":"function","id":"a","function":{"name":"f","arguments":"{}"}}]}]}`), &p); err != nil {

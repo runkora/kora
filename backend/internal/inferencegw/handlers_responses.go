@@ -464,7 +464,6 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	// a "role" but no "type" (the ai-sdk/OpenCode "easy input message" shape).
 	// Without this, the SDK's discriminator can't classify the item and drops
 	// the entire input array rather than just that element — see sanitizeInputItems.
-
 	bodyBytes = sanitizeInputItems(bodyBytes)
 
 	var env responsesEnvelope
