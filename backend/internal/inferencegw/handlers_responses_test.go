@@ -394,7 +394,9 @@ func TestCountRawInputItems(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := countRawInputItems([]byte(tc.body))
+			var env responsesEnvelope
+			_ = json.Unmarshal([]byte(tc.body), &env)
+			got := env.rawInputCount
 			if got != tc.want {
 				t.Errorf("countRawInputItems(%s) = %d, want %d", tc.body, got, tc.want)
 			}
@@ -903,5 +905,22 @@ func TestDetachedLossSnapshot(t *testing.T) {
 	})(w, req)
 	if w.Code != 200 {
 		t.Fatalf("status %d", w.Code)
+	}
+}
+
+func TestCodexReplayKeepsAssistantOutput(t *testing.T) {
+	for _, extra := range []string{"", `"id":"msg_1","status":"completed",`} {
+		raw := []byte(`{"model":"test","input":[{"type":"message","role":"assistant",` + extra + `"phase":"final_answer","content":[{"type":"output_text","text":"hello"},{"type":"refusal","refusal":"world"}]}]}`)
+		var env responsesEnvelope
+		if err := json.Unmarshal(raw, &env); err != nil {
+			t.Fatal(err)
+		}
+		m := env.Params.Input.OfInputItemList[0].OfOutputMessage
+		if m == nil || m.Phase != "final_answer" || len(m.Content) != 2 || m.Content[0].OfOutputText.Text != "hello" || m.Content[1].OfRefusal.Refusal != "world" {
+			t.Fatalf("lost assistant content: %+v", m)
+		}
+		if extra != "" && m.ID != "msg_1" {
+			t.Fatal("lost message id")
+		}
 	}
 }
