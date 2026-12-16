@@ -43,3 +43,11 @@ Support the three native paths and six translations in both response modes. Pres
 ## Non-Goals and Rollout
 
 No legacy text completions endpoint, emulation of hosted tools or cross-provider conversation storage. Embeddings and decisions keep their own routes. Start with compatible endpoints and enable managed routes only after checking their model dispatch. Roll back by withdrawing the new dialect and routing together.
+
+## Deployment metadata and reliability
+
+A harness needs the limits of the deployment it can actually reach. A context window, a maximum input and a maximum generation are independent claims. Keep unknown fields absent. A virtual model with fallbacks should advertise only what each eligible route can support. Admins need the evidence behind each field and a way to describe private deployments.
+
+For the next increments, expose translation losses without recording content. Distinguish malformed input from a limitation of a particular target. Bound attempts and stalled streams, retain the original identity and model policy, and prevent replay after output. Exercise these rules with deterministic fault injection and a repeatable live harness suite.
+
+Track time to first output, end to end latency and cancellation under concurrency. Keep metric dimensions bounded. Test long histories, parallel tools and partial failures. For spending guarantees, separately validate reservation, settlement and expiry against concurrent requests, including unknown prices and provider disconnects. The existing soft budget semantics remain in effect until that change is rolled out.

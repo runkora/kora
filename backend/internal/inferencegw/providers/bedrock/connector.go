@@ -230,6 +230,10 @@ func (c *Connector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel
 	// routable profile-prefixed form (e.g. "us.moonshotai.kimi-k2.5"). Build a
 	// set of stripped IDs already present, then only append Mantle models whose
 	// bare ID is genuinely absent.
+	mantleLimits := make(map[string]inferencegw.TokenLimits, len(mantleModels))
+	for _, m := range mantleModels {
+		mantleLimits[m.ModelID] = m.PublishedLimits
+	}
 	strippedSeen := make(map[string]bool, len(models))
 	for _, m := range models {
 		strippedSeen[stripRegionPrefix(m.ModelID)] = true
@@ -254,6 +258,12 @@ func (c *Connector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel
 			registry[m.ModelID] = backendMantle
 		}
 	}
+	for i := range models {
+		m := &models[i]
+		m.PublishedLimits = mantleLimits[m.ModelID]
+		m.MetadataKeys = metadataKeys(m.ModelID, c.region, registry[m.ModelID])
+		m.DocumentedLimits = novaLimits(m.ModelID)
+	}
 	c.modelRegistry.Store(&registry)
 
 	return models, nil
@@ -270,7 +280,9 @@ func (c *Connector) listMantleModels(ctx context.Context) ([]inferencegw.Provide
 	for iter.Next() {
 		id := iter.Current().ID
 		ids[id] = true
-		models = append(models, buildProviderModel(id, "", nil, nil, c.providerName))
+		m := buildProviderModel(id, "", nil, nil, c.providerName)
+		m.PublishedLimits = inferencegw.ListedLimits(iter.Current().RawJSON())
+		models = append(models, m)
 	}
 	if err := iter.Err(); err != nil {
 		c.logger.Warn(ctx, "bedrock: list mantle models skipped",
@@ -466,4 +478,27 @@ func (c *Connector) messageService(id string) *anthropic.MessageService {
 		return c.mantleMessages
 	}
 	return &c.anthropicClient.Messages
+}
+
+func metadataKeys(model, region string, backend backendID) []string {
+	switch backend {
+	case backendMantle, backendMantleMessages, backendMantleOpenAIV1:
+		if !strings.HasPrefix(model, "global.") {
+			id := mantleModelID(model)
+			return []string{"bedrock_mantle/" + region + "/" + id, "bedrock_mantle/" + id}
+		}
+	}
+	return []string{"bedrock/" + region + "/" + model, model}
+}
+
+// Amazon Nova model specifications. These limits apply to the listed v1
+// revisions only. https://docs.aws.amazon.com/nova/latest/userguide/what-is-nova.html
+func novaLimits(model string) inferencegw.TokenLimits {
+	switch stripRegionPrefix(model) {
+	case "amazon.nova-micro-v1:0":
+		return inferencegw.TokenLimits{Context: 128000, Output: 10000}
+	case "amazon.nova-lite-v1:0", "amazon.nova-pro-v1:0":
+		return inferencegw.TokenLimits{Context: 300000, Output: 10000}
+	}
+	return inferencegw.TokenLimits{}
 }

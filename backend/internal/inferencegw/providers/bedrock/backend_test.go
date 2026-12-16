@@ -185,3 +185,20 @@ func TestGlobalProfileBridgesChatViaRuntimeResponses(t *testing.T) {
 		t.Fatalf("response %v, err %v", r, err)
 	}
 }
+
+func TestMetadataKeysRespectTransport(t *testing.T) {
+	for _, tc := range []struct {
+		id      string
+		backend backendID
+		want    string
+	}{
+		{"eu.anthropic.claude-haiku-5-5", backendAnthropic, "eu.anthropic.claude-haiku-5-5"},
+		{"global.openai.gpt-5.4", backendMantleOpenAIV1, "global.openai.gpt-5.4"},
+		{"openai.gpt-oss-20b-1:0", backendMantle, "bedrock_mantle/openai.gpt-oss-20b"},
+	} {
+		keys := metadataKeys(tc.id, "eu-west-1", tc.backend)
+		if keys[1] != tc.want {
+			t.Errorf("%s: %v", tc.id, keys)
+		}
+	}
+}

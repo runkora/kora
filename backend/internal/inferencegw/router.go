@@ -56,6 +56,7 @@ type RouteTarget struct {
 // targets. The service layer tries targets in order, retrying within each target
 // up to MaxAttemptsPerTarget times, bounded by MaxTotalAttempts overall.
 type RoutingEngine struct {
+	metadata modelMetadata
 	// providers is swapped whole when providers reload. A request keeps the
 	// connector it resolved; a reload never interrupts it.
 	providers            atomic.Pointer[providerSet]

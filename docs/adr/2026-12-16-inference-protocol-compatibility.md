@@ -46,3 +46,25 @@ For global profiles use Runtime, preserving the full ID. Existing US-prefixed an
 ## Validation
 
 The [local cluster audit](../architecture/inference-gateway-audit-2026-12-16.md) records coverage, losses and unresolved provider behavior. The three request APIs are Messages, Chat Completions and Responses. No legacy text completions endpoint is implied.
+
+## Deployment metadata decision
+
+### Context and options
+
+Model IDs can be tenant-defined deployment names. Pricing lookups strip versions and sometimes fall back across clouds. Reusing those lookups for capabilities risks assigning a different deployment's limits. Probing a context ceiling by submitting long prompts incurs charges, can be affected by truncation and cannot establish a precise ceiling. A successful call is evidence of availability only.
+
+### Decision
+
+Keep capability evidence alongside discovery. Read explicit limits from provider listings. Allow exact provider and model settings for private deployments. Use reviewed provider specifications for fixed versioned models. Reuse the background pricing download for advisory LiteLLM fields, keyed by exact model and transport. Keep a separate dated snapshot of models.dev context estimates. Review numeric changes in version control. Only expose community data on the provider catalog. Do not contact another service on an inference request, infer a combined window from an input cap, add token caps together or guess a deployment's base model. Track source per field. Omit unknowns and keep unverified estimates separate from guaranteed limits. A disabled route must have no influence on an advertised limit. The virtual model exposes the common minimum across all eligible targets.
+
+The metadata changes **how it connects**. Metadata grants no access, creates no routes and receives no credentials or prompts. The requesting identity, delegation, OPA checks and enabled route set remain authoritative.
+
+### Consequences
+
+Provider-specific fields may be sparse. An empty or failed refresh must not erase the last successful in-process catalog. Community estimates expire and cannot increase a provider limit or cause a request to be rejected. Model aliases and Azure deployments need explicit settings when their identity cannot be established.
+
+## Reliability and verification decision
+
+Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
+
+Use opt-in, bounded live checks with synthetic data alongside offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on hard budget reservations, persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
