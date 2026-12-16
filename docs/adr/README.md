@@ -120,7 +120,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Agent Identity & Policy Provisioning](2026-05-11-agent-identity-and-policy-provisioning.md) — `Accepted (Amended 2026-09-29)` · 2026-05-11
 - [Agent Portal & Chat UI](2026-05-11-agent-portal-and-chat-ui.md) — `Accepted` · 2026-05-11
 - [Sandbox Provisioning and Shell Proxy](2026-05-11-sandbox-provisioning-and-shell-proxy.md) — `Accepted` · 2026-05-11
-- [Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md) — `Accepted (Amended 2026-10-31, 2026-12-08)` · 2026-09-18
+- [Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md) — `Accepted (Amended 2026-10-31, 2026-12-08, 2026-12-15)` · 2026-09-18
 - [Telemetry Collector as a Declared Platform Destination](2026-09-18-telemetry-collector-platform-destination.md) — `Accepted` · 2026-09-18
 - [One Trace per Agent Run](2026-10-31-one-trace-per-run.md) — `Accepted (Amended 2026-11-01)` · 2026-10-31
 - [Agent Attribution on Model and Harness Spans](2026-11-03-agent-attribution-on-spans.md) — `Accepted` · 2026-11-03
@@ -163,6 +163,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
+- [Skill and Bundle Usage](2026-12-14-skill-usage.md) — `Accepted` · 2026-12-14
 
 ### MCP / Tool Gateway
 
@@ -327,7 +328,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-09-16 | [First-Class Customisation Points for Provisioned Agent Workloads](2026-09-16-first-class-workload-placement.md) | Accepted (Amended 2026-10-29) | — |
 | 2026-09-17 | [Tenant MCP Servers as a Recognised Workload Class](2026-09-17-mcp-workload-class.md) | Proposed | — |
 | 2026-09-18 | [Authenticated Sandbox Exec and Runner Isolation Parity](2026-09-18-sandbox-exec-trust-boundary.md) | Accepted (Amended 2026-10-31: Amendment 1 Accepted) | — |
-| 2026-09-18 | [Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md) | Accepted (Amended 2026-10-31, 2026-12-08) | — |
+| 2026-09-18 | [Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md) | Accepted (Amended 2026-10-31, 2026-12-08, 2026-12-15) | — |
 | 2026-09-18 | [Telemetry Collector as a Declared Platform Destination](2026-09-18-telemetry-collector-platform-destination.md) | Accepted | — |
 | 2026-09-28 | [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) | Accepted | — |
 | 2026-09-29 | [GitHub GraphQL Authorised by the Granular Actions of Selected Fields](2026-09-29-github-graphql-field-classification.md) | Superseded by [github-connector-route-coverage](2026-11-15-github-connector-route-coverage.md) | — |
@@ -390,4 +391,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-09 | [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md) | Accepted | — |
 | 2026-12-09 | [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
+| 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

@@ -426,9 +426,22 @@ function SkillRow({ s }: { s: RunSkillView }) {
     <Stack direction="horizontal" align="start" gap="snug">
       {s.commit ? <Stack shrink style={{ width: 14 }} /> : <NotDeliveredMark />}
       <Stack grow minWidth="none" gap="tight">
-        <Text size="supporting" truncate>
-          {s.name}
-        </Text>
+        <Stack direction="horizontal" align="center" justify="between" gap="snug">
+          <Text size="supporting" truncate>
+            {s.name}
+          </Text>
+          {s.commit && s.invocations !== undefined && (
+            <Stack shrink={false}>
+              <Text size="caption" color={s.invocations ? 'foreground' : 'muted'}>
+                {s.invocations === null
+                  ? 'Untracked'
+                  : s.invocations === 0
+                    ? 'No use recorded'
+                    : countOf(s.invocations, 'invocation', 'invocations')}
+              </Text>
+            </Stack>
+          )}
+        </Stack>
         <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
           <Stack shrink={false}>
             <MarketplaceBadge name={s.marketplace} />

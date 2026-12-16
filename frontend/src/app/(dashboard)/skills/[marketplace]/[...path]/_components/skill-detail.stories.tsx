@@ -1,6 +1,7 @@
 /** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page in each of its states, at 1440 and 940 wide,
  * loading files and writing bundles through the mocked BFF. */
 
+import { skillUsageResponse } from './skill-usage-story-fixtures';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
 import type { MockRequest } from '@runkora/storybook/mock-api';
@@ -53,6 +54,7 @@ const meta: Meta<typeof SkillDetail> = {
   },
   decorators: [
     bundlesPage({
+      'GET /api/agents/runs/skill-usage': skillUsageResponse,
       'GET /api/skills/file': ({ url }: MockRequest) =>
         pdfFile(url.searchParams.get('file') ?? '', [FAILING_FILE]),
       'PUT /api/preferences': {},
@@ -121,5 +123,11 @@ export const SelectedMarkdownFile: Story = {
 export const FileFailsToLoad: Story = {
   play: async ({ canvasElement }) => {
     await openFile(canvasElement, 'scripts', /fill_fillable_fields\.py/);
+  },
+};
+
+export const Usage: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('tab', { name: /Usage/ }));
   },
 };

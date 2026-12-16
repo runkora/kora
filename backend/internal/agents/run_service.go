@@ -488,8 +488,8 @@ func (s *RunService) GetRun(ctx context.Context, id string) (*Run, error) {
 	return run, nil
 }
 
-// GetRunWithUsage is GetRun plus the run's inference usage. Existence checks
-// use GetRun so they skip the usage query and its failure mode.
+// GetRunWithUsage adds inference totals and skill loads to an authorized run.
+// Existence checks use GetRun to skip the usage queries.
 func (s *RunService) GetRunWithUsage(ctx context.Context, id string) (*Run, error) {
 	run, err := s.GetRun(ctx, id)
 	if err != nil {
@@ -501,6 +501,12 @@ func (s *RunService) GetRunWithUsage(ctx context.Context, id string) (*Run, erro
 		return nil, fmt.Errorf("get run usage: %w", err)
 	}
 	run.Usage = usage[run.ID]
+	if len(run.Skills) != 0 {
+		run.Skills, err = s.repo.RunSkillsWithUsage(ctx, run.TenantID, run.ID)
+		if err != nil {
+			return nil, fmt.Errorf("get run skill usage: %w", err)
+		}
+	}
 	return run, nil
 }
 

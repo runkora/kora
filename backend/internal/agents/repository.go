@@ -49,6 +49,9 @@ type RunRepository interface {
 	// RunUsageTotals returns the inference totals of the given runs in one
 	// query, keyed by run id. A run with no usage rows is absent from the map.
 	RunUsageTotals(ctx context.Context, tenantID string, runIDs []string) (map[string]RunUsage, error)
+	// ReadSkillUsage restricts totals and breakdowns to the tenant and scope.
+	// History filters and paging apply only to the matching runs.
+	ReadSkillUsage(ctx context.Context, tenantID string, scope RunScope, q SkillUsageQuery) (SkillUsage, error)
 	// CountRunOutcomes counts the completed and failed runs in scope that
 	// finished in [from, to).
 	CountRunOutcomes(ctx context.Context, tenantID string, scope RunScope, from, to time.Time) (RunOutcomes, error)
@@ -78,8 +81,11 @@ type RunRepository interface {
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
 	// InitRunAgentConfig records the digest of the agent config a start attempt sends, when none is set.
 	InitRunAgentConfig(ctx context.Context, runID, digest string) error
-	// SetRunAgentConfig replaces the digest and the skills with those of the session a start attempt created.
+	// SetRunAgentConfig replaces the digest and skills with the session's snapshot.
+	// A retry after the first recorded skill load leaves the snapshot unchanged.
 	SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error
+	// RunSkillsWithUsage adds observed loads to the run's skill snapshot for the run detail.
+	RunSkillsWithUsage(ctx context.Context, tenantID, runID string) (json.RawMessage, error)
 	// TerminateRun ends a live run as terminated and marks the run deleted. It returns the run.
 	TerminateRun(ctx context.Context, id string) (*Run, error)
 	// CancelRunsByAgentType moves every unfinished run of an agent type to a terminal state and

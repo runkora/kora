@@ -329,3 +329,44 @@ export const LinkedSources: StoryObj = (() => {
     ),
   };
 })();
+
+const usageExamples = [
+  { label: 'Invoked', usage: [1, 2, 0] },
+  { label: 'Skipped delivery', usage: [0, 0], skipped: true },
+  { label: 'Untracked', usage: [] },
+].map(({ label, usage, skipped }, i) => {
+  const snapshot = runSkills(
+    [REVIEW],
+    undefined,
+    skipped ? { 'skills/test-driven-development': 'too_large' } : {},
+  );
+  snapshot.skills.forEach((skill, k) => {
+    skill.invocations = usage[k];
+  });
+  return { label, run: withSkills('usage-' + i, snapshot) };
+});
+
+export const SkillUsage: StoryObj = {
+  decorators: runStory(usageExamples.map((s) => s.run)),
+  render: () => (
+    <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+      <Stack direction="horizontal" gap="loose" wrap>
+        {usageExamples.map(({ label, run }) => (
+          <Stack key={label} gap="snug">
+            <Heading variant="subsection">{label}</Heading>
+            <RunProvider slug="code-reviewer" runId={run.body.data.id}>
+              <Rail />
+            </RunProvider>
+          </Stack>
+        ))}
+      </Stack>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const { label } of usageExamples) {
+      const section = within(canvasElement).getByRole('heading', { name: label }).parentElement!;
+      const button = await within(section).findByRole('button', { name: /Code review kit/ });
+      if (button.getAttribute('aria-expanded') === 'false') await userEvent.click(button);
+    }
+  },
+};

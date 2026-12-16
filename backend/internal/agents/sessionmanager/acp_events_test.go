@@ -231,7 +231,7 @@ func TestACPEvents_CancelClosesRunningCalls(t *testing.T) {
 	tr.endTurn(acp.StopReasonCancelled, nil)
 	update("c1", &completed)
 	wantTypes(t, out, EventTypeToolUse, EventTypeToolUse, EventTypeToolResult, EventTypeTurnStopped, EventTypeMessageStop)
-	if _, ok := tr.tools["c2"]; ok || len(tr.tools) != 1 {
+	if _, ok := tr.tools[acpCallKey{id: "c2"}]; ok || len(tr.tools) != 1 {
 		t.Errorf("tools = %v, want only the cut-off c1", tr.tools)
 	}
 	tr.endTurn(acp.StopReasonEndTurn, nil)
