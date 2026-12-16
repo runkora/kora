@@ -1011,6 +1011,7 @@ func TestPlatformForbiddenNamesTheResource(t *testing.T) {
 		{"events.list", "You do not have access to platform events."},
 		{"skills.marketplaces.list", "You do not have access to skills."},
 		{"skills.list", "You do not have access to skills."},
+		{"skills.bundles.list", "You do not have access to skill bundles."},
 	}
 	for _, tc := range cases {
 		t.Run(tc.tool, func(t *testing.T) {
@@ -1727,7 +1728,7 @@ func TestSkillBundleToolsForbiddenNamesTheResource(t *testing.T) {
 		if result["isError"] != true || len(content) != 1 {
 			t.Fatalf("%s: result = %v, want one error content", tc.tool, result)
 		}
-		if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skills." {
+		if text, _ := content[0].(map[string]any)["text"].(string); text != "You do not have access to skill bundles." {
 			t.Errorf("%s: text = %q", tc.tool, text)
 		}
 	}

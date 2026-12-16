@@ -37,6 +37,7 @@ Backends are MCP servers declared as `MCPServer` custom resources. The operator 
 
 `kora-mcp` reads skill Marketplaces and skills from `skills-service`, and manages skill bundles there:
 
+- Every skills tool forwards the caller's token, and `skills-service` checks the scope: the read tools need `skills:read`.
 - `skills.marketplaces.list` lists the tenant's Marketplaces.
 - `skills.list` lists skills across Marketplaces, filtered by `marketplace` or `search` and paged with `offset` and `limit` (default 10, at most 20, below the 100 `skills-service` allows so a page stays under the response cap).
 - `skills.get` returns one skill's metadata, its SKILL.md and the list of its supporting files. It refuses empty, `.` and `..` path segments.

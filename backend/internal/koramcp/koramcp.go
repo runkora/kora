@@ -131,6 +131,7 @@ var accessNouns = map[string]string{
 	"integrations.":            "integrations",
 	"analytics.":               "usage analytics",
 	"skills.":                  "skills",
+	"skills.bundles.":          "skill bundles",
 }
 
 // noAccess is the tool result for a platform 403: a plain sentence naming the
