@@ -1502,6 +1502,7 @@ func TestSkillToolsForwardMethodPathAndQuery(t *testing.T) {
 		{"skills.list", map[string]any{}, "/v1/marketplaces/skills", url.Values{}},
 		{"skills.list", map[string]any{"marketplace": "team-skills", "search": "pdf", "offset": 20, "limit": 5},
 			"/v1/marketplaces/skills", url.Values{"marketplace": {"team-skills"}, "search": {"pdf"}, "offset": {"20"}, "limit": {"5"}}},
+		{"skills.list", map[string]any{"limit": 100}, "/v1/marketplaces/skills", url.Values{"limit": {"20"}}},
 		{"skills.get", map[string]any{"marketplace": "team-skills", "path": "skills/pdf"},
 			"/v1/marketplaces/team-skills/skills/skills/pdf", url.Values{}},
 	}

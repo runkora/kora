@@ -24,7 +24,7 @@ func registerSkillTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 	addTool(srv, "skills.list",
 		"List skills across the tenant's Marketplaces, one page at a time. It returns each skill's path, name, "+
 			"title, description, tags and tools, with the total. Narrow it with marketplace (a slug from "+
-			"skills.marketplaces.list) or search; page with offset and limit (default 10, at most 100). "+
+			"skills.marketplaces.list) or search; page with offset and limit (default 10, at most 20). "+
 			"Read a skill's SKILL.md with skills.get.",
 		func(ctx context.Context, a skillsListArgs) (*sdk.CallToolResult, error) {
 			q := url.Values{}
@@ -38,7 +38,7 @@ func registerSkillTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 				q.Set("offset", strconv.Itoa(a.Offset))
 			}
 			if a.Limit != 0 {
-				q.Set("limit", strconv.Itoa(a.Limit))
+				q.Set("limit", strconv.Itoa(min(a.Limit, maxSkillLimit)))
 			}
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Skills, "/v1/marketplaces/skills", q))
 		})
@@ -71,11 +71,15 @@ func skillGetRoute(a skillsGetArgs) (string, []string, error) {
 	return tmpl, params, nil
 }
 
+// maxSkillLimit keeps a skills.list page under the response cap. skills-service
+// allows 100 skills a page, and a full page of real descriptions would be cut.
+const maxSkillLimit = 20
+
 type skillsListArgs struct {
 	Marketplace string `json:"marketplace,omitempty" jsonschema:"only skills of this Marketplace slug (optional, see skills.marketplaces.list)"`
 	Search      string `json:"search,omitempty" jsonschema:"only skills matching this text (optional)"`
 	Offset      int    `json:"offset,omitempty" jsonschema:"skills to skip (optional, default 0)"`
-	Limit       int    `json:"limit,omitempty" jsonschema:"skills per page (optional, default 10, at most 100)"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"skills per page (optional, default 10, at most 20)"`
 }
 
 type skillsGetArgs struct {
