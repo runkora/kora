@@ -4,26 +4,28 @@
 import argparse
 import json
 import ssl
+import sys
 import time
-import urllib.request
 import uuid
-from pathlib import Path
+
+from probe import open_local
 
 
 def api(endpoint, data=None, *, delete=False):
-    token = json.loads(Path("/tmp/kora_credentials.json").read_text())["access_token"]
-    req = urllib.request.Request(
-        "https://api.local.runkora.io/api/v1/" + endpoint,
-        json.dumps(data).encode() if data else None,
-        {
-            "Authorization": "Bearer " + token,
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-        },
-        method="DELETE" if delete else ("POST" if data else "GET"),
-    )
-    with urllib.request.urlopen(req, context=tls, timeout=35) as response:
+    method = "DELETE" if delete else None
+    with open_local("/api/v1/" + endpoint, data, tls, method=method) as response:
         return json.loads(response.read() or b"null")
+
+
+def cleanup(endpoint):
+    # Preserve an earlier failure while attempting both deletions.
+    failed = sys.exc_info()[0] is not None
+    try:
+        api(endpoint, delete=True)
+    except Exception as exc:
+        print(f"cleanup failed for {endpoint} ({type(exc).__name__})", file=sys.stderr)
+        if not failed:
+            raise
 
 
 def wait_for_marker(run):
@@ -78,9 +80,9 @@ def check(options):
             wait_for_marker(run_id)
             print("session returned marker", flush=True)
         finally:
-            api("runs/" + run_id, delete=True)
+            cleanup("runs/" + run_id)
     finally:
-        api("agent-types/" + agent_id, delete=True)
+        cleanup("agent-types/" + agent_id)
 
 
 if __name__ == "__main__":
