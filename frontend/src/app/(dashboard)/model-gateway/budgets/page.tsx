@@ -1,8 +1,6 @@
 // RSC — fetches per-principal budget status, roles, grants, and the tenant
 // user list (for principal display names) server-side.
-// Requires platform:budgets:read. Grant budget and tenant cap edits require
-// platform:budgets:write; role budget edits save through the role upsert, which
-// requires platform:roles:write. The role and grant tabs load on their own.
+// Budget writes use platform:budgets:write. Grant and role lists load independently.
 
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { isDeclared } from '@runkora/lib/declarative';
@@ -13,7 +11,13 @@ import { fetchRoles, fetchGrants, fetchTenantBudget } from '../../policy/_servic
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../_types';
 import { BudgetsShell } from './_components/budgets-shell';
 
-export default async function BudgetsPage() {
+const GRANT_LIMIT = 500;
+
+export default async function BudgetsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ grantPage?: string }>;
+}) {
   const session = await getSession();
 
   if (!isSessionValid(session)) {
@@ -28,11 +32,17 @@ export default async function BudgetsPage() {
     );
   }
 
+  const { grantPage } = await searchParams;
+  const requested = Number(grantPage);
+  const page =
+    Number.isSafeInteger(requested * GRANT_LIMIT) && Number.isInteger(requested) && requested > 0
+      ? requested
+      : 1;
   const [principalsResult, rolesResult, grantsResult, usersResult, tenantBudgetResult] =
     await Promise.all([
       fetchBudgetPrincipalsFromGateway(session.accessToken),
       fetchRoles(session.accessToken, session.tenantId),
-      fetchGrants(session.accessToken, session.tenantId, 1, 500),
+      fetchGrants(session.accessToken, session.tenantId, page, GRANT_LIMIT),
       fetchAllTenantUsers(session.accessToken),
       fetchTenantBudget(session.accessToken, session.tenantId),
     ]);
@@ -64,6 +74,10 @@ export default async function BudgetsPage() {
       principals={principals}
       roles={rolesResult.ok ? (rolesResult.data.roles ?? []) : []}
       grants={grantsResult.ok ? (grantsResult.data.grants ?? []) : []}
+      grantPage={
+        grantsResult.ok ? { page, limit: GRANT_LIMIT, total: grantsResult.data.total } : undefined
+      }
+      openGrants={grantPage !== undefined}
       identities={identities}
       initialError={principalsResult.ok ? null : principalsResult.message}
       rolesError={rolesResult.ok ? null : loadErrorMessage(rolesResult.status, 'roles')}

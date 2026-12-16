@@ -1,0 +1,41 @@
+# Console settings
+
+**Status:** In Review
+**Created:** 2026-12-17
+**Last Updated:** 2026-12-17
+**Owner:** Console
+**Stakeholders:** Agent builders, tenant administrators, auditors and inference administrators
+
+## Executive summary
+
+Give settings their own navigation. People configure agents in context and visit Settings when they need to review personal information, administer access or diagnose policy. Spend management belongs in Model Gateway.
+
+## Problem statement
+
+The [IA audit](../architecture/policy-ia-audit-2026-12-16.md) found that administrators see six policy links alongside everyday work. A person granting access encounters budget setup even when someone else controls spend. We have evidence of confusing denials but no visit-frequency data. Treat infrequent admin work as a hypothesis.
+
+## Goals and objectives
+
+- Keep operational navigation focused and make it easy to return to work.
+- Separate personal information, access administration and technical diagnostics.
+- Keep existing links working and preserve independent read and write permissions.
+- Leave enforcement, credentials, identity, resource ownership and spend resolution unchanged. No new member directory, entitlement model, billing page or historical replay.
+
+## User stories and acceptance criteria
+
+- As a member, I can open Settings on desktop and mobile, find my profile, linked accounts and permissions, and return to my previous page. I see no empty admin sections.
+- As an access reviewer, I can inspect direct grants, roles and scope checks where authorised. I know when a result excludes role access. A roles-only reader can open Roles directly.
+- As a platform operator, I can reach bundle status, scope reference and routes from Settings. A bookmark opens the same tool.
+- As a spend owner, I manage limits in Model Gateway. Changes to role scopes leave existing limits intact. A new access assignment has no newly specified spend limit.
+
+## Proposed solution
+
+Use a single Settings entry and replace the console navigation while inside Settings. Keep the current profile together. Group access work separately from read-only diagnostic tools. Keep resource-specific configuration with the resource and change history in Events.
+
+## Validation and rollout
+
+Compare first clicks, wrong turns and completion in a tenant with separate access and spend admins. Test a member, a roles-only reader, a grants reader and a full admin, including a narrow screen. Verify bookmarked URLs and returning to a filtered view. Require no budget fields in access edits and no loss of existing limits. Check onboarding with a required first-use cap before rollout. Tenants relying on a combined write must keep using the existing API or declared configuration until that workflow is resolved.
+
+## Risks and open questions
+
+Discoverability may suffer if Settings is hidden in a menu. Check first use without prompting. Revocation still removes any limit attached to the deleted record. Review how to communicate that consequence without exposing spending details. Existing policy and budget APIs remain available. Reverting the console changes restores previous navigation without data migration.

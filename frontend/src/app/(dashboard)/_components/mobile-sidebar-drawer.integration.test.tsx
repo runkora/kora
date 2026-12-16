@@ -53,6 +53,16 @@ async function openDrawer(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('MobileSidebarDrawer', () => {
+  it('opens settings from the pinned footer and closes the drawer', async () => {
+    const user = userEvent.setup();
+    renderDrawer();
+    await openDrawer(user);
+    const settings = screen.getByRole('link', { name: 'Settings' });
+    expect(settings).toHaveAttribute('href', '/settings');
+    await user.click(settings);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('renders no drawer content while closed', () => {
     renderDrawer();
     expect(screen.queryByRole('button', { name: 'Close navigation' })).not.toBeInTheDocument();

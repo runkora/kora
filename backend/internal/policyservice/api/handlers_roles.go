@@ -86,7 +86,7 @@ func validateRole(role string, scopes []string) *platformapi.APIError {
 	return nil
 }
 
-// roleBudgetFromRequest validates a role budget body. nil clears the budget.
+// roleBudgetFromRequest validates a role budget body. A nil budget is preserved on upsert and cleared on budget PATCH.
 func roleBudgetFromRequest(req *budgetAssignmentRequest) (*roles.BudgetAssignment, *platformapi.APIError) {
 	if req == nil {
 		return nil, nil
@@ -134,7 +134,9 @@ func (c *Controller) refuseRoleWrite(ctx context.Context, w http.ResponseWriter,
 // the caller holds platform:budgets:write. A write that keeps the stored budget
 // needs only platform:roles:write. It writes the error response otherwise.
 func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string, budget *roles.BudgetAssignment) bool {
-	if claims.Kora.PrincipalType == token.PrincipalTypeSystem {
+	// Upsert preserves the current budget atomically when none is supplied.
+	// Only the separately authorized budget PATCH can clear it.
+	if budget == nil || claims.Kora.PrincipalType == token.PrincipalTypeSystem {
 		return true
 	}
 	var stored *roles.BudgetAssignment

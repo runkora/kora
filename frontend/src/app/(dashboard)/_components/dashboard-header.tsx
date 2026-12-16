@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Badge, Button, Icon, Show, Stack, Text } from '@runkora/hades';
 import { APP_ROUTES } from '@runkora/lib/routing';
+import { SETTINGS_GROUPS, inSettings } from '../_utils';
 import { ThemeToggle } from './theme-toggle';
 import { useSidebarState } from './sidebar-state';
 
@@ -20,7 +21,6 @@ interface SectionHeader {
 const SECTIONS: Record<string, SectionHeader> = {
   runs: { title: 'Runs' },
   agents: { title: 'Agents' },
-  policy: { title: 'Policy' },
   'model-gateway': { title: 'Model Gateway' },
   // A server's detail page sits under the Integrations page's MCP servers tab.
   'mcp-gateway': { title: 'MCP servers', href: APP_ROUTES.integrations.tab('mcp-servers') },
@@ -36,9 +36,14 @@ export function DashboardHeader() {
   const segments = pathname.split('/').filter(Boolean);
   const section = segments[0] ?? '';
   // A section with no SECTIONS entry falls back to a plain title; header.title is not optional-chained.
-  const header = SECTIONS[section] ?? { title: 'Dashboard' };
-  const isDetail = segments.length > 1;
-  const detailLabel = segments[segments.length - 1];
+  const settings = inSettings(pathname);
+  const header: SectionHeader = settings
+    ? { title: 'Settings' }
+    : (SECTIONS[section] ?? { title: 'Dashboard' });
+  const detailLabel = settings
+    ? SETTINGS_GROUPS.flatMap((group) => group.items).find((item) => item.href === pathname)?.label
+    : segments[segments.length - 1];
+  const isDetail = settings ? Boolean(detailLabel) : segments.length > 1;
 
   return (
     <Stack

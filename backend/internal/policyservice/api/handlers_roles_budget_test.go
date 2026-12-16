@@ -65,7 +65,7 @@ func TestRoleBudgetChangeAllowed(t *testing.T) {
 	}{
 		{"unchanged budget needs only roles write", &roles.BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}, false, true},
 		{"changed budget without budgets write", &roles.BudgetAssignment{LimitUSD: 500, ResetCadence: "monthly"}, false, false},
-		{"cleared budget without budgets write", nil, false, false},
+		{"scope-only upsert preserves the stored budget without budgets write", nil, false, true},
 		{"changed budget with budgets write", &roles.BudgetAssignment{LimitUSD: 500, ResetCadence: "monthly"}, true, true},
 	}
 	for _, tc := range cases {

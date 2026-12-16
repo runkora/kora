@@ -67,7 +67,7 @@ var ErrRoleTaken = errors.New("role is held by another item")
 // Repository defines the role→scope storage contract.
 type Repository interface {
 	// Upsert creates or replaces the scope mapping for a role within a tenant.
-	// If the role already exists, its scopes are replaced in full.
+	// If the role already exists, its scopes are replaced in full and a nil budget keeps the stored limit.
 	Upsert(ctx context.Context, entry *RoleEntry) error
 
 	// UpdateBudget sets or clears a role's budget and leaves its scopes alone.
@@ -156,6 +156,7 @@ func (r *postgresRepository) Upsert(ctx context.Context, entry *RoleEntry) error
 			return fmt.Errorf("upsert role: %w", err)
 		}
 		entry.ID, entry.CreatedAt, entry.Source = after.ID, after.CreatedAt, after.Source
+		entry.Budget = after.Budget
 		return publishWrite(ctx, r.pool, before, after)
 	})
 }

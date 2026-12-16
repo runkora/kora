@@ -115,6 +115,18 @@ func TestPostgres_UpdateBudget_Roles(t *testing.T) {
 		t.Fatalf("after set: budget %+v scopes %v", got.Budget, got.Scopes)
 	}
 
+	edit := &RoleEntry{TenantID: tenant, Role: "role-a", Scopes: []string{"changed:scope"}}
+	if err := repo.Upsert(ctx, edit); err != nil {
+		t.Fatalf("scope-only Upsert: %v", err)
+	}
+	saved, err := repo.GetByRole(ctx, tenant, "role-a")
+	if err != nil {
+		t.Fatalf("GetByRole after scope edit: %v", err)
+	}
+	if edit.Budget == nil || *edit.Budget != *budget || saved.Budget == nil || *saved.Budget != *budget || !slices.Equal(saved.Scopes, edit.Scopes) {
+		t.Fatalf("scope-only Upsert: returned %+v, stored %+v", edit, saved)
+	}
+
 	if _, err := repo.UpdateBudget(ctx, tenant, "role-a", nil); err != nil {
 		t.Fatalf("UpdateBudget clear: %v", err)
 	}
@@ -122,7 +134,7 @@ func TestPostgres_UpdateBudget_Roles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByRole: %v", err)
 	}
-	if stored.Budget != nil || !slices.Equal(stored.Scopes, []string{"keep:scope"}) {
+	if stored.Budget != nil || !slices.Equal(stored.Scopes, edit.Scopes) {
 		t.Errorf("after clear: budget %+v scopes %v, want no budget and scopes kept", stored.Budget, stored.Scopes)
 	}
 

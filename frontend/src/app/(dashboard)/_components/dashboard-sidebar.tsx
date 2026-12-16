@@ -6,7 +6,8 @@ import Link from 'next/link';
 import { Icon, NavItem, Navigation, Stack, Text } from '@runkora/hades';
 import { hasScopeCovering, hasScopeWithin } from '@runkora/lib/permissions';
 import { APP_ROUTES } from '@runkora/lib/routing';
-import { NAV_GROUPS } from '../_utils';
+import { useSidebarState } from './sidebar-state';
+import { NAV_GROUPS, SETTINGS_GROUPS, inSettings } from '../_utils';
 import { useSession } from './permissions-provider';
 
 // ─── DashboardSidebar ─────────────────────────────────────────────────────────
@@ -40,11 +41,21 @@ export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
   const activePathname = activeEntryPath(pathname);
   const { scopes } = useSession();
+  const { returnTo } = useSidebarState();
+  const settings = inSettings(pathname);
+  const groups = settings ? SETTINGS_GROUPS : NAV_GROUPS;
 
   return (
-    <Navigation aria-label="Main">
+    <Navigation aria-label={settings ? 'Settings' : 'Main'}>
       <Stack gap="comfortable" paddingInline="cozy" paddingBlock="relaxed">
-        {NAV_GROUPS.map(({ label, items }) => {
+        {settings && (
+          <NavItem icon={<Icon name="arrow-left" />} asChild>
+            <Link href={returnTo} prefetch={false} onClick={onNavigate}>
+              Back to console
+            </Link>
+          </NavItem>
+        )}
+        {groups.map(({ label, items }) => {
           // Filter out entries that require a scope the user doesn't have.
           const visibleItems = items.filter(
             (entry) =>

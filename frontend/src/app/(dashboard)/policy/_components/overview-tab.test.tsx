@@ -13,15 +13,7 @@ it.each([
   { states: ['failing', 'denied'], header: 'Bundle Denied' },
 ])('reports $header for $states', ({ states, header }) => {
   const tenants = states.map((status, index) => ({ tenant_id: String(index), status }));
-  renderWithProviders(
-    <OverviewTab
-      stats={{ ...STATS_EMPTY, bundles: { tenants } }}
-      recentGrants={[]}
-      roles={[]}
-      vocabulary={[]}
-      routes={[]}
-    />,
-  );
+  renderWithProviders(<OverviewTab stats={{ ...STATS_EMPTY, bundles: { tenants } }} />);
   expect(screen.getByText(header)).toBeVisible();
   for (const status of states) expect(screen.getByText(status)).toBeVisible();
 });
