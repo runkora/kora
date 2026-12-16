@@ -126,7 +126,11 @@ def answer(path, body):
     if path == "chat/completions":
         return r["choices"][0]["message"]["content"]
     return "".join(
-        c.get("text", "") for item in r["output"] for c in item.get("content", [])
+        c["text"]
+        for item in r["output"]
+        if item.get("type") == "message"
+        for c in item.get("content", [])
+        if c.get("type") == "output_text"
     )
 
 

@@ -49,11 +49,30 @@ class ProbeTests(unittest.TestCase):
             body = {
                 "status": status,
                 "usage": {"output_tokens": 1},
-                "output": [{"content": [{"text": text}]}],
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": text}],
+                    }
+                ],
             }
             request.return_value = io.BytesIO(json.dumps(body).encode())
             with self.assertRaises(AssertionError):
                 probe.text("m", 2, False)
+
+    def test_responses_marker_uses_only_answer_text(self, request):
+        reasoning = {
+            "type": "reasoning",
+            "content": [{"type": "reasoning_text", "text": "OK"}],
+        }
+        message = {
+            "type": "message",
+            "content": [{"type": "output_text", "text": "OK"}],
+        }
+        for output, expected in [([reasoning], ""), ([reasoning, message], "OK")]:
+            body = {"status": "completed", "usage": {"output_tokens": 1}, "output": output}
+            request.return_value = io.BytesIO(json.dumps(body).encode())
+            self.assertEqual(probe.answer("responses", {}), expected)
 
     def test_interrupted_transport(self, request):
         request.side_effect = IncompleteRead(b"private")
