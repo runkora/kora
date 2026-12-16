@@ -119,3 +119,17 @@ func TestInterleavedConverseTools(t *testing.T) {
 		t.Fatalf("wrong tool index %v", ch)
 	}
 }
+
+func TestConverseOmitsDisabledToolStrictness(t *testing.T) {
+	var p openai.ChatCompletionNewParams
+	if err := json.Unmarshal([]byte(`{"model":"amazon.nova-micro-v1:0","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read","strict":false}}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	q, err := converseRequest(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.ToolConfig.Tools[0].(*types.ToolMemberToolSpec).Value.Strict != nil {
+		t.Fatal("Nova rejects a disabled strict field")
+	}
+}
