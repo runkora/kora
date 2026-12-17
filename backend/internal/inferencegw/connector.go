@@ -338,6 +338,8 @@ type ProviderConnector interface {
 // ConnectorError wraps a provider-side error with a stable code that can be
 // stored in inference_usage.error_code and used for routing decisions.
 type ConnectorError struct {
+	// BeforeDispatch identifies a local refusal with no billable attempt.
+	BeforeDispatch bool
 	// Provider is the connector that produced the error.
 	Provider ProviderName
 

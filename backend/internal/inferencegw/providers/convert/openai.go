@@ -51,6 +51,7 @@ func WrapTranslationError(provider inferencegw.ProviderName, err error) error {
 			Retryable:       false,
 			Underlying:      te,
 			ProviderMessage: te.Message,
+			BeforeDispatch:  true,
 			RequestRejected: !te.TargetSpecific,
 			HTTPStatus:      http.StatusBadRequest,
 		}
