@@ -53,6 +53,7 @@ func CheckResponses(ctx context.Context, provider inferencegw.ProviderName, p *r
 }
 
 // Messages cannot carry these Responses controls. Effort is never sent because some Claude models reject it.
+// Dropping effort none loses nothing.
 func checkResponsesToMessages(ctx context.Context, provider inferencegw.ProviderName, p *responses.ResponseNewParams) error {
 	if p.Text.Format.OfJSONObject != nil {
 		return loss(ctx, provider, "json_object", true)
@@ -60,7 +61,7 @@ func checkResponsesToMessages(ctx context.Context, provider inferencegw.Provider
 	if p.Store.Value {
 		return loss(ctx, provider, "store", true)
 	}
-	if p.Reasoning.Effort != "" {
+	if p.Reasoning.Effort != "" && p.Reasoning.Effort != "none" {
 		if err := loss(ctx, provider, "reasoning_effort", false); err != nil {
 			return err
 		}
@@ -137,7 +138,8 @@ func CheckChat(ctx context.Context, provider inferencegw.ProviderName, p *openai
 		}
 	}
 	// Messages and Converse never carry effort. Some Claude models reject it.
-	if p.ReasoningEffort != "" {
+	// Dropping effort none loses nothing.
+	if p.ReasoningEffort != "" && p.ReasoningEffort != "none" {
 		return loss(ctx, provider, "reasoning_effort", false)
 	}
 	return nil
