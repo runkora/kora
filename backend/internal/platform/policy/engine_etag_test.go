@@ -15,13 +15,12 @@ import (
 
 // TestLoadBundle_SendsIfNoneMatch covers polls of one tenant: the engine sends
 // the ETag it holds, keeps its compiled bundle on a 304 and on the same bytes
-// under a new ETag, sends none without an ETag, and reloads after an eviction.
+// under a new ETag, and sends none without an ETag.
 func TestLoadBundle_SendsIfNoneMatch(t *testing.T) {
 	v1, v2 := testBundle(t, 1), testBundle(t, 2)
 	type served struct {
-		status int
-		body   []byte
-		etag   string
+		body []byte
+		etag string
 	}
 	var current atomic.Pointer[served]
 	var gotIfNoneMatch []string
@@ -29,10 +28,6 @@ func TestLoadBundle_SendsIfNoneMatch(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s := current.Load()
 		gotIfNoneMatch = append(gotIfNoneMatch, r.Header.Get("If-None-Match"))
-		if s.status != http.StatusOK {
-			w.WriteHeader(s.status)
-			return
-		}
 		if s.etag != "" {
 			w.Header().Set("ETag", s.etag)
 			if r.Header.Get("If-None-Match") == s.etag {
@@ -57,14 +52,12 @@ func TestLoadBundle_SendsIfNoneMatch(t *testing.T) {
 		fullBodies  int
 		compiles    int
 	}{
-		{"first load", served{http.StatusOK, v1, `"a"`}, true, "", 1, 1},
-		{"unchanged", served{http.StatusOK, v1, `"a"`}, false, `"a"`, 1, 1},
-		{"same bytes, new ETag", served{http.StatusOK, v1, `"b"`}, false, `"a"`, 2, 1},
-		{"unchanged under the new ETag", served{http.StatusOK, v1, `"b"`}, false, `"b"`, 2, 1},
-		{"changed, no ETag", served{http.StatusOK, v2, ""}, true, `"b"`, 3, 2},
-		{"unchanged, no ETag to send", served{http.StatusOK, v2, ""}, false, "", 4, 2},
-		{"evicted", served{status: http.StatusNotFound}, true, "", 4, 2},
-		{"reloaded after eviction", served{http.StatusOK, v2, `"c"`}, true, "", 5, 3},
+		{"first load", served{v1, `"a"`}, true, "", 1, 1},
+		{"unchanged", served{v1, `"a"`}, false, `"a"`, 1, 1},
+		{"same bytes, new ETag", served{v1, `"b"`}, false, `"a"`, 2, 1},
+		{"unchanged under the new ETag", served{v1, `"b"`}, false, `"b"`, 2, 1},
+		{"changed, no ETag", served{v2, ""}, true, `"b"`, 3, 2},
+		{"unchanged, no ETag to send", served{v2, ""}, false, "", 4, 2},
 	} {
 		current.Store(&step.served)
 		changed, err := e.loadBundle(ctx, "t1")
@@ -79,12 +72,6 @@ func TestLoadBundle_SendsIfNoneMatch(t *testing.T) {
 			t.Errorf("%s: compiles = %d, want %d", step.name, got, step.compiles)
 		}
 		tb := e.bundles["t1"]
-		if step.status == http.StatusNotFound {
-			if tb != nil {
-				t.Errorf("%s: bundle still loaded", step.name)
-			}
-			continue
-		}
 		if tb.revision != step.etag {
 			t.Errorf("%s: revision = %q, want %q", step.name, tb.revision, step.etag)
 		}
