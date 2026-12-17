@@ -221,7 +221,7 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	}
 	v := acpTurnVerdict{Text: &text}
 	switch {
-	case (result.IsError && isBudgetExceededMessage(result.Result)) || (budgetHit && result.StopReason != "end_turn"):
+	case claudeBudgetDenied(result, budgetHit):
 		v.Code, v.Message = events.RunErrorBudgetExhausted, result.Result
 	case result.Subtype != "success":
 		v.Code, v.Message = events.RunErrorAgentError, result.Result
@@ -235,6 +235,16 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 		v.Complete = true
 	}
 	return v
+}
+
+// claudeBudgetDenied reports a budget denial: an error result that says so, or
+// a provider retry that hit the budget without the turn ending normally. A
+// successful answer that mentions the budget is not a denial.
+func claudeBudgetDenied(result *claudeOutputWrapper, budgetHit bool) bool {
+	if result.IsError && isBudgetExceededMessage(result.Result) {
+		return true
+	}
+	return budgetHit && result.StopReason != "end_turn"
 }
 
 // claudeLastResult is the last raw result of a turn, and whether a system
