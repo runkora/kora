@@ -365,6 +365,29 @@ func TestWriteAnthropicErrorType(t *testing.T) {
 	}
 }
 
+// A conversation that started on a Chat target carries unsigned thinking into a
+// Claude route. Claude rejects those blocks. Signed thinking from Claude stays.
+func TestMessagesEnvelopeDropsUnsignedThinking(t *testing.T) {
+	var env messagesEnvelope
+	if err := env.UnmarshalJSON([]byte(`{"model":"m","max_tokens":50,"messages":[
+ {"role":"user","content":"Read notes.txt"},
+ {"role":"assistant","content":[{"type":"thinking","thinking":"kimi plan","signature":""},{"type":"tool_use","id":"t","name":"read","input":{"id":9007199254740993}}]},
+ {"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"alpha"}]},
+ {"role":"assistant","content":[{"type":"thinking","thinking":"kimi only","signature":""}]},
+ {"role":"user","content":"Continue"},
+ {"role":"assistant","content":[{"type":"thinking","thinking":"claude plan","signature":"sig"},{"type":"text","text":"done"}]},
+ {"role":"user","content":"Thanks"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(env.Params.Messages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env.Params.Messages) != 6 || strings.Contains(string(b), "kimi") || !strings.Contains(string(b), "claude plan") || !strings.Contains(string(b), "9007199254740993") {
+		t.Fatalf("history %s", b)
+	}
+}
+
 func TestMessagesEnvelopePreservesToolIntegers(t *testing.T) {
 	var env messagesEnvelope
 	if err := env.UnmarshalJSON([]byte(`{"model":"m","max_tokens":50,"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"lookup","input":{"id":9007199254740993}}]}]}`)); err != nil {

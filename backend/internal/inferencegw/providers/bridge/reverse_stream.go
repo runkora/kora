@@ -72,6 +72,9 @@ func MessagesStreamViaChat(ctx context.Context, c chatTarget, p anthropic.Messag
 				}
 			}
 			for _, ch := range v.Chunk.Choices {
+				if err := s.block("thinking", convert.ChatReasoning(ch.Delta.JSON.ExtraFields)); err != nil {
+					return err
+				}
 				if err := s.text(ch.Delta.Content + ch.Delta.Refusal); err != nil {
 					return err
 				}
@@ -86,9 +89,11 @@ func MessagesStreamViaChat(ctx context.Context, c chatTarget, p anthropic.Messag
 }
 
 type messageStream struct {
-	send              func(messageEvent) error
-	started, textOpen bool
-	index             int
+	send    func(messageEvent) error
+	started bool
+	// open is the type of the open text or thinking block, or empty.
+	open  string
+	index int
 }
 
 func (s *messageStream) emit(kind string, data object) error {
@@ -109,31 +114,44 @@ func (s *messageStream) start(c *openai.ChatCompletionChunk) error {
 }
 
 func (s *messageStream) text(text string) error {
+	return s.block("text", text)
+}
+
+// block streams text into a text or thinking block. A change of type closes the
+// open block. A thinking block from a Chat target has no signature.
+func (s *messageStream) block(kind, text string) error {
 	if text == "" {
 		return nil
 	}
-	if !s.textOpen {
-		if err := s.emit("content_block_start", object{"content_block": object{"type": "text", "text": ""}}); err != nil {
+	if s.open != kind {
+		if err := s.closeBlock(); err != nil {
 			return err
 		}
-		s.textOpen = true
+		start := object{"type": kind, kind: ""}
+		if kind == "thinking" {
+			start["signature"] = ""
+		}
+		if err := s.emit("content_block_start", object{"content_block": start}); err != nil {
+			return err
+		}
+		s.open = kind
 	}
-	return s.emit("content_block_delta", object{"delta": object{"type": "text_delta", "text": text}})
+	return s.emit("content_block_delta", object{"delta": object{"type": kind + "_delta", kind: text}})
 }
 
-func (s *messageStream) closeText() error {
-	if s.textOpen {
+func (s *messageStream) closeBlock() error {
+	if s.open != "" {
 		if err := s.emit("content_block_stop", object{}); err != nil {
 			return err
 		}
 		s.index++
-		s.textOpen = false
+		s.open = ""
 	}
 	return nil
 }
 
 func (s *messageStream) finish(msg anthropic.Message) error {
-	if err := s.closeText(); err != nil {
+	if err := s.closeBlock(); err != nil {
 		return err
 	}
 	// Parallel tool deltas may interleave. Emit each complete block contiguously.
@@ -338,7 +356,7 @@ func (s *responseMessageStream) replayRemaining(blocks []anthropic.ContentBlockU
 			if s.emitted[b.ID] {
 				continue
 			}
-			if err := s.closeText(); err != nil {
+			if err := s.closeBlock(); err != nil {
 				return err
 			}
 			if err := s.tool(b.ID, b.Name, string(b.Input)); err != nil {
@@ -397,7 +415,7 @@ func (s *responseMessageStream) completedItem(t *responses.ResponseOutputItemUni
 		return nil
 	}
 	if t.Type == "function_call" && t.Status == completedCall {
-		if err := s.closeText(); err != nil {
+		if err := s.closeBlock(); err != nil {
 			return err
 		}
 
