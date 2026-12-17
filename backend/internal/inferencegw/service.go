@@ -408,19 +408,7 @@ func (s *Service) ChatCompletionStream(
 			totalTokens = promptTokens + completionTokens
 		}
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		uncachedPromptTokens := disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens)
@@ -451,7 +439,9 @@ func (s *Service) ChatCompletionStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),
@@ -477,6 +467,22 @@ func (s *Service) ChatCompletionStream(
 // disconnected rather than an upstream provider error, so usage can be recorded
 // as canceled rather than as a provider failure.
 var errClientDisconnected = errors.New("client disconnected")
+
+// streamOutcome classifies how a stream ended. A stream that ends early still
+// records the usage the drain observed, because the provider charges for it.
+func (s *Service) streamOutcome(ctx context.Context, span trace.Span, model string, streamErr error) (UsageStatus, string, *FailureDetails) {
+	switch {
+	case streamErr == nil:
+		span.SetStatus(codes.Ok, "")
+		return UsageStatusSuccess, "", nil
+	case errors.Is(streamErr, errClientDisconnected):
+		span.SetStatus(codes.Ok, "client disconnected")
+		return UsageStatusCanceled, "CLIENT_DISCONNECTED", nil
+	}
+	observability.RecordFailure(span, streamErr, ErrProviderError)
+	s.logProviderError(ctx, model, streamErr)
+	return UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr)
+}
 
 // drainOpenAIStream forwards chunks from upstream to out, accumulating token
 // usage counts. Both the outer receive and inner forward check ctx so a
@@ -2254,19 +2260,7 @@ func (s *Service) ResponsesStream(
 		s.health.finish(healthKey(ctx, *usedTarget, CapabilityChat), time.Now(), attemptError(ctx, streamErr))
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		totalTokens := inputTokens + outputTokens
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
@@ -2298,7 +2292,9 @@ func (s *Service) ResponsesStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),
@@ -2611,19 +2607,7 @@ func (s *Service) AnthropicMessagesStream(
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
-		}
-
-		span.SetStatus(codes.Ok, "")
+		status, errorCode, details := s.streamOutcome(writeCtx, span, params.Model, streamErr)
 
 		promptTokens := int(usage.InputTokens)
 		completionTokens := int(usage.OutputTokens)
@@ -2657,7 +2641,9 @@ func (s *Service) AnthropicMessagesStream(
 			EffectiveOutputCostPer1M:     pricing.outputCostPer1M,
 			EffectiveCacheReadCostPer1M:  pricing.cacheReadCostPer1M,
 			EffectiveCacheWriteCostPer1M: pricing.cacheWriteCostPer1M,
-			Status:                       UsageStatusSuccess,
+			Status:                       status,
+			ErrorCode:                    storage.NullIfZero(errorCode),
+			FailureDetails:               details,
 			RetryCount:                   streamRetryCount,
 			LatencyMS:                    latencyMS,
 			CreatedAt:                    start.UTC(),
