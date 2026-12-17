@@ -1,6 +1,7 @@
 package bedrock
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/runkora/kora/backend/internal/inferencegw"
@@ -197,6 +198,31 @@ func TestIsAnthropicModel(t *testing.T) {
 			t.Parallel()
 			if got := isAnthropicModel(tc.id); got != tc.want {
 				t.Errorf("isAnthropicModel(%q) = %v, want %v", tc.id, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestComputeDialects(t *testing.T) {
+	text := []inferencegw.Modality{inferencegw.ModalityText}
+	tests := []struct {
+		name string
+		id   string
+		mods []inferencegw.Modality
+		want []inferencegw.APIDialect
+	}{
+		{"mantle gpt", "openai.gpt-6-sol", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
+		{"mantle gpt cross-region", "us.openai.gpt-6-2-sol", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
+		{"mantle grok", "xai.grok-4", text, []inferencegw.APIDialect{inferencegw.DialectResponses}},
+		{"gpt-oss", "openai.gpt-oss-120b-1:0", text, []inferencegw.APIDialect{inferencegw.DialectOpenAI}},
+		{"anthropic", "anthropic.claude-sonnet-4-5-20250929-v1:0", text, []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic}},
+		{"no text output", "openai.gpt-6-sol", []inferencegw.Modality{inferencegw.ModalityEmbedding}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := computeDialects(tt.id, tt.mods)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("computeDialects(%q) = %v, want %v", tt.id, got, tt.want)
 			}
 		})
 	}
