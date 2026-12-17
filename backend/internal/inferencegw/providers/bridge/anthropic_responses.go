@@ -50,7 +50,7 @@ func (b *AnthropicResponsesBridge) Execute(ctx context.Context, params responses
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}
 
-	accumulated, _, err := convert.AccumulateAnthropicStream(ctx, b.client.NewStreaming(ctx, anthropicParams), b.provider)
+	accumulated, _, err := convert.AccumulateAnthropicStream(ctx, func() convert.AnthropicStream { return b.client.NewStreaming(ctx, anthropicParams) }, b.provider)
 	if err != nil {
 		return nil, err
 	}

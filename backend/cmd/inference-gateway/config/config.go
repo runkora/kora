@@ -42,6 +42,18 @@ type ProvidersConfig struct {
 	// MaxDecisionTimeoutSecs caps the per-attempt System One timeout a caller
 	// may ask for with X-Kora-Decision-Timeout. Callers that do not ask keep 15s.
 	MaxDecisionTimeoutSecs int `yaml:"maxDecisionTimeoutSecs"`
+	// BufferedTimeoutSecs bounds a buffered upstream call that reads no upstream
+	// stream. Calls that accumulate a stream use the stream deadlines instead.
+	BufferedTimeoutSecs int `yaml:"bufferedTimeoutSecs"`
+}
+
+// BufferedTimeout returns the buffered call deadline, defaulting to
+// inferencegw.DefaultBufferedTimeout.
+func (c *ProvidersConfig) BufferedTimeout() time.Duration {
+	if c.BufferedTimeoutSecs <= 0 {
+		return inferencegw.DefaultBufferedTimeout
+	}
+	return time.Duration(c.BufferedTimeoutSecs) * time.Second
 }
 
 // MaxDecisionTimeout returns the cap on a caller's System One timeout,

@@ -19,15 +19,19 @@ type AnthropicStream interface {
 	Close() error
 }
 
-// AccumulateAnthropicStream reads s to the end, reporting acceptance via
-// inferencegw.NotifyAccepted on the first event, closes it and returns the
-// assembled message with the number of events read. Errors are mapped for provider.
-func AccumulateAnthropicStream(ctx context.Context, s AnthropicStream, provider inferencegw.ProviderName) (*anthropic.Message, int, error) {
+// AccumulateAnthropicStream opens a stream with open, reads it to the end,
+// reporting acceptance via inferencegw.NotifyAccepted on the first event, closes it and
+// returns the assembled message with the number of events read. The buffered stream
+// deadlines apply while it reads. Errors are mapped for provider.
+func AccumulateAnthropicStream(ctx context.Context, open func() AnthropicStream, provider inferencegw.ProviderName) (*anthropic.Message, int, error) {
+	inferencegw.BufferedStreamOpening(ctx)
+	s := open()
 	defer func() { _ = s.Close() }()
 	var msg anthropic.Message
 	stopped := false
 	events := 0
 	for s.Next() {
+		inferencegw.BufferedStreamEvent(ctx)
 		if events == 0 {
 			// First event: the upstream accepted the request.
 			inferencegw.NotifyAccepted(ctx)

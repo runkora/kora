@@ -195,7 +195,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 
 	budgetCounter := inferencegw.NewRedisBudgetCounter(redis, usageRepo, logger)
 	events := storage.NewPool(db.Pool())
-	svc, err := inferencegw.NewService(pol, router, pricingCache, usageRepo, budgetCounter, logger).WithEvents(events).WithMetrics(metrics.Meter())
+	svc, err := inferencegw.NewService(pol, router, pricingCache, usageRepo, budgetCounter, logger).WithEvents(events).WithBufferedTimeout(igc.Current.Providers.BufferedTimeout()).WithMetrics(metrics.Meter())
 	if err != nil {
 		return nil, nil, fmt.Errorf("usage metrics: %w", err)
 	}
