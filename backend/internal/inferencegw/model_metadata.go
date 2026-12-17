@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -199,6 +200,19 @@ func (m *modelMetadata) evidence(pm *ProviderModel, at time.Time) modelEvidence 
 		}
 	}
 	return e
+}
+
+// documentedOutput is a deployment's authoritative output ceiling, or zero.
+// The spending reservation never trusts advisory estimates.
+func (r *RoutingEngine) documentedOutput(t RouteTarget) int64 {
+	k := pmKey{t.Provider, t.ModelID}
+	limits := r.metadata.overrides[k]
+	if catalog := r.modelCatalog.Load(); catalog != nil {
+		if i := slices.IndexFunc(*catalog, func(m ProviderModel) bool { return m.Provider == t.Provider && m.ModelID == t.ModelID }); i >= 0 {
+			limits = r.metadata.authoritative(&(*catalog)[i]).limits()
+		}
+	}
+	return limits.Output
 }
 
 func catalogRouteEnabled(route VirtualModelRoute, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) bool {
