@@ -202,17 +202,19 @@ func (m *modelMetadata) evidence(pm *ProviderModel, at time.Time) modelEvidence 
 	return e
 }
 
-// documentedOutput is a deployment's authoritative output ceiling, or zero.
-// The spending reservation never trusts advisory estimates.
+// documentedOutput is the provider's or specification's output ceiling, or zero.
+// Operator limits are not enforced and advisory estimates are untrusted. Neither counts.
 func (r *RoutingEngine) documentedOutput(t RouteTarget) int64 {
-	k := pmKey{t.Provider, t.ModelID}
-	limits := r.metadata.overrides[k]
-	if catalog := r.modelCatalog.Load(); catalog != nil {
-		if i := slices.IndexFunc(*catalog, func(m ProviderModel) bool { return m.Provider == t.Provider && m.ModelID == t.ModelID }); i >= 0 {
-			limits = r.metadata.authoritative(&(*catalog)[i]).limits()
-		}
+	catalog := r.modelCatalog.Load()
+	if catalog == nil {
+		return 0
 	}
-	return limits.Output
+	i := slices.IndexFunc(*catalog, func(m ProviderModel) bool { return m.Provider == t.Provider && m.ModelID == t.ModelID })
+	if i < 0 {
+		return 0
+	}
+	e := r.metadata.authoritative(&(*catalog)[i])
+	return e.Provider.restrict(e.Specification).Output
 }
 
 func catalogRouteEnabled(route VirtualModelRoute, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) bool {

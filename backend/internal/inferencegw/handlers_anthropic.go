@@ -381,7 +381,7 @@ func (c *Controller) handleMessages(w http.ResponseWriter, r *http.Request) {
 		c.writeAnthropicError(ctx, w, api.ClassifyDecodeError(err), err)
 		return
 	}
-	r = r.WithContext(withRequestBound(ctx, env.size, env.Params.MaxTokens))
+	r = r.WithContext(withRequestBound(ctx, env.size, env.Params.MaxTokens, 1))
 
 	if env.Stream {
 		c.handleMessagesStream(w, r, env.Params)

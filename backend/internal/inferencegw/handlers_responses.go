@@ -499,7 +499,7 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 		}
 		c.logger.Warn(ctx, "responses discarded optional unknown tools", logging.Field{Key: "dropped_count", Value: len(dropped)})
 	}
-	ctx = withRequestBound(ctx, len(bodyBytes), env.Params.MaxOutputTokens.Value)
+	ctx = withRequestBound(ctx, len(bodyBytes), env.Params.MaxOutputTokens.Value, 1)
 	r = r.WithContext(ctx)
 	if env.Stream {
 		c.handleResponsesStream(w, r, env.Params)
