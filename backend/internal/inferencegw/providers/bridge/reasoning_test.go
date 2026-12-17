@@ -113,7 +113,7 @@ func TestChatReasoningBecomesThinking(t *testing.T) {
 }
 
 // A synthesised thinking block has no Anthropic signature. Chat has no
-// reasoning input, so the bridge drops it from history under thinking_history.
+// reasoning input. The bridge drops the block from history.
 func TestSynthesisedThinkingHistoryViaChat(t *testing.T) {
 	reply, err := MessagesViaChat(t.Context(), reasoningCases[1].chat, reasoningParams(t))
 	if err != nil {
@@ -208,7 +208,7 @@ func TestChatReasoningBecomesReasoningItem(t *testing.T) {
 }
 
 // A reasoning item from a Chat target returns as input. Chat has no reasoning
-// input, so the bridge drops it under reasoning_history.
+// input. The bridge drops the item from history.
 func TestReasoningItemHistoryViaChat(t *testing.T) {
 	reply, err := ResponsesViaChat(t.Context(), reasoningCases[1].chat, reasoningResponsesParams(t))
 	if err != nil {
