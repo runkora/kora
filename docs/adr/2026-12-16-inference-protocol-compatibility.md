@@ -99,6 +99,8 @@ Add an independent, opt-in monthly tenant ceiling in integer micro-USD. The oper
 
 Reserve immediately before each connector attempt by atomically adding to a monthly PostgreSQL balance subject to the limit, and record the attempt in the same transaction. A successful metered turn replaces its hold with the rounded-up recorded cost once. Release known local conversion refusals. Keep ambiguous failures, missing usage and disconnects at the maximum until the UTC month rolls over. Charge the admission month even across rollover. Never hold a transaction open during inference.
 
+For a Messages, Chat Completions or Responses request, hold the larger of the certified maximum and the request's worst case. The worst case prices the body's byte length as input tokens at the higher of the input and cache write rates, and the client's output limit for each requested choice, or else the deployment's documented one, at the output rate. Refuse the request before dispatch when neither output limit exists.
+
 ### Consequences
 
 This is a ceiling on gateway commitments from activation. It cannot guarantee a provider invoice if the certified maximum or prices are wrong. It leaves existing policy scopes unchanged. Enable only with consistent settings across replicas, accounting for earlier spend and in-flight requests at cutover. Disable the new setting to roll back. Keep the ledger for reconciliation. A failed settlement over-reserves until reset. Budget checks incur extra database writes only for enrolled tenants.

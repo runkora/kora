@@ -366,7 +366,7 @@ Send `X-Kora-Translation: strict` to reject known losses before upstream dispatc
 
 ### Optional monthly commitment ceiling
 
-Add `commitmentCeilings` to the gateway service configuration. Leave the list empty for ordinary hierarchical policy checks. Each maximum uses millionths of a US dollar and must cover an entire connector attempt, including automatic retries. Use only reviewed, deployment-specific bounds.
+Add `commitmentCeilings` to the gateway service configuration. Leave the list empty for ordinary hierarchical policy checks. Each maximum uses millionths of a US dollar and must cover an entire connector attempt, including automatic retries. Use only reviewed, deployment-specific bounds. A Messages, Chat Completions or Responses attempt holds the larger of this maximum and the request's worst case. The worst case counts each body byte as an input token and the output limit of each choice as output tokens. A request without an output limit is refused unless the deployment documents one.
 
 ```yaml
 commitmentCeilings:
