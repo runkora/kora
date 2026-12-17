@@ -70,15 +70,32 @@ type commitmentContextKey struct{}
 type admission struct {
 	principal principal
 	ceiling   tenantCeiling
+	bound     *requestBound
 	id        string
 	maximum   int64
+}
+
+// requestBound is the size of a generation request and the client's output
+// limit, with zero for an absent limit. It bounds what one attempt can cost.
+type requestBound struct {
+	bytes  int64
+	output int64
+}
+
+type requestBoundContextKey struct{}
+
+// withRequestBound records the bound of a decoded generation request for the
+// admission the service creates.
+func withRequestBound(ctx context.Context, bytes int, output int64) context.Context {
+	return context.WithValue(ctx, requestBoundContextKey{}, &requestBound{bytes: int64(bytes), output: output})
 }
 
 func (s *Service) withAdmission(ctx context.Context, p principal) context.Context {
 	if s.commitments == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, commitmentContextKey{}, &admission{principal: p, ceiling: s.commitments.tenants[p.TenantID]})
+	bound, _ := ctx.Value(requestBoundContextKey{}).(*requestBound)
+	return context.WithValue(ctx, commitmentContextKey{}, &admission{principal: p, ceiling: s.commitments.tenants[p.TenantID], bound: bound})
 }
 
 func (l *commitmentLedger) hold(ctx context.Context, a *admission, key pmKey, amount int64) error {
@@ -133,9 +150,29 @@ func (l *commitmentLedger) settle(ctx context.Context, id string, cost int64) er
 var (
 	errCommitmentUnavailable = errors.New("inference commitment unavailable")
 	errUnboundedTarget       = fmt.Errorf("%w: deployment has no price or maximum", errCommitmentUnavailable)
+	errUnboundedOutput       = fmt.Errorf("%w: request and deployment have no output limit", errCommitmentUnavailable)
 	// The client message names the ceiling. No provider was called.
 	errCommitmentReached = fmt.Errorf("%w: the tenant's monthly inference commitment has been reached", ErrBudgetExceeded)
 )
+
+// worstCaseMicros is the most one attempt can cost, and never less than the
+// certified maximum. Every token covers at least one byte, and input bytes are
+// priced at the higher of the input and cache write rates.
+func worstCaseMicros(p resolvedPricing, b requestBound, documentedOutput, maximum int64) (int64, error) {
+	output := b.output
+	if output <= 0 {
+		output = documentedOutput
+	}
+	if output <= 0 {
+		return 0, errUnboundedOutput
+	}
+	in, out := int(b.bytes), int(output)
+	micros := math.Ceil(max(p.estimatedCostUSD(in, out, 0, 0), p.estimatedCostUSD(0, out, 0, in)) * 1e6)
+	if micros >= math.MaxInt64 {
+		return math.MaxInt64, nil
+	}
+	return max(int64(micros), maximum), nil
+}
 
 func (s *Service) reserveAttempt(ctx context.Context, target RouteTarget) error {
 	a, _ := ctx.Value(commitmentContextKey{}).(*admission)
@@ -148,8 +185,15 @@ func (s *Service) reserveAttempt(ctx context.Context, target RouteTarget) error 
 	a.id = ""
 	key := pmKey{target.Provider, target.ModelID}
 	maximum := a.ceiling.maximum[key]
-	if maximum == 0 || s.resolvePricing(key.provider, key.modelID).priceUnknown {
+	pricing := s.resolvePricing(key.provider, key.modelID)
+	if maximum == 0 || pricing.priceUnknown {
 		return errUnboundedTarget
+	}
+	if a.bound != nil {
+		var err error
+		if maximum, err = worstCaseMicros(pricing, *a.bound, s.router.documentedOutput(target), maximum); err != nil {
+			return err
+		}
 	}
 	if err := s.commitments.hold(ctx, a, key, maximum); err != nil {
 		if errors.Is(err, ErrBudgetExceeded) {
