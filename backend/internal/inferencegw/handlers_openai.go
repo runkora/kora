@@ -24,11 +24,9 @@ import (
 type chatCompletionEnvelope struct {
 	Params openai.ChatCompletionNewParams
 	Stream bool
-	size   int
 }
 
 func (e *chatCompletionEnvelope) UnmarshalJSON(b []byte) error {
-	e.size = len(b)
 	if err := e.Params.UnmarshalJSON(b); err != nil {
 		return err
 	}
@@ -59,8 +57,6 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	params := env.Params
-	ctx = withRequestBound(ctx, env.size, max(params.MaxTokens.Value, params.MaxCompletionTokens.Value), params.N.Value)
-	r = r.WithContext(ctx)
 
 	if env.Stream {
 		c.handleChatCompletionsStream(w, r, params)

@@ -47,7 +47,6 @@ type principal struct {
 // Auth is handled upstream by AuthMiddleware — the service reads
 // the verified principal from context, never from raw headers.
 type Service struct {
-	commitments   *commitmentLedger
 	health        routeHealth
 	policy        policy.Evaluator
 	router        *RoutingEngine
@@ -171,10 +170,13 @@ func (s *Service) ChatCompletion(
 	start := time.Now()
 
 	// ── 1. Extract principal from context ─────────────────────────────────────
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -312,11 +314,14 @@ func (s *Service) ChatCompletionStream(
 	start := time.Now()
 
 	// ── 1. Extract principal ───────────────────────────────────────────────────
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -737,8 +742,6 @@ func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) erro
 		rec.DelegatorPrincipalType = &delegatorType
 	}
 	s.metrics.observe(ctx, rec)
-	// The provider charge is independent of a failed usage insert.
-	s.settleMetered(ctx, rec)
 	if err := s.usage.Create(ctx, rec); err != nil {
 		return err
 	}
@@ -1430,17 +1433,6 @@ func utilization(s BudgetPrincipalStatus) float64 {
 	return s.EffectiveSpendUSD / s.EffectiveLimitUSD
 }
 
-// Resolve the verified caller and initialize admission before any dispatch.
-func (s *Service) inferencePrincipal(ctx context.Context, span trace.Span) (context.Context, principal, error) {
-	p, err := principalFromClaims(ctx)
-	if err != nil {
-		observability.RecordFailure(span, err, ErrTokenParseFailed)
-		return ctx, p, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
-	}
-	setPrincipalAttributes(span, p)
-	return s.withAdmission(ctx, p), p, nil
-}
-
 // setPrincipalAttributes records the caller's type, and for an agent its slug, so
 // span metrics can split model calls per agent.
 func setPrincipalAttributes(span trace.Span, p principal) {
@@ -1607,11 +1599,6 @@ func (s *Service) writeFailedUsage(
 	failureDetails *FailureDetails,
 	latencyMS int,
 ) {
-	if errorCode == "BUDGET_EXCEEDED" && status == UsageStatusProviderError && s.commitments != nil {
-		if _, ok := s.commitments.tenants[p.TenantID]; ok {
-			status = UsageStatusBudgetExceeded
-		}
-	}
 	var errCodePtr *string
 	if errorCode != "" {
 		errCodePtr = &errorCode
@@ -1702,12 +1689,6 @@ func (s *Service) logProviderError(ctx context.Context, model string, err error)
 }
 
 func extractErrorCode(err error) string {
-	switch {
-	case errors.Is(err, ErrBudgetExceeded):
-		return "BUDGET_EXCEEDED"
-	case errors.Is(err, errCommitmentUnavailable):
-		return "COMMITMENT_UNAVAILABLE"
-	}
 	if err == nil {
 		return ""
 	}
@@ -1793,7 +1774,7 @@ func retryAttempts[T any](
 			retryCount = attempts
 			attempts++
 			requestFidelity(ctx).reset()
-			result, callErr = dispatchAttempt(ctx, s, connector, target, fn)
+			result, callErr = fn(connector, target)
 			callErr = attemptError(ctx, callErr)
 			if !streaming || callErr != nil {
 				s.health.finish(key, time.Now(), callErr)
@@ -1863,10 +1844,13 @@ func (s *Service) Embeddings(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -1967,10 +1951,13 @@ func (s *Service) SystemOne(ctx context.Context, model string, body []byte, time
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: model}
 
@@ -2079,10 +2066,13 @@ func (s *Service) Responses(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2199,11 +2189,14 @@ func (s *Service) ResponsesStream(
 	)
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2412,10 +2405,13 @@ func (s *Service) AnthropicMessages(
 
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, err
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
@@ -2537,11 +2533,14 @@ func (s *Service) AnthropicMessagesStream(
 	)
 	start := time.Now()
 
-	ctx, p, err := s.inferencePrincipal(ctx, span)
+	p, err := principalFromClaims(ctx)
 	if err != nil {
+		observability.RecordFailure(span, err, ErrTokenParseFailed)
 		span.End()
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
+
+	setPrincipalAttributes(span, p)
 
 	routeReq := ChatCompletionRequest{Model: params.Model}
 
