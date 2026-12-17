@@ -328,7 +328,7 @@ curl -H "Authorization: Bearer $TOKEN" "$API/v1/models?capability=embedding"
 - `compatible` endpoints that publish prices in `/models`, such as OpenRouter: synced on each discovery.
 - Other endpoints, such as Ollama, vLLM and TypeSafe: set a price override per model, on the Catalog page or with `models.pricing.set_override`. An override applies at the next pricing refresh, up to an hour later.
 
-An unpriced model records zero estimated cost under ordinary budgets. The optional monthly commitment ceiling rejects unpriced attempts.
+An unpriced model records zero estimated cost.
 
 An override always wins over a synced price.
 
@@ -363,21 +363,3 @@ For Bedrock, `metadata.advisory` reads the existing [LiteLLM catalog](https://gi
 ### Translation controls
 
 Send `X-Kora-Translation: strict` to reject known losses before upstream dispatch. The default `compatible` mode reports optional omissions such as unsupported cache hints and optional hosted tools. Use `best_effort` to additionally allow unknown optional tool types on Responses. Required tool choices cannot opt out. A request to store a response requires a route that supports storage. A translated request with `store: true` cannot silently lose that instruction. Read all `X-Kora-Translation-Loss` response header values, including on streams. A missing header means the gateway detected no tracked loss. It cannot guarantee identical model behavior.
-
-### Optional monthly commitment ceiling
-
-Add `commitmentCeilings` to the gateway service configuration. Leave the list empty for ordinary hierarchical policy checks. Each maximum uses millionths of a US dollar and must cover an entire connector attempt, including automatic retries. Use only reviewed, deployment-specific bounds. A Messages, Chat Completions or Responses attempt holds the larger of this maximum and the request's worst case. The worst case counts each body byte as an input token and the output limit of each choice as output tokens. A request without an output limit is refused unless the deployment documents one.
-
-```yaml
-commitmentCeilings:
-  - tenantID: example-tenant
-    monthlyMicros: 100000000
-    deployments:
-      - provider: bedrock:bedrock
-        modelID: eu.amazon.nova-micro-v1:0
-        maximumMicros: 1000000
-```
-
-These numbers illustrate the configuration shape. Obtain the tenant ID from the verified identity and the exact provider and model from the provider catalog. An enrolled tenant requires a price and a maximum for each deployment it uses, including fallback targets. The gateway skips a target with a missing bound or unknown price. It can try another authorized deployment with its own reservation. An unavailable ledger or no eligible priced and bounded deployment returns HTTP 503. Exhausted commitments return HTTP 403.
-
-Activate on all replicas together after migrations and allow for spend before activation. Check `inference_commitments` for unsettled attempts. A known local refusal releases its hold. A successful metered request settles at the rounded-up estimated charge, including a verified zero rate. Missing usage retains the hold. A settlement above the certified maximum produces an error log. Uncertain attempts retain their entire maximum for that UTC month. Monitor settlements exceeding their configured maximum and correct the deployment bounds before further use. The ceiling governs commitments, and depends on the accuracy of operator bounds and prices. It does not replace principal, role, tenant, delegation or run policy.

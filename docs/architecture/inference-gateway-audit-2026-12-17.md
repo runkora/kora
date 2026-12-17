@@ -41,11 +41,9 @@ A Chat sampling seed sent through the Messages bridge returned 400 under strict 
 
 During the audit, a Codex follow-up exposed an SDK union ambiguity. The assistant message had a valid output text block in the wire JSON, but the SDK chose the easy input variant. The fix restores the assistant shape from the original message. A direct replay with an earlier assistant answer worked on Haiku, Nova Micro and GPT-5.4 in both buffered and streaming modes.
 
-## Performance and commitments
+## Performance
 
 A 128-message synthetic history with 128 tool calls and their results allocated about 158 KB per Messages to Responses conversion, down from 245 KB. The six-worker median in the before and after comparison was 46.1 and 31.9 microseconds per operation respectively. Repeat with `go test -run '^$' -bench ParallelToolHistory -benchmem -cpu 1,6 -benchtime=400ms -count=3 ./internal/inferencegw/providers/bridge` in `backend`. The cancellation fixture ran ten times with 128 concurrent streams under the race detector. This measures local conversion and cancellation, without establishing sustained provider capacity.
-
-The [commitment ceiling](../guides/register-inference-provider.md#optional-monthly-commitment-ceiling) is off by default. Local PostgreSQL tests admitted ten of forty simultaneous attempts against a balance of ten attempts, replayed the same settlement eight times, and exercised disconnect retention, missing prices and UTC month rollover. The test ran three times with the race detector. The migration ran through the cluster hook. The shared development tenant remained unenrolled.
 
 ## Verification and boundaries
 
