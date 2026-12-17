@@ -81,7 +81,7 @@ A fixed permissive translator hides feature loss. Rejecting every hint breaks mi
 
 Accept X-Kora-Translation on inference requests. Compatible preserves harness defaults and reports known optional losses in X-Kora-Translation-Loss. Strict refuses any reported loss. Best-effort additionally allows dropping unknown optional tool variants. Reject a required choice when its tool cannot be represented. Collect only fixed feature labels during synchronous conversion. Clear route-specific evidence on each new attempt.
 
-Use a process-local, bounded circuit per tenant, configured target and capability for repeated transient provider errors. Permit one recovery attempt after cooldown. Ignore local translation failures, caller cancellation and policy denials. Reuse existing OTel metrics and synthetic fixtures. Keep external checks opt-in and keep credentials local. This changes how an agent connects. Identity, grants, permitted targets and credential injection remain unchanged.
+Use a process-local, bounded circuit per tenant, configured target and capability for repeated transient provider errors. Permit one recovery attempt after cooldown. Ignore local translation failures, caller cancellation and policy denials. Reuse existing OTel metrics and synthetic fixtures. Keep credentials local. This changes how an agent connects. Identity, grants, permitted targets and credential injection remain unchanged.
 
 ### Consequences
 
