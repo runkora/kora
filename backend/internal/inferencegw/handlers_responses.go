@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/openai/openai-go/v3/responses"
 
@@ -400,6 +399,21 @@ func mustMarshal(v any) json.RawMessage {
 	return b
 }
 
+// Inspect the wire value because the SDK can omit a future choice variant.
+func optionalToolChoice(body []byte) bool {
+	var raw struct {
+		Choice json.RawMessage `json:"tool_choice"`
+	}
+	if json.Unmarshal(body, &raw) != nil {
+		return false
+	}
+	switch string(raw.Choice) {
+	case "", "null", `"auto"`, `"none"`:
+		return true
+	}
+	return false
+}
+
 func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -417,8 +431,7 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	// sanitizeTools strips tool entries whose "type" is not in knownToolTypes
 	// before the SDK decoder sees them. The SDK's apijson discriminator silently
 	// drops the entire Tools slice when it encounters an unrecognized type, which
-	// would cause zero tools to reach the model. dropped records any removed tools
-	// so we can emit a Warn after decode (once the model name is available).
+	// would cause zero tools to reach the model. Only log the dropped count.
 	bodyBytes, dropped := sanitizeTools(bodyBytes)
 
 	// sanitizeInputItems backfills "type":"message" onto input items that carry
@@ -453,23 +466,20 @@ func (c *Controller) handleResponses(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if len(dropped) > 0 {
-		names := make([]string, len(dropped))
-		for i, d := range dropped {
-			names[i] = fmt.Sprintf("%s(%s)", d.Name, d.Type)
+		if !allowUnknownTools(ctx) || !optionalToolChoice(bodyBytes) {
+			publishLosses(ctx, w)
+			api.ErrorResponse(ctx, w, c.logger, api.BadRequestError("invalid_request", "unrecognized tool type, use X-Kora-Translation: best_effort only for optional tools", nil), nil)
+			return
 		}
-		c.logger.Warn(ctx, "responses: dropped unrecognized tool types — these tools will not reach the model; check knownToolTypes in handlers_responses.go and consider upgrading github.com/openai/openai-go/v3",
-			logging.Field{Key: "model", Value: env.Params.Model},
-			logging.Field{Key: "dropped_count", Value: len(dropped)},
-			logging.Field{Key: "dropped_tools", Value: strings.Join(names, ", ")},
-		)
+		c.logger.Warn(ctx, "responses discarded optional unknown tools", logging.Field{Key: "dropped_count", Value: len(dropped)})
 	}
-
 	if env.Stream {
 		c.handleResponsesStream(w, r, env.Params)
 		return
 	}
 
 	resp, err := c.svc.Responses(ctx, env.Params)
+	publishLosses(ctx, w)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return
@@ -513,6 +523,7 @@ func (c *Controller) handleResponsesStream(
 	ctx := r.Context()
 
 	events, err := c.svc.ResponsesStream(ctx, params)
+	publishLosses(ctx, w)
 	if err != nil {
 		api.ErrorResponse(ctx, w, c.logger, inferenceErrorResponse(err), err)
 		return

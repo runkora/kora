@@ -14,6 +14,9 @@ import (
 // ResponsesViaChat uses the connector's selected Chat transport, including
 // provider-specific model names and authentication.
 func ResponsesViaChat(ctx context.Context, c chatTarget, p responses.ResponseNewParams) (*inferencegw.ResponsesResult, error) {
+	if err := convert.CheckResponses(ctx, c.Name(), &p, false); err != nil {
+		return nil, err
+	}
 	q, err := convert.ResponsesParamsToChatCompletionParams(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -31,6 +34,9 @@ func ResponsesViaChat(ctx context.Context, c chatTarget, p responses.ResponseNew
 type responseEvent = inferencegw.ResponsesStreamResult
 
 func ResponsesStreamViaChat(ctx context.Context, c chatTarget, p responses.ResponseNewParams) (<-chan responseEvent, error) {
+	if err := convert.CheckResponses(ctx, c.Name(), &p, false); err != nil {
+		return nil, err
+	}
 	q, err := convert.ResponsesParamsToChatCompletionParams(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)

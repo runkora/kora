@@ -106,6 +106,9 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 // This is a Vertex AI topology constraint — Claude models are not available on
 // the OpenAI-compatible endpoint.
 func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+		return nil, err
+	}
 	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
@@ -137,6 +140,9 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 // claudeChatCompletionStream routes a Claude model streaming request through the
 // Anthropic Messages API and converts events to OpenAI chat.completion.chunk objects.
 func (c *Connector) claudeChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &params, false); err != nil {
+		return nil, err
+	}
 	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)

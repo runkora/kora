@@ -73,7 +73,7 @@ func converseBlock(b anthropic.ContentBlockParamUnion) (types.ContentBlock, erro
 		}
 		return &types.ContentBlockMemberImage{Value: types.ImageBlock{Format: types.ImageFormat(strings.TrimPrefix(string(source.MediaType), "image/")), Source: &types.ImageSourceMemberBytes{Value: data}}}, nil
 	default:
-		return nil, &convert.TranslationError{Message: "unsupported Converse content block; provide images as base64"}
+		return nil, &convert.TranslationError{TargetSpecific: true, Message: "unsupported Converse content block; provide images as base64"}
 	}
 }
 
@@ -85,7 +85,7 @@ func converseRequest(p openai.ChatCompletionNewParams) (*runtime.ConverseStreamI
 		return nil, err
 	}
 	if a.OutputConfig.Format.Schema != nil {
-		return nil, &convert.TranslationError{Message: "structured output is unavailable on this Converse route"}
+		return nil, &convert.TranslationError{TargetSpecific: true, Message: "structured output is unavailable on this Converse route"}
 	}
 	cfg := &types.InferenceConfiguration{StopSequences: a.StopSequences}
 	if p.MaxTokens.Valid() || p.MaxCompletionTokens.Valid() {
@@ -143,7 +143,7 @@ func converseTools(p openai.ChatCompletionNewParams) (*types.ToolConfiguration, 
 		for _, t := range p.Tools {
 			f := t.GetFunction()
 			if f == nil {
-				return nil, &convert.TranslationError{Message: "Converse requires function tools"}
+				return nil, &convert.TranslationError{TargetSpecific: true, Message: "Converse requires function tools"}
 			}
 			schema := f.Parameters
 			if schema == nil {
@@ -222,6 +222,9 @@ func (c *Connector) collectConverse(ctx context.Context, stream <-chan inference
 }
 
 func (c *Connector) converseStream(ctx context.Context, p openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
+	if err := convert.CheckChat(ctx, c.Name(), &p, true); err != nil {
+		return nil, err
+	}
 	req, err := converseRequest(p)
 	if err != nil {
 		return nil, convert.WrapTranslationError(c.Name(), err)
