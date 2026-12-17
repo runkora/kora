@@ -75,19 +75,20 @@ type admission struct {
 	maximum   int64
 }
 
-// requestBound is the size of a generation request and the client's output
-// limit, with zero for an absent limit. It bounds what one attempt can cost.
+// requestBound is the size of a generation request, the client's output limit
+// per choice and the choice count. A value below one counts as absent.
 type requestBound struct {
-	bytes  int64
-	output int64
+	bytes   int64
+	output  int64
+	choices int64
 }
 
 type requestBoundContextKey struct{}
 
 // withRequestBound records the bound of a decoded generation request for the
 // admission the service creates.
-func withRequestBound(ctx context.Context, bytes int, output int64) context.Context {
-	return context.WithValue(ctx, requestBoundContextKey{}, &requestBound{bytes: int64(bytes), output: output})
+func withRequestBound(ctx context.Context, bytes int, output, choices int64) context.Context {
+	return context.WithValue(ctx, requestBoundContextKey{}, &requestBound{bytes: int64(bytes), output: output, choices: choices})
 }
 
 func (s *Service) withAdmission(ctx context.Context, p principal) context.Context {
@@ -166,7 +167,9 @@ func worstCaseMicros(p resolvedPricing, b requestBound, documentedOutput, maximu
 	if output <= 0 {
 		return 0, errUnboundedOutput
 	}
-	in, out := int(b.bytes), int(output)
+	// Each choice can reach the output limit. The product saturates.
+	choices := max(b.choices, 1)
+	in, out := int(b.bytes), int(min(output, math.MaxInt64/choices)*choices)
 	micros := math.Ceil(max(p.estimatedCostUSD(in, out, 0, 0), p.estimatedCostUSD(0, out, 0, in)) * 1e6)
 	if micros >= math.MaxInt64 {
 		return math.MaxInt64, nil

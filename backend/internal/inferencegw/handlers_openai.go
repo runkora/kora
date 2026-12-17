@@ -59,7 +59,7 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	params := env.Params
-	ctx = withRequestBound(ctx, env.size, max(params.MaxTokens.Value, params.MaxCompletionTokens.Value))
+	ctx = withRequestBound(ctx, env.size, max(params.MaxTokens.Value, params.MaxCompletionTokens.Value), params.N.Value)
 	r = r.WithContext(ctx)
 
 	if env.Stream {
