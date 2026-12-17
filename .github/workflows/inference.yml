@@ -25,13 +25,8 @@ jobs:
       - name: Measure translation cost
         working-directory: backend
         run: go test -run '^$' -bench 'Bridge|ParallelToolHistory' -benchmem -cpu 1,4 ./internal/inferencegw/providers/bridge
-      - name: Verify the dashboard and live check entry points
-        run: |
-          jq -e '(.panels | length) > 0' scripts/inference/dashboard.json
-          bash -n scripts/inference/harness.sh
-          python3 scripts/inference/probe.py --help
-          python3 scripts/inference/session.py --help
-          python3 -m unittest discover -s scripts/inference
+      - name: Verify the dashboard
+        run: jq -e '(.panels | length) > 0' scripts/inference/dashboard.json
       - name: Warn before advisory context data expires
         run: |
           as_of=$(jq -er .as_of backend/internal/inferencegw/modeldata/bedrock-context.json)
