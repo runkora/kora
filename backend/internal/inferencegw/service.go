@@ -937,8 +937,8 @@ func (e *budgetEvalError) Unwrap() error { return e.err }
 // checkBudget evaluates the kora.budget hierarchical ceilings via the policy
 // evaluator. It reads every applicable canonical counter (principal windows,
 // role pools, tenant cap, run), then delegates the decision to OPA, which
-// denies if ANY ceiling is met. Fails open on any infrastructure error so
-// that Redis or OPA unavailability never blocks inference traffic.
+// denies if ANY ceiling is met. Fails open on an infrastructure error, except
+// that a tenant with a spending ceiling is refused when Redis spend is unreadable.
 //
 // Note: enforcement is soft — check and increment are not atomic. Concurrent
 // requests near a limit may both pass and briefly overspend before the counter
@@ -964,14 +964,23 @@ func (s *Service) checkBudget(ctx context.Context, p principal) error {
 		if errors.As(err, &evalErr) {
 			reason = evalErr.reason
 		}
+		event := "budget.fail_open"
 		if reason == reasonSpendCounter {
 			log = s.logger.Error
+			// A tenant ceiling is read from the local bundle. Without recorded spend it cannot be enforced.
+			if tb, _ := s.policy.GetTenantBudget(ctx, p.TenantID); tb != nil {
+				event = "budget.fail_closed"
+			}
 		}
-		log(ctx, "budget.fail_open",
+		log(ctx, event,
 			logging.Field{Key: "reason", Value: reason},
 			logging.Field{Key: "error", Value: err.Error()},
 			logging.Field{Key: "principal_id", Value: p.PrincipalID},
 		)
+		if event == "budget.fail_closed" {
+			observability.RecordFailure(span, err, ErrBudgetUnavailable)
+			return ErrBudgetUnavailable
+		}
 		span.RecordError(err)
 		return nil
 	}
