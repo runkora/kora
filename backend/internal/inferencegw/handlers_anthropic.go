@@ -26,11 +26,9 @@ import (
 type messagesEnvelope struct {
 	Params anthropic.MessageNewParams
 	Stream bool
-	size   int
 }
 
 func (e *messagesEnvelope) UnmarshalJSON(b []byte) error {
-	e.size = len(b)
 	// Strip unsupported fields before SDK decode. Anthropic models sometimes
 	// emit fields in response blocks (e.g. citations inside thinking blocks)
 	// that the API does not accept as input — sending them back in conversation
@@ -381,7 +379,6 @@ func (c *Controller) handleMessages(w http.ResponseWriter, r *http.Request) {
 		c.writeAnthropicError(ctx, w, api.ClassifyDecodeError(err), err)
 		return
 	}
-	r = r.WithContext(withRequestBound(ctx, env.size, env.Params.MaxTokens, 1))
 
 	if env.Stream {
 		c.handleMessagesStream(w, r, env.Params)

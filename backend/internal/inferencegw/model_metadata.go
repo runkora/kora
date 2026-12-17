@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -200,21 +199,6 @@ func (m *modelMetadata) evidence(pm *ProviderModel, at time.Time) modelEvidence 
 		}
 	}
 	return e
-}
-
-// documentedOutput is the provider's or specification's output ceiling, or zero.
-// Operator limits are not enforced and advisory estimates are untrusted. Neither counts.
-func (r *RoutingEngine) documentedOutput(t RouteTarget) int64 {
-	catalog := r.modelCatalog.Load()
-	if catalog == nil {
-		return 0
-	}
-	i := slices.IndexFunc(*catalog, func(m ProviderModel) bool { return m.Provider == t.Provider && m.ModelID == t.ModelID })
-	if i < 0 {
-		return 0
-	}
-	e := r.metadata.authoritative(&(*catalog)[i])
-	return e.Provider.restrict(e.Specification).Output
 }
 
 func catalogRouteEnabled(route VirtualModelRoute, disabled map[string]bool, connectors map[ProviderName]ProviderConnector) bool {
