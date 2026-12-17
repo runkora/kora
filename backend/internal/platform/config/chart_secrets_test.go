@@ -67,13 +67,13 @@ func TestChartExtraEnvOverridesPlatformSecretKey(t *testing.T) {
 	}
 }
 
-// workloadContainers maps each rendered Deployment and Job name to its first
-// container. Both kinds carry the pod template at spec.template.
+// workloadContainers maps each rendered Deployment, DaemonSet and Job name to
+// its first container. All three kinds carry the pod template at spec.template.
 func workloadContainers(out string) map[string]corev1.Container {
 	containers := map[string]corev1.Container{}
 	for doc := range strings.SplitSeq(out, "\n---\n") {
 		var w appsv1.Deployment
-		if yaml.Unmarshal([]byte(doc), &w) != nil || (w.Kind != "Deployment" && w.Kind != "Job") || len(w.Spec.Template.Spec.Containers) == 0 {
+		if yaml.Unmarshal([]byte(doc), &w) != nil || !slices.Contains([]string{"Deployment", "DaemonSet", "Job"}, w.Kind) || len(w.Spec.Template.Spec.Containers) == 0 {
 			continue
 		}
 		containers[w.Name] = w.Spec.Template.Spec.Containers[0]

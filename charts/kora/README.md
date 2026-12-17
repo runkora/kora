@@ -63,7 +63,7 @@ Kubernetes: `>=1.34.0-0`
 | agents.priorityClassName | string | `""` |  |
 | agents.replicas | int | `1` |  |
 | agents.resources.limits.cpu | string | `"500m"` |  |
-| agents.resources.limits.memory | string | `"256Mi"` |  |
+| agents.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | agents.resources.requests.cpu | string | `"100m"` |  |
 | agents.resources.requests.memory | string | `"64Mi"` |  |
 | agents.sandboxImages.bundled.go.enabled | bool | `true` | Register kora-go: the base image plus golangci-lint, buf and protoc. |
@@ -165,7 +165,7 @@ Kubernetes: `>=1.34.0-0`
 | egressGateway.priorityClassName | string | `""` |  |
 | egressGateway.replicas | int | `1` |  |
 | egressGateway.resources.limits.cpu | string | `"500m"` |  |
-| egressGateway.resources.limits.memory | string | `"256Mi"` |  |
+| egressGateway.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | egressGateway.resources.requests.cpu | string | `"100m"` |  |
 | egressGateway.resources.requests.memory | string | `"64Mi"` |  |
 | egressGateway.serviceAccount.annotations | object | `{}` |  |
@@ -274,7 +274,7 @@ Kubernetes: `>=1.34.0-0`
 | identity.priorityClassName | string | `""` |  |
 | identity.replicas | int | `1` |  |
 | identity.resources.limits.cpu | string | `"500m"` |  |
-| identity.resources.limits.memory | string | `"256Mi"` |  |
+| identity.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | identity.resources.requests.cpu | string | `"100m"` |  |
 | identity.resources.requests.memory | string | `"128Mi"` |  |
 | identity.serviceAccount.annotations | object | `{}` |  |
@@ -287,7 +287,7 @@ Kubernetes: `>=1.34.0-0`
 | identityProxy.image.repository | string | `"kora-identity-proxy"` |  |
 | identityProxy.image.tag | string | `""` |  |
 | identityProxy.resources.limits.cpu | string | `"200m"` |  |
-| identityProxy.resources.limits.memory | string | `"64Mi"` |  |
+| identityProxy.resources.limits.memory | string | `"64Mi"` | The operator sets the identity-proxy sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.identityProxy`. |
 | identityProxy.resources.requests.cpu | string | `"50m"` |  |
 | identityProxy.resources.requests.memory | string | `"32Mi"` |  |
 | inferenceGateway.affinity | object | `{}` |  |
@@ -310,7 +310,7 @@ Kubernetes: `>=1.34.0-0`
 | inferenceGateway.priorityClassName | string | `""` |  |
 | inferenceGateway.replicas | int | `1` |  |
 | inferenceGateway.resources.limits.cpu | string | `"500m"` |  |
-| inferenceGateway.resources.limits.memory | string | `"256Mi"` |  |
+| inferenceGateway.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | inferenceGateway.resources.requests.cpu | string | `"100m"` |  |
 | inferenceGateway.resources.requests.memory | string | `"128Mi"` |  |
 | inferenceGateway.serviceAccount.annotations | object | `{}` |  |
@@ -358,7 +358,7 @@ Kubernetes: `>=1.34.0-0`
 | koraEvents.priorityClassName | string | `""` |  |
 | koraEvents.replicas | int | `2` |  |
 | koraEvents.resources.limits.cpu | string | `"500m"` |  |
-| koraEvents.resources.limits.memory | string | `"256Mi"` |  |
+| koraEvents.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | koraEvents.resources.requests.cpu | string | `"100m"` |  |
 | koraEvents.resources.requests.memory | string | `"64Mi"` |  |
 | koraEvents.retention.defaultDays | int | `30` | Days events are kept. A tenant's KoraTenant spec.events.retentionDays overrides it. |
@@ -383,7 +383,7 @@ Kubernetes: `>=1.34.0-0`
 | koraMcp.register | bool | `true` |  |
 | koraMcp.replicas | int | `1` |  |
 | koraMcp.resources.limits.cpu | string | `"250m"` |  |
-| koraMcp.resources.limits.memory | string | `"128Mi"` |  |
+| koraMcp.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | koraMcp.resources.requests.cpu | string | `"50m"` |  |
 | koraMcp.resources.requests.memory | string | `"64Mi"` |  |
 | koraMcp.serviceAccount.annotations | object | `{}` |  |
@@ -403,7 +403,7 @@ Kubernetes: `>=1.34.0-0`
 | migrate.podLabels | object | `{}` |  |
 | migrate.priorityClassName | string | `""` |  |
 | migrate.resources.limits.cpu | string | `"500m"` |  |
-| migrate.resources.limits.memory | string | `"256Mi"` |  |
+| migrate.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | migrate.resources.requests.cpu | string | `"50m"` |  |
 | migrate.resources.requests.memory | string | `"64Mi"` |  |
 | migrate.tolerations | list | `[]` |  |
@@ -425,7 +425,7 @@ Kubernetes: `>=1.34.0-0`
 | opaGateway.priorityClassName | string | `""` |  |
 | opaGateway.replicas | int | `2` |  |
 | opaGateway.resources.limits.cpu | string | `"500m"` |  |
-| opaGateway.resources.limits.memory | string | `"256Mi"` |  |
+| opaGateway.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. |
 | opaGateway.resources.requests.cpu | string | `"100m"` |  |
 | opaGateway.resources.requests.memory | string | `"128Mi"` |  |
 | opaGateway.tolerations | list | `[]` |  |
@@ -442,10 +442,10 @@ Kubernetes: `>=1.34.0-0`
 | operator.injection.opa.bundlePolling.minDelaySeconds | int | `30` |  |
 | operator.injection.opa.logLevel | string | `"info"` |  |
 | operator.injection.opa.resources.limits.cpu | string | `"250m"` |  |
-| operator.injection.opa.resources.limits.memory | string | `"128Mi"` |  |
+| operator.injection.opa.resources.limits.memory | string | `"128Mi"` | The operator sets the OPA sidecar's GOMEMLIMIT to 90% of this limit on agent pods. Sandbox pods take the limit, and so GOMEMLIMIT, from `operator.injection.sandboxSidecars.opa`. |
 | operator.injection.opa.resources.requests.cpu | string | `"50m"` |  |
 | operator.injection.opa.resources.requests.memory | string | `"64Mi"` |  |
-| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"istioProxy":{"cpu":"200m","memory":"128Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. |
+| operator.injection.sandboxSidecars | object | `{"identityProxy":{"cpu":"200m","memory":"64Mi"},"istioProxy":{"cpu":"200m","memory":"128Mi"},"opa":{"cpu":"500m","memory":"128Mi"}}` | Resources of each sidecar on a sandbox pod, set as both requests and limits so the pod reserves what it can use. An environment's size is what the sandbox's own container gets, and these sit on top of it. The operator sets the identity-proxy and OPA sidecars' GOMEMLIMIT to 90% of these memory values. |
 | operator.leaderElection | bool | `true` |  |
 | operator.nodeSelector | object | `{}` |  |
 | operator.podAnnotations | object | `{}` |  |
@@ -458,7 +458,7 @@ Kubernetes: `>=1.34.0-0`
 | operator.priorityClassName | string | `""` |  |
 | operator.replicas | int | `2` |  |
 | operator.resources.limits.cpu | string | `"500m"` |  |
-| operator.resources.limits.memory | string | `"512Mi"` |  |
+| operator.resources.limits.memory | string | `"512Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | operator.resources.requests.cpu | string | `"100m"` |  |
 | operator.resources.requests.memory | string | `"128Mi"` |  |
 | operator.tenantPodSecurity.audit | string | `"restricted"` |  |
@@ -484,7 +484,7 @@ Kubernetes: `>=1.34.0-0`
 | policyService.priorityClassName | string | `""` |  |
 | policyService.replicas | int | `2` | Every replica builds its bundles from Postgres (docs/adr/2026-12-09-policy-service-replicas-shared-bundle-state.md). |
 | policyService.resources.limits.cpu | string | `"500m"` |  |
-| policyService.resources.limits.memory | string | `"128Mi"` |  |
+| policyService.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | policyService.resources.requests.cpu | string | `"100m"` |  |
 | policyService.resources.requests.memory | string | `"64Mi"` |  |
 | policyService.serviceAccount.annotations | object | `{}` |  |
@@ -506,7 +506,7 @@ Kubernetes: `>=1.34.0-0`
 | sandboxMount.nodeSelector | object | `{}` | The agent must run on every node that hosts sandboxes or session-manager pods, so global.nodeSelector and global.affinity do not apply to it. |
 | sandboxMount.port | int | `20490` | TCP port nfsd listens on, on every node. NFSv4 only, with no rpcbind or mountd port. |
 | sandboxMount.priorityClassName | string | `""` | Falls back to global.priorityClassName. |
-| sandboxMount.resources.limits.memory | string | `"128Mi"` |  |
+| sandboxMount.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. |
 | sandboxMount.resources.requests.cpu | string | `"20m"` |  |
 | sandboxMount.resources.requests.memory | string | `"32Mi"` |  |
 | sandboxMount.tolerations | list | `[]` | Added to the tolerations of agents.workloads.sandbox and agents.workloads.sessionManager, which the agent always carries. |
@@ -533,7 +533,7 @@ Kubernetes: `>=1.34.0-0`
 | skillsService.priorityClassName | string | `""` |  |
 | skillsService.replicas | int | `2` | Replicas. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
 | skillsService.resources.limits.cpu | string | `"500m"` |  |
-| skillsService.resources.limits.memory | string | `"256Mi"` |  |
+| skillsService.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | skillsService.resources.requests.cpu | string | `"100m"` |  |
 | skillsService.resources.requests.memory | string | `"64Mi"` |  |
 | skillsService.runResolutions | int | `2` | Run resolutions one replica serves at once. More wait their turn. Each holds up to a few times skills.runSkillBytes in memory, so raise it only with the memory limit. Zero is no cap. |
@@ -543,6 +543,7 @@ Kubernetes: `>=1.34.0-0`
 | slackMcp | object | `{"affinity":{},"configOverrides":{},"enabled":true,"extraEnv":[],"extraVolumeMounts":[],"extraVolumes":[],"image":{"digest":"","pullPolicy":"","registry":"","repository":"kora-slack-mcp","tag":""},"nodeSelector":{},"podAnnotations":{},"podLabels":{},"priorityClassName":"","replicas":1,"resources":{"limits":{"cpu":"250m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"serviceAccount":{"annotations":{}},"tolerations":[],"topologySpreadConstraints":[]}` | The Slack MCP server Slack integrations project their MCP server onto (integrations contract ADR, section 12). The Deployment sets no replicas: the operator runs `replicas` while a Slack Integration uses it and none otherwise. |
 | slackMcp.configOverrides | object | `{}` | Raw config merged last over the rendered config files, keyed by config module (docs/adr/2026-10-06-rendered-service-config-files.md). Keys follow the Go config structs; an unknown key fails startup. |
 | slackMcp.replicas | int | `1` | Replicas while a Slack Integration uses the server. Above 1 the chart adds a PodDisruptionBudget with minAvailable 1. |
+| slackMcp.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | spire.className | string | `"spire-system-spire"` |  |
 | theme.document | string | `""` | The full theme.yaml as one string, passed with `--set-file theme.document=theme.yaml` or Argo CD `fileParameters`. Slot URLs must be https and a font host must send Access-Control-Allow-Origin. The chart also reads productName for the backend and fails the render if it is outside the Hades product-name bounds. |
 | toolGateway.affinity | object | `{}` |  |
@@ -564,7 +565,7 @@ Kubernetes: `>=1.34.0-0`
 | toolGateway.priorityClassName | string | `""` |  |
 | toolGateway.proxyReplicas | int | `1` |  |
 | toolGateway.resources.limits.cpu | string | `"250m"` |  |
-| toolGateway.resources.limits.memory | string | `"128Mi"` |  |
+| toolGateway.resources.limits.memory | string | `"128Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | toolGateway.resources.requests.cpu | string | `"50m"` |  |
 | toolGateway.resources.requests.memory | string | `"64Mi"` |  |
 | toolGateway.serviceAccount.annotations | object | `{}` |  |
@@ -594,7 +595,7 @@ Kubernetes: `>=1.34.0-0`
 | triggers.priorityClassName | string | `""` |  |
 | triggers.replicas | int | `1` |  |
 | triggers.resources.limits.cpu | string | `"500m"` |  |
-| triggers.resources.limits.memory | string | `"256Mi"` |  |
+| triggers.resources.limits.memory | string | `"256Mi"` | The chart sets GOMEMLIMIT to 90% of this limit. A GOMEMLIMIT in extraEnv replaces it. |
 | triggers.resources.requests.cpu | string | `"100m"` |  |
 | triggers.resources.requests.memory | string | `"64Mi"` |  |
 | triggers.serviceAccount.annotations | object | `{}` |  |
