@@ -330,9 +330,9 @@ func reasoningID(completionID string, index int) string {
 	return synthesisedPrefix + completionID + "_" + strconv.Itoa(index)
 }
 
-// SynthesisedReasoning reports whether a history item is a reasoning item a
+// synthesisedReasoning reports whether a history item is a reasoning item a
 // Chat bridge emitted. It is the gateway's own output. Dropping it loses nothing.
-func SynthesisedReasoning(r *responses.ResponseReasoningItemParam) bool {
+func synthesisedReasoning(r *responses.ResponseReasoningItemParam) bool {
 	return strings.HasPrefix(r.ID, synthesisedPrefix) && !r.EncryptedContent.Valid()
 }
 
