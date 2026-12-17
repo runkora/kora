@@ -22,7 +22,7 @@ func TestRetryTargets_RequestRejectedStopsFailover(t *testing.T) {
 	targets := []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}, {Provider: ProviderBedrock}}
 	var calls int
 	_, used, _, err := retryTargets(context.Background(), retryTestService(), targets, CapabilityChat, "retry",
-		func(ProviderConnector, RouteTarget) (struct{}, error) {
+		func(context.Context, ProviderConnector, RouteTarget) (struct{}, error) {
 			calls++
 			return struct{}{}, &ConnectorError{Code: "INVALID_REQUEST", HTTPStatus: 400, RequestRejected: true}
 		})
@@ -43,7 +43,7 @@ func TestRetryTargets_TargetSpecificNonRetryableStillFailsOver(t *testing.T) {
 	targets := []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}
 	var calls int
 	_, used, _, err := retryTargets(context.Background(), retryTestService(), targets, CapabilityChat, "retry",
-		func(_ ProviderConnector, tg RouteTarget) (string, error) {
+		func(_ context.Context, _ ProviderConnector, tg RouteTarget) (string, error) {
 			calls++
 			if tg.Provider == ProviderBedrock {
 				return "", &ConnectorError{Code: "MODEL_NOT_FOUND", HTTPStatus: 404}

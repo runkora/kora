@@ -37,7 +37,7 @@ func TestNoRetryAfterCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	_, _, retries, err := retryTargets(ctx, retryTestService(), []RouteTarget{{Provider: ProviderBedrock}}, CapabilityChat, "retry", func(ProviderConnector, RouteTarget) (string, error) {
+	_, _, retries, err := retryTargets(ctx, retryTestService(), []RouteTarget{{Provider: ProviderBedrock}}, CapabilityChat, "retry", func(context.Context, ProviderConnector, RouteTarget) (string, error) {
 		calls++
 		cancel()
 		return "", &ConnectorError{Retryable: true}
@@ -75,7 +75,7 @@ func TestFailoverStartsWithFreshRetryState(t *testing.T) {
 		s.router.maxAttemptsPerTarget = 1
 		targets := []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}
 		calls := 0
-		_, used, retries, err := retryTargets(t.Context(), s, targets, CapabilityChat, "retry", func(_ ProviderConnector, target RouteTarget) (string, error) {
+		_, used, retries, err := retryTargets(t.Context(), s, targets, CapabilityChat, "retry", func(_ context.Context, _ ProviderConnector, target RouteTarget) (string, error) {
 			calls++
 			if target.Provider == ProviderBedrock {
 				return "", &ConnectorError{Retryable: true}
@@ -104,7 +104,7 @@ func TestCircuitIsolationAndFailover(t *testing.T) {
 		t.Fatalf("expected circuit error: %v", err)
 	}
 	calls := 0
-	dispatch := func(_ ProviderConnector, target RouteTarget) (ProviderName, error) {
+	dispatch := func(_ context.Context, _ ProviderConnector, target RouteTarget) (ProviderName, error) {
 		calls++
 		return target.Provider, nil
 	}
@@ -227,6 +227,44 @@ func TestStreamDeadlines(t *testing.T) {
 		if !ok || ce.Retryable == started || ce.Code != "UPSTREAM_TIMEOUT" {
 			t.Fatalf("started=%v err=%v", started, err)
 		}
+	}
+}
+
+func TestBufferedDeadlines(t *testing.T) {
+	stall := map[string]func(context.Context){
+		"buffered":    func(context.Context) {},
+		"unopened":    BufferedStreamOpening,
+		"accumulated": func(ctx context.Context) { BufferedStreamOpening(ctx); BufferedStreamEvent(ctx) },
+	}
+	for _, tc := range []struct {
+		name  string
+		bound time.Duration
+		retry bool
+	}{{"buffered", time.Hour, true}, {"unopened", firstEventTimeout, true}, {"accumulated", streamIdleTimeout, false}} {
+		synctest.Test(t, func(t *testing.T) {
+			s := retryTestService().WithBufferedTimeout(time.Hour)
+			s.router.maxAttemptsPerTarget = 1
+			var failover time.Duration
+			start := time.Now()
+			call := func(ctx context.Context, _ ProviderConnector, target RouteTarget) (string, error) {
+				if target.Provider == ProviderVertexAI {
+					failover = time.Since(start)
+					return "ok", nil
+				}
+				stall[tc.name](ctx)
+				<-ctx.Done()
+				return "", ctx.Err()
+			}
+			_, _, _, err := retryTargets(t.Context(), s, []RouteTarget{{Provider: ProviderBedrock}}, CapabilityChat, "retry", call)
+			if ce, ok := errors.AsType[*ConnectorError](err); !ok || ce.Code != timeoutCode || ce.Retryable != tc.retry || time.Since(start) != tc.bound {
+				t.Fatalf("%s: after %v err=%v", tc.name, time.Since(start), err)
+			}
+			start = time.Now()
+			got, _, _, err := retryTargets(t.Context(), s, []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}, CapabilityChat, "retry", call)
+			if err != nil || got != "ok" || failover != tc.bound {
+				t.Fatalf("%s: failover after %v got=%q err=%v", tc.name, failover, got, err)
+			}
+		})
 	}
 }
 

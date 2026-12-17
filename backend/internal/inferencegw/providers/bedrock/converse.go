@@ -192,6 +192,7 @@ func (c *Connector) converseError(err error) error {
 }
 
 func (c *Connector) converse(ctx context.Context, p openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
+	inferencegw.BufferedStreamOpening(ctx)
 	stream, err := c.converseStream(ctx, p)
 	if err != nil {
 		return nil, err
@@ -205,6 +206,7 @@ func (c *Connector) collectConverse(ctx context.Context, stream <-chan inference
 		if ev.Err != nil {
 			return nil, ev.Err
 		}
+		inferencegw.BufferedStreamEvent(ctx)
 		if len(acc.Choices) == 0 {
 			inferencegw.NotifyAccepted(ctx)
 		}
