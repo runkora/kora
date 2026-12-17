@@ -91,3 +91,20 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 		})
 	}
 }
+
+// A refresh after shutdown starts no load.
+func TestRefreshAll_StopsAtShutdown(t *testing.T) {
+	fetched := make(chan struct{}, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fetched <- struct{}{} }))
+	t.Cleanup(srv.Close)
+	e := newEngine(srv.URL, time.Hour, logging.NewLoggerWithOutput(io.Discard))
+	e.bundles = map[string]*tenantBundle{"t1": {}, "t2": {}, "t3": {}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.refreshAll(ctx)
+	select {
+	case <-fetched:
+		t.Error("refresh after shutdown fetched a bundle")
+	case <-time.After(100 * time.Millisecond):
+	}
+}

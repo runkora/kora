@@ -119,6 +119,10 @@ func (e *engine) refreshAll(ctx context.Context) {
 	e.mu.RUnlock()
 
 	for _, tenantID := range tenants {
+		// A load outlives its caller's context, so a shutdown starts no more of them.
+		if ctx.Err() != nil {
+			return
+		}
 		e.refresh(ctx, tenantID)
 	}
 }
@@ -248,13 +252,11 @@ type queryTarget struct {
 // prepares every query against them. The queries keep no reference to the parsed bundle.
 func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, targets []queryTarget) error {
 	store := inmem.New()
-	// rego.New builds the same compiler when it is given none.
 	compiler := ast.NewCompiler().WithUseTypeCheckAnnotations(true)
 	txn, err := store.NewTransaction(ctx, storage.WriteParams)
 	if err != nil {
 		return fmt.Errorf("open bundle transaction: %w", err)
 	}
-	// The same activation rego.ParsedBundle runs inside PrepareForEval.
 	err = bundle.Activate(&bundle.ActivateOpts{
 		Ctx: ctx, Store: store, Txn: txn, Metrics: metrics.New(),
 		Compiler: compiler.WithPathConflictsCheck(storage.NonEmpty(ctx, store, txn)),
