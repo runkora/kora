@@ -169,6 +169,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrTokenParseFailed):
 		return api.UnauthorizedError(api.ErrCodeUnauthorized, "invalid or missing platform token", nil)
+	case errors.Is(err, errCommitmentReached):
+		return &api.APIError{Code: "BUDGET_EXCEEDED", Message: errCommitmentReached.Error(), StatusCode: 403}
 	case errors.Is(err, errCommitmentUnavailable):
 		return api.ServiceUnavailableError("COMMITMENT_UNAVAILABLE", "a spending reservation could not be established", nil)
 	case errors.Is(err, ErrBudgetExceeded):
