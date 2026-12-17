@@ -322,8 +322,18 @@ func ChatReasoning(extra map[string]respjson.Field) string {
 	return text
 }
 
+// synthesisedPrefix marks the reasoning items a Chat bridge emits. They carry
+// no encrypted content and no upstream knows their ids.
+const synthesisedPrefix = "rs_chat_"
+
 func reasoningID(completionID string, index int) string {
-	return "rs_" + completionID + "_" + strconv.Itoa(index)
+	return synthesisedPrefix + completionID + "_" + strconv.Itoa(index)
+}
+
+// SynthesisedReasoning reports whether a history item is a reasoning item a
+// Chat bridge emitted. It is the gateway's own output. Dropping it loses nothing.
+func SynthesisedReasoning(r *responses.ResponseReasoningItemParam) bool {
+	return strings.HasPrefix(r.ID, synthesisedPrefix) && !r.EncryptedContent.Valid()
 }
 
 // A Chat target returns raw reasoning text, which Responses carries as
