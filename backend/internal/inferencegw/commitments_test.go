@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,6 +35,7 @@ func TestWorstCaseMicros(t *testing.T) {
 		{"small request holds the maximum", requestBound{bytes: 100, output: 10}, 0, 1_000, nil},
 		{"each choice reaches the documented limit", requestBound{bytes: 100, choices: 3}, 400, 6_125, nil},
 		{"negative values count as absent", requestBound{bytes: 100, output: -5, choices: -2}, 400, 2_125, nil},
+		{"a huge request saturates", requestBound{bytes: 100, output: math.MaxInt64, choices: 2}, 0, math.MaxInt64, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,6 +45,10 @@ func TestWorstCaseMicros(t *testing.T) {
 				t.Fatalf("got %d, %v; want %d, %v", got, err, tc.want, tc.wantErr)
 			}
 		})
+	}
+	// Another target can document an output limit.
+	if _, stop := retryDecision(errUnboundedOutput); stop {
+		t.Error("a missing output limit stopped failover")
 	}
 }
 
