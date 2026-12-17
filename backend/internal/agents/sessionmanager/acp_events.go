@@ -167,8 +167,9 @@ func (t *acpTranslator) rootSession() string {
 
 // subagent marks a child session as a subagent at once, so its calls nest and
 // its text stays out, and holds the spawn call it replaces, keyed by the child's
-// session id, until spawnPrompt, the next tool call or the end of the turn. A
-// child is recorded once. While a session replays nothing is held or emitted.
+// session id, until spawnPrompt, the child's own first call, the next new call
+// of the run's own, the end of the turn or the adapter's exit. A child is
+// recorded once. While a session replays nothing is held or emitted.
 func (t *acpTranslator) subagent(child string, view func(child, prompt string) (acpToolView, string)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

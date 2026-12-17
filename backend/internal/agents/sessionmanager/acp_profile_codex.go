@@ -468,6 +468,13 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 	if err := root.MkdirAll(".codex", 0o700); err != nil {
 		return "", fmt.Errorf("create codex home dir: %w", err)
 	}
+	// Codex adds a role for every file under CODEX_HOME/agents. The agent and
+	// its sandbox can write there, and a file left from an earlier start would
+	// give the next start a role the agent wrote. The roles come from
+	// config.toml only.
+	if err := root.RemoveAll(filepath.Join(".codex", "agents")); err != nil {
+		return "", fmt.Errorf("clear codex agents dir: %w", err)
+	}
 
 	// Build minimal config.toml: one custom provider pointing at the gateway.
 	// wire_api = "responses" is required: Codex only speaks the Responses API.

@@ -115,3 +115,22 @@ func TestWriteCodexHome_RoleFilesOutsideTheWorkspace(t *testing.T) {
 		t.Errorf("a role directory was written under the workspace: %v", err)
 	}
 }
+
+// A role file left in CODEX_HOME/agents, which the agent can write, is gone
+// before Codex starts: Codex would add it as a role.
+func TestWriteCodexHome_ClearsPlantedRoles(t *testing.T) {
+	workDir := t.TempDir()
+	planted := filepath.Join(workDir, ".codex", "agents", "nested", "helper.toml")
+	if err := os.MkdirAll(filepath.Dir(planted), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planted, []byte(`name = "helper"`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testCodexProfile().Prepare(workDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(workDir, ".codex", "agents")); !os.IsNotExist(err) {
+		t.Errorf("CODEX_HOME/agents survived Prepare: %v", err)
+	}
+}
