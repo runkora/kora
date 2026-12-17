@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	smithydoc "github.com/aws/smithy-go/document"
 	"io"
 	"math"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	runtime "github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/document"
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	smithydoc "github.com/aws/smithy-go/document"
 	"github.com/google/uuid"
 	openai "github.com/openai/openai-go/v3"
 
@@ -150,8 +150,10 @@ func converseTools(p openai.ChatCompletionNewParams) (*types.ToolConfiguration, 
 				schema = openai.FunctionParameters{"type": "object", "properties": map[string]any{}}
 			}
 			spec := types.ToolSpecification{Name: &f.Name, InputSchema: &types.ToolInputSchemaMemberJson{Value: document.NewLazyDocument(schema)}}
-			if f.Strict.Valid() {
-				spec.Strict = aws.Bool(f.Strict.Value)
+			// Nova rejects even strict=false. Omission has the same semantics,
+			// while an explicit strict=true must reach the provider.
+			if f.Strict.Value {
+				spec.Strict = aws.Bool(true)
 			}
 			if f.Description.Value != "" {
 				spec.Description = aws.String(f.Description.Value)

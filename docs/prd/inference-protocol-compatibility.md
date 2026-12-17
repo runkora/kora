@@ -1,9 +1,13 @@
 # Inference protocol compatibility
 
-**Status** Approved  
-**Created** 2026-12-16  
-**Last Updated** 2026-12-16  
-**Owner** Inference gateway  
+**Status** Approved
+
+**Created** 2026-12-16
+
+**Last Updated** 2026-12-17
+
+**Owner** Inference gateway
+
 **Stakeholders** Harness maintainers and tenant administrators
 
 ## Executive Summary

@@ -31,6 +31,9 @@ func dropsTool(t responses.ToolUnionParam) bool {
 
 // CheckResponses runs only on bridges. A native route can host its own tools.
 func CheckResponses(ctx context.Context, provider inferencegw.ProviderName, p *responses.ResponseNewParams, messages bool) error {
+	if err := checkResponseHistory(ctx, provider, p); err != nil {
+		return err
+	}
 	for _, t := range p.Tools {
 		if dropsTool(t) {
 			if err := loss(ctx, provider, "hosted_tool", p.ToolChoice.OfToolChoiceMode.Value == "required"); err != nil {
@@ -120,6 +123,23 @@ func CheckChat(ctx context.Context, provider inferencegw.ProviderName, p *openai
 	}
 	if converse && p.ReasoningEffort != "" {
 		return loss(ctx, provider, "reasoning_effort", false)
+	}
+	return nil
+}
+
+func checkResponseHistory(ctx context.Context, provider inferencegw.ProviderName, p *responses.ResponseNewParams) error {
+	for i := range p.Input.OfInputItemList {
+		item := &p.Input.OfInputItemList[i]
+		switch {
+		case item.OfMessage != nil, item.OfInputMessage != nil, item.OfOutputMessage != nil, item.OfFunctionCall != nil, item.OfFunctionCallOutput != nil:
+			continue
+		case item.OfReasoning != nil:
+			if err := loss(ctx, provider, "reasoning_history", false); err != nil {
+				return err
+			}
+		default:
+			return loss(ctx, provider, "unsupported_history", true)
+		}
 	}
 	return nil
 }
