@@ -278,12 +278,14 @@ func TestDrainResponsesStream_ResponseFailed(t *testing.T) {
 	upstream := make(chan ResponsesStreamResult, 1)
 	out := make(chan ResponsesStreamResult, 2)
 
-	upstream <- ResponsesStreamResult{Event: responses.ResponseStreamEventUnion{Type: "response.failed"}}
+	// A failed response still reports the usage the provider charged.
+	upstream <- ResponsesStreamResult{Event: responses.ResponseStreamEventUnion{Type: "response.failed",
+		Response: responses.Response{Usage: responses.ResponseUsage{InputTokens: 80, OutputTokens: 5}}}}
 	close(upstream)
 
-	_, _, _, _, err := drainResponsesStream(context.Background(), upstream, out)
-	if !errors.Is(err, ErrProviderError) {
-		t.Fatalf("expected ErrProviderError for response.failed, got %v", err)
+	in, outTokens, _, _, err := drainResponsesStream(context.Background(), upstream, out)
+	if !errors.Is(err, ErrProviderError) || in != 80 || outTokens != 5 {
+		t.Fatalf("got %d/%d tokens, %v; want 80/5 and ErrProviderError", in, outTokens, err)
 	}
 }
 

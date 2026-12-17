@@ -69,7 +69,7 @@ Provider-specific fields may be sparse. An empty or failed refresh must not eras
 
 Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
 
-Verify translations with offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on hard budget reservations, persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
+Verify translations with offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
 
 ## Translation fidelity and operational rollout
 
@@ -87,18 +87,16 @@ Use a process-local, bounded circuit per tenant, configured target and capabilit
 
 Health is local to a replica and resets on restart. A four-minute gap between transient failures resets the consecutive failure count before the circuit opens. A stream cannot retry once started. Fidelity reports describe known transformations and cannot detect future SDK field loss. Roll back by reverting the associated change.
 
-## Optional tenant commitment ceiling
+## Tenant spend limits
 
 ### Context and options
 
-The existing grant, role, tenant, run and delegation checks evaluate observed spend through policy. Concurrent requests can pass the same check. Serializing all traffic across a provider call would keep database locks open while models generate tokens. A Redis lease that expires on disconnect could release funds for work still being billed.
+The grant, role, tenant, run and delegation budgets compare recorded spend with their limits through policy before dispatch. Concurrent requests can pass the same check. A reservation before each attempt would bound that overshoot. It needs a size for every request, a release on every exit path and storage that outlives the request. OpenAI and Anthropic enforce spend limits on recorded spend without reservations.
 
 ### Decision
 
-Add an independent, opt-in monthly tenant ceiling in integer micro-USD. The operator must supply a certified maximum charge per attempt for each exact deployment, including any provider-side retries and non-token dimensions. Do not derive a guarantee from community estimates. Refuse missing prices, missing bounds and storage failures. Keep every existing policy decision in front of dispatch. This affects what can be accessed through a further spending constraint. The verified tenant and principal own each hold, with unchanged route grants and credentials.
-
-Reserve immediately before each connector attempt by atomically adding to a monthly PostgreSQL balance subject to the limit, and record the attempt in the same transaction. A successful metered turn replaces its hold with the rounded-up recorded cost once. Release known local conversion refusals. Keep ambiguous failures, missing usage and disconnects at the maximum until the UTC month rolls over. Charge the admission month even across rollover. Never hold a transaction open during inference.
+Check budgets against recorded spend before dispatch and refuse a request once spend reaches a limit. Hold no reservation and accept overshoot by requests already in flight, the model OpenAI and Anthropic use. Charge a stream that ends early, by client disconnect or upstream error, from the usage the gateway observed. Refuse a tenant with a spending ceiling when its recorded spend cannot be read. This affects what can be accessed through the existing spending constraint, with identity, policy decisions and credentials unchanged.
 
 ### Consequences
 
-This is a ceiling on gateway commitments from activation. It cannot guarantee a provider invoice if the certified maximum or prices are wrong. It leaves existing policy scopes unchanged. Enable only with consistent settings across replicas, accounting for earlier spend and in-flight requests at cutover. Disable the new setting to roll back. Keep the ledger for reconciliation. A failed settlement over-reserves until reset. Budget checks incur extra database writes only for enrolled tenants.
+A tenant can exceed its limit by the cost of its requests in flight when the limit is reached. A stream that stops before its provider reports usage records only the tokens observed. Other budget storage and policy failures still fail open. No migration or configuration is added.

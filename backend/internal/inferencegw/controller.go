@@ -169,8 +169,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 	switch {
 	case errors.Is(err, ErrTokenParseFailed):
 		return api.UnauthorizedError(api.ErrCodeUnauthorized, "invalid or missing platform token", nil)
-	case errors.Is(err, errCommitmentUnavailable):
-		return api.ServiceUnavailableError("COMMITMENT_UNAVAILABLE", "a spending reservation could not be established", nil)
+	case errors.Is(err, ErrBudgetUnavailable):
+		return api.ServiceUnavailableError("BUDGET_UNAVAILABLE", "the tenant spending ceiling cannot be checked", nil)
 	case errors.Is(err, ErrBudgetExceeded):
 		// 403, not 429: budget exhaustion is not transient — the ceiling holds
 		// until the window resets or an admin raises it. Agent runtimes
@@ -180,7 +180,11 @@ func inferenceErrorResponse(err error) *api.APIError {
 		// When checkBudget named the breached ceiling scope(s) (principal, run,
 		// delegator, …) the wrapped message is passed through so the run's
 		// visible refusal says whose ceiling ended it.
-		return &api.APIError{Code: "BUDGET_EXCEEDED", Message: budgetMessage(err), StatusCode: 403}
+		msg := "budget exceeded: a spending ceiling for this principal or run has been reached"
+		if wrapped := err.Error(); wrapped != ErrBudgetExceeded.Error() {
+			msg = wrapped
+		}
+		return &api.APIError{Code: "BUDGET_EXCEEDED", Message: msg, StatusCode: 403}
 	case errors.Is(err, ErrModelNotFound):
 		return api.NotFoundError("model_not_found", err.Error(), nil)
 	case errors.Is(err, ErrPolicyDenied):
@@ -208,15 +212,4 @@ func inferenceErrorResponse(err error) *api.APIError {
 	default:
 		return api.InternalError(api.ErrCodeInternalError, "internal inference gateway error", nil)
 	}
-}
-
-// A commitment refusal reaches here wrapped in ErrProviderError. Its own message omits that prefix.
-func budgetMessage(err error) string {
-	switch {
-	case errors.Is(err, errCommitmentReached):
-		return errCommitmentReached.Error()
-	case err.Error() != ErrBudgetExceeded.Error():
-		return err.Error()
-	}
-	return "budget exceeded: a spending ceiling for this principal or run has been reached"
 }

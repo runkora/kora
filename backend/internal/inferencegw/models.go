@@ -6,6 +6,7 @@ package inferencegw
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -396,6 +397,8 @@ var (
 	ErrModelPricingNotFound   = errors.New("model pricing not found")
 	ErrIncompleteOverride     = errors.New("a regional pricing row needs input and output prices")
 	ErrBudgetExceeded         = errors.New("budget exceeded")
+	// ErrBudgetUnavailable is a tenant with a spending ceiling whose recorded spend cannot be read.
+	ErrBudgetUnavailable = fmt.Errorf("%w: the tenant spending ceiling cannot be checked", ErrBudgetExceeded)
 	// ErrNoReachedBudget is a run whose principal has reached no spending ceiling.
 	ErrNoReachedBudget = errors.New("no spending ceiling of the run has been reached")
 )
