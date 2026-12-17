@@ -100,3 +100,17 @@ Check budgets against recorded spend before dispatch and refuse a request once s
 ### Consequences
 
 A tenant can exceed its limit by the cost of its requests in flight when the limit is reached. A stream that stops before its provider reports usage records only the tokens observed. Other budget storage and policy failures still fail open. No migration or configuration is added.
+
+## Reasoning on translated routes
+
+### Context and options
+
+Kimi K3.1 on Bedrock returns `reasoning_content` on Chat Completions messages and stream deltas. The Chat bridges dropped it and still metered its tokens. Chat Completions defines no reasoning input. Bedrock accepted `reasoning_content` on a Kimi assistant message in a local check. Other Chat providers can reject an unknown message field. With thinking enabled or disabled, Bedrock Claude rejects a thinking block that has an empty signature.
+
+### Decision
+
+Map Chat reasoning to the client's native form. A Messages client receives `thinking` blocks with an empty signature, in the order the target produced them. A Responses client receives `reasoning` items with `reasoning_text` content, an `rs_chat_` id and no summary or encrypted content. These blocks and items are the gateway's own output. Drop them from history sent to a Chat target without a loss label. The Messages handler removes thinking blocks with an empty signature before routing. Every other part of the native Messages path stays unchanged. Reasoning a client produced elsewhere keeps its `thinking_history` or `reasoning_history` label.
+
+### Consequences
+
+Clients receive the reasoning they are metered for. A conversation can continue on Claude after a Chat target, through a virtual model fallback or a `/model` switch. Strict translation accepts a later turn that carries synthesised reasoning back to a Chat target.
