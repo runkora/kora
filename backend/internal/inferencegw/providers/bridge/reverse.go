@@ -85,6 +85,9 @@ func chatMessage(r *openai.ChatCompletion) (anthropic.Message, error) {
 	}
 	choice := r.Choices[0]
 	var blocks []object
+	if thinking := convert.ChatReasoning(choice.Message.JSON.ExtraFields); thinking != "" {
+		blocks = append(blocks, object{"type": "thinking", "thinking": thinking, "signature": ""})
+	}
 	if text := choice.Message.Content + choice.Message.Refusal; text != "" {
 		blocks = append(blocks, object{"type": "text", "text": text})
 	}

@@ -1,10 +1,14 @@
 package convert
 
 import (
+	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/packages/param"
+	"github.com/openai/openai-go/v3/packages/respjson"
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 	"github.com/openai/openai-go/v3/shared/constant"
@@ -274,6 +278,9 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 		choice := completion.Choices[0]
 		msg := choice.Message
 
+		if text := ChatReasoning(msg.JSON.ExtraFields); text != "" {
+			outputItems = append(outputItems, reasoningItem(reasoningID(completion.ID, 0), text))
+		}
 		var content []responses.ResponseOutputMessageContentUnion
 		if msg.Content != "" {
 			content = []responses.ResponseOutputMessageContentUnion{newOutputTextContent(msg.Content)}
@@ -305,6 +312,44 @@ func ChatCompletionToResponsesResponse(completion *openai.ChatCompletion, names 
 	}
 }
 
+// ChatReasoning reads reasoning_content. Kimi and other reasoning models add it
+// to Chat messages and deltas outside the OpenAI schema.
+func ChatReasoning(extra map[string]respjson.Field) string {
+	var text string
+	if f, ok := extra["reasoning_content"]; ok {
+		_ = json.Unmarshal([]byte(f.Raw()), &text)
+	}
+	return text
+}
+
+func reasoningID(completionID string, index int) string {
+	return "rs_" + completionID + "_" + strconv.Itoa(index)
+}
+
+// A Chat target returns raw reasoning text, which Responses carries as
+// reasoning_text content. It has no summary or encrypted content.
+func reasoningItem(id, text string) responses.ResponseOutputItemUnion {
+	content := []any{}
+	if text != "" {
+		content = append(content, map[string]any{"type": "reasoning_text", "text": text})
+	}
+	return outputItem(map[string]any{"type": "reasoning", "id": id, "summary": []any{}, "content": content})
+}
+
+// rawEvent keeps the wire JSON. The handler writes it verbatim, including a
+// zero output_index.
+func rawEvent(fields map[string]any) responses.ResponseStreamEventUnion {
+	b, err := json.Marshal(fields)
+	if err != nil {
+		panic(fmt.Sprintf("encode stream event: %v", err))
+	}
+	var ev responses.ResponseStreamEventUnion
+	if err := json.Unmarshal(b, &ev); err != nil {
+		panic(fmt.Sprintf("decode stream event: %v", err))
+	}
+	return ev
+}
+
 // pendingChatToolCall accumulates a streaming tool_call across deltas.
 type pendingChatToolCall struct {
 	id      string
@@ -316,10 +361,17 @@ type pendingChatToolCall struct {
 // sequence of OpenAI ChatCompletionChunk events into Responses API stream events.
 // Create one per stream with NewChatCompletionsStreamState.
 type ChatCompletionsStreamState struct {
-	CompletionID         string
-	Model                string
-	textBuf              strings.Builder
-	refusalBuf           strings.Builder
+	CompletionID string
+	Model        string
+	textBuf      strings.Builder
+	refusalBuf   strings.Builder
+	reasoningBuf strings.Builder
+	// output holds the reasoning and message items in the order they opened.
+	output               []responses.ResponseOutputItemUnion
+	messageIndex         int
+	messageOpen          bool
+	reasoningIndex       int
+	reasoningOpen        bool
 	toolCalls            map[int64]*pendingChatToolCall
 	toolOrder            []int64
 	seqNum               int64
@@ -387,6 +439,7 @@ func (s *ChatCompletionsStreamState) FlushPendingCompletion(inputTokens, outputT
 // stores the pending completed response for deferred emission by FlushPendingCompletion.
 // response.completed itself is NOT included — it is deferred until usage is available.
 func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []responses.ResponseStreamEventUnion {
+	events := s.openMessage(nil)
 	fullText := s.textBuf.String()
 	status, details := responseFinish(finishReason)
 	var toolItems []responses.ResponseOutputItemUnion
@@ -402,18 +455,9 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 		content = append(content, responses.ResponseOutputMessageContentUnion{Type: "refusal", Refusal: refusal})
 	}
 	completedMsg := newMessageItem(s.CompletionID, string(status), content)
-	output := append([]responses.ResponseOutputItemUnion{completedMsg}, toolItems...)
-	s.pendingCompletedResp = &responses.Response{
-		ID:                s.CompletionID,
-		Object:            constant.Response("response"),
-		Model:             s.Model,
-		Status:            status,
-		IncompleteDetails: details,
-		Output:            output,
-	}
-	var events []responses.ResponseStreamEventUnion
+	msgIndex := int64(s.messageIndex)
 	for i, part := range content {
-		ev := responses.ResponseStreamEventUnion{Type: "response.output_text.done", ItemID: s.CompletionID, ContentIndex: int64(i), SequenceNumber: s.nextSeq(), Text: part.Text}
+		ev := responses.ResponseStreamEventUnion{Type: "response.output_text.done", ItemID: s.CompletionID, OutputIndex: msgIndex, ContentIndex: int64(i), SequenceNumber: s.nextSeq(), Text: part.Text}
 		if part.Type == "refusal" {
 			ev.Type = "response.refusal.done"
 			ev.Refusal = refusal
@@ -424,11 +468,22 @@ func (s *ChatCompletionsStreamState) finishEvents(finishReason string) []respons
 		ev.Type = "response.content_part.done"
 		events = append(events, ev)
 	}
-	events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), Item: completedMsg})
+	events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), OutputIndex: msgIndex, Item: completedMsg})
+	s.output[s.messageIndex] = completedMsg
+	events = s.closeReasoning(events)
+	first := len(s.output)
+	s.pendingCompletedResp = &responses.Response{
+		ID:                s.CompletionID,
+		Object:            constant.Response("response"),
+		Model:             s.Model,
+		Status:            status,
+		IncompleteDetails: details,
+		Output:            append(s.output, toolItems...),
+	}
 	// Each tool call is announced as its own output item. Clients such as Codex
 	// collect calls from output_item.done and ignore the output of response.completed.
 	for i, item := range toolItems {
-		idx := int64(i + 1)
+		idx := int64(first + i)
 		call := item.AsFunctionCall()
 		events = append(events,
 			responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: idx, Item: item},
@@ -454,16 +509,9 @@ func ChatCompletionChunkToResponsesEvents(chunk openai.ChatCompletionChunk, s *C
 		s.Model = chunk.Model
 		s.started = true
 		r := s.partialResponse()
-		msgItem := newMessageItem(s.CompletionID, "in_progress", nil)
 		events = append(events,
 			responses.ResponseStreamEventUnion{Type: "response.created", SequenceNumber: s.nextSeq(), Response: r},
 			responses.ResponseStreamEventUnion{Type: "response.in_progress", SequenceNumber: s.nextSeq(), Response: r},
-			responses.ResponseStreamEventUnion{
-				Type:           "response.output_item.added",
-				SequenceNumber: s.nextSeq(),
-				OutputIndex:    0,
-				Item:           msgItem,
-			},
 		)
 	}
 
@@ -552,17 +600,22 @@ func responsesUserMessage(text string, parts responses.ResponseInputMessageConte
 }
 
 func (s *ChatCompletionsStreamState) appendContent(events []responses.ResponseStreamEventUnion, d openai.ChatCompletionChunkChoiceDelta) []responses.ResponseStreamEventUnion {
+	events = s.appendReasoning(events, ChatReasoning(d.JSON.ExtraFields))
+	if d.Content != "" || d.Refusal != "" {
+		events = s.openMessage(events)
+	}
+	msgIndex := int64(s.messageIndex)
 	// Accumulate text deltas and stream them through.
 	if text := d.Content; text != "" {
 		if s.textBuf.Len() == 0 {
-			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID})
+			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, OutputIndex: msgIndex})
 		}
 		s.textBuf.WriteString(text)
 		events = append(events, responses.ResponseStreamEventUnion{
 			Type:           "response.output_text.delta",
 			SequenceNumber: s.nextSeq(),
 			ItemID:         s.CompletionID,
-			OutputIndex:    0,
+			OutputIndex:    msgIndex,
 			ContentIndex:   0,
 			Text:           text,
 		})
@@ -574,10 +627,57 @@ func (s *ChatCompletionsStreamState) appendContent(events []responses.ResponseSt
 			idx = 1
 		}
 		if s.refusalBuf.Len() == 0 {
-			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, ContentIndex: idx, Part: responses.ResponseStreamEventUnionPart{Type: "refusal"}})
+			events = append(events, responses.ResponseStreamEventUnion{Type: "response.content_part.added", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, OutputIndex: msgIndex, ContentIndex: idx, Part: responses.ResponseStreamEventUnionPart{Type: "refusal"}})
 		}
 		s.refusalBuf.WriteString(refusal)
-		events = append(events, responses.ResponseStreamEventUnion{Type: "response.refusal.delta", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, ContentIndex: idx, Delta: refusal})
+		events = append(events, responses.ResponseStreamEventUnion{Type: "response.refusal.delta", SequenceNumber: s.nextSeq(), ItemID: s.CompletionID, OutputIndex: msgIndex, ContentIndex: idx, Delta: refusal})
 	}
 	return events
+}
+
+// openMessage announces the message item on its first content. Open reasoning
+// closes first and keeps the earlier output index.
+func (s *ChatCompletionsStreamState) openMessage(events []responses.ResponseStreamEventUnion) []responses.ResponseStreamEventUnion {
+	if s.messageOpen {
+		return events
+	}
+	events = s.closeReasoning(events)
+	s.messageOpen = true
+	s.messageIndex = len(s.output)
+	item := newMessageItem(s.CompletionID, "in_progress", nil)
+	s.output = append(s.output, item)
+	return append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: int64(s.messageIndex), Item: item})
+}
+
+func (s *ChatCompletionsStreamState) appendReasoning(events []responses.ResponseStreamEventUnion, text string) []responses.ResponseStreamEventUnion {
+	if text == "" {
+		return events
+	}
+	if !s.reasoningOpen {
+		s.reasoningOpen = true
+		s.reasoningIndex = len(s.output)
+		item := reasoningItem(reasoningID(s.CompletionID, s.reasoningIndex), "")
+		s.output = append(s.output, item)
+		events = append(events, responses.ResponseStreamEventUnion{Type: "response.output_item.added", SequenceNumber: s.nextSeq(), OutputIndex: int64(s.reasoningIndex), Item: item})
+	}
+	s.reasoningBuf.WriteString(text)
+	return append(events, s.reasoningEvent("response.reasoning_text.delta", "delta", text))
+}
+
+func (s *ChatCompletionsStreamState) closeReasoning(events []responses.ResponseStreamEventUnion) []responses.ResponseStreamEventUnion {
+	if !s.reasoningOpen {
+		return events
+	}
+	s.reasoningOpen = false
+	text := s.reasoningBuf.String()
+	s.reasoningBuf.Reset()
+	item := reasoningItem(reasoningID(s.CompletionID, s.reasoningIndex), text)
+	s.output[s.reasoningIndex] = item
+	return append(events, s.reasoningEvent("response.reasoning_text.done", "text", text),
+		responses.ResponseStreamEventUnion{Type: "response.output_item.done", SequenceNumber: s.nextSeq(), OutputIndex: int64(s.reasoningIndex), Item: item})
+}
+
+func (s *ChatCompletionsStreamState) reasoningEvent(kind, key, text string) responses.ResponseStreamEventUnion {
+	return rawEvent(map[string]any{"type": kind, "sequence_number": s.nextSeq(), "item_id": reasoningID(s.CompletionID, s.reasoningIndex),
+		"output_index": s.reasoningIndex, "content_index": 0, key: text})
 }
