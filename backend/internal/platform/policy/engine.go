@@ -9,15 +9,21 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/open-policy-agent/opa/v1/ast"
 	"github.com/open-policy-agent/opa/v1/bundle"
+	"github.com/open-policy-agent/opa/v1/metrics"
 	"github.com/open-policy-agent/opa/v1/rego"
+	"github.com/open-policy-agent/opa/v1/storage"
+	"github.com/open-policy-agent/opa/v1/storage/inmem"
 	"github.com/runkora/kora/backend/internal/platform/clients/httpclient"
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
+	"golang.org/x/sync/singleflight"
 )
 
 // ErrBundleUnexpectedStatus is returned when the bundle endpoint responds
@@ -26,6 +32,9 @@ var ErrBundleUnexpectedStatus = errors.New("bundle endpoint returned unexpected 
 
 // errBundleRefresh is the static span status for a periodic refresh that failed.
 var errBundleRefresh = errors.New("bundle refresh failed")
+
+// errBundleLoadPanic wraps a panic while loading a bundle, which fails the load instead of the process.
+var errBundleLoadPanic = errors.New("bundle load panicked")
 
 const loadBundleSpan = "policy.engine.refresh"
 
@@ -68,8 +77,10 @@ type tenantBundle struct {
 // caches a PreparedEvalQuery per tenant. All evaluation is in-process.
 type engine struct {
 	*httpclient.Base
-	mu             sync.RWMutex
-	bundles        map[string]*tenantBundle // tenant_id → compiled bundle
+	mu      sync.RWMutex
+	bundles map[string]*tenantBundle // tenant_id → compiled bundle
+	// loads joins concurrent loads of one tenant. A cold start compiles each tenant once.
+	loads          singleflight.Group
 	bundleEndpoint string
 	pollInterval   time.Duration
 }
@@ -108,15 +119,20 @@ func (e *engine) refreshAll(ctx context.Context) {
 	e.mu.RUnlock()
 
 	for _, tenantID := range tenants {
+		// A load outlives its caller's context, so a shutdown starts no more of them.
+		if ctx.Err() != nil {
+			return
+		}
 		e.refresh(ctx, tenantID)
 	}
 }
 
 // refresh records a summary span only for a changed bundle or a failed poll.
+// A poll cut off by shutdown is not a failure.
 func (e *engine) refresh(ctx context.Context, tenantID string) {
 	start := time.Now()
-	changed, err := e.loadBundle(ctx, tenantID)
-	if !changed && err == nil {
+	changed, err := e.loadOnce(ctx, tenantID, e.loadBundle)
+	if (!changed && err == nil) || cutOff(ctx, err) {
 		return
 	}
 	e.SpanSince(ctx, loadBundleSpan, start, err, errBundleRefresh)
@@ -126,6 +142,12 @@ func (e *engine) refresh(ctx context.Context, tenantID string) {
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
+}
+
+// cutOff reports whether err is the caller's own context ending. A load that
+// finished, changed or failed, before shutdown still counts.
+func cutOff(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, ctx.Err())
 }
 
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
@@ -189,106 +211,69 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		denied, _ = grantsDoc["denied"].(bool)
 	}
 
-	// Compile the decision query (allow/reason).
-	r := rego.New(
-		rego.Query(decisionQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	pq, err := r.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare rego eval: %w", err)
+	tb := &tenantBundle{
+		loadedAt: time.Now().UTC(),
+		revision: revision,
+		digest:   sha256.Sum256(bundleBytes),
+		denied:   denied,
 	}
-
-	// Reuse the same parsed bundle — rego.New reads from it without mutation.
-	rs := rego.New(
-		rego.Query(scopesQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	sq, err := rs.PrepareForEval(ctx)
+	var decision rego.PreparedEvalQuery
+	err = prepareQueries(ctx, tenantID, &b, []queryTarget{
+		{decisionQuery, &decision},
+		{scopesQuery, &tb.scopesQuery},
+		{grantDetailQuery, &tb.grantDetailQuery},
+		{roleDetailQuery, &tb.roleDetailQuery},
+		{budgetQuery, &tb.budgetQuery},
+		{budgetCategoriesQuery, &tb.categoriesQuery},
+		{roleBudgetsQuery, &tb.roleBudgetsQuery},
+		{allBudgetsQuery, &tb.allBudgetsQuery},
+		{tenantBudgetQuery, &tb.tenantBudgetQuery},
+	})
 	if err != nil {
-		return fmt.Errorf("prepare scopes rego eval: %w", err)
+		return err
 	}
+	tb.query = decision
 
-	gd := rego.New(
-		rego.Query(grantDetailQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	gdq, err := gd.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare grant detail rego eval: %w", err)
-	}
-
-	rd := rego.New(
-		rego.Query(roleDetailQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	rdq, err := rd.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare role detail rego eval: %w", err)
-	}
-
-	bq := rego.New(
-		rego.Query(budgetQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	bqq, err := bq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare budget rego eval: %w", err)
-	}
-
-	cq := rego.New(
-		rego.Query(budgetCategoriesQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	cqq, err := cq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare budget categories rego eval: %w", err)
-	}
-
-	rbq := rego.New(
-		rego.Query(roleBudgetsQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	rbqq, err := rbq.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare role budgets rego eval: %w", err)
-	}
-
-	ab := rego.New(
-		rego.Query(allBudgetsQuery),
-		rego.ParsedBundle(tenantID, &b),
-	)
-	abq, err := ab.PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare all budgets rego eval: %w", err)
-	}
-
-	tbq, err := rego.New(
-		rego.Query(tenantBudgetQuery),
-		rego.ParsedBundle(tenantID, &b),
-	).PrepareForEval(ctx)
-	if err != nil {
-		return fmt.Errorf("prepare tenant budget rego eval: %w", err)
-	}
-
+	// The new bundle replaces the old one whole, and the old store and compiler are released with it.
 	e.mu.Lock()
-	e.bundles[tenantID] = &tenantBundle{
-		query:             pq,
-		scopesQuery:       sq,
-		grantDetailQuery:  gdq,
-		roleDetailQuery:   rdq,
-		budgetQuery:       bqq,
-		categoriesQuery:   cqq,
-		roleBudgetsQuery:  rbqq,
-		allBudgetsQuery:   abq,
-		tenantBudgetQuery: tbq,
-		loadedAt:          time.Now().UTC(),
-		revision:          revision,
-		digest:            sha256.Sum256(bundleBytes),
-		denied:            denied,
-	}
+	e.bundles[tenantID] = tb
 	e.mu.Unlock()
 
+	return nil
+}
+
+// queryTarget is a query and the field its prepared form goes to.
+type queryTarget struct {
+	query string
+	dst   *rego.PreparedEvalQuery
+}
+
+// prepareQueries activates the bundle into a new store and compiler, then
+// prepares every query against them. The queries keep no reference to the parsed bundle.
+func prepareQueries(ctx context.Context, name string, b *bundle.Bundle, targets []queryTarget) error {
+	store := inmem.New()
+	compiler := ast.NewCompiler().WithUseTypeCheckAnnotations(true)
+	txn, err := store.NewTransaction(ctx, storage.WriteParams)
+	if err != nil {
+		return fmt.Errorf("open bundle transaction: %w", err)
+	}
+	err = bundle.Activate(&bundle.ActivateOpts{
+		Ctx: ctx, Store: store, Txn: txn, Metrics: metrics.New(),
+		Compiler: compiler.WithPathConflictsCheck(storage.NonEmpty(ctx, store, txn)),
+		Bundles:  map[string]*bundle.Bundle{name: b},
+	})
+	if err != nil {
+		store.Abort(ctx, txn)
+		return fmt.Errorf("activate bundle: %w", err)
+	}
+	if err = store.Commit(ctx, txn); err != nil {
+		return fmt.Errorf("commit bundle: %w", err)
+	}
+	for _, t := range targets {
+		if *t.dst, err = rego.New(rego.Query(t.query), rego.Store(store), rego.Compiler(compiler)).PrepareForEval(ctx); err != nil {
+			return fmt.Errorf("prepare query %q: %w", t.query, err)
+		}
+	}
 	return nil
 }
 
@@ -927,13 +912,42 @@ func (e *engine) bundleForTenant(ctx context.Context, tenantID string) (*tenantB
 	}
 
 	// Lazy load on first request for this tenant.
-	if _, err := e.loadBundle(ctx, tenantID); err != nil {
+	if _, err := e.loadOnce(ctx, tenantID, e.loadBundle); err != nil {
 		return nil, fmt.Errorf("no bundle loaded for tenant %s: %w", tenantID, err)
 	}
 	e.mu.RLock()
 	tb = e.bundles[tenantID]
 	e.mu.RUnlock()
 	return tb, nil // nil means no grants configured — caller handles
+}
+
+// loadOnce runs load for a tenant once for all callers that ask at the same
+// time. Each caller waits until its own context ends, and the load runs on for the others.
+// Callers pass loadBundle.
+func (e *engine) loadOnce(ctx context.Context, tenantID string, load func(context.Context, string) (bool, error)) (bool, error) {
+	done := e.loads.DoChan(tenantID, func() (changed any, err error) {
+		// DoChan re-panics a load's panic in a new goroutine, where nothing can recover it.
+		defer func() {
+			if r := recover(); r != nil {
+				e.Logger().Error(ctx, "bundle load panicked",
+					logging.Field{Key: "tenant_id", Value: tenantID},
+					logging.Field{Key: "panic", Value: fmt.Sprint(r)},
+					logging.Field{Key: "stack", Value: string(debug.Stack())},
+				)
+				err = fmt.Errorf("%w: tenant %s: %v", errBundleLoadPanic, tenantID, r)
+			}
+		}()
+		return load(context.WithoutCancel(ctx), tenantID)
+	})
+	select {
+	case <-ctx.Done():
+		return false, fmt.Errorf("wait for bundle of tenant %s: %w", tenantID, ctx.Err())
+	case res := <-done:
+		if res.Err != nil {
+			return false, res.Err
+		}
+		return res.Val.(bool), nil
+	}
 }
 
 func evalResult(rs rego.ResultSet) Result {

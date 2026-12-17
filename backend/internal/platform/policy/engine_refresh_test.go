@@ -58,9 +58,12 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 		status     int
 		wantSpans  int
 		wantStatus codes.Code
+		// shutdown polls with a context that has already ended.
+		shutdown bool
 	}{
 		{name: "unchanged bundle records no span", body: v1, status: http.StatusOK, wantSpans: 0},
 		{name: "changed bundle records a span", body: v2, status: http.StatusOK, wantSpans: 1, wantStatus: codes.Unset},
+		{name: "poll cut off by shutdown records no span", body: v2, status: http.StatusInternalServerError, shutdown: true, wantSpans: 0},
 		{name: "failed poll records an error span", body: v2, status: http.StatusInternalServerError, wantSpans: 1, wantStatus: codes.Error},
 		{name: "evicting the bundle records a span", status: http.StatusNotFound, wantSpans: 1, wantStatus: codes.Unset},
 		{name: "evicted tenant is not polled again", status: http.StatusNotFound, wantSpans: 0},
@@ -71,7 +74,12 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 			status.Store(int32(tt.status))
 			before := len(recorder.Ended())
 
-			e.refreshAll(context.Background())
+			ctx, cancel := context.WithCancel(context.Background())
+			if tt.shutdown {
+				cancel()
+			}
+			e.refreshAll(ctx)
+			cancel()
 
 			spans := recorder.Ended()[before:]
 			if len(spans) != tt.wantSpans {
@@ -81,5 +89,22 @@ func TestRefresh_SpansOnlyOnChangeOrFailure(t *testing.T) {
 				t.Errorf("status = %v, want %v", spans[0].Status().Code, tt.wantStatus)
 			}
 		})
+	}
+}
+
+// A refresh after shutdown starts no load.
+func TestRefreshAll_StopsAtShutdown(t *testing.T) {
+	fetched := make(chan struct{}, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fetched <- struct{}{} }))
+	t.Cleanup(srv.Close)
+	e := newEngine(srv.URL, time.Hour, logging.NewLoggerWithOutput(io.Discard))
+	e.bundles = map[string]*tenantBundle{"t1": {}, "t2": {}, "t3": {}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.refreshAll(ctx)
+	select {
+	case <-fetched:
+		t.Error("refresh after shutdown fetched a bundle")
+	case <-time.After(100 * time.Millisecond):
 	}
 }
