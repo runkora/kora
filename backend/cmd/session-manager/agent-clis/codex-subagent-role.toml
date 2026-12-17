@@ -1,0 +1,10 @@
+# The role layer every Codex subagent gets, read from /etc/codex/subagent-role.toml.
+#
+# Codex copies the parent's developer_instructions into a spawned agent unless
+# the agent's role sets its own. The run's config.toml points the default,
+# explorer and worker roles at this file, so a subagent gets the sandbox
+# instructions without the agent's system prompt. The text matches
+# sandboxToolInstructions in backend/internal/agents/sessionmanager/acp_profile_codex.go.
+# It ships in the image because Codex reads it at every spawn, and the run's
+# workspace is writable by the agent and its sandbox.
+developer_instructions = "Commands run only in a sandbox. Provision one with the provision_sandbox tool before your first command. If the tool is not already in your tool list, search for it by name."

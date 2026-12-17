@@ -47,9 +47,9 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 }
 
 // The root keeps the agent's system prompt in developer_instructions. Every role
-// a spawn can name points at a role file whose developer_instructions are the
-// sandbox instructions alone: Codex would otherwise copy the root's into each
-// subagent.
+// a spawn can name points at the image's role file, whose developer_instructions
+// are the sandbox instructions alone: Codex would otherwise copy the root's into
+// each subagent.
 func TestWriteCodexHome_SubagentRolesDropTheSystemPrompt(t *testing.T) {
 	p := testCodexProfile()
 	p.cfg.SystemPrompt = "SYS"
@@ -65,7 +65,6 @@ func TestWriteCodexHome_SubagentRolesDropTheSystemPrompt(t *testing.T) {
 	if !strings.Contains(got, `developer_instructions = "SYS\n\n`+sandboxToolInstructions+`"`) {
 		t.Errorf("root developer_instructions lack the system prompt:\n%s", got)
 	}
-	roleFile := filepath.Join(workDir, ".codex", "agents", "subagent.toml")
 	for _, role := range []string{"default", "explorer", "worker"} {
 		i := strings.Index(got, "\n[agents."+role+"]\n")
 		if i < 0 {
@@ -76,15 +75,43 @@ func TestWriteCodexHome_SubagentRolesDropTheSystemPrompt(t *testing.T) {
 		if end := strings.Index(table[1:], "\n["); end >= 0 {
 			table = table[:end+1]
 		}
-		if !strings.Contains(table, `config_file = "`+roleFile+`"`) || !strings.Contains(table, "\ndescription = ") {
+		if !strings.Contains(table, `config_file = "/etc/codex/subagent-role.toml"`) || !strings.Contains(table, "\ndescription = ") {
 			t.Errorf("[agents.%s] = %s", role, table)
 		}
 	}
-	role, err := os.ReadFile(roleFile)
+}
+
+// Codex reads a role's config_file at every spawn. The agent and its sandbox can
+// write the run's workspace, so no config_file may sit under it, or a command
+// could rewrite the config every later subagent loads.
+func TestWriteCodexHome_RoleFilesOutsideTheWorkspace(t *testing.T) {
+	workDir := t.TempDir()
+	if _, err := testCodexProfile().Prepare(workDir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(workDir, ".codex", "config.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `developer_instructions = "` + sandboxToolInstructions + `"` + "\n"; string(role) != want {
-		t.Errorf("role file = %q, want %q", role, want)
+	var files int
+	for line := range strings.SplitSeq(string(data), "\n") {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != "config_file" {
+			continue
+		}
+		files++
+		path := strings.Trim(strings.TrimSpace(v), `"`)
+		if !filepath.IsAbs(path) || !strings.HasPrefix(path, "/etc/codex/") {
+			t.Errorf("config_file = %s, want a file the image ships under /etc/codex", path)
+		}
+		if rel, err := filepath.Rel(workDir, path); err == nil && !strings.HasPrefix(rel, "..") {
+			t.Errorf("config_file = %s is under the workspace %s", path, workDir)
+		}
+	}
+	if files == 0 {
+		t.Error("config.toml names no role config_file")
+	}
+	if _, err := os.Stat(filepath.Join(workDir, ".codex", "agents")); !os.IsNotExist(err) {
+		t.Errorf("a role directory was written under the workspace: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package sessionmanager
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -46,6 +47,7 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 	for _, want := range []string{
 		`(?m)^COPY cmd/session-manager/agent-clis/codex-requirements\.toml /etc/codex/requirements\.toml$`,
 		`(?m)^COPY --from=codex /out/models\.json /etc/codex/models\.json$`,
+		`(?m)^COPY cmd/session-manager/agent-clis/codex-subagent-role\.toml /etc/codex/subagent-role\.toml$`,
 	} {
 		if !regexp.MustCompile(want).Match(data) {
 			t.Errorf("Dockerfile.session-manager lacks %s", want)
@@ -59,5 +61,28 @@ func TestSessionManagerImageShipsCodexConfig(t *testing.T) {
 		if !regexp.MustCompile(want).Match(req) {
 			t.Errorf("codex-requirements.toml lacks %s:\n%s", want, req)
 		}
+	}
+}
+
+// The subagent role file the image ships carries the sandbox instructions the
+// root's config carries, and nothing else Codex would apply to a subagent.
+func TestCodexSubagentRoleFileMatchesTheSandboxInstructions(t *testing.T) {
+	data, err := os.ReadFile("../../../cmd/session-manager/agent-clis/codex-subagent-role.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		keys = append(keys, line)
+	}
+	want := `developer_instructions = "` + sandboxToolInstructions + `"`
+	if len(keys) != 1 || keys[0] != want {
+		t.Errorf("codex-subagent-role.toml = %q, want only %s", keys, want)
+	}
+	if codexSubagentRoleFile != "/etc/codex/subagent-role.toml" {
+		t.Errorf("codexSubagentRoleFile = %s, not the path the image copies the file to", codexSubagentRoleFile)
 	}
 }

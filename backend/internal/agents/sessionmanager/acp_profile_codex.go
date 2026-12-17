@@ -522,17 +522,20 @@ skill_mcp_dependency_install = false
 hooks = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
-	roleFile := filepath.Join(".codex", "agents", "subagent.toml")
-	configContent += codexSubagentRolesTOML(filepath.Join(workDir, roleFile))
+	configContent += codexSubagentRolesTOML(codexSubagentRoleFile)
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
 	}
-	if err := writeCodexSubagentRole(root, roleFile); err != nil {
-		return "", err
-	}
 	return filepath.Join(workDir, ".codex"), nil
 }
+
+// codexSubagentRoleFile is the role layer every subagent gets: the sandbox
+// instructions alone, in place of the agent's system prompt. The image ships it
+// from agent-clis/codex-subagent-role.toml. Codex reads a role's file at every
+// spawn, so it must sit where neither the agent nor its sandbox can write: the
+// run's workspace is writable by both.
+const codexSubagentRoleFile = "/etc/codex/subagent-role.toml"
 
 // codexSubagentRoles are the roles a spawn_agent call can name: default, when it
 // names none, and Codex's built-in explorer and worker. A role defined in
@@ -543,7 +546,9 @@ var codexSubagentRoles = []struct{ name, description string }{
 	{"worker", "Use for execution and production work: implementing part of a feature, fixing tests or bugs, or one chunk of a large refactor. Assign each worker the files it owns."},
 }
 
-// codexSubagentRolesTOML points every role at roleFile. Codex copies the
+// codexSubagentRolesTOML points every role at roleFile. A role table cannot
+// carry developer_instructions itself: Codex takes only a description, a
+// config_file and nickname candidates there. Codex copies the
 // parent's developer_instructions into a spawned agent unless the agent's role
 // sets its own, so without these roles every subagent would get the agent's
 // system prompt and act as the coordinator.
@@ -553,21 +558,4 @@ func codexSubagentRolesTOML(roleFile string) string {
 		fmt.Fprintf(&b, "\n[agents.%s]\ndescription = %q\nconfig_file = %q\n", r.name, r.description, roleFile)
 	}
 	return b.String()
-}
-
-// writeCodexSubagentRole writes the role layer every subagent gets: the sandbox
-// instructions alone, in place of the agent's system prompt.
-func writeCodexSubagentRole(root *os.Root, roleFile string) error {
-	// A JSON string is also a valid TOML basic string.
-	instructions, err := json.Marshal(sandboxToolInstructions)
-	if err != nil {
-		return fmt.Errorf("encode subagent instructions: %w", err)
-	}
-	if err := root.MkdirAll(filepath.Dir(roleFile), 0o700); err != nil {
-		return fmt.Errorf("create codex agents dir: %w", err)
-	}
-	if err := root.WriteFile(roleFile, []byte("developer_instructions = "+string(instructions)+"\n"), 0o600); err != nil {
-		return fmt.Errorf("write codex subagent role: %w", err)
-	}
-	return nil
 }
