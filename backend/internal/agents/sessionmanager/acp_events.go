@@ -131,7 +131,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			t.emit(EventTypeThinkingDelta, ThinkingDeltaPayload{Delta: c.Text})
 		}
 	case u.ToolCall != nil:
-		t.flushSpawns() // a child's call never precedes its spawn
+		t.flushBefore(parent, true)
 		c := u.ToolCall
 		status := c.Status
 		if status == "" {
@@ -143,7 +143,7 @@ func (t *acpTranslator) handleSessionUpdate(u acp.SessionUpdate, session string)
 			Content: acpPatchIfSet(c.Content), Meta: acpPatchIfSet(c.Meta), Locations: acpPatchIfSet(c.Locations),
 		}, parent, true)
 	case u.ToolCallUpdate != nil:
-		t.flushSpawns()
+		t.flushBefore(parent, false)
 		c := u.ToolCallUpdate
 		t.toolCall(acp.ToolCallUpdate{
 			ToolCallId: c.ToolCallId, Title: c.Title, Kind: c.Kind, Status: c.Status,
@@ -190,6 +190,20 @@ func (t *acpTranslator) spawnPrompt(child, prompt string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.flushSpawn(child, prompt)
+}
+
+// flushBefore records the held spawns a call must follow. A child's call
+// follows its own spawn, so it records that one. A new call of the run's own
+// follows every spawn before it, so it records them all. An update to a call
+// of the run's own records nothing: its call is already recorded, and holding
+// the spawns keeps the window for their task open.
+func (t *acpTranslator) flushBefore(parent string, initial bool) {
+	switch {
+	case parent != "":
+		t.flushSpawn(parent, "")
+	case initial:
+		t.flushSpawns()
+	}
 }
 
 // flushSpawns records every held spawn with an empty prompt, in spawn order.

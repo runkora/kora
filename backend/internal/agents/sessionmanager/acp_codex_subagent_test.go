@@ -168,6 +168,39 @@ func TestCodexSubagent_FlushedOnExit(t *testing.T) {
 	}
 }
 
+// A call from one child records only that child's spawn. A second child's task
+// that arrives after it still reaches the second spawn.
+func TestCodexSubagent_OtherChildCallKeepsTheSpawnHeld(t *testing.T) {
+	const second = "sess-1:subagent:thr-2"
+	task := "second task"
+	spawns, _ := runSubagentStream(t, func(a *fakeACPAgent) {
+		subAnnounce(a)
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "subagent_update", "sessionId": second}})
+		subChildCall(a)
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{
+			"sessionUpdate": "session_message", "messageId": "m2", "senderSessionId": "sess-1", "recipientSessionId": second,
+			"content": []map[string]string{{"type": "text", "text": task}},
+		}})
+	})
+	if len(spawns) != 2 || spawns[0].ID != subChild || spawnPromptOf(t, spawns[0]) != "" || spawns[1].ID != second || spawnPromptOf(t, spawns[1]) != task {
+		t.Fatalf("spawns = %+v", spawns)
+	}
+}
+
+// An update to a call of the run's own keeps a spawn held for its task.
+func TestCodexSubagent_RootUpdateKeepsTheSpawnHeld(t *testing.T) {
+	task := "the task"
+	spawns, _ := runSubagentStream(t, func(a *fakeACPAgent) {
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "r1", "kind": "execute", "title": "x", "status": "in_progress", "rawInput": map[string]string{"command": "x"}}})
+		subAnnounce(a)
+		a.notify("session/update", map[string]any{"sessionId": "sess-1", "update": map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "r1", "status": "completed"}})
+		subMessage(a, "m1", &task)
+	})
+	if len(spawns) != 1 || spawnPromptOf(t, spawns[0]) != task {
+		t.Fatalf("spawns = %+v", spawns)
+	}
+}
+
 // Replaying the same lines records one spawn.
 func TestCodexSubagent_RepeatedLinesRecordOnce(t *testing.T) {
 	task := "once"
