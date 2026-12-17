@@ -333,6 +333,39 @@ func TestWriteCommittedResult(t *testing.T) {
 	}
 }
 
+// The service wraps every failed attempt in ErrProviderError. A commitment refusal happens before dispatch.
+func TestWriteCommitmentRefusal(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantMsg    string
+	}{
+		{"commitment reached", errCommitmentReached, http.StatusForbidden, "budget exceeded: the tenant's monthly inference commitment has been reached"},
+		{"commitment unavailable", errUnboundedTarget, http.StatusServiceUnavailable, "a spending reservation could not be established"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Controller{logger: logging.NewLoggerWithOutput(io.Discard)}
+			rec := httptest.NewRecorder()
+			err := fmt.Errorf("%w: %w", ErrProviderError, tt.err)
+			c.writeAnthropicError(context.Background(), rec, inferenceErrorResponse(err), err)
+
+			var resp struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("body is not valid JSON: %v: %s", err, rec.Body)
+			}
+			if rec.Code != tt.wantStatus || resp.Error.Message != tt.wantMsg {
+				t.Errorf("got %d %q, want %d %q", rec.Code, resp.Error.Message, tt.wantStatus, tt.wantMsg)
+			}
+		})
+	}
+}
+
 func TestWriteAnthropicErrorType(t *testing.T) {
 	tests := []struct {
 		name          string

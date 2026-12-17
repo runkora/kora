@@ -133,7 +133,7 @@ func ResponsesParamsToAnthropicParams(params responses.ResponseNewParams) (anthr
 	if f := params.Text.Format.OfJSONSchema; f != nil {
 		schema = f.Schema
 	}
-	messageControls(&out, params.ParallelToolCalls, string(params.Reasoning.Effort), schema)
+	messageControls(&out, params.ParallelToolCalls, schema)
 	applyPromptCaching(&out)
 	return out, nil
 }
