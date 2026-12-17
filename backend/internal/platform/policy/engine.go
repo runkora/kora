@@ -151,10 +151,20 @@ func cutOff(ctx context.Context, err error) bool {
 }
 
 // loadBundle fetches and compiles a tenant's bundle. It reports whether the
-// cached bundle changed: an identical bundle is not recompiled.
+// cached bundle changed: an identical bundle is not recompiled. A poll sends
+// the held bundle's ETag, keeps the bundle on a 304, and keeps it under the
+// new ETag when a 200 carries the same bytes.
 func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) {
+	e.mu.RLock()
+	cached := e.bundles[tenantID]
+	e.mu.RUnlock()
+	// The loaded bundle's ETag lets policy-service answer an unchanged bundle with 304 and no body.
+	header := http.Header{}
+	if cached != nil && cached.revision != "" {
+		header.Set("If-None-Match", cached.revision)
+	}
 	_, span, resp, err := e.Do(ctx, httpclient.Request{
-		Method: http.MethodGet, BaseURL: e.bundleEndpoint, Path: "/{tenant_id}", Params: []string{tenantID},
+		Method: http.MethodGet, BaseURL: e.bundleEndpoint, Path: "/{tenant_id}", Params: []string{tenantID}, Header: header,
 	})
 	defer span.End()
 	if err != nil {
@@ -172,6 +182,10 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return true, nil
 	}
 
+	if resp.StatusCode == http.StatusNotModified && cached != nil {
+		return false, nil
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return false, e.HandleErrorResponse(span, resp, ErrBundleUnexpectedStatus)
 	}
@@ -181,14 +195,18 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return false, fmt.Errorf("read bundle for tenant %s: %w", tenantID, err)
 	}
 
-	e.mu.RLock()
-	cached := e.bundles[tenantID]
-	e.mu.RUnlock()
+	revision := resp.Header.Get("ETag")
 	if cached != nil && cached.digest == sha256.Sum256(bundleBytes) {
+		// The same bundle under a new ETag keeps its compiled queries and sends the new ETag from now on.
+		if cached.revision != revision {
+			renamed := *cached
+			renamed.revision = revision
+			e.mu.Lock()
+			e.bundles[tenantID] = &renamed
+			e.mu.Unlock()
+		}
 		return false, nil
 	}
-
-	revision := resp.Header.Get("ETag")
 
 	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision); err != nil {
 		return false, fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
