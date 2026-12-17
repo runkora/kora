@@ -41,13 +41,13 @@ func CheckResponses(ctx context.Context, provider inferencegw.ProviderName, p *r
 			}
 		}
 	}
-	if len(p.Include) > 0 {
-		if err := loss(ctx, provider, "include", false); err != nil {
+	if messages {
+		if err := checkResponsesToMessages(ctx, provider, p); err != nil {
 			return err
 		}
 	}
-	if messages {
-		return checkResponsesToMessages(ctx, provider, p)
+	if len(p.Include) > 0 {
+		return loss(ctx, provider, "include", false)
 	}
 	return nil
 }
@@ -66,7 +66,9 @@ func checkResponsesToMessages(ctx context.Context, provider inferencegw.Provider
 		}
 	}
 	if p.PromptCacheKey.Valid() || p.PromptCacheRetention != "" {
-		return loss(ctx, provider, "prompt_cache", false)
+		if err := loss(ctx, provider, "prompt_cache", false); err != nil {
+			return err
+		}
 	}
 	return nil
 }

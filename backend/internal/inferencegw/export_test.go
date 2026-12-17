@@ -8,7 +8,7 @@ func LoadTestCatalog(r *RoutingEngine, vms []VirtualModel) {
 	r.LoadVirtualCatalog(newTestSnap(vms, nil))
 }
 
-// WithTranslationMode sets a fidelity mode for converter tests, which cannot import this package's tests.
+// WithTranslationMode sets a fidelity mode for tests in the inferencegw_test package.
 func WithTranslationMode(ctx context.Context, mode string) context.Context {
 	return context.WithValue(ctx, fidelityKey{}, &fidelity{mode: mode})
 }
