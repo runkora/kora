@@ -152,7 +152,7 @@ func checkResponseHistory(ctx context.Context, provider inferencegw.ProviderName
 		switch {
 		case item.OfMessage != nil, item.OfInputMessage != nil, item.OfOutputMessage != nil, item.OfFunctionCall != nil, item.OfFunctionCallOutput != nil:
 			continue
-		case item.OfReasoning != nil && SynthesisedReasoning(item.OfReasoning):
+		case item.OfReasoning != nil && synthesisedReasoning(item.OfReasoning):
 			continue
 		case item.OfReasoning != nil:
 			if err := loss(ctx, provider, "reasoning_history", false); err != nil {
