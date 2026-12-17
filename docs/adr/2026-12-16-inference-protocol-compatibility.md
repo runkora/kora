@@ -69,7 +69,7 @@ Provider-specific fields may be sparse. An empty or failed refresh must not eras
 
 Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
 
-Use opt-in, bounded live checks with synthetic data alongside offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on hard budget reservations, persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
+Verify translations with offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on hard budget reservations, persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
 
 ## Translation fidelity and operational rollout
 
@@ -85,7 +85,7 @@ Use a process-local, bounded circuit per tenant, configured target and capabilit
 
 ### Consequences
 
-Health is local to a replica and resets on restart. A four-minute gap between transient failures resets the consecutive failure count before the circuit opens. A stream cannot retry once started. Fidelity reports describe known transformations and cannot detect future SDK field loss. Roll back by reverting the associated change and disabling scheduled probes.
+Health is local to a replica and resets on restart. A four-minute gap between transient failures resets the consecutive failure count before the circuit opens. A stream cannot retry once started. Fidelity reports describe known transformations and cannot detect future SDK field loss. Roll back by reverting the associated change.
 
 ## Optional tenant commitment ceiling
 
