@@ -161,7 +161,7 @@ func TestChatReasoningBecomesReasoningItem(t *testing.T) {
 				t.Fatal(err)
 			}
 			var streamed *responses.Response
-			var added []string
+			var added, done []string
 			var deltas strings.Builder
 			for ev := range events {
 				if ev.Err != nil {
@@ -173,6 +173,15 @@ func TestChatReasoningBecomesReasoningItem(t *testing.T) {
 						t.Fatalf("%s added at %d", e.Item.Type, e.OutputIndex)
 					}
 					added = append(added, e.Item.Type)
+				case "response.output_item.done":
+					if e.OutputIndex != int64(len(done)) || len(done) == len(added) {
+						t.Fatalf("%s done at %d", e.Item.Type, e.OutputIndex)
+					}
+					done = append(done, e.Item.Type)
+				case "response.reasoning_text.done":
+					if e.Text != "17*23 is 391" || len(done) != 0 {
+						t.Fatalf("reasoning done %s", e.RawJSON())
+					}
 				case "response.reasoning_text.delta":
 					if !strings.Contains(e.RawJSON(), `"output_index":0`) {
 						t.Fatalf("delta %s", e.RawJSON())
@@ -182,7 +191,7 @@ func TestChatReasoningBecomesReasoningItem(t *testing.T) {
 					streamed = &e.Response
 				}
 			}
-			if !slices.Equal(added, want) || deltas.String() != "17*23 is 391" || streamed == nil {
+			if !slices.Equal(added, want) || !slices.Equal(done, want) || deltas.String() != "17*23 is 391" || streamed == nil {
 				t.Fatalf("added %v, deltas %q", added, deltas.String())
 			}
 			for _, r := range []*responses.Response{buffered.Response, streamed} {
