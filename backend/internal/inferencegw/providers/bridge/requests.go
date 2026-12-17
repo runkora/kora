@@ -310,7 +310,11 @@ func messagesResponsesRequest(p anthropic.MessageNewParams) (responses.ResponseN
 	if o.name != "" {
 		q.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: o.name}
 	}
-	i := responseInput{pending: pendingCalls{}}
+	size := len(p.System)
+	for idx := range p.Messages {
+		size += len(p.Messages[idx].Content)
+	}
+	i := responseInput{pending: pendingCalls{}, items: make(responses.ResponseInputParam, 0, size)}
 	for _, s := range p.System {
 		i.text("system", s.Text)
 	}
