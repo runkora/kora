@@ -46,9 +46,11 @@ func TestWriteCodexHome_HeadlessKeys(t *testing.T) {
 	}
 }
 
-// The agent's system prompt stays out of config.toml: Codex copies
-// developer_instructions into every spawned thread.
-func TestWriteCodexHome_SystemPromptNotInConfig(t *testing.T) {
+// The root keeps the agent's system prompt in developer_instructions. Every role
+// a spawn can name points at a role file whose developer_instructions are the
+// sandbox instructions alone: Codex would otherwise copy the root's into each
+// subagent.
+func TestWriteCodexHome_SubagentRolesDropTheSystemPrompt(t *testing.T) {
 	p := testCodexProfile()
 	p.cfg.SystemPrompt = "SYS"
 	workDir := t.TempDir()
@@ -60,7 +62,29 @@ func TestWriteCodexHome_SystemPromptNotInConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(data)
-	if strings.Contains(got, "SYS") || !strings.Contains(got, sandboxToolInstructions) {
-		t.Errorf("config.toml = %s", got)
+	if !strings.Contains(got, `developer_instructions = "SYS\n\n`+sandboxToolInstructions+`"`) {
+		t.Errorf("root developer_instructions lack the system prompt:\n%s", got)
+	}
+	roleFile := filepath.Join(workDir, ".codex", "agents", "subagent.toml")
+	for _, role := range []string{"default", "explorer", "worker"} {
+		i := strings.Index(got, "\n[agents."+role+"]\n")
+		if i < 0 {
+			t.Errorf("[agents.%s] missing", role)
+			continue
+		}
+		table := got[i+1:]
+		if end := strings.Index(table[1:], "\n["); end >= 0 {
+			table = table[:end+1]
+		}
+		if !strings.Contains(table, `config_file = "`+roleFile+`"`) || !strings.Contains(table, "\ndescription = ") {
+			t.Errorf("[agents.%s] = %s", role, table)
+		}
+	}
+	role, err := os.ReadFile(roleFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `developer_instructions = "` + sandboxToolInstructions + `"` + "\n"; string(role) != want {
+		t.Errorf("role file = %q, want %q", role, want)
 	}
 }

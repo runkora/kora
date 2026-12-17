@@ -63,7 +63,7 @@ func TestCodexProfile_Launch(t *testing.T) {
 	}
 	got := string(config)
 	for _, want := range []string{
-		`developer_instructions = "` + sandboxToolInstructions + `"`,
+		`developer_instructions = "Be \"brief\".\nAlways.\n\n` + sandboxToolInstructions + `"`,
 		"[mcp_servers.runtime]",
 		`env_vars = ["KORA_RUN_TOKEN"]`,
 	} {

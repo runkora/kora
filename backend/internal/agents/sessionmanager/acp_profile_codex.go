@@ -60,8 +60,7 @@ type CodexRunnerConfig struct {
 	// base_url, so Codex sends every Responses API call through the gateway.
 	InferenceGatewayURL string
 
-	// SystemPrompt, when non-empty, is sent as a leading text block of the root
-	// session's first prompt, so spawned agents do not inherit it.
+	// SystemPrompt, when non-empty, leads the developer instructions in config.toml.
 	SystemPrompt string
 
 	// Logger is used to emit structured log events.
@@ -83,11 +82,7 @@ type codexProfile struct {
 // Command is the adapter; CODEX_PATH in Prepare names the codex it wraps.
 func (p *codexProfile) Command(string) (string, []string) { return codexACPBinary, nil }
 
-// PromptPrefix is the agent's system prompt. Codex copies developer_instructions
-// into every spawned thread, so the prompt travels in the root's first prompt.
-func (p *codexProfile) PromptPrefix() string { return p.cfg.SystemPrompt }
-
-// Prepare writes config.toml with the sandbox instructions and the runtime MCP server into CODEX_HOME.
+// Prepare writes config.toml with the developer instructions and the runtime MCP server into CODEX_HOME.
 func (p *codexProfile) Prepare(workDir string) ([]string, error) {
 	home, err := writeCodexHome(p.cfg, workDir)
 	if err != nil {
@@ -289,15 +284,21 @@ func decodeAs(v any, out *codexItem) {
 	}
 }
 
-var (
-	_ acpProfile        = (*codexProfile)(nil)
-	_ acpPromptPrefixer = (*codexProfile)(nil)
-)
+var _ acpProfile = (*codexProfile)(nil)
 
 // sandboxToolInstructions tells a Codex agent to provision a sandbox, and where
 // to find the tool. Codex keeps MCP tools out of the model's tool list until
 // they are searched for. Claude Code and OpenCode list them directly.
 const sandboxToolInstructions = `Commands run only in a sandbox. Provision one with the provision_sandbox tool before your first command. If the tool is not already in your tool list, search for it by name.`
+
+// codexDeveloperInstructions is the agent's own prompt with the sandbox
+// instructions appended, or those instructions alone when the agent has no prompt.
+func codexDeveloperInstructions(systemPrompt string) string {
+	if systemPrompt == "" {
+		return sandboxToolInstructions
+	}
+	return systemPrompt + "\n\n" + sandboxToolInstructions
+}
 
 // codexRuntimeMCPTOML renders the runtime server's table. It stays in the config
 // file because Codex passes an MCP server only the variables env_vars names.
@@ -446,7 +447,7 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 		return "", fmt.Errorf("InferenceGatewayURL must not be empty")
 	}
 	// A JSON string is also a valid TOML basic string.
-	instructions, err := json.Marshal(sandboxToolInstructions)
+	instructions, err := json.Marshal(codexDeveloperInstructions(cfg.SystemPrompt))
 	if err != nil {
 		return "", fmt.Errorf("encode developer instructions: %w", err)
 	}
@@ -521,8 +522,52 @@ skill_mcp_dependency_install = false
 hooks = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
+	roleFile := filepath.Join(".codex", "agents", "subagent.toml")
+	configContent += codexSubagentRolesTOML(filepath.Join(workDir, roleFile))
+
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
 	}
+	if err := writeCodexSubagentRole(root, roleFile); err != nil {
+		return "", err
+	}
 	return filepath.Join(workDir, ".codex"), nil
+}
+
+// codexSubagentRoles are the roles a spawn_agent call can name: default, when it
+// names none, and Codex's built-in explorer and worker. A role defined in
+// config.toml replaces the built-in of the same name.
+var codexSubagentRoles = []struct{ name, description string }{
+	{"default", "Default agent."},
+	{"explorer", "Use for specific, well-scoped questions about the codebase. Explorers are fast; trust their answers and run several in parallel for independent questions."},
+	{"worker", "Use for execution and production work: implementing part of a feature, fixing tests or bugs, or one chunk of a large refactor. Assign each worker the files it owns."},
+}
+
+// codexSubagentRolesTOML points every role at roleFile. Codex copies the
+// parent's developer_instructions into a spawned agent unless the agent's role
+// sets its own, so without these roles every subagent would get the agent's
+// system prompt and act as the coordinator.
+func codexSubagentRolesTOML(roleFile string) string {
+	var b strings.Builder
+	for _, r := range codexSubagentRoles {
+		fmt.Fprintf(&b, "\n[agents.%s]\ndescription = %q\nconfig_file = %q\n", r.name, r.description, roleFile)
+	}
+	return b.String()
+}
+
+// writeCodexSubagentRole writes the role layer every subagent gets: the sandbox
+// instructions alone, in place of the agent's system prompt.
+func writeCodexSubagentRole(root *os.Root, roleFile string) error {
+	// A JSON string is also a valid TOML basic string.
+	instructions, err := json.Marshal(sandboxToolInstructions)
+	if err != nil {
+		return fmt.Errorf("encode subagent instructions: %w", err)
+	}
+	if err := root.MkdirAll(filepath.Dir(roleFile), 0o700); err != nil {
+		return fmt.Errorf("create codex agents dir: %w", err)
+	}
+	if err := root.WriteFile(roleFile, []byte("developer_instructions = "+string(instructions)+"\n"), 0o600); err != nil {
+		return fmt.Errorf("write codex subagent role: %w", err)
+	}
+	return nil
 }

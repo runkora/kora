@@ -166,11 +166,9 @@ type acpRunner struct {
 	turnResult bool
 	lateResult bool
 	queue      []string
-	// prefix leads the first prompt of a new session, then is cleared.
-	prefix  string
-	closing bool
-	gone    bool
-	pending map[string]*acpPending
+	closing    bool
+	gone       bool
+	pending    map[string]*acpPending
 }
 
 func newACPRunner(cfg acpRunnerConfig) *acpRunner {
@@ -334,9 +332,34 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 		// The directories are still sent; an adapter that ignores them starts without the run's skills.
 		r.warn("adapter does not advertise additional directories", nil)
 	}
-	sid, prefix, err := r.startSession(ctx, agentCaps, sp)
-	if err != nil {
-		return err
+	sid := acp.SessionId(r.cfg.ResumeSessionID)
+	switch {
+	case sid == "":
+		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
+			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
+		if err != nil {
+			return fmt.Errorf("session/new: %w", err)
+		}
+		if sid = res.SessionId; sid == "" {
+			return errACPNoSessionID
+		}
+	case agentCaps.SessionCapabilities.Resume != nil:
+		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
+			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories}); err != nil {
+			return fmt.Errorf("session/resume: %w", err)
+		}
+	case agentCaps.LoadSession:
+		// The SDK answers after the replayed updates are handled, so the
+		// translator is back to empty before the first prompt.
+		r.tr.setReplaying(true)
+		_, err := acp.SendRequest[acp.LoadSessionResponse](r.conn, ctx, acp.AgentMethodSessionLoad,
+			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
+		r.tr.setReplaying(false)
+		if err != nil {
+			return fmt.Errorf("session/load: %w", err)
+		}
+	default:
+		return fmt.Errorf("resume session %q: %w", sid, errACPCannotResume)
 	}
 	if sp.Mode != "" {
 		if _, err := acp.SendRequest[acp.SetSessionConfigOptionResponse](r.conn, ctx, acp.AgentMethodSessionSetConfigOption,
@@ -353,51 +376,8 @@ func (r *acpRunner) openSession(ctx context.Context, workDir string) error {
 	r.canClose = agentCaps.SessionCapabilities.Close != nil
 	r.steering, _ = steering["supported"].(bool)
 	r.ownTurns = sp.OwnTurns
-	r.prefix = prefix
 	r.mu.Unlock()
 	return nil
-}
-
-// startSession creates the session, or resumes or loads the one being resumed.
-// It returns the session id and the text that leads the session's first prompt:
-// the profile's prefix on a new session, and nothing on a resumed one, whose
-// history already holds it.
-func (r *acpRunner) startSession(ctx context.Context, agentCaps acp.AgentCapabilities, sp acpSessionParams) (acp.SessionId, string, error) {
-	sid := acp.SessionId(r.cfg.ResumeSessionID)
-	switch {
-	case sid == "":
-		res, err := acp.SendRequest[acp.NewSessionResponse](r.conn, ctx, acp.AgentMethodSessionNew,
-			acp.NewSessionRequest{Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
-		if err != nil {
-			return "", "", fmt.Errorf("session/new: %w", err)
-		}
-		if res.SessionId == "" {
-			return "", "", errACPNoSessionID
-		}
-		prefix := ""
-		if p, ok := r.cfg.Profile.(acpPromptPrefixer); ok {
-			prefix = p.PromptPrefix()
-		}
-		return res.SessionId, prefix, nil
-	case agentCaps.SessionCapabilities.Resume != nil:
-		if _, err := acp.SendRequest[acp.ResumeSessionResponse](r.conn, ctx, acp.AgentMethodSessionResume,
-			acp.ResumeSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories}); err != nil {
-			return "", "", fmt.Errorf("session/resume: %w", err)
-		}
-	case agentCaps.LoadSession:
-		// The SDK answers after the replayed updates are handled, so the
-		// translator is back to empty before the first prompt.
-		r.tr.setReplaying(true)
-		_, err := acp.SendRequest[acp.LoadSessionResponse](r.conn, ctx, acp.AgentMethodSessionLoad,
-			acp.LoadSessionRequest{SessionId: sid, Cwd: sp.CWD, McpServers: sp.MCPServers, Meta: acpNewMeta(sp.Meta), AdditionalDirectories: sp.AdditionalDirectories})
-		r.tr.setReplaying(false)
-		if err != nil {
-			return "", "", fmt.Errorf("session/load: %w", err)
-		}
-	default:
-		return "", "", fmt.Errorf("resume session %q: %w", sid, errACPCannotResume)
-	}
-	return sid, "", nil
 }
 
 // handle answers everything the adapter sends. Notifications run in order on
@@ -776,33 +756,17 @@ func (r *acpRunner) exited() bool {
 	}
 }
 
-// takePrompt builds a turn's prompt. The session's prefix, if still unsent,
-// leads it as its own text block and is returned so a failed prompt can put it
-// back. The caller holds r.mu.
-func (r *acpRunner) takePrompt(text string) ([]acp.ContentBlock, string) {
-	prefix := r.prefix
-	r.prefix = ""
-	if prefix == "" {
-		return []acp.ContentBlock{acp.TextBlock(text)}, ""
-	}
-	return []acp.ContentBlock{acp.TextBlock(prefix), acp.TextBlock(text)}, prefix
-}
-
 // runTurns prompts with text, then with each message queued meanwhile.
 func (r *acpRunner) runTurns(text string) {
 	for {
 		r.mu.Lock()
 		sid := r.sessionID
 		r.answered, r.turnResult, r.lateResult = false, false, false
-		prompt, prefix := r.takePrompt(text)
 		r.mu.Unlock()
 		res, err := acp.SendRequest[acp.PromptResponse](r.conn, r.ctx, acp.AgentMethodSessionPrompt,
-			acp.PromptRequest{SessionId: sid, Prompt: prompt})
+			acp.PromptRequest{SessionId: sid, Prompt: []acp.ContentBlock{acp.TextBlock(text)}})
 		r.mu.Lock()
 		gone := r.exited()
-		if err != nil {
-			r.prefix += prefix // a failed first prompt leaves the next one to carry it
-		}
 		// The SDK has handled every message sent before the response. A turn end seen after it is late.
 		r.answered = true
 		r.lateResult = err == nil && res.StopReason == acp.StopReasonCancelled && !r.turnResult
