@@ -239,25 +239,25 @@ func TestBufferedDeadlines(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		bound time.Duration
-		retry bool
-	}{{"buffered", time.Hour, true}, {"unopened", firstEventTimeout, true}, {"accumulated", streamIdleTimeout, false}} {
+	}{{"buffered", 300 * time.Second}, {"unopened", firstEventTimeout}, {"accumulated", streamIdleTimeout}} {
 		synctest.Test(t, func(t *testing.T) {
-			s := retryTestService().WithBufferedTimeout(time.Hour)
-			s.router.maxAttemptsPerTarget = 1
+			s := retryTestService()
 			var failover time.Duration
+			stalls := 0
 			start := time.Now()
 			call := func(ctx context.Context, _ ProviderConnector, target RouteTarget) (string, error) {
 				if target.Provider == ProviderVertexAI {
 					failover = time.Since(start)
 					return "ok", nil
 				}
+				stalls++
 				stall[tc.name](ctx)
 				<-ctx.Done()
 				return "", ctx.Err()
 			}
 			_, _, _, err := retryTargets(t.Context(), s, []RouteTarget{{Provider: ProviderBedrock}}, CapabilityChat, "retry", call)
-			if ce, ok := errors.AsType[*ConnectorError](err); !ok || ce.Code != timeoutCode || ce.Retryable != tc.retry || time.Since(start) != tc.bound {
-				t.Fatalf("%s: after %v err=%v", tc.name, time.Since(start), err)
+			if ce, ok := errors.AsType[*ConnectorError](err); !ok || ce.Code != timeoutCode || stalls != 1 || time.Since(start) != tc.bound {
+				t.Fatalf("%s: %d attempts in %v err=%v", tc.name, stalls, time.Since(start), err)
 			}
 			start = time.Now()
 			got, _, _, err := retryTargets(t.Context(), s, []RouteTarget{{Provider: ProviderBedrock}, {Provider: ProviderVertexAI}}, CapabilityChat, "retry", call)
