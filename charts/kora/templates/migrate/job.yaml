@@ -46,6 +46,7 @@ spec:
           securityContext:
             {{- include "kora.containerSecurityContext" (dict) | nindent 12 }}
           env:
+            {{- include "kora.goMemLimitEnv" (dict "root" $ "name" "migrate") | nindent 12 }}
             {{- include "kora.platformEnv" (dict "root" $ "name" "migrate" "keys" (list "DB_PASSWORD")) | nindent 12 }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}

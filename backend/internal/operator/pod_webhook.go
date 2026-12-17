@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/runkora/kora/backend/internal/platform/observability/podenv"
 	"github.com/runkora/kora/backend/internal/platform/probes"
@@ -282,6 +283,8 @@ func (m *PodMutator) mutate(pod *corev1.Pod, tenantName, mcpServer string) error
 	if pod.Labels[podLabelRole] == podRoleSandbox {
 		m.pinSandboxSidecars(pod, &idProxy, &opa)
 	}
+	setGoMemLimit(&idProxy)
+	setGoMemLimit(&opa)
 	ensureNativeSidecar(&pod.Spec, idProxy)
 	ensureNativeSidecar(&pod.Spec, opa)
 	return nil
@@ -304,6 +307,26 @@ func (m *PodMutator) pinSandboxSidecars(pod *corev1.Pod, idProxy, opa *corev1.Co
 		pod.Annotations[podAnnotationProxyMemory] = mem.String()
 		pod.Annotations[podAnnotationProxyMemoryLimit] = mem.String()
 	}
+}
+
+// goMemLimitPercent is the share of a Go sidecar's memory limit set as its
+// GOMEMLIMIT. The chart's kora.goMemLimitEnv helper uses the same share and rounding.
+const goMemLimitPercent = 90
+
+// setGoMemLimit sets a Go sidecar's GOMEMLIMIT from its memory limit, rounded
+// up to whole bytes as Kubernetes does, then down. Go reads the CPU limit from the cgroup but not the memory limit.
+func setGoMemLimit(c *corev1.Container) {
+	limit, ok := c.Resources.Limits[corev1.ResourceMemory]
+	if !ok {
+		return
+	}
+	// Value rounds up to whole bytes. Splitting the product keeps it inside int64.
+	v := limit.Value()
+	bytes := v/100*goMemLimitPercent + v%100*goMemLimitPercent/100
+	if bytes <= 0 {
+		return
+	}
+	c.Env = append(c.Env, corev1.EnvVar{Name: "GOMEMLIMIT", Value: strconv.FormatInt(bytes, 10)})
 }
 
 func pinnedResources(l corev1.ResourceList) corev1.ResourceRequirements {

@@ -180,7 +180,7 @@ Content keys (`summaries`, `bodies`, `skill`, `blob`) carry a TTL of 30 days. An
 
 **Ingest slots:** each replica runs up to four ingests. A tenant has one ingest across all replicas. A tenant's slow or large ingests hold only that tenant's slot. An ingest that holds a slot ends after two minutes. A replica has at most 50 `git/blobs` reads in flight, ingests and evicted-blob reads together.
 
-**Memory:** the chart sets `MEMORY_LIMIT_BYTES` from the container's memory limit, and skills-service sets its Go memory limit to 85% of it unless `GOMEMLIMIT` is set. `skillsService.runResolutions` (2) bounds the run resolutions one replica holds in memory at once.
+**Memory:** the chart sets `GOMEMLIMIT` to 90% of the container's memory limit, as for every Go container. `skillsService.runResolutions` (2) bounds the run resolutions one replica holds in memory at once.
 
 **Budgets:** `bytesPerTenant`, `archiveBytes` and `fallbackReads` replace `fileCacheBytesPerMarketplace` and `bundleCacheBytesPerMarketplace`.
 
