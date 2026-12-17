@@ -2346,10 +2346,13 @@ func drainResponsesStream(
 				sendStreamError(ctx, out, result)
 				return
 			}
-			// Extract token counts from the terminal event. Both response.completed
-			// and response.incomplete carry a fully-populated Response.Usage field.
-			if result.Event.Type == "response.completed" || result.Event.Type == "response.incomplete" {
+			// Extract token counts from the terminal event. response.completed,
+			// response.incomplete and response.failed carry Response.Usage.
+			switch result.Event.Type {
+			case "response.completed", "response.incomplete":
 				stopped = true
+				fallthrough
+			case "response.failed":
 				inputTokens = int(result.Event.Response.Usage.InputTokens)
 				outputTokens = int(result.Event.Response.Usage.OutputTokens)
 				cacheReadTokens = int(result.Event.Response.Usage.InputTokensDetails.CachedTokens)
