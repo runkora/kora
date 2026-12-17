@@ -1,6 +1,6 @@
 # Monitor runkora
 
-In runkora, every service emits structured logs and OpenTelemetry traces and metrics. Metrics push over OTLP by default and can also be served for Prometheus. The console shows what runs, models and triggers are doing. kora ships a Grafana dashboard for the inference gateway. You send its telemetry to the observability stack you already run, and build alerts there.
+In runkora, every service emits structured logs and OpenTelemetry traces and metrics. Metrics push over OTLP by default and can also be served for Prometheus. The console shows what runs, models and triggers are doing. The repository includes a Grafana dashboard for the inference gateway in [`scripts/inference/dashboard.json`](../../scripts/inference/dashboard.json). You send its telemetry to the observability stack you already run, and build alerts there.
 
 ## Export traces and metrics
 
@@ -83,7 +83,7 @@ The dashboard shows persisted request outcomes, retries on successful calls, p95
 
 Check that a new agent's grant has propagated before attributing its first 403 to the provider.
 
-[The inference workflow](../../.github/workflows/inference.yml) runs the offline fixtures and benchmarks weekly, on demand and for changes to the inference stack. It warns before the advisory context snapshot expires. Review changes from `scripts/update-inference-context.sh` before committing a refresh.
+[The inference workflow](../../.github/workflows/inference.yml) runs the offline fixtures and benchmarks weekly, on demand and on pull requests into `inference/` branches that change `backend/`, `scripts/inference/` or the workflow. It warns before the advisory context snapshot expires. Review changes from `scripts/update-inference-context.sh` before committing a refresh.
 
 ## Read the logs
 
