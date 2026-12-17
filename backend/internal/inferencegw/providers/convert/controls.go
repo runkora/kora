@@ -11,15 +11,9 @@ import (
 
 // Both OpenAI APIs express parallelism positively. Messages puts its inverse
 // inside tool_choice, including when no explicit tool was selected.
-func messageControls(p *anthropic.MessageNewParams, parallel param.Opt[bool], effort string, schema map[string]any) {
+func messageControls(p *anthropic.MessageNewParams, parallel param.Opt[bool], schema map[string]any) {
 	if schema != nil {
 		p.OutputConfig.Format.Schema = schema
-	}
-	switch effort {
-	case "low", "medium", "high", "xhigh":
-		p.OutputConfig.Effort = anthropic.OutputConfigEffort(effort)
-	case "minimal":
-		p.OutputConfig.Effort = "low"
 	}
 	if !parallel.Valid() || len(p.Tools) == 0 || p.ToolChoice.OfNone != nil {
 		return

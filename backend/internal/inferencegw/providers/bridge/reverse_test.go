@@ -150,7 +150,7 @@ func TestStructuredControlsAllDirections(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range []anthropic.MessageNewParams{a, b} {
-		if !m.ToolChoice.OfTool.DisableParallelToolUse.Value || !m.Tools[0].OfTool.Strict.Value || m.OutputConfig.Format.Schema == nil || m.OutputConfig.Effort != "high" {
+		if !m.ToolChoice.OfTool.DisableParallelToolUse.Value || !m.Tools[0].OfTool.Strict.Value || m.OutputConfig.Format.Schema == nil || m.OutputConfig.Effort != "" {
 			t.Fatalf("Messages controls lost: %+v", m)
 		}
 	}
