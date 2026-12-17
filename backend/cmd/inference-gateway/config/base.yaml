@@ -26,12 +26,6 @@ pricing:
 
 policy:
   bundlePollIntervalSecs: 30
-
-providers:
-  # Deadline for a buffered upstream call that reads no upstream stream (seconds).
-  # 600 matches the Anthropic SDK's ten minute non-streaming limit.
-  bufferedTimeoutSecs: 600
-
 catalog:
   # Virtual model writes through the API. The chart renders
   # inferenceGateway.catalog.apiAuthoring here.
