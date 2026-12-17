@@ -109,7 +109,7 @@ Kimi K3.1 on Bedrock returns `reasoning_content` on Chat Completions messages an
 
 ### Decision
 
-Map Chat reasoning to the client's native form. A Messages client receives `thinking` blocks with an empty signature, in the order the target produced them. A Responses client receives `reasoning` items with `reasoning_text` content, an `rs_chat_` id and no summary or encrypted content. These blocks and items are the gateway's own output. Drop them from history sent to a Chat target without a loss label. The Messages handler removes thinking blocks with an empty signature before routing. Every other part of the native Messages path stays unchanged. Reasoning a client produced elsewhere keeps its `thinking_history` or `reasoning_history` label.
+Map Chat reasoning to the client's native form. A Messages client receives `thinking` blocks with an empty signature, in the order the target produced them. A Responses client receives `reasoning` items with `reasoning_text` content, an `rs_chat_` id and no summary or encrypted content. These blocks and items are the gateway's own output. Drop them from history sent to a Chat target without a loss label. The Messages handler removes thinking blocks with an empty signature before routing. Every other part of the native Messages path stays unchanged. Signed or redacted thinking blocks keep their `thinking_history` label, and every other reasoning item keeps its `reasoning_history` label.
 
 ### Consequences
 
