@@ -268,6 +268,19 @@ func TestBufferedDeadlines(t *testing.T) {
 	}
 }
 
+func TestBufferedDeadlineKeepsRejection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rejected := &ConnectorError{Code: "INVALID_REQUEST", RequestRejected: true}
+		_, err := boundBuffered(t.Context(), ProviderBedrock, time.Minute, func(ctx context.Context) (string, error) {
+			<-ctx.Done()
+			return "", rejected
+		})
+		if !errors.Is(err, rejected) {
+			t.Fatalf("err=%v", err)
+		}
+	})
+}
+
 func TestParallelDisconnectsCancelUpstream(t *testing.T) {
 	const clients = 128
 	var workers sync.WaitGroup
