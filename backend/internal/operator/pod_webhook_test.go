@@ -369,25 +369,13 @@ func TestMutate_SidecarGoMemLimitTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range cases {
-		m := testMutator()
-		m.Config.OPAResources = corev1.ResourceRequirements{
+		c := corev1.Container{Resources: corev1.ResourceRequirements{
 			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(tc.Limit)},
-		}
-		pod := sandboxLikePod()
-		pod.Labels = map[string]string{}
-		if err := m.mutate(pod, "example", ""); err != nil {
-			t.Fatal(err)
-		}
+		}}
+		setGoMemLimit(&c)
 		var got string
-		for _, c := range append(pod.Spec.InitContainers, pod.Spec.Containers...) {
-			if c.Name != containerOPA {
-				continue
-			}
-			for _, e := range c.Env {
-				if e.Name == "GOMEMLIMIT" {
-					got = e.Value
-				}
-			}
+		for _, e := range c.Env {
+			got = e.Value
 		}
 		if got != tc.GOMEMLIMIT {
 			t.Errorf("limit %s: GOMEMLIMIT = %q, want %q", tc.Limit, got, tc.GOMEMLIMIT)
