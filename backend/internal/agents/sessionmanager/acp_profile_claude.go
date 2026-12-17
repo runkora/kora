@@ -221,7 +221,7 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 	}
 	v := acpTurnVerdict{Text: &text}
 	switch {
-	case isBudgetExceededMessage(result.Result) || (budgetHit && result.StopReason != "end_turn"):
+	case (result.IsError && isBudgetExceededMessage(result.Result)) || (budgetHit && result.StopReason != "end_turn"):
 		v.Code, v.Message = events.RunErrorBudgetExhausted, result.Result
 	case result.Subtype != "success":
 		v.Code, v.Message = events.RunErrorAgentError, result.Result
@@ -238,7 +238,8 @@ func (p *claudeProfile) ClassifyError(turn acpTurnEnd) acpTurnVerdict {
 }
 
 // claudeLastResult is the last raw result of a turn, and whether a system
-// message reported a budget denial.
+// message reported a budget denial. Only a provider retry counts: other system
+// messages can carry text the agent wrote.
 func claudeLastResult(msgs []acpAdapterMessage) (result *claudeOutputWrapper, budgetHit bool) {
 	for _, msg := range msgs {
 		w, ok, _ := decodeClaudeSDKMessage(msg)
@@ -246,7 +247,7 @@ func claudeLastResult(msgs []acpAdapterMessage) (result *claudeOutputWrapper, bu
 		case !ok:
 		case w.Type == "result":
 			result = &w
-		case w.Type == "system" && isBudgetExceededMessage(string(msg.Params)):
+		case w.Type == "system" && w.Subtype == "api_retry" && isBudgetExceededMessage(string(msg.Params)):
 			budgetHit = true
 		}
 	}
