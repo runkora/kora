@@ -67,7 +67,7 @@ Provider-specific fields may be sparse. An empty or failed refresh must not eras
 
 ## Reliability and verification across the stack
 
-Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn.
+Use the gateway's existing retry controller. A local conversion limitation may skip to another configured route before network dispatch. An invalid message, an explicit upstream request rejection or a caller cancellation terminates the attempt sequence. Prefer a cancellation-aware bounded wait with jitter over a fixed sleep. Bound time to first upstream event and inactivity separately from downstream keepalives. After the first upstream event the selected stream owns the turn. Never restart a partially delivered turn. A buffered call that reads an upstream stream internally uses the same two deadlines. Any other buffered call has one configurable overall deadline, five minutes by default. A buffered timeout fails over to the next target without retrying the same one.
 
 Verify translations with offline protocol fixtures. Track only event types, outcomes, timings and feature names in diagnostics. Account for all attempts under the original principal. Further work on persistent health decisions and automatic model substitution requires its own storage and failure-mode decision.
 

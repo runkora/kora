@@ -141,7 +141,9 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 	startedAt := time.Now().Unix()
 	// Stream and accumulate: a synchronous invoke is rejected when max_tokens
 	// implies a call longer than 10 minutes.
-	msg, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.messageService(params.Model).NewStreaming(ctx, anthropicParams), inferencegw.ProviderBedrock)
+	msg, eventCount, err := convert.AccumulateAnthropicStream(ctx, func() convert.AnthropicStream {
+		return c.messageService(params.Model).NewStreaming(ctx, anthropicParams)
+	}, inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: claudeChatCompletion error",
 			logging.Field{Key: "error", Value: err.Error()},

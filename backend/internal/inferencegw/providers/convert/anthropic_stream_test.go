@@ -52,9 +52,13 @@ func textTurn(t *testing.T, err error) *fakeStream {
 	)
 }
 
+func opened(s AnthropicStream) func() AnthropicStream {
+	return func() AnthropicStream { return s }
+}
+
 func TestAccumulateAnthropicStreamAssemblesTheMessage(t *testing.T) {
 	s := textTurn(t, io.EOF)
-	msg, events, err := AccumulateAnthropicStream(context.Background(), s, "compatible:x")
+	msg, events, err := AccumulateAnthropicStream(context.Background(), opened(s), "compatible:x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +75,7 @@ func TestAccumulateAnthropicStreamAssemblesTheMessage(t *testing.T) {
 
 func TestAccumulateAnthropicStreamMapsAStreamError(t *testing.T) {
 	s := textTurn(t, errors.New("connection reset"))
-	_, _, err := AccumulateAnthropicStream(context.Background(), s, "compatible:x")
+	_, _, err := AccumulateAnthropicStream(context.Background(), opened(s), "compatible:x")
 	var ce *inferencegw.ConnectorError
 	if !errors.As(err, &ce) || ce.Provider != "compatible:x" {
 		t.Errorf("err = %v, want a ConnectorError for compatible:x", err)
@@ -83,7 +87,7 @@ func TestAccumulateAnthropicStreamMapsAStreamError(t *testing.T) {
 
 func TestAccumulateAnthropicStreamMapsAnOutOfOrderEvent(t *testing.T) {
 	s := streamOf(t, nil, `{"type":"content_block_delta","index":3,"delta":{"type":"text_delta","text":"x"}}`)
-	if _, _, err := AccumulateAnthropicStream(context.Background(), s, "compatible:x"); err == nil {
+	if _, _, err := AccumulateAnthropicStream(context.Background(), opened(s), "compatible:x"); err == nil {
 		t.Error("want an error for a delta with no content block")
 	}
 }
@@ -149,7 +153,7 @@ func TestAnthropicStreamToOpenAIChunksTreatsEOFAsTheEnd(t *testing.T) {
 
 func TestAccumulateAnthropicStreamReportsAcceptanceOnFirstEvent(t *testing.T) {
 	ctx, accepted := inferencegw.WithAcceptedSignal(context.Background())
-	if _, _, err := AccumulateAnthropicStream(ctx, streamOf(t, io.EOF), "compatible:x"); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, _, err := AccumulateAnthropicStream(ctx, opened(streamOf(t, io.EOF)), "compatible:x"); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatal(err)
 	}
 	select {
@@ -158,7 +162,7 @@ func TestAccumulateAnthropicStreamReportsAcceptanceOnFirstEvent(t *testing.T) {
 	default:
 	}
 
-	if _, _, err := AccumulateAnthropicStream(ctx, textTurn(t, io.EOF), "compatible:x"); err != nil {
+	if _, _, err := AccumulateAnthropicStream(ctx, opened(textTurn(t, io.EOF)), "compatible:x"); err != nil {
 		t.Fatal(err)
 	}
 	select {
