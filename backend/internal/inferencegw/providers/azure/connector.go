@@ -83,8 +83,8 @@ func (c *Connector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel
 		id := iter.Current().ID
 		inputMods, outputMods := inferAzureModalities(id)
 		models = append(models, inferencegw.ProviderModel{
-			Provider:         c.name,
-			ModelID:          id,
+			Provider: c.name,
+			ModelID:  id, PublishedLimits: inferencegw.ListedLimits(iter.Current().RawJSON()),
 			Family:           inferencegw.InferFamily(id),
 			DisplayName:      displayNameFromID(id),
 			InputModalities:  inputMods,

@@ -230,6 +230,12 @@ func KnownCapabilities() []ModelCapability {
 
 // ProviderModel is a model returned by a live provider listing.
 type ProviderModel struct {
+	// Explicit evidence from the listing and reviewed model specifications.
+	PublishedLimits  TokenLimits
+	DocumentedLimits TokenLimits
+	// Ordered exact keys in the optional community catalog for this transport.
+	MetadataKeys []string
+
 	// Provider is the connector that owns this model.
 	Provider ProviderName
 

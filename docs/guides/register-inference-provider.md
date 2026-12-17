@@ -336,3 +336,26 @@ An override always wins over a synced price.
 
 - [Inference gateway](../architecture/inference-gateway.md): routing and the model catalogue.
 - [CRD-driven inference providers](../adr/2026-10-01-crd-inference-providers.md): the design and its decisions.
+
+## Token limits and their sources
+
+`GET /v1/models` reports `context_length`, `max_input_tokens` and `max_output_tokens` independently. A missing field is unknown. Input and output may share a window. The gateway takes the minimum for each field across eligible routes and omits a field when an eligible fallback lacks it.
+
+`GET /v1/catalog/provider-models` shows the evidence under `metadata`. A provider listing, a reviewed specification or a deployment setting can supply a limit. Settings can lower a known limit. They cannot raise it. For a private deployment, configure its exact provider and model ID through Helm.
+
+```yaml
+inferenceGateway:
+  configOverrides:
+    cmd/inference-gateway:
+      catalog:
+        modelLimits:
+          - provider: "azure:internal"
+            modelID: coding-prod
+            limits:
+              contextLength: 65536
+              maxOutputTokens: 8192
+```
+
+These values describe the deployment. They do not truncate requests. A deployment name may point to a new revision, so review its settings when repointing it.
+
+For Bedrock, `metadata.advisory` reads the existing [LiteLLM catalog](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) by transport and exact upstream ID. It expires 72 hours after the last successful in-memory refresh. `metadata.context_estimate` comes from an exact Bedrock ID in a reviewed [models.dev](https://models.dev/) snapshot. Estimates expire after 90 days. Refresh the numeric snapshot with `scripts/update-inference-context.sh` and review the diff, especially changed revisions. Supply the source date in `AS_OF` when regenerating from a local file. The gateway excludes advisory limits and capability estimates from billing, authorization and admission. LiteLLM supplies prices separately. No request content or private model IDs are sent to either catalog.
