@@ -1,8 +1,12 @@
 package bundle
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/runkora/kora/backend/internal/policyservice/grants"
+	"github.com/runkora/kora/backend/internal/policyservice/vocabulary"
 )
 
 func TestExpandRequires(t *testing.T) {
@@ -62,5 +66,34 @@ func TestExpandRequires_CycleSafe(t *testing.T) {
 	got := expandRequires([]string{"a"}, reqMap)
 	if strings.Join(got, ",") != "a,b" {
 		t.Errorf("cycle: got %v, want [a b]", got)
+	}
+}
+
+// A family scope confers its leaves' requires in sorted leaf order, whatever
+// order the map holds them in, so two compiles of one input give one revision.
+func TestExpandRequires_SortedLeafOrder(t *testing.T) {
+	requires := map[string][]string{}
+	var vocab []*vocabulary.ScopeEntry
+	for i := range 20 {
+		leaf := fmt.Sprintf("mcp:srv:tool-%02d:use", i)
+		requires[leaf] = []string{fmt.Sprintf("r%02d:read", i)}
+		vocab = append(vocab, &vocabulary.ScopeEntry{Scope: leaf, ResourceType: "mcp", Action: "use", Requires: requires[leaf]})
+	}
+	got := strings.Join(expandRequires([]string{"mcp:srv:use"}, newRequiresIndex(requires)), ",")
+	if want := "mcp:srv:use,r00:read,r01:read,r02:read,r03:read,r04:read,r05:read,r06:read,r07:read,r08:read,r09:read,r10:read,r11:read,r12:read,r13:read,r14:read,r15:read,r16:read,r17:read,r18:read,r19:read"; got != want {
+		t.Errorf("expandRequires = %s, want %s", got, want)
+	}
+
+	gs := []*grants.Grant{{ID: "g1", TenantID: "t1", PrincipalType: grants.PrincipalTypeAgent, PrincipalID: "a1", Scopes: []string{"mcp:srv:use"}}}
+	first, err := newReplicaCompiler(nil).Compile("t1", gs, vocab, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := newReplicaCompiler(nil).Compile("t1", gs, vocab, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Revision != second.Revision {
+		t.Errorf("revisions of one input differ: %s and %s", first.Revision, second.Revision)
 	}
 }
