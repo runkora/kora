@@ -21,24 +21,20 @@ import (
 func TestMessagesBridgeDropsEffort(t *testing.T) {
 	inputs := []struct {
 		name    string
-		with    string
-		without string
+		request func(effort string) string
 		convert func(context.Context, string) (anthropic.MessageNewParams, error)
 	}{
-		{"chat", `{"model":"m","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`, `{"model":"m","messages":[{"role":"user","content":"hi"}]}`, chatToMessages},
-		{"responses", `{"model":"m","reasoning":{"effort":"high"},"input":"hi"}`, `{"model":"m","input":"hi"}`, responsesToMessages},
+		{"chat", chatRequest, chatToMessages},
+		{"responses", responsesRequest, responsesToMessages},
 	}
 	for _, in := range inputs {
 		for _, mode := range []string{"compatible", "strict", "best_effort"} {
-			for _, effort := range []bool{true, false} {
-				raw := in.without
-				if effort {
-					raw = in.with
-				}
-				t.Run(in.name+"/"+mode+"/"+map[bool]string{true: "effort", false: "none"}[effort], func(t *testing.T) {
+			for _, effort := range []string{"high", "none", ""} {
+				lost := effort == "high"
+				t.Run(in.name+"/"+mode+"/"+effort, func(t *testing.T) {
 					ctx := inferencegw.WithTranslationMode(t.Context(), mode)
-					p, err := in.convert(ctx, raw)
-					if effort && mode == "strict" {
+					p, err := in.convert(ctx, in.request(effort))
+					if lost && mode == "strict" {
 						if ce, ok := errors.AsType[*inferencegw.ConnectorError](err); !ok || ce.HTTPStatus != http.StatusBadRequest {
 							t.Fatalf("err = %v, want a 400 refusal", err)
 						}
@@ -47,8 +43,8 @@ func TestMessagesBridgeDropsEffort(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if got := slices.Contains(inferencegw.TranslationLosses(ctx), "reasoning_effort"); got != effort {
-						t.Errorf("reasoning_effort reported = %v, want %v", got, effort)
+					if got := slices.Contains(inferencegw.TranslationLosses(ctx), "reasoning_effort"); got != lost {
+						t.Errorf("reasoning_effort reported = %v, want %v", got, lost)
 					}
 					body, err := json.Marshal(p)
 					if err != nil {
@@ -83,4 +79,18 @@ func responsesToMessages(ctx context.Context, raw string) (anthropic.MessageNewP
 		return anthropic.MessageNewParams{}, err
 	}
 	return convert.ResponsesParamsToAnthropicParams(p)
+}
+
+func chatRequest(effort string) string {
+	if effort == "" {
+		return `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+	}
+	return `{"model":"m","reasoning_effort":"` + effort + `","messages":[{"role":"user","content":"hi"}]}`
+}
+
+func responsesRequest(effort string) string {
+	if effort == "" {
+		return `{"model":"m","input":"hi"}`
+	}
+	return `{"model":"m","reasoning":{"effort":"` + effort + `"},"input":"hi"}`
 }
