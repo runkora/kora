@@ -87,7 +87,7 @@ func TestACPSkillLoadsPerSession(t *testing.T) {
 		}
 	}, nil)
 	tr.setRoot("root")
-	tr.subagent("child", acpToolView{Name: "worker"}, "started")
+	tr.subagent("child", func(string, string) (acpToolView, string) { return acpToolView{Name: "worker"}, "started" })
 	results = nil
 	tr.view = (&claudeProfile{}).ToolView
 	tr.skills = indexACPSkills(t.TempDir(), []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})

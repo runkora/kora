@@ -267,12 +267,12 @@ func codexDiffChanges(content []acp.ToolCallContent) []map[string]any {
 
 // codexSubagentView records a child session as the spawnAgent call it replaces.
 // The child's id is "<root>:subagent:<thread>".
-func codexSubagentView(child, description string) (acpToolView, string) {
+func codexSubagentView(child, prompt string) (acpToolView, string) {
 	_, thread, ok := strings.Cut(child, ":subagent:")
 	if !ok {
 		thread = child
 	}
-	it := codexItem{Type: "collabAgentToolCall", Tool: "spawnAgent", Prompt: &description, ReceiverThreadIDs: []string{thread}}
+	it := codexItem{Type: "collabAgentToolCall", Tool: "spawnAgent", Prompt: &prompt, ReceiverThreadIDs: []string{thread}}
 	name, input := codexToolCall(it)
 	return acpToolView{Name: name, Input: input}, collabResult(it)
 }
@@ -468,6 +468,13 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 	if err := root.MkdirAll(".codex", 0o700); err != nil {
 		return "", fmt.Errorf("create codex home dir: %w", err)
 	}
+	// Codex adds a role for every file under CODEX_HOME/agents. The agent and
+	// its sandbox can write there, and a file left from an earlier start would
+	// give the next start a role the agent wrote. The roles come from
+	// config.toml only.
+	if err := root.RemoveAll(filepath.Join(".codex", "agents")); err != nil {
+		return "", fmt.Errorf("clear codex agents dir: %w", err)
+	}
 
 	// Build minimal config.toml: one custom provider pointing at the gateway.
 	// wire_api = "responses" is required: Codex only speaks the Responses API.
@@ -522,8 +529,43 @@ skill_mcp_dependency_install = false
 hooks = false
 %s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
+	configContent += codexSubagentRolesTOML(codexSubagentRoleFile)
+
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
 	}
 	return filepath.Join(workDir, ".codex"), nil
+}
+
+// codexSubagentRoleFile is the role layer every subagent gets: the sandbox
+// instructions alone, in place of the agent's system prompt. The image ships it
+// from agent-clis/codex-subagent-role.toml. Codex reads a role's file at every
+// spawn, so it must sit where neither the agent nor its sandbox can write: the
+// run's workspace is writable by both.
+const codexSubagentRoleFile = "/etc/codex/subagent-role.toml"
+
+// codexSubagentRoles are the roles a spawn_agent call can name: default, when it
+// names none, and Codex's built-in explorer and worker. A role defined in
+// config.toml replaces the built-in of the same name, its description
+// included, so the descriptions are Codex 0.172.0's own
+// (codex-rs/core/src/agent/role.rs). A built-in role a later Codex adds would
+// inherit the system prompt until it is listed here.
+var codexSubagentRoles = []struct{ name, description string }{
+	{"default", "Default agent."},
+	{"explorer", "Use `explorer` for specific codebase questions.\nExplorers are fast and authoritative.\nThey must be used to ask specific, well-scoped questions on the codebase.\nRules:\n- In order to avoid redundant work, you should avoid exploring the same problem that explorers have already covered. Typically, you should trust the explorer results without additional verification. You are still allowed to inspect the code yourself to gain the needed context!\n- You are encouraged to spawn up multiple explorers in parallel when you have multiple distinct questions to ask about the codebase that can be answered independently. This allows you to get more information faster without waiting for one question to finish before asking the next. While waiting for the explorer results, you can continue working on other local tasks that do not depend on those results. This parallelism is a key advantage of delegation, so use it whenever you have multiple questions to ask.\n- Reuse existing explorers for related questions."},
+	{"worker", "Use for execution and production work.\nTypical tasks:\n- Implement part of a feature\n- Fix tests or bugs\n- Split large refactors into independent chunks\nRules:\n- Explicitly assign **ownership** of the task (files / responsibility). When the subtask involves code changes, you should clearly specify which files or modules the worker is responsible for. This helps avoid merge conflicts and ensures accountability. For example, you can say \"Worker 1 is responsible for updating the authentication module, while Worker 2 will handle the database layer.\" By defining clear ownership, you can delegate more effectively and reduce coordination overhead.\n- Always tell workers they are **not alone in the codebase**, and they should not revert the edits made by others, and they should adjust their implementation to accommodate the changes made by others. This is important because there may be multiple workers making changes in parallel, and they need to be aware of each other's work to avoid conflicts and ensure a cohesive final product."},
+}
+
+// codexSubagentRolesTOML points every role at roleFile. A role table cannot
+// carry developer_instructions itself: Codex takes only a description, a
+// config_file and nickname candidates there. Codex copies the
+// parent's developer_instructions into a spawned agent unless the agent's role
+// sets its own, so without these roles every subagent would get the agent's
+// system prompt and act as the coordinator.
+func codexSubagentRolesTOML(roleFile string) string {
+	var b strings.Builder
+	for _, r := range codexSubagentRoles {
+		fmt.Fprintf(&b, "\n[agents.%s]\ndescription = %q\nconfig_file = %q\n", r.name, r.description, roleFile)
+	}
+	return b.String()
 }
