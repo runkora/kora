@@ -2,7 +2,7 @@
 # Run isolated, synthetic CLI turns against the local cluster.
 set -euo pipefail
 : "${CLIENT:?Use claude, codex or opencode}"
-: "${CA_FILE:?Set CA_FILE to the local ingress certificate}"
+: "${CA_FILE:?Set CA_FILE to the mkcert root CA}"
 (( $# > 0 )) || exit 2
 if [[ "$CLIENT" == opencode ]]; then command -v "${OPENCODE_BIN:-opencode}" >/dev/null; else command -v "$CLIENT" >/dev/null; fi
 SSL_CERT_FILE="$(realpath "$CA_FILE")"
