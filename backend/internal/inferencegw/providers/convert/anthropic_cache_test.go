@@ -78,7 +78,7 @@ func TestResponsesParamsToAnthropicParams_CacheBreakpoints(t *testing.T) {
 func TestOpenAIParamsToAnthropicParams_CacheBreakpoints(t *testing.T) {
 	t.Parallel()
 
-	got := convert.OpenAIParamsToAnthropicParams(openai.ChatCompletionNewParams{
+	got := mustMessages(t, openai.ChatCompletionNewParams{
 		Model: "claude-sonnet-4-6",
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.SystemMessage("You are a helpful assistant."),
@@ -102,7 +102,7 @@ func TestPromptCaching_StaysUnderTheBreakpointLimit(t *testing.T) {
 		msgs = append(msgs, openai.UserMessage("Question."), openai.AssistantMessage("Answer."))
 	}
 
-	system, tools, messages := breakpoints(t, convert.OpenAIParamsToAnthropicParams(openai.ChatCompletionNewParams{
+	system, tools, messages := breakpoints(t, mustMessages(t, openai.ChatCompletionNewParams{
 		Model:    "claude-sonnet-4-6",
 		Messages: msgs,
 	}))

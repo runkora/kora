@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -361,5 +362,16 @@ func TestWriteAnthropicErrorType(t *testing.T) {
 				t.Errorf("error.type set = %v, want %v", hasErrorType, tt.wantErrorType)
 			}
 		})
+	}
+}
+
+func TestMessagesEnvelopePreservesToolIntegers(t *testing.T) {
+	var env messagesEnvelope
+	if err := env.UnmarshalJSON([]byte(`{"model":"m","max_tokens":50,"messages":[{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"lookup","input":{"id":9007199254740993}}]}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(env.Params)
+	if err != nil || !strings.Contains(string(b), "9007199254740993") {
+		t.Fatalf("history %s, err %v", b, err)
 	}
 }

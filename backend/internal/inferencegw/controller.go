@@ -165,6 +165,7 @@ func inferenceErrorResponse(err error) *api.APIError {
 		return resp
 	}
 
+	var connErr *ConnectorError
 	switch {
 	case errors.Is(err, ErrTokenParseFailed):
 		return api.UnauthorizedError(api.ErrCodeUnauthorized, "invalid or missing platform token", nil)
@@ -198,9 +199,8 @@ func inferenceErrorResponse(err error) *api.APIError {
 		return api.ServiceUnavailableError("no_providers", "no inference providers are currently available", nil)
 	case errors.Is(err, ErrRoutingFailed):
 		return api.ServiceUnavailableError("routing_failed", "unable to route request to any provider", nil)
-	case errors.Is(err, ErrProviderError):
-		var connErr *ConnectorError
-		if errors.As(err, &connErr) && connErr.ProviderMessage != "" {
+	case errors.As(err, &connErr), errors.Is(err, ErrProviderError):
+		if connErr != nil && connErr.ProviderMessage != "" {
 			details := map[string]any{"error_code": connErr.Code}
 			return api.ServiceUnavailableError("provider_error", connErr.ProviderMessage, details)
 		}

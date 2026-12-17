@@ -1,5 +1,7 @@
 # Anthropic Zero-Translation Path
 
+**Amended 2026-12-16.** [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) updates the provider and protocol matrix. The original decision follows.
+
 **Status:** Accepted
 **Date:** 2026-04-01
 **Deciders:** kora platform team

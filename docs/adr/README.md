@@ -82,6 +82,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) — `Accepted` · 2026-07-24
 - [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02)` · 2026-10-01
 - [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) — `Accepted` · 2026-10-10
+- [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) — `Accepted` · 2026-12-16
 
 ### Agents Control Plane & Execution
 
@@ -392,4 +393,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-09 | [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
+| 2026-12-16 | [Inference protocol compatibility](2026-12-16-inference-protocol-compatibility.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

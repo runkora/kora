@@ -106,7 +106,10 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 // This is a Vertex AI topology constraint — Claude models are not available on
 // the OpenAI-compatible endpoint.
 func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
-	anthropicParams := convert.OpenAIParamsToAnthropicParams(params)
+	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
+	if err != nil {
+		return nil, convert.WrapTranslationError(c.Name(), err)
+	}
 	c.logger.Debug(ctx, "vertexai: claudeChatCompletion start",
 		logging.Field{Key: "model", Value: anthropicParams.Model},
 		logging.Field{Key: "max_tokens", Value: fmt.Sprintf("%d", anthropicParams.MaxTokens)},
@@ -134,7 +137,10 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 // claudeChatCompletionStream routes a Claude model streaming request through the
 // Anthropic Messages API and converts events to OpenAI chat.completion.chunk objects.
 func (c *Connector) claudeChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
-	anthropicParams := convert.OpenAIParamsToAnthropicParams(params)
+	anthropicParams, err := convert.OpenAIParamsToAnthropicParams(params)
+	if err != nil {
+		return nil, convert.WrapTranslationError(c.Name(), err)
+	}
 	c.logger.Debug(ctx, "vertexai: claudeChatCompletionStream start",
 		logging.Field{Key: "model", Value: anthropicParams.Model},
 		logging.Field{Key: "max_tokens", Value: fmt.Sprintf("%d", anthropicParams.MaxTokens)},

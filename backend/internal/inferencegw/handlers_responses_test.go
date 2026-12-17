@@ -819,3 +819,34 @@ func TestWriteResponsesSSE_ImmediateErrorStartsAtZero(t *testing.T) {
 		t.Errorf("sequence_number = %d, want 0", payload.Sequence)
 	}
 }
+
+func TestSyntheticResponseDeltaWire(t *testing.T) {
+	for _, tc := range []struct {
+		event responses.ResponseStreamEventUnion
+		want  string
+	}{
+		{responses.ResponseStreamEventUnion{Type: "response.function_call_arguments.delta", Arguments: "{"}, `"delta":"{"`},
+		{responses.ResponseStreamEventUnion{Type: "response.function_call_arguments.done", Arguments: "{}"}, `"arguments":"{}"`},
+		{responses.ResponseStreamEventUnion{Type: "response.content_part.done", Text: "hello"}, `"part":{"annotations":[],"text":"hello","type":"output_text"}`},
+	} {
+		b, err := marshalResponsesEvent(tc.event)
+		if err != nil || !bytes.Contains(b, []byte(tc.want)) {
+			t.Fatalf("expected %s, got %s (%v)", tc.want, b, err)
+		}
+	}
+}
+
+func TestNativeFailureEndsWithoutSuccessTrailer(t *testing.T) {
+	ch := make(chan ResponsesStreamResult, 1)
+	var event responses.ResponseStreamEventUnion
+	if err := json.Unmarshal([]byte(`{"type":"response.failed","response":{"status":"failed"}}`), &event); err != nil {
+		t.Fatal(err)
+	}
+	ch <- ResponsesStreamResult{Event: event}
+	close(ch)
+	w := httptest.NewRecorder()
+	new(Controller).writeResponsesSSE(t.Context(), w, ch)
+	if got := w.Body.String(); !strings.Contains(got, "response.failed") || strings.Contains(got, "[DONE]") {
+		t.Fatal(got)
+	}
+}

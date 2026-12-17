@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
@@ -482,23 +483,30 @@ func drainOpenAIStream(
 	upstream <-chan OpenAIStreamResult,
 	out chan<- OpenAIStreamResult,
 ) (promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
+	var stopped bool
 	for {
 		select {
 		case result, ok := <-upstream:
 			if !ok {
+				if !stopped {
+					streamErr = io.ErrUnexpectedEOF
+					sendStreamError(ctx, out, OpenAIStreamResult{Err: streamErr})
+				}
 				return
 			}
 			if result.Err != nil {
 				streamErr = result.Err
-				select {
-				case out <- result:
-				case <-ctx.Done():
-				}
+				sendStreamError(ctx, out, result)
 				return
 			}
 			// Accumulate usage — some providers send it only in the final chunk.
 			// Additive accumulation handles providers that split across chunks.
 			if result.Chunk != nil {
+				for _, choice := range result.Chunk.Choices {
+					if choice.FinishReason != "" {
+						stopped = true
+					}
+				}
 				promptTokens += int(result.Chunk.Usage.PromptTokens)
 				completionTokens += int(result.Chunk.Usage.CompletionTokens)
 				totalTokens += int(result.Chunk.Usage.TotalTokens)
@@ -527,29 +535,38 @@ func drainOpenAIStream(
 }
 
 // drainAnthropicStream forwards events from upstream to out, accumulating the
-// full message via the SDK Accumulate helper. Both the outer receive and inner
+// usage counters without retaining the generated content. Both the outer receive and inner
 // forward check ctx so a client disconnect is detected promptly even when
 // upstream is idle.
 func drainAnthropicStream(
 	ctx context.Context,
 	upstream <-chan AnthropicStreamEvent,
 	out chan<- AnthropicStreamEvent,
-) (accumulated anthropic.Message, streamErr error) {
+) (usage anthropic.Usage, streamErr error) {
+	var stopped bool
 	for {
 		select {
 		case ev, ok := <-upstream:
 			if !ok {
+				if !stopped {
+					streamErr = io.ErrUnexpectedEOF
+					sendStreamError(ctx, out, AnthropicStreamEvent{Err: streamErr})
+				}
 				return
 			}
 			if ev.Err != nil {
 				streamErr = ev.Err
-				select {
-				case out <- ev:
-				case <-ctx.Done():
-				}
+				sendStreamError(ctx, out, ev)
 				return
 			}
-			_ = accumulated.Accumulate(ev.Event)
+			switch ev.Event.Type {
+			case "message_start":
+				usage = ev.Event.Message.Usage
+			case "message_delta":
+				MergeMessageUsage(&usage, ev.Event.Usage)
+			case "message_stop":
+				stopped = true
+			}
 			select {
 			case out <- ev:
 			case <-ctx.Done():
@@ -2267,20 +2284,26 @@ func drainResponsesStream(
 	upstream <-chan ResponsesStreamResult,
 	out chan<- ResponsesStreamResult,
 ) (inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
+	var stopped bool
 	for {
 		select {
 		case result, ok := <-upstream:
 			if !ok {
+				if !stopped {
+					streamErr = io.ErrUnexpectedEOF
+					sendStreamError(ctx, out, ResponsesStreamResult{Err: streamErr})
+				}
 				return
 			}
 			if result.Err != nil {
 				streamErr = result.Err
-				responsesStreamTrySend(ctx, out, result)
+				sendStreamError(ctx, out, result)
 				return
 			}
 			// Extract token counts from the terminal event. Both response.completed
 			// and response.incomplete carry a fully-populated Response.Usage field.
 			if result.Event.Type == "response.completed" || result.Event.Type == "response.incomplete" {
+				stopped = true
 				inputTokens = int(result.Event.Response.Usage.InputTokens)
 				outputTokens = int(result.Event.Response.Usage.OutputTokens)
 				cacheReadTokens = int(result.Event.Response.Usage.InputTokensDetails.CachedTokens)
@@ -2289,9 +2312,9 @@ func drainResponsesStream(
 			// response.incomplete means the model hit max_output_tokens — it is a
 			// successful, billable completion. Forward it and let the caller decide
 			// how to handle the truncation. Only response.failed is a true error.
-			if result.Event.Type == "response.failed" {
+			if result.Event.Type == "response.failed" || result.Event.Type == "error" {
 				streamErr = ErrProviderError
-				responsesStreamTrySend(ctx, out, result)
+				sendStreamError(ctx, out, result)
 				return
 			}
 			if !responsesStreamForward(ctx, out, result, upstream) {
@@ -2306,14 +2329,6 @@ func drainResponsesStream(
 			streamErr = errClientDisconnected
 			return
 		}
-	}
-}
-
-// responsesStreamTrySend forwards a terminal event to out, best-effort.
-func responsesStreamTrySend(ctx context.Context, out chan<- ResponsesStreamResult, result ResponsesStreamResult) {
-	select {
-	case out <- result:
-	case <-ctx.Done():
 	}
 }
 
@@ -2549,7 +2564,7 @@ func (s *Service) AnthropicMessagesStream(
 		defer span.End()
 		defer close(out)
 
-		accumulated, streamErr := drainAnthropicStream(ctx, upstream, out)
+		usage, streamErr := drainAnthropicStream(ctx, upstream, out)
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
@@ -2567,10 +2582,10 @@ func (s *Service) AnthropicMessagesStream(
 
 		span.SetStatus(codes.Ok, "")
 
-		promptTokens := int(accumulated.Usage.InputTokens)
-		completionTokens := int(accumulated.Usage.OutputTokens)
-		cacheReadTokens := int(accumulated.Usage.CacheReadInputTokens)
-		cacheCreationTokens := int(accumulated.Usage.CacheCreationInputTokens)
+		promptTokens := int(usage.InputTokens)
+		completionTokens := int(usage.OutputTokens)
+		cacheReadTokens := int(usage.CacheReadInputTokens)
+		cacheCreationTokens := int(usage.CacheCreationInputTokens)
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 
@@ -2775,4 +2790,27 @@ func recordSpanUsage(span trace.Span, providerModelID string, input, output, cac
 		observability.GenAIUsageCacheReadTokensKey.Int(cacheRead),
 		observability.GenAIUsageCacheCreationTokensKey.Int(cacheWrite),
 	)
+}
+
+func sendStreamError[T any](ctx context.Context, out chan<- T, v T) {
+	select {
+	case out <- v:
+	case <-ctx.Done():
+	}
+}
+
+// message_delta carries cumulative counts. Only replace optional counters
+// actually supplied by the upstream. Some providers send them at start only.
+// MergeMessageUsage applies cumulative counters and retains omitted fields.
+func MergeMessageUsage(u *anthropic.Usage, d anthropic.MessageDeltaUsage) {
+	u.OutputTokens = d.OutputTokens
+	if d.JSON.InputTokens.Valid() || d.InputTokens != 0 {
+		u.InputTokens = d.InputTokens
+	}
+	if d.JSON.CacheReadInputTokens.Valid() || d.CacheReadInputTokens != 0 {
+		u.CacheReadInputTokens = d.CacheReadInputTokens
+	}
+	if d.JSON.CacheCreationInputTokens.Valid() || d.CacheCreationInputTokens != 0 {
+		u.CacheCreationInputTokens = d.CacheCreationInputTokens
+	}
 }

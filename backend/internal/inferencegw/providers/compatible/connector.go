@@ -210,16 +210,10 @@ func (c *Connector) Describe(id string) inferencegw.ProviderModel {
 	if c.serves[ip.APIEmbeddings] && strings.Contains(strings.ToLower(id), "embed") {
 		return c.describeEmbedding(id)
 	}
-	if c.serves[ip.APIChatCompletions] || c.serves[ip.APIMessages] {
-		m.Dialects = append(m.Dialects, inferencegw.DialectOpenAI, inferencegw.DialectResponses)
-	} else if c.serves[ip.APIResponses] {
-		m.Dialects = append(m.Dialects, inferencegw.DialectResponses)
+	if c.serves[ip.APIChatCompletions] || c.serves[ip.APIMessages] || c.serves[ip.APIResponses] {
+		m.Dialects = []inferencegw.APIDialect{inferencegw.DialectOpenAI, inferencegw.DialectAnthropic, inferencegw.DialectResponses}
+		slices.Sort(m.Dialects)
 	}
-	if c.serves[ip.APIMessages] {
-		m.Dialects = append(m.Dialects, inferencegw.DialectAnthropic)
-	}
-	slices.Sort(m.Dialects)
-	m.Dialects = slices.Compact(m.Dialects)
 	return m
 }
 
@@ -273,7 +267,11 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 		return &inferencegw.OpenAIResult{Completion: resp}, nil
 	case c.serves[ip.APIMessages]:
 		startedAt := time.Now().Unix()
-		msg, err := c.message(ctx, convert.OpenAIParamsToAnthropicParams(params))
+		q, err := convert.OpenAIParamsToAnthropicParams(params)
+		if err != nil {
+			return nil, convert.WrapTranslationError(c.Name(), err)
+		}
+		msg, err := c.message(ctx, q)
 		if err != nil {
 			return nil, err
 		}
@@ -281,6 +279,8 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 			Completion:          convert.AnthropicMessageToOpenAI(msg, startedAt),
 			CacheCreationTokens: msg.Usage.CacheCreationInputTokens,
 		}, nil
+	case c.serves[ip.APIResponses]:
+		return bridge.ChatViaResponses(ctx, c, params)
 	}
 	return nil, c.unsupported(ip.APIChatCompletions)
 }
@@ -297,8 +297,14 @@ func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.Chat
 				return inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 			}), nil
 	case c.serves[ip.APIMessages]:
-		stream := c.anthropic.Messages.NewStreaming(ctx, convert.OpenAIParamsToAnthropicParams(params))
+		q, err := convert.OpenAIParamsToAnthropicParams(params)
+		if err != nil {
+			return nil, convert.WrapTranslationError(c.Name(), err)
+		}
+		stream := c.anthropic.Messages.NewStreaming(ctx, q)
 		return convert.AnthropicStreamToOpenAIChunks(stream, c.name, nil), nil
+	case c.serves[ip.APIResponses]:
+		return bridge.ChatStreamViaResponses(ctx, c, params)
 	}
 	return nil, c.unsupported(ip.APIChatCompletions)
 }
@@ -325,9 +331,9 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 		}
 		return &inferencegw.ResponsesResult{Response: resp}, nil
 	case c.serves[ip.APIChatCompletions]:
-		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).Execute(ctx, params)
+		return bridge.ResponsesViaChat(ctx, c, params)
 	case c.serves[ip.APIMessages]:
-		return bridge.NewAnthropicResponsesBridge(c.anthropic, c.name, c.logger).Execute(ctx, params)
+		return bridge.NewAnthropicResponsesBridge(&c.anthropic.Messages, c.name, c.logger).Execute(ctx, params)
 	}
 	return nil, c.unsupported(ip.APIResponses)
 }
@@ -344,18 +350,23 @@ func (c *Connector) ResponsesStream(ctx context.Context, params responses.Respon
 				return inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 			}), nil
 	case c.serves[ip.APIChatCompletions]:
-		return bridge.NewChatCompletionsResponsesBridge(c.openai, c.name, c.logger).ExecuteStream(ctx, params)
+		return bridge.ResponsesStreamViaChat(ctx, c, params)
 	case c.serves[ip.APIMessages]:
-		return bridge.NewAnthropicResponsesBridge(c.anthropic, c.name, c.logger).ExecuteStream(ctx, params)
+		return bridge.NewAnthropicResponsesBridge(&c.anthropic.Messages, c.name, c.logger).ExecuteStream(ctx, params)
 	}
 	return nil, c.unsupported(ip.APIResponses)
 }
 
 // AnthropicMessages passes through when the endpoint serves messages, with
-// trailing system messages folded for a non-Anthropic model. There is no
-// bridge from messages to the OpenAI APIs.
+// trailing system messages folded for a non-Anthropic model. Other text deployments use their native upstream API.
 func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.MessageNewParams) (*anthropic.Message, error) {
 	if !c.serves[ip.APIMessages] {
+		if c.serves[ip.APIChatCompletions] {
+			return bridge.MessagesViaChat(ctx, c, params)
+		}
+		if c.serves[ip.APIResponses] {
+			return bridge.MessagesViaResponses(ctx, c, params)
+		}
 		return nil, c.unsupported(ip.APIMessages)
 	}
 	return c.message(ctx, foldTrailingSystem(params))
@@ -365,6 +376,12 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 // trailing system messages folded for a non-Anthropic model.
 func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropic.MessageNewParams) (<-chan inferencegw.AnthropicStreamEvent, error) {
 	if !c.serves[ip.APIMessages] {
+		if c.serves[ip.APIChatCompletions] {
+			return bridge.MessagesStreamViaChat(ctx, c, params)
+		}
+		if c.serves[ip.APIResponses] {
+			return bridge.MessagesStreamViaResponses(ctx, c, params)
+		}
 		return nil, c.unsupported(ip.APIMessages)
 	}
 	return forward(c.anthropic.Messages.NewStreaming(ctx, foldTrailingSystem(params)),

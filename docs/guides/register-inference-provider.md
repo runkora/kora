@@ -51,12 +51,17 @@ spec:
 
 **APIs the endpoint does not serve**
 
-The gateway sends a listed API to the endpoint as is. An API missing from `apis` is handled as follows:
+List only APIs the upstream implements. The gateway prefers a listed API, then tries the following translations in order of preference. It selects one transport before sending the request.
 
-- `chatCompletions`: sent as `messages`.
-- `responses`: sent as `chatCompletions`, or as `messages` when `chatCompletions` is not listed.
-- `messages`: refused.
-- `embeddings`: refused.
+| Incoming API | First alternative | Second alternative |
+| --- | --- | --- |
+| `chatCompletions` | `messages` | `responses` |
+| `responses` | `chatCompletions` | `messages` |
+| `messages` | `chatCompletions` | `responses` |
+
+All three support streaming. Embeddings and System One require a matching API. For a mixed provider, declare separate resources if models support different APIs. The list applies to every chat model on that endpoint.
+
+Use inline conversation history and function tools for portability. A translated call may lose cache placement hints or provider-specific thinking settings. Responses hosted tools and stored conversation references require native support. See [protocol compatibility](../adr/2026-12-16-inference-protocol-compatibility.md).
 
 **Common endpoints**
 

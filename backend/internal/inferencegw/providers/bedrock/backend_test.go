@@ -2,12 +2,16 @@ package bedrock
 
 import (
 	"context"
-	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/openai/openai-go/v3"
 
-	"github.com/runkora/kora/backend/internal/inferencegw"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/runkora/kora/backend/internal/platform/logging"
 )
 
 // TestInferBackendID_MantleOpenAIV1Models verifies that every openai.gpt-* model ID except gpt-oss, and every xAI Grok model ID,
@@ -164,20 +168,20 @@ func TestInferBackendID_MantleRules(t *testing.T) {
 	}
 }
 
-// TestMantleOpenAIV1RejectsChatCompletions documents why the session-manager
-// summarizer falls back to the Responses API, not chat completions, for
-// non-Claude models: us.openai.gpt-* dispatches to backendMantleOpenAIV1, which
-// only serves POST /v1/responses.
-func TestMantleOpenAIV1RejectsChatCompletions(t *testing.T) {
-	t.Parallel()
-	const model = "us.openai.gpt-6-sol"
-	if got := inferBackendID(model); got != backendMantleOpenAIV1 {
-		t.Fatalf("inferBackendID(%q) = %v, want backendMantleOpenAIV1", model, got)
-	}
-	c := &Connector{}
-	_, err := c.ChatCompletion(context.Background(), openai.ChatCompletionNewParams{Model: model})
-	var connErr *inferencegw.ConnectorError
-	if !errors.As(err, &connErr) || connErr.Code != "INVALID_REQUEST" {
-		t.Fatalf("ChatCompletion error = %v, want INVALID_REQUEST ConnectorError", err)
+func TestGlobalProfileBridgesChatViaRuntimeResponses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/openai/v1/responses" || !strings.Contains(string(body), `"model":"global.openai.gpt-6-sol"`) || !strings.Contains(string(body), `"input":[`) {
+			t.Errorf("unexpected %s %s", r.URL.Path, body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}]}`)
+	}))
+	defer srv.Close()
+	client := openai.NewClient(option.WithBaseURL(srv.URL+"/openai/v1"), option.WithAPIKey("test"))
+	c := &Connector{openaiClient: &client, logger: logging.NewLoggerWithOutput(io.Discard)}
+	r, err := c.ChatCompletion(context.Background(), openai.ChatCompletionNewParams{Model: "global.openai.gpt-6-sol", Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}})
+	if err != nil || r.Completion.Choices[0].Message.Content != "hi" {
+		t.Fatalf("response %v, err %v", r, err)
 	}
 }

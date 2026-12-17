@@ -16,6 +16,8 @@ Every request runs the same in-process chain, with no OPA sidecar:
 
 The gateway holds each provider's credentials and speaks its native wire format: Bedrock, Vertex AI, Azure, and any endpoint that speaks the OpenAI or Anthropic APIs, such as OpenRouter. A platform admin registers each provider with an `InferenceProvider` resource in the system namespace. The gateway watches the resources and the Secrets they name, and applies a change without a restart. A compatible provider can send up to 20 extra request headers with `spec.compatible.headers`. [Model providers](../guides/register-inference-provider.md) has an example per type.
 
+See the [protocol compatibility decision](../adr/2026-12-16-inference-protocol-compatibility.md) and [local Bedrock audit](inference-gateway-audit-2026-12-16.md) for translation limits and test results.
+
 ## Usage and cost
 
 Each call writes an `inference_usage` row to Postgres (tokens, estimated cost, latency, and full principal attribution) and increments the Redis spend counters that back budgets.

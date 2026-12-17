@@ -69,7 +69,11 @@ func (c *Controller) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
+	if raw := resp.RawJSON(); raw != "" {
+		api.JSON(ctx, w, c.logger, http.StatusOK, json.RawMessage(raw))
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, translatedChat(resp))
 }
 
 // handleChatCompletionsStream writes a Server-Sent Events stream.
@@ -561,6 +565,7 @@ type sseChoice struct {
 }
 
 type sseDelta struct {
+	Refusal   string        `json:"refusal,omitempty"`
 	Role      string        `json:"role,omitempty"`
 	Content   string        `json:"content,omitempty"`
 	ToolCalls []sseToolCall `json:"tool_calls,omitempty"`
@@ -584,10 +589,15 @@ type sseToolCallFunction struct {
 }
 
 type sseUsage struct {
-	PromptTokens        int64                   `json:"prompt_tokens,omitempty"`
-	CompletionTokens    int64                   `json:"completion_tokens,omitempty"`
-	TotalTokens         int64                   `json:"total_tokens,omitempty"`
-	PromptTokensDetails *ssePromptTokensDetails `json:"prompt_tokens_details,omitempty"`
+	CompletionTokensDetails *sseCompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+	PromptTokens            int64                       `json:"prompt_tokens,omitempty"`
+	CompletionTokens        int64                       `json:"completion_tokens,omitempty"`
+	TotalTokens             int64                       `json:"total_tokens,omitempty"`
+	PromptTokensDetails     *ssePromptTokensDetails     `json:"prompt_tokens_details,omitempty"`
+}
+
+type sseCompletionTokensDetails struct {
+	ReasoningTokens int64 `json:"reasoning_tokens"`
 }
 
 // ssePromptTokensDetails names the cached subset of prompt_tokens. Clients that
@@ -597,6 +607,9 @@ type ssePromptTokensDetails struct {
 }
 
 func marshalStreamChunk(c *openai.ChatCompletionChunk) ([]byte, error) {
+	if raw := c.RawJSON(); raw != "" {
+		return []byte(raw), nil
+	}
 	obj := string(c.Object)
 	if obj == "" {
 		obj = "chat.completion.chunk"
@@ -620,6 +633,7 @@ func marshalStreamChunk(c *openai.ChatCompletionChunk) ([]byte, error) {
 			Delta: sseDelta{
 				Role:    ch.Delta.Role,
 				Content: ch.Delta.Content,
+				Refusal: ch.Delta.Refusal,
 			},
 		}
 		for _, tc := range ch.Delta.ToolCalls {
@@ -643,10 +657,44 @@ func marshalStreamChunk(c *openai.ChatCompletionChunk) ([]byte, error) {
 			CompletionTokens: u.CompletionTokens,
 			TotalTokens:      u.TotalTokens,
 		}
+		if n := u.CompletionTokensDetails.ReasoningTokens; n != 0 {
+			out.Usage.CompletionTokensDetails = &sseCompletionTokensDetails{ReasoningTokens: n}
+		}
 		if cached := u.PromptTokensDetails.CachedTokens; cached != 0 {
 			out.Usage.PromptTokensDetails = &ssePromptTokensDetails{CachedTokens: cached}
 		}
 	}
 
 	return json.Marshal(out)
+}
+
+// The SDK's output unions include empty legacy function_call and audio objects
+// when re-encoded. Clients replaying such a message get a spurious second call.
+// Native responses retain their original wire JSON.
+func translatedChat(c *openai.ChatCompletion) any {
+	type call struct {
+		ID       string                                               `json:"id"`
+		Type     string                                               `json:"type"`
+		Function openai.ChatCompletionMessageFunctionToolCallFunction `json:"function"`
+	}
+	type message struct {
+		Role      string `json:"role"`
+		Content   string `json:"content"`
+		Refusal   string `json:"refusal,omitempty"`
+		ToolCalls []call `json:"tool_calls,omitempty"`
+	}
+	type choice struct {
+		Index        int64   `json:"index"`
+		Message      message `json:"message"`
+		FinishReason string  `json:"finish_reason"`
+	}
+	choices := make([]choice, 0, len(c.Choices))
+	for _, ch := range c.Choices {
+		m := message{Role: "assistant", Content: ch.Message.Content, Refusal: ch.Message.Refusal}
+		for _, tc := range ch.Message.ToolCalls {
+			m.ToolCalls = append(m.ToolCalls, call{ID: tc.ID, Type: tc.Type, Function: tc.Function})
+		}
+		choices = append(choices, choice{Index: ch.Index, Message: m, FinishReason: ch.FinishReason})
+	}
+	return map[string]any{"id": c.ID, "object": "chat.completion", "created": c.Created, "model": c.Model, "choices": choices, "usage": c.Usage}
 }

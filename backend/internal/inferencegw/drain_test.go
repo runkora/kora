@@ -2,9 +2,12 @@ package inferencegw
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 
+	anthropic "github.com/anthropics/anthropic-sdk-go"
 	openai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
 )
@@ -17,7 +20,7 @@ func TestDrainOpenAIStream_CompletesNormally(t *testing.T) {
 	out := make(chan OpenAIStreamResult, 2)
 
 	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{}}
-	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{}}
+	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{Choices: []openai.ChatCompletionChunkChoice{{FinishReason: "stop"}}}}
 	close(upstream)
 
 	_, _, _, _, _, err := drainOpenAIStream(context.Background(), upstream, out)
@@ -66,7 +69,7 @@ func TestDrainAnthropicStream_CompletesNormally(t *testing.T) {
 	out := make(chan AnthropicStreamEvent, 2)
 
 	upstream <- AnthropicStreamEvent{}
-	upstream <- AnthropicStreamEvent{}
+	upstream <- AnthropicStreamEvent{Event: anthropic.MessageStreamEventUnion{Type: "message_stop"}}
 	close(upstream)
 
 	_, err := drainAnthropicStream(context.Background(), upstream, out)
@@ -117,7 +120,7 @@ func TestDrainOpenAIStream_ExtractsCacheReadTokens(t *testing.T) {
 	// Providers that support prompt caching send cached tokens in the usage chunk.
 	// Use two chunks to verify additive accumulation across chunks.
 	upstream <- OpenAIStreamResult{Chunk: &openai.ChatCompletionChunk{
-		Usage: openai.CompletionUsage{
+		Choices: []openai.ChatCompletionChunkChoice{{FinishReason: "stop"}}, Usage: openai.CompletionUsage{
 			PromptTokens:        100,
 			PromptTokensDetails: openai.CompletionUsagePromptTokensDetails{CachedTokens: 40},
 		},
@@ -150,7 +153,7 @@ func TestDrainOpenAIStream_ExtractsCacheCreationTokens(t *testing.T) {
 		CacheCreationTokens: 60,
 	}
 	upstream <- OpenAIStreamResult{
-		Chunk:               &openai.ChatCompletionChunk{},
+		Chunk:               &openai.ChatCompletionChunk{Choices: []openai.ChatCompletionChunkChoice{{FinishReason: "stop"}}},
 		CacheCreationTokens: 15,
 	}
 	close(upstream)
@@ -295,5 +298,40 @@ func TestDrainResponsesStream_ClientDisconnect(t *testing.T) {
 	_, _, _, _, err := drainResponsesStream(ctx, upstream, out)
 	if !errors.Is(err, errClientDisconnected) {
 		t.Fatalf("expected errClientDisconnected, got %v", err)
+	}
+}
+
+func TestDrainsRejectPrematureEOF(t *testing.T) {
+	chat := make(chan OpenAIStreamResult)
+	messages := make(chan AnthropicStreamEvent)
+	res := make(chan ResponsesStreamResult)
+	close(chat)
+	close(messages)
+	close(res)
+	chatOut := make(chan OpenAIStreamResult, 1)
+	msgOut := make(chan AnthropicStreamEvent, 1)
+	resOut := make(chan ResponsesStreamResult, 1)
+	_, _, _, _, _, a := drainOpenAIStream(t.Context(), chat, chatOut)
+	_, b := drainAnthropicStream(t.Context(), messages, msgOut)
+	_, _, _, _, c := drainResponsesStream(t.Context(), res, resOut)
+	if len(chatOut) != 1 || len(msgOut) != 1 || len(resOut) != 1 {
+		t.Fatal("expected a terminal error on all streams")
+	}
+	for _, err := range []error{a, b, c, (<-chatOut).Err, (<-msgOut).Err, (<-resOut).Err} {
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("unexpected terminal error: %v", err)
+		}
+	}
+}
+
+func TestMessagesUsageDelta(t *testing.T) {
+	u := anthropic.Usage{InputTokens: 12, CacheReadInputTokens: 8, CacheCreationInputTokens: 5}
+	var d anthropic.MessageDeltaUsage
+	if err := json.Unmarshal([]byte(`{"input_tokens":0,"cache_read_input_tokens":20,"output_tokens":4}`), &d); err != nil {
+		t.Fatal(err)
+	}
+	MergeMessageUsage(&u, d)
+	if u.InputTokens != 0 || u.CacheReadInputTokens != 20 || u.CacheCreationInputTokens != 5 || u.OutputTokens != 4 {
+		t.Fatalf("incorrect usage: %+v", u)
 	}
 }

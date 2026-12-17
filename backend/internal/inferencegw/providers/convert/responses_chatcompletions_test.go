@@ -323,14 +323,14 @@ func TestChatCompletionsStreaming_LengthIncomplete(t *testing.T) {
 
 	var completed *responses.ResponseStreamEventUnion
 	for i := range out {
-		if out[i].Type == "response.completed" {
+		if out[i].Type == "response.incomplete" {
 			completed = &out[i]
 		}
 	}
 	if completed == nil {
-		t.Fatal("expected response.completed event")
+		t.Fatal("expected response.incomplete event")
 	}
-	if completed.Response.Status != "incomplete" {
+	if completed.Response.Status != "incomplete" || completed.Response.IncompleteDetails.Reason != "max_output_tokens" {
 		t.Errorf("Status = %q, want incomplete for finish_reason=length", completed.Response.Status)
 	}
 }
@@ -719,4 +719,47 @@ func TestChatCompletionChunkToResponsesEvents_AddedItemCarriesEmptyContent(t *te
 		return
 	}
 	t.Fatal("no response.output_item.added event")
+}
+
+func TestStreamRefusal(t *testing.T) {
+	s := convert.NewChatCompletionsStreamState(nil)
+	events := convert.ChatCompletionChunkToResponsesEvents(openai.ChatCompletionChunk{ID: "r", Choices: []openai.ChatCompletionChunkChoice{{Delta: openai.ChatCompletionChunkChoiceDelta{Refusal: "declined"}, FinishReason: "stop"}}}, s)
+	done := s.FlushPendingCompletion(1, 1, 2)
+	if done == nil || done.Response.Output[0].Content[0].Refusal != "declined" {
+		t.Fatal("refusal omitted")
+	}
+	var kinds []string
+	for _, e := range events {
+		kinds = append(kinds, e.Type)
+	}
+	if !strings.Contains(strings.Join(kinds, ","), "response.content_part.added,response.refusal.delta,response.refusal.done,response.content_part.done") {
+		t.Fatalf("events %v", kinds)
+	}
+}
+
+func TestTruncatedToolIsNotExecutable(t *testing.T) {
+	for _, finish := range []string{"length", "content_filter"} {
+		var c openai.ChatCompletion
+		if err := json.Unmarshal([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"f","arguments":"{"}}]}}]}`), &c); err != nil {
+			t.Fatal(err)
+		}
+		c.Choices[0].FinishReason = finish
+		if got := convert.ChatCompletionToResponsesResponse(&c, nil); len(got.Output) != 1 || got.Status != "incomplete" {
+			t.Fatalf("buffered %v", got.Output)
+		}
+		state := convert.NewChatCompletionsStreamState(nil)
+		var chunk openai.ChatCompletionChunk
+		if err := json.Unmarshal([]byte(`{"id":"r","choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"f","arguments":"{"}}]}}]}`), &chunk); err != nil {
+			t.Fatal(err)
+		}
+		chunk.Choices[0].FinishReason = finish
+		for _, ev := range convert.ChatCompletionChunkToResponsesEvents(chunk, state) {
+			if ev.Item.Type == "function_call" {
+				t.Fatal("streamed incomplete call")
+			}
+		}
+		if got := state.FlushPendingCompletion(0, 0, 0); got == nil || len(got.Response.Output) != 1 {
+			t.Fatal("incomplete terminal output")
+		}
+	}
 }

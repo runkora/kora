@@ -15,16 +15,16 @@ import (
 
 // AnthropicResponsesBridge translates Responses API calls to the Anthropic
 // Messages API. It is provider-agnostic — the same bridge works for any
-// connector that holds an *anthropic.Client (Bedrock, Vertex AI, etc.).
+// connector that holds an *anthropic.MessageService (Bedrock, Vertex AI, etc.).
 type AnthropicResponsesBridge struct {
-	client   *anthropic.Client
+	client   *anthropic.MessageService
 	provider inferencegw.ProviderName
 	logger   logging.Logger
 }
 
 // NewAnthropicResponsesBridge constructs a bridge for the given Anthropic client.
 func NewAnthropicResponsesBridge(
-	client *anthropic.Client,
+	client *anthropic.MessageService,
 	provider inferencegw.ProviderName,
 	logger logging.Logger,
 ) *AnthropicResponsesBridge {
@@ -47,7 +47,7 @@ func (b *AnthropicResponsesBridge) Execute(ctx context.Context, params responses
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}
 
-	accumulated, _, err := convert.AccumulateAnthropicStream(ctx, b.client.Messages.NewStreaming(ctx, anthropicParams), b.provider)
+	accumulated, _, err := convert.AccumulateAnthropicStream(ctx, b.client.NewStreaming(ctx, anthropicParams), b.provider)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}
 
-	stream := b.client.Messages.NewStreaming(ctx, anthropicParams)
+	stream := b.client.NewStreaming(ctx, anthropicParams)
 
 	ch := make(chan inferencegw.ResponsesStreamResult, 32)
 	go func() {
@@ -86,7 +86,7 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 		var completed bool
 		for stream.Next() {
 			for _, ev := range convert.AnthropicEventToResponsesEvents(stream.Current(), state) {
-				if ev.Type == "response.completed" {
+				if ev.Type == "response.completed" || ev.Type == "response.incomplete" {
 					completed = true
 				}
 				ch <- inferencegw.ResponsesStreamResult{Event: ev, CacheCreationTokens: state.CacheWriteTokens()}
@@ -95,7 +95,11 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 		// Suppress trailing errors after the upstream has already produced a
 		// terminal response.completed event. The client has the final response;
 		// reporting an error here just confuses SDKs that latch on completion.
-		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
+		if !completed {
+			err := stream.Err()
+			if err == nil || errors.Is(err, io.EOF) {
+				err = io.ErrUnexpectedEOF
+			}
 			b.logger.Error(ctx, "bridge: anthropic responses stream error",
 				logging.Field{Key: "error", Value: err.Error()},
 			)
