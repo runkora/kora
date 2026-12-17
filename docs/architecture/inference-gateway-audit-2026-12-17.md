@@ -49,7 +49,7 @@ The [commitment ceiling](../guides/register-inference-provider.md#optional-month
 
 ## Verification and boundaries
 
-- The [probe instructions and dashboard](../../scripts/inference/README.md) cover API, CLI and deployed agent checks. The scheduled job runs offline. Live calls require explicit model selection and incur provider charges.
+- The [inference dashboard](../guides/monitor-kora.md#watch-the-inference-gateway) tracks outcomes, latency, retries and cost. The scheduled job runs offline.
 - The Prometheus exporter test checked the six series used in the dashboard. The local cluster exported OTLP. Grafana rendering was outside this check.
 - The live policy suite passed seven cases. Two existing cases skip under [issue 713](https://github.com/runkora/kora/issues/713) because their grant fixtures require a system caller. The test now removes only a grant it created.
 - The live provider was Bedrock in eu-west-1. Azure, Vertex and other compatible deployments only had local fixtures. A short synthetic marker does not validate the full context window, multimodal capabilities or all model-specific parameters.
