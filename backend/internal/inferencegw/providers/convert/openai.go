@@ -119,7 +119,7 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) (anthr
 	if len(p.Tools) != len(params.Tools) {
 		return zero, &TranslationError{Message: "Messages requires function tools"}
 	}
-	messageControls(&p, params.ParallelToolCalls, string(params.ReasoningEffort), schema)
+	messageControls(&p, params.ParallelToolCalls, schema)
 	applyPromptCaching(&p)
 	return p, nil
 }

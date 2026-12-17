@@ -41,18 +41,31 @@ func CheckResponses(ctx context.Context, provider inferencegw.ProviderName, p *r
 			}
 		}
 	}
-	if messages && p.Text.Format.OfJSONObject != nil {
-		return loss(ctx, provider, "json_object", true)
-	}
-	if p.Store.Value && messages {
-		return loss(ctx, provider, "store", true)
-	}
 	if len(p.Include) > 0 {
 		if err := loss(ctx, provider, "include", false); err != nil {
 			return err
 		}
 	}
-	if messages && (p.PromptCacheKey.Valid() || p.PromptCacheRetention != "") {
+	if messages {
+		return checkResponsesToMessages(ctx, provider, p)
+	}
+	return nil
+}
+
+// Messages cannot carry these Responses controls. Effort is never sent because some Claude models reject it.
+func checkResponsesToMessages(ctx context.Context, provider inferencegw.ProviderName, p *responses.ResponseNewParams) error {
+	if p.Text.Format.OfJSONObject != nil {
+		return loss(ctx, provider, "json_object", true)
+	}
+	if p.Store.Value {
+		return loss(ctx, provider, "store", true)
+	}
+	if p.Reasoning.Effort != "" {
+		if err := loss(ctx, provider, "reasoning_effort", false); err != nil {
+			return err
+		}
+	}
+	if p.PromptCacheKey.Valid() || p.PromptCacheRetention != "" {
 		return loss(ctx, provider, "prompt_cache", false)
 	}
 	return nil
@@ -121,7 +134,8 @@ func CheckChat(ctx context.Context, provider inferencegw.ProviderName, p *openai
 			return err
 		}
 	}
-	if converse && p.ReasoningEffort != "" {
+	// Messages and Converse never carry effort. Some Claude models reject it.
+	if p.ReasoningEffort != "" {
 		return loss(ctx, provider, "reasoning_effort", false)
 	}
 	return nil
