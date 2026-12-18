@@ -287,7 +287,7 @@ func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVi
 	view := acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: u.Content.IsUnset()}
 	switch c.name {
 	case "Bash":
-		view.SkillLoad = c.shellManifest(harnesses.ClaudeCode, out)
+		view.SkillLoad = c.shellManifest(harnesses.ClaudeCode, out, mayOmitFinalLF)
 	case "Read":
 		if !c.ambiguous {
 			view.SkillLoad = c.claudeRead
@@ -313,7 +313,7 @@ func (c *acpToolCall) claudeManifestRead(response any) *SkillLoad {
 	if result["type"] != "text" || file["startLine"] != float64(1) || lines <= 0 || file["totalLines"] != lines {
 		return nil
 	}
-	return c.manifestRead(harnesses.ClaudeCode, path, text)
+	return c.manifestRead(harnesses.ClaudeCode, path, text, preservesFinalLF)
 }
 
 var _ acpProfile = (*claudeProfile)(nil)

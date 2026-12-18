@@ -12,8 +12,8 @@ import (
 	"github.com/runkora/kora/backend/internal/platform/harnesses"
 )
 
-// acpSkills identifies the delivered manifests by the two paths the runner
-// exposes. A checkout can contain a different skill with the same name.
+// acpSkills indexes delivered manifests by runner path and Git blob ID.
+// A checkout can contain a different skill with the same name.
 type acpSkills struct {
 	workDir string
 	root    string
@@ -61,8 +61,13 @@ func indexACPSkills(workDir string, skills []SessionSkill) acpSkills {
 	return s
 }
 
+// Each adapter decides whether its tool can strip a final newline.
+const (
+	preservesFinalLF = false
+	mayOmitFinalLF   = true
+)
+
 // Most tool output cannot match any delivered file size. Hash only candidates.
-// Claude Bash and OpenCode read can omit the final newline.
 func (s acpSkills) matchManifest(text string, omittedLF bool) string {
 	if text == "" {
 		return ""
@@ -89,13 +94,13 @@ func (s acpSkills) matchManifest(text string, omittedLF bool) string {
 
 // A read can name a whole file and return just one line. Both the location
 // and the returned contents must identify the same delivered revision.
-func (c *acpToolCall) manifestRead(harness, path, text string) *SkillLoad {
+func (c *acpToolCall) manifestRead(harness, path, text string, omittedLF bool) *SkillLoad {
 	if c.ambiguous || c.kind != acp.ToolKindRead || c.location != path || filepath.Base(path) != "SKILL.md" {
 		return nil
 	}
 	dir := filepath.Dir(path)
 	name := filepath.Base(dir)
-	if path != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) || c.skills.matchManifest(text, harness == harnesses.OpenCode) != name {
+	if path != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) || c.skills.matchManifest(text, omittedLF) != name {
 		return nil
 	}
 	return &SkillLoad{Name: name, Harness: harness, Kind: harnesses.SkillLoadManifestRead}
@@ -103,7 +108,7 @@ func (c *acpToolCall) manifestRead(harness, path, text string) *SkillLoad {
 
 // Shell output can prove that the instructions were returned even when
 // the adapter reports only the working directory.
-func (c *acpToolCall) shellManifest(harness, text string) *SkillLoad {
+func (c *acpToolCall) shellManifest(harness, text string, omittedLF bool) *SkillLoad {
 	if c.ambiguous || c.kind != acp.ToolKindExecute {
 		return nil
 	}
@@ -111,7 +116,7 @@ func (c *acpToolCall) shellManifest(harness, text string) *SkillLoad {
 	if c.location != "" && in["cwd"] != c.location {
 		return nil
 	}
-	name := c.skills.matchManifest(text, harness == harnesses.ClaudeCode)
+	name := c.skills.matchManifest(text, omittedLF)
 	if name == "" {
 		return nil
 	}

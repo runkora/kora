@@ -34,6 +34,8 @@ func TestACPSkillLoads(t *testing.T) {
 	ccFile := `{"sessionUpdate":"tool_call_update","toolCallId":"c","_meta":{"claudeCode":{"toolName":"Read","toolResponse":{"type":"text","file":{"filePath":"` + manifest + `","content":"instructions\n","startLine":1,"numLines":2,"totalLines":2}}}}}`
 	ccBash := `{"sessionUpdate":"tool_call","toolCallId":"c","kind":"execute","_meta":{"claudeCode":{"toolName":"Bash"}}}`
 	ccEnd := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":"instructions"}`
+	shellDir := `{"sessionUpdate":"tool_call_update","toolCallId":"c","locations":[{"path":"/work"}],"rawInput":{"command":"cat $P","cwd":"/work"}}`
+	otherDir := strings.Replace(shellDir, `"path":"/work"`, `"path":"/other"`, 1)
 	ocRead := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"read","kind":"read","locations":[{"path":"` + manifest + `"}]}`
 	ocFile := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"output":"<content>1: instructions</content>","metadata":{"truncated":false,"display":{"type":"file","path":"` + manifest + `","text":"instructions","lineStart":1,"lineEnd":1,"totalLines":1,"truncated":false}}}}`
 	ocBash := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"bash","kind":"execute","locations":[{"path":"/work"}],"rawInput":{"cwd":"/work"}}`
@@ -61,6 +63,9 @@ func TestACPSkillLoads(t *testing.T) {
 		{"claude partial", cc, []string{ccStart, strings.Replace(ccFile, `"numLines":2`, `"numLines":1`, 1), done}, ""},
 		{"claude other file", cc, []string{ccStart, strings.Replace(ccFile, manifest, "/other", 1), done}, ""},
 		{"claude bash", cc, []string{ccBash, ccEnd}, `{"name":"review","harness":"claude-code","kind":"manifest_content"}`},
+		{"claude shell cwd", cc, []string{ccBash, shellDir, ccEnd}, `{"name":"review","harness":"claude-code","kind":"manifest_content"}`},
+		{"claude shell mismatched cwd", cc, []string{ccBash, otherDir, ccEnd}, ""},
+		{"claude shell ambiguous location", cc, []string{ccBash, otherDir, shellDir, ccEnd}, ""},
 		{"claude other tool", cc, []string{strings.Replace(ccBash, "Bash", "Agent", 1), ccEnd}, ""},
 		{"claude extra output", cc, []string{ccBash, strings.Replace(ccEnd, "instructions", "instructions end", 1)}, ""},
 		{"opencode read", op, []string{ocRead, ocFile}, `{"name":"review","harness":"opencode","kind":"manifest_read"}`},
@@ -71,6 +76,9 @@ func TestACPSkillLoads(t *testing.T) {
 		{"opencode nonzero exit", op, []string{ocBash, strings.Replace(ocEnd, `"exit":0`, `"exit":1`, 1)}, ""},
 		{"opencode mismatched location", op, []string{strings.Replace(ocBash, "/work", "/other", 1), ocEnd}, ""},
 		{"codex streamed shell", cx, []string{cxStart, cxChunk, cxEnd, cxEnd}, `{"name":"review","harness":"codex","kind":"manifest_content"}`},
+		{"codex shell cwd", cx, []string{cxStart, shellDir, success}, `{"name":"review","harness":"codex","kind":"manifest_content"}`},
+		{"codex shell mismatched cwd", cx, []string{cxStart, otherDir, success}, ""},
+		{"codex shell ambiguous location", cx, []string{cxStart, otherDir, shellDir, success}, ""},
 		{"codex partial", cx, []string{read, strings.Replace(success, "instructions", "first", 1)}, ""},
 		{"codex wrong content", cx, []string{read, strings.Replace(success, "instructions", "instructioNs", 1)}, ""},
 		{"codex no final newline", cx, []string{read, strings.Replace(success, `\n`, "", 1)}, ""},

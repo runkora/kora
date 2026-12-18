@@ -138,7 +138,7 @@ func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpTool
 	case "bash":
 		if meta["exit"] == float64(0) && meta["truncated"] == false {
 			output, _ := out["output"].(string)
-			view.SkillLoad = c.shellManifest(harnesses.OpenCode, output)
+			view.SkillLoad = c.shellManifest(harnesses.OpenCode, output, preservesFinalLF)
 		}
 	case "read":
 		display, _ := meta["display"].(map[string]any)
@@ -146,7 +146,7 @@ func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpTool
 		if display["type"] == "file" && display["lineStart"] == float64(1) && last > 0 && display["totalLines"] == last && display["truncated"] == false && meta["truncated"] == false {
 			path, _ := display["path"].(string)
 			content, _ := display["text"].(string)
-			view.SkillLoad = c.manifestRead(harnesses.OpenCode, path, content)
+			view.SkillLoad = c.manifestRead(harnesses.OpenCode, path, content, mayOmitFinalLF)
 		}
 	case "skill":
 		in, _ := c.input.(map[string]any)

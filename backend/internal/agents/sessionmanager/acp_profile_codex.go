@@ -201,9 +201,9 @@ func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVie
 	if it.Type == codexCommandExecution && it.ExitCode != nil && *it.ExitCode == 0 {
 		switch c.kind {
 		case acp.ToolKindRead:
-			view.SkillLoad = c.manifestRead(harnesses.Codex, c.location, out)
+			view.SkillLoad = c.manifestRead(harnesses.Codex, c.location, out, preservesFinalLF)
 		case acp.ToolKindExecute:
-			view.SkillLoad = c.shellManifest(harnesses.Codex, out)
+			view.SkillLoad = c.shellManifest(harnesses.Codex, out, preservesFinalLF)
 		}
 	}
 	return view
