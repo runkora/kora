@@ -285,7 +285,14 @@ func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVi
 		out = toolResultText(b)
 	}
 	view := acpToolView{Name: c.toolName(), Input: c.input, Output: out, Streaming: u.Content.IsUnset()}
-	if c.name == "Skill" {
+	switch c.name {
+	case "Bash":
+		view.SkillLoad = c.shellManifest(harnesses.ClaudeCode, out)
+	case "Read":
+		if !c.ambiguous {
+			view.SkillLoad = c.claudeRead
+		}
+	case "Skill":
 		in, _ := c.input.(map[string]any)
 		name, _ := in["skill"].(string)
 		if c.skills.uniqueClaudeSkill(name) {
@@ -293,6 +300,20 @@ func (p *claudeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVi
 		}
 	}
 	return view
+}
+
+// Claude sends the file before completion. Keep just the verified identity
+// across updates because the final output has line numbers.
+func (c *acpToolCall) claudeManifestRead(response any) *SkillLoad {
+	result, _ := response.(map[string]any)
+	file, _ := result["file"].(map[string]any)
+	path, _ := file["filePath"].(string)
+	text, _ := file["content"].(string)
+	lines, _ := file["numLines"].(float64)
+	if result["type"] != "text" || file["startLine"] != float64(1) || lines <= 0 || file["totalLines"] != lines {
+		return nil
+	}
+	return c.manifestRead(harnesses.ClaudeCode, path, text)
 }
 
 var _ acpProfile = (*claudeProfile)(nil)

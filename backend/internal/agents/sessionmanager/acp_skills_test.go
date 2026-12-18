@@ -25,7 +25,19 @@ func TestACPSkillLoads(t *testing.T) {
 	ocOut := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","title":"Loaded skill: review","rawOutput":{"output":"instructions","metadata":{"name":"review","dir":"` + dir + `"}}}`
 	read := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"Read file","kind":"read","status":"in_progress","locations":[{"path":"` + manifest + `"}]}`
 	done := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed"}`
-	success := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"exit_code":0}}`
+	success := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"exit_code":0},"_meta":{"terminal_output_delta":{"data":"instructions\n"}}}`
+	cxStart := `{"sessionUpdate":"tool_call","toolCallId":"c","kind":"execute","status":"in_progress","rawInput":{"command":"cat $P"}}`
+	cxInputResult := strings.Replace(cxStart, `"command":`, `"aggregatedOutput":"instructions\n","exitCode":0,"command":`, 1)
+	cxChunk := `{"sessionUpdate":"tool_call_update","toolCallId":"c","_meta":{"terminal_output_delta":{"data":"instr"}}}`
+	cxEnd := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","_meta":{"terminal_exit":{"exit_code":0},"terminal_output_delta":{"data":"uctions\n"}}}`
+	ccStart := `{"sessionUpdate":"tool_call","toolCallId":"c","kind":"read","_meta":{"claudeCode":{"toolName":"Read"}},"locations":[{"path":"` + manifest + `"}]}`
+	ccFile := `{"sessionUpdate":"tool_call_update","toolCallId":"c","_meta":{"claudeCode":{"toolName":"Read","toolResponse":{"type":"text","file":{"filePath":"` + manifest + `","content":"instructions\n","startLine":1,"numLines":2,"totalLines":2}}}}}`
+	ccBash := `{"sessionUpdate":"tool_call","toolCallId":"c","kind":"execute","_meta":{"claudeCode":{"toolName":"Bash"}}}`
+	ccEnd := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":"instructions"}`
+	ocRead := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"read","kind":"read","locations":[{"path":"` + manifest + `"}]}`
+	ocFile := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":{"output":"<content>1: instructions</content>","metadata":{"truncated":false,"display":{"type":"file","path":"` + manifest + `","text":"instructions","lineStart":1,"lineEnd":1,"totalLines":1,"truncated":false}}}}`
+	ocBash := `{"sessionUpdate":"tool_call","toolCallId":"c","title":"bash","kind":"execute","locations":[{"path":"/work"}],"rawInput":{"cwd":"/work"}}`
+	ocEnd := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","title":"cat $P","rawOutput":{"output":"instructions\n","metadata":{"exit":0,"truncated":false}}}`
 	failed := `{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed"}`
 	cx, op, cc := &codexProfile{}, &openCodeProfile{}, &claudeProfile{}
 	for _, tt := range []struct {
@@ -44,7 +56,28 @@ func TestACPSkillLoads(t *testing.T) {
 		{"opencode no metadata", op, []string{oc, ocIn, done}, ""},
 		{"codex", cx, []string{read, success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
 		{"codex real path", cx, []string{strings.Replace(read, ".agents", ".claude", 1), success}, `{"name":"review","harness":"codex","kind":"manifest_read"}`},
-		{"codex no status", cx, []string{read, done}, ""},
+		{"claude read", cc, []string{ccStart, ccFile, done, done}, `{"name":"review","harness":"claude-code","kind":"manifest_read"}`},
+		{"claude read failed", cc, []string{ccStart, ccFile, failed}, ""},
+		{"claude partial", cc, []string{ccStart, strings.Replace(ccFile, `"numLines":2`, `"numLines":1`, 1), done}, ""},
+		{"claude other file", cc, []string{ccStart, strings.Replace(ccFile, manifest, "/other", 1), done}, ""},
+		{"claude bash", cc, []string{ccBash, ccEnd}, `{"name":"review","harness":"claude-code","kind":"manifest_content"}`},
+		{"claude other tool", cc, []string{strings.Replace(ccBash, "Bash", "Agent", 1), ccEnd}, ""},
+		{"claude extra output", cc, []string{ccBash, strings.Replace(ccEnd, "instructions", "instructions end", 1)}, ""},
+		{"opencode read", op, []string{ocRead, ocFile}, `{"name":"review","harness":"opencode","kind":"manifest_read"}`},
+		{"opencode truncated", op, []string{ocRead, strings.Replace(ocFile, `"truncated":false`, `"truncated":true`, 1)}, ""},
+		{"opencode partial", op, []string{ocRead, strings.Replace(ocFile, `"totalLines":1`, `"totalLines":2`, 1)}, ""},
+		{"opencode bash", op, []string{ocBash, ocEnd}, `{"name":"review","harness":"opencode","kind":"manifest_content"}`},
+		{"opencode missing exit", op, []string{ocBash, strings.Replace(ocEnd, `"exit":0,`, "", 1)}, ""},
+		{"opencode nonzero exit", op, []string{ocBash, strings.Replace(ocEnd, `"exit":0`, `"exit":1`, 1)}, ""},
+		{"opencode mismatched location", op, []string{strings.Replace(ocBash, "/work", "/other", 1), ocEnd}, ""},
+		{"codex streamed shell", cx, []string{cxStart, cxChunk, cxEnd, cxEnd}, `{"name":"review","harness":"codex","kind":"manifest_content"}`},
+		{"codex partial", cx, []string{read, strings.Replace(success, "instructions", "first", 1)}, ""},
+		{"codex wrong content", cx, []string{read, strings.Replace(success, "instructions", "instructioNs", 1)}, ""},
+		{"codex no final newline", cx, []string{read, strings.Replace(success, `\n`, "", 1)}, ""},
+		{"codex shell failed", cx, []string{cxStart, cxChunk, strings.Replace(cxEnd, `"exit_code":0`, `"exit_code":1`, 1)}, ""},
+		{"codex missing exit", cx, []string{read, strings.Replace(success, `"rawOutput":{"exit_code":0},`, "", 1)}, ""},
+		{"codex result in input", cx, []string{cxInputResult, done}, ""},
+		{"codex input cannot override output", cx, []string{cxInputResult, strings.Replace(success, "instructions", "wrong", 1)}, ""},
 		{"codex failed", cx, []string{read, failed}, ""},
 		{"codex nonzero exit", cx, []string{read, strings.Replace(success, ":0", ":1", 1)}, ""},
 		{"codex checkout", cx, []string{strings.Replace(read, dir, work+"/.agents/skills/review", 1), success}, ""},
@@ -62,7 +95,7 @@ func TestACPSkillLoads(t *testing.T) {
 				events = append(events, ev)
 			}, nil)
 			tr.view = tt.profile.ToolView
-			tr.skills = indexACPSkills(work, []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})
+			tr.skills = indexACPSkills(work, []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions\n"})})
 			for _, b := range tt.wire {
 				var u acp.SessionUpdate
 				if err := json.Unmarshal([]byte(b), &u); err != nil {
@@ -131,5 +164,28 @@ func TestACPCallKeyMissingParent(t *testing.T) {
 	tr.tools[acpCallKey{parent: "two", id: "same"}] = &acpToolCall{}
 	if got := tr.callKey("", "same", false, nil); got != (acpCallKey{id: "same"}) {
 		t.Fatalf("guessed parent: %+v", got)
+	}
+}
+
+func TestACPManifestIdentity(t *testing.T) {
+	blobs := &fakeBlobs{}
+	review := skill(blobs, "review", map[string]string{"SKILL.md": "instructions\n"})
+	stale := review
+	stale.Commit = ""
+	for _, tt := range []struct {
+		name   string
+		skills []SessionSkill
+	}{
+		{"no revision", []SessionSkill{stale}},
+		{"duplicate name", []SessionSkill{review, review}},
+		{"same contents", []SessionSkill{review, skill(blobs, "other", map[string]string{"SKILL.md": "instructions\n"})}},
+		{"omitted newline collision", []SessionSkill{review, skill(blobs, "other", map[string]string{"SKILL.md": "instructions"})}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			idx := indexACPSkills(t.TempDir(), tt.skills)
+			if got := idx.matchManifest("instructions", true); got != "" {
+				t.Fatalf("unexpected match %q", got)
+			}
+		})
 	}
 }

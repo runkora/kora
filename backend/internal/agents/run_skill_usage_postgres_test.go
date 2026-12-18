@@ -29,7 +29,16 @@ func TestConfirmedSkillLoad(t *testing.T) {
 	}{
 		{"claude", skillResult("1", "", "review", "claude-code", "native", false), true},
 		{"child", skillResult("1", "agent", "review", "opencode", "native", false), true},
-		{"manifest", skillResult("2", "", "review", "codex", "manifest_read", false), true},
+		{"codex read", skillResult("2", "", "review", "codex", "manifest_read", false), true},
+		{"claude read", skillResult("2", "", "review", "claude-code", "manifest_read", false), true},
+		{"opencode read", skillResult("2", "", "review", "opencode", "manifest_read", false), true},
+		{"codex shell", skillResult("2", "", "review", "codex", "manifest_content", false), true},
+		{"claude shell", skillResult("2", "", "review", "claude-code", "manifest_content", false), true},
+		{"opencode shell", skillResult("2", "", "review", "opencode", "manifest_content", false), true},
+		{"failed shell", skillResult("2", "", "review", "opencode", "manifest_content", true), false},
+		{"unknown shell harness", skillResult("2", "", "review", "other", "manifest_content", false), false},
+		{"unknown read harness", skillResult("2", "", "review", "other", "manifest_read", false), false},
+		{"mention", skillResult("2", "", "review", "codex", "mention", false), false},
 		{"failed", skillResult("3", "", "review", "claude-code", "native", true), false},
 		{"wrong kind", skillResult("3", "", "review", "codex", "native", false), false},
 		{"unknown harness", skillResult("3", "", "review", "other", "native", false), false},
@@ -171,10 +180,24 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 		WHERE run_id=$1 AND marketplace='m' AND path='one' AND harness='claude-code' AND kind='native'`, id).Scan(&count, &sequence, &when); err != nil || count != 3 || sequence != first || !when.Equal(instant) {
 		t.Fatalf("attribution = %d %d %v, want 3 %d %v, %v", count, sequence, when, first, instant, err)
 	}
+	// Replaying a shell call must preserve its original evidence and count it once.
+	shell := skillResult("5", "child", "test", "claude-code", "manifest_content", false)
+	shell.RunID, shell.CreatedAt = id, instant
+	for range 2 {
+		if _, err := r.AppendRunEvent(ctx, shell); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.pool.QueryRow(ctx, `
+		SELECT count(*) FROM run_skill_invocations
+		WHERE run_id=$1 AND path='two' AND harness='claude-code' AND kind='manifest_content'
+		  AND parent_tool_use_id='child' AND tool_use_id='5'`, id).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("shell attribution = %d, want 1, %v", count, err)
+	}
 	if err := r.SetRunAgentConfig(ctx, id, "late", nil); err != nil {
 		t.Fatal(err)
 	}
-	assertCount(3, 0, -1)
+	assertCount(3, 1, -1)
 	if run, err := r.GetRun(ctx, id); err != nil || run.AgentConfig == nil || *run.AgentConfig != "winner" {
 		t.Fatalf("winning config lost: %v", err)
 	}

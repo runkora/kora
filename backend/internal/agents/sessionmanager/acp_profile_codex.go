@@ -198,24 +198,15 @@ func (p *codexProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolVie
 	name, input := codexToolCall(it)
 	out, failed := codexItemResult(it, c.output.String())
 	view := acpToolView{Name: name, Input: input, Output: out, IsError: failed}
-	if it.Type == codexCommandExecution && c.kind == acp.ToolKindRead {
-		view.SkillLoad = c.codexSkillRead(it.ExitCode)
+	if it.Type == codexCommandExecution && it.ExitCode != nil && *it.ExitCode == 0 {
+		switch c.kind {
+		case acp.ToolKindRead:
+			view.SkillLoad = c.manifestRead(harnesses.Codex, c.location, out)
+		case acp.ToolKindExecute:
+			view.SkillLoad = c.shellManifest(harnesses.Codex, out)
+		}
 	}
 	return view
-}
-
-// Codex sends the read location before its exit status. A command that
-// reports several different locations cannot identify one skill load.
-func (c *acpToolCall) codexSkillRead(exit *int) *SkillLoad {
-	if exit == nil || *exit != 0 || c.ambiguous || filepath.Base(c.location) != "SKILL.md" {
-		return nil
-	}
-	dir := filepath.Dir(c.location)
-	name := filepath.Base(dir)
-	if c.location != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) {
-		return nil
-	}
-	return &SkillLoad{Name: name, Harness: harnesses.Codex, Kind: harnesses.SkillLoadManifestRead}
 }
 
 // codexACPItem is the App Server item behind a codex-acp call: its own fields
@@ -224,6 +215,8 @@ func (c *acpToolCall) codexSkillRead(exit *int) *SkillLoad {
 func codexACPItem(c *acpToolCall, u acp.ToolCallUpdate) (codexItem, bool) {
 	var it codexItem
 	decodeAs(c.input, &it)
+	// Only the tool result can supply command output and exit status.
+	it.AggregatedOutput, it.ExitCode = nil, nil
 	decodeAs(acpRaw(u.RawOutput), &it)
 	switch {
 	case it.Server != "" && it.Tool != "":

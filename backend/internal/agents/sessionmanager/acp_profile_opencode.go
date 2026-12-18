@@ -129,12 +129,28 @@ func (p *openCodeProfile) AdapterSignal(acpAdapterMessage) acpSignal { return ac
 
 // OpenCode retitles a skill call on completion. Its metadata names the source directory.
 func (p *openCodeProfile) ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView {
-	view := acpDefaultToolView(c, u)
-	if c.title == "skill" {
+	raw := acpRaw(u.RawOutput)
+	text, failed := acpToolOutput(acpContent(u), raw)
+	view := acpToolView{Name: c.toolName(), Input: c.input, Output: text, IsError: failed}
+	out, _ := raw.(map[string]any)
+	meta, _ := out["metadata"].(map[string]any)
+	switch c.title {
+	case "bash":
+		if meta["exit"] == float64(0) && meta["truncated"] == false {
+			output, _ := out["output"].(string)
+			view.SkillLoad = c.shellManifest(harnesses.OpenCode, output)
+		}
+	case "read":
+		display, _ := meta["display"].(map[string]any)
+		last, _ := display["lineEnd"].(float64)
+		if display["type"] == "file" && display["lineStart"] == float64(1) && last > 0 && display["totalLines"] == last && display["truncated"] == false && meta["truncated"] == false {
+			path, _ := display["path"].(string)
+			content, _ := display["text"].(string)
+			view.SkillLoad = c.manifestRead(harnesses.OpenCode, path, content)
+		}
+	case "skill":
 		in, _ := c.input.(map[string]any)
 		name, _ := in["name"].(string)
-		out, _ := acpRaw(u.RawOutput).(map[string]any)
-		meta, _ := out["metadata"].(map[string]any)
 		reported, _ := meta["name"].(string)
 		dir, _ := meta["dir"].(string)
 		if name == reported && c.skills.owns(name, dir) {
