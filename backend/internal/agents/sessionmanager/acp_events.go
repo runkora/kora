@@ -24,14 +24,15 @@ type acpCallKey struct {
 }
 
 type acpToolCall struct {
-	skills    acpSkills
-	location  string
-	ambiguous bool
-	name      string
-	title     string
-	parent    string
-	kind      acp.ToolKind
-	input     any
+	skills     acpSkills
+	claudeRead *SkillLoad
+	location   string
+	ambiguous  bool
+	name       string
+	title      string
+	parent     string
+	kind       acp.ToolKind
+	input      any
 	// output is streamed output a profile collects across updates.
 	output     strings.Builder
 	recorded   bool // tool_use emitted
@@ -200,10 +201,13 @@ func (t *acpTranslator) toolCall(u acp.ToolCallUpdate, parent string, initial bo
 		c = &acpToolCall{startedAt: t.now(), parent: key.parent, skills: t.skills}
 		t.tools[key] = c
 	}
+	if c.done {
+		return
+	}
 	c.carry(u, claude)
 	view := t.view(c, u)
 	status, _ := u.Status.Value()
-	if c.done || status == acp.ToolCallStatusPending {
+	if status == acp.ToolCallStatusPending {
 		return
 	}
 	terminal := status == acp.ToolCallStatusCompleted || status == acp.ToolCallStatusFailed
@@ -253,6 +257,9 @@ func (c *acpToolCall) carry(u acp.ToolCallUpdate, claude map[string]any) {
 	}
 	if in := acpRaw(u.RawInput); hasACPInput(in) {
 		c.input = in
+	}
+	if c.name == "Read" && claude["toolResponse"] != nil {
+		c.claudeRead = c.claudeManifestRead(claude["toolResponse"])
 	}
 }
 
