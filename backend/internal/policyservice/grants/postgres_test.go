@@ -2,6 +2,7 @@ package grants
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -92,5 +93,50 @@ func TestPostgres_PurgeScopeFromAll_Grants(t *testing.T) {
 	}
 	if slices.Contains(gotB.Scopes, purge) {
 		t.Errorf("grant-b (unaffected row) now contains purged scope")
+	}
+}
+
+func TestPostgres_UpdateHumanScopesRejectsAgent(t *testing.T) {
+	repo, tenant := testGrantsRepo(t)
+	ctx := t.Context()
+	g := &Grant{TenantID: tenant, PrincipalType: PrincipalTypeAgent, PrincipalID: "agent-1", Scopes: []string{"agents:read"}}
+	if err := repo.Create(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpdateHumanScopes(ctx, g.ID, tenant, g.Scopes, []string{"agents:write"}); !errors.Is(err, ErrGrantNotFound) {
+		t.Fatalf("editing an agent grant returned %v, want ErrGrantNotFound", err)
+	}
+}
+
+func TestPostgres_ConcurrentGrantScopesAndBudget(t *testing.T) {
+	repo, tenant := testGrantsRepo(t)
+	ctx := t.Context()
+	g := &Grant{TenantID: tenant, PrincipalType: PrincipalTypeHuman, PrincipalID: "user-1", Scopes: []string{"agents:read"}}
+	if err := repo.Create(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	next := []string{"agents:write"}
+	budget := &BudgetAssignment{LimitUSD: 10, ResetCadence: "monthly"}
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	go func() {
+		<-start
+		results <- repo.UpdateBudget(ctx, g.ID, tenant, budget)
+	}()
+	go func() {
+		<-start
+		_, err := repo.UpdateHumanScopes(ctx, g.ID, tenant, g.Scopes, next)
+		results <- err
+	}()
+	close(start)
+	if err := errors.Join(<-results, <-results); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.GetByID(ctx, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Scopes, next) || got.Budget == nil || *got.Budget != *budget {
+		t.Fatalf("concurrent edits lost a change: scopes %v, budget %+v", got.Scopes, got.Budget)
 	}
 }

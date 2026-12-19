@@ -32,14 +32,7 @@ export async function updateGrantScopesAction(
 ): Promise<ActionResult<Grant>> {
   const session = await getSession();
   if (!isSessionValid(session)) return { ok: false, status: 401, message: 'Unauthorized' };
-  const result = await updateGrantScopes(session.accessToken, id, expectedScopes, scopes);
-  if (!result.ok && result.status === 409) {
-    return {
-      ...result,
-      message: 'This grant changed. Refresh the page and reopen it to review the latest scopes.',
-    };
-  }
-  return result;
+  return updateGrantScopes(session.accessToken, id, expectedScopes, scopes);
 }
 
 export async function updateGrantBudgetAction(

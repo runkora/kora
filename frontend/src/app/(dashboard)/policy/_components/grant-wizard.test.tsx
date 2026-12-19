@@ -13,7 +13,7 @@ vi.mock('../_actions/grants', () => ({
     }),
 }));
 
-import { GrantWizard } from './create-grant-wizard';
+import { GrantWizard } from './grant-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 

@@ -793,7 +793,8 @@ Enforce a **creation-time scope ceiling** on grant and role administration, as a
 - **SYSTEM exemption.** SYSTEM principals are exempt. Trusted platform components (e.g. `kora-agents` provisioning an agent's grant) legitimately assign scopes they do not personally hold, and already bypass tenant-scoping on these routes (`PrincipalType != SYSTEM` guards). The ceiling therefore applies to **HUMAN** and **AGENT** callers only — exactly the principals that could escalate.
 - **Agent grants.** `kora-agents` provisions an agent's grant as SYSTEM. Before it does, it applies the same ceiling to the caller creating or changing an autonomous agent, or editing an environment attached to one. Every scope the grant would hold, except the egress a connector derives (`egress:<host>:connector`), must be covered by the caller's effective scopes, read from `GET /policy/effective-scopes` with the caller's own token. For a delegated agent only its own egress (`egress:connect`, `egress:<host>:connect`) is checked. Egress is evaluated on the agent alone under delegation.
 - **Roles too.** `PUT /policy/roles` gets the same ceiling: a role bundles scopes, and assigning a role is an indirect grant, so an unbounded role upsert would be the same escalation by another door.
-- **Budget-only updates unaffected.** `PATCH /policy/grants/{id}` changes only the budget; scopes are immutable on a grant, so it needs no ceiling check.
+- **Direct human grant edits.** The [console settings amendment](2026-12-17-console-settings.md#amendment--18-december--editing-direct-access) adds `PUT /policy/grants/{id}/scopes`. The ceiling applies to the complete replacement list, including retained scopes.
+- **Budget-only updates unaffected.** `PATCH /policy/grants/{id}` changes only the budget and needs no scope ceiling check.
 
 ### Consequences
 

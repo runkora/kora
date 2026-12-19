@@ -42,7 +42,7 @@ import {
   scopeColumnFilter,
 } from '@runkora/components';
 import { FilterChip } from '@runkora/components';
-import { GrantWizard } from './create-grant-wizard';
+import { GrantWizard } from './grant-wizard';
 import { GrantDetailModal } from './grant-detail-modal';
 import { GrantOwnerLink } from './grant-owner-link';
 import { ViewToggle } from '@runkora/components';

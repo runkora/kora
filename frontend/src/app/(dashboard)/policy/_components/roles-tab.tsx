@@ -25,7 +25,7 @@ import { SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
 import { deleteRoleAction } from '../_actions/roles';
-import { RoleWizard } from './create-role-wizard';
+import { RoleWizard } from './role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
 import { fmtDate } from '@runkora/utils';

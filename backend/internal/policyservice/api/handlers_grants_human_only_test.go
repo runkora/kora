@@ -299,6 +299,7 @@ func TestUpdateGrantScopes(t *testing.T) {
 		{"trigger", "t1", "SERVICE", edit, 403},
 		{"token", "t1", "PAT", edit, 403},
 		{"ceiling", "t1", "HUMAN", `{"expected_scopes":["old"],"scopes":["platform:roles:write"]}`, 403},
+		{"retained scope above ceiling", "t1", "HUMAN", `{"expected_scopes":["old"],"scopes":["old","inference:invoke"]}`, 403},
 		{"missing original", "t1", "HUMAN", `{"scopes":["inference:invoke"]}`, 400},
 		{"empty", "t1", "HUMAN", `{"expected_scopes":["old"],"scopes":[]}`, 400},
 		{"stale", "t1", "HUMAN", `{"expected_scopes":[],"scopes":["inference:invoke"]}`, 409},

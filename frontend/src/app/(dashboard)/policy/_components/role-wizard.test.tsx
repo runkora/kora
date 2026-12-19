@@ -8,7 +8,7 @@ vi.mock('../_actions/roles', () => ({
   createRoleAction: (...args: unknown[]) => createRoleAction(...args),
 }));
 
-import { RoleWizard } from './create-role-wizard';
+import { RoleWizard } from './role-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 

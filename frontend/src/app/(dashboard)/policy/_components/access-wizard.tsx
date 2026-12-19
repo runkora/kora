@@ -205,7 +205,7 @@ export function AccessWizard({
                 <>
                   {scopesError && (
                     <Text size="caption" color="subtle">
-                      {scopesError} Only the role&apos;s current scopes are listed.
+                      {scopesError} Only the {kind}&apos;s current scopes are listed.
                     </Text>
                   )}
                   <ScopePicker
