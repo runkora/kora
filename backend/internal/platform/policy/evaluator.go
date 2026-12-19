@@ -24,9 +24,11 @@ type Evaluator interface {
 	Query(ctx context.Context, input QueryInput) ([]string, error)
 
 	// Scopes returns the complete set of scopes the principal holds.
+	// With GrantScopes it also checks implied permissions on that bundle.
 	Scopes(ctx context.Context, input ScopesInput) ([]string, error)
 
 	// ScopesExplain returns the principal's scopes broken down by source.
+	// It ignores GrantScopes. Only Scopes validates proposed grants.
 	ScopesExplain(ctx context.Context, input ScopesInput) (*ScopesExplainResult, error)
 
 	// CheckBudget evaluates the kora.budget hierarchical ceiling rules for

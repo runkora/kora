@@ -3,9 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@runkora/hades';
 
 const createToken = vi.fn();
+const updateTokenScopes = vi.fn();
 
 vi.mock('../_actions/tokens', () => ({
   createToken: (...args: unknown[]) => createToken(...args),
+  updateTokenScopes: (...args: unknown[]) => updateTokenScopes(...args),
 }));
 
 import { ApiKeyWizard } from './api-key-wizard';
@@ -230,6 +232,119 @@ describe('Compose key permissions', () => {
     click('View selected');
     expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).toBeChecked();
   });
+  it('clears only filtered editable cells and undoes the change as one step', () => {
+    start();
+    toggle(/Read · Issues/);
+    const header = () => screen.getByRole('checkbox', { name: /Read for 2 editable resources/ });
+    expect(header()).toBePartiallyChecked();
+    fireEvent.click(header());
+    expect(header()).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).toBeDisabled();
+    fireEvent.click(header());
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).not.toBeChecked();
+    click('Undo');
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: 'issues' } });
+    expect(screen.queryByRole('checkbox', { name: /Read for/ })).toBeNull();
+    toggle(/Read · Issues/);
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: '' } });
+    expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).toBeDisabled();
+  });
+  it('retains hidden permissions when a filtered column is added or cleared', () => {
+    renderWizard([
+      'agents:runs:release-a:read',
+      'agents:runs:release-b:read',
+      'agents:runs:other:read',
+    ]);
+    fillName();
+    next();
+    toggle(/Read runs · Other/);
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: 'release' } });
+    toggle(/Read runs for 2 editable agents/);
+    toggle(/Read runs for 2 editable agents/);
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: '' } });
+    expect(screen.getByRole('checkbox', { name: /Read runs · Other/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Read runs · Release a/ })).not.toBeChecked();
+  });
+  const key = {
+    id: 'original',
+    name: 'Observer',
+    scopes: [issues],
+    expires_at: '2027-02-01',
+    created_at: '2026-12-12',
+    revoked_at: null,
+  };
+  it('copies permissions, offers suggestions separately, and removes a group', async () => {
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={[issues, pulls]}
+          scopeOptions={[{ scope: issues, suggests: [pulls] }]}
+          keys={[key]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    click('Copy from key');
+    click(/Observer/);
+    click('Add 1 scope');
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /Read · Issues/ })).toBeChecked(),
+    );
+    expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).not.toBeChecked();
+    click(/Check suggestions/);
+    toggle(/repo:pulls:read/);
+    click('Add 1 scope');
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).toBeChecked(),
+    );
+    click('Remove');
+    click('Remove 2 scopes');
+    await waitFor(() => expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled());
+  });
+  it('shows the exact edit diff before saving the revised permissions', async () => {
+    updateTokenScopes.mockResolvedValue({ ok: true });
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={[issues, pulls]}
+          editing={key}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    toggle(/Read · Issues/);
+    toggle(/Read · Pulls/);
+    next();
+    click(/Added 1/);
+    click(/Removed 1/);
+    expect(screen.getByText(issues)).toBeVisible();
+    expect(screen.getByText(pulls)).toBeVisible();
+    expect(updateTokenScopes).not.toHaveBeenCalled();
+    click('Save permissions');
+    await waitFor(() => expect(updateTokenScopes).toHaveBeenCalledWith('original', [pulls]));
+  });
+  it('explains why a protected dependency prevents review', () => {
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={[issues]}
+          scopeOptions={[{ scope: issues, requiresUnavailable: true }]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    toggle(/Read · Issues/);
+    expect(screen.getByText(/Remove these permissions because/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+  });
   it('applies both actions to 72 matching resources and creates a key with 144 scopes', async () => {
     const targets = Array.from({ length: 72 }, (_, i) => 'worker-' + i);
     const names = targets.flatMap((t) => [
@@ -240,11 +355,9 @@ describe('Compose key permissions', () => {
     fillName();
     next();
     fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: 'worker' } });
-    click('Apply to 72 rows');
-    toggle(/View agent · \+72/);
-    toggle(/Read runs · \+72/);
-    click('Add 144 scopes');
-    await waitFor(() => expect(screen.queryByText('Key access after applying')).toBeNull());
+    toggle(/View agent for 72 editable agents/);
+    toggle(/Read runs for 72 editable agents/);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
     next();
     createToken.mockResolvedValue({ ok: true, pat: PAT });
     fireEvent.click(createButton());

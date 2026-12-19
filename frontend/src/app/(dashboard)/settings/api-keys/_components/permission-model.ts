@@ -13,7 +13,7 @@ export interface PermissionGroup {
 }
 
 // Index each leaf's dependencies under its own scope and every covering path
-// with the same action, just like bundle.expandRequires. A family choice can
+// with the same action, just like policy.IndexRequirements. A family choice can
 // imply a dependency without adding every leaf to the key.
 function dependencyIndex(options: ScopeOption[]) {
   const edges = new Map<string, Set<string>>();
@@ -34,7 +34,7 @@ function dependencyIndex(options: ScopeOption[]) {
   return { edges, unavailable };
 }
 
-// Identity accepts only this grammar for explicit PAT scopes. A dependency
+// Mirrors policy.ScopeNameGrammar in backend/internal/platform/policy/hierarchy.go. A dependency
 // with a different spelling may still be conferred by policy.
 export function assignable(scope: string) {
   return /^[a-z0-9:_-]{1,255}$/.test(scope);
@@ -98,19 +98,15 @@ const agentActions = new Map([
   ['runs:write', 'Manage runs'],
 ]);
 
-// Use the canonical scope even when the effective entry lacks metadata.
+// Use vocabulary metadata when present. Bare entries fall back to the canonical scope.
 // Keep mode-wide and family grants out of bulk selections of named resources.
-function position(scope: string) {
+function position({ scope, resourceType, path: segments }: ScopeOption) {
   const parts = scope.split(':');
-  const [resource, kind, slug] = parts;
+  const resource = resourceType || parts[0];
   const verb = parts.at(-1)!;
-  const path = parts.slice(1, -1);
-  if (
-    resource === 'agents' &&
-    parts.length === 4 &&
-    slug !== 'autonomous' &&
-    slug !== 'delegated'
-  ) {
+  const path = segments?.length ? segments : parts.slice(1, -1);
+  const [kind, slug] = path;
+  if (resource === 'agents' && path.length === 2 && slug !== 'autonomous' && slug !== 'delegated') {
     const action = agentActions.get(kind + ':' + verb);
     if (action) return { id: 'agents', label: 'Agents', row: slug, action };
     if (kind === 'usage' && verb === 'read') {
@@ -198,7 +194,7 @@ function matrix(cells: Cell[]) {
 export function permissionGroups(options: ScopeOption[]): PermissionGroup[] {
   const groups = new Map<string, { label: string; cells: Cell[] }>();
   for (const option of new Map(options.map((o) => [o.scope, o])).values()) {
-    const { id, label, row, action } = position(option.scope);
+    const { id, label, row, action } = position(option);
     let group = groups.get(id);
     if (!group) {
       group = { label, cells: [] };

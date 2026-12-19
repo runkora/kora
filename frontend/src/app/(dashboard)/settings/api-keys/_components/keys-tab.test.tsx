@@ -107,5 +107,4 @@ it('uses only available permissions from another key and gives the copy a fresh 
   expect(screen.getByText(/no longer available/)).toBeVisible();
   expect(screen.getByRole('checkbox')).toBeChecked();
   expect(button('Undo')).toBeDisabled();
-  expect(screen.getByRole('checkbox')).toBeChecked();
 });
