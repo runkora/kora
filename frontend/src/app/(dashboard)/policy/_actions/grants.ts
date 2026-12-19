@@ -7,8 +7,8 @@ import {
   updateGrantBudget,
   updateGrantScopes,
 } from '../_services/policy-server';
-import { searchUsers } from '../../model-gateway/_services/tokens-server';
-import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
+import { searchUsers } from '@runkora/server/services/tokens-server';
+import type { PATAttributionEntry } from '@runkora/server/services/tokens-server';
 import type { BudgetAssignment, CreateGrantRequest, Grant } from '../_types/api';
 
 type ActionResult<T> = { ok: true; data: T } | { ok: false; status: number; message: string };

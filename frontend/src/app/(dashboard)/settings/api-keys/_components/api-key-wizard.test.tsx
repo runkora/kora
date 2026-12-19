@@ -8,7 +8,7 @@ vi.mock('../_actions/tokens', () => ({
   createToken: (...args: unknown[]) => createToken(...args),
 }));
 
-import { CreateApiKeyWizard } from './create-api-key-wizard';
+import { ApiKeyWizard } from './api-key-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
@@ -22,17 +22,13 @@ const PAT = {
 
 function renderWizard(availableScopes = SCOPES) {
   const onClose = vi.fn();
-  const onCreated = vi.fn();
+  const onSaved = vi.fn();
   render(
     <TooltipProvider>
-      <CreateApiKeyWizard
-        availableScopes={availableScopes}
-        onClose={onClose}
-        onCreated={onCreated}
-      />
+      <ApiKeyWizard availableScopes={availableScopes} onClose={onClose} onSaved={onSaved} />
     </TooltipProvider>,
   );
-  return { onClose, onCreated };
+  return { onClose, onSaved };
 }
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -45,7 +41,7 @@ function fillName(value = 'CI key') {
   fireEvent.change(nameInput(), { target: { value } });
 }
 
-describe('CreateApiKeyWizard', () => {
+describe('ApiKeyWizard', () => {
   beforeEach(() => createToken.mockReset());
 
   it('holds Continue until the key has a name', () => {
@@ -68,7 +64,7 @@ describe('CreateApiKeyWizard', () => {
 
   it('requires a permission, then creates the key and shows it once', async () => {
     createToken.mockResolvedValue({ ok: true, pat: PAT });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     fillName();
     next();
     expect(
@@ -86,7 +82,7 @@ describe('CreateApiKeyWizard', () => {
     expect(await screen.findByText('API key created')).toBeInTheDocument();
     expect(screen.getByText('Copy this key now.')).toBeInTheDocument();
     expect(screen.getByText('Never expires')).toBeInTheDocument();
-    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('sends no expiry when the field is cleared', async () => {
@@ -104,7 +100,7 @@ describe('CreateApiKeyWizard', () => {
 
   it('keeps the wizard on review with the server message when creation fails', async () => {
     createToken.mockResolvedValue({ ok: false, status: 403, message: 'Scope exceeds access' });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     fillName();
     next();
     pickScope();
@@ -112,7 +108,7 @@ describe('CreateApiKeyWizard', () => {
     fireEvent.click(createButton());
     expect(await screen.findByText('Scope exceeds access')).toBeInTheDocument();
     expect(createButton()).toBeEnabled();
-    expect(onCreated).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('shows a retryable error when the request throws', async () => {

@@ -5,6 +5,7 @@
 
 import { ApiRoute } from '@runkora/lib/routing/api-routes';
 import type { InferenceUsageRecord } from '../_types';
+import type { TokenUsageStat } from './usage-server';
 import type { PAT } from '@runkora/shared/api';
 
 export interface FetchUsageResult {
@@ -12,6 +13,7 @@ export interface FetchUsageResult {
   hasNextPage: boolean;
   nextCursor: string | null;
   pats: PAT[];
+  keyUsage?: TokenUsageStat | null;
   error: string | null;
 }
 
@@ -53,12 +55,14 @@ export async function fetchUsage(params?: {
     hasNextPage: boolean;
     nextCursor: string | null;
     pats: PAT[];
+    keyUsage?: TokenUsageStat | null;
   };
   return {
     records: data.records ?? [],
     hasNextPage: data.hasNextPage ?? false,
     nextCursor: data.nextCursor ?? null,
     pats: data.pats ?? [],
+    keyUsage: data.keyUsage,
     error: null,
   };
 }

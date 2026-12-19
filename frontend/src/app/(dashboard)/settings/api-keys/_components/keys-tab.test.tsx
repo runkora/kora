@@ -1,0 +1,99 @@
+import { describe, it, vi, expect } from 'vitest';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '@runkora/test-utils';
+import type { PAT } from '@runkora/shared/api';
+import { KeysTab } from './keys-tab';
+import { revokeToken, updateTokenScopes } from '../_actions/tokens';
+
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('../_actions/tokens', () => ({
+  createToken: vi.fn(),
+  updateTokenScopes: vi.fn(),
+  revokeToken: vi.fn(),
+}));
+
+const key: PAT = {
+  id: 'key-1',
+  name: 'laptop-cli',
+  created_at: '2026-01-01',
+  expires_at: '2099-01-01',
+  revoked_at: null,
+  scopes: ['agents:read'],
+};
+function show(keys: PAT[], effectiveScopes: string[] | null = ['agents:read', 'skills:read']) {
+  renderWithProviders(
+    <KeysTab
+      email="user@example.com"
+      tokens={{ ok: true, tokens: keys }}
+      effectiveScopes={effectiveScopes}
+      scopeOptions={[]}
+    />,
+  );
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+
+describe('Personal API keys', () => {
+  it('offers a single creation action and distinguishes a failed list from a new account', () => {
+    const { unmount } = renderWithProviders(
+      <KeysTab
+        email="user@example.com"
+        tokens={{ ok: false, status: 502, message: 'upstream' }}
+        effectiveScopes={[]}
+        scopeOptions={[]}
+      />,
+    );
+    expect(screen.getByText('Could not load API keys. Try again.')).toBeVisible();
+    expect(screen.queryByText('No API keys yet')).toBeNull();
+    unmount();
+    show([]);
+    expect(screen.getByText('No API keys yet')).toBeVisible();
+    fireEvent.click(button('Create key'));
+    expect(screen.getByLabelText(/^Name/)).toBeVisible();
+  });
+  it('links to inference history explicitly and prevents editing expired or revoked keys', () => {
+    show([
+      key,
+      { ...key, id: 'key-2', name: 'old', expires_at: '2000-01-01' },
+      { ...key, id: 'key-3', name: 'retired', revoked_at: '2026-02-01' },
+    ]);
+    expect(
+      screen.getByRole('link', { name: 'View inference logs for laptop-cli' }),
+    ).toHaveAttribute('href', '/model-gateway/logs?key=key-1');
+    expect(button('Edit permissions for old')).toBeDisabled();
+    expect(button('Revoke key retired')).toBeDisabled();
+    expect(button('Edit permissions for retired')).toBeDisabled();
+    fireEvent.click(button('Edit permissions for laptop-cli'));
+    expect(button(/continue/i)).toBeDisabled();
+  });
+  it('reviews lost permissions and keeps narrower permissions covered by current access', async () => {
+    vi.mocked(updateTokenScopes).mockResolvedValue({ ok: true });
+    show([{ ...key, scopes: ['agents:types:read', 'events:read'] }]);
+    fireEvent.click(button('Edit permissions for laptop-cli'));
+    expect(screen.getByText(/You can no longer grant/)).toBeVisible();
+    fireEvent.click(button(/continue/i));
+    expect(screen.getByText('Removed')).toBeVisible();
+    expect(screen.getByText('After saving')).toBeVisible();
+    fireEvent.click(button('Save permissions'));
+    await waitFor(() =>
+      expect(updateTokenScopes).toHaveBeenCalledWith(key.id, ['agents:types:read']),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('Copy this key now.')).toBeNull();
+  });
+  it('keeps revocation available when permissions fail to load, with confirmation and retry', async () => {
+    vi.mocked(revokeToken).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ ok: true });
+    show([key], null);
+    expect(button('Create key')).toBeDisabled();
+    expect(button('Edit permissions for laptop-cli')).toBeDisabled();
+    fireEvent.click(button('Revoke key laptop-cli'));
+    fireEvent.click(button('Cancel'));
+    expect(revokeToken).not.toHaveBeenCalled();
+    fireEvent.click(button('Revoke key laptop-cli'));
+    fireEvent.click(button('Revoke key'));
+    expect(await screen.findByText(/Could not revoke/)).toBeVisible();
+    fireEvent.click(button('Revoke key'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(revokeToken).toHaveBeenCalledWith(key.id);
+  });
+});

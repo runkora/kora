@@ -7,15 +7,6 @@ import type {
   UpdatePATScopesRequest,
 } from '@runkora/shared/api';
 
-// ── Shared (promoted to src/server/services/) ─────────────────────────────────
-
-export {
-  listPATsFromIdentity,
-  type ListPATsResult,
-} from '@runkora/server/services/identity-server';
-
-// ── Feature-local types ──────────────────────────────────────────────────────
-
 export interface PATAttributionEntry {
   id: string;
   email: string;

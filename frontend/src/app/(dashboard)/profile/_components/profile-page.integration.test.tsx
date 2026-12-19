@@ -14,9 +14,6 @@ import {
   LINKS,
   LINKS_MATCHED_BY_EMAIL,
   PERSON,
-  TOKENS_EMPTY,
-  TOKENS_FAILED,
-  TOKENS_OK,
 } from './profile-mock-data';
 
 function serveLinks(links: IntegrationLink[]) {
@@ -25,7 +22,7 @@ function serveLinks(links: IntegrationLink[]) {
 
 function renderProfile(props: Partial<ProfilePageProps> = {}, scopes?: string[]) {
   return renderWithProviders(
-    <ProfilePage {...PERSON} explain={{ ok: true, data: EXPLAIN }} tokens={TOKENS_OK} {...props} />,
+    <ProfilePage {...PERSON} explain={{ ok: true, data: EXPLAIN }} {...props} />,
     { scopes },
   );
 }
@@ -44,7 +41,7 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
   });
 
-  it('keeps linked account actions, scopes and expiry in stacked rows on a phone', async () => {
+  it('keeps linked account actions and scopes in stacked rows on a phone', async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -64,8 +61,7 @@ describe('ProfilePage', () => {
     expect(await screen.findByText('dev-operator')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
     expect(screen.getByText('Granted by and scopes')).toBeVisible();
-    expect(screen.getByText('Name and scopes')).toBeVisible();
-    expect(screen.getAllByText(/^Expired /).length).toBeGreaterThan(0);
+    expect(screen.queryByText('API keys')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(screen.getByText('Unlink GitHub account')).toBeVisible();
   });
@@ -220,19 +216,10 @@ describe('ProfilePage', () => {
     expect(screen.queryByText('Granted by')).not.toBeInTheDocument();
   });
 
-  it('shows a failed load of the API keys in their table', async () => {
-    serveLinks([]);
-    renderProfile({ tokens: TOKENS_FAILED });
-
-    expect(screen.getByText('Could not load API keys. Try again.')).toBeVisible();
-  });
-
   it('leaves the column headers off an empty table', async () => {
     serveLinks([]);
-    renderProfile({ explain: { ok: true, data: EXPLAIN_EMPTY }, tokens: TOKENS_EMPTY });
+    renderProfile({ explain: { ok: true, data: EXPLAIN_EMPTY } });
 
-    expect(screen.getByText('No API keys.')).toBeVisible();
-    expect(screen.queryByText('Expires')).not.toBeInTheDocument();
     expect(screen.queryByText('Granted by')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Linked accounts')).not.toBeInTheDocument());
   });

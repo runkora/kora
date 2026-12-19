@@ -1,10 +1,9 @@
 /**
  * Mock data for the profile page stories: the signed-in operator, their linked
- * accounts, their permissions by role and grant, and active and expired API keys.
+ * accounts and their permissions by role and grant.
  */
 
-import type { ListPATsResult } from '@runkora/server/services/identity-server';
-import type { IntegrationLink, PAT, ScopesExplainResponse } from '@runkora/shared/api';
+import type { IntegrationLink, ScopesExplainResponse } from '@runkora/shared/api';
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (offsetMs: number): string => new Date(Date.now() + offsetMs).toISOString();
@@ -93,40 +92,4 @@ export const EXPLAIN_FAILED = {
   ok: false as const,
   status: 502,
   message: 'Failed to reach policy authorization API',
-};
-
-const pat = (
-  id: string,
-  name: string,
-  scopes: string[],
-  createdAgo: number,
-  expiresIn: number,
-): PAT => ({
-  id,
-  name,
-  scopes,
-  created_at: iso(-createdAgo),
-  expires_at: iso(expiresIn),
-  revoked_at: null,
-});
-
-export const TOKENS: PAT[] = [
-  pat(
-    'pat_91d2a7',
-    'ci-release-bot',
-    ['platform:agents:read', 'platform:runs:write'],
-    40 * DAY,
-    50 * DAY,
-  ),
-  pat('pat_4be803', 'laptop-cli', ['inference:invoke', 'platform:agents:read'], 12 * DAY, 78 * DAY),
-  pat('pat_c6f1d0', 'grafana-exporter', ['platform:runs:read'], 120 * DAY, -30 * DAY),
-  pat('pat_0a77be', 'local-dev', [], 3 * DAY, 87 * DAY),
-];
-
-export const TOKENS_OK: ListPATsResult = { ok: true, tokens: TOKENS };
-export const TOKENS_EMPTY: ListPATsResult = { ok: true, tokens: [] };
-export const TOKENS_FAILED: ListPATsResult = {
-  ok: false,
-  status: 503,
-  message: 'identity service unavailable',
 };

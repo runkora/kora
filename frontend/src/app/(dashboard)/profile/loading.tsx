@@ -1,6 +1,6 @@
 import { Skeleton, Stack } from '@runkora/hades';
 
-/** The person's header, then the linked accounts, permissions and API keys tables. */
+/** The person's header, then the linked accounts and permissions tables. */
 export default function ProfileLoading() {
   return (
     <Stack gap="comfortable">
@@ -11,7 +11,6 @@ export default function ProfileLoading() {
           <Skeleton shape="line" width="third" size="xs" />
         </Stack>
       </Stack>
-      <Skeleton shape="block" width="full" size="xl" />
       <Skeleton shape="block" width="full" size="xl" />
       <Skeleton shape="block" width="full" size="xl" />
     </Stack>

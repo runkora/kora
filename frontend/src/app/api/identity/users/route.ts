@@ -1,7 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { withAuth } from '@runkora/server/route-helpers';
-import { fetchAllTenantUsers } from '../../../(dashboard)/model-gateway/_services/tokens-server';
+import { fetchAllTenantUsers } from '@runkora/server/services/tokens-server';
 
 export const GET = withAuth(async (_req, session) => {
   const result = await fetchAllTenantUsers(session.accessToken);

@@ -25,7 +25,7 @@ import type { DataTableColumn, ScopeOption } from '@runkora/components';
 import type {
   PATAttributionEntry,
   PATGrantAttribution,
-} from '../../model-gateway/_services/tokens-server';
+} from '@runkora/server/services/tokens-server';
 import type { Grant, PrincipalType } from '../_types';
 import { resolveGrantIdentity } from '../_utils/grant-identity';
 import type { GrantSource } from '../_utils/grant-identity';
@@ -485,7 +485,11 @@ function GrantCardGrid({
                     onDelete={onDelete}
                   />
                 ) : (
-                  <GrantOwnerLink grant={grant} source={sources[grant.principal_id]} />
+                  <GrantOwnerLink
+                    grant={grant}
+                    patOwnerId={identity.ownerId}
+                    source={sources[grant.principal_id]}
+                  />
                 )}
               </Stack>
             </CardFooter>
@@ -625,7 +629,11 @@ function GrantTable({
           isGrantEditable(g) ? (
             <GrantActions grant={g} canWrite={canWrite} onEdit={onEdit} onDelete={onDelete} />
           ) : (
-            <GrantOwnerLink grant={g} source={sources[g.principal_id]} />
+            <GrantOwnerLink
+              grant={g}
+              patOwnerId={patAttribution[g.principal_id]?.owner?.id}
+              source={sources[g.principal_id]}
+            />
           ),
       },
     ],

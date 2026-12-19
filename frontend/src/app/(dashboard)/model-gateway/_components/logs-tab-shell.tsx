@@ -12,6 +12,7 @@
 import { LogsProvider } from '../_context/logs-context';
 import { LogsTab } from './logs-tab';
 import type { InferenceUsageRecord } from '../_types';
+import type { TokenUsageStat } from '../_services/usage-server';
 import type { PAT } from '@runkora/shared/api';
 
 interface LogsTabShellProps {
@@ -19,6 +20,7 @@ interface LogsTabShellProps {
   initialHasNextPage: boolean;
   initialNextCursor: string | null;
   initialPats: PAT[];
+  initialKeyUsage?: TokenUsageStat | null;
   initialError: string | null;
   selectedKeyId?: string;
 }
@@ -28,6 +30,7 @@ export function LogsTabShell({
   initialHasNextPage,
   initialNextCursor,
   initialPats,
+  initialKeyUsage,
   initialError,
   selectedKeyId,
 }: LogsTabShellProps) {
@@ -36,6 +39,8 @@ export function LogsTabShell({
       initialRecords={initialRecords}
       initialHasNextPage={initialHasNextPage}
       initialNextCursor={initialNextCursor}
+      initialKeyUsage={initialKeyUsage}
+      selectedKeyId={selectedKeyId}
       initialPats={initialPats}
       initialError={initialError}
     >
