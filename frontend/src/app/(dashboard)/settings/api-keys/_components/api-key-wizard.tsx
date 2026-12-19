@@ -255,7 +255,12 @@ export function ApiKeyWizard({
                 rows={[
                   { label: 'Name', value: trimmedName || 'Not set' },
                   editing
-                    ? { label: 'Expires', value: fmtLongDate(editing.expires_at) }
+                    ? {
+                        label: 'Expires',
+                        value: editing.expires_at
+                          ? fmtLongDate(editing.expires_at)
+                          : 'Never expires',
+                      }
                     : { label: 'Expires in', value: expiryLabel },
                 ]}
               />
