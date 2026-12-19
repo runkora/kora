@@ -83,7 +83,7 @@ func AdminScopes(vocab []*vocabulary.ScopeEntry) []string {
 // ExpandRequires returns scopes plus every scope they transitively require in
 // vocab, the effective set the bundle grants.
 func ExpandRequires(scopes []string, vocab []*vocabulary.ScopeEntry) []string {
-	return expandRequires(scopes, requiresFromVocab(vocab))
+	return requiresFromVocab(vocab).Expand(scopes)
 }
 
 // Config holds cluster-specific values that are compiled into every bundle's
@@ -551,66 +551,21 @@ func marshalBudgetDocs(tenantGrants []*grants.Grant, roleEntries []*roles.RoleEn
 // A grant holding a scope with requires confers those scopes in the compiled
 // effective set (never the stored grant), for example a GitHub category scope
 // conferring the metadata read. Empty for ordinary scopes.
-func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) requiresIndex {
+func requiresFromVocab(vocabEntries []*vocabulary.ScopeEntry) policy.ScopeRequirements {
 	m := make(map[string][]string)
 	for _, e := range vocabEntries {
 		if len(e.Requires) > 0 {
 			m[e.Scope] = e.Requires
 		}
 	}
-	return newRequiresIndex(m)
-}
-
-// requiresIndex holds the requires edges and the leaves each scope covers.
-// A compile builds it once and expands every grant and role with it.
-type requiresIndex struct {
-	requires map[string][]string
-	// coveredBy lists each scope's covered leaves in sorted order, which keeps the bundle hash deterministic.
-	coveredBy map[string][]string
-}
-
-func newRequiresIndex(requiresMap map[string][]string) requiresIndex {
-	coveredBy := make(map[string][]string, len(requiresMap))
-	for _, leaf := range slices.Sorted(maps.Keys(requiresMap)) {
-		for _, c := range policy.CoveringScopes(leaf) {
-			coveredBy[c] = append(coveredBy[c], leaf)
-		}
-	}
-	return requiresIndex{requires: requiresMap, coveredBy: coveredBy}
-}
-
-// expandRequires returns scopes plus, transitively, every scope required by a
-// granted scope via the vocabulary "requires" edges. Deduplicated and cycle-safe.
-//
-// Expansion is prefix-aware: a scope confers the requires of every vocabulary leaf
-// it *covers* (via the same ScopeCovers hierarchy the edge authorizes with), not
-// only the leaf whose key matches it exactly. So a family/parent grant or role
-// such as mcp:<server>:use confers each covered tool's requires.
-func expandRequires(scopes []string, idx requiresIndex) []string {
-	seen := make(map[string]struct{}, len(scopes))
-	out := make([]string, 0, len(scopes))
-	queue := append([]string(nil), scopes...)
-	for len(queue) > 0 {
-		s := queue[0]
-		queue = queue[1:]
-		if _, ok := seen[s]; ok {
-			continue
-		}
-		seen[s] = struct{}{}
-		out = append(out, s)
-		// A leaf's covering scopes include the leaf, so this also handles the exact-leaf case.
-		for _, leaf := range idx.coveredBy[s] {
-			queue = append(queue, idx.requires[leaf]...)
-		}
-	}
-	return out
+	return policy.IndexRequirements(m)
 }
 
 // mergeRoles builds the roles document: the derived reserved roles plus the
 // tenant's stored roles. A stored row under a reserved name cannot override a
 // reserved role. Every role except the built-ins takes its transitive requires,
 // as grants do, for a role bundling an MCP tool scope to confer the tool's upstream scope.
-func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, requires requiresIndex) map[string][]string {
+func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, requires policy.ScopeRequirements) map[string][]string {
 	merged := maps.Clone(reserved)
 	for _, e := range stored {
 		if !IsReservedRole(e.Role) {
@@ -619,7 +574,7 @@ func mergeRoles(reserved map[string][]string, stored []*roles.RoleEntry, require
 	}
 	for role, scopes := range merged {
 		if !IsBuiltinRole(role) {
-			merged[role] = expandRequires(scopes, requires)
+			merged[role] = requires.Expand(scopes)
 		}
 	}
 	return merged
@@ -676,7 +631,7 @@ func buildBundle(tenantID string, tenantGrants []*grants.Grant, vocabEntries []*
 			ID:                 g.ID,
 			PrincipalType:      string(g.PrincipalType),
 			PrincipalID:        g.PrincipalID,
-			Scopes:             expandRequires(g.Scopes, requires),
+			Scopes:             requires.Expand(g.Scopes),
 			DelegationRequired: g.DelegationRequired,
 		})
 	}
@@ -873,7 +828,7 @@ func buildGatewayBundle(
 				ID:                 g.ID,
 				PrincipalType:      string(g.PrincipalType),
 				PrincipalID:        g.PrincipalID,
-				Scopes:             expandRequires(g.Scopes, requires),
+				Scopes:             requires.Expand(g.Scopes),
 				DelegationRequired: g.DelegationRequired,
 			})
 		}

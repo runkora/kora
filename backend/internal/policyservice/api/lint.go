@@ -63,7 +63,7 @@ func fixed(scope string) func([]string) string { return func([]string) string { 
 // expanded with their vocabulary requires first, so a companion conferred by a
 // requires edge counts as held.
 func coherenceWarnings(scopes []string, vocab []*vocabulary.ScopeEntry) []string {
-	held := bundle.ExpandRequires(scopes, vocab)
+	covers := policy.ScopeCoverage(bundle.ExpandRequires(scopes, vocab))
 	declared := make(map[string]struct{}, len(vocab))
 	for _, e := range vocab {
 		declared[e.Scope] = struct{}{}
@@ -81,7 +81,7 @@ func coherenceWarnings(scopes []string, vocab []*vocabulary.ScopeEntry) []string
 				continue
 			}
 			companion := rule.companion(parts)
-			if _, done := reported[companion]; done || policy.AnyScopeCovers(held, companion) {
+			if _, done := reported[companion]; done || covers(companion) {
 				continue
 			}
 			if _, ok := declared[companion]; rule.declaredOnly && !ok {

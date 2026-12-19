@@ -199,6 +199,9 @@ type RoleDetail struct {
 // ScopesInput is the input for collecting all scopes a principal holds.
 type ScopesInput struct {
 	Claims *token.PlatformClaims
+	// GrantScopes asks Scopes to check implied access for a proposed grant
+	// against the same bundle. Callers still validate explicit permissions.
+	GrantScopes []string
 }
 
 // CheckInput is the input to a single allow/deny decision.

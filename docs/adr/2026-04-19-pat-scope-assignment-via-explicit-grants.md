@@ -7,6 +7,16 @@
 
 ---
 
+## Amendment, 2026-12-19 · Composing permissions
+
+**Context.** The [PAT requirements](../prd/personal-access-tokens.md) cover keys with hundreds of individual permissions. A fixed count forces users to split one workflow across multiple credentials or request a broader family grant.
+
+**Options.** Raising the count postpones the same problem. Persisting every inferred dependency as an explicit choice would retain access when the reason for it disappears.
+
+**Decision.** Remove the scope count check on create and update. Bound each write request to 1 MiB. Require a nonempty selection. Check the explicit scopes and their requirements against the issuer’s access in the policy bundle. Return vocabulary dependency edges alongside the caller’s effective scope entries. The console previews the policy expansion, including transitive requirements and requirements of covered leaves. Mark unavailable requirements without disclosing their names and block review until they are resolved. Show optional suggestions from the grant lint rules separately. Submit only explicit selections. Bulk operations enumerate matching permissions at the time of selection. They never synthesize a broader grant.
+
+**Consequences.** Policy remains authoritative for what the key can access. Removing the last dependent releases an implied scope unless the user selected it independently. Review shows the permissions that current policy implies. The key’s identity, credential format, expiry and connection handling stay unchanged.
+
 ## Context
 
 ### Background

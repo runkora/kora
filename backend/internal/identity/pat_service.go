@@ -351,14 +351,18 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 // inference:anthropic:claude-sonnet-4-6:use, so a PAT can always be scoped
 // narrower than the holder's grant without being rejected here.
 func (s *Service) validateScopesAgainstUser(ctx context.Context, claims *PlatformClaims, requested []string) error {
-	effective, err := s.policyEval.Scopes(ctx, policy.ScopesInput{Claims: claims})
+	effective, err := s.policyEval.Scopes(ctx, policy.ScopesInput{Claims: claims, GrantScopes: requested})
+	if errors.Is(err, policy.ErrGrantRequirements) {
+		return &ErrPATScopesForbiddenError{}
+	}
 	if err != nil {
 		return fmt.Errorf("resolve effective scopes: %w", err)
 	}
 
+	covers := policy.ScopeCoverage(effective)
 	var forbidden []string
 	for _, sc := range requested {
-		if !policy.AnyScopeCovers(effective, sc) {
+		if !covers(sc) {
 			forbidden = append(forbidden, sc)
 		}
 	}

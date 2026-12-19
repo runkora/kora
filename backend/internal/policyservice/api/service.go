@@ -232,7 +232,24 @@ func (s *Service) CreateGrant(ctx context.Context, tenantID string, principalTyp
 		return nil, ErrInvalidPrincipalType
 	}
 
-	if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, true); err != nil {
+	// A PAT may select hundreds of scopes. Check them against a single
+	// vocabulary snapshot instead of making a database request per scope.
+	exists := s.vocabRepo.Exists
+	if principalType == grants.PrincipalTypePAT && len(scopes) > 1 {
+		entries, err := s.vocabRepo.List(ctx, "")
+		if err != nil {
+			return nil, fmt.Errorf("list vocabulary for PAT grant: %w", err)
+		}
+		known := make(map[string]struct{}, len(entries))
+		for _, entry := range entries {
+			known[entry.Scope] = struct{}{}
+		}
+		exists = func(_ context.Context, scope string) (bool, error) {
+			_, ok := known[scope]
+			return ok, nil
+		}
+	}
+	if err := validateScopes(ctx, exists, scopes, true); err != nil {
 		return nil, err
 	}
 
@@ -442,6 +459,7 @@ func EffectiveScopeEntries(scopes []string, vocab []*vocabulary.ScopeEntry) []*v
 				PathSegments: append([]string{}, e.PathSegments...),
 				Action:       e.Action,
 				Description:  e.Description,
+				Requires:     slices.Clone(e.Requires),
 			})
 			continue
 		}
@@ -495,24 +513,19 @@ func (s *Service) effectiveScopes(ctx context.Context, tenantID, principalType, 
 		}
 	}
 
-	// Expand family-level scopes (e.g. "inference:anthropic:use") to also include
-	// any more-specific vocabulary entries they cover (e.g. "inference:anthropic:claude-sonnet-4-6:use").
-	// This lets users create PATs with finer-grained scopes when they hold a
-	// parent scope that implies access to all children. Requires are expanded
-	// too, so the ceiling matches what the bundle grants.
 	allVocab, err := s.vocabRepo.List(ctx, "")
 	if err != nil {
 		return nil, nil, fmt.Errorf("list vocabulary for scope expansion: %w", err)
 	}
-	expandScopeFamily(allVocab, scopeSet)
-	result := bundle.ExpandRequires(slices.Collect(maps.Keys(scopeSet)), allVocab)
-	// Built-in role scopes take no requires expansion, as in the bundle.
-	expandScopeFamily(allVocab, builtinSet)
-	for sc := range builtinSet {
-		if !slices.Contains(result, sc) {
-			result = append(result, sc)
-		}
+	// The bundle follows requires on covered leaves. Expand families
+	// afterwards so callers also see the leaves of a required family.
+	for _, sc := range bundle.ExpandRequires(slices.Collect(maps.Keys(scopeSet)), allVocab) {
+		scopeSet[sc] = struct{}{}
 	}
+	// Built-in role scopes take no requires expansion, as in the bundle.
+	maps.Copy(scopeSet, builtinSet)
+	expandScopeFamily(allVocab, scopeSet)
+	result := slices.Collect(maps.Keys(scopeSet))
 	sort.Strings(result)
 	return result, allVocab, nil
 }

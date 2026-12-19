@@ -461,5 +461,8 @@ type ErrPATScopesForbiddenError struct {
 }
 
 func (e *ErrPATScopesForbiddenError) Error() string {
+	if len(e.Scopes) == 0 {
+		return "A required permission exceeds your current access."
+	}
 	return fmt.Sprintf("scopes exceed your current access: %v", e.Scopes)
 }
