@@ -104,9 +104,16 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await page.getByRole('button', { name: 'Create key' }).click();
   await page.getByLabel(/^Name/).fill('skills-reader');
   await page.getByRole('button', { name: /continue/i }).click();
-  await page.getByRole('button', { name: 'skills scopes', exact: true }).click();
+  await page.getByRole('button', { name: 'Inspect Skills', exact: true }).click();
   await expect(page.getByText('List available skills')).toBeVisible();
   await expect(page.getByRole('button', { name: /continue/i })).toBeDisabled();
+  const read = page.getByRole('checkbox', { name: 'Read · Skills' });
+  await read.press('Space');
+  await expect(read).toBeChecked();
+  await page.getByRole('button', { name: /continue/i }).click();
+  await expect(page.getByRole('dialog').getByText('skills-reader')).toBeVisible();
+  await page.getByRole('button', { name: 'Read 1' }).click();
+  await expect(page.getByText('skills:read', { exact: true })).toBeVisible();
   await page.goto('/model-gateway/keys');
   await expect(page).toHaveURL('/settings/api-keys');
   await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
