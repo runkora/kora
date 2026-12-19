@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { injectSessionCookie } from './fixtures';
 
-async function session(page: Page, scopes: string[]) {
-  await injectSessionCookie(page.context());
+async function session(page: Page, scopes: string[], token?: string) {
+  await injectSessionCookie(page.context(), token);
   await page.route('**/api/auth/session', (route) =>
     route.fulfill({
       json: {
@@ -119,4 +119,22 @@ test('a setup link keeps the console return location', async ({ page }) => {
   await expect(page).toHaveURL('/settings/api-keys');
   await page.getByRole('link', { name: 'Back to console' }).click();
   await expect(page).toHaveURL('/model-gateway/setup?client=cli');
+});
+
+test('members can inspect access sources, return from a previous link and update preferences', async ({
+  page,
+}) => {
+  await session(page, ['skills:read'], 'settings-test-preferences');
+  await page.route('**/api/integration-links', (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto('/profile?link_error=cancelled');
+  await expect(page.getByText('The sign-in was cancelled.')).toBeVisible();
+  await expect(page).toHaveURL('/settings/connected-accounts');
+  await page.getByRole('link', { name: 'My access' }).click();
+  await page.getByRole('tab', { name: 'Access sources' }).click();
+  await expect(page.getByText('No roles or direct grants.')).toBeVisible();
+  await page.getByRole('link', { name: 'Preferences' }).click();
+  await page.getByLabel('Start page').selectOption('/skills');
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await page.goto('/');
+  await expect(page).toHaveURL('/skills');
 });

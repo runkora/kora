@@ -21,7 +21,7 @@ const LINK = {
   display_name: 'example-org',
   state: 'linked',
   external_display_name: 'dev-operator',
-  return_to: '/profile',
+  return_to: '/settings/connected-accounts',
 };
 
 /** The request as the container sees it: its own bind address, with the headers the ingress passes. */
@@ -47,17 +47,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('GET /api/integration-links/callback', () => {
-  it('completes the link with the session token and returns to the profile', async () => {
+  it('completes the link with the session token and returns to Connected accounts', async () => {
     completeIntegrationLink.mockResolvedValue(LINK);
 
-    expect(await landing('?code=abc&state=xyz')).toBe('/profile?linked=github-example-org');
+    expect(await landing('?code=abc&state=xyz')).toBe(
+      '/settings/connected-accounts?linked=github-example-org',
+    );
     expect(completeIntegrationLink).toHaveBeenCalledWith('token', 'abc', 'xyz');
   });
 
-  it('returns to the profile when identity names a path outside the console', async () => {
+  it('returns to Connected accounts when identity names a path outside the console', async () => {
     completeIntegrationLink.mockResolvedValue({ ...LINK, return_to: '//elsewhere.test/profile' });
 
-    expect(await landing('?code=abc&state=xyz')).toBe('/profile?linked=github-example-org');
+    expect(await landing('?code=abc&state=xyz')).toBe(
+      '/settings/connected-accounts?linked=github-example-org',
+    );
   });
 
   it('carries the refusal code of a failed link', async () => {
@@ -65,31 +69,38 @@ describe('GET /api/integration-links/callback', () => {
       new ApiError(409, 'account_already_linked', 'already linked'),
     );
 
-    expect(await landing('?code=abc&state=xyz')).toBe('/profile?link_error=account_already_linked');
+    expect(await landing('?code=abc&state=xyz')).toBe(
+      '/settings/connected-accounts?link_error=account_already_linked',
+    );
   });
 
   it.each([
     ['access_denied', 'cancelled'],
     ['server_error', 'failed'],
   ])('reports the provider error %s as %s without calling identity', async (error, reason) => {
-    expect(await landing(`?error=${error}&state=xyz`)).toBe(`/profile?link_error=${reason}`);
+    expect(await landing(`?error=${error}&state=xyz`)).toBe(
+      `/settings/connected-accounts?link_error=${reason}`,
+    );
     expect(completeIntegrationLink).not.toHaveBeenCalled();
   });
 
-  it('sends a person with no session to sign in, then to the profile with the reason', async () => {
+  it('sends a person with no session to sign in, then to Connected accounts with the reason', async () => {
     vi.mocked(isSessionValid).mockReturnValue(false);
 
     expect(await landing('?code=abc&state=xyz')).toBe(
-      '/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
+      '/login?next=%2Fsettings%2Fconnected-accounts%3Flink_error%3Dunauthorized',
     );
     expect(completeIntegrationLink).not.toHaveBeenCalled();
   });
 
   it('adds the result to a return path that has a query of its own', async () => {
-    completeIntegrationLink.mockResolvedValue({ ...LINK, return_to: '/profile?tab=accounts' });
+    completeIntegrationLink.mockResolvedValue({
+      ...LINK,
+      return_to: '/settings/connected-accounts?tab=accounts',
+    });
 
     expect(await landing('?code=abc&state=xyz')).toBe(
-      '/profile?tab=accounts&linked=github-example-org',
+      '/settings/connected-accounts?tab=accounts&linked=github-example-org',
     );
   });
 
@@ -105,7 +116,7 @@ describe('GET /api/integration-links/callback', () => {
       }),
     );
     expect(res.headers.get('location')).toBe(
-      'http://kora.localhost:9890/login?next=%2Fprofile%3Flink_error%3Dunauthorized',
+      'http://kora.localhost:9890/login?next=%2Fsettings%2Fconnected-accounts%3Flink_error%3Dunauthorized',
     );
   });
 });

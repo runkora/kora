@@ -116,3 +116,16 @@ body {
     opacity: 1;
   }
 }
+
+/* Keep a pinned cell flush with the row when reducing the table's vertical padding. */
+[data-density='compact'] [role='table'] > [role='rowgroup'] > [role='row'].grid {
+  padding-block: calc(var(--spacing) * 1.5);
+}
+[data-density='compact']
+  [role='table']
+  > [role='rowgroup']
+  > [role='row'].grid
+  > [role='cell'].sticky {
+  margin-block: calc(var(--spacing) * -1.5);
+  padding-block: calc(var(--spacing) * 1.5);
+}

@@ -6,6 +6,7 @@
  * The rows scroll inside the table, so a long history does not lengthen the modal.
  */
 
+import { useListSize } from '../../_preferences/preferences-context';
 import { useMemo } from 'react';
 import {
   Button,
@@ -145,6 +146,7 @@ export function DeliveryList({
   sourceName,
   eventType,
 }: DeliveryListProps) {
+  const pageSizes = useListSize([10, 25, 50], 10);
   // The delivery's own status is the arrival-level verdict; this trigger's row
   // in the fan-out is the one that answers "and what happened for me". Prefer
   // the latter and fall back to the former.
@@ -344,8 +346,7 @@ export function DeliveryList({
           />
         )}
         pagination={{
-          pageSizeOptions: [10, 25, 50],
-          defaultPageSize: 10,
+          ...pageSizes,
           hasMore,
           loadingMore,
           onLoadMore: onLoadOlder,

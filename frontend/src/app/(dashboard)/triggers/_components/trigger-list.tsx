@@ -10,6 +10,7 @@
  * The trigger list: one row per way work starts.
  */
 
+import { useListSize } from '../../_preferences/preferences-context';
 import { useMemo } from 'react';
 import { Badge, DataTable, Icon, IconTile, Sparkline, Stack, Text, Toggle } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
@@ -274,6 +275,7 @@ export function TriggerList({
   resetKey = '',
   window: range,
 }: TriggerListProps) {
+  const pageSizes = useListSize(PAGE_SIZES, DEFAULT_PAGE_SIZE);
   // Pre-compute per-row derived values once. Multiple cells reference the same
   // values (failures, activity) — the view model ensures one computation, not
   // one per cell per render.
@@ -317,7 +319,7 @@ export function TriggerList({
       searchPlaceholder="Search triggers…"
       quickFilters={quickFilters}
       toolbarActions={toolbarActions}
-      pagination={{ pageSizeOptions: PAGE_SIZES, defaultPageSize: DEFAULT_PAGE_SIZE }}
+      pagination={pageSizes}
     />
   );
 }

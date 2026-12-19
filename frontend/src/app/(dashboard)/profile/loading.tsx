@@ -1,6 +1,6 @@
 import { Skeleton, Stack } from '@runkora/hades';
 
-/** The person's header, then the linked accounts and permissions tables. */
+/** The person's header, then the identity and organisation sections. */
 export default function ProfileLoading() {
   return (
     <Stack gap="comfortable">

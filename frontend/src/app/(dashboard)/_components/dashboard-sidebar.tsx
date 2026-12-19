@@ -4,10 +4,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import { Icon, NavItem, Navigation, Stack, Text } from '@runkora/hades';
-import { hasScopeCovering, hasScopeWithin } from '@runkora/lib/permissions';
+
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { useSidebarState } from './sidebar-state';
-import { NAV_GROUPS, SETTINGS_GROUPS, inSettings } from '../_utils';
+import { NAV_GROUPS, SETTINGS_GROUPS, inSettings, visibleEntry } from '../_utils';
 import { useSession } from './permissions-provider';
 
 // ─── DashboardSidebar ─────────────────────────────────────────────────────────
@@ -57,14 +57,7 @@ export function DashboardSidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
         {groups.map(({ label, items }) => {
           // Filter out entries that require a scope the user doesn't have.
-          const visibleItems = items.filter(
-            (entry) =>
-              !entry.requiredScope ||
-              (entry.allowNarrowerScope ? hasScopeWithin : hasScopeCovering)(
-                scopes,
-                entry.requiredScope,
-              ),
-          );
+          const visibleItems = items.filter((entry) => visibleEntry(entry, scopes));
           if (visibleItems.length === 0) return null;
 
           return (

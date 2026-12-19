@@ -1,14 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { APP_ROUTES } from '@runkora/lib/routing';
+import { homePage } from './_utils';
 
-const redirect = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ redirect }));
-
-import HomeRoute from './page';
-
-describe('HomeRoute', () => {
-  it('sends / to the Runs tab', () => {
-    HomeRoute();
-    expect(redirect).toHaveBeenCalledWith(APP_ROUTES.runs);
-  });
+it('only opens a visible console page at the dashboard root', () => {
+  expect(homePage('/runs', [])).toBe('/runs');
+  expect(homePage('/agents', [])).toBe('/runs');
+  expect(homePage('/agents', ['agents:types:ci:read'])).toBe(APP_ROUTES.agents.list);
+  expect(homePage('//example.com', [])).toBe('/runs');
+  expect(homePage(APP_ROUTES.apiKeys, [])).toBe('/runs');
 });

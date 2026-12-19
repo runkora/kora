@@ -1,6 +1,6 @@
 import type { IconName } from '@runkora/hades';
 
-import { hasScopeCovering } from '@runkora/lib/permissions';
+import { hasScopeCovering, hasScopeWithin } from '@runkora/lib/permissions';
 import { APP_ROUTES, AppRoute } from '@runkora/lib/routing';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -79,6 +79,9 @@ export const SETTINGS_GROUPS: NavGroup[] = [
     label: 'Personal',
     items: [
       { label: 'Profile', href: APP_ROUTES.profile, icon: 'user' },
+      { label: 'Preferences', href: APP_ROUTES.preferences, icon: 'settings-2' },
+      { label: 'Connected accounts', href: APP_ROUTES.connectedAccounts, icon: 'webhook' },
+      { label: 'My access', href: APP_ROUTES.myAccess, icon: 'shield-check' },
       { label: 'API keys', href: APP_ROUTES.apiKeys, icon: 'key' },
     ],
   },
@@ -160,3 +163,21 @@ export const NAV_GROUPS: NavGroup[] = [
   { label: 'Control Plane', items: MAIN_NAV },
   { label: 'Model Gateway', items: MODEL_GATEWAY_NAV },
 ];
+
+export function visibleEntry(entry: NavEntry, scopes: string[]) {
+  return (
+    !entry.requiredScope ||
+    (entry.allowNarrowerScope ? hasScopeWithin : hasScopeCovering)(scopes, entry.requiredScope)
+  );
+}
+
+export const consolePages = NAV_GROUPS.flatMap((group) => group.items).filter(
+  (entry) => !entry.wip,
+);
+
+export function homePage(href: string, scopes: string[]) {
+  return (
+    consolePages.find((entry) => entry.href === href && visibleEntry(entry, scopes))?.href ??
+    APP_ROUTES.runs
+  );
+}
