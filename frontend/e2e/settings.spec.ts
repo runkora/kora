@@ -119,6 +119,40 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
 });
 
+test('API key steps stay above the permission sidebar and groups open in a menu on phones', async ({
+  page,
+}) => {
+  await session(page, [], 'key-dependencies');
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.goto('/settings/api-keys');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByLabel(/^Name/).fill('issues-reader');
+  await page.getByRole('button', { name: /continue/i }).click();
+
+  const steps = page.getByRole('navigation', { name: 'Create API key' });
+  const groups = page.getByRole('navigation', { name: 'Permission groups' });
+  const paste = page.getByRole('button', { name: 'Paste scopes' });
+  await expect(steps.getByRole('button', { name: 'Permissions' })).toHaveAttribute(
+    'aria-current',
+    'step',
+  );
+  await expect(groups).toBeVisible();
+  await expect(paste).toBeVisible();
+  const table = page.getByRole('table', { name: /permissions/ });
+  await expect(table).toBeVisible();
+  expect((await steps.boundingBox())!.y).toBeLessThan((await groups.boundingBox())!.y);
+  expect((await paste.boundingBox())!.x).toBeLessThan((await table.boundingBox())!.x);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(paste).toBeHidden();
+  await page.getByRole('button', { name: /^Permission groups,/ }).click();
+  await expect(groups).toBeVisible();
+  await expect(paste).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy from key' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(table).toBeVisible();
+});
+
 test('a required permission stays centered under its column when the lock appears', async ({
   page,
 }) => {

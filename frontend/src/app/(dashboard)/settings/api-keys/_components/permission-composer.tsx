@@ -6,7 +6,10 @@ import {
   Button,
   Heading,
   Icon,
-  Select,
+  Eyebrow,
+  type IconName,
+  NavItem,
+  Show,
   Input,
   Modal,
   ModalBody,
@@ -36,8 +39,30 @@ interface Props {
   access: Access;
   keys: PAT[];
   keyName: string;
+  expiry: string;
   apply: (next: string[]) => void;
   undo?: () => void;
+}
+
+function groupIcon(id: string): IconName {
+  switch (id.split(':')[0]) {
+    case 'agents':
+      return 'bot';
+    case 'connection':
+      return 'network';
+    case 'mcp':
+      return 'server';
+    case 'inference':
+      return 'sparkles';
+    case 'platform':
+      return 'layers';
+    case 'trigger':
+      return 'webhook';
+    case 'egress':
+      return 'globe';
+    default:
+      return 'shield';
+  }
 }
 
 function breakdown(groups: PermissionGroup[], all: string[]) {
@@ -105,12 +130,13 @@ export function PermissionComposer({
   access,
   keys,
   keyName,
+  expiry,
   apply,
   undo,
 }: Props) {
-  const { ref, compact } = useCompactTable(780);
+  const { ref, compact } = useCompactTable(960);
   const [view, setView] = useState({ id: groups[0].id, only: false, revision: 0 });
-  const [panel, setPanel] = useState<'access' | 'add' | 'exact'>();
+  const [panel, setPanel] = useState<'access' | 'groups' | 'exact'>();
   const [change, setChange] = useState<Change>();
   const [search, setSearch] = useState('');
   const active = groups.find((g) => g.id === view.id) ?? groups[0];
@@ -129,27 +155,74 @@ export function PermissionComposer({
     close();
     setView({ id, only, revision: view.revision + 1 });
   }
-  const add = (
-    <Stack direction={compact ? 'vertical' : 'horizontal'} gap="tight">
-      <Button
-        variant="ghost"
-        size="sm"
-        style={{ justifyContent: 'flex-start' }}
-        disabled={!keys.length}
-        onClick={() => preview({ kind: 'copy', keys })}
-      >
-        <Icon name="copy" size="xs" />
-        Copy from key
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        style={{ justifyContent: 'flex-start' }}
-        onClick={() => preview({ kind: 'paste' })}
-      >
-        <Icon name="clipboard" size="xs" />
-        Paste scopes
-      </Button>
+  const guidance = active.actions.includes('Manage runs') && (
+    <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+      Manage runs allows starting, messaging, interrupting and stopping runs.
+    </Text>
+  );
+  const navigation = (
+    <Stack gap="comfortable">
+      <Stack gap="tight" role="navigation" aria-label="Permission groups">
+        {info.map(({ group, names, total }) => (
+          <NavItem
+            key={group.id}
+            state={group === active ? 'active' : 'default'}
+            aria-current={group === active ? 'true' : undefined}
+            aria-label={group.label + ', ' + names.length + ' of ' + total + ' selected'}
+            title={group.label}
+            icon={<Icon name={groupIcon(group.id)} />}
+            badge={names.length ? names.length + ' / ' + total : total}
+            style={{ textAlign: 'start' }}
+            onClick={() => navigate(group.id)}
+          >
+            <Text
+              as="span"
+              size="caption"
+              weight="emphasis"
+              style={{ whiteSpace: 'normal', lineHeight: 1.4 }}
+            >
+              {group.label}
+            </Text>
+          </NavItem>
+        ))}
+      </Stack>
+      <Separator />
+      <Stack gap="tight">
+        <Stack paddingInline="cozy">
+          <Eyebrow>Add permissions</Eyebrow>
+        </Stack>
+        <Button
+          variant="ghost"
+          size="sm"
+          style={{ justifyContent: 'flex-start' }}
+          disabled={!keys.length}
+          onClick={() => preview({ kind: 'copy', keys })}
+        >
+          <Icon name="copy" size="xs" />
+          Copy from key
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          style={{ justifyContent: 'flex-start' }}
+          onClick={() => preview({ kind: 'paste' })}
+        >
+          <Icon name="clipboard" size="xs" />
+          Paste scopes
+        </Button>
+      </Stack>
+      <Separator />
+      <Stack paddingInline="cozy" gap="snug">
+        <Stack direction="horizontal" gap="snug" align="center">
+          <Icon name="key" size="xs" color="muted" shrink={false} />
+          <Text size="supporting" weight="strong" truncate title={keyName}>
+            {keyName}
+          </Text>
+        </Stack>
+        <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+          {expiry}
+        </Text>
+      </Stack>
     </Stack>
   );
   const summary = (
@@ -174,9 +247,6 @@ export function PermissionComposer({
           </Stack>
         ))}
       </Stack>
-      <Text size="caption" color="muted" truncate title={keyName}>
-        {keyName}
-      </Text>
       {access.suggestions.length > 0 && (
         <Button
           variant="outline"
@@ -274,6 +344,23 @@ export function PermissionComposer({
       overflow="hidden"
       style={{ overflowWrap: 'anywhere' }}
     >
+      <Show above="md">
+        <Stack direction="horizontal" height="full" gap="none">
+          <Stack
+            paddingBlock="comfortable"
+            paddingInline="cozy"
+            gap="cozy"
+            overflowY="auto"
+            style={{ width: '15rem' }}
+          >
+            <Stack paddingInline="cozy">
+              <Eyebrow>Permissions</Eyebrow>
+            </Stack>
+            {navigation}
+          </Stack>
+          <Separator orientation="vertical" />
+        </Stack>
+      </Show>
       <Stack
         grow
         minWidth="none"
@@ -281,38 +368,44 @@ export function PermissionComposer({
         gap="cozy"
         overflowY="auto"
       >
-        <Stack direction="horizontal" align="center" gap="snug">
-          <Stack grow minWidth="none">
-            <Select
-              aria-label="Permission group"
-              value={active.id}
-              options={info.map(({ group, names, total }) => ({
-                value: group.id,
-                label: group.label,
-                description: names.length + ' of ' + countScopes(total) + ' selected',
-              }))}
-              onValueChange={(id) => navigate(id)}
-            />
-          </Stack>
-          {compact ? (
-            <>
-              <Button variant="ghost" size="xs" onClick={() => setPanel('add')}>
-                <Icon name="plus" size="2xs" />
-                Add
+        <Stack gap="snug">
+          <Stack direction="horizontal" align="center" justify="between" gap="snug">
+            <Show above="md">
+              <Stack direction="horizontal" gap="cozy" align="center">
+                <Icon
+                  name={groupIcon(active.id)}
+                  container
+                  containerVariant="accent"
+                  color="accent"
+                  size="md"
+                  shrink={false}
+                />
+                <Stack gap="tight">
+                  <Heading variant="section">{active.label}</Heading>
+                  {guidance}
+                </Stack>
+              </Stack>
+            </Show>
+            <Show below="md">
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={'Permission groups, ' + active.label}
+                onClick={() => setPanel('groups')}
+                style={{ whiteSpace: 'normal', textAlign: 'left', height: 'auto', minHeight: 36 }}
+              >
+                <Icon name="menu" size="xs" shrink={false} />
+                {active.label}
               </Button>
+            </Show>
+            {compact && (
               <Button variant="outline" size="xs" onClick={() => setPanel('access')}>
                 Key access ({all.size})
               </Button>
-            </>
-          ) : (
-            add
-          )}
+            )}
+          </Stack>
+          {guidance && <Show below="md">{guidance}</Show>}
         </Stack>
-        {active.actions.includes('Manage runs') && (
-          <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
-            Manage runs allows starting, messaging, interrupting and stopping runs.
-          </Text>
-        )}
         <PermissionMatrix
           key={view.revision}
           group={active}
@@ -338,16 +431,16 @@ export function PermissionComposer({
             title={
               panel === 'access'
                 ? 'Current selection'
-                : panel === 'add'
-                  ? 'Add permissions'
+                : panel === 'groups'
+                  ? 'Permissions'
                   : 'Exact scopes'
             }
           />
           <ModalBody>
             {panel === 'access' ? (
               summary
-            ) : panel === 'add' ? (
-              add
+            ) : panel === 'groups' ? (
+              navigation
             ) : (
               <Stack gap="cozy">
                 <Input

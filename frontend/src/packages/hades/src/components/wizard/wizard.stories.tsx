@@ -24,6 +24,10 @@ import { Wizard } from './wizard';
  * A wizard is a full-screen builder that walks someone through creating one thing in ordered
  * steps. It has a step rail, a footer with Back and Continue, and a review step before the final
  * submit. Use it when the input is too big for a dialog and the order of the steps matters.
+ *
+ * Keep the default side rail when step descriptions help people navigate. For short flows
+ * that need a sidebar for browsing items, use `<Wizard.Rail placement="header" ... />`.
+ * Both placements use the compact progress row on narrow screens.
  */
 const meta: Meta<typeof Wizard> = {
   title: 'Hades/Organisms/Wizard',

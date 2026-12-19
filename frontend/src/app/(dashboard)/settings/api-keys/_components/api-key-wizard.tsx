@@ -253,6 +253,15 @@ export function ApiKeyWizard({
             ) : (
               <PermissionComposer
                 keyName={trimmedName}
+                expiry={
+                  editing
+                    ? editing.expires_at
+                      ? 'Expires ' + fmtLongDate(editing.expires_at)
+                      : 'Never expires'
+                    : expiresInDays.trim()
+                      ? 'Expires in ' + expiryLabel
+                      : 'Server default expiry'
+                }
                 options={options}
                 groups={groups}
                 access={access}
@@ -339,6 +348,7 @@ export function ApiKeyWizard({
       rail={
         <Wizard.Rail
           label={title}
+          placement="header"
           steps={flow}
           current={steps.step}
           maxVisited={steps.maxVisited}

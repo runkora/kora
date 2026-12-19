@@ -185,6 +185,19 @@ describe('Compose key permissions', () => {
     next();
   }
   beforeEach(() => createToken.mockReset());
+  it('keeps selected counts and key details in the sidebar when switching groups', () => {
+    renderWizard(['agents:types:release:read', 'skills:read']);
+    fillName('Release tools');
+    next();
+    expect(screen.getByText('Expires in 90 days')).toBeVisible();
+    expect(screen.getByText('Release tools')).toBeVisible();
+    toggle(/View agent · Release/);
+    click(/Skills, 0 of 1 selected/);
+    toggle(/Read · Skills/);
+    click(/Agents, 1 of 1 selected/);
+    expect(screen.getByRole('checkbox', { name: /View agent · Release/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: /Skills, 1 of 1 selected/ })).toBeVisible();
+  });
   it('locks shared requirements until the last reason is gone and submits only explicit permissions', async () => {
     start();
     toggle(/Read · Issues/);
