@@ -53,14 +53,15 @@ type createGrantRequest struct {
 	DelegationRequired bool `json:"delegation_required"`
 }
 
+// updateGrantScopesRequest replaces a human grant's scopes. ExpectedScopes
+// must match the stored list. Scopes is the complete replacement.
 type updateGrantScopesRequest struct {
 	ExpectedScopes []string `json:"expected_scopes"`
 	Scopes         []string `json:"scopes"`
 }
 
 // updateGrantBudgetRequest is the request body for PATCH /policy/grants/{id}.
-// Only the budget is mutable in place — scopes are immutable on grants by
-// design. A null budget removes the assignment.
+// PATCH changes only the budget. A null budget removes the assignment.
 type updateGrantBudgetRequest struct {
 	Budget *budgetAssignmentRequest `json:"budget"`
 }
