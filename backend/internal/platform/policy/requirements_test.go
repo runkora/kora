@@ -59,7 +59,7 @@ func TestScopesGrantRequirements(t *testing.T) {
 
 func TestBundleRequirements_Malformed(t *testing.T) {
 	for _, invalid := range []any{nil, "x", map[string]any{"scope_vocabulary": map[string]any{"scope": map[string]any{"requires": "x"}}}} {
-		if _, err := bundleRequirements(invalid); err == nil {
+		if _, err := bundleRequirements(invalid); !errors.Is(err, ErrBundleVocabulary) {
 			t.Fatalf("expected an error for invalid vocabulary %v", invalid)
 		}
 	}

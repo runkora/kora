@@ -2,6 +2,7 @@ package policy
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -9,6 +10,9 @@ import (
 // ErrGrantRequirements marks an implied grant permission the caller lacks.
 // Its name stays private because the caller may not see that vocabulary entry.
 var ErrGrantRequirements = errors.New("a required permission exceeds your current access")
+
+// ErrBundleVocabulary marks missing or invalid dependency data in the policy bundle.
+var ErrBundleVocabulary = errors.New("invalid policy bundle vocabulary")
 
 // ScopeRequirements indexes a vocabulary's direct requires edges for reuse
 // across grants, roles and checks against the same bundle revision.
@@ -78,13 +82,13 @@ func bundleRequirements(data any) (ScopeRequirements, error) {
 	doc, _ := data.(map[string]any)
 	vocab, ok := doc["scope_vocabulary"].(map[string]any)
 	if !ok {
-		return ScopeRequirements{}, errors.New("missing scope vocabulary in policy bundle")
+		return ScopeRequirements{}, fmt.Errorf("%w: missing scope vocabulary", ErrBundleVocabulary)
 	}
 	edges := make(map[string][]string)
 	for name, raw := range vocab {
 		entry, ok := raw.(map[string]any)
 		if !ok {
-			return ScopeRequirements{}, errors.New("invalid scope entry in policy bundle")
+			return ScopeRequirements{}, fmt.Errorf("%w: invalid scope entry", ErrBundleVocabulary)
 		}
 		value, present := entry["requires"]
 		if !present {
@@ -92,12 +96,12 @@ func bundleRequirements(data any) (ScopeRequirements, error) {
 		}
 		deps, ok := value.([]any)
 		if !ok {
-			return ScopeRequirements{}, errors.New("invalid scope requirements in policy bundle")
+			return ScopeRequirements{}, fmt.Errorf("%w: invalid scope requirements", ErrBundleVocabulary)
 		}
 		for _, v := range deps {
 			dep, ok := v.(string)
 			if !ok || dep == "" {
-				return ScopeRequirements{}, errors.New("invalid required scope in policy bundle")
+				return ScopeRequirements{}, fmt.Errorf("%w: invalid required scope", ErrBundleVocabulary)
 			}
 			edges[name] = append(edges[name], dep)
 		}

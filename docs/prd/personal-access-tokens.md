@@ -2,7 +2,8 @@
 
 **Status:** Implemented  
 **Created:** 2026-04-01  
-**Last Updated:** 2026-12-19\
+**Last Updated:** 2026-12-19
+
 **Owner:** Platform Team  
 **Stakeholders:** Platform Engineering, Developer Experience
 
@@ -12,7 +13,7 @@
 
 The original inference use case below now extends to the platform. People manage personal keys in Settings. A developer monitoring 72 agents needs 144 permissions just to view those agents and read their runs. Creation and editing must support that selection without a scope count limit.
 
-- Search the caller’s available permissions by resource, scope or description. Apply actions to the matching rows, preview the changes, undo a selection and adjust individual exceptions.
+- Search the caller’s available permissions by resource, scope or description. Use a column checkbox to change only the matching, editable permissions. Show the result immediately, allow undo and let the user adjust individual exceptions.
 - Copy permissions from a personal key or paste scope names. Show overlaps and unavailable names before applying changes.
 - Show selected and policy-required permissions as the selection changes. Explain why each dependency stays checked. Keep an independently selected permission when its last dependent disappears.
 - Review the whole key and the changes to an existing key on desktop or mobile. Keep one-time credential display and the existing expiry and revocation controls.

@@ -429,7 +429,8 @@ func decisionKey(in opaInput) (string, error) {
 	return string(b), nil
 }
 
-// Scopes returns all scopes the principal holds (grants + roles). Implements Evaluator.
+// Scopes returns all scopes the principal holds (grants + roles).
+// When GrantScopes is set it checks the requirements against the same bundle.
 func (e *engine) Scopes(ctx context.Context, input ScopesInput) ([]string, error) {
 	if input.Claims == nil {
 		return nil, nil
@@ -470,7 +471,8 @@ func (e *engine) Scopes(ctx context.Context, input ScopesInput) ([]string, error
 	return held, nil
 }
 
-// ScopesExplain returns the principal's scopes broken down by source. Implements Evaluator.
+// ScopesExplain returns the principal's scopes broken down by source.
+// It ignores GrantScopes because it only reports existing access.
 func (e *engine) ScopesExplain(ctx context.Context, input ScopesInput) (*ScopesExplainResult, error) {
 	if input.Claims == nil {
 		return &ScopesExplainResult{}, nil

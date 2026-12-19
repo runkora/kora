@@ -12,7 +12,6 @@ import {
   Icon,
   Input,
   SectionHeading,
-  Show,
   Stack,
   Text,
   Wizard,
@@ -241,7 +240,10 @@ export function ApiKeyWizard({
             )}
             {blocked.length > 0 && (
               <Alert variant="warning">
-                <ScopeChipList scopes={blocked} maxRows={1} />
+                <Stack gap="snug">
+                  Remove these permissions because you lack access they require.
+                  <ScopeChipList scopes={blocked} maxRows={1} />
+                </Stack>
               </Alert>
             )}
             {!groups.length ? (
@@ -334,25 +336,14 @@ export function ApiKeyWizard({
       icon="key"
       title={title}
       hint={created ? undefined : steps.hint}
-      actions={
-        !created && (
-          <Show above="sm">
-            <Stack direction="horizontal" align="center" gap="tight" style={{ height: '100%' }}>
-              {flow.map((item, i) => (
-                <Button
-                  key={item.id}
-                  size="xs"
-                  variant={i === steps.step ? 'accent-outline' : 'ghost'}
-                  aria-current={i === steps.step ? 'step' : undefined}
-                  disabled={submitting || i > steps.maxVisited}
-                  onClick={() => steps.goTo(i)}
-                >
-                  {i + 1} · {item.title}
-                </Button>
-              ))}
-            </Stack>
-          </Show>
-        )
+      rail={
+        <Wizard.Rail
+          label={title}
+          steps={flow}
+          current={steps.step}
+          maxVisited={steps.maxVisited}
+          onGoTo={steps.goTo}
+        />
       }
       footer={
         <Wizard.Footer

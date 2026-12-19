@@ -21,12 +21,7 @@ import {
 import type { ScopeOption } from '@runkora/components';
 import type { PAT } from '@runkora/shared/api';
 import { plural } from '@runkora/utils';
-import {
-  assignable,
-  coveringScope,
-  resolvePermissions,
-  type PermissionRow,
-} from './permission-model';
+import { assignable, coveringScope, resolvePermissions } from './permission-model';
 
 export const countScopes = (n: number) => plural(n, 'scope', 'scopes');
 
@@ -63,7 +58,6 @@ export function ScopeDetails({ label, names }: { label: string; names: string[] 
 }
 
 export type Change =
-  | { kind: 'bulk'; rows: PermissionRow[]; actions: string[]; query: string; selectedOnly: boolean }
   | { kind: 'copy'; keys: PAT[] }
   | { kind: 'paste' }
   | { kind: 'suggestions'; names: string[] }
@@ -79,10 +73,8 @@ interface Props {
 }
 
 export function PermissionChanges({ change, options, selected, current, onApply, onClose }: Props) {
-  const [actions, setActions] = useState<string[]>(
-    change.kind === 'bulk' && change.actions.length === 1 ? change.actions : [],
-  );
-  const [remove, setRemove] = useState(change.kind === 'remove');
+  const [actions, setActions] = useState<string[]>([]);
+  const remove = change.kind === 'remove';
   const [source, setSource] = useState('');
   const [input, setInput] = useState('');
   const allowed = new Set(options.map((o) => o.scope));
@@ -92,65 +84,6 @@ export function PermissionChanges({ change, options, selected, current, onApply,
   let controls;
   let candidates: string[];
   switch (change.kind) {
-    case 'bulk': {
-      title = 'Apply to ' + plural(change.rows.length, 'row', 'rows');
-      description =
-        (change.query ? 'Matching “' + change.query + '”. ' : '') +
-        (change.selectedOnly ? 'Only selected rows are shown. ' : '') +
-        'Changes apply only to the current results.';
-      const columns = change.actions
-        .map((action) => ({
-          action,
-          names: change.rows.flatMap((row) => (row.cells[action] ? [row.cells[action].scope] : [])),
-        }))
-        .filter((c) => c.names.length);
-      candidates = columns.filter((c) => actions.includes(c.action)).flatMap((c) => c.names);
-      controls = (
-        <Stack gap="snug">
-          <Stack direction="horizontal" gap="snug" wrap>
-            {['Add', 'Remove'].map((label, i) => (
-              <Button
-                key={label}
-                size="sm"
-                variant={remove === !!i ? 'accent-outline' : 'ghost'}
-                aria-pressed={remove === !!i}
-                onClick={() => setRemove(!!i)}
-              >
-                {label}
-              </Button>
-            ))}
-          </Stack>
-          {columns.map(({ action, names }) => {
-            const matched = names.filter(
-              (s) => (remove || assignable(s)) && chosen.has(s) === remove,
-            ).length;
-            return (
-              <Checkbox
-                variant="row"
-                key={action}
-                checked={actions.includes(action)}
-                onChange={(on) =>
-                  setActions(on ? [...actions, action] : actions.filter((a) => a !== action))
-                }
-              >
-                {action} · {remove ? '−' : '+'}
-                {matched}
-              </Checkbox>
-            );
-          })}
-          {remove && (
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => setActions(columns.map((c) => c.action))}
-            >
-              Select all actions
-            </Button>
-          )}
-        </Stack>
-      );
-      break;
-    }
     case 'copy':
       title = 'Copy permissions';
       description = 'Add permissions from another key. Its credential and expiry stay unchanged.';

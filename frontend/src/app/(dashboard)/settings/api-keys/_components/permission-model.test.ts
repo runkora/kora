@@ -40,6 +40,17 @@ describe('permissionGroups', () => {
       'agents:usage:worker-0:read',
     );
   });
+  it('aligns new vocabulary resources by path and keeps their original scope names', () => {
+    const [group] = permissionGroups([
+      { scope: 'catalog:project-a:read', resourceType: 'catalog', path: ['project-a'] },
+      { scope: 'catalog:project-a:write', resourceType: 'catalog', path: ['project-a'] },
+      { scope: 'catalog:project-b:read' },
+    ]);
+    expect(group.actions).toEqual(['Read', 'Write']);
+    expect(group.rows.map((row) => row.label)).toEqual(['Project a', 'Project b']);
+    expect(group.rows[0].cells.Write.scope).toBe('catalog:project-a:write');
+    expect(group.rows[1].cells.Write).toBeUndefined();
+  });
   it('groups categories and tools by service, independently of family grants', () => {
     const input = options(
       'connection:org:issues:write',

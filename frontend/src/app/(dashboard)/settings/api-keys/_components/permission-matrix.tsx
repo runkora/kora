@@ -18,8 +18,7 @@ import {
   TableRow,
   Text,
 } from '@runkora/hades';
-import { plural } from '@runkora/utils';
-import { ScopeNames, type Change } from './permission-changes';
+import { ScopeNames } from './permission-changes';
 import { assignable, coveringScope, type PermissionGroup } from './permission-model';
 
 interface Props {
@@ -30,7 +29,6 @@ interface Props {
   compact: boolean;
   initialSelected: boolean;
   apply: (next: string[]) => void;
-  preview: (change: Change) => void;
 }
 
 export function PermissionMatrix({
@@ -41,7 +39,6 @@ export function PermissionMatrix({
   compact,
   initialSelected,
   apply,
-  preview,
 }: Props) {
   const [query, setQuery] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(initialSelected);
@@ -62,8 +59,62 @@ export function PermissionMatrix({
     if (!matches) hidden += count;
     else rows.push(row);
   }
-  function bulk(actions: string[]) {
-    preview({ kind: 'bulk', rows, actions, query, selectedOnly });
+  const agents = group.id === 'agents';
+  const noun = agents ? 'agents' : 'resources';
+  const multiple = rows.length > 1;
+  function column(action: string) {
+    // Match the editable checkboxes exactly. A bulk edit must never pin a
+    // requirement, clear a locked selection or modify a filtered-out row.
+    const names = rows.flatMap((row) => {
+      const scope = row.cells[action]?.scope;
+      return scope && !requiredBy.has(scope) && assignable(scope) ? [scope] : [];
+    });
+    const count = names.filter((name) => explicit.has(name)).length;
+    const checked = count > 0 && count === names.length;
+    function setColumn(on: boolean) {
+      const next = new Set(selected);
+      for (const name of names) {
+        if (on) next.add(name);
+        else next.delete(name);
+      }
+      apply([...next]);
+    }
+    return (
+      <TableHead
+        key={action}
+        scope="col"
+        align="center"
+        style={{
+          verticalAlign: multiple ? 'bottom' : 'middle',
+          padding: '8px 2px',
+          whiteSpace: 'normal',
+          letterSpacing: 'normal',
+          textTransform: 'none',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        <Stack align="center" justify="end" gap="snug">
+          <Text size={compact ? 'micro' : 'caption'} weight="emphasis" style={{ lineHeight: 1.3 }}>
+            {action}
+          </Text>
+          {multiple && (
+            <Checkbox
+              aria-label={
+                action +
+                ' for ' +
+                names.length +
+                ' editable ' +
+                (names.length === 1 ? (agents ? 'agent' : 'resource') : noun)
+              }
+              disabled={!names.length}
+              checked={checked}
+              indeterminate={!checked && count > 0}
+              onChange={setColumn}
+            />
+          )}
+        </Stack>
+      </TableHead>
+    );
   }
   function toggle(scope: string) {
     apply(explicit.has(scope) ? selected.filter((s) => s !== scope) : [...selected, scope]);
@@ -90,19 +141,18 @@ export function PermissionMatrix({
           onChange={(v) => setSelectedOnly(v === 'selected')}
         />
       </Stack>
-      <Stack direction="horizontal" align="center" justify="between" gap="tight">
-        <Text size="caption" weight="emphasis">
-          {rows.length} of {group.rows.length} rows
+      <Stack direction="horizontal" align="center" justify="between" gap="tight" wrap>
+        <Text size="caption" weight="emphasis" aria-live="polite">
+          {rows.length} of {group.rows.length}{' '}
+          {group.rows.length === 1 ? (agents ? 'agent' : 'resource') : noun}
         </Text>
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={!rows.length}
-          onClick={() => bulk(group.actions)}
-        >
-          Apply to {plural(rows.length, 'row', 'rows')}
-          <Icon name="chevron-down" size="2xs" />
-        </Button>
+        {multiple && (
+          <Text size="caption" color="muted">
+            {rows.length < group.rows.length
+              ? 'Column checkboxes affect only these matches.'
+              : 'Use the header to select a whole column.'}
+          </Text>
+        )}
       </Stack>
       <TableRoot
         key={query + String(selectedOnly)}
@@ -110,7 +160,7 @@ export function PermissionMatrix({
           flex: '1 1 auto',
           minHeight: '8rem',
           overflow: 'auto',
-          scrollPaddingTop: '4rem',
+          scrollPaddingTop: '6rem',
           border: '1px solid var(--color-border-subtle)',
           borderRadius: 'var(--radius-lg)',
         }}
@@ -125,30 +175,9 @@ export function PermissionMatrix({
                   paddingInline: compact ? 6 : 12,
                 }}
               >
-                Resource
+                {agents ? 'Agent' : 'Resource'}
               </TableHead>
-              {group.actions.map((action) => (
-                <TableHead key={action} align="center" style={{ padding: '4px 0' }}>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    style={{
-                      paddingInline: 2,
-                      whiteSpace: 'normal',
-                      height: 'auto',
-                      minHeight: 32,
-                      width: '100%',
-                      overflowWrap: 'anywhere',
-                      letterSpacing: 'normal',
-                    }}
-                    disabled={!rows.some((r) => r.cells[action])}
-                    onClick={() => bulk([action])}
-                  >
-                    {action}
-                    {!compact && <Icon name="chevron-down" size="2xs" />}
-                  </Button>
-                </TableHead>
-              ))}
+              {group.actions.map(column)}
             </TableRow>
           </TableHeader>
           <TableBody>

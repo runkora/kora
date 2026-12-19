@@ -349,7 +349,9 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 // Coverage uses the same prefix-match semantics as scope_covers in authz.rego:
 // a coarse scope like inference:anthropic:use covers the finer
 // inference:anthropic:claude-sonnet-4-6:use, so a PAT can always be scoped
-// narrower than the holder's grant without being rejected here.
+// narrower than the holder's grant without being rejected here. The same bundle
+// checks implied permissions. ErrGrantRequirements rejects a missing dependency
+// without disclosing its name.
 func (s *Service) validateScopesAgainstUser(ctx context.Context, claims *PlatformClaims, requested []string) error {
 	effective, err := s.policyEval.Scopes(ctx, policy.ScopesInput{Claims: claims, GrantScopes: requested})
 	if errors.Is(err, policy.ErrGrantRequirements) {
