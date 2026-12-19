@@ -30,7 +30,7 @@ Agent builders need to manage access while configuring a resource. Administrator
 
 ## Proposed solution
 
-Use a single Settings entry and replace the console navigation while inside Settings. Keep account links and permissions in Profile. Give personal API keys a separate page alongside Profile. Group access work separately from read-only diagnostic tools. Keep resource-specific configuration with the resource and change history in Events.
+Use a single Settings entry and replace the console navigation while inside Settings. Keep identity and tenant switching on Profile. Give Preferences, Connected accounts and My access their own pages. Give personal API keys a separate page alongside Profile. Group access work separately from read-only diagnostic tools. Keep resource-specific configuration with the resource and change history in Events.
 
 ## Validation and rollout
 
@@ -44,7 +44,7 @@ Deleting a role or grant removes any limit attached to that record. The confirma
 
 An access administrator can search for a person and confirm the selected recipient before granting access. Editing a role or a direct human grant opens its creation wizard at scope selection. The administrator reviews the changes before saving. The subject stays fixed, and a change to a grant preserves its identifier, spend attribution and inference limits. A stale grant edit must fail without restoring revoked access. Resource-owned grants remain managed at the source.
 
-A reviewer can inspect all scopes from a single row in the roles, grants and profile tables. On a phone, a member can link accounts, inspect permissions and check key expiry on the API keys page without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.
+A reviewer can inspect all scopes from a single row in the roles, grants and My access tables. On a phone, a member can link accounts, inspect permissions and check key expiry on the API keys page without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.
 
 ## Personal API keys
 

@@ -13,7 +13,11 @@ import {
   Text,
 } from '@runkora/hades';
 import { usePreferences } from '../../_preferences/preferences-context';
-import type { DisplayPreferences, PageSize } from '../../_preferences/preferences.schema';
+import {
+  VALID_PAGE_SIZES,
+  type DisplayPreferences,
+  type PageSize,
+} from '../../_preferences/preferences.schema';
 import { useSession } from '../../_components/permissions-provider';
 import { consolePages, homePage, visibleEntry } from '../../_utils';
 import { SettingsRow, SettingsSection } from '../_components/settings-section';
@@ -120,7 +124,7 @@ export function PreferencesPage() {
       <SettingsSection title="Date and time">
         <Choice
           label="Time zone"
-          description="Used for run, event and inference log timestamps."
+          description="Applies to the Runs and Events lists and to inference logs."
           value={display.timeZone}
           onChange={(timeZone) => update({ timeZone })}
         >
@@ -145,6 +149,7 @@ export function PreferencesPage() {
         <Separator />
         <Choice
           label="Run and event times"
+          description="Choose how the Runs and Events lists show timestamps."
           value={display.timestamps}
           onChange={(v) => update({ timestamps: v as DisplayPreferences['timestamps'] })}
         >
@@ -177,7 +182,7 @@ export function PreferencesPage() {
           }
         >
           <option value="default">Use each list’s default</option>
-          {[10, 25, 50, 100].map((size) => (
+          {VALID_PAGE_SIZES.map((size) => (
             <option key={size} value={size}>
               {size}
             </option>

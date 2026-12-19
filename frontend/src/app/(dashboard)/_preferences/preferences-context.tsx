@@ -28,16 +28,20 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 // ── Provider ──────────────────────────────────────────────────────────────────
 
 interface PreferencesProviderProps {
-  initialPreferences: UserPreferences;
+  initialPreferences: UserPreferences | null;
   children: ReactNode;
 }
 
 export function PreferencesProvider({ initialPreferences, children }: PreferencesProviderProps) {
-  const [preferences, setPreferences] = useState<UserPreferences>(initialPreferences);
+  // A PUT replaces the entire document. Never persist a fallback over an unread one.
+  const canSave = initialPreferences !== null;
+  const [preferences, setPreferences] = useState<UserPreferences>(
+    initialPreferences ?? PREFERENCE_DEFAULTS,
+  );
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [saveState, setSaveState] = useState<PreferencesContextValue['saveState']>('idle');
-  const initial = useRef(initialPreferences);
-  const latest = useRef(initialPreferences);
+  const initial = useRef(preferences);
+  const latest = useRef(preferences);
   const pendingBody = useRef<string | null>(null);
   const lastSave = useRef<Promise<void>>(Promise.resolve());
 
@@ -64,7 +68,7 @@ export function PreferencesProvider({ initialPreferences, children }: Preference
 
   useEffect(() => {
     // Skip the initial mount — preferences were just seeded from SSR.
-    if (preferences === initial.current) return;
+    if (!canSave || preferences === initial.current) return;
     latest.current = preferences;
     if (debounceRef.current) clearTimeout(debounceRef.current);
     const body = JSON.stringify(serializeSparse(preferences));
@@ -73,7 +77,7 @@ export function PreferencesProvider({ initialPreferences, children }: Preference
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [preferences, save]);
+  }, [canSave, preferences, save]);
 
   const flush = useCallback(() => {
     if (pendingBody.current === null) return lastSave.current;
@@ -81,12 +85,16 @@ export function PreferencesProvider({ initialPreferences, children }: Preference
     return save(pendingBody.current);
   }, [save]);
 
-  const updatePreferences = useCallback((updater: (prev: UserPreferences) => UserPreferences) => {
-    setSaveState('saving');
-    setPreferences(updater);
-  }, []);
+  const updatePreferences = useCallback(
+    (updater: (prev: UserPreferences) => UserPreferences) => {
+      if (canSave) setSaveState('saving');
+      setPreferences(updater);
+    },
+    [canSave],
+  );
 
   const retry = () => {
+    if (!canSave) return;
     setSaveState('saving');
     void save(JSON.stringify(serializeSparse(preferences)));
   };

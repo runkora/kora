@@ -17,7 +17,8 @@ import { consolePages } from '../_utils/nav-entries';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type PeriodValue = '7d' | '30d' | '90d';
-export type PageSize = 10 | 25 | 50 | 100;
+export const VALID_PAGE_SIZES = [10, 25, 50, 100] as const;
+export type PageSize = (typeof VALID_PAGE_SIZES)[number];
 
 export interface DisplayPreferences {
   home: string;
@@ -197,14 +198,13 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
 // ── Type guards ───────────────────────────────────────────────────────────────
 
 const VALID_PERIODS = new Set<PeriodValue>(['7d', '30d', '90d']);
-const VALID_PAGE_SIZES = new Set<PageSize>([10, 25, 50, 100]);
 
 function isValidPeriod(v: unknown): v is PeriodValue {
   return typeof v === 'string' && VALID_PERIODS.has(v as PeriodValue);
 }
 
 function isValidPageSize(v: unknown): v is PageSize {
-  return typeof v === 'number' && VALID_PAGE_SIZES.has(v as PageSize);
+  return typeof v === 'number' && VALID_PAGE_SIZES.includes(v as PageSize);
 }
 
 function validZone(zone: unknown): zone is string {

@@ -1,4 +1,5 @@
 'use client';
+/** @tier 3 — Personal access review in Settings. */
 import {
   Badge,
   PageSectionHeader,

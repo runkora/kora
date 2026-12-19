@@ -51,7 +51,9 @@ describe('ConnectedAccounts', () => {
     expect(await screen.findByText('dev-operator')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
 
-    expect(screen.queryByText('API keys')).toBeNull();
+    const account = screen.getByText('dev-operator').closest('[role="cell"]');
+    expect(account).toContainElement(screen.getByRole('button', { name: 'Unlink' }));
+    expect(account).toHaveTextContent('GitHub organization');
     await userEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(screen.getByText('Unlink GitHub account')).toBeVisible();
   });
