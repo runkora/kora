@@ -97,3 +97,15 @@ describe('Personal API keys', () => {
     expect(revokeToken).toHaveBeenCalledWith(key.id);
   });
 });
+
+it('uses only available permissions from another key and gives the copy a fresh name and expiry', async () => {
+  show([{ ...key, scopes: ['agents:read', 'events:read'] }]);
+  fireEvent.click(button('Use laptop-cli as starting point'));
+  expect(screen.getByLabelText(/^Name/)).toHaveValue('laptop-cli copy');
+  expect(screen.getByLabelText(/Expires in/)).toHaveValue(90);
+  fireEvent.click(button(/continue/i));
+  expect(screen.getByText(/no longer available/)).toBeVisible();
+  expect(screen.getByRole('checkbox')).toBeChecked();
+  expect(button('Undo')).toBeDisabled();
+  expect(screen.getByRole('checkbox')).toBeChecked();
+});

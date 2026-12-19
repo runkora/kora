@@ -138,3 +138,19 @@ func AnyScopeCovers(granted []string, required string) bool {
 	}
 	return false
 }
+
+// ScopeCoverage indexes granted once for repeated AnyScopeCovers checks.
+func ScopeCoverage(granted []string) func(string) bool {
+	held := make(map[string]struct{}, len(granted))
+	for _, s := range granted {
+		held[s] = struct{}{}
+	}
+	return func(required string) bool {
+		for _, scope := range CoveringScopes(required) {
+			if _, ok := held[scope]; ok {
+				return true
+			}
+		}
+		return false
+	}
+}

@@ -58,6 +58,8 @@ type preparedQuery interface {
 type tenantBundle struct {
 	query             preparedQuery
 	scopesQuery       rego.PreparedEvalQuery
+	requirements      ScopeRequirements
+	requirementsErr   error
 	grantDetailQuery  rego.PreparedEvalQuery
 	roleDetailQuery   rego.PreparedEvalQuery
 	budgetQuery       rego.PreparedEvalQuery
@@ -235,6 +237,9 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		digest:   sha256.Sum256(bundleBytes),
 		denied:   denied,
 	}
+	// Keep only the dependency index with the prepared queries. A missing
+	// vocabulary blocks grant checks without affecting ordinary lookups.
+	tb.requirements, tb.requirementsErr = bundleRequirements(b.Data["vocabulary"])
 	var decision rego.PreparedEvalQuery
 	err = prepareQueries(ctx, tenantID, &b, []queryTarget{
 		{decisionQuery, &decision},
@@ -453,7 +458,16 @@ func (e *engine) Scopes(ctx context.Context, input ScopesInput) ([]string, error
 		return nil, fmt.Errorf("rego scopes eval: %w", err)
 	}
 
-	return evalScopesResult(rs), nil
+	held := evalScopesResult(rs)
+	if len(input.GrantScopes) > 0 {
+		if tb.requirementsErr != nil {
+			return nil, tb.requirementsErr
+		}
+		if err := tb.requirements.checkGrant(held, input.GrantScopes); err != nil {
+			return nil, err
+		}
+	}
+	return held, nil
 }
 
 // ScopesExplain returns the principal's scopes broken down by source. Implements Evaluator.

@@ -14,7 +14,8 @@ import (
 
 const maxAttributionIDs = 100
 
-const maxScopesPerPAT = 100
+// Limit the bytes decoded for a PAT write independently of the number of permissions.
+const maxPATBodyBytes = 1 << 20
 
 // handleCreatePAT handles POST /identity/tokens.
 // Issues a new Personal Access Token for the authenticated caller.
@@ -32,6 +33,7 @@ func (c *Controller) handleCreatePAT(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxPATBodyBytes)
 	var req CreatePATRequest
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
@@ -62,26 +64,10 @@ func (c *Controller) handleCreatePAT(w http.ResponseWriter, r *http.Request) {
 				map[string]any{"field": "expires_in_days", "max": c.svc.cfg.Token.PATMaxTTLDays}), nil)
 		return
 	}
-	if len(req.Scopes) == 0 {
-		api.ErrorResponse(ctx, w, c.logger,
-			api.ValidationError(api.ErrCodeMissingField, "at least one scope is required", map[string]any{"field": "scopes"}), nil)
+	var valid bool
+	req.Scopes, valid = c.validatePATScopes(ctx, w, req.Scopes)
+	if !valid {
 		return
-	}
-	if len(req.Scopes) > maxScopesPerPAT {
-		api.ErrorResponse(ctx, w, c.logger,
-			api.ValidationError(api.ErrCodeInvalidField,
-				fmt.Sprintf("scopes must not exceed %d entries", maxScopesPerPAT),
-				map[string]any{"field": "scopes", "max": maxScopesPerPAT}), nil)
-		return
-	}
-	for _, scope := range req.Scopes {
-		if !policy.IsValidScopeName(scope) {
-			api.ErrorResponse(ctx, w, c.logger,
-				api.ValidationError(api.ErrCodeInvalidField,
-					"scope names must match "+policy.ScopeNameGrammar,
-					map[string]any{"field": "scopes", "invalid": scope}), nil)
-			return
-		}
 	}
 
 	req.Name = name
@@ -104,6 +90,32 @@ func (c *Controller) handleCreatePAT(w http.ResponseWriter, r *http.Request) {
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusCreated, resp)
+}
+
+// validatePATScopes keeps the first occurrence of each permission in request order.
+func (c *Controller) validatePATScopes(ctx context.Context, w http.ResponseWriter, scopes []string) ([]string, bool) {
+	if len(scopes) == 0 {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeMissingField, "at least one scope is required", map[string]any{"field": "scopes"}), nil)
+		return nil, false
+	}
+	seen := make(map[string]struct{})
+	unique := scopes[:0]
+	for _, scope := range scopes {
+		if _, ok := seen[scope]; ok {
+			continue
+		}
+		if !policy.IsValidScopeName(scope) {
+			api.ErrorResponse(ctx, w, c.logger,
+				api.ValidationError(api.ErrCodeInvalidField,
+					"scope names must match "+policy.ScopeNameGrammar,
+					map[string]any{"field": "scopes", "invalid": scope}), nil)
+			return nil, false
+		}
+		seen[scope] = struct{}{}
+		unique = append(unique, scope)
+	}
+	return unique, true
 }
 
 // handleListPATs handles GET /identity/tokens.
@@ -152,30 +164,15 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxPATBodyBytes)
 	var req UpdatePATScopesRequest
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
-	if len(req.Scopes) == 0 {
-		api.ErrorResponse(ctx, w, c.logger,
-			api.ValidationError(api.ErrCodeMissingField, "at least one scope is required", map[string]any{"field": "scopes"}), nil)
+	var valid bool
+	req.Scopes, valid = c.validatePATScopes(ctx, w, req.Scopes)
+	if !valid {
 		return
-	}
-	if len(req.Scopes) > maxScopesPerPAT {
-		api.ErrorResponse(ctx, w, c.logger,
-			api.ValidationError(api.ErrCodeInvalidField,
-				fmt.Sprintf("scopes must not exceed %d entries", maxScopesPerPAT),
-				map[string]any{"field": "scopes", "max": maxScopesPerPAT}), nil)
-		return
-	}
-	for _, scope := range req.Scopes {
-		if !policy.IsValidScopeName(scope) {
-			api.ErrorResponse(ctx, w, c.logger,
-				api.ValidationError(api.ErrCodeInvalidField,
-					"scope names must match "+policy.ScopeNameGrammar,
-					map[string]any{"field": "scopes", "invalid": scope}), nil)
-			return
-		}
 	}
 
 	if err := c.svc.UpdatePATScopes(ctx, claims.Kora.TenantID, claims.Subject, patID, claims, req); err != nil {

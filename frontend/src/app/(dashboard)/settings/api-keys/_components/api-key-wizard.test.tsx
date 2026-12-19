@@ -34,7 +34,7 @@ function renderWizard(availableScopes = SCOPES) {
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
 const nameInput = () => screen.getByLabelText(/^Name/);
 const expiryInput = () => screen.getByLabelText(/Expires in/);
-const pickScope = () => fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+const pickScope = () => screen.getAllByRole('checkbox').forEach((cell) => fireEvent.click(cell));
 const createButton = () => screen.getByRole('button', { name: 'Create key' });
 
 function fillName(value = 'CI key') {
@@ -155,5 +155,100 @@ describe('ApiKeyWizard', () => {
     next();
     expect(screen.getByText(/No scopes available/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+  });
+});
+
+describe('Compose key permissions', () => {
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+  const toggle = (name: RegExp) => fireEvent.click(screen.getByRole('checkbox', { name }));
+  const meta = 'connection:repo:metadata:read';
+  const issues = 'connection:repo:issues:read';
+  const pulls = 'connection:repo:pulls:read';
+  function start() {
+    const available = [issues, pulls, meta];
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={available}
+          scopeOptions={available.map((scope) => ({
+            scope,
+            requires: scope === meta ? [] : [meta],
+          }))}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+  }
+  beforeEach(() => createToken.mockReset());
+  it('locks shared requirements until the last reason is gone and submits only explicit permissions', async () => {
+    start();
+    toggle(/Read · Issues/);
+    toggle(/Read · Pulls/);
+    const metadata = () => screen.getByRole('checkbox', { name: /Read · Metadata/ });
+    expect(metadata()).toBeChecked();
+    expect(metadata()).toBeDisabled();
+    toggle(/Read · Issues/);
+    expect(metadata()).toBeDisabled();
+    toggle(/Read · Pulls/);
+    expect(metadata()).not.toBeChecked();
+    click('Undo');
+    expect(metadata()).toBeDisabled();
+    next();
+    createToken.mockResolvedValue({ ok: true, pat: PAT });
+    fireEvent.click(createButton());
+    await screen.findByText('API key created');
+    expect(createToken.mock.calls[0][0].scopes).toEqual([pulls]);
+  });
+  it('keeps a pinned requirement when its last dependent goes away', () => {
+    start();
+    toggle(/Read · Issues/);
+    click(/Why is .*metadata/);
+    toggle(/Keep independently/);
+    toggle(/Read · Issues/);
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).toBeChecked();
+  });
+  it('previews paste duplicates, rejects unknown entries and restores a filtered selection', async () => {
+    start();
+    toggle(/Read · Issues/);
+    click('Paste scopes');
+    fireEvent.change(screen.getByLabelText('Scope names'), {
+      target: { value: [issues, pulls, pulls, 'missing:read'].join(', ') },
+    });
+    expect(screen.getByText(/1 already selected/)).toHaveTextContent('1 repeated');
+    expect(screen.getByText('missing:read')).toBeInTheDocument();
+    click('Add 1 scope');
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).toBeChecked(),
+    );
+    click('View selected');
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: 'issues' } });
+    expect(screen.queryByRole('checkbox', { name: /Read · Pulls/ })).toBeNull();
+    click('View selected');
+    expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).toBeChecked();
+  });
+  it('applies both actions to 72 matching resources and creates a key with 144 scopes', async () => {
+    const targets = Array.from({ length: 72 }, (_, i) => 'worker-' + i);
+    const names = targets.flatMap((t) => [
+      'agents:types:' + t + ':read',
+      'agents:runs:' + t + ':read',
+    ]);
+    renderWizard([...names, 'agents:runs:other:read', 'agents:runs:read']);
+    fillName();
+    next();
+    fireEvent.change(screen.getByLabelText('Search permissions'), { target: { value: 'worker' } });
+    click('Apply to 72 rows');
+    toggle(/View agent · \+72/);
+    toggle(/Read runs · \+72/);
+    click('Add 144 scopes');
+    await waitFor(() => expect(screen.queryByText('Key access after applying')).toBeNull());
+    next();
+    createToken.mockResolvedValue({ ok: true, pat: PAT });
+    fireEvent.click(createButton());
+    await screen.findByText('API key created');
+    expect(createToken.mock.calls[0][0].scopes.sort()).toEqual(names.sort());
   });
 });
