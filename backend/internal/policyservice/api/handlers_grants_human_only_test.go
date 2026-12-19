@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -268,5 +269,59 @@ func TestRefuseNonHumanGrantWrite_MessageNamesSystemCaller(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "SYSTEM caller") {
 		t.Errorf("body %q does not name the SYSTEM caller", w.Body)
+	}
+}
+
+func (r *writeRecordingGrants) UpdateHumanScopes(_ context.Context, id, tenant string, expected, scopes []string) (*grants.Grant, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updated++
+	if id != r.stored.ID || tenant != r.stored.TenantID {
+		return nil, grants.ErrGrantNotFound
+	}
+	if !slices.Equal(expected, r.stored.Scopes) {
+		return nil, grants.ErrScopesChanged
+	}
+	r.stored.Scopes = scopes
+	return r.stored, nil
+}
+
+func TestUpdateGrantScopes(t *testing.T) {
+	const edit = `{"expected_scopes":["old"],"scopes":["inference:invoke"]}`
+	for _, tc := range []struct {
+		name, tenant, kind, body string
+		status                   int
+	}{
+		{"human", "t1", "HUMAN", edit, 200},
+		{"foreign", "t2", "HUMAN", edit, 404},
+		{"foreign owner hidden", "t2", "AGENT", edit, 404},
+		{"agent", "t1", "AGENT", edit, 403},
+		{"trigger", "t1", "SERVICE", edit, 403},
+		{"token", "t1", "PAT", edit, 403},
+		{"ceiling", "t1", "HUMAN", `{"expected_scopes":["old"],"scopes":["platform:roles:write"]}`, 403},
+		{"missing original", "t1", "HUMAN", `{"scopes":["inference:invoke"]}`, 400},
+		{"empty", "t1", "HUMAN", `{"expected_scopes":["old"],"scopes":[]}`, 400},
+		{"stale", "t1", "HUMAN", `{"expected_scopes":[],"scopes":["inference:invoke"]}`, 409},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &writeRecordingGrants{stored: &grants.Grant{ID: "g1", TenantID: tc.tenant, PrincipalType: grants.PrincipalType(tc.kind), PrincipalID: "p1", Scopes: []string{"old"}}}
+			svc := &Service{grantRepo: repo, vocabRepo: anyScopeVocab{}, roleRepo: fixedRoles{}, logger: logging.NewLoggerWithOutput(io.Discard), rebuild: &countingKicker{}}
+			c := &Controller{svc: svc, logger: svc.logger}
+			claims := &token.PlatformClaims{RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"}, Kora: token.KoraClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: "t1"}}
+			req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(tc.body))
+			req.SetPathValue("id", "g1")
+			w := httptest.NewRecorder()
+			c.handleUpdateGrantScopes(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+			if w.Code != tc.status {
+				t.Fatalf("got %d, want %d: %s", w.Code, tc.status, w.Body.String())
+			}
+			want := "old"
+			if tc.status == http.StatusOK {
+				want = "inference:invoke"
+			}
+			if !slices.Equal(repo.stored.Scopes, []string{want}) {
+				t.Errorf("scopes = %v", repo.stored.Scopes)
+			}
+		})
 	}
 }

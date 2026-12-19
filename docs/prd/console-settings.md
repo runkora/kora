@@ -2,7 +2,7 @@
 
 **Status:** Implemented
 **Created:** 2026-12-17
-**Last Updated:** 2026-12-17
+**Last Updated:** 2026-12-18
 **Owner:** Console
 **Stakeholders:** Agent builders, tenant administrators, auditors and inference administrators
 
@@ -39,3 +39,9 @@ Compare first clicks, wrong turns and completion in a tenant with separate acces
 ## Risks and open questions
 
 Discoverability may suffer if Settings is hidden in a menu. Check first use without prompting. Revocation still removes any limit attached to the deleted record. Review how to communicate that consequence without exposing spending details. Existing policy and budget APIs remain available. Reverting the console changes restores previous navigation without data migration.
+
+## Review round two · 18 December
+
+An access administrator can search for a person in the same paged table used for decision models. Editing a role or a direct human grant opens its creation wizard at scope selection. The administrator reviews the changes before saving. The subject stays fixed, and a change to a grant preserves its identifier, spend attribution and inference limits. A stale grant edit must fail without restoring revoked access. Resource-owned grants remain managed at the source.
+
+A reviewer can inspect all scopes from a single row in the roles, grants and profile tables. On a phone, a member can link accounts, inspect permissions and check key expiry without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.

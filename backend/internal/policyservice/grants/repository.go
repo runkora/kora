@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,6 +59,9 @@ type Grant struct {
 // ErrGrantNotFound is returned when a grant with the given ID does not exist.
 var ErrGrantNotFound = errors.New("grant not found")
 
+// ErrScopesChanged prevents a stale edit from restoring revoked scopes.
+var ErrScopesChanged = errors.New("grant scopes changed")
+
 // Repository defines the grant storage contract.
 type Repository interface {
 	// Create persists a new grant. The grant ID is generated internally.
@@ -77,6 +81,9 @@ type Repository interface {
 	// Use limit=0 for unbounded (e.g. bundle compilation).
 	// The second return value is the total count of matching rows before paging.
 	ListByTenant(ctx context.Context, tenantID string, limit, offset int) ([]*Grant, int, error)
+
+	// UpdateHumanScopes compares and replaces the scope list under the same lock as budget updates.
+	UpdateHumanScopes(ctx context.Context, id, tenantID string, expected, scopes []string) (*Grant, error)
 
 	// UpdateBudget replaces the budget assignment on a grant in place, leaving
 	// the grant ID (and therefore its spend-attribution counters) intact.
@@ -194,6 +201,37 @@ func (r *postgresRepository) ListByTenant(ctx context.Context, tenantID string, 
 	}
 	defer rows.Close()
 	return r.collectGrantsWithTotal(rows)
+}
+
+func (r *postgresRepository) UpdateHumanScopes(ctx context.Context, id, tenantID string, expected, scopes []string) (*Grant, error) {
+	var updated *Grant
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		g, err := r.scanGrant(r.pool.QueryRow(ctx,
+			`SELECT `+grantColumns+` FROM policy_grants WHERE id = $1 AND tenant_id = $2 AND principal_type = 'HUMAN' FOR UPDATE`, id, tenantID))
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(g.Scopes, expected) {
+			return ErrScopesChanged
+		}
+		updated = g
+		if slices.Equal(g.Scopes, scopes) {
+			return nil
+		}
+		encoded, err := json.Marshal(scopes)
+		if err != nil {
+			return fmt.Errorf("marshal scopes: %w", err)
+		}
+		if _, err := r.pool.Exec(ctx, `UPDATE policy_grants SET scopes = $3 WHERE id = $1 AND tenant_id = $2`, id, tenantID, encoded); err != nil {
+			return fmt.Errorf("update grant scopes: %w", err)
+		}
+		g.Scopes = scopes
+		return publish(ctx, r.pool, events.GrantUpdated, g, []string{"scopes"})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return updated, nil
 }
 
 func (r *postgresRepository) UpdateBudget(ctx context.Context, id, tenantID string, budget *BudgetAssignment) error {

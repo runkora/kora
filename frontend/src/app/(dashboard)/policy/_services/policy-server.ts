@@ -139,6 +139,18 @@ export async function deleteGrant(accessToken: string, id: string): Promise<Resu
   });
 }
 
+export async function updateGrantScopes(
+  accessToken: string,
+  id: string,
+  expectedScopes: string[],
+  scopes: string[],
+): Promise<Result<Grant>> {
+  return policyServiceFetch(`/grants/${encodeURIComponent(id)}/scopes`, accessToken, {
+    method: 'PUT',
+    body: JSON.stringify({ expected_scopes: expectedScopes, scopes }),
+  });
+}
+
 export async function updateGrantBudget(
   accessToken: string,
   id: string,

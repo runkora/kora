@@ -128,6 +128,20 @@ describe('BudgetEditModal', () => {
     expect(screen.getByText('Enter an amount above 0.')).toBeInTheDocument();
   });
 
+  it('retains the entered amount after a network error and allows retry', async () => {
+    const onSave = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValue({ ok: true });
+    renderModal('role', { limit_usd: 50, reset_cadence: 'monthly' }, onSave);
+    fireEvent.change(spendInput(), { target: { value: '80' } });
+    save();
+    expect(await screen.findByText(/Could not save the budget/)).toBeVisible();
+    expect(spendInput()).toHaveValue('80');
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  });
+
   it('saves a role budget with the shared pool', async () => {
     const onSave = renderModal('role');
     fireEvent.click(spendSwitch());

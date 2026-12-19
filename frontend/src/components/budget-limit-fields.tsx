@@ -2,8 +2,7 @@
 
 /**
  * @tier 2 — kora-domain-aware: knows the budget vocabulary (a spend limit per period, a per-run
- * limit, a shared role pool). Laid out like the agent builder's Guardrails rows. Used by: policy
- * (create grant wizard), model-gateway budgets (edit budget modal).
+ * limit, a shared role pool). Laid out like the agent builder's Guardrails rows. Used by Model Gateway budget editors.
  */
 
 import {
@@ -106,8 +105,6 @@ interface BudgetLimitRowProps {
   icon: IconName;
   title: string;
   desc: string;
-  /** Dim the row's own content while it is off, leaving its controls rendered in place. */
-  dimWhenOff?: boolean;
   error?: string | undefined;
   disabled?: boolean;
   children?: React.ReactNode;
@@ -121,7 +118,6 @@ function BudgetLimitRow({
   icon,
   title,
   desc,
-  dimWhenOff = true,
   error,
   disabled = false,
   children,
@@ -129,36 +125,38 @@ function BudgetLimitRow({
   return (
     <Card>
       <CardContent padded compact>
-        <Stack direction="horizontal" align="center" gap="cozy">
-          <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
-          <Stack grow gap="snug" disabled={dimWhenOff && !on}>
-            <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="cozy">
-              <Stack direction="horizontal" align="center" gap="cozy" grow>
-                <Icon
-                  name={icon}
-                  size="sm"
-                  color={on ? 'accent' : 'subtle'}
-                  container
-                  containerVariant={on ? 'accent' : 'surface-subtle'}
-                  label=""
-                />
-                <Stack grow gap="tight">
-                  <Text as="span" size="supporting" weight="heavy">
-                    {title}
-                  </Text>
-                  <Text size="caption" color="muted">
-                    {desc}
-                  </Text>
-                </Stack>
+        <Stack gap="cozy">
+          <Stack direction="horizontal" align="center" gap="cozy">
+            <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
+            <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
+              <Icon
+                name={icon}
+                size="sm"
+                color={on ? 'accent' : 'subtle'}
+                container
+                containerVariant={on ? 'accent' : 'surface-subtle'}
+                label=""
+              />
+              <Stack grow gap="tight">
+                <Text as="span" size="supporting" weight="heavy">
+                  {title}
+                </Text>
+                <Text size="caption" color="muted">
+                  {desc}
+                </Text>
               </Stack>
-              {children}
             </Stack>
-            {error && (
-              <Text size="caption" color="status-error" role="alert">
-                {error}
-              </Text>
-            )}
           </Stack>
+          {children && (
+            <Stack gap="snug" disabled={!on}>
+              {children}
+              {error && (
+                <Text size="caption" color="status-error" role="alert">
+                  {error}
+                </Text>
+              )}
+            </Stack>
+          )}
         </Stack>
       </CardContent>
     </Card>
@@ -203,11 +201,11 @@ export function BudgetLimitFields({
         onToggle={(on) => onChange({ spendOn: on })}
         icon="dollar-sign"
         title="Spend limit"
-        desc="Total spend cap per period"
+        desc="Maximum spend each week or month."
         error={spendError}
         disabled={disabled}
       >
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+        <Stack direction="horizontal" align="center" gap="snug" wrap>
           <Stack maxWidth="form-field-sm">
             <Input
               disabled={disabled}
@@ -251,11 +249,11 @@ export function BudgetLimitFields({
           onToggle={(on) => onChange({ perRunOn: on })}
           icon="dollar-sign"
           title="Per-run limit"
-          desc="Caps a single agent run started on this person's behalf"
+          desc="Caps a single agent run started on this person's behalf."
           error={perRunError}
           disabled={disabled}
         >
-          <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
             <Stack maxWidth="form-field-sm">
               <Input
                 disabled={disabled}
@@ -283,8 +281,7 @@ export function BudgetLimitFields({
           onToggle={(on) => onChange({ pooled: on })}
           icon="users"
           title="Shared pool"
-          desc="One pot shared between all members"
-          dimWhenOff={false}
+          desc="Share one limit across all members of this role."
           disabled={disabled}
         />
       )}

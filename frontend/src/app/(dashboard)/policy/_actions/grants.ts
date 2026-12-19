@@ -1,7 +1,12 @@
 'use server';
 
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { createGrant, deleteGrant, updateGrantBudget } from '../_services/policy-server';
+import {
+  createGrant,
+  deleteGrant,
+  updateGrantBudget,
+  updateGrantScopes,
+} from '../_services/policy-server';
 import { searchUsers } from '../../model-gateway/_services/tokens-server';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import type { BudgetAssignment, CreateGrantRequest, Grant } from '../_types/api';
@@ -18,6 +23,23 @@ export async function createGrantAction(req: CreateGrantRequest): Promise<Action
     ...req,
     tenant_id: req.tenant_id ?? session.tenantId,
   });
+}
+
+export async function updateGrantScopesAction(
+  id: string,
+  expectedScopes: string[],
+  scopes: string[],
+): Promise<ActionResult<Grant>> {
+  const session = await getSession();
+  if (!isSessionValid(session)) return { ok: false, status: 401, message: 'Unauthorized' };
+  const result = await updateGrantScopes(session.accessToken, id, expectedScopes, scopes);
+  if (!result.ok && result.status === 409) {
+    return {
+      ...result,
+      message: 'This grant changed. Refresh the page and reopen it to review the latest scopes.',
+    };
+  }
+  return result;
 }
 
 export async function updateGrantBudgetAction(

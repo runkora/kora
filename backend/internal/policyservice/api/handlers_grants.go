@@ -130,6 +130,44 @@ func (c *Controller) handleGetGrant(w http.ResponseWriter, r *http.Request) {
 	platformapi.JSON(ctx, w, c.logger, http.StatusOK, g)
 }
 
+func (c *Controller) handleUpdateGrantScopes(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	claims, ok := c.claimsFromContext(w, r)
+	if !ok || c.refuseDelegated(ctx, w) {
+		return
+	}
+	var req updateGrantScopesRequest
+	if !platformapi.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	if req.ExpectedScopes == nil || len(req.Scopes) == 0 {
+		platformapi.ErrorResponse(ctx, w, c.logger, platformapi.ValidationError(platformapi.ErrCodeMissingField, "expected_scopes and a non-empty list of scopes are required", nil), nil)
+		return
+	}
+	g, err := c.svc.GetGrant(ctx, r.PathValue("id"))
+	if err != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger, grantErrorResponse(err), err)
+		return
+	}
+	if claims.Kora.PrincipalType != token.PrincipalTypeSystem && g.TenantID != claims.Kora.TenantID {
+		platformapi.ErrorResponse(ctx, w, c.logger, grantErrorResponse(grants.ErrGrantNotFound), nil)
+		return
+	}
+	if g.PrincipalType != grants.PrincipalTypeHuman {
+		platformapi.ErrorResponse(ctx, w, c.logger, platformapi.ForbiddenError(platformapi.ErrCodeForbidden, "Only direct grants for people support scope edits.", nil), nil)
+		return
+	}
+	if !c.enforceScopeCeiling(ctx, w, claims, req.Scopes) {
+		return
+	}
+	updated, err := c.svc.UpdateGrantScopes(ctx, g.ID, g.TenantID, req.ExpectedScopes, req.Scopes)
+	if err != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger, grantErrorResponse(err), err)
+		return
+	}
+	platformapi.JSON(ctx, w, c.logger, http.StatusOK, grantWriteResponse{Grant: updated, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
+}
+
 func (c *Controller) handleUpdateGrantBudget(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 

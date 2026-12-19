@@ -28,6 +28,7 @@ import {
   ScopeChipList,
   scopeColumnFilter,
 } from '@runkora/components';
+import { useCompactTable } from '@runkora/components/use-compact-table';
 import { loadErrorMessage } from '@runkora/lib/load-error';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import type { ListPATsResult } from '@runkora/server/services/identity-server';
@@ -60,14 +61,14 @@ function ProfileHeader({
           <Text as="span" size="supporting" color="subtle">
             {email}
           </Text>
-          <Stack direction="horizontal" align="center" gap="tight">
+          <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
             <Icon name="user" size="xs" color="subtle" label="User ID" />
             <Text as="span" mono size="supporting" color="subtle">
               {principalId}
             </Text>
             <CopyButton value={principalId} label="Copy user ID" />
           </Stack>
-          <Stack direction="horizontal" align="center" gap="tight">
+          <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
             <Icon name="building" size="xs" color="subtle" label="Tenant" />
             <Text as="span" mono size="supporting" color="subtle">
               {tenantId}
@@ -157,14 +158,25 @@ function LinkNoticeBanner({
   );
 }
 
+/** Keep the table toolbar and loading states while stacking a record into one cell. */
+function compactColumn<T>(
+  id: string,
+  header: string,
+  cell: DataTableColumn<T>['cell'],
+): DataTableColumn<T> {
+  return { id, header, wrap: true, gridWidth: '1fr', cell };
+}
+
 function LinkedAccounts({
+  compact,
   accounts,
   onUnlink,
 }: {
+  compact: boolean;
   accounts: LinkedAccountsState;
   onUnlink: (link: IntegrationLink) => void;
 }) {
-  const columns: DataTableColumn<IntegrationLink>[] = [
+  const [account, link]: [DataTableColumn<IntegrationLink>, DataTableColumn<IntegrationLink>] = [
     {
       id: 'account',
       header: 'Account',
@@ -196,7 +208,14 @@ function LinkedAccounts({
       cell: (row) => {
         const waiting = accounts.starting === row.integration;
         return (
-          <Stack direction="horizontal" align="center" justify="end" gap="cozy" grow>
+          <Stack
+            direction="horizontal"
+            align="center"
+            justify={compact ? 'between' : 'end'}
+            gap="cozy"
+            grow
+            wrap
+          >
             {row.state !== 'none' && (
               <Text size="supporting" color="muted">
                 {row.state === 'linked' ? 'Linked as ' : 'Linked by email as '}
@@ -237,7 +256,18 @@ function LinkedAccounts({
   return (
     <DataTable
       data={accounts.links ?? []}
-      columns={columns}
+      columns={
+        compact
+          ? [
+              compactColumn<IntegrationLink>('account', 'Account', (row) => (
+                <Stack gap="cozy">
+                  {account.cell(row)}
+                  {link.cell(row)}
+                </Stack>
+              )),
+            ]
+          : [account, link]
+      }
       getRowKey={(row) => row.integration}
       noun="accounts"
       hideHeader
@@ -265,8 +295,11 @@ interface PermissionSource {
   scopes: string[];
 }
 
-function permissionColumns(sources: PermissionSource[]): DataTableColumn<PermissionSource>[] {
-  return [
+function permissionColumns(
+  sources: PermissionSource[],
+  compact: boolean,
+): DataTableColumn<PermissionSource>[] {
+  const [source, scopes]: [DataTableColumn<PermissionSource>, DataTableColumn<PermissionSource>] = [
     {
       id: 'source',
       header: 'Granted by',
@@ -292,12 +325,37 @@ function permissionColumns(sources: PermissionSource[]): DataTableColumn<Permiss
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '16rem',
       filter: scopeColumnFilter(sources, (row) => row.scopes),
-      cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={2} />,
+      cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={1} />,
+    },
+  ];
+  if (!compact) return [source, scopes];
+  return [
+    {
+      ...compactColumn<PermissionSource>('scopes', 'Granted by and scopes', (row) => (
+        <Stack gap="snug">
+          <Stack direction="horizontal" align="center" justify="between" gap="snug">
+            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
+              {row.name}
+            </Text>
+            <Text size="caption" color="muted">
+              {row.kind}
+            </Text>
+          </Stack>
+          {scopes.cell(row)}
+        </Stack>
+      )),
+      filter: scopes.filter,
     },
   ];
 }
 
-function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
+function Permissions({
+  explain,
+  compact,
+}: {
+  compact: boolean;
+  explain: ProfilePageProps['explain'];
+}) {
   // The session's own scopes stand in when the breakdown by role and grant cannot be read.
   const { scopes: cachedScopes } = usePermissions();
   const sources: PermissionSource[] = explain.ok
@@ -320,7 +378,7 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
   return (
     <DataTable
       data={sources}
-      columns={permissionColumns(sources)}
+      columns={permissionColumns(sources, compact)}
       getRowKey={(row) => row.key}
       noun="permission sources"
       columnToggle={false}
@@ -338,7 +396,7 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
         !explain.ok && (
           <Stack gap="comfortable">
             <TableError>{loadErrorMessage(explain.status, 'roles and grants')}</TableError>
-            {cachedScopes.length > 0 && <ScopeChipList scopes={cachedScopes} maxRows={2} />}
+            {cachedScopes.length > 0 && <ScopeChipList scopes={cachedScopes} maxRows={1} />}
           </Stack>
         )
       }
@@ -346,7 +404,11 @@ function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
   );
 }
 
-const KEY_COLUMNS: DataTableColumn<PAT>[] = [
+const [keyName, keyScopes, keyExpiry]: [
+  DataTableColumn<PAT>,
+  DataTableColumn<PAT>,
+  DataTableColumn<PAT>,
+] = [
   {
     id: 'name',
     header: 'Name',
@@ -374,7 +436,7 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
           No scopes
         </Text>
       ) : (
-        <ScopeChipList scopes={pat.scopes} maxRows={2} />
+        <ScopeChipList scopes={pat.scopes} maxRows={1} />
       ),
   },
   {
@@ -399,12 +461,32 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
   },
 ];
 
-function ApiKeys({ tokens }: { tokens: ListPATsResult }) {
+const KEY_COLUMNS = [keyName, keyScopes, keyExpiry];
+const COMPACT_KEYS: DataTableColumn<PAT>[] = [
+  {
+    ...compactColumn<PAT>('name', 'Name and scopes', (pat) => (
+      <Stack gap="snug">
+        <Stack direction="horizontal" align="center" justify="between" gap="tight" wrap>
+          {keyName.cell(pat)}
+          <Text size="caption" color={isExpired(pat.expires_at) ? 'status-error' : 'muted'}>
+            {isExpired(pat.expires_at) ? 'Expired ' : pat.expires_at ? 'Expires ' : ''}
+            {fmtExpiry(pat.expires_at)}
+          </Text>
+        </Stack>
+        {keyScopes.cell(pat)}
+      </Stack>
+    )),
+    sortable: true,
+    sortAccessor: keyName.sortAccessor,
+  },
+];
+
+function ApiKeys({ tokens, compact }: { tokens: ListPATsResult; compact: boolean }) {
   const keys = tokens.ok ? tokens.tokens : [];
   return (
     <DataTable
       data={keys}
-      columns={KEY_COLUMNS}
+      columns={compact ? COMPACT_KEYS : KEY_COLUMNS}
       getRowKey={(pat) => pat.id}
       noun="API keys"
       columnToggle={false}
@@ -439,6 +521,7 @@ export function ProfilePage({
   notice = null,
 }: ProfilePageProps) {
   const accounts = useLinkedAccounts();
+  const { ref, compact } = useCompactTable(704);
   const [unlinking, setUnlinking] = useState<IntegrationLink | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [unlinkFailed, setUnlinkFailed] = useState(false);
@@ -464,12 +547,12 @@ export function ProfilePage({
   };
 
   return (
-    <Stack gap="comfortable">
+    <Stack ref={ref} gap="comfortable" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
       <ProfileHeader name={name} email={email} principalId={principalId} tenantId={tenantId} />
       <LinkNoticeBanner notice={notice} links={accounts.links} startError={accounts.startError} />
-      <LinkedAccounts accounts={accounts} onUnlink={openUnlink} />
-      <Permissions explain={explain} />
-      <ApiKeys tokens={tokens} />
+      <LinkedAccounts compact={compact} accounts={accounts} onUnlink={openUnlink} />
+      <Permissions compact={compact} explain={explain} />
+      <ApiKeys compact={compact} tokens={tokens} />
 
       <ConfirmDialog
         open={unlinking !== null}

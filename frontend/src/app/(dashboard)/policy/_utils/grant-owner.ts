@@ -55,7 +55,7 @@ export function grantOwnerLink(
   }
 }
 
-/** Whether the grants page may delete or re-budget a grant: only a person's. */
+/** Whether the grants page may edit or delete a grant: only a person's. */
 export function isGrantEditable(grant: Pick<Grant, 'principal_type'>): boolean {
   return grant.principal_type === 'HUMAN';
 }
