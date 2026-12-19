@@ -36,6 +36,7 @@ vi.mock('./permissions-provider', async (importOriginal) => ({
 }));
 
 vi.mock('next/navigation', () => ({
+  usePathname: () => '/runs',
   useRouter: () => ({ push: pushMock }),
 }));
 

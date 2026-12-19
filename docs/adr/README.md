@@ -51,6 +51,7 @@ kora records every significant technical decision as an ADR. This index is the c
 - [Universal Gateway as Policy Enforcement Point](2026-03-05-universal-gateway-policy-enforcement.md) — `Accepted` · 2026-03-05
 - [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md) — `Accepted` · 2026-12-09
 - [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) — `Accepted` · 2026-12-09
+- [Console settings](2026-12-17-console-settings.md) — `Accepted` · 2026-12-17
 - [Policy Gateway and Authorisation Model](2026-04-14-policy-gateway-and-authorisation-model.md) — `Accepted (Amended 2026-11-08, 2026-12-09)` · 2026-04-14
 - [Dynamic Route-Scope Registration](2026-04-14-dynamic-route-scope-registration.md) — `Accepted (Amended 2026-10-01, 2026-12-09)` · 2026-04-14
 - [Frontend Policy Projection via BFF](2026-04-14-frontend-policy-projection.md) — `Accepted` · 2026-04-14
@@ -392,4 +393,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-09 | [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) | Accepted | — |
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
+| 2026-12-17 | [Console settings](2026-12-17-console-settings.md) | Proposed | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

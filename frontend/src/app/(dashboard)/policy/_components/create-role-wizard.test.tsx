@@ -33,11 +33,10 @@ const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/
 const fillName = (value = 'ml-engineer') =>
   fireEvent.change(screen.getByLabelText(/Role name/), { target: { value } });
 const pickScope = () => fireEvent.click(screen.getAllByRole('checkbox')[0]!);
-const spendSwitch = () => screen.getByRole('switch', { name: 'Spend limit' });
 const createButton = () => screen.getByRole('button', { name: 'Create role' });
 
-/** Fills a name and a scope, then lands on the budget step. */
-function toBudget() {
+/** Fills a name and a scope, then lands on review. */
+function toReview() {
   fillName();
   next();
   pickScope();
@@ -80,8 +79,7 @@ describe('CreateRoleWizard', () => {
       message: 'A role named "ml-engineer" already exists.',
     });
     const { onCreated } = renderWizard();
-    toBudget();
-    next();
+    toReview();
     fireEvent.click(createButton());
     expect(
       await screen.findByText('A role named "ml-engineer" already exists.'),
@@ -96,36 +94,16 @@ describe('CreateRoleWizard', () => {
     next();
     expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
     pickScope();
-    next(); // budget, left off
     next(); // review
+    expect(screen.queryByText(/budget|spend limit/i)).toBeNull();
     fireEvent.click(createButton());
     await waitFor(() => expect(createRoleAction).toHaveBeenCalledTimes(1));
     expect(createRoleAction).toHaveBeenCalledWith({
       role: 'ml-engineer',
       scopes: SCOPES,
-      budget: null,
     });
     expect(await screen.findByText('Role created')).toBeInTheDocument();
     expect(onCreated).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    ['per member', false],
-    ['pooled', true],
-  ])('sends a %s spend limit', async (_label, pooled) => {
-    createRoleAction.mockResolvedValue({ ok: true, data: {} });
-    renderWizard();
-    toBudget();
-    fireEvent.click(spendSwitch());
-    expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Spend limit in USD'), { target: { value: '25' } });
-    if (pooled) fireEvent.click(screen.getByRole('switch', { name: /pool/i }));
-    next();
-    fireEvent.click(createButton());
-    await waitFor(() => expect(createRoleAction).toHaveBeenCalled());
-    const budget = createRoleAction.mock.calls[0]![0].budget;
-    expect(budget.limit_usd).toBe(25);
-    expect(Boolean(budget.pooled)).toBe(pooled);
   });
 
   it('cannot choose scopes when the vocabulary failed to load', () => {
@@ -139,8 +117,7 @@ describe('CreateRoleWizard', () => {
   it('keeps the wizard on review with the server message when creation fails', async () => {
     createRoleAction.mockResolvedValue({ ok: false, status: 403, message: 'Forbidden role' });
     const { onCreated } = renderWizard();
-    toBudget();
-    next();
+    toReview();
     fireEvent.click(createButton());
     expect(await screen.findByText('Forbidden role')).toBeInTheDocument();
     expect(createButton()).toBeEnabled();
@@ -150,8 +127,7 @@ describe('CreateRoleWizard', () => {
   it('shows a retryable error when the action throws', async () => {
     createRoleAction.mockRejectedValueOnce(new Error('network down'));
     renderWizard();
-    toBudget();
-    next();
+    toReview();
     fireEvent.click(createButton());
     expect(await screen.findByText(/Could not create the role/)).toBeInTheDocument();
     expect(createButton()).toBeEnabled();
@@ -160,8 +136,7 @@ describe('CreateRoleWizard', () => {
   it('resets for another role and closes from Done', async () => {
     createRoleAction.mockResolvedValue({ ok: true, data: {} });
     const { onClose } = renderWizard();
-    toBudget();
-    next();
+    toReview();
     fireEvent.click(createButton());
     await screen.findByText('Role created');
     fireEvent.click(screen.getByRole('button', { name: /create another/i }));

@@ -20,6 +20,47 @@ createServer((req, res) => {
 
   if (url.pathname === '/health') return json(200, {});
   if (!req.headers.authorization?.startsWith('Bearer ')) return json(401, { code: 'unauthorized' });
+  // Server-side requests from the settings navigation tests.
+  if (url.pathname === '/policy/grants') {
+    const offset = Number(url.searchParams.get('offset'));
+    const limit = Number(url.searchParams.get('limit'));
+    const total = 501;
+    const grants = Array.from({ length: Math.min(limit, total - offset) }, (_, i) => ({
+      id: 'grant-' + (offset + i + 1),
+      principal_type: 'HUMAN',
+      principal_id: 'person-' + (offset + i + 1),
+      scopes: ['agents:read'],
+      tenant_id: 'test-tenant',
+      created_at: '2026-11-01T00:00:00Z',
+    }));
+    return json(200, { grants, total, offset, limit });
+  }
+  if (url.pathname === '/policy/tenant-budget') return json(200, { tenant_id: 'test-tenant' });
+  if (url.pathname === '/budgets/principals') return json(200, { period: '2026-12', data: [] });
+
+  if (url.pathname === '/policy/roles')
+    return json(200, {
+      roles: [
+        {
+          id: 'r1',
+          tenant_id: 'test-tenant',
+          role: 'release-engineer',
+          scopes: ['agents:read'],
+          budget: { limit_usd: 300, reset_cadence: 'monthly' },
+          created_at: '2026-10-01T00:00:00Z',
+        },
+      ],
+    });
+  if (url.pathname === '/policy/vocabulary') return json(200, { scopes: [] });
+  if (url.pathname === '/policy/scopes/explain')
+    return json(200, {
+      principal_type: 'HUMAN',
+      principal_id: 'user-e2e',
+      tenant_id: 'test-tenant',
+      from_roles: [],
+      from_grants: [],
+      effective_scopes: [],
+    });
   if (url.pathname === '/identity/preferences') {
     const user = req.headers.authorization;
     if (req.method !== 'PUT') return json(200, preferences.get(user) ?? {});

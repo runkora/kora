@@ -1,11 +1,11 @@
 'use client';
 
-/** @tier 3 — policy-scoped. Creates a grant for a person: user, scopes, an optional budget, then
+/** @tier 3 — policy-scoped. Creates a grant for a person: user, scopes, then
  * review. It offers no other principal type: agent, trigger and token grants are written by the
  * agent, trigger or token they belong to, and the policy-service refuses them from anyone but a
  * SYSTEM caller. */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   Button,
@@ -16,17 +16,9 @@ import {
   Wizard,
   useWizardSteps,
 } from '@runkora/hades';
-import {
-  BudgetLimitFields,
-  EMPTY_BUDGET_LIMIT_VALUES,
-  ScopeChipList,
-  ScopePicker,
-  budgetFromLimitValues,
-  budgetLimitProblem,
-  budgetLimitsAnyOn,
-} from '@runkora/components';
-import type { BudgetLimitValues, ScopeOption } from '@runkora/components';
-import { fmtUsd, plural } from '@runkora/utils';
+import { ScopeChipList, ScopePicker } from '@runkora/components';
+import type { ScopeOption } from '@runkora/components';
+import { plural } from '@runkora/utils';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import { createGrantAction } from '../_actions/grants';
 import { UserPicker } from './user-picker';
@@ -44,14 +36,12 @@ interface CreateGrantWizardProps {
 const STEPS = [
   { id: 'user', title: 'User', sub: 'Choose who the grant is for' },
   { id: 'scopes', title: 'Scopes', sub: 'Choose what they can do' },
-  { id: 'budget', title: 'Budget', sub: 'Optionally cap their spend' },
   { id: 'review', title: 'Review', sub: 'Check and create the grant' },
 ];
 
 const USER = 0;
 const SCOPES = 1;
-const BUDGET = 2;
-const REVIEW = 3;
+const REVIEW = 2;
 
 export function CreateGrantWizard({
   availableScopes,
@@ -66,34 +56,11 @@ export function CreateGrantWizard({
   const [userId, setUserId] = useState('');
   const [user, setUser] = useState<PATAttributionEntry | null>(null);
   const [scopes, setScopes] = useState<string[]>([]);
-  const [limits, setLimits] = useState<BudgetLimitValues>(EMPTY_BUDGET_LIMIT_VALUES);
-
-  // Both rows off means no budget. A row that is on needs an amount above 0.
-  const budgetAsked = budgetLimitsAnyOn(limits, 'grant');
-  const budget = useMemo(() => budgetFromLimitValues(limits, 'grant'), [limits]);
-  const budgetProblem = budgetAsked ? budgetLimitProblem(limits, 'grant') : null;
-
-  const budgetRows = [
-    ...(budget?.limit_usd
-      ? [
-          {
-            label: 'Spend limit',
-            value: `${fmtUsd(budget.limit_usd)} per ${budget.reset_cadence === 'weekly' ? 'week' : 'month'}`,
-          },
-        ]
-      : []),
-    ...(budget?.per_run_limit_usd
-      ? [{ label: 'Per-run limit', value: `${fmtUsd(budget.per_run_limit_usd)} per run` }]
-      : []),
-  ];
-  if (budgetRows.length === 0) budgetRows.push({ label: 'Budget', value: 'No budget' });
-
   const userName = user ? user.display_name || user.email : userId;
 
   const hints: (string | undefined)[] = [
     userId ? undefined : 'Choose a user before you continue.',
     scopes.length === 0 ? 'Choose at least one scope before you continue.' : undefined,
-    budgetProblem ?? undefined,
     undefined,
   ];
   const steps = useWizardSteps({
@@ -112,7 +79,6 @@ export function CreateGrantWizard({
         principal_type: 'HUMAN',
         principal_id: userId,
         scopes,
-        budget,
       });
       if (!result.ok) {
         setSubmitError(result.message);
@@ -126,14 +92,13 @@ export function CreateGrantWizard({
     } finally {
       setSubmitting(false);
     }
-  }, [userId, scopes, budget, onCreated]);
+  }, [userId, scopes, onCreated]);
 
   const createAnother = () => {
     steps.reset();
     setUserId('');
     setUser(null);
     setScopes([]);
-    setLimits(EMPTY_BUDGET_LIMIT_VALUES);
     setSubmitError(null);
     setCreated(false);
   };
@@ -171,20 +136,6 @@ export function CreateGrantWizard({
             />
           </SectionHeading>
         );
-      case BUDGET:
-        return (
-          <SectionHeading
-            icon="dollar-sign"
-            title="Budget"
-            description="Optional. Turn on a limit to cap what this grant can spend. With none on, the grant has no budget."
-          >
-            <BudgetLimitFields
-              mode="grant"
-              values={limits}
-              onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
-            />
-          </SectionHeading>
-        );
       default:
         return (
           <SectionHeading
@@ -216,12 +167,6 @@ export function CreateGrantWizard({
                   <ScopeChipList scopes={scopes} max={8} />
                 </Stack>
               </Wizard.ReviewCard>
-              <Wizard.ReviewCard
-                icon="dollar-sign"
-                title="Budget"
-                onEdit={() => steps.goTo(BUDGET)}
-                rows={budgetRows}
-              />
             </Wizard.ReviewStep>
           </SectionHeading>
         );

@@ -80,7 +80,7 @@ export function VocabularyTab({ initialScopes, initialError }: VocabularyTabProp
   return (
     <Stack gap="comfortable">
       <Stack gap="none">
-        <Heading variant="title">Vocabulary</Heading>
+        <Heading variant="title">Scope reference</Heading>
         <Text size="supporting" color="muted">
           Registered scope strings that grants and roles can reference.
         </Text>

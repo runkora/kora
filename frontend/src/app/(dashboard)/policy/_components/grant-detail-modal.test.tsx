@@ -67,15 +67,15 @@ describe('GrantDetailModal', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('says so when there is no budget', () => {
+  it('keeps inference limits out of the access review', () => {
     render(
       <GrantDetailModal
-        grant={{ ...grant, budget: null }}
+        grant={grant}
         identity={{ primary: 'ci-failure-investigator', rawId: agentId }}
         onClose={vi.fn()}
       />,
     );
-    expect(screen.getByText('No budget.')).toBeInTheDocument();
+    expect(screen.queryByText(/budget|200\.00/i)).toBeNull();
   });
 
   it('shows the email as the subtitle for a person', () => {

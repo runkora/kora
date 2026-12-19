@@ -62,7 +62,7 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 		})
 
 	addTool(srv, "policy.grants.set_budget",
-		"Set or remove the spend budget on a grant. Scopes on a grant are immutable; only the budget is mutable. "+
+		"Set or remove the spend budget on a grant. This tool leaves scopes unchanged. "+
 			"Omit budget to remove it. A grant whose principal is not HUMAN (AGENT, SERVICE, PAT) can only be "+
 			"changed by a SYSTEM caller; this tool returns 403 for it.",
 		func(ctx context.Context, a setBudgetArgs) (*sdk.CallToolResult, error) {
@@ -102,7 +102,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *korajson.Client) {
 
 	addTool(srv, "policy.roles.upsert",
 		"Create or update a role bundling a set of scopes. Like grants, you can only bundle scopes you hold "+
-			"yourself (call policy.scopes).",
+			"yourself (call policy.scopes). Omitting budget keeps the current limit. To clear it, send "+
+			"a null budget to PATCH /api/v1/policy/roles/{role}/budget.",
 		func(ctx context.Context, a upsertRoleArgs) (*sdk.CallToolResult, error) {
 			if a.Role == "" || len(a.Scopes) == 0 {
 				return toolError(errors.New("role and scopes are required")), nil

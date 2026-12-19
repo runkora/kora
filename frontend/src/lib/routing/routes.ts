@@ -127,6 +127,7 @@ export const APP_ROUTES = {
 
   // ── Policy ───────────────────────────────────────────────────────────────
   policy: {
+    root: '/policy',
     overview: '/policy/overview',
     grants: '/policy/grants',
     roles: '/policy/roles',

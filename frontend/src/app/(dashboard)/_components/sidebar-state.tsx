@@ -2,6 +2,8 @@
 
 /** @tier 3 — dashboard-scoped. Manages mobile sidebar open/close state for the dashboard shell. */
 
+import { APP_ROUTES, isSafeRedirectPath } from '@runkora/lib/routing';
+import { inSettings } from '../_utils';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 
 /** Tailwind `md` breakpoint — the sidebar becomes a fixed rail at and above this. */
@@ -10,6 +12,8 @@ const MD_BREAKPOINT = '(min-width: 768px)';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface SidebarStateContextValue {
+  returnTo: string;
+  rememberLocation: () => void;
   isOpen: boolean;
   open: () => void;
   close: () => void;
@@ -19,6 +23,8 @@ interface SidebarStateContextValue {
 // ── Context ───────────────────────────────────────────────────────────────────
 
 const SidebarStateContext = createContext<SidebarStateContextValue>({
+  returnTo: APP_ROUTES.runs,
+  rememberLocation: () => {},
   isOpen: false,
   open: () => {},
   close: () => {},
@@ -29,6 +35,15 @@ const SidebarStateContext = createContext<SidebarStateContextValue>({
 
 export function SidebarStateProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
+
+  // Capture the live URL at entry, including filters set via history.replaceState.
+  // Keep it in this layout only. Direct visits and tenant switches start fresh.
+  const [returnTo, setReturnTo] = useState<string>(APP_ROUTES.runs);
+  const rememberLocation = useCallback(() => {
+    const { pathname, search, hash } = window.location;
+    const path = pathname + search + hash;
+    if (!inSettings(pathname) && isSafeRedirectPath(path)) setReturnTo(path);
+  }, []);
 
   const open = useCallback(() => setIsOpen(true), []);
   const close = useCallback(() => setIsOpen(false), []);
@@ -51,7 +66,9 @@ export function SidebarStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <SidebarStateContext.Provider value={{ isOpen, open, close, toggle }}>
+    <SidebarStateContext.Provider
+      value={{ isOpen, open, close, toggle, returnTo, rememberLocation }}
+    >
       {children}
     </SidebarStateContext.Provider>
   );

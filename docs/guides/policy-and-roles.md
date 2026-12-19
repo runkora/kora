@@ -156,7 +156,7 @@ The `scopes` list replaces the role's scopes in full. Every scope must be in the
 
 **Change a Role's Budget:**
 
-A `PUT` that keeps the stored budget needs only `platform:roles:write`. A `PUT` that sets, changes, or clears it also needs `platform:budgets:write`. To change only the budget, use the budget endpoint:
+Omitting `budget` in a role `PUT` preserves the stored limit. A scope edit needs `platform:roles:write`. Supplying a new or changed budget also requires `platform:budgets:write`. Use the budget endpoint to change only the limit or to clear it.
 
 ```
 PATCH /api/v1/policy/roles/engineer/budget
@@ -164,7 +164,7 @@ PATCH /api/v1/policy/roles/engineer/budget
 { "budget": { "limit_usd": 50, "reset_cadence": "monthly" } }
 ```
 
-A `null` budget clears it, and reserved roles carry no budget.
+Only the budget PATCH clears a limit. Send `{"budget": null}` to remove it. Reserved roles carry no budget.
 
 **Read and Delete Roles:**
 

@@ -50,6 +50,19 @@ const renderProvider = () => renderHook(() => useSidebarState(), { wrapper: Side
 // ── Tests ───────────────────────────────────────────────────────────────────────
 
 describe('SidebarStateProvider / useSidebarState', () => {
+  it('keeps the filtered destination while moving between settings pages', () => {
+    const { result } = renderProvider();
+    const before = window.location.href;
+    try {
+      window.history.replaceState(null, '', '/runs?status=failed#latest');
+      act(() => result.current.rememberLocation());
+      window.history.replaceState(null, '', '/policy/roles');
+      act(() => result.current.rememberLocation());
+      expect(result.current.returnTo).toBe('/runs?status=failed#latest');
+    } finally {
+      window.history.replaceState(null, '', before);
+    }
+  });
   let originalMatchMedia: typeof window.matchMedia;
 
   beforeEach(() => {

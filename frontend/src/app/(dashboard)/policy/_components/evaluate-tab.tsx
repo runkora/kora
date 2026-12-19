@@ -2,8 +2,8 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import {
-  Callout,
   Alert,
+  Callout,
   Badge,
   Button,
   Card,
@@ -32,6 +32,8 @@ interface EvaluateTabProps {
   availableScopes: string[];
   availableRoles: string[];
   initialError: string | null;
+  rolesError?: string;
+  scopesError?: string;
 }
 
 function parseScope(scope: string): { resourceType: string; path: string[]; action: string } {
@@ -49,6 +51,8 @@ export function EvaluateTab({
   availableScopes,
   availableRoles,
   initialError,
+  rolesError,
+  scopesError,
 }: EvaluateTabProps) {
   // ── Lookup state ────────────────────────────────────────────────────────────
   const [lookupType, setLookupType] = useState<PrincipalType>(
@@ -58,6 +62,13 @@ export function EvaluateTab({
   const [explain, setExplain] = useState(initialExplain);
   const [lookupError, setLookupError] = useState(initialError);
   const [lookupLoading, setLookupLoading] = useState(false);
+
+  // Only the caller's own explanation can include their live OIDC roles.
+  const ownSession =
+    explain &&
+    initialExplain &&
+    explain.principal_type === initialExplain.principal_type &&
+    explain.principal_id === initialExplain.principal_id;
 
   // ── Simulate state ──────────────────────────────────────────────────────────
   const [simPrincipalType, setSimPrincipalTypeRaw] = useState<PrincipalType>('AGENT');
@@ -156,32 +167,11 @@ export function EvaluateTab({
   return (
     <Stack gap="comfortable">
       <Stack gap="none">
-        <Heading variant="title">Evaluate</Heading>
+        <Heading variant="title">Check access</Heading>
         <Text size="supporting" color="muted">
-          Inspect effective scopes and test policy decisions.
+          Look up permissions or simulate a scope check without changing access.
         </Text>
       </Stack>
-
-      {/* Info box */}
-      <Callout>
-        <Stack gap="tight">
-          <Text size="caption" color="muted">
-            Uses the same OPA evaluation path as live enforcement.
-          </Text>
-          <Text size="caption" color="muted">
-            <Text as="span" size="caption" color="foreground" weight="emphasis">
-              Scope lookup
-            </Text>{' '}
-            shows the full permission set for a principal (your own session is pre-loaded).
-          </Text>
-          <Text size="caption" color="muted">
-            <Text as="span" size="caption" color="foreground" weight="emphasis">
-              Policy check
-            </Text>{' '}
-            dry-runs a specific operation against a principal with a chosen role.
-          </Text>
-        </Stack>
-      </Callout>
 
       {/* ── Scope Lookup ───────────────────────────────────────────────────────── */}
       <Card column>
@@ -191,9 +181,8 @@ export function EvaluateTab({
         <CardContent>
           <Stack gap="comfortable">
             <Text size="caption" color="muted">
-              Shows the effective scope set for a principal: the union of scopes from OIDC role
-              mappings and direct grants. Your own session is loaded by default. For other
-              principals, only grant-based scopes are shown (OIDC roles require their session).
+              Your session includes direct grants and roles. For anyone else, copy the principal ID
+              from Direct grants. Only their direct grants are available here.
             </Text>
             <Stack direction="horizontal" align="end" gap="snug" wrap>
               <Stack gap="tight" minWidth="form-field-sm">
@@ -202,7 +191,12 @@ export function EvaluateTab({
                 </Text>
                 <NativeSelect
                   value={lookupType}
-                  onChange={(e) => setLookupType(e.target.value as PrincipalType)}
+                  onChange={(e) => {
+                    setLookupType(e.target.value as PrincipalType);
+                    setExplain(null);
+                    setLookupError(null);
+                  }}
+                  disabled={lookupLoading}
                   aria-label="Principal type"
                 >
                   <option value="AGENT">{principalLabel('AGENT')}</option>
@@ -216,14 +210,20 @@ export function EvaluateTab({
                 </Text>
                 <Input
                   id="scope-lookup-id"
+                  aria-label="Principal ID to look up"
                   type="text"
-                  placeholder="e.g. agent-uuid or user@example.com"
+                  placeholder="Principal ID from Direct grants"
                   value={lookupId}
-                  onChange={(e) => setLookupId(e.target.value)}
+                  onChange={(e) => {
+                    setLookupId(e.target.value);
+                    setExplain(null);
+                    setLookupError(null);
+                  }}
+                  disabled={lookupLoading}
                   compact
                 />
               </Stack>
-              <Button size="sm" onClick={handleLookup} disabled={lookupLoading || !lookupId}>
+              <Button size="sm" onClick={handleLookup} disabled={lookupLoading || !lookupId.trim()}>
                 {lookupLoading ? 'Looking up...' : 'Look up'}
               </Button>
             </Stack>
@@ -308,7 +308,8 @@ export function EvaluateTab({
 
                 <Stack gap="snug">
                   <Text size="caption" weight="emphasis" color="subtle">
-                    Effective scope set ({explain.effective_scopes.length})
+                    {ownSession ? 'Your effective scopes' : 'Directly granted scopes'} (
+                    {explain.effective_scopes.length})
                   </Text>
                   {explain.effective_scopes.length === 0 ? (
                     <Card>
@@ -316,7 +317,9 @@ export function EvaluateTab({
                         <Stack gap="snug" align="center" paddingBlock="spacious">
                           <Icon name="shield-off" size="md" color="subtle" />
                           <Text size="caption" color="muted">
-                            No effective scopes: this principal has no permissions.
+                            {ownSession
+                              ? 'No scopes found for your session.'
+                              : 'No direct grants found for this ID. Role access is unknown.'}
                           </Text>
                         </Stack>
                       </CardContent>
@@ -343,9 +346,8 @@ export function EvaluateTab({
         <CardContent>
           <Stack gap="comfortable">
             <Text size="caption" color="muted">
-              Dry-run a policy decision. Select a principal, assign them a role, and check whether a
-              specific scope would be allowed. The check evaluates against the role&apos;s scope
-              mappings plus any direct grants for the principal.
+              Test a scope with an optional assumed role. The result cannot confirm role membership
+              or explain a past run. Delegated runs also depend on the person who started them.
             </Text>
 
             {/* Principal row */}
@@ -356,6 +358,7 @@ export function EvaluateTab({
                 </Text>
                 <NativeSelect
                   value={simPrincipalType}
+                  disabled={simLoading}
                   onChange={(e) => setSimPrincipalType(e.target.value as PrincipalType)}
                   aria-label="Principal type"
                 >
@@ -370,15 +373,23 @@ export function EvaluateTab({
                 </Text>
                 <Input
                   id="sim-principal-id"
+                  aria-label="Principal ID to simulate"
                   type="text"
-                  placeholder="e.g. agent-uuid or user@example.com"
+                  placeholder="Principal ID from Direct grants"
                   value={simPrincipalId}
+                  disabled={simLoading}
                   onChange={(e) => setSimPrincipalId(e.target.value)}
                   compact
                 />
               </Stack>
             </Stack>
 
+            {rolesError && (
+              <Text size="caption" color="muted">
+                {rolesError} You can still check a scope without assuming a role.
+              </Text>
+            )}
+            {scopesError && <Alert variant="error">{scopesError}</Alert>}
             {/* Role + scope row */}
             <Stack direction="horizontal" align="end" gap="snug" wrap>
               <Stack gap="tight" grow minWidth="form-field-sm">
@@ -392,10 +403,11 @@ export function EvaluateTab({
                 </Stack>
                 <NativeSelect
                   value={simRole}
+                  disabled={simLoading || !!rolesError}
                   onChange={(e) => setSimRole(e.target.value)}
                   aria-label="Role"
                 >
-                  <option value="">No role (grants only)</option>
+                  <option value="">No assumed role</option>
                   {availableRoles.map((r) => (
                     <option key={r} value={r}>
                       {r}
@@ -409,6 +421,7 @@ export function EvaluateTab({
                 </Text>
                 <NativeSelect
                   value={simScope}
+                  disabled={simLoading || !!scopesError}
                   onChange={(e) => setSimScope(e.target.value)}
                   aria-label="Scope to check"
                   mono
@@ -428,7 +441,7 @@ export function EvaluateTab({
               <Button
                 size="sm"
                 onClick={handleSimulate}
-                disabled={simLoading || !simPrincipalId || !simScope}
+                disabled={simLoading || !simPrincipalId.trim() || !simScope}
               >
                 {simLoading ? 'Checking...' : 'Run check'}
               </Button>

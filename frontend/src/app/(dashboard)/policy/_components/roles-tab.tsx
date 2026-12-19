@@ -7,7 +7,6 @@ import {
   Alert,
   Badge,
   Button,
-  ButtonGroup,
   Card,
   CardContent,
   CardFooter,
@@ -22,8 +21,6 @@ import {
   ModalHeader,
   Stack,
   Text,
-  Toggle,
-  ToggleRow,
   PageSectionHeader,
   EmptyState,
   ConfirmDialog,
@@ -36,7 +33,7 @@ import { upsertRoleAction, deleteRoleAction } from '../_actions/roles';
 import { CreateRoleWizard } from './create-role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@runkora/utils';
+import { fmtDate } from '@runkora/utils';
 import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
 import { ScopePicker } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
@@ -129,7 +126,7 @@ export function RolesTab({
       {/* Header */}
       <PageSectionHeader
         title="Roles"
-        description="Map OIDC role names to platform scopes."
+        description="Choose what people can do through roles assigned by your identity provider."
         action={createButton}
       />
 
@@ -209,7 +206,7 @@ export function RolesTab({
         title="Delete Role"
         description={
           deleteCandidate
-            ? `Remove the role "${deleteCandidate.role}" and all its scope mappings? This action cannot be undone.`
+            ? `Remove the role "${deleteCandidate.role}" and all its scope mappings? ${deleteCandidate.budget ? 'This also removes the attached inference limit. ' : ''}This action cannot be undone.`
             : ''
         }
         confirmLabel="Delete"
@@ -306,13 +303,6 @@ function RoleCardGrid({
                 <Text size="caption" color="subtle">
                   {scopes.length} {scopes.length === 1 ? 'scope' : 'scopes'}
                 </Text>
-                {role.budget && (
-                  <Text size="caption" color="muted">
-                    {fmtUsd(role.budget.limit_usd ?? 0)}
-                    {fmtWindowSuffix(role.budget.reset_cadence)}
-                    {role.budget.pooled ? ' · pool' : ''}
-                  </Text>
-                )}
               </Stack>
               {!isReserved && (
                 <Stack direction="horizontal" align="center" gap="snug">
@@ -409,24 +399,6 @@ function RoleTable({
         wrap: true,
         filter: scopeColumnFilter(roles, (r) => r.scopes ?? []),
         cell: (r) => <ScopeChipList scopes={r.scopes ?? []} maxRows={2} />,
-      },
-      {
-        id: 'budget',
-        header: 'Budget',
-        gridWidth: '8rem',
-        minWidth: '6rem',
-        cell: (r) =>
-          r.budget ? (
-            <Text size="caption" color="muted">
-              {fmtUsd(r.budget.limit_usd ?? 0)}
-              {fmtWindowSuffix(r.budget.reset_cadence)}
-              {r.budget.pooled ? ' · pool' : ''}
-            </Text>
-          ) : (
-            <Text size="caption" color="subtle">
-              —
-            </Text>
-          ),
       },
       {
         id: 'created',
@@ -532,12 +504,6 @@ function EditRoleModal({
   // Initialized from props; component is keyed so it remounts for each edit.
   const [roleName, setRoleName] = useState(editingRole.role);
   const [selectedScopes, setSelectedScopes] = useState<string[]>([...(editingRole.scopes ?? [])]);
-  const [budgetEnabled, setBudgetEnabled] = useState(!!editingRole.budget);
-  const [limitUSD, setLimitUSD] = useState(
-    editingRole.budget?.limit_usd ? String(editingRole.budget.limit_usd) : '',
-  );
-  const [cadence, setCadence] = useState(editingRole.budget?.reset_cadence ?? 'monthly');
-  const [pooled, setPooled] = useState(editingRole.budget?.pooled ?? false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -545,14 +511,9 @@ function EditRoleModal({
     if (!roleName || selectedScopes.length === 0) return;
     setSubmitting(true);
     setSubmitError(null);
-    const budget =
-      budgetEnabled && limitUSD
-        ? { limit_usd: parseFloat(limitUSD), reset_cadence: cadence, pooled }
-        : null;
     const result = await upsertRoleAction({
       role: roleName,
       scopes: selectedScopes,
-      budget,
     });
     if (result.ok) {
       onSaved();
@@ -560,7 +521,7 @@ function EditRoleModal({
       setSubmitError(result.message);
     }
     setSubmitting(false);
-  }, [roleName, selectedScopes, budgetEnabled, limitUSD, cadence, pooled, onSaved]);
+  }, [roleName, selectedScopes, onSaved]);
 
   return (
     <Modal open onClose={onClose} size="lg">
@@ -595,78 +556,6 @@ function EditRoleModal({
               selected={selectedScopes}
               onChange={setSelectedScopes}
             />
-          </Stack>
-
-          {/* Budget */}
-          <Stack gap="snug">
-            <ToggleRow
-              label="Budget"
-              description="Spend ceiling on this role"
-              htmlFor="role-budget-toggle"
-              control={
-                <Toggle
-                  id="role-budget-toggle"
-                  checked={budgetEnabled}
-                  onChange={setBudgetEnabled}
-                />
-              }
-            />
-            {budgetEnabled && (
-              <Stack gap="snug">
-                <Stack direction="horizontal" align="center" gap="snug">
-                  <Input
-                    type="number"
-                    placeholder="e.g. 50"
-                    startAdornment="$"
-                    value={limitUSD}
-                    onChange={(e) => setLimitUSD(e.target.value)}
-                  />
-                  <ButtonGroup>
-                    <Button
-                      variant="outline-muted"
-                      size="sm"
-                      selected={cadence === 'weekly'}
-                      onClick={() => setCadence('weekly')}
-                    >
-                      Weekly
-                    </Button>
-                    <Button
-                      variant="outline-muted"
-                      size="sm"
-                      selected={cadence === 'monthly'}
-                      onClick={() => setCadence('monthly')}
-                    >
-                      Monthly
-                    </Button>
-                  </ButtonGroup>
-                </Stack>
-                <Stack direction="horizontal" align="center" justify="between" gap="snug">
-                  <Text size="caption" color="muted">
-                    {pooled
-                      ? 'Pooled: one shared pot for all members.'
-                      : 'Per member: each principal with this role gets this limit.'}
-                  </Text>
-                  <ButtonGroup>
-                    <Button
-                      variant="outline-muted"
-                      size="sm"
-                      selected={!pooled}
-                      onClick={() => setPooled(false)}
-                    >
-                      Per member
-                    </Button>
-                    <Button
-                      variant="outline-muted"
-                      size="sm"
-                      selected={pooled}
-                      onClick={() => setPooled(true)}
-                    >
-                      Pooled
-                    </Button>
-                  </ButtonGroup>
-                </Stack>
-              </Stack>
-            )}
           </Stack>
 
           {submitError && (

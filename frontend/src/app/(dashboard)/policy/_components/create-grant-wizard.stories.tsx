@@ -3,7 +3,7 @@ import { CreateGrantWizard } from './create-grant-wizard';
 import { AVAILABLE_SCOPES } from './policy-mock-data';
 
 /**
- * The human-only create wizard: user, scopes, an optional budget, review, then a confirmation. It
+ * The human-only create wizard: user, scopes, review, then a confirmation. It
  * offers no other principal type.
  */
 const meta: Meta<typeof CreateGrantWizard> = {
