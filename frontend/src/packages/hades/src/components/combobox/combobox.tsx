@@ -64,7 +64,7 @@ const ComboboxInput = React.forwardRef<
     className={cn(
       'flex h-10 w-full border-b border-border-subtle bg-transparent px-2.5 text-base text-foreground md:text-sm',
       'placeholder:text-subtle',
-      'focus:border-accent focus:outline-none',
+      'focus:border-b-2 focus:border-accent focus:outline-none forced-colors:focus:outline-2 forced-colors:focus:-outline-offset-2',
     )}
     {...props}
   />

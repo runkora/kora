@@ -3,7 +3,7 @@
 /** @tier 1 — A single choice, with the committed value independent of keyboard focus. */
 import * as React from 'react';
 import { cva } from 'class-variance-authority';
-import { cn } from '../../utils';
+import { cn, revealListItem } from '../../utils';
 import { useFormField } from '../form-field';
 import { Icon, type IconName } from '../icon';
 import { InlineToken } from '../inline-token';
@@ -125,6 +125,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
     const selected = options.find((o) => o.value === value);
     if (disabled && open) setOpen(false);
     const label = selected?.label ?? (inline ? placeholder : value || placeholder);
+    const fieldLabel = labels['aria-label'] ?? field?.label;
     const invalid = hasError ?? field?.hasError;
     const description = React.useId();
     const search = searchPlaceholder || (options.length >= 8 ? 'Search options…' : undefined);
@@ -176,7 +177,8 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
         <PopoverContent
           variant="select"
           collisionPadding={12}
-          aria-label={labels['aria-label'] || 'Choose an option'}
+          aria-label={fieldLabel || 'Choose an option'}
+          aria-labelledby={labels['aria-labelledby']}
           align={variant === 'borderless' ? 'end' : 'start'}
           className={cn(
             'group/select max-w-[calc(100vw-1.5rem)] min-w-0',
@@ -200,7 +202,7 @@ export const Select = React.forwardRef<HTMLButtonElement, SelectProps>(
             value={value}
             mono={mono}
             searchPlaceholder={search}
-            aria-label={labels['aria-label']}
+            aria-label={fieldLabel}
             onValueChange={(next) => {
               setOpen(false);
               if (!disabled && next !== value) onValueChange(next);
@@ -246,12 +248,7 @@ function Options({
     setCursor(o.value);
     const item = document.getElementById(listId + '-' + filtered.indexOf(o));
     if (!search) item?.focus({ preventScroll: true });
-    if (item && list.current) {
-      const panel = list.current;
-      if (item.offsetTop < panel.scrollTop) panel.scrollTop = item.offsetTop;
-      else if (item.offsetTop + item.offsetHeight > panel.scrollTop + panel.clientHeight)
-        panel.scrollTop = item.offsetTop + item.offsetHeight - panel.clientHeight;
-    }
+    revealListItem(list.current, item);
   };
   React.useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -266,22 +263,32 @@ function Options({
   function keyboard(e: React.KeyboardEvent) {
     if (e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
     const index = active ? enabled.indexOf(active) : -1;
+    const now = Date.now();
+    const previous = now - prefix.current.time < 600 ? prefix.current.text : '';
     let next: SelectOption | undefined;
     if (e.key === 'ArrowDown') next = enabled[index + 1] ?? enabled[0];
     else if (e.key === 'ArrowUp') next = enabled[index - 1] ?? enabled.at(-1);
     else if (!search && e.key === 'Home') next = enabled[0];
     else if (!search && e.key === 'End') next = enabled.at(-1);
-    else if (e.key === 'Enter' || (!search && e.key === ' ')) {
+    else if (e.key === 'Enter' || (!search && e.key === ' ' && !previous)) {
       e.preventDefault();
       if (active) onValueChange(active.value);
       return;
     } else if (!search && e.key.length === 1) {
-      const now = Date.now();
-      const text =
-        (now - prefix.current.time < 600 ? prefix.current.text : '') + e.key.toLowerCase();
+      // Repeating one letter cycles through its matches. A space after a
+      // prefix belongs to the name being typed, as in "No egress".
+      const key = e.key.toLowerCase();
+      const cycling = previous === key;
+      const text = cycling ? key : previous + key;
       prefix.current = { text, time: now };
-      next = enabled.find((o) => o.label.toLowerCase().startsWith(text));
+      const matches = (o: SelectOption) => o.label.toLowerCase().startsWith(text);
+      next =
+        (cycling ? enabled.slice(index + 1).find(matches) : undefined) ?? enabled.find(matches);
+      e.preventDefault();
+      if (next) move(next);
+      return;
     } else return;
+    prefix.current.text = '';
     e.preventDefault();
     if (next) move(next);
   }
@@ -289,7 +296,7 @@ function Options({
   return (
     <div onKeyDown={keyboard}>
       {search && (
-        <div className="mb-1 flex items-center gap-2 border-b border-border-subtle px-2.5 pb-1 focus-within:border-accent">
+        <div className="mb-1 flex items-center gap-2 border-b border-border-subtle px-2.5 pb-1 focus-within:border-accent focus-within:border-b-2">
           <Icon name="search" size="sm" color="muted" label="" />
           <input
             type="text"
@@ -302,7 +309,7 @@ function Options({
             autoComplete="off"
             value={query}
             placeholder={search}
-            className="h-9 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted md:text-sm"
+            className="h-9 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none forced-colors:focus:outline-2 forced-colors:focus:-outline-offset-2 placeholder:text-muted md:text-sm"
             onChange={(e) => {
               setQuery(e.target.value);
               setCursor(undefined);
@@ -344,6 +351,9 @@ function Options({
                 aria-selected={value === o.value}
                 aria-disabled={o.disabled}
                 aria-label={o.group ? o.label + ', ' + o.group : undefined}
+                aria-describedby={
+                  o.group && o.description ? listId + '-detail-' + index : undefined
+                }
                 data-active={active === o}
                 tabIndex={!search && active === o ? 0 : -1}
                 className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-sm px-2.5 py-1.5 text-left text-sm text-foreground outline-none data-[active=true]:bg-accent-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:min-h-9 forced-colors:data-[active=true]:outline"
@@ -376,7 +386,9 @@ function Options({
                     {o.label}
                   </span>
                   {o.description && (
-                    <span className="block text-xs text-muted">{o.description}</span>
+                    <span id={listId + '-detail-' + index} className="block text-xs text-muted">
+                      {o.description}
+                    </span>
                   )}
                 </span>
                 {value === o.value && <Icon name="check" color="accent" size="sm" label="" />}

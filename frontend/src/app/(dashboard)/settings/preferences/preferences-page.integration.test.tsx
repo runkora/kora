@@ -57,3 +57,23 @@ it('resets only saved columns after confirmation', async () => {
     },
   ]);
 });
+
+it('shows the saved city, offers UTC once and searches nested zone names', async () => {
+  const initialPreferences = mergeWithDefaults({
+    display: { timeZone: 'America/Argentina/Buenos_Aires' },
+  });
+  renderWithProviders(
+    <PreferencesProvider initialPreferences={initialPreferences}>
+      <PreferencesPage />
+    </PreferencesProvider>,
+  );
+  const zone = screen.getByLabelText('Time zone');
+  expect(zone).toHaveTextContent('Buenos Aires');
+  await userEvent.click(zone);
+  expect(screen.getAllByRole('option', { name: 'UTC' })).toHaveLength(1);
+  await userEvent.type(screen.getByRole('combobox'), 'Buenos');
+  const match = screen.getByRole('option');
+  expect(match).toHaveTextContent('Buenos Aires');
+  expect(match).toHaveTextContent('America / Argentina');
+  expect(match).toHaveAttribute('aria-selected', 'true');
+}, 12000);

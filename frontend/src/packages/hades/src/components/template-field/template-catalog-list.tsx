@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { cn } from '../../utils';
+import { cn, revealListItem } from '../../utils';
 import { Icon } from '../icon';
 import { Input } from '../input';
 import { SectionLabel } from '../section-label';
@@ -105,13 +105,7 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
     const results = React.useRef<HTMLDivElement>(null);
     const activeRow = React.useRef<HTMLButtonElement>(null);
     React.useEffect(() => {
-      // Keep keyboard navigation inside the list, even in a scrollable wizard.
-      const list = results.current;
-      const row = activeRow.current;
-      if (!list || !row) return;
-      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
-      else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
-        list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+      revealListItem(results.current, activeRow.current);
     }, [active, query]);
 
     // Keep the active row inside the (possibly shrunken) result set.
