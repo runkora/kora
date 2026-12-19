@@ -119,6 +119,42 @@ test('members manage personal keys outside Profile and can still use a gateway b
   await expect(page.getByRole('button', { name: 'Create key' })).toBeEnabled();
 });
 
+test('a required permission stays centered under its column when the lock appears', async ({
+  page,
+}) => {
+  await session(page, [], 'key-dependencies');
+  await page.goto('/settings/api-keys');
+  await page.getByRole('button', { name: 'Create key' }).click();
+  await page.getByLabel(/^Name/).fill('issues-reader');
+  await page.getByRole('button', { name: /continue/i }).click();
+  await page.getByRole('checkbox', { name: 'Read · Issues' }).press('Space');
+  const required = page.getByRole('checkbox', { name: /Read · Metadata/ });
+  await expect(required).toBeChecked();
+  await expect(required).toBeDisabled();
+  const table = page.getByRole('table', { name: /permissions/ });
+  const lock = page.getByRole('button', { name: /Why is .*metadata.* required/ });
+  // Hades hides the native input. Measure the painted checkbox inside its label.
+  const centers = () =>
+    table.locator('input[type=checkbox]').evaluateAll((inputs) =>
+      inputs.map((input) => {
+        const box = input.closest('label')!.getBoundingClientRect();
+        return box.left + box.width / 2;
+      }),
+    );
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(lock).toBeVisible();
+    await expect
+      .poll(async () => {
+        const xs = await centers();
+        return xs.length === 3 && Math.max(...xs) - Math.min(...xs) < 0.5;
+      })
+      .toBe(true);
+  }
+  await lock.click();
+  await expect(page.getByText('Required by', { exact: true })).toBeVisible();
+});
+
 test('a setup link keeps the console return location', async ({ page }) => {
   await session(page, ['inference:invoke']);
   await page.goto('/model-gateway/setup?client=cli');

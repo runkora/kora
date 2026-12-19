@@ -84,10 +84,13 @@ export function AccessReview({
       )}
       {[...access.requiredBy].map(([name, reasons]) => (
         <Stack gap="tight" key={name} style={{ overflowWrap: 'anywhere' }}>
-          <Text size="caption" weight="strong">
-            <Icon name="lock" size="2xs" /> {name}
-            {selected.includes(name) ? ' · also selected' : ''}
-          </Text>
+          <Stack direction="horizontal" gap="tight" align="center">
+            <Icon name="lock" size="2xs" shrink={false} />
+            <Text size="caption" weight="strong">
+              {name}
+              {selected.includes(name) ? ' · also selected' : ''}
+            </Text>
+          </Stack>
           <ScopeDetails label="Required by" names={reasons} />
         </Stack>
       ))}
@@ -207,9 +210,12 @@ export function PermissionComposer({
                 </Stack>
               ))}
               {names.some((s) => access.requiredBy.has(s)) && (
-                <Text size="caption" color="accent">
-                  <Icon name="lock" size="2xs" /> Includes required access
-                </Text>
+                <Stack direction="horizontal" gap="tight" align="center">
+                  <Icon name="lock" size="2xs" color="accent" shrink={false} />
+                  <Text size="caption" color="accent">
+                    Includes required access
+                  </Text>
+                </Stack>
               )}
               <Stack direction="horizontal" justify="between" wrap gap="tight">
                 <Button size="xs" variant="outline" onClick={() => navigate(group.id, true)}>

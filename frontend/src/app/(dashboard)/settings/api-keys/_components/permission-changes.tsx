@@ -9,18 +9,24 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  DataTable,
+  type DataTableColumn,
+  Eyebrow,
   Icon,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
+  RadioGroup,
+  RadioGroupItem,
   Stack,
   Text,
   Textarea,
 } from '@runkora/hades';
+import { useCompactTable } from '@runkora/components/use-compact-table';
 import type { ScopeOption } from '@runkora/components';
 import type { PAT } from '@runkora/shared/api';
-import { plural } from '@runkora/utils';
+import { fmtDate, plural } from '@runkora/utils';
 import { assignable, coveringScope, resolvePermissions } from './permission-model';
 
 export const countScopes = (n: number) => plural(n, 'scope', 'scopes');
@@ -57,6 +63,101 @@ export function ScopeDetails({ label, names }: { label: string; names: string[] 
   );
 }
 
+function keyColumns(compact: boolean): DataTableColumn<PAT>[] {
+  const columns: DataTableColumn<PAT>[] = [
+    {
+      id: 'select',
+      header: '',
+      gridWidth: '24px',
+      locked: true,
+      cell: (key) => <RadioGroupItem value={key.id} aria-label={key.name} />,
+    },
+    {
+      id: 'name',
+      header: 'API key',
+      gridWidth: '1fr',
+      minWidth: '0px',
+      locked: true,
+      wrap: true,
+      cell: (key) => (
+        <Stack gap="tight" minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+          <Text size="supporting" mono weight="emphasis">
+            {key.name}
+          </Text>
+          {compact && (
+            <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+              {countScopes(key.scopes.length)} · {fmtDate(key.created_at)}
+            </Text>
+          )}
+        </Stack>
+      ),
+    },
+  ];
+  if (!compact)
+    columns.push(
+      {
+        id: 'created',
+        header: 'Created',
+        gridWidth: '7rem',
+        locked: true,
+        cell: (key) => (
+          <Text size="caption" color="muted">
+            {fmtDate(key.created_at)}
+          </Text>
+        ),
+      },
+      {
+        id: 'scopes',
+        header: 'Scopes',
+        align: 'right',
+        gridWidth: '4rem',
+        locked: true,
+        cell: (key) => (
+          <Text size="supporting" tabular>
+            {key.scopes.length}
+          </Text>
+        ),
+      },
+    );
+  return columns;
+}
+
+function SourceKeyPicker({
+  keys,
+  value,
+  onChange,
+}: {
+  keys: PAT[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const { ref, compact } = useCompactTable(440);
+  return (
+    <Stack ref={ref} minWidth="none">
+      <RadioGroup value={value} onValueChange={onChange} aria-label="Source API key">
+        <DataTable
+          data={keys}
+          columns={keyColumns(compact)}
+          hideHeader={compact}
+          getRowKey={(key) => key.id}
+          onRowClick={(key) => onChange(key.id)}
+          rowLabel={(key) => 'Copy from ' + key.name}
+          toolbarTitle={compact ? undefined : <Eyebrow>Source key</Eyebrow>}
+          searchPlaceholder={compact ? 'Find key or scope…' : 'Search keys or scopes…'}
+          searchFn={(key, q) =>
+            key.id === value ||
+            key.name.toLowerCase().includes(q) ||
+            key.scopes.some((scope) => scope.toLowerCase().includes(q))
+          }
+          filteredEmptyMessage="No matching keys."
+          maxHeight={compact ? '17rem' : '21rem'}
+          noun="keys"
+        />
+      </RadioGroup>
+    </Stack>
+  );
+}
+
 export type Change =
   | { kind: 'copy'; keys: PAT[] }
   | { kind: 'paste' }
@@ -75,8 +176,10 @@ interface Props {
 export function PermissionChanges({ change, options, selected, current, onApply, onClose }: Props) {
   const [actions, setActions] = useState<string[]>([]);
   const remove = change.kind === 'remove';
+  const copying = change.kind === 'copy';
   const [source, setSource] = useState('');
   const [input, setInput] = useState('');
+  const sourceKey = copying ? change.keys.find((key) => key.id === source) : undefined;
   const allowed = new Set(options.map((o) => o.scope));
   const chosen = new Set(selected);
   let title: string;
@@ -86,25 +189,9 @@ export function PermissionChanges({ change, options, selected, current, onApply,
   switch (change.kind) {
     case 'copy':
       title = 'Copy permissions';
-      description = 'Add permissions from another key. Its credential and expiry stay unchanged.';
-      candidates = change.keys.find((k) => k.id === source)?.scopes ?? [];
-      controls = (
-        <Stack gap="snug">
-          {change.keys.map((key) => (
-            <Button
-              key={key.id}
-              aria-pressed={source === key.id}
-              variant={source === key.id ? 'accent-outline' : 'outline'}
-              onClick={() => setSource(key.id)}
-            >
-              <Text size="supporting" mono truncate>
-                {key.name}
-              </Text>{' '}
-              · {countScopes(key.scopes?.length ?? 0)}
-            </Button>
-          ))}
-        </Stack>
-      );
+      description = 'Add permissions from another key. The original key stays unchanged.';
+      candidates = sourceKey?.scopes ?? [];
+      controls = <SourceKeyPicker keys={change.keys} value={source} onChange={setSource} />;
       break;
     case 'paste':
       title = 'Paste scopes';
@@ -158,27 +245,33 @@ export function PermissionChanges({ change, options, selected, current, onApply,
   const after = resolvePermissions(options, next);
   const pinned = remove ? [] : changes.filter((s) => current.has(s) || after.requiredBy.has(s));
   return (
-    <Modal open onClose={onClose} size="lg">
+    <Modal open onClose={onClose} size={copying ? 'xl' : 'lg'}>
       <ModalHeader title={title} description={description} />
-      <ModalBody>
-        <Stack gap="cozy">
+      <ModalBody flushY>
+        <Stack shrink={false} gap="comfortable">
           {controls}
-          <Stack aria-live="polite" gap="tight">
-            <Text size="supporting" weight="heavy">
-              Key access after applying
-            </Text>
-            <Text size="supporting">
-              {current.size} → {countScopes(after.all.length)} · {after.all.length - next.length}{' '}
-              required
-            </Text>
-            <Text size="caption" color="muted">
-              {countScopes(changes.length)} {remove ? 'removed' : 'added'}
-              {overlap > 0 && !remove ? ' · ' + overlap + ' already selected' : ''}
-              {candidates.length > unique.length
-                ? ' · ' + (candidates.length - unique.length) + ' repeated'
-                : ''}
-            </Text>
-          </Stack>
+          {(!copying || sourceKey) && (
+            <Stack aria-live="polite" gap="snug">
+              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+                <Text size="supporting" weight="strong">
+                  {copying ? 'After copying' : 'Key access after applying'}
+                </Text>
+                <Text size="supporting" weight="emphasis" tabular>
+                  {current.size} → {countScopes(after.all.length)}
+                </Text>
+              </Stack>
+              <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+                {countScopes(changes.length)} {remove ? 'removed' : 'added'}
+                {overlap > 0 && !remove ? ' · ' + overlap + ' already selected' : ''}
+                {candidates.length > unique.length
+                  ? ' · ' + (candidates.length - unique.length) + ' repeated'
+                  : ''}
+                {after.all.length > next.length
+                  ? ' · ' + (after.all.length - next.length) + ' required'
+                  : ''}
+              </Text>
+            </Stack>
+          )}
           {unavailable.length > 0 && (
             <Alert variant="warning">
               <Stack gap="tight">
@@ -209,7 +302,11 @@ export function PermissionChanges({ change, options, selected, current, onApply,
           Cancel
         </Button>
         <Button disabled={!changes.length} onClick={() => onApply(next)}>
-          {remove ? 'Remove' : 'Add'} {countScopes(changes.length)}
+          {copying && !changes.length
+            ? sourceKey
+              ? 'No new scopes'
+              : 'Add permissions'
+            : (remove ? 'Remove ' : 'Add ') + countScopes(changes.length)}
         </Button>
       </ModalFooter>
     </Modal>
