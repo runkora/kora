@@ -1,9 +1,8 @@
-// RSC: loads the person, their permissions and their API keys. Linked accounts load in the browser.
+// RSC: loads the person and their permissions. Linked accounts load in the browser.
 
 import { Text } from '@runkora/hades';
 import { PROFILE_LINK } from '@runkora/lib/routing';
 import { getSession, isSessionValid } from '@runkora/server/session';
-import { listPATsFromIdentity } from '@runkora/server/services/identity-server';
 import { fetchScopesExplain } from '@runkora/server/services/policy-authz-server';
 import { fetchUserProfile } from './_services/profile-server';
 import { ProfilePage } from './_components/profile-page';
@@ -29,10 +28,9 @@ export default async function ProfileRoute({ searchParams }: ProfileRouteProps) 
     return <Text color="status-error">Session expired. Sign in again.</Text>;
   }
 
-  const [profile, explain, tokens] = await Promise.all([
+  const [profile, explain] = await Promise.all([
     fetchUserProfile(session.accessToken, session.user.sub),
     fetchScopesExplain(session.accessToken),
-    listPATsFromIdentity(session.accessToken),
   ]);
 
   return (
@@ -43,7 +41,6 @@ export default async function ProfileRoute({ searchParams }: ProfileRouteProps) 
       principalId={session.user.sub}
       tenantId={session.tenantId}
       explain={explain}
-      tokens={tokens}
       notice={linkNotice(await searchParams)}
     />
   );

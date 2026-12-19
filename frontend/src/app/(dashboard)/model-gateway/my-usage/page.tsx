@@ -2,7 +2,7 @@
 
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchAnalyticsMeFromGateway } from '../_services/analytics-server';
-import { listPATsFromIdentity } from '../_services/tokens-server';
+import { listPATsFromIdentity } from '@runkora/server/services/identity-server';
 import { fetchPersonalBudgetFromGateway } from '../_services/budget-personal-server';
 import { getPreferences } from '../../_preferences/preferences-server';
 import { toDays } from '../../_preferences/period';

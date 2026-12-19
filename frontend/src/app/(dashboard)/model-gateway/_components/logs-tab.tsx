@@ -31,8 +31,18 @@ export interface LogsTabProps {
 }
 
 export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
-  const { records, hasNextPage, hasPrevPage, pats, error, status, refresh, goNext, goPrev } =
-    useLogsContext();
+  const {
+    records,
+    hasNextPage,
+    hasPrevPage,
+    pats,
+    keyUsage,
+    error,
+    status,
+    refresh,
+    goNext,
+    goPrev,
+  } = useLogsContext();
 
   const searchParams = useSearchParams();
 
@@ -348,6 +358,14 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       {error && (
         <Text size="supporting" color="status-error">
           {error}
+        </Text>
+      )}
+
+      {keyUsage && keyUsage.token_id === activeKeyId && patMap.has(activeKeyId) && !error && (
+        <Text size="supporting" color="muted">
+          {patMap.get(activeKeyId)?.name} · {fmtNum(keyUsage.request_count)}{' '}
+          {keyUsage.request_count === 1 ? 'inference request' : 'inference requests'} · Last
+          inference request {fmtDate(keyUsage.last_used)}
         </Text>
       )}
 

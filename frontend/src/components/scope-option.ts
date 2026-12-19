@@ -1,4 +1,4 @@
-/** @tier 2 — kora-domain-aware: the scope shape ScopePicker consumes. Used by: scope-picker, policy grants/roles pages, model-gateway keys page. */
+/** @tier 2 — kora-domain-aware: the scope shape ScopePicker consumes. Used by: scope-picker, policy grants/roles pages, personal API keys page. */
 
 /**
  * One selectable scope, with the vocabulary metadata that lets the picker group and describe it.

@@ -78,7 +78,7 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
                   <Text size="supporting" color="muted">
                     This grant belongs to {OWNER_NOUN[grant.principal_type]} and is read-only here.
                   </Text>
-                  <GrantOwnerLink grant={grant} source={source} />
+                  <GrantOwnerLink grant={grant} patOwnerId={identity.ownerId} source={source} />
                 </Section>
               </>
             )}

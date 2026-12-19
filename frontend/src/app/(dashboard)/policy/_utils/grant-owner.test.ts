@@ -82,10 +82,12 @@ describe('grantOwnerLink', () => {
     },
   );
 
-  it('links a PAT grant to the API keys screen', () => {
-    expect(grantOwnerLink({ principal_type: 'PAT', principal_id: 'pat_5e0b72c4' })).toEqual({
-      href: '/model-gateway/keys',
-      label: 'Open API keys',
+  it('links only the current person’s PAT grants to their own API keys', () => {
+    const grant = { principal_type: 'PAT', principal_id: 'pat_5e0b72c4' } as const;
+    expect(grantOwnerLink(grant)).toBeNull();
+    expect(grantOwnerLink(grant, undefined, true)).toEqual({
+      href: '/settings/api-keys',
+      label: 'Your API keys',
     });
   });
 

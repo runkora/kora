@@ -14,6 +14,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { fetchUsage } from '../_services/usage-api';
 import type { InferenceUsageRecord } from '../_types';
+import type { TokenUsageStat } from '../_services/usage-server';
 import type { PAT } from '@runkora/shared/api';
 
 // ── State shape ───────────────────────────────────────────────────────────────
@@ -27,6 +28,7 @@ export interface LogsStateShape {
   nextCursor: string | null;
   hasPrevPage: boolean;
   pats: PAT[];
+  keyUsage?: TokenUsageStat | null;
   status: LoadStatus;
   error: string | null;
 
@@ -61,7 +63,10 @@ export function useLogs(
   initialNextCursor: string | null,
   initialPats: PAT[],
   initialError: string | null = null,
+  selectedKeyId?: string,
+  initialKeyUsage: TokenUsageStat | null = null,
 ): LogsStateShape {
+  const [keyUsage, setKeyUsage] = useState(initialKeyUsage);
   const [records, setRecords] = useState<InferenceUsageRecord[]>(initialRecords);
   const [hasNextPage, setHasNextPage] = useState<boolean>(initialHasNextPage);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
@@ -77,7 +82,7 @@ export function useLogs(
   const [hasPrevPage, setHasPrevPage] = useState<boolean>(false);
 
   // Active key filter — tracked so goNext/goPrev can pass it through.
-  const activeKey = useRef<string | undefined>(undefined);
+  const activeKey = useRef<string | undefined>(selectedKeyId);
 
   const load = useCallback(
     async (key: string | undefined, cursor: string | undefined): Promise<boolean> => {
@@ -95,6 +100,7 @@ export function useLogs(
         setHasNextPage(result.hasNextPage);
         setNextCursor(result.nextCursor);
         setPats(result.pats);
+        if (!cursor) setKeyUsage(result.keyUsage ?? null);
         setStatus('success');
         return true;
       }
@@ -138,6 +144,7 @@ export function useLogs(
     nextCursor,
     hasPrevPage,
     pats,
+    keyUsage,
     status,
     error,
     refresh,

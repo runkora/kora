@@ -10,17 +10,22 @@ import NextLink from 'next/link';
 import { Anchor, Text } from '@runkora/hades';
 import type { Grant } from '../_types';
 import type { GrantSource } from '../_utils/grant-identity';
+import { useSession } from '../../_components/permissions-provider';
 import { grantOwnerLink } from '../_utils/grant-owner';
 
 export function GrantOwnerLink({
   grant,
+  patOwnerId,
   source,
 }: {
   grant: Pick<Grant, 'principal_type' | 'principal_id'>;
   /** The trigger source behind a `trigger-source:<id>` principal, when the page has read it. */
   source?: GrantSource;
+  patOwnerId?: string;
 }) {
-  const link = grantOwnerLink(grant, source);
+  const { user } = useSession();
+  // Settings can only manage the signed-in person's keys, including for administrators.
+  const link = grantOwnerLink(grant, source, !!patOwnerId && patOwnerId === user?.sub);
   if (!link) {
     return (
       <Text size="caption" color="subtle">

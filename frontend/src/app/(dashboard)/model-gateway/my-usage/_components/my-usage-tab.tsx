@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { useSidebarState } from '../../../_components/sidebar-state';
 import { Alert, Button, Icon, NativeSelect, Progress, Stack, Text } from '@runkora/hades';
 import type { PAT } from '@runkora/shared/api';
 import { fmtCost } from '@runkora/utils';
@@ -89,6 +91,7 @@ function BudgetBanner({ budget }: { budget: BudgetStatus }) {
 }
 
 export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
+  const { rememberLocation } = useSidebarState();
   const { data, status, error, days, granularity, tokenId, setDays, setGranularity, setTokenId } =
     useAnalyticsMeContext();
 
@@ -112,7 +115,9 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
       <Stack direction="horizontal" align="center" gap="snug">
         <Icon name="key" size="2xs" color="subtle" />
         <Button asChild variant="ghost" size="sm">
-          <Link href="/model-gateway/keys">No API keys</Link>
+          <Link href={APP_ROUTES.apiKeys} onNavigate={rememberLocation}>
+            Manage API keys
+          </Link>
         </Button>
       </Stack>
     );

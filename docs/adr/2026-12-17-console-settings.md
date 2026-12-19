@@ -47,3 +47,21 @@ Use the third option for the review branch. Amend the immutability rule only for
 ### Consequences
 
 This changes what a person can access. Identity, delegation markers, grants owned by other resources, credential handling and budget writes stay unchanged. A concurrent scope edit requires reopening the grant. A concurrent budget change survives. Deploy the policy service before enabling the edit action in the console.
+
+## Amendment · 19 December · Personal API keys
+
+### Context
+
+A personal token represents its creator across platform APIs. Its inventory on Profile and creation in Model Gateway split a single task and suggest that the key only works for inference.
+
+### Options
+
+We considered keeping the two entry points, putting all key actions on Profile, and giving keys their own page in personal settings.
+
+### Decision
+
+Use one API keys page under Personal in Settings. Redirect the former gateway route and link to the page from setup and usage. Keep inference request counts and dates with inference logs. They cannot establish when a key last accessed another API.
+
+### Consequences
+
+This changes how members manage what a key can access. Identity still owns the token lifecycle and policy limits permissions to the caller's access. Agent identity and credential brokering stay unchanged. Profile no longer depends on the token list. Key management no longer depends on inference telemetry.

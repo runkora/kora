@@ -11,7 +11,7 @@
 
 import { getSession, isSessionValid } from '@runkora/server/session';
 import { fetchAnalyticsPrincipalByIdFromGateway } from '../../../_services/analytics-server';
-import { fetchUsersByIDs } from '../../../_services/tokens-server';
+import { fetchUsersByIDs } from '@runkora/server/services/tokens-server';
 import { getPreferences } from '../../../../_preferences/preferences-server';
 import { toDays } from '../../../../_preferences/period';
 import { PrincipalUsageView } from './_components/principal-usage-view';

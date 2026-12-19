@@ -12,7 +12,7 @@ import {
   Text,
 } from '@runkora/hades';
 import { useCompactTable } from '@runkora/components/use-compact-table';
-import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
+import type { PATAttributionEntry } from '@runkora/server/services/tokens-server';
 import { searchUsersAction } from '../_actions/grants';
 
 const selectColumn: DataTableColumn<PATAttributionEntry> = {

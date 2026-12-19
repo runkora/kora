@@ -5,6 +5,7 @@ import { config } from '@runkora/server/config';
 import { policyAuthzFetch } from '@runkora/server/services/policy-authz-server';
 import type {
   StatsResponse,
+  ScopeEntry,
   GrantsListResponse,
   Grant,
   BudgetAssignment,
@@ -90,7 +91,7 @@ async function policyServiceFetch<T>(
 
 export async function fetchEffectiveScopes(
   accessToken: string,
-): Promise<Result<{ scopes: string[] }>> {
+): Promise<Result<{ scopes: string[]; entries?: Omit<ScopeEntry, 'created_at'>[] }>> {
   return policyServiceFetch('/effective-scopes', accessToken);
 }
 
