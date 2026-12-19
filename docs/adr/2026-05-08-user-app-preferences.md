@@ -258,12 +258,18 @@ Orphaned keys cannot accumulate. Every `PUT` is serialised sparsely from `prefer
 
 ### Preference Schema
 
-All v1 preferences are **remembered state** — persisted silently, configured inline at the point of use. There are no explicit setting preferences in v1.
+The [console settings amendment](2026-12-17-console-settings.md) adds explicit display and table preferences to the remembered state.
 
 The full v1 schema:
 
 | Key | Mode | Type | Default |
 |-----|------|------|---------|
+| `display.home` | Setting | Permitted console path | `/runs` |
+| `display.density` | Setting | Comfortable or compact | `comfortable` |
+| `display.timeZone` | Setting | IANA zone or device default | `auto` |
+| `display.clock` | Setting | 12-hour, 24-hour or device default | `auto` |
+| `display.timestamps` | Setting | Relative or absolute list times | `relative` |
+| `tables.defaultPageSize` | Setting | 10, 25, 50, 100 or each list's own size | `null` |
 | `tables.columns.<tableId>` | Remembered state | `Record<columnId, boolean>` | `{}` (all visible) |
 | `analytics.defaultPeriod` | Remembered state | `"7d" \| "30d" \| "90d"` | `"7d"` |
 | `myUsage.defaultPeriod` | Remembered state | `"7d" \| "30d" \| "90d"` | `"7d"` |
@@ -275,7 +281,7 @@ Unknown keys in the stored document are silently ignored on read. Missing keys f
 
 #### Session Initialisation
 
-Preferences are fetched in the **root Next.js server component** on every SSR request. A **500 ms timeout** is applied: if the identity service does not respond within 500 ms, the page renders with hardcoded defaults. This keeps preferences off the critical render path under degraded conditions without blocking the user.
+The dashboard layout reads preferences on the server with a 500 ms timeout. An empty document is a successful read. On timeout, an invalid response or a service error, the dashboard displays a warning and uses temporary defaults. It suppresses writes until a reload succeeds to protect stored favourites and column choices.
 
 The fetched document is stored in a `PreferencesContext` and accessed via a `usePreferences` hook throughout the component tree.
 
@@ -286,7 +292,7 @@ All writes use an **optimistic update + debounced PUT** pattern:
 1. The changed preference is applied to `PreferencesContext` immediately.
 2. A PUT is dispatched after **500 ms of inactivity** (debounce window resets on each change).
 3. Multiple changes within the window are batched — `PreferencesContext` is serialised **sparsely** (only keys whose values differ from the hardcoded defaults in `preferences.schema.ts` are included) and sent as a single PUT.
-4. Failed writes are silently dropped. The user's local context retains the intended value for the session; the change is re-sent the next time the user adjusts a preference.
+4. Saves run in order. Preferences shows when a save is in progress or complete. After a failure, the current choices remain local and Retry sends the latest document.
 
 On remembered-state controls (column pickers), persistence is invisible by design — no save confirmation is shown.
 
@@ -296,7 +302,7 @@ The BFF exposes `/api/preferences` as a **simple authenticated proxy**: request 
 
 Error behaviour:
 - **`GET`**: on identity service error or timeout, the BFF returns the hardcoded defaults document with a `200` status rather than propagating a `5xx`. This keeps the client-side and SSR fallback paths identical and avoids frontend error-handling complexity for a non-critical endpoint.
-- **`PUT`**: errors are propagated as-is. The frontend silently ignores non-2xx responses (see Write Strategy).
+- The proxy forwards PUT errors. Preferences exposes a failed save and a retry action.
 
 #### Table Column Visibility
 
@@ -322,7 +328,7 @@ The `PeriodSelector` is an app-level component wrapping Hades' period button con
 ### Negative
 
 - A user with two browser tabs open making simultaneous preference changes will experience last-write-wins at the database. Because writes are full document replacements, the second write overwrites the first tab's full document rather than merging changes. Accepted — the non-critical nature of preference data makes this an appropriate trade-off.
-- A failed write is silently dropped — the user's local context retains the intended value for the session.
+- A failed save leaves local choices intact. The user can retry from Preferences.
 - The preferences `GET` is on the critical SSR path (mitigated by the 500 ms timeout and default fallback).
 - Renaming a preference key requires a one-off data migration.
 

@@ -80,7 +80,7 @@ All UI state in kora is ephemeral. Column visibility choices, analytics time win
 
 **Acceptance Criteria:**
 - [ ] If `GET /identity/preferences` fails or times out, the frontend renders with hardcoded defaults and no error is shown to the user.
-- [ ] Write failures are silently dropped; no error state or rollback is triggered in the UI.
+- [ ] A failed save keeps the local changes and offers Retry in Settings → Preferences.
 
 ---
 
@@ -113,7 +113,7 @@ For preferences that are remembered state (e.g. column visibility), controls rem
 
 When a user changes a preference, the frontend applies it to local context immediately (optimistic update) so the UI responds without waiting for the network. A `PUT` to the backend is then debounced at **500 ms** — rapid changes collapse into a single request rather than firing one per interaction.
 
-**Failure behaviour:** Preference writes are best-effort. If the `PUT` fails, the UI does not roll back or surface an error. The in-flight change is silently dropped. The user's local context retains the intended value, so their session is unaffected; the change will be re-sent the next time they adjust a preference. This data-loss trade-off is intentional for a non-critical personalisation store.
+A failed write keeps the current choices in the browser. Settings → Preferences shows the failure and lets the user retry the latest document.
 
 #### User Flow
 
@@ -241,9 +241,9 @@ Proposed `tableId` values for v1:
 - `tenant_id` must be sourced from the verified session token, never the request body.
 
 **Reliability:**
-- Preference writes are best-effort; a transient write failure must not block the UI action it accompanied. Failed writes are silently dropped — the user's local context retains the intended value for the session, and the change is re-sent on the next preference update.
-- If the preferences endpoint is unavailable at session start, the frontend falls back to hardcoded defaults silently.
-- The server-side preferences fetch (root server component) must apply a **500 ms timeout**. If the identity service does not respond within 500 ms, the request falls back to hardcoded defaults so SSR is not stalled.
+- Preference changes take effect immediately. A failed save must allow a retry without interrupting the current action.
+- If initial loading fails, the console warns the user and keeps changes local until a reload succeeds.
+- The server waits up to 500 ms for the initial read. Temporary defaults must never overwrite the stored document.
 - Concurrent writes from multiple open browser tabs are resolved as last-write-wins at the database level. This is an intentional trade-off given the non-critical nature of preference data.
 
 **Scalability:**

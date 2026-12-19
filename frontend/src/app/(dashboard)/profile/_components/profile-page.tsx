@@ -1,4 +1,5 @@
 'use client';
+/** @tier 3 — Profile identity and tenant switcher. */
 
 import { Avatar, CopyButton, Heading, Separator, Stack, Text } from '@runkora/hades';
 import { TenantList, useTenantSwitch } from '@runkora/components';

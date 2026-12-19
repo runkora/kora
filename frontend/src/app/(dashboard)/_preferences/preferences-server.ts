@@ -9,22 +9,25 @@ import type { UserPreferences } from './preferences.schema';
  * Wrapped in React.cache() so multiple RSCs in the same request (layout + page)
  * share a single fetch rather than each issuing their own.
  */
-export const getPreferences = cache(async (accessToken: string): Promise<UserPreferences> => {
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 500);
-    const res = await fetch(`${config.koraApiUrl}/identity/preferences`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (!res.ok) return mergeWithDefaults({});
-    const raw: unknown = await res.json();
-    return mergeWithDefaults(
-      typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {},
-    );
-  } catch {
-    return mergeWithDefaults({});
-  }
-});
+export const loadPreferences = cache(
+  async (accessToken: string): Promise<UserPreferences | null> => {
+    try {
+      const res = await fetch(`${config.koraApiUrl}/identity/preferences`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(500),
+      });
+      if (!res.ok) return null;
+      const raw: unknown = await res.json();
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      return mergeWithDefaults(raw as Record<string, unknown>);
+    } catch {
+      return null;
+    }
+  },
+);
+
+/** Read-only consumers can use defaults. The provider needs to know if the read failed. */
+export async function getPreferences(accessToken: string) {
+  return (await loadPreferences(accessToken)) ?? mergeWithDefaults({});
+}

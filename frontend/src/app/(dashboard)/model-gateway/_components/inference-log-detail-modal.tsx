@@ -11,7 +11,8 @@ import {
   Text,
 } from '@runkora/hades';
 import type { InferenceUsageRecord } from '../_types';
-import { fmtCost, fmtDate, fmtNum, fmtTime } from '@runkora/utils';
+import { useActivityTime } from '../../_preferences/activity-time';
+import { fmtCost, fmtNum } from '@runkora/utils';
 import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
 
 // ── DetailRow ─────────────────────────────────────────────────────────────────
@@ -52,6 +53,7 @@ export function InferenceLogDetailModal({
   keyName,
   onClose,
 }: InferenceLogDetailModalProps) {
+  const time = useActivityTime();
   return (
     <Modal open={!!record} onClose={onClose} size="lg">
       {record && (
@@ -74,7 +76,7 @@ export function InferenceLogDetailModal({
               {fmtInferenceStatus(record.status)}
             </Badge>
             <Text size="caption" color="subtle" mono>
-              {fmtDate(record.created_at)} at {fmtTime(record.created_at)}
+              {time.full(record.created_at)}
             </Text>
           </Stack>
           <Separator />

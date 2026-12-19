@@ -1,3 +1,4 @@
+/** @tier 3 — Sections and rows shared by personal settings pages. */
 import type { ReactNode } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, Separator, Stack, Text } from '@runkora/hades';
 
