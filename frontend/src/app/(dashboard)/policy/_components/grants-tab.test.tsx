@@ -5,10 +5,12 @@ import { renderWithProviders } from '@runkora/test-utils';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock('../_actions/grants', () => ({
   createGrantAction: vi.fn(),
+  updateGrantScopesAction: vi.fn(),
   deleteGrantAction: vi.fn(),
   searchUsersAction: vi.fn(() => Promise.resolve({ ok: true, data: [] })),
 }));
 
+import { updateGrantScopesAction } from '../_actions/grants';
 import { GrantsTab } from './grants-tab';
 import type { Grant } from '../_types';
 
@@ -38,7 +40,7 @@ function renderTab(scopes = ['platform:grants:read', 'platform:grants:write']) {
   return renderWithProviders(
     <GrantsTab
       initialGrants={GRANTS}
-      availableScopes={['agents:read']}
+      availableScopes={['agents:read', 'agents:write']}
       patAttribution={{}}
       userAttribution={{}}
       initialError={null}
@@ -109,7 +111,7 @@ describe('GrantsTab', () => {
     renderWithProviders(
       <GrantsTab
         initialGrants={[grant('g7', 'SERVICE', principal)]}
-        availableScopes={['agents:read']}
+        availableScopes={['agents:read', 'agents:write']}
         patAttribution={{}}
         userAttribution={{}}
         sourceAttribution={{
@@ -137,4 +139,35 @@ describe('GrantsTab', () => {
     expect(screen.queryByRole('radio', { name: /agent|trigger|service|pat/i })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
+});
+
+describe('Editing direct grants', () => {
+  it('only enables editing for writers and only on people', () => {
+    renderTab(['platform:grants:read']);
+    expect(screen.getByRole('button', { name: 'Edit grant' })).toBeDisabled();
+  });
+  it.each(['cards', 'list'])(
+    'reviews changes from %s without changing the owner or sending a budget',
+    async (view) => {
+      const action = vi.mocked(updateGrantScopesAction);
+      action
+        .mockReset()
+        .mockResolvedValueOnce({ ok: false, status: 409, message: 'Grant has changed.' });
+      renderTab();
+      if (view === 'list') fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Edit grant' }));
+      expect(screen.queryByPlaceholderText('Search users…')).toBeNull();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:read' }));
+      expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select agents:write' }));
+      fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+      expect(screen.getByText('Removed')).toBeVisible();
+      expect(screen.getByText('Added')).toBeVisible();
+      expect(action).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(action).toHaveBeenCalledWith('g1', ['agents:read'], ['agents:write']);
+      expect(await screen.findByText('Grant has changed.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    },
+  );
 });

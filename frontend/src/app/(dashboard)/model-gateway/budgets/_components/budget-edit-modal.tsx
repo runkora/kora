@@ -44,11 +44,14 @@ export function BudgetEditModal({
     async (budget: BudgetAssignment | null) => {
       setSubmitting(true);
       setSubmitError(null);
-      const result = await onSave(budget);
-      if (!result.ok) {
-        setSubmitError(result.message);
+      try {
+        const result = await onSave(budget);
+        if (!result.ok) setSubmitError(result.message);
+      } catch {
+        setSubmitError('Could not save the budget. Check your connection and try again.');
+      } finally {
+        setSubmitting(false);
       }
-      setSubmitting(false);
     },
     [onSave],
   );
@@ -57,19 +60,20 @@ export function BudgetEditModal({
   const buildBudget = (): BudgetAssignment => budgetFromLimitValues(limits, kind)!;
 
   return (
-    <Modal open={open} onClose={onClose} size="md">
+    <Modal open={open} onClose={submitting ? () => undefined : onClose} size="xl">
       <ModalHeader title={`${initialBudget ? 'Edit' : 'Set'} Budget: ${subject}`} />
       <ModalBody flushY>
         <Stack gap="comfortable">
           <BudgetLimitFields
             mode={kind}
             values={limits}
+            disabled={submitting}
             onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
           />
 
           <Text size="caption" color="subtle">
-            Requests are blocked once spend reaches any applicable ceiling. Weekly windows reset
-            Monday 00:00 UTC; monthly windows reset on the 1st.
+            Requests stop when a limit is reached. Weekly limits reset on Mondays and monthly limits
+            on the first day of the month, at 00:00 UTC.
           </Text>
 
           {problem && (
@@ -86,26 +90,30 @@ export function BudgetEditModal({
         </Stack>
       </ModalBody>
       <ModalFooter>
-        {initialBudget && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void submit(null)}
-            disabled={submitting}
-          >
-            Remove Budget
-          </Button>
-        )}
-        <Button variant="outline" size="sm" onClick={onClose} disabled={submitting}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          onClick={() => void submit(buildBudget())}
-          disabled={submitting || !valid}
-        >
-          {submitting ? 'Saving...' : 'Save Budget'}
-        </Button>
+        <Stack grow direction="horizontal" align="center" justify="between" gap="snug" wrap>
+          {initialBudget && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void submit(null)}
+              disabled={submitting}
+            >
+              Remove Budget
+            </Button>
+          )}
+          <Stack grow direction="horizontal" justify="end" gap="snug">
+            <Button variant="outline" size="sm" onClick={onClose} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => void submit(buildBudget())}
+              disabled={submitting || !valid}
+            >
+              {submitting ? 'Saving...' : 'Save Budget'}
+            </Button>
+          </Stack>
+        </Stack>
       </ModalFooter>
     </Modal>
   );

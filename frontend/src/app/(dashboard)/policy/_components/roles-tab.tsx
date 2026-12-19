@@ -11,14 +11,9 @@ import {
   CardContent,
   CardFooter,
   CardHeader,
-  Eyebrow,
   Grid,
   Icon,
   Input,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
   Stack,
   Text,
   PageSectionHeader,
@@ -29,13 +24,12 @@ import { useBrand } from '@runkora/theme/brand-provider';
 import { SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import type { RoleEntry } from '../_types';
-import { upsertRoleAction, deleteRoleAction } from '../_actions/roles';
-import { CreateRoleWizard } from './create-role-wizard';
+import { deleteRoleAction } from '../_actions/roles';
+import { RoleWizard } from './role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@runkora/lib/declarative';
 import { fmtDate } from '@runkora/utils';
 import { ScopeChipList, scopeColumnFilter } from '@runkora/components';
-import { ScopePicker } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
 import { ViewToggle } from '@runkora/components';
 import { ManagedInGitBadge, ManagedInGitCallout, PermissionHint } from '@runkora/components';
@@ -220,31 +214,18 @@ export function RolesTab({
         }}
       />
 
-      {creating && (
-        <CreateRoleWizard
+      {(creating || editingRole) && (
+        <RoleWizard
+          role={editingRole ?? undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
           scopesError={scopesError}
           existingRoleNames={roles.map((r) => r.role)}
-          onClose={() => setCreating(false)}
-          // The wizard stays open on its success step; this only refreshes the list behind it.
-          onCreated={() => router.refresh()}
-        />
-      )}
-
-      {/* Edit role modal */}
-      {editingRole && (
-        <EditRoleModal
-          key={editingRole.id}
-          editingRole={editingRole}
-          availableScopes={availableScopes}
-          scopeOptions={scopeOptions}
-          scopesError={scopesError}
-          onClose={() => setEditingRole(null)}
-          onSaved={() => {
+          onClose={() => {
+            setCreating(false);
             setEditingRole(null);
-            router.refresh();
           }}
+          onSaved={() => router.refresh()}
         />
       )}
     </Stack>
@@ -398,7 +379,7 @@ function RoleTable({
         minWidth: '14rem',
         wrap: true,
         filter: scopeColumnFilter(roles, (r) => r.scopes ?? []),
-        cell: (r) => <ScopeChipList scopes={r.scopes ?? []} maxRows={2} />,
+        cell: (r) => <ScopeChipList scopes={r.scopes ?? []} maxRows={1} />,
       },
       {
         id: 'created',
@@ -481,102 +462,5 @@ function RoleTable({
       filteredEmptyMessage="No roles match your search."
       toolbarActions={viewToggle}
     />
-  );
-}
-
-// ── Edit modal ───────────────────────────────────────────────────────────────
-
-function EditRoleModal({
-  editingRole,
-  availableScopes,
-  scopeOptions,
-  scopesError,
-  onClose,
-  onSaved,
-}: {
-  editingRole: RoleEntry;
-  availableScopes: string[];
-  scopeOptions?: ScopeOption[];
-  scopesError: string | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  // Initialized from props; component is keyed so it remounts for each edit.
-  const [roleName, setRoleName] = useState(editingRole.role);
-  const [selectedScopes, setSelectedScopes] = useState<string[]>([...(editingRole.scopes ?? [])]);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const handleSubmit = useCallback(async () => {
-    if (!roleName || selectedScopes.length === 0) return;
-    setSubmitting(true);
-    setSubmitError(null);
-    const result = await upsertRoleAction({
-      role: roleName,
-      scopes: selectedScopes,
-    });
-    if (result.ok) {
-      onSaved();
-    } else {
-      setSubmitError(result.message);
-    }
-    setSubmitting(false);
-  }, [roleName, selectedScopes, onSaved]);
-
-  return (
-    <Modal open onClose={onClose} size="lg">
-      <ModalHeader title="Edit Role" />
-      <ModalBody flushY constrained>
-        <Stack gap="comfortable">
-          {/* Role name */}
-          <Stack gap="tight">
-            <Eyebrow>Role Name</Eyebrow>
-            <Input
-              type="text"
-              placeholder="e.g. ml-engineer"
-              value={roleName}
-              onChange={(e) => setRoleName(e.target.value)}
-              disabled
-            />
-          </Stack>
-
-          {/* Scopes */}
-          <Stack gap="tight">
-            <Stack direction="horizontal" align="center" gap="tight">
-              <Eyebrow>Scopes</Eyebrow>
-            </Stack>
-            {scopesError && (
-              <Text size="caption" color="subtle">
-                {scopesError} Only the role&apos;s current scopes are listed.
-              </Text>
-            )}
-            <ScopePicker
-              options={scopesError ? undefined : scopeOptions}
-              scopes={scopesError ? (editingRole.scopes ?? []) : availableScopes}
-              selected={selectedScopes}
-              onChange={setSelectedScopes}
-            />
-          </Stack>
-
-          {submitError && (
-            <Text color="status-error" size="caption">
-              {submitError}
-            </Text>
-          )}
-        </Stack>
-      </ModalBody>
-      <ModalFooter>
-        <Button variant="outline" size="sm" onClick={onClose} disabled={submitting}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          onClick={() => void handleSubmit()}
-          disabled={submitting || !roleName || selectedScopes.length === 0}
-        >
-          {submitting ? 'Saving...' : 'Update Role'}
-        </Button>
-      </ModalFooter>
-    </Modal>
   );
 }

@@ -282,6 +282,19 @@ func (s *Service) DeleteTenantBudget(ctx context.Context, tenantID string) error
 	return nil
 }
 
+// UpdateGrantScopes preserves the principal, delegation marker and spend attribution.
+func (s *Service) UpdateGrantScopes(ctx context.Context, id, tenantID string, expected, scopes []string) (*grants.Grant, error) {
+	if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, true); err != nil {
+		return nil, err
+	}
+	g, err := s.grantRepo.UpdateHumanScopes(ctx, id, tenantID, expected, scopes)
+	if err != nil {
+		return nil, err
+	}
+	s.rebuild.Kick()
+	return g, nil
+}
+
 // UpdateGrantBudget replaces the budget assignment on an existing grant in
 // place. The grant ID is preserved so the period's spend-attribution counters
 // remain attached. A nil budget removes the assignment.

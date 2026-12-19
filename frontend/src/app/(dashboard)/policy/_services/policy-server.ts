@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { declarativeRefusal } from '@runkora/lib/declarative';
+import { writeErrorMessage } from '@runkora/lib/declarative';
 import { config } from '@runkora/server/config';
 import { policyAuthzFetch } from '@runkora/server/services/policy-authz-server';
 import type {
@@ -28,15 +28,6 @@ export { fetchScopesExplain } from '@runkora/server/services/policy-authz-server
 type Ok<T> = { ok: true; data: T };
 type Err = { ok: false; status: number; message: string };
 type Result<T> = Ok<T> | Err;
-
-/** The managed-in-git message when the body carries a declarative refusal code. */
-function refusalOf(body: string): string | null {
-  try {
-    return declarativeRefusal((JSON.parse(body) as { code?: unknown }).code);
-  } catch {
-    return null;
-  }
-}
 
 // ── Internal fetch helper ────────────────────────────────────────────────────
 
@@ -72,13 +63,13 @@ async function policyServiceFetch<T>(
   }
 
   if (!res.ok) {
-    const body = await res.text().catch(() => '');
+    const body = await res.json().catch(() => null);
     console.error('[policyServiceFetch] non-OK response', {
       path,
       status: res.status,
       statusText: res.statusText,
     });
-    return { ok: false, status: res.status, message: refusalOf(body) ?? (body || res.statusText) };
+    return { ok: false, status: res.status, message: writeErrorMessage(res.status, body) };
   }
 
   // 204 No Content — successful mutation with no body.
@@ -136,6 +127,18 @@ export async function createGrant(
 export async function deleteGrant(accessToken: string, id: string): Promise<Result<void>> {
   return policyServiceFetch(`/grants/${encodeURIComponent(id)}`, accessToken, {
     method: 'DELETE',
+  });
+}
+
+export async function updateGrantScopes(
+  accessToken: string,
+  id: string,
+  expectedScopes: string[],
+  scopes: string[],
+): Promise<Result<Grant>> {
+  return policyServiceFetch(`/grants/${encodeURIComponent(id)}/scopes`, accessToken, {
+    method: 'PUT',
+    body: JSON.stringify({ expected_scopes: expectedScopes, scopes }),
   });
 }
 

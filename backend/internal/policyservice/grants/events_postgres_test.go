@@ -31,6 +31,20 @@ func TestPostgres_GrantEvents(t *testing.T) {
 		if err := repo.UpdateBudget(ctx, g.ID, tenant, budget); err != nil {
 			t.Fatalf("UpdateBudget: %v", err)
 		}
+		next := []string{"agents:write"}
+		if _, err := repo.UpdateHumanScopes(ctx, g.ID, tenant+"-other", g.Scopes, next); !errors.Is(err, ErrGrantNotFound) {
+			t.Fatalf("foreign write: %v", err)
+		}
+		updated, err := repo.UpdateHumanScopes(ctx, g.ID, tenant, g.Scopes, next)
+		if err != nil || updated.ID != g.ID || updated.Budget == nil || *updated.Budget != *budget || !slices.Equal(updated.Scopes, next) {
+			t.Fatalf("edit: %+v, %v", updated, err)
+		}
+		if _, err := repo.UpdateHumanScopes(ctx, g.ID, tenant, g.Scopes, g.Scopes); !errors.Is(err, ErrScopesChanged) {
+			t.Fatalf("stale edit: %v", err)
+		}
+		if _, err := repo.UpdateHumanScopes(ctx, g.ID, tenant, next, next); err != nil {
+			t.Fatal(err)
+		}
 		if err := repo.Delete(ctx, g.ID, tenant); err != nil {
 			t.Fatalf("Delete: %v", err)
 		}
@@ -43,7 +57,7 @@ func TestPostgres_GrantEvents(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []struct{ Type, Changed string }{
-			{string(events.GrantCreated), ""}, {string(events.GrantUpdated), `["budget"]`}, {string(events.GrantDeleted), ""},
+			{string(events.GrantCreated), ""}, {string(events.GrantUpdated), `["budget"]`}, {string(events.GrantUpdated), `["scopes"]`}, {string(events.GrantDeleted), ""},
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf("events = %v, want %v", got, want)
