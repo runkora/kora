@@ -5,6 +5,7 @@ import { Fragment, useState } from 'react';
 import {
   Button,
   Checkbox,
+  Grid,
   Icon,
   Input,
   SegmentedControl,
@@ -249,42 +250,47 @@ export function PermissionMatrix({
                       const reasons = requiredBy.get(cell.scope);
                       return (
                         <TableCell key={action} style={{ padding: '6px 0' }}>
-                          <Stack
-                            direction="horizontal"
-                            gap="tight"
-                            justify="center"
-                            align="center"
+                          <Grid
+                            gap="none"
+                            style={{
+                              // Equal tracks keep the checkbox centered even when the lock is present.
+                              gridTemplateColumns: 'minmax(0, 1fr) auto minmax(0, 1fr)',
+                              alignItems: 'center',
+                            }}
                             title={
                               reasons
                                 ? 'Required by ' + reasons.join(', ')
                                 : cell.description || cell.scope
                             }
                           >
-                            <Checkbox
-                              aria-label={
-                                action +
-                                ' · ' +
-                                row.label +
-                                (reasons ? ', required by ' + reasons.join(', ') : '')
-                              }
-                              checked={access.has(cell.scope)}
-                              disabled={
-                                !!reasons || (!assignable(cell.scope) && !explicit.has(cell.scope))
-                              }
-                              onChange={() => toggle(cell.scope)}
-                            />
+                            <Stack style={{ gridColumn: 2 }}>
+                              <Checkbox
+                                aria-label={
+                                  action +
+                                  ' · ' +
+                                  row.label +
+                                  (reasons ? ', required by ' + reasons.join(', ') : '')
+                                }
+                                checked={access.has(cell.scope)}
+                                disabled={
+                                  !!reasons ||
+                                  (!assignable(cell.scope) && !explicit.has(cell.scope))
+                                }
+                                onChange={() => toggle(cell.scope)}
+                              />
+                            </Stack>
                             {reasons && (
                               <Button
                                 variant="ghost"
                                 aria-label={'Why is ' + cell.scope + ' required?'}
                                 size="icon-sm"
-                                style={{ width: 18 }}
+                                style={{ maxWidth: '100%' }}
                                 onClick={() => setExpanded(id)}
                               >
                                 <Icon name="lock" size="2xs" />
                               </Button>
                             )}
-                          </Stack>
+                          </Grid>
                         </TableCell>
                       );
                     })}

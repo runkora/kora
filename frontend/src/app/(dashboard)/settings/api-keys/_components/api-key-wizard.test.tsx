@@ -289,7 +289,8 @@ describe('Compose key permissions', () => {
     fillName();
     next();
     click('Copy from key');
-    click(/Observer/);
+    expect(screen.getByRole('button', { name: 'Add permissions' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('radio', { name: 'Observer' }));
     click('Add 1 scope');
     await waitFor(() =>
       expect(screen.getByRole('checkbox', { name: /Read · Issues/ })).toBeChecked(),
@@ -304,6 +305,42 @@ describe('Compose key permissions', () => {
     click('Remove');
     click('Remove 2 scopes');
     await waitFor(() => expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled());
+  });
+  it('searches copy sources by scope and previews only new permissions without changing the key on cancel', async () => {
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={[issues, pulls]}
+          keys={[
+            key,
+            { ...key, id: 'second', name: 'Reviewer', scopes: [issues, pulls, 'missing:read'] },
+          ]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    toggle(/Read · Issues/);
+    click('Copy from key');
+    const search = screen.getByPlaceholderText('Search keys or scopes…');
+    fireEvent.change(search, { target: { value: 'PULLS:READ' } });
+    expect(screen.queryByRole('radio', { name: 'Observer' })).toBeNull();
+    fireEvent.click(screen.getByRole('row', { name: 'Copy from Reviewer' }));
+    expect(screen.getByRole('radio', { name: 'Reviewer' })).toBeChecked();
+    expect(screen.getByText(/1 already selected/)).toBeVisible();
+    expect(screen.getByText('missing:read')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add 1 scope' })).toBeEnabled();
+    fireEvent.change(search, { target: { value: 'observer' } });
+    expect(screen.getByRole('radio', { name: 'Reviewer' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Observer' }));
+    expect(screen.getByRole('button', { name: 'No new scopes' })).toBeDisabled();
+    click('Cancel');
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /Read · Issues/ })).toBeChecked(),
+    );
+    expect(screen.getByRole('checkbox', { name: /Read · Pulls/ })).not.toBeChecked();
   });
   it('shows the exact edit diff before saving the revised permissions', async () => {
     updateTokenScopes.mockResolvedValue({ ok: true });
