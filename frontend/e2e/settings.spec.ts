@@ -133,7 +133,8 @@ test('members can inspect access sources, return from a previous link and update
   await page.getByRole('tab', { name: 'Access sources' }).click();
   await expect(page.getByText('No roles or direct grants.')).toBeVisible();
   await page.getByRole('link', { name: 'Preferences' }).click();
-  await page.getByLabel('Start page').selectOption('/skills');
+  await page.getByLabel('Start page').click();
+  await page.getByRole('option', { name: 'Skills' }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await page.goto('/');
   await expect(page).toHaveURL('/skills');

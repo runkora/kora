@@ -13,6 +13,7 @@ import {
   Icon,
   Input,
   InlineToken,
+  SelectTrigger,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -80,6 +81,7 @@ export function CatalogPicker({
   const list = (
     <TemplateCatalogList
       catalog={catalog}
+      selectedToken={freeText ? undefined : value}
       searchPlaceholder={searchPlaceholder}
       selectablePatterns={selectablePatterns}
       onSelect={(token, entry) => {
@@ -109,15 +111,15 @@ export function CatalogPicker({
             <PopoverTrigger asChild>
               <Button
                 type="button"
-                variant="outline-muted"
+                variant="ghost"
                 size="icon-sm"
                 disabled={disabled}
                 aria-label={`Suggestions for ${ariaLabel.toLowerCase()}`}
               >
-                <Icon name="chevron-down" size="2xs" />
+                <Icon name={open ? 'chevron-up' : 'chevron-down'} size="2xs" color="accent" />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" matchTriggerWidth>
+            <PopoverContent variant="select" collisionPadding={12} align="end" matchTriggerWidth>
               {list}
             </PopoverContent>
           </Popover>
@@ -142,11 +144,8 @@ export function CatalogPicker({
             {value ? <PathLabel path={value} /> : placeholder}
           </InlineToken>
         ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            fullWidth
+          <SelectTrigger
+            compact
             disabled={disabled}
             aria-label={ariaLabel}
             title={value || undefined}
@@ -160,11 +159,16 @@ export function CatalogPicker({
             >
               {value || placeholder}
             </Text>
-            <Icon name="chevron-down" size="2xs" />
-          </Button>
+          </SelectTrigger>
         )}
       </PopoverTrigger>
-      <PopoverContent align="start" matchTriggerWidth={!inline} wide={inline}>
+      <PopoverContent
+        variant="select"
+        collisionPadding={12}
+        align="start"
+        matchTriggerWidth={!inline}
+        wide={inline}
+      >
         {list}
       </PopoverContent>
     </Popover>

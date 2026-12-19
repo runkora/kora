@@ -104,7 +104,8 @@ describe('pagination', () => {
 
   it('repages when the page size changes', () => {
     render(list({ triggers: many(30) }));
-    fireEvent.change(screen.getByLabelText('triggers per page'), { target: { value: '25' } });
+    fireEvent.click(screen.getByLabelText('triggers per page'));
+    fireEvent.click(screen.getByRole('option', { name: '25' }));
     expect(screen.getByText('1–25 of 30')).toBeTruthy();
   });
 

@@ -118,7 +118,7 @@ export interface FormFieldProps {
  * </FormField>
  * ```
  *
- * **Using auto-wiring**: Hades' built-in inputs (`Input`, `Textarea`, `NativeSelect`)
+ * **Using auto-wiring**: Hades' built-in inputs (`Input`, `Textarea`, `Select`, `NativeSelect`)
  * automatically call `useFormField()` and receive `{ id, hintId, errorId, hasError, required }`
  * to wire `aria-*` without any props. Custom controls can do the same.
  */

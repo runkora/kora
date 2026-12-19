@@ -79,7 +79,7 @@ import { sectionLabelVariants } from '../section-label';
 import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Button } from '../button';
 import { Icon } from '../icon';
-import { NativeSelect } from '../native-select';
+import { Select } from '../select';
 import { Tooltip, TooltipTrigger, TooltipContent } from '../tooltip';
 
 // ─── Filter types ──────────────────────────────────────────────────────────────
@@ -1414,18 +1414,14 @@ function DataTablePagination({
       </span>
       <span className="grow" />
       <span className="text-xs whitespace-nowrap text-subtle">Rows per page</span>
-      <NativeSelect
-        className="h-8 w-auto min-w-0 pl-2 py-0 text-xs"
+      <Select
         aria-label={`${noun} per page`}
         value={String(pageSize)}
-        onChange={(e) => onPageSizeChange(Number(e.target.value))}
-      >
-        {pageSizeOptions.map((size) => (
-          <option key={size} value={size}>
-            {size}
-          </option>
-        ))}
-      </NativeSelect>
+        onValueChange={(next) => onPageSizeChange(Number(next))}
+        compact
+        variant="borderless"
+        options={pageSizeOptions.map((size) => ({ value: String(size), label: String(size) }))}
+      />
       <Button
         variant="ghost"
         size="icon-sm"

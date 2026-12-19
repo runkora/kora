@@ -374,6 +374,21 @@ describe('TemplateCatalogList', () => {
     expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
   });
 
+  it('opens on the selected field and moves to the first match on search', () => {
+    const onSelect = vi.fn();
+    const { container } = render(
+      <TemplateCatalogList catalog={CATALOG} selectedToken="pr.number" onSelect={onSelect} />,
+    );
+    const search = screen.getByLabelText('Search fields');
+    expect(container.querySelector('[data-active="true"]')).toHaveAttribute(
+      'data-token',
+      'pr.number',
+    );
+    fireEvent.change(search, { target: { value: 'owner' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledWith('repo.full_name', expect.anything());
+  });
+
   it('moves the active row with the arrow keys and inserts it on Enter', () => {
     const onSelect = vi.fn();
     const { container } = render(

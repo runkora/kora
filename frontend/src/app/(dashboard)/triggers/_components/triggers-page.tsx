@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Alert,
   Button,
-  NativeSelect,
+  Select,
   SegmentedControl,
   Heading,
   Icon,
@@ -370,33 +370,28 @@ export function TriggersPage({
         <TabsContent value="deliveries">
           <DeliveryGrid
             quickFilters={
-              <Stack direction="horizontal" align="center" gap="snug">
-                <NativeSelect
-                  aria-label="Filter deliveries by person"
-                  value={deliverySender}
-                  onChange={(e) => setDeliverySender(e.target.value)}
-                >
-                  <option value="">From anyone</option>
-                  <option value="me">From me</option>
-                  {people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      From {p.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
-                  aria-label="Filter deliveries by status"
-                  value={deliveryStatus}
-                  onChange={(e) => setDeliveryStatus(e.target.value)}
-                >
-                  <option value="all">All statuses</option>
-                  {DELIVERY_STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </Stack>
+              <>
+                <Stack minWidth="form-field-sm" maxWidth="form-field">
+                  <Select
+                    aria-label="Filter deliveries by person"
+                    value={deliverySender}
+                    onValueChange={setDeliverySender}
+                    options={[
+                      { value: '', label: 'From anyone' },
+                      { value: 'me', label: 'From me' },
+                      ...people.map((p) => ({ value: p.id, label: 'From ' + p.name })),
+                    ]}
+                  />
+                </Stack>
+                <Stack minWidth="form-field-sm" maxWidth="form-field-sm">
+                  <Select
+                    aria-label="Filter deliveries by status"
+                    value={deliveryStatus}
+                    onValueChange={setDeliveryStatus}
+                    options={[{ value: 'all', label: 'All statuses' }, ...DELIVERY_STATUS_OPTIONS]}
+                  />
+                </Stack>
+              </>
             }
             resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
             deliveries={feed.deliveries}

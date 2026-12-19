@@ -8,7 +8,7 @@ import {
   Icon,
   Grid,
   Input,
-  NativeSelect,
+  Select,
   Output,
   RadioCard,
   RadioGroup,
@@ -213,29 +213,27 @@ export function RoutesTab({
 
               {/* Center column: all fields stacked */}
               <Stack direction="vertical" grow gap="snug" minWidth="none">
-                <NativeSelect
+                <Select
                   disabled={disabled}
                   value={route.provider}
-                  onChange={(e) => {
+                  onValueChange={(next) => {
                     const updated = model.routes.map((r, i) =>
-                      i === idx ? { ...r, provider: e.target.value as Provider, modelId: '' } : r,
+                      i === idx ? { ...r, provider: next as Provider, modelId: '' } : r,
                     );
                     onChange({ ...model, routes: updated });
                   }}
-                >
-                  {providerOptions(route.provider).map((p) => (
-                    <option key={p} value={p}>
-                      {providerTitle(p)}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  aria-label={`Provider for route ${idx + 1}`}
+                  options={providerOptions(route.provider).map((p) => ({
+                    value: p,
+                    label: providerTitle(p),
+                  }))}
+                />
 
                 {modelsForProvider(route.provider).length > 0 ? (
-                  <NativeSelect
+                  <Select
                     disabled={disabled}
                     value={route.modelId}
-                    onChange={(e) => {
-                      const modelId = e.target.value;
+                    onValueChange={(modelId) => {
                       const pm = providerModels.find(
                         (m) => m.provider === route.provider && m.modelId === modelId,
                       );
@@ -254,22 +252,20 @@ export function RoutesTab({
                       onChange({ ...model, routes: updated });
                     }}
                     mono
-                  >
-                    <option value="">Select a model…</option>
-                    {Array.from(new Set(modelsForProvider(route.provider).map((m) => m.family)))
-                      .sort()
-                      .map((family) => (
-                        <optgroup key={family} label={family}>
-                          {modelsForProvider(route.provider)
-                            .filter((m) => m.family === family)
-                            .map((m) => (
-                              <option key={m.modelId} value={m.modelId}>
-                                {m.displayName || m.modelId}
-                              </option>
-                            ))}
-                        </optgroup>
-                      ))}
-                  </NativeSelect>
+                    aria-label={`Model for route ${idx + 1}`}
+                    searchPlaceholder="Search models…"
+                    options={[
+                      { value: '', label: 'Select a model…' },
+                      ...modelsForProvider(route.provider)
+                        .map((m) => ({
+                          value: m.modelId,
+                          label: m.displayName || m.modelId,
+                          group: m.family,
+                          keywords: [m.modelId],
+                        }))
+                        .sort((a, b) => a.group.localeCompare(b.group)),
+                    ]}
+                  />
                 ) : (
                   <Input
                     mono
