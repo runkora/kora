@@ -14,7 +14,7 @@ interface TableControlsProps {
   onPeriodChange: (p: Period) => void;
 }
 
-// ── Inline select ─────────────────────────────────────────────────────────────
+// ── UsageChoice ─────────────────────────────────────────────────────────────
 
 interface UsageChoiceProps<T extends string> {
   label: string;

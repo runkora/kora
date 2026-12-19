@@ -69,4 +69,70 @@ describe('Select', () => {
     expect(trigger).toHaveAttribute('aria-invalid', 'true');
     expect(trigger).toHaveAccessibleDescription(/Pick a mode/);
   });
+  it('types a multi-word name without committing on the space', async () => {
+    const { user, change, trigger } = setup({
+      options: [
+        { value: 'b', label: 'Default' },
+        { value: 'a', label: 'No access' },
+        { value: 'e', label: 'No egress' },
+      ],
+    });
+    await user.click(trigger);
+    await user.keyboard('no e');
+    expect(change).not.toHaveBeenCalled();
+    expect(screen.getByRole('option', { name: 'No egress' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(change).toHaveBeenCalledWith('e');
+  });
+
+  it('cycles repeated letters, skipping disabled matches and wrapping', async () => {
+    const { user, trigger, change } = setup({
+      options: [...options, { value: 'd', label: 'Alpine' }, { value: 'e', label: 'Apple' }],
+    });
+    await user.click(trigger);
+    for (const label of ['All', 'Alpine', 'Apple', 'All']) {
+      await user.keyboard('a');
+      expect(screen.getByRole('option', { name: label })).toHaveFocus();
+    }
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it.each([{ inline: true }, { variant: 'borderless' as const }])(
+    'dismisses on Tab without committing in %o',
+    async (props) => {
+      const { user, trigger, change } = setup(props);
+      await user.click(trigger);
+      await user.keyboard('{ArrowDown}');
+      await user.tab();
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(change).not.toHaveBeenCalled();
+    },
+  );
+
+  it('uses the field label and announces a grouped description', async () => {
+    const user = userEvent.setup();
+    render(
+      <FormField label="Location">
+        <Select
+          options={[{ value: 'a', label: 'Sydney', group: 'Australia', description: 'East coast' }]}
+          value="a"
+          onValueChange={vi.fn()}
+        />
+      </FormField>,
+    );
+    await user.click(screen.getByLabelText('Location'));
+    expect(screen.getByRole('dialog', { name: 'Location' })).toBeVisible();
+    expect(screen.getByText('Australia')).toBeVisible();
+    expect(screen.getByRole('option', { name: 'Sydney, Australia' })).toHaveAccessibleDescription(
+      'East coast',
+    );
+  });
+
+  it.each([7, 8])('offers automatic search at eight choices (%i)', async (count) => {
+    const { user, trigger } = setup({
+      options: Array.from({ length: count }, (_, i) => ({ value: String(i), label: 'Item ' + i })),
+    });
+    await user.click(trigger);
+    expect(!!screen.queryByRole('combobox')).toBe(count === 8);
+  });
 });

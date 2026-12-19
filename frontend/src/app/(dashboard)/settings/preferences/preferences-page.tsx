@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { useTheme } from 'next-themes';
 import {
   Alert,
@@ -65,6 +65,28 @@ function zoneOption(value: string): SelectOption {
   return { value, label, description: parts.join(' / '), keywords: [value] };
 }
 
+// Preserve the stored spelling when this browser lists the same city under an alias.
+function zoneChoices(stored: string): SelectOption[] {
+  const options = [
+    { value: 'auto', label: 'Use device time zone' },
+    { value: 'UTC', label: 'UTC' },
+  ];
+  if (stored === 'auto' || stored === 'UTC' || timeZones.includes(stored))
+    return [...options, ...timeZones.map(zoneOption)];
+
+  let alias: string | undefined;
+  try {
+    alias = new Intl.DateTimeFormat('en', { timeZone: stored }).resolvedOptions().timeZone;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return [
+    ...options.filter((o) => o.value !== alias),
+    zoneOption(stored),
+    ...timeZones.filter((zone) => zone !== alias).map(zoneOption),
+  ];
+}
+
 export function PreferencesPage() {
   const { preferences, updatePreferences, saveState, retry } = usePreferences();
   const { display, tables } = preferences;
@@ -79,13 +101,10 @@ export function PreferencesPage() {
   const update = (change: Partial<DisplayPreferences>) =>
     updatePreferences((prev) => ({ ...prev, display: { ...prev.display, ...change } }));
   const savedColumns = Object.values(tables.columns).some((map) => Object.keys(map).length);
-  const zones = !ready
-    ? []
-    : display.timeZone === 'auto' ||
-        display.timeZone === 'UTC' ||
-        timeZones.includes(display.timeZone)
-      ? timeZones
-      : [display.timeZone, ...timeZones];
+  const zones = useMemo(
+    () => (ready ? zoneChoices(display.timeZone) : []),
+    [ready, display.timeZone],
+  );
 
   return (
     <Stack gap="comfortable">
@@ -139,11 +158,7 @@ export function PreferencesPage() {
           value={display.timeZone}
           onChange={(timeZone) => update({ timeZone })}
           searchPlaceholder="Search cities or regions"
-          options={[
-            { value: 'auto', label: 'Use device time zone' },
-            { value: 'UTC', label: 'UTC' },
-            ...zones.map(zoneOption),
-          ]}
+          options={zones}
         />
         <Separator />
         <Choice
