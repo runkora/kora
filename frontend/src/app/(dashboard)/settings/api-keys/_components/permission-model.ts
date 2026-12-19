@@ -1,3 +1,5 @@
+import type { Integration } from '@runkora/shared/api';
+import { PROVIDER_LABEL } from '@runkora/components/provider-logo';
 import type { ScopeOption } from '@runkora/components/scope-option';
 
 export interface PermissionRow {
@@ -5,9 +7,28 @@ export interface PermissionRow {
   cells: Record<string, ScopeOption>;
 }
 
+export type IntegrationInfo = Pick<
+  Integration,
+  'name' | 'provider' | 'display_name' | 'connection' | 'mcp_server'
+>;
+
 export interface PermissionGroup {
   id: string;
   label: string;
+  sections: PermissionSection[];
+}
+
+export interface PermissionSection {
+  id: string;
+  label: string;
+  provider?: IntegrationInfo['provider'];
+  tables: PermissionTable[];
+}
+
+export interface PermissionTable {
+  id: string;
+  label: string;
+  bulk: boolean;
   actions: string[];
   rows: PermissionRow[];
 }
@@ -115,19 +136,32 @@ function position({ scope, resourceType, path: segments }: ScopeOption) {
   }
   const action = title(verb);
   if (resource === 'mcp' || resource === 'connection') {
-    const label = resource === 'mcp' ? 'MCP' : 'Connection';
-    if (path.length > 1) {
+    const api = resource === 'connection';
+    const label = api ? 'API access' : 'MCP tools';
+    if (!kind) {
       return {
-        id: resource + ':' + kind,
-        label: label + ' · ' + kind,
-        row: path.slice(1).join(' / '),
+        id: resource,
+        label,
+        row: scope,
+        action: 'Allow',
+        bulk: false,
+      };
+    }
+    // A family grant also covers future resources. Keep it out of the table of
+    // individual resources, even when a search matches both.
+    if (path.length === 1) {
+      return {
+        id: resource + ':' + kind + ':general',
+        label: 'Broad access',
+        row: api ? 'All API resources' : 'All MCP tools',
         action,
+        bulk: false,
       };
     }
     return {
-      id: resource,
-      label: label + ' access',
-      row: path.length ? 'All · ' + kind : label,
+      id: resource + ':' + kind + (api && path.length > 2 ? ':qualified' : ''),
+      label: api && path.length > 2 ? 'Repository access' : label,
+      row: path.slice(1).join(' / '),
       action,
     };
   }
@@ -135,18 +169,35 @@ function position({ scope, resourceType, path: segments }: ScopeOption) {
     return {
       id: 'agents:general',
       label: 'Agent administration',
+      bulk: false,
       row: path.join(' / ') || 'All agents',
       action,
     };
   }
   if (resource === 'trigger' && !path.length && verb === 'fire') {
-    return { id: 'trigger:general', label: 'All triggers', row: 'All manual triggers', action };
+    return {
+      id: 'trigger:general',
+      label: 'All triggers',
+      bulk: false,
+      row: 'All manual triggers',
+      action,
+    };
   }
   if (resource === 'inference' && verb === 'use' && path.length < 2) {
     return {
       id: 'inference:families',
       label: 'Model families',
+      bulk: false,
       row: path.length ? 'All · ' + kind : 'All models',
+      action,
+    };
+  }
+  if (resource === 'egress' && !path.length && verb === 'connect') {
+    return {
+      id: 'egress:general',
+      label: 'All destinations',
+      bulk: false,
+      row: 'All hosts',
       action,
     };
   }
@@ -191,26 +242,120 @@ function matrix(cells: Cell[]) {
   };
 }
 
-export function permissionGroups(options: ScopeOption[]): PermissionGroup[] {
-  const groups = new Map<string, { label: string; cells: Cell[] }>();
+export function permissionTables(options: ScopeOption[]): PermissionTable[] {
+  const groups = new Map<string, { label: string; bulk: boolean; cells: Cell[] }>();
   for (const option of new Map(options.map((o) => [o.scope, o])).values()) {
-    const { id, label, row, action } = position(option);
+    const { id, label, row, action, bulk = true } = position(option);
     let group = groups.get(id);
     if (!group) {
-      group = { label, cells: [] };
+      group = { label, bulk, cells: [] };
       groups.set(id, group);
     }
     group.cells.push({ row, action, option });
   }
   return [...groups]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, { label, cells }]) => {
+    .map(([id, { label, bulk, cells }]) => {
       const table = matrix(cells) ?? {
         actions: ['Allow'],
         rows: cells
           .map(({ option }) => ({ label: option.scope, cells: { Allow: option } }))
           .sort((a, b) => a.label.localeCompare(b.label)),
       };
-      return { id, label, ...table };
+      return { id, label, bulk, ...table };
     });
+}
+
+const categories = new Map([
+  ['agents', 'Agents'],
+  ['integrations', 'Integrations'],
+  ['inference', 'Inference'],
+  ['trigger', 'Triggers'],
+  ['egress', 'Network access'],
+  ['platform', 'Platform'],
+]);
+
+/** Only the caller's scopes produce rows. The directory supplies names and ownership,
+ * never selectable permissions. A missing directory means ownership is unknown. */
+export function permissionGroups(
+  options: ScopeOption[],
+  integrations?: IntegrationInfo[],
+): PermissionGroup[] {
+  const owners = new Map<string, IntegrationInfo>();
+  for (const integration of integrations ?? []) {
+    if (integration.connection) owners.set('connection:' + integration.connection, integration);
+    if (integration.mcp_server) owners.set('mcp:' + integration.mcp_server, integration);
+  }
+  const groups = new Map<string, PermissionGroup>();
+  const sections = new Map<string, PermissionSection>();
+  for (const table of permissionTables(options)) {
+    const [resource, name] = table.id.split(':');
+    const integration = resource === 'connection' || resource === 'mcp';
+    const id = integration ? 'integrations' : resource === 'triggers' ? 'trigger' : resource;
+    const group: PermissionGroup = groups.get(id) ?? {
+      id,
+      label: categories.get(id) ?? title(resource),
+      sections: [],
+    };
+    groups.set(id, group);
+
+    let sectionId = table.id;
+    let label = table.label;
+    let provider: IntegrationInfo['provider'] | undefined;
+    if (integration) {
+      const owner = owners.get(resource + ':' + name);
+      if (!name) {
+        sectionId = 'general';
+        label = 'General access';
+      } else if (owner) {
+        sectionId = 'integration:' + owner.name;
+        provider = owner.provider;
+        label = PROVIDER_LABEL[provider] + ' · ' + (owner.display_name || owner.name);
+      } else if (integrations) {
+        // A standalone server can share a name with an unrelated connection.
+        sectionId = resource + ':' + name;
+        label = (resource === 'connection' ? 'Connection · ' : 'MCP server · ') + name;
+      } else {
+        // Without directory access, group by exact scope path and avoid guessing a provider.
+        sectionId = 'name:' + name;
+        label = name;
+      }
+    } else if (table.id === 'agents') {
+      label = 'Individual agents';
+    } else if (table.id === 'trigger') {
+      label = 'Manual triggers';
+    } else if (table.id === 'triggers') {
+      label = 'Trigger administration';
+    } else if (table.id === 'egress') {
+      label = 'Destinations';
+    }
+    const key = id + '/' + sectionId;
+    let section = sections.get(key);
+    if (!section) {
+      section = { id: sectionId, label, provider, tables: [] };
+      group.sections.push(section);
+      sections.set(key, section);
+    }
+    section.tables.push(table);
+  }
+  const integrationsGroup = groups.get('integrations');
+  if (integrationsGroup) {
+    const rank = (section: PermissionSection) =>
+      section.provider ? 0 : section.id === 'general' ? 2 : 1;
+    const labels = new Map<string, number>();
+    for (const { label } of integrationsGroup.sections)
+      labels.set(label, (labels.get(label) ?? 0) + 1);
+    for (const section of integrationsGroup.sections) {
+      if (section.provider && labels.get(section.label)! > 1) {
+        section.label += ' (' + section.id.slice('integration:'.length) + ')';
+      }
+      section.tables.sort((a, b) => Number(b.bulk) - Number(a.bulk));
+    }
+    integrationsGroup.sections.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
+  }
+  const order = [...categories.keys()];
+  const rank = (id: string) => (categories.has(id) ? order.indexOf(id) : order.length);
+  return [...groups.values()].sort(
+    (a, b) => rank(a.id) - rank(b.id) || a.label.localeCompare(b.label),
+  );
 }

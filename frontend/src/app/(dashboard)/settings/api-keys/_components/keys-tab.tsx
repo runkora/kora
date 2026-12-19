@@ -24,6 +24,7 @@ import type { ListPATsResult } from '@runkora/server/services/identity-server';
 import type { PAT } from '@runkora/shared/api';
 import { fmtExpiry, isExpired } from '@runkora/utils';
 import { revokeToken } from '../_actions/tokens';
+import type { IntegrationInfo } from './permission-model';
 import { ApiKeyWizard } from './api-key-wizard';
 
 interface KeysTabProps {
@@ -31,6 +32,7 @@ interface KeysTabProps {
   tokens: ListPATsResult;
   effectiveScopes: string[] | null;
   scopeOptions: ScopeOption[];
+  integrations?: IntegrationInfo[];
 }
 
 function keyStatus(key: PAT) {
@@ -69,7 +71,13 @@ function keyScopes(key: PAT) {
   );
 }
 
-export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTabProps) {
+export function KeysTab({
+  email,
+  tokens,
+  effectiveScopes,
+  scopeOptions,
+  integrations,
+}: KeysTabProps) {
   const router = useRouter();
   const { ref, compact } = useCompactTable(864);
   const [wizard, setWizard] = useState<{ editing?: PAT; source?: PAT } | null>(null);
@@ -275,6 +283,7 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
       {wizard && (
         <ApiKeyWizard
           {...wizard}
+          integrations={integrations}
           keys={keys}
           availableScopes={effectiveScopes ?? []}
           scopeOptions={scopeOptions}

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { scopeOptionsFor } from '@runkora/components/scope-option';
-import { permissionGroups, resolvePermissions } from './permission-model';
+import { permissionGroups, permissionTables, resolvePermissions } from './permission-model';
 
 const options = (...scopes: string[]) => scopes.map((scope) => ({ scope }));
 
-describe('permissionGroups', () => {
+describe('permissionTables', () => {
   it('aligns only named agents and keeps mode and family grants out of their bulk actions', () => {
     const agents = Array.from({ length: 72 }, (_, i) => 'worker-' + i);
     const ids = agents.flatMap((slug) => [
@@ -12,7 +12,7 @@ describe('permissionGroups', () => {
       'agents:types:' + slug + ':read',
       'agents:runs:' + slug + ':read',
     ]);
-    const groups = permissionGroups(
+    const groups = permissionTables(
       options(
         ...ids,
         'agents:runs:write',
@@ -41,7 +41,7 @@ describe('permissionGroups', () => {
     );
   });
   it('aligns new vocabulary resources by path and keeps their original scope names', () => {
-    const [group] = permissionGroups([
+    const [group] = permissionTables([
       { scope: 'catalog:project-a:read', resourceType: 'catalog', path: ['project-a'] },
       { scope: 'catalog:project-a:write', resourceType: 'catalog', path: ['project-a'] },
       { scope: 'catalog:project-b:read' },
@@ -62,19 +62,19 @@ describe('permissionGroups', () => {
       'mcp:org:issues:use',
       'mcp:other:issues:use',
     );
-    const groups = permissionGroups(input);
-    expect(groups).toEqual(permissionGroups([...input].reverse()));
+    const groups = permissionTables(input);
+    expect(groups).toEqual(permissionTables([...input].reverse()));
     expect(groups.map((g) => g.id)).toEqual([
-      'connection',
       'connection:org',
+      'connection:org:general',
       'connection:other',
-      'mcp',
       'mcp:org',
+      'mcp:org:general',
       'mcp:other',
     ]);
-    expect(groups[1].actions).toEqual(['Read', 'Write']);
-    expect(groups[1].rows[1].cells.Read.scope).toBe('connection:org:metadata:read');
-    expect(groups[1].rows[1].cells.Write).toBeUndefined();
+    expect(groups[0].actions).toEqual(['Read', 'Write']);
+    expect(groups[0].rows[1].cells.Read.scope).toBe('connection:org:metadata:read');
+    expect(groups[0].rows[1].cells.Write).toBeUndefined();
   });
   it('retains unknown, duplicate and colliding names without inflating the column count', () => {
     const input = options(
@@ -89,14 +89,101 @@ describe('permissionGroups', () => {
       'test:__proto__',
       'test:constructor',
     );
-    const groups = permissionGroups(input);
+    const groups = permissionTables(input);
     expect(groups.every((g) => g.actions.length <= 3)).toBe(true);
     expect(groups.find((g) => g.id === 'egress')?.actions).toEqual(['Allow']);
     const result = groups.flatMap((g) =>
       g.rows.flatMap((r) => Object.values(r.cells).map((c) => c.scope)),
     );
     expect(result.sort()).toEqual([...new Set(input.map((o) => o.scope))].sort());
+    expect(groups).toEqual(permissionTables([...input].reverse()));
+  });
+});
+
+describe('permissionGroups', () => {
+  it('keeps a single sidebar entry per category and isolates family grants from column selection', () => {
+    const input = options(
+      'agents:types:dev:read',
+      'agents:usage:dev:read',
+      'agents:read',
+      'inference:anthropic:use',
+      'inference:anthropic:sonnet:use',
+      'trigger:build:fire',
+      'triggers:read',
+      'trigger:fire',
+      'egress:connect',
+      'egress:example:connect',
+      'platform:users:read',
+      'connection:repo:read',
+      'connection:repo:issues:read',
+      'connection:repo:issues:project:read',
+      'mcp:repo:use',
+      'mcp:repo:list_issues:use',
+      'mcp:invoke',
+    );
+    const groups = permissionGroups(input);
+    expect(groups.map((g) => g.label)).toEqual([
+      'Agents',
+      'Integrations',
+      'Inference',
+      'Triggers',
+      'Network access',
+      'Platform',
+    ]);
     expect(groups).toEqual(permissionGroups([...input].reverse()));
+    const tables = groups.flatMap((g) => g.sections.flatMap((s) => s.tables));
+    const names = tables.flatMap((t) =>
+      t.rows.flatMap((r) => Object.values(r.cells).map((c) => c.scope)),
+    );
+    expect(names.sort()).toEqual(input.map((c) => c.scope).sort());
+    expect(tables.filter((t) => !t.bulk).map((t) => t.id)).toEqual(
+      expect.arrayContaining([
+        'agents:general',
+        'connection:repo:general',
+        'mcp:repo:general',
+        'mcp',
+        'trigger:general',
+        'inference:families',
+        'egress:general',
+      ]),
+    );
+  });
+
+  it('uses projected child names, keeps standalone resources separate and distinguishes duplicate account labels', () => {
+    const scopes = options(
+      'connection:a:issues:read',
+      'mcp:b:list:use',
+      'mcp:a:search:use',
+      'connection:b:write',
+      'connection:c:issues:write',
+    );
+    const integration = {
+      provider: 'github' as const,
+      display_name: 'Org',
+      name: 'first',
+      connection: 'a',
+      mcp_server: 'b',
+    };
+    const [group] = permissionGroups(scopes, [
+      integration,
+      { ...integration, name: 'second', connection: 'c', mcp_server: '' },
+      { ...integration, name: 'absent', connection: 'other', mcp_server: '' },
+    ]);
+    expect(group.sections.map((s) => s.label)).toEqual([
+      'GitHub · Org (first)',
+      'GitHub · Org (second)',
+      'Connection · b',
+      'MCP server · a',
+    ]);
+    expect(group.sections[0].tables.map((t) => t.id)).toEqual(['connection:a', 'mcp:b']);
+    expect(
+      permissionGroups(options('connection:a:read', 'mcp:a:list:use'), [])[0].sections,
+    ).toHaveLength(2);
+    expect(
+      permissionGroups(options('connection:a:read', 'mcp:a:list:use'))[0].sections.map(
+        (s) => s.label,
+      ),
+    ).toEqual(['a']);
   });
 });
 

@@ -185,6 +185,76 @@ describe('Compose key permissions', () => {
     next();
   }
   beforeEach(() => createToken.mockReset());
+  it('shows tools and their required API access together and keeps bulk changes within an instance', async () => {
+    const tool = 'mcp:tools:list_issues:use';
+    const available = [
+      issues,
+      pulls,
+      meta,
+      tool,
+      'connection:repo:read',
+      'connection:second:issues:read',
+    ];
+    render(
+      <TooltipProvider>
+        <ApiKeyWizard
+          availableScopes={available}
+          integrations={[
+            {
+              name: 'hub',
+              provider: 'github',
+              display_name: 'Org',
+              connection: 'repo',
+              mcp_server: 'tools',
+            },
+            {
+              name: 'other',
+              provider: 'slack',
+              display_name: 'Engineering',
+              connection: 'second',
+              mcp_server: '',
+            },
+          ]}
+          scopeOptions={[
+            { scope: tool, requires: [issues] },
+            { scope: issues, requires: [meta] },
+          ]}
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+    fillName();
+    next();
+    toggle(/Use · List issues/);
+    expect(screen.getByRole('checkbox', { name: /Read · Issues/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Read · Metadata/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Integrations, 3 of 6 selected/ })).toBeVisible();
+    click('Collapse all');
+    expect(screen.getByRole('button', { name: /GitHub · Org, 3 of 5 selected/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const search = screen.getByLabelText('Search permissions');
+    fireEvent.change(search, { target: { value: 'engineering' } });
+    expect(screen.getByRole('button', { name: /Slack · Engineering/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('checkbox', { name: /Read · Issues/ })).not.toBeChecked();
+    fireEvent.change(search, { target: { value: 'Org' } });
+    toggle(/Read for 1 editable resource/);
+    expect(screen.getByRole('checkbox', { name: /Read · All API resources/ })).not.toBeChecked();
+    click('View selected');
+    expect(screen.queryByRole('button', { name: /Slack · Engineering/ })).toBeNull();
+    next();
+    expect(screen.getByText(/Integrations · 4 scopes/)).toBeVisible();
+    createToken.mockResolvedValue({ ok: true, pat: PAT });
+    fireEvent.click(createButton());
+    await waitFor(() => expect(createToken).toHaveBeenCalled());
+    expect(createToken.mock.calls[0][0].scopes).toEqual([tool, pulls]);
+  });
+
   it('keeps selected counts and key details in the sidebar when switching groups', () => {
     renderWizard(['agents:types:release:read', 'skills:read']);
     fillName('Release tools');

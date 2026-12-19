@@ -58,7 +58,25 @@ const metadata = 'connection:github:metadata:read';
 const github = ['issues:read', 'pulls:read', 'pulls:write', 'ci:read'].map(
   (s) => 'connection:github:' + s,
 );
-const scopes = [...agentScopes, metadata, ...github, ...EFFECTIVE_SCOPES];
+const tool = 'mcp:github:review_pull_request:use';
+const scopes = [
+  ...agentScopes,
+  metadata,
+  ...github,
+  tool,
+  'mcp:github:list_issues:use',
+  'connection:github:read',
+  'connection:slack:channels:read',
+  'connection:slack:messages:write',
+  'mcp:slack:send_message:use',
+  'connection:billing:invoices:read',
+  'mcp:search:find_documents:use',
+  'egress:internal:connect',
+  'trigger:fire',
+  'triggers:read',
+  'platform:integrations:read',
+  ...EFFECTIVE_SCOPES.filter((s) => !/^(connection|mcp|egress):/.test(s)),
+];
 
 export const ManyPermissions: Story = {
   args: {
@@ -75,10 +93,33 @@ export const ManyPermissions: Story = {
         ...PATS.slice(1),
       ],
     },
+    integrations: [
+      {
+        name: 'github',
+        provider: 'github',
+        display_name: 'runkora',
+        connection: 'github',
+        mcp_server: 'github',
+      },
+      {
+        name: 'slack',
+        provider: 'slack',
+        display_name: 'Engineering',
+        connection: 'slack',
+        mcp_server: 'slack',
+      },
+    ],
     effectiveScopes: scopes,
     scopeOptions: scopes.map((scope) => ({
       scope,
-      requires: github.includes(scope) ? [metadata] : undefined,
+      requires:
+        scope === tool
+          ? ['connection:github:pulls:write']
+          : scope === 'mcp:github:list_issues:use'
+            ? ['connection:github:issues:read']
+            : github.includes(scope)
+              ? [metadata]
+              : undefined,
     })),
   },
 };

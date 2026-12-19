@@ -18,7 +18,12 @@ import {
   useWizardSteps,
 } from '@runkora/hades';
 import { AccessReview, PermissionComposer } from './permission-composer';
-import { assignable, permissionGroups, resolvePermissions } from './permission-model';
+import {
+  type IntegrationInfo,
+  assignable,
+  permissionGroups,
+  resolvePermissions,
+} from './permission-model';
 import { RemainingAccess, ScopeDetails } from './permission-changes';
 import { ScopeChipList } from '@runkora/components';
 import type { ScopeOption } from '@runkora/components';
@@ -31,6 +36,7 @@ interface ApiKeyWizardProps {
   editing?: PAT;
   source?: PAT;
   keys?: PAT[];
+  integrations?: IntegrationInfo[];
   /** Every scope the key can carry; a key cannot exceed the creator's own access. */
   availableScopes: string[];
   /** The vocabulary entries behind `availableScopes`; the picker groups by them and shows descriptions. */
@@ -69,6 +75,7 @@ export function ApiKeyWizard({
   editing,
   source,
   keys = [],
+  integrations,
   availableScopes,
   scopeOptions,
   onClose,
@@ -104,7 +111,7 @@ export function ApiKeyWizard({
     [...new Set(initial.filter((s) => allowed.has(s) && assignable(s)))],
   ]);
   const scopes = history[history.length - 1];
-  const groups = useMemo(() => permissionGroups(options), [options]);
+  const groups = useMemo(() => permissionGroups(options, integrations), [options, integrations]);
   const access = useMemo(() => resolvePermissions(options, scopes), [options, scopes]);
   const existing = new Set(original);
   const chosen = new Set(scopes);

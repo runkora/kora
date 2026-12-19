@@ -48,16 +48,14 @@ function groupIcon(id: string): IconName {
   switch (id.split(':')[0]) {
     case 'agents':
       return 'bot';
-    case 'connection':
-      return 'network';
-    case 'mcp':
-      return 'server';
+    case 'integrations':
+      return 'webhook';
     case 'inference':
       return 'sparkles';
     case 'platform':
       return 'layers';
     case 'trigger':
-      return 'webhook';
+      return 'zap';
     case 'egress':
       return 'globe';
     default:
@@ -68,22 +66,30 @@ function groupIcon(id: string): IconName {
 function breakdown(groups: PermissionGroup[], all: string[]) {
   const scopes = new Set(all);
   return groups.map((group) => {
-    const actions = group.actions
-      .map((action) => ({
-        action,
-        names: group.rows.flatMap((row) => {
-          const name = row.cells[action]?.scope;
-          return name && scopes.has(name) ? [name] : [];
-        }),
-      }))
-      .filter((a) => a.names.length);
+    const actions = group.sections.flatMap((section) => {
+      const selected = section.tables.flatMap((table) =>
+        table.actions
+          .map((action) => ({
+            action,
+            names: table.rows.flatMap((row) => {
+              const name = row.cells[action]?.scope;
+              return name && scopes.has(name) ? [name] : [];
+            }),
+          }))
+          .filter((a) => a.names.length),
+      );
+      if (!selected.length) return [];
+      if (group.id === 'integrations' || (group.sections.length > 1 && section.id !== 'agents')) {
+        return [{ action: section.label, names: selected.flatMap((a) => a.names) }];
+      }
+      return selected;
+    });
     const names = actions.flatMap((a) => a.names);
-    return {
-      group,
-      actions,
-      names,
-      total: group.rows.reduce((n, r) => n + Object.keys(r.cells).length, 0),
-    };
+    const total = group.sections
+      .flatMap((s) => s.tables)
+      .flatMap((t) => t.rows)
+      .reduce((n, r) => n + Object.keys(r.cells).length, 0);
+    return { group, actions, names, total };
   });
 }
 
@@ -155,7 +161,9 @@ export function PermissionComposer({
     close();
     setView({ id, only, revision: view.revision + 1 });
   }
-  const guidance = active.actions.includes('Manage runs') && (
+  const guidance = active.sections.some((s) =>
+    s.tables.some((t) => t.actions.includes('Manage runs')),
+  ) && (
     <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
       Manage runs allows starting, messaging, interrupting and stopping runs.
     </Text>
@@ -270,7 +278,7 @@ export function PermissionComposer({
                 {group.label} · {names.length}
               </Text>
               {actions.map(({ action, names }) => (
-                <Stack key={action} direction="horizontal" justify="between">
+                <Stack key={action} direction="horizontal" justify="between" gap="snug">
                   <Text size="caption" color="muted">
                     {action}
                   </Text>
