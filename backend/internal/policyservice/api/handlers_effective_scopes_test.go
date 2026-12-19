@@ -16,6 +16,7 @@ import (
 
 	"github.com/runkora/kora/backend/internal/platform/logging"
 	"github.com/runkora/kora/backend/internal/platform/token"
+	"github.com/runkora/kora/backend/internal/policyservice/bundle"
 	"github.com/runkora/kora/backend/internal/policyservice/grants"
 	"github.com/runkora/kora/backend/internal/policyservice/roles"
 	"github.com/runkora/kora/backend/internal/policyservice/vocabulary"
@@ -64,6 +65,8 @@ type entryResponse struct {
 	Path         []string `json:"path"`
 	Action       string   `json:"action"`
 	Description  string   `json:"description"`
+	Requires     []string `json:"requires"`
+	Suggests     []string `json:"suggests"`
 }
 
 // listedVocab returns a fixed set of entries.
@@ -238,5 +241,74 @@ func TestHandleEffectiveScopes_PerPrincipal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHandleEffectiveScopes_Requires(t *testing.T) {
+	const (
+		server     = "mcp:ci:use"
+		tool       = "mcp:ci:inspect:use"
+		connection = "connection:ci:read"
+		issues     = "connection:ci:issues:read"
+		metadata   = "connection:ci:metadata:read"
+	)
+	vocab := listedVocab{entries: []*vocabulary.ScopeEntry{
+		{Scope: server},
+		{Scope: tool, Requires: []string{connection}},
+		{Scope: connection},
+		{Scope: issues, Requires: []string{metadata}},
+		{Scope: metadata},
+		{Scope: "mcp:other:use", Requires: []string{"platform:grants:read"}},
+	}}
+	_, scopes, entries := getEffectiveScopes(t, vocab, server)
+	want := []string{issues, metadata, connection, tool, server}
+	slices.Sort(want)
+	if !slices.Equal(scopes, want) || len(entries) != len(want) {
+		t.Fatalf("scopes = %v, entries = %v, want %v", scopes, entries, want)
+	}
+	edges := map[string][]string{tool: {connection}, issues: {metadata}}
+	for i, e := range entries {
+		if e.Scope != want[i] || !slices.Equal(e.Requires, edges[e.Scope]) {
+			t.Errorf("entries[%d] = %+v, want %q requiring %v", i, e, want[i], edges[want[i]])
+		}
+	}
+}
+
+func TestHandleEffectiveScopes_RedactsUnavailableRequires(t *testing.T) {
+	svc := &Service{
+		grantRepo: noGrants{},
+		roleRepo:  storedRoles{},
+		vocabRepo: listedVocab{entries: []*vocabulary.ScopeEntry{
+			{Scope: "agents:types:read"},
+			{Scope: "agents:types:worker:read", Requires: []string{"platform:grants:write"}},
+			{Scope: "platform:grants:write"},
+		}},
+		logger: logging.NewLoggerWithOutput(io.Discard),
+	}
+	c := &Controller{svc: svc, logger: svc.logger}
+	claims := &token.PlatformClaims{
+		RegisteredClaims: jwt.RegisteredClaims{Subject: "user-1"},
+		Kora:             token.KoraClaims{TenantID: "t-1", PrincipalType: token.PrincipalTypeHuman, Claims: map[string]string{"roles": bundle.ViewerRole}},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/policy/effective-scopes", nil)
+	rec := httptest.NewRecorder()
+	c.handleEffectiveScopes(rec, req.WithContext(token.WithClaims(req.Context(), claims)))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "platform:grants:write") || !strings.Contains(rec.Body.String(), `"requires_unavailable":true`) {
+		t.Errorf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandleEffectiveScopes_CompanionsAreOptional(t *testing.T) {
+	const read = "agents:types:worker:read"
+	const run = "agents:runs:worker:write"
+	_, _, entries := getEffectiveScopes(t, emptyVocab{}, run, read, "mcp:tools:use")
+	for _, e := range entries {
+		var want []string
+		if e.Scope == run {
+			want = []string{read}
+		}
+		if !slices.Equal(e.Suggests, want) || len(e.Requires) > 0 {
+			t.Errorf("entry %+v, want optional %v", e, want)
+		}
 	}
 }

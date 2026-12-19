@@ -90,6 +90,9 @@ export interface UpsertRoleRequest {
 
 export interface ScopeEntry {
   scope: string;
+  requires?: string[];
+  suggests?: string[];
+  requires_unavailable?: boolean;
   resource_type: string;
   path: string[];
   action: string;

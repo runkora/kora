@@ -51,6 +51,17 @@ createServer((req, res) => {
         },
       ],
     });
+  if (
+    url.pathname === '/policy/effective-scopes' &&
+    req.headers.authorization === 'Bearer key-dependencies'
+  ) {
+    const metadata = 'connection:github:metadata:read';
+    const issues = 'connection:github:issues:read';
+    return json(200, {
+      scopes: [issues, metadata],
+      entries: [{ scope: issues, requires: [metadata] }, { scope: metadata }],
+    });
+  }
   if (url.pathname === '/policy/effective-scopes')
     return json(200, {
       scopes: ['skills:read'],

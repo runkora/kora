@@ -20,6 +20,9 @@ func TestCoveringScopes_MatchesScopeCovers(t *testing.T) {
 			t.Errorf("CoveringScopes(%q)[0] = %q, want the scope itself", b, got[0])
 		}
 		for _, a := range universe {
+			if covers := ScopeCoverage([]string{a}); covers(b) != AnyScopeCovers([]string{a}, b) {
+				t.Errorf("indexed coverage of %q by %q differs from AnyScopeCovers", b, a)
+			}
 			if ScopeCovers(a, b) != slices.Contains(got, a) {
 				t.Errorf("ScopeCovers(%q, %q) = %v, but CoveringScopes(%q) = %v", a, b, ScopeCovers(a, b), b, got)
 			}

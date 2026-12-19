@@ -13,6 +13,10 @@ export interface ScopeOption {
   resourceType?: string;
   /** Path under the resource type; `path[0]` is the server or connection. Falls back to the scope string. */
   path?: string[];
+  /** Direct dependencies declared by the vocabulary for this scope. */
+  requires?: string[];
+  suggests?: string[];
+  requiresUnavailable?: boolean;
 }
 
 /** The vocabulary-entry fields {@link toScopeOption} reads; `ScopeEntry` satisfies it structurally. */
@@ -20,6 +24,9 @@ interface ScopeEntryLike {
   scope: string;
   resource_type?: string;
   path?: string[] | null;
+  requires?: string[];
+  suggests?: string[];
+  requires_unavailable?: boolean;
   description?: string;
 }
 
@@ -30,6 +37,9 @@ export function toScopeOption(entry: ScopeEntryLike): ScopeOption {
     description: entry.description || undefined,
     resourceType: entry.resource_type || undefined,
     path: entry.path ?? undefined,
+    requires: entry.requires,
+    suggests: entry.suggests,
+    requiresUnavailable: entry.requires_unavailable,
   };
 }
 
