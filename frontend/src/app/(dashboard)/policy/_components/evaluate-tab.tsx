@@ -421,7 +421,7 @@ export function EvaluateTab({
                 </Text>
                 <NativeSelect
                   value={simScope}
-                  disabled={simLoading}
+                  disabled={simLoading || !!scopesError}
                   onChange={(e) => setSimScope(e.target.value)}
                   aria-label="Scope to check"
                   mono

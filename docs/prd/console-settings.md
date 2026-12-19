@@ -1,6 +1,6 @@
 # Console settings
 
-**Status:** In Review
+**Status:** Implemented
 **Created:** 2026-12-17
 **Last Updated:** 2026-12-17
 **Owner:** Console

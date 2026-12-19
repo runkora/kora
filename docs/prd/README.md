@@ -26,7 +26,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Kubernetes Connection](kubernetes-connection.md) | Draft | [jit-credential-brokering-egress-gateway](../adr/2026-06-06-jit-credential-brokering-egress-gateway.md) |
 | [Inference Gateway](inference-gateway.md) | Implemented | [inference-gateway-architecture](../adr/2026-04-01-inference-gateway-architecture.md), [provider-model-catalog-and-alias-routing](../adr/2026-04-01-provider-model-catalog-and-alias-routing.md), [anthropic-zero-translation-path](../adr/2026-04-01-anthropic-zero-translation-path.md) |
 | [Policy Gateway](policy-gateway.md) | Implemented | [policy-gateway-and-authorisation-model](../adr/2026-04-14-policy-gateway-and-authorisation-model.md), [dynamic-route-scope-registration](../adr/2026-04-14-dynamic-route-scope-registration.md) |
-| [Console settings](console-settings.md) | In Review | [console-settings](../adr/2026-12-17-console-settings.md) |
+| [Console settings](console-settings.md) | Implemented | [console-settings](../adr/2026-12-17-console-settings.md) |
 | [Personal Access Tokens](personal-access-tokens.md) | Implemented | [personal-access-tokens](../adr/2026-04-02-personal-access-tokens.md), [pat-scope-assignment-via-explicit-grants](../adr/2026-04-19-pat-scope-assignment-via-explicit-grants.md) |
 | [Browser Authentication Flow](browser-auth-flow.md) | Implemented | [browser-auth-flow-and-bff-session-architecture](../adr/2026-04-01-browser-auth-flow-and-bff-session-architecture.md), [home-realm-discovery-and-email-based-tenant-routing](../adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md) |
 | [Tenant Switching](tenant-switching.md) | Approved | [tenant-switching](../adr/2026-11-04-tenant-switching.md) |

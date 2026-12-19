@@ -1,6 +1,6 @@
 # Console settings
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-17
 **PRD:** [Console settings](../prd/console-settings.md)
 
@@ -15,6 +15,8 @@ The [original dashboard](2026-04-15-policy-administration-dashboard.md) predates
 3. Give existing pages a shared Settings sidebar selected by route. This preserves bookmarks and keeps one dashboard session.
 
 ## Decision
+
+This decision supersedes the Policy navigation in the [policy dashboard ADR](2026-04-15-policy-administration-dashboard.md) and the placement of budget fields in the [cost tracking PRD](../prd/llm-cost-tracking.md).
 
 Use option 3 for the review implementation. Enter through Settings on the console or an existing profile or policy link. Group Profile, access work and diagnostics in the same navigation component on desktop and mobile. Track the last operational location in the dashboard session and default to Runs on a fresh visit. Derive the destination from local dashboard navigation. Do not accept a return URL from a query parameter. Keep the permission provider, guards and service checks. The policy index chooses an authorised destination. Keep resource and event links in their existing context.
 

@@ -81,12 +81,18 @@ export function BudgetsShell({
             <EmptyState icon="lock" title="Grant budgets unavailable" description={grantsError} />
           ) : (
             <Stack gap="comfortable">
-              {grantPage && grantPage.total > grantPage.limit && (
+              {grantPage && grants.length > 0 && grantPage.total > grantPage.limit && (
                 <Text size="caption" color="muted">
                   Search and sorting apply to this page of grants.
                 </Text>
               )}
-              <BudgetGrantsTab grants={grants} identities={identities} />
+              {grantPage && grantPage.page > 1 && grants.length === 0 ? (
+                <Text size="supporting" color="muted">
+                  This page of grants is no longer available.
+                </Text>
+              ) : (
+                <BudgetGrantsTab grants={grants} identities={identities} />
+              )}
               {grantPage && <GrantsPagination {...grantPage} parameter="grantPage" />}
             </Stack>
           )}

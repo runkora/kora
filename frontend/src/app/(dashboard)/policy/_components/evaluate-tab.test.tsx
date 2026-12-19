@@ -27,3 +27,33 @@ it('distinguishes a person with no direct grants from an empty session', async (
   expect(await screen.findByText(/Role access is unknown/)).toBeVisible();
   expect(screen.queryByText(/has no permissions/)).toBeNull();
 });
+
+it('can still check a scope when roles fail to load', () => {
+  renderWithProviders(
+    <EvaluateTab
+      initialExplain={EXPLAIN}
+      availableScopes={['agents:read']}
+      availableRoles={[]}
+      initialError={null}
+      rolesError="Cannot load roles."
+    />,
+  );
+  expect(screen.getByText(/Cannot load roles.*without assuming a role/)).toBeVisible();
+  expect(screen.getByLabelText('Role')).toBeDisabled();
+  expect(screen.getByLabelText('Scope to check')).toBeEnabled();
+});
+
+it('disables scope selection and checking when scopes fail to load', () => {
+  renderWithProviders(
+    <EvaluateTab
+      initialExplain={EXPLAIN}
+      availableScopes={[]}
+      availableRoles={[]}
+      initialError={null}
+      scopesError="Cannot load scopes."
+    />,
+  );
+  expect(screen.getByText('Cannot load scopes.')).toBeVisible();
+  expect(screen.getByLabelText('Scope to check')).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Run check' })).toBeDisabled();
+});

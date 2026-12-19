@@ -47,11 +47,11 @@ kora records every significant technical decision as an ADR. This index is the c
 - [OAuth2 Web-Redirect Clients: GitOps Pre-Registration via an OAuthClient CRD](2026-07-28-oauth2-web-redirect-clients.md) — `Accepted` · 2026-07-28
 
 ### Policy & Authorization
-- [Console settings](2026-12-17-console-settings.md) — `Proposed` · 2026-12-17
 
 - [Universal Gateway as Policy Enforcement Point](2026-03-05-universal-gateway-policy-enforcement.md) — `Accepted` · 2026-03-05
 - [Merge policy-gateway into the policy-service Binary](2026-12-09-merge-policy-gateway-into-policy-service.md) — `Accepted` · 2026-12-09
 - [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) — `Accepted` · 2026-12-09
+- [Console settings](2026-12-17-console-settings.md) — `Accepted` · 2026-12-17
 - [Policy Gateway and Authorisation Model](2026-04-14-policy-gateway-and-authorisation-model.md) — `Accepted (Amended 2026-11-08, 2026-12-09)` · 2026-04-14
 - [Dynamic Route-Scope Registration](2026-04-14-dynamic-route-scope-registration.md) — `Accepted (Amended 2026-10-01, 2026-12-09)` · 2026-04-14
 - [Frontend Policy Projection via BFF](2026-04-14-frontend-policy-projection.md) — `Accepted` · 2026-04-14
