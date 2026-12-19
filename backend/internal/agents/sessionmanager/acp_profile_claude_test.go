@@ -447,6 +447,8 @@ func TestClaudeProfile_ClassifyError(t *testing.T) {
 	mention := claudeSDK(`{"type":"result","subtype":"success","stop_reason":"end_turn","result":"No drift. The 403 BUDGET_EXCEEDED refusal is unrelated."}`)
 	mentionCut := claudeSDK(`{"type":"result","subtype":"success","stop_reason":"stop_sequence","result":"Saw budget exceeded in the logs"}`)
 	sysMention := claudeSDK(`{"type":"system","subtype":"task_notification","summary":"budget exceeded"}`)
+	errMention := claudeSDK(`{"type":"result","subtype":"success","is_error":true,"stop_reason":"stop_sequence","api_error_status":400,"result":"API Error: 400 prompt quotes budget exceeded"}`)
+	noStatus := claudeSDK(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"tool output: budget exceeded"}`)
 	rpcErr := &acp.RequestError{Code: -32603, Message: "Internal error"}
 	p := testClaudeProfile()
 	for _, tc := range []struct {
@@ -467,6 +469,8 @@ func TestClaudeProfile_ClassifyError(t *testing.T) {
 		{"success mentioning BUDGET_EXCEEDED", acpTurnEnd{StopReason: acp.StopReasonEndTurn, Text: "x", Messages: []acpAdapterMessage{mention}}, "", "", false, "x"},
 		{"cut success mentioning budget exceeded", acpTurnEnd{StopReason: acp.StopReasonEndTurn, Text: "x", Messages: []acpAdapterMessage{mentionCut}}, "", "", false, "x"},
 		{"system message mentioning budget", acpTurnEnd{StopReason: acp.StopReasonEndTurn, Text: "x", Messages: []acpAdapterMessage{sysMention, cut}}, "", "", false, "x"},
+		{"other API error mentioning budget", acpTurnEnd{RPCErr: rpcErr, Messages: []acpAdapterMessage{errMention}}, events.RunErrorEmptyResponse, "API Error: 400 prompt quotes budget exceeded", false, ""},
+		{"error without a status mentioning budget", acpTurnEnd{RPCErr: rpcErr, Messages: []acpAdapterMessage{noStatus}}, events.RunErrorAgentError, "tool output: budget exceeded", false, ""},
 		{"no result", acpTurnEnd{RPCErr: rpcErr}, "", "", false, ""},
 	} {
 		v := p.ClassifyError(tc.turn)
