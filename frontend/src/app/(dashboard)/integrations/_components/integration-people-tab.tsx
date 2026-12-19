@@ -2,6 +2,7 @@
 
 /** @tier 3 — integrations-scoped. Every member and the outside account linked to them. */
 
+import { useListSize } from '../../_preferences/preferences-context';
 import { useMemo } from 'react';
 import { DataTable, EmptyState, Skeleton, Stack, Text } from '@runkora/hades';
 import type { DataTableColumn } from '@runkora/hades';
@@ -84,6 +85,7 @@ interface IntegrationPeopleTabProps {
 
 /** Reads the members itself: a page that does not show the table asks for none. */
 export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabProps) {
+  const pageSizes = useListSize(PEOPLE_PAGE_SIZES, 10);
   const people = useIntegrationPeople(name);
   const { filter, setFilter, counts, error } = people;
   const columns = useMemo(
@@ -109,8 +111,7 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
       noun="people"
       columnToggle={false}
       pagination={{
-        pageSizeOptions: PEOPLE_PAGE_SIZES,
-        defaultPageSize: 10,
+        ...pageSizes,
         hasMore: people.hasMore,
         onLoadMore: people.loadMore,
         loadingMore: people.loadingMore,

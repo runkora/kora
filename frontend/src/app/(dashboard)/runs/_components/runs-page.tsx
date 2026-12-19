@@ -5,6 +5,7 @@
  * filtered on the server and kept live by the run stream.
  */
 
+import { useActivityTime } from '../../_preferences/activity-time';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -27,7 +28,6 @@ import { FilterChip, RunSourceChips, RunStateIcon, StarterMark } from '@runkora/
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
 import {
-  formatRelativeTime,
   indexAgentTypes,
   runTitle,
   shortRelativeTime,
@@ -111,7 +111,7 @@ function RunLine({ run }: { run: Row }) {
   );
 }
 
-const COLUMNS: DataTableColumn<Row>[] = [
+const columns = (time: ReturnType<typeof useActivityTime>): DataTableColumn<Row>[] => [
   {
     id: 'run',
     header: 'Run',
@@ -123,16 +123,19 @@ const COLUMNS: DataTableColumn<Row>[] = [
     // Its own fixed track keeps the starter marks lined up down the list whatever the time's width.
     id: 'when',
     header: 'Started',
-    gridWidth: '2.5rem',
+    gridWidth: time.absolute ? '9rem' : '2.5rem',
     align: 'right',
     cell: (r) => (
-      <Text
-        size="caption"
-        color="muted"
-        tabular
-        title={formatRelativeTime(r.startedAt ?? r.createdAt)}
-      >
-        {shortRelativeTime(r.startedAt ?? r.createdAt)}
+      <Text size="caption" color="muted" tabular title={time.full(r.startedAt ?? r.createdAt)}>
+        {time.absolute ? (
+          <>
+            {time.date(r.startedAt ?? r.createdAt)}
+            <br />
+            {time.time(r.startedAt ?? r.createdAt)}
+          </>
+        ) : (
+          shortRelativeTime(r.startedAt ?? r.createdAt)
+        )}
       </Text>
     ),
   },
@@ -198,6 +201,8 @@ function RunsEmpty({
 
 /** `initialPage` is a first page the server read for the URL's filters, or null. */
 export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage | null }) {
+  const time = useActivityTime();
+  const listColumns = useMemo(() => columns(time), [time]);
   const router = useRouter();
   const params = useSearchParams();
   const [filters, setFilters] = useState<RunFilters>(() => runFiltersFromUrl(params));
@@ -322,7 +327,7 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
         )}
         <DataTable
           data={rows}
-          columns={COLUMNS}
+          columns={listColumns}
           getRowKey={(r) => r.id}
           onRowClick={(r) => router.push(APP_ROUTES.agents.run(r.agentTypeSlug, r.id, urlQuery))}
           rowLabel={(r) => `Open run ${titleOf(r)}`}

@@ -7,7 +7,8 @@ import { SmartTable } from '@runkora/components';
 import type { DataTableColumn } from '@runkora/components';
 import { useLogsContext } from '../_context/logs-context';
 import type { InferenceUsageRecord } from '../_types';
-import { fmtCost, fmtDate, fmtTime, fmtNum, isExpired } from '@runkora/utils';
+import { useActivityTime } from '../../_preferences/activity-time';
+import { fmtCost, fmtNum, isExpired } from '@runkora/utils';
 import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
 import { InferenceLogDetailModal } from './inference-log-detail-modal';
 
@@ -31,6 +32,7 @@ export interface LogsTabProps {
 }
 
 export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
+  const time = useActivityTime();
   const {
     records,
     hasNextPage,
@@ -131,10 +133,10 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       cell: (row) => (
         <Stack gap="none">
           <Text size="supporting" color="muted" mono>
-            {fmtDate(row.created_at)}
+            {time.date(row.created_at)}
           </Text>
           <Text size="caption" color="subtle" mono>
-            {fmtTime(row.created_at)}
+            {time.time(row.created_at)}
           </Text>
         </Stack>
       ),
@@ -365,7 +367,7 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
         <Text size="supporting" color="muted">
           {patMap.get(activeKeyId)?.name} · {fmtNum(keyUsage.request_count)}{' '}
           {keyUsage.request_count === 1 ? 'inference request' : 'inference requests'} · Last
-          inference request {fmtDate(keyUsage.last_used)}
+          inference request {time.date(keyUsage.last_used)}
         </Text>
       )}
 

@@ -65,3 +65,11 @@ Use one API keys page under Personal in Settings. Redirect the former gateway ro
 ### Consequences
 
 This changes how members manage what a key can access. Identity still owns the token lifecycle and policy limits permissions to the caller's access. Agent identity and credential brokering stay unchanged. Profile no longer depends on the token list. Key management no longer depends on inference telemetry.
+
+## Personal navigation and preferences · 19 December 2026
+
+The combined profile mixes identity, event attribution and permission review. In place of a longer profile or duplicated panels, route each task separately within the existing dashboard layout. Keep Profile at its original address. Send new integration sign-ins to Connected accounts and forward the two recognised result fields from old Profile returns. Reuse the existing tenant switch and never derive identity or membership from preferences.
+
+My access uses the caller's policy explanation and the descriptions from their effective scopes. Derive labels and matching sources using the console's scope hierarchy. A scope that covers only a child resource must never appear to cover the whole category. When explanation fails, show available session scopes with a warning. Do not infer denied actions from missing data. Resource checks continue to decide what the agent or person can access. No new evaluation endpoint or change to credential handling is involved.
+
+Extend the existing [preferences document](2026-05-08-user-app-preferences.md) for default destination, time display and table density. The dashboard root resolves a permitted console destination from navigation entries, never a user-provided redirect URL. Keep theme local to the browser. Apply time preferences to activity timestamps and page size to supported lists. Preserve explicit resource links, fixed picker sizes, expiry dates and the timestamps in raw event payloads. A failed save is visible and retryable. Existing sessions and previously saved documents keep working.

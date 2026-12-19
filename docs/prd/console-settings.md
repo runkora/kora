@@ -30,7 +30,7 @@ The [IA audit](../architecture/policy-ia-audit-2026-12-16.md) found that adminis
 
 ## Proposed solution
 
-Use a single Settings entry and replace the console navigation while inside Settings. Keep account links and permissions in Profile. Give personal API keys a separate page alongside Profile. Group access work separately from read-only diagnostic tools. Keep resource-specific configuration with the resource and change history in Events.
+Use a single Settings entry and replace the console navigation while inside Settings. Keep identity and tenant switching on Profile. Give Preferences, Connected accounts and My access their own pages. Give personal API keys a separate page alongside Profile. Group access work separately from read-only diagnostic tools. Keep resource-specific configuration with the resource and change history in Events.
 
 ## Validation and rollout
 
@@ -44,8 +44,16 @@ Discoverability may suffer if Settings is hidden in a menu. Check first use with
 
 An access administrator can search for a person in the same paged table used for decision models. Editing a role or a direct human grant opens its creation wizard at scope selection. The administrator reviews the changes before saving. The subject stays fixed, and a change to a grant preserves its identifier, spend attribution and inference limits. A stale grant edit must fail without restoring revoked access. Resource-owned grants remain managed at the source.
 
-A reviewer can inspect all scopes from a single row in the roles, grants and profile tables. On a phone, a member can link accounts, inspect permissions and check key expiry on the API keys page without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.
+A reviewer can inspect all scopes from a single row in the roles, grants and My access tables. On a phone, a member can link accounts, inspect permissions and check key expiry on the API keys page without sideways scrolling. A budget editor can read the explanation, amount and cadence together in one form.
 
 ### Personal API keys
 
 Members can create, review, change permissions on and revoke their own keys from Settings → Personal → API keys. Profile no longer lists or loads keys. The creation flow starts with no permissions selected and reveals the secret once. A member following setup guidance can return to the same console location. Existing key bookmarks still work. Inference history remains available for each key in Model Gateway.
+
+### Personal settings review · 19 December
+
+A member can check which identity and organisation they are using, switch among eligible organisations, change console defaults, connect an external identity, inspect permissions and manage personal API keys. Give each task its own Personal entry. Keep sign-in details read-only. An account link explains how events are attributed. A role or direct grant explains access. An account link alone grants no platform scopes.
+
+Show permissions in everyday language and offer the underlying scopes grouped by source. Distinguish narrower grants, absent scopes and unavailable data. Use only the person's own access. Keep specific decisions in the resource and administrative diagnostics. Retain deep links, including sign-ins already underway. Defer sessions, notifications and organisation administration.
+
+Test on desktop and phone with a member and administrator, multiple organisations, empty data, a permission lookup failure and a failed save. Resetting layouts must preserve favourites. The preferred landing page must never override a deep link or open an unavailable destination.

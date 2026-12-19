@@ -45,6 +45,8 @@ export function useTenantSwitch(onSelect: (tenantId: string) => Promise<void> | 
 }
 
 export interface TenantListProps {
+  /** Make the action visible outside a menu, where rows can look like plain text. */
+  showArrow?: boolean;
   tenants: TenantOption[];
   /** The tenant a switch is starting for. Disables the list while set. */
   switching: string | null;
@@ -57,7 +59,7 @@ export interface TenantListProps {
  * Rows styled as sidebar nav items (text inset by the row's own padding), a check on the active tenant, a search field above six tenants, the error
  * line when a switch fails and a note that switching signs the person in again.
  */
-export function TenantList({ tenants, switching, failed, onPick }: TenantListProps) {
+export function TenantList({ tenants, switching, failed, onPick, showArrow }: TenantListProps) {
   const { query, setQuery, searchable, shown } = useTenantSearch(tenants);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [moreBelow, setMoreBelow] = useState(false);
@@ -108,6 +110,9 @@ export function TenantList({ tenants, switching, failed, onPick }: TenantListPro
                 <Text as="span" truncate style={{ font: 'inherit', color: 'inherit' }}>
                   {t.displayName}
                 </Text>
+                {showArrow && !t.active && switching === null && (
+                  <Icon name="arrow-right" size="sm" color="accent" />
+                )}
                 {t.active ? <Icon name="check" size="xs" color="accent" /> : null}
                 {switching === t.id ? <Icon name="loader" size="xs" color="subtle" /> : null}
               </Stack>

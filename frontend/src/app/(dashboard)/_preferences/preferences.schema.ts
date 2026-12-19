@@ -11,15 +11,28 @@
  * the PUT body.
  */
 
+import { APP_ROUTES } from '@runkora/lib/routing';
+import { consolePages } from '../_utils/nav-entries';
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export type PeriodValue = '7d' | '30d' | '90d';
-export type PageSize = 10 | 25 | 50 | 100;
+export const VALID_PAGE_SIZES = [10, 25, 50, 100] as const;
+export type PageSize = (typeof VALID_PAGE_SIZES)[number];
+
+export interface DisplayPreferences {
+  home: string;
+  density: 'comfortable' | 'compact';
+  timeZone: string;
+  clock: 'auto' | '12' | '24';
+  timestamps: 'relative' | 'absolute';
+}
 
 export interface UserPreferences {
+  display: DisplayPreferences;
   tables: {
-    /** Default rows-per-page applied to all paginated tables. */
-    defaultPageSize: PageSize;
+    /** Null preserves the original size of each list. */
+    defaultPageSize: PageSize | null;
     /** Per-table column visibility: Record<tableId, Record<columnId, visible>>. */
     columns: Record<string, Record<string, boolean>>;
   };
@@ -44,8 +57,15 @@ export interface UserPreferences {
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
 export const PREFERENCE_DEFAULTS: UserPreferences = {
+  display: {
+    home: APP_ROUTES.runs,
+    density: 'comfortable',
+    timeZone: 'auto',
+    clock: 'auto',
+    timestamps: 'relative',
+  },
   tables: {
-    defaultPageSize: 25,
+    defaultPageSize: null,
     columns: {},
   },
   analytics: {
@@ -69,6 +89,8 @@ export const PREFERENCE_DEFAULTS: UserPreferences = {
  * Missing keys fall back to defaults; unknown keys in `stored` are ignored.
  */
 export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferences {
+  const display = (stored.display as Partial<DisplayPreferences> | undefined) ?? {};
+  const defaults = PREFERENCE_DEFAULTS.display;
   const tables = (stored.tables as Partial<UserPreferences['tables']> | undefined) ?? {};
   const analytics = (stored.analytics as Partial<UserPreferences['analytics']> | undefined) ?? {};
   const myUsage = (stored.myUsage as Partial<UserPreferences['myUsage']> | undefined) ?? {};
@@ -77,6 +99,13 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
   const skills = (stored.skills as Partial<UserPreferences['skills']> | undefined) ?? {};
 
   return {
+    display: {
+      home: consolePages.find((entry) => entry.href === display.home)?.href ?? defaults.home,
+      density: display.density === 'compact' ? 'compact' : defaults.density,
+      clock: display.clock === '12' || display.clock === '24' ? display.clock : defaults.clock,
+      timeZone: validZone(display.timeZone) ? display.timeZone : defaults.timeZone,
+      timestamps: display.timestamps === 'absolute' ? 'absolute' : defaults.timestamps,
+    },
     tables: {
       defaultPageSize: isValidPageSize(tables.defaultPageSize)
         ? tables.defaultPageSize
@@ -127,6 +156,12 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
 export function serializeSparse(prefs: UserPreferences): Record<string, unknown> {
   const doc: Record<string, unknown> = {};
 
+  const display = Object.fromEntries(
+    Object.entries(prefs.display).filter(
+      ([key, value]) => PREFERENCE_DEFAULTS.display[key as keyof DisplayPreferences] !== value,
+    ),
+  );
+  if (Object.keys(display).length) doc.display = display;
   const tables: Record<string, unknown> = {};
   if (prefs.tables.defaultPageSize !== PREFERENCE_DEFAULTS.tables.defaultPageSize) {
     tables.defaultPageSize = prefs.tables.defaultPageSize;
@@ -163,12 +198,22 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
 // ── Type guards ───────────────────────────────────────────────────────────────
 
 const VALID_PERIODS = new Set<PeriodValue>(['7d', '30d', '90d']);
-const VALID_PAGE_SIZES = new Set<PageSize>([10, 25, 50, 100]);
 
 function isValidPeriod(v: unknown): v is PeriodValue {
   return typeof v === 'string' && VALID_PERIODS.has(v as PeriodValue);
 }
 
 function isValidPageSize(v: unknown): v is PageSize {
-  return typeof v === 'number' && VALID_PAGE_SIZES.has(v as PageSize);
+  return typeof v === 'number' && VALID_PAGE_SIZES.includes(v as PageSize);
+}
+
+function validZone(zone: unknown): zone is string {
+  if (typeof zone !== 'string' || !zone) return false;
+  if (zone === 'auto') return true;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
 }
