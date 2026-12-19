@@ -125,81 +125,79 @@ function LinkedAccounts({
   accounts: LinkedAccountsState;
   onUnlink: (link: IntegrationLink) => void;
 }) {
-  const [account, link]: [DataTableColumn<IntegrationLink>, DataTableColumn<IntegrationLink>] = [
-    {
-      id: 'account',
-      header: 'Account',
-      locked: true,
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '14rem',
-      cell: (row) => (
-        <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
-          <ProviderLogo provider={row.provider} />
-          <Stack gap="tight" grow minWidth="none">
-            <Text size="body" weight="emphasis" truncate title={row.display_name}>
-              {row.display_name}
-            </Text>
-            <Text size="caption" color="muted" truncate>
-              {ACCOUNT_KIND[row.provider]}
-            </Text>
-          </Stack>
+  const account: DataTableColumn<IntegrationLink> = {
+    id: 'account',
+    header: 'Account',
+    locked: true,
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '14rem',
+    cell: (row) => (
+      <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
+        <ProviderLogo provider={row.provider} />
+        <Stack gap="tight" grow minWidth="none">
+          <Text size="body" weight="emphasis" truncate title={row.display_name}>
+            {row.display_name}
+          </Text>
+          <Text size="caption" color="muted" truncate>
+            {ACCOUNT_KIND[row.provider]}
+          </Text>
         </Stack>
-      ),
-    },
-    {
-      id: 'link',
-      header: 'Link',
-      locked: true,
-      align: 'right',
-      // Twice the account's share: "Linked by email as" and the button sit on one line.
-      gridWidth: 'minmax(0, 2fr)',
-      minWidth: '14rem',
-      cell: (row) => {
-        const waiting = accounts.starting === row.integration;
-        return (
-          <Stack
-            direction="horizontal"
-            align="center"
-            justify={compact ? 'between' : 'end'}
-            gap="cozy"
-            grow
-            wrap
-          >
-            {row.state !== 'none' && (
-              <Text size="supporting" color="muted">
-                {row.state === 'linked' ? 'Linked as ' : 'Linked by email as '}
-                <Text as="span" size="supporting" color="foreground">
-                  {row.external_display_name}
-                </Text>
+      </Stack>
+    ),
+  };
+  const link: DataTableColumn<IntegrationLink> = {
+    id: 'link',
+    header: 'Link',
+    locked: true,
+    align: 'right',
+    // Twice the account's share: "Linked by email as" and the button sit on one line.
+    gridWidth: 'minmax(0, 2fr)',
+    minWidth: '14rem',
+    cell: (row) => {
+      const waiting = accounts.starting === row.integration;
+      return (
+        <Stack
+          direction="horizontal"
+          align="center"
+          justify={compact ? 'between' : 'end'}
+          gap="cozy"
+          grow
+          wrap
+        >
+          {row.state !== 'none' && (
+            <Text size="supporting" color="muted">
+              {row.state === 'linked' ? 'Linked as ' : 'Linked by email as '}
+              <Text as="span" size="supporting" color="foreground">
+                {row.external_display_name}
               </Text>
-            )}
-            {row.state === 'linked' ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={accounts.starting !== null}
-                onClick={() => onUnlink(row)}
-              >
-                Unlink
-              </Button>
-            ) : (
-              <Button
-                variant={row.state === 'none' ? 'default' : 'outline'}
-                size="sm"
-                disabled={accounts.starting !== null}
-                onClick={() => void accounts.link(row.integration)}
-              >
-                {!waiting && <Icon name="external-link" size="xs" />}
-                {waiting
-                  ? `Waiting for ${PROVIDER_LABEL[row.provider]}…`
-                  : `Link ${PROVIDER_LABEL[row.provider]} account`}
-              </Button>
-            )}
-          </Stack>
-        );
-      },
+            </Text>
+          )}
+          {row.state === 'linked' ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={accounts.starting !== null}
+              onClick={() => onUnlink(row)}
+            >
+              Unlink
+            </Button>
+          ) : (
+            <Button
+              variant={row.state === 'none' ? 'default' : 'outline'}
+              size="sm"
+              disabled={accounts.starting !== null}
+              onClick={() => void accounts.link(row.integration)}
+            >
+              {!waiting && <Icon name="external-link" size="xs" />}
+              {waiting
+                ? `Waiting for ${PROVIDER_LABEL[row.provider]}…`
+                : `Link ${PROVIDER_LABEL[row.provider]} account`}
+            </Button>
+          )}
+        </Stack>
+      );
     },
-  ];
+  };
 
   if (accounts.links?.length === 0 && !accounts.loadError)
     return (
