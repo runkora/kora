@@ -6,8 +6,10 @@ export type { PrincipalBadgeProps, PrincipalType } from './principal-badge';
 export { StatusBadge } from './status-badge';
 export type { StatusBadgeProps, KoraStatus } from './status-badge';
 
-/** Syntax-highlighted kora scope chip (resource:path:action). */
 export { GrantsPagination, type GrantPage } from './grants-pagination';
+export { ScopeReview } from './scope-review';
+
+/** Syntax-highlighted kora scope chip (resource:path:action). */
 export { ScopeChip } from './scope-chip';
 export type { ScopeChipProps } from './scope-chip';
 export { ScopeChipList } from './scope-chip-list';

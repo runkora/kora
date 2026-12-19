@@ -163,7 +163,11 @@ export function KeysTab({ email, tokens, effectiveScopes, scopeOptions }: KeysTa
                     Created {fmtExpiry(key.created_at)}
                   </Text>
                   <Text size="caption" color="muted">
-                    {isExpired(key.expires_at) ? 'Expired' : 'Expires'} {fmtExpiry(key.expires_at)}
+                    {key.revoked_at
+                      ? `Revoked ${fmtExpiry(key.revoked_at)}`
+                      : key.expires_at
+                        ? `${isExpired(key.expires_at) ? 'Expired' : 'Expires'} ${fmtExpiry(key.expires_at)}`
+                        : 'Never expires'}
                   </Text>
                 </Stack>
                 {actions(key)}

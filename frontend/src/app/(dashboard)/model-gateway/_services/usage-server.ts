@@ -50,7 +50,11 @@ export async function fetchUsageStats(accessToken: string): Promise<UsageStatsRe
 export async function fetchKeyUsage(accessToken: string, key?: string) {
   if (!key) return null;
   const result = await fetchUsageStats(accessToken);
-  return result.ok ? (result.stats.find((stat) => stat.token_id === key) ?? null) : null;
+  if (!result.ok) {
+    console.warn('[fetchKeyUsage] Inference usage summary unavailable', { status: result.status });
+    return null;
+  }
+  return result.stats.find((stat) => stat.token_id === key) ?? null;
 }
 
 // ── ListUsageParams ───────────────────────────────────────────────────────────
