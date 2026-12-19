@@ -42,7 +42,7 @@ import {
   scopeColumnFilter,
 } from '@runkora/components';
 import { FilterChip } from '@runkora/components';
-import { CreateGrantWizard } from './create-grant-wizard';
+import { GrantWizard } from './create-grant-wizard';
 import { GrantDetailModal } from './grant-detail-modal';
 import { GrantOwnerLink } from './grant-owner-link';
 import { ViewToggle } from '@runkora/components';
@@ -115,6 +115,7 @@ export function GrantsTab({
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<PrincipalType | 'all'>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'list'>('cards');
+  const [editing, setEditing] = useState<Grant | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedGrant, setSelectedGrant] = useState<Grant | null>(null);
   const [deleteCandidate, setDeleteCandidate] = useState<Grant | null>(null);
@@ -184,8 +185,8 @@ export function GrantsTab({
       {/* Info box */}
       <Callout>
         <Text size="caption" color="muted">
-          You create and delete grants for people here. Agent, trigger and token grants are managed
-          by the agent, trigger or token they belong to.
+          Create, edit and delete grants for people here. Agent, trigger and token grants are
+          managed by the agent, trigger or token they belong to.
           {total > limit && ' Search and filters apply to the current page only.'}
         </Text>
       </Callout>
@@ -268,6 +269,7 @@ export function GrantsTab({
             patAttribution={patAttribution}
             userAttribution={userAttribution}
             sources={sourceAttribution}
+            onEdit={setEditing}
             onDelete={setDeleteCandidate}
             canWrite={canWrite}
           />
@@ -279,6 +281,7 @@ export function GrantsTab({
           userAttribution={userAttribution}
           sources={sourceAttribution}
           onSelect={setSelectedGrant}
+          onEdit={setEditing}
           onDelete={setDeleteCandidate}
           canWrite={canWrite}
           viewToggle={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
@@ -344,14 +347,63 @@ export function GrantsTab({
         onClose={() => setSelectedGrant(null)}
       />
 
-      {creating && (
-        <CreateGrantWizard
+      {(creating || editing) && (
+        <GrantWizard
+          grant={editing ?? undefined}
+          owner={editing ? userAttribution[editing.principal_id] : undefined}
           availableScopes={availableScopes}
           scopeOptions={scopeOptions}
-          onClose={() => setCreating(false)}
-          onCreated={() => router.refresh()}
+          onClose={() => {
+            setCreating(false);
+            setEditing(null);
+          }}
+          onSaved={() => router.refresh()}
         />
       )}
+    </Stack>
+  );
+}
+
+function GrantActions({
+  grant,
+  canWrite,
+  onEdit,
+  onDelete,
+}: {
+  grant: Grant;
+  canWrite: boolean;
+  onEdit: (grant: Grant) => void;
+  onDelete: (grant: Grant) => void;
+}) {
+  return (
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="tight"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <PermissionHint allowed={canWrite} action="edit grants">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={!canWrite}
+          onClick={() => onEdit(grant)}
+          aria-label="Edit grant"
+        >
+          <Icon name="edit" size="2xs" />
+        </Button>
+      </PermissionHint>
+      <PermissionHint allowed={canWrite} action="delete grants">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={!canWrite}
+          onClick={() => onDelete(grant)}
+          aria-label="Delete grant"
+        >
+          <Icon name="trash" size="2xs" />
+        </Button>
+      </PermissionHint>
     </Stack>
   );
 }
@@ -363,6 +415,7 @@ function GrantCardGrid({
   patAttribution,
   userAttribution,
   sources,
+  onEdit,
   onDelete,
   canWrite,
 }: {
@@ -370,6 +423,7 @@ function GrantCardGrid({
   patAttribution: Record<string, PATGrantAttribution>;
   userAttribution: Record<string, PATAttributionEntry>;
   sources: Record<string, GrantSource>;
+  onEdit: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
 }) {
@@ -424,17 +478,12 @@ function GrantCardGrid({
                   Created {fmtDate(grant.created_at)}
                 </Text>
                 {isGrantEditable(grant) ? (
-                  <PermissionHint allowed={canWrite} action="delete grants">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      disabled={!canWrite}
-                      onClick={() => onDelete(grant)}
-                      aria-label="Delete grant"
-                    >
-                      <Icon name="trash" size="2xs" />
-                    </Button>
-                  </PermissionHint>
+                  <GrantActions
+                    grant={grant}
+                    canWrite={canWrite}
+                    onEdit={onEdit}
+                    onDelete={onDelete}
+                  />
                 ) : (
                   <GrantOwnerLink grant={grant} source={sources[grant.principal_id]} />
                 )}
@@ -457,6 +506,7 @@ function GrantTable({
   userAttribution,
   sources,
   onSelect,
+  onEdit,
   onDelete,
   canWrite,
   viewToggle,
@@ -466,6 +516,7 @@ function GrantTable({
   userAttribution: Record<string, PATAttributionEntry>;
   sources: Record<string, GrantSource>;
   onSelect: (grant: Grant) => void;
+  onEdit: (grant: Grant) => void;
   onDelete: (grant: Grant) => void;
   canWrite: boolean;
   viewToggle: React.ReactNode;
@@ -547,7 +598,7 @@ function GrantTable({
         gridWidth: 'minmax(0, 3fr)',
         wrap: true,
         filter: scopeColumnFilter(grants, (g) => g.scopes),
-        cell: (g) => <ScopeChipList scopes={g.scopes} maxRows={2} />,
+        cell: (g) => <ScopeChipList scopes={g.scopes} maxRows={1} />,
       },
       {
         id: 'created',
@@ -572,26 +623,13 @@ function GrantTable({
         gridWidth: '7rem',
         cell: (g) =>
           isGrantEditable(g) ? (
-            <PermissionHint allowed={canWrite} action="delete grants">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={!canWrite}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(g);
-                }}
-                aria-label="Delete grant"
-              >
-                <Icon name="trash" size="2xs" />
-              </Button>
-            </PermissionHint>
+            <GrantActions grant={g} canWrite={canWrite} onEdit={onEdit} onDelete={onDelete} />
           ) : (
             <GrantOwnerLink grant={g} source={sources[g.principal_id]} />
           ),
       },
     ],
-    [onDelete, canWrite, patAttribution, userAttribution, sources, grants],
+    [onEdit, onDelete, canWrite, patAttribution, userAttribution, sources, grants],
   );
 
   return (

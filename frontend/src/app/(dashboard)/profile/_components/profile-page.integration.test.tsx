@@ -44,6 +44,32 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
   });
 
+  it('keeps linked account actions, scopes and expiry in stacked rows on a phone', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(target: Element) {
+          this.callback(
+            [{ target, contentRect: { width: 358 } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    serveLinks(LINKS);
+    renderProfile();
+    expect(await screen.findByText('dev-operator')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
+    expect(screen.getByText('Granted by and scopes')).toBeVisible();
+    expect(screen.getByText('Name and scopes')).toBeVisible();
+    expect(screen.getAllByText(/^Expired /).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(screen.getByText('Unlink GitHub account')).toBeVisible();
+  });
+
   it('offers the link to a person matched by email', async () => {
     serveLinks(LINKS_MATCHED_BY_EMAIL);
     renderProfile();

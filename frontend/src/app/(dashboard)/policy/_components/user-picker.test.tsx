@@ -31,6 +31,22 @@ describe('UserPicker', () => {
     expect(onChange).toHaveBeenCalledWith('usr_1', MAYA);
   });
 
+  it('paginates results and selects by clicking the person row', async () => {
+    const people = Array.from({ length: 6 }, (_, i) => ({
+      ...MAYA,
+      id: String(i),
+      display_name: 'Person ' + i,
+    }));
+    searchUsersAction.mockResolvedValue({ ok: true, data: people });
+    const onChange = vi.fn();
+    render(<UserPicker value="" onChange={onChange} />);
+    await settle();
+    expect(screen.queryByText('Person 5')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    fireEvent.click(screen.getByText('Person 5'));
+    expect(onChange).toHaveBeenCalledWith('5', people[5]);
+  });
+
   it('waits for typing to pause before searching', async () => {
     searchUsersAction.mockResolvedValue({ ok: true, data: [MAYA] });
     render(<UserPicker value="" onChange={vi.fn()} />);

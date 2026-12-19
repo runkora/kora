@@ -8,25 +8,25 @@ vi.mock('../_actions/roles', () => ({
   createRoleAction: (...args: unknown[]) => createRoleAction(...args),
 }));
 
-import { CreateRoleWizard } from './create-role-wizard';
+import { RoleWizard } from './create-role-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
 function renderWizard(props: { scopesError?: string; existing?: string[] } = {}) {
   const onClose = vi.fn();
-  const onCreated = vi.fn();
+  const onSaved = vi.fn();
   render(
     <TooltipProvider>
-      <CreateRoleWizard
+      <RoleWizard
         availableScopes={SCOPES}
         scopesError={props.scopesError ?? null}
         existingRoleNames={props.existing ?? ['engineer']}
         onClose={onClose}
-        onCreated={onCreated}
+        onSaved={onSaved}
       />
     </TooltipProvider>,
   );
-  return { onClose, onCreated };
+  return { onClose, onSaved };
 }
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -43,7 +43,7 @@ function toReview() {
   next();
 }
 
-describe('CreateRoleWizard', () => {
+describe('RoleWizard', () => {
   beforeEach(() => createRoleAction.mockReset());
 
   it('holds Continue until the role has a name', () => {
@@ -78,18 +78,18 @@ describe('CreateRoleWizard', () => {
       status: 409,
       message: 'A role named "ml-engineer" already exists.',
     });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     toReview();
     fireEvent.click(createButton());
     expect(
       await screen.findByText('A role named "ml-engineer" already exists.'),
     ).toBeInTheDocument();
-    expect(onCreated).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('requires a scope, then creates the role with no budget', async () => {
     createRoleAction.mockResolvedValue({ ok: true, data: {} });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     fillName();
     next();
     expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
@@ -103,7 +103,7 @@ describe('CreateRoleWizard', () => {
       scopes: SCOPES,
     });
     expect(await screen.findByText('Role created')).toBeInTheDocument();
-    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('cannot choose scopes when the vocabulary failed to load', () => {
@@ -116,12 +116,12 @@ describe('CreateRoleWizard', () => {
 
   it('keeps the wizard on review with the server message when creation fails', async () => {
     createRoleAction.mockResolvedValue({ ok: false, status: 403, message: 'Forbidden role' });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     toReview();
     fireEvent.click(createButton());
     expect(await screen.findByText('Forbidden role')).toBeInTheDocument();
     expect(createButton()).toBeEnabled();
-    expect(onCreated).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('shows a retryable error when the action throws', async () => {

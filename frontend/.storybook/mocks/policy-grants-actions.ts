@@ -11,6 +11,9 @@ const unavailable = <T>(): Result<T> => ({
 export async function createGrantAction(): Promise<Result<never>> {
   return unavailable();
 }
+export async function updateGrantScopesAction(): Promise<Result<never>> {
+  return unavailable();
+}
 export async function updateGrantBudgetAction(): Promise<Result<never>> {
   return unavailable();
 }

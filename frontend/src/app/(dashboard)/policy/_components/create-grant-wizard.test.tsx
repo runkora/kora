@@ -13,20 +13,20 @@ vi.mock('../_actions/grants', () => ({
     }),
 }));
 
-import { CreateGrantWizard } from './create-grant-wizard';
+import { GrantWizard } from './create-grant-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
 function renderWizard() {
   const onClose = vi.fn();
-  const onCreated = vi.fn();
+  const onSaved = vi.fn();
   const ui = (
     <TooltipProvider>
-      <CreateGrantWizard availableScopes={SCOPES} onClose={onClose} onCreated={onCreated} />
+      <GrantWizard availableScopes={SCOPES} onClose={onClose} onSaved={onSaved} />
     </TooltipProvider>
   );
   const view = render(ui);
-  return { onClose, onCreated, ...view };
+  return { onClose, onSaved, ...view };
 }
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -46,7 +46,7 @@ async function toReview() {
   next();
 }
 
-describe('CreateGrantWizard', () => {
+describe('GrantWizard', () => {
   beforeEach(() => createGrantAction.mockReset());
 
   it('offers no principal type and holds Continue until a user is chosen', async () => {
@@ -61,7 +61,7 @@ describe('CreateGrantWizard', () => {
 
   it('requires a scope, then creates a HUMAN grant with no budget', async () => {
     createGrantAction.mockResolvedValue({ ok: true, data: {} });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     await pickUser();
     next();
     expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
@@ -76,25 +76,25 @@ describe('CreateGrantWizard', () => {
       scopes: SCOPES,
     });
     expect(await screen.findByText('Grant created')).toBeInTheDocument();
-    expect(onCreated).toHaveBeenCalledTimes(1);
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the wizard open on review and shows the error when the create fails', async () => {
     createGrantAction.mockResolvedValue({ ok: false, status: 403, message: 'forbidden' });
-    const { onCreated } = renderWizard();
+    const { onSaved } = renderWizard();
     await toReview();
     fireEvent.click(createButton());
     expect(await screen.findByText('forbidden')).toBeInTheDocument();
-    expect(onCreated).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('shows an error and stays usable when the action throws', async () => {
     createGrantAction.mockRejectedValueOnce(new Error('network down'));
-    const { onClose, onCreated } = renderWizard();
+    const { onClose, onSaved } = renderWizard();
     await toReview();
     fireEvent.click(createButton());
     expect(await screen.findByText(/Could not create the grant/)).toBeInTheDocument();
-    expect(onCreated).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
     // submitting is cleared: Create is enabled again and the wizard closes.
     expect(createButton()).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close Create grant' }));
