@@ -7,7 +7,7 @@
 
 import { useRef, useState } from 'react';
 import {
-  Button,
+  SelectTrigger,
   Combobox,
   ComboboxEmpty,
   ComboboxInput,
@@ -85,13 +85,14 @@ export function AgentPicker({
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label={`Agent: ${label}`}>
+        <SelectTrigger variant="borderless" compact aria-label={`Agent: ${label}`}>
           <Icon name="bot" size="2xs" label="" />
           {label}
-          <Icon name="chevron-down" size="2xs" color="subtle" label="" />
-        </Button>
+        </SelectTrigger>
       </PopoverTrigger>
       <PopoverContent
+        variant="select"
+        collisionPadding={12}
         wide
         align="start"
         onOpenAutoFocus={(e) => {

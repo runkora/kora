@@ -73,3 +73,11 @@ The combined profile mixes identity, event attribution and permission review. In
 My access uses the caller's policy explanation and the descriptions from their effective scopes. Derive labels and matching sources using the console's scope hierarchy. A scope that covers only a child resource must never appear to cover the whole category. When explanation fails, show available session scopes with a warning. Do not infer denied actions from missing data. Resource checks continue to decide what the agent or person can access. No new evaluation endpoint or change to credential handling is involved.
 
 Extend the existing [preferences document](2026-05-08-user-app-preferences.md) for default destination, time display and table density. The dashboard root resolves a permitted console destination from navigation entries, never a user-provided redirect URL. Keep theme local to the browser. Apply time preferences to activity timestamps and page size to supported lists. Preserve explicit resource links, fixed picker sizes, expiry dates and the timestamps in raw event payloads. A failed save is visible and retryable. Existing sessions and previously saved documents keep working.
+
+### Shared select controls · 19 December 2026
+
+**Context and options.** The browser owns the open panel of a native select. Styling the closed control leaves search and selection feedback inconsistent. A separate picker in each feature duplicates keyboard, focus and layout behaviour. The approved Preferences study established two trigger treatments and a common panel.
+
+**Decision.** Promote the study into a controlled Hades Select. The feature provides value, label, optional grouping and descriptions. Hades owns the anchored panel, filtering, focus and selection. A labelled current value uses the borderless treatment. Standalone fields use soft fill. Reuse those surfaces for specialised choice lists while preserving sentence tokens, action menus, free text suggestions, multi-selects and table pickers. Keep the existing native export for consumers that require browser-native form semantics.
+
+**Consequences.** Tests exercise the visible trigger and options. The application continues to own the allowed choices and every write. This changes presentation only. Agent identity, policy checks and credential handling remain unchanged.

@@ -4,7 +4,7 @@
  * hosts), shared by the create form and the settings tab. Promote to
  * src/components/ only if a non-agents feature needs it. */
 
-import { FormField, NativeSelect, Stack, Text, Textarea } from '@runkora/hades';
+import { FormField, Select, Stack, Text, Textarea } from '@runkora/hades';
 import type { ConnectivityMode } from '@runkora/shared/api';
 
 // hostsToText / textToHosts bridge the API's string[] and the textarea's
@@ -45,15 +45,16 @@ export function ConnectivityFields({
   return (
     <Stack gap="snug">
       <FormField id="agent-connectivity-mode" label="Egress mode" hint={MODE_HINTS[mode]}>
-        <NativeSelect
+        <Select
           id="agent-connectivity-mode"
           value={mode}
-          onChange={(e) => onModeChange(e.target.value as ConnectivityMode)}
-        >
-          <option value="none">No egress</option>
-          <option value="whitelist">Whitelist</option>
-          <option value="open">Open</option>
-        </NativeSelect>
+          onValueChange={(next) => onModeChange(next as ConnectivityMode)}
+          options={[
+            { value: 'none', label: 'No egress' },
+            { value: 'whitelist', label: 'Whitelist' },
+            { value: 'open', label: 'Open' },
+          ]}
+        />
       </FormField>
 
       {mode === 'whitelist' && (

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { NativeSelect, Stack, Tabs, TabsContent, TabsList, TabsTrigger } from '@runkora/hades';
+import { Select, Stack, Tabs, TabsContent, TabsList, TabsTrigger } from '@runkora/hades';
 import { isAnalyticsTab } from '../../_types';
 import type { AnalyticsTabValue, ModelRow } from '../../_types';
 import { useAnalyticsContext } from '../../_context/analytics-context';
@@ -35,18 +35,15 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
   const filterSlot =
     models.length > 0 ? (
       <Stack minWidth="form-field" maxWidth="form-field">
-        <NativeSelect
+        <Select
           value={modelId ?? ''}
-          onChange={(e) => setModelId(e.target.value || null)}
+          onValueChange={(next) => setModelId(next || null)}
           aria-label="Filter by model"
-        >
-          <option value="">All models</option>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </NativeSelect>
+          options={[
+            { value: '', label: 'All models' },
+            ...models.map((m) => ({ value: m.id, label: m.name })),
+          ]}
+        />
       </Stack>
     ) : undefined;
 

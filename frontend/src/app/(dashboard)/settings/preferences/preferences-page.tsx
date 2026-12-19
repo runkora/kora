@@ -6,7 +6,8 @@ import {
   Alert,
   Button,
   ConfirmDialog,
-  NativeSelect,
+  Select,
+  type SelectOption,
   PageSectionHeader,
   Separator,
   Stack,
@@ -25,30 +26,43 @@ import { SettingsRow, SettingsSection } from '../_components/settings-section';
 const subscribe = () => () => {};
 // Browsers and Node can use different IANA aliases. Populate the menu after hydration.
 const timeZones =
-  typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+  typeof Intl.supportedValuesOf === 'function'
+    ? Intl.supportedValuesOf('timeZone').filter((zone) => zone !== 'UTC')
+    : [];
 
 function Choice({
   label,
   description,
-  children,
+  options,
   value,
   onChange,
+  searchPlaceholder,
 }: {
   label: string;
   description?: string;
-  children: React.ReactNode;
+  options: readonly SelectOption[];
   value: string;
-  onChange: (next: string) => void;
+  onChange: (value: string) => void;
+  searchPlaceholder?: string;
 }) {
   return (
     <SettingsRow label={label} description={description}>
-      <Stack asChild maxWidth={{ base: 'full', sm: 'compact' }} minWidth="none">
-        <NativeSelect aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-          {children}
-        </NativeSelect>
-      </Stack>
+      <Select
+        aria-label={label}
+        variant="borderless"
+        value={value}
+        options={options}
+        onValueChange={onChange}
+        searchPlaceholder={searchPlaceholder}
+      />
     </SettingsRow>
   );
+}
+
+function zoneOption(value: string): SelectOption {
+  const parts = value.replaceAll('_', ' ').split('/');
+  const label = parts.pop()!;
+  return { value, label, description: parts.join(' / '), keywords: [value] };
 }
 
 export function PreferencesPage() {
@@ -100,26 +114,23 @@ export function PreferencesPage() {
           description="Applies to this browser."
           value={ready ? (theme ?? 'system') : 'system'}
           onChange={setTheme}
-        >
-          <option value="system">Use system setting</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </Choice>
+          options={[
+            { value: 'system', label: 'Use system setting', icon: 'monitor' },
+            { value: 'light', label: 'Light', icon: 'sun' },
+            { value: 'dark', label: 'Dark', icon: 'moon' },
+          ]}
+        />
         <Separator />
         <Choice
           label="Start page"
           description="Where you land when you open the console."
           value={homePage(display.home, scopes)}
           onChange={(home) => update({ home })}
-        >
-          {consolePages
+          searchPlaceholder="Search pages"
+          options={consolePages
             .filter((e) => visibleEntry(e, scopes))
-            .map((e) => (
-              <option value={e.href} key={e.href}>
-                {e.label}
-              </option>
-            ))}
-        </Choice>
+            .map((e) => ({ value: e.href, label: e.label }))}
+        />
       </SettingsSection>
       <SettingsSection title="Date and time">
         <Choice
@@ -127,45 +138,46 @@ export function PreferencesPage() {
           description="Applies to the Runs and Events lists and to inference logs."
           value={display.timeZone}
           onChange={(timeZone) => update({ timeZone })}
-        >
-          <option value="auto">Use device time zone</option>
-          <option value="UTC">UTC</option>
-          {zones.map((zone) => (
-            <option key={zone} value={zone}>
-              {zone.replaceAll('_', ' ')}
-            </option>
-          ))}
-        </Choice>
+          searchPlaceholder="Search cities or regions"
+          options={[
+            { value: 'auto', label: 'Use device time zone' },
+            { value: 'UTC', label: 'UTC' },
+            ...zones.map(zoneOption),
+          ]}
+        />
         <Separator />
         <Choice
           label="Clock"
           value={display.clock}
           onChange={(v) => update({ clock: v as DisplayPreferences['clock'] })}
-        >
-          <option value="auto">Use device setting</option>
-          <option value="12">12-hour · 2:30 PM</option>
-          <option value="24">24-hour · 14:30</option>
-        </Choice>
+          options={[
+            { value: 'auto', label: 'Use device setting' },
+            { value: '12', label: '12-hour · 2:30 PM' },
+            { value: '24', label: '24-hour · 14:30' },
+          ]}
+        />
         <Separator />
         <Choice
           label="Run and event times"
           description="Choose how the Runs and Events lists show timestamps."
           value={display.timestamps}
           onChange={(v) => update({ timestamps: v as DisplayPreferences['timestamps'] })}
-        >
-          <option value="relative">Relative · 5m ago</option>
-          <option value="absolute">Date and time</option>
-        </Choice>
+          options={[
+            { value: 'relative', label: 'Relative · 5m ago' },
+            { value: 'absolute', label: 'Date and time' },
+          ]}
+        />
       </SettingsSection>
       <SettingsSection title="Tables">
         <Choice
           label="Row spacing"
           value={display.density}
           onChange={(v) => update({ density: v as DisplayPreferences['density'] })}
-        >
-          <option value="comfortable">Comfortable</option>
-          <option value="compact">Compact</option>
-        </Choice>
+          options={[
+            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'compact', label: 'Compact' },
+          ]}
+        />
         <Separator />
         <Choice
           label="Rows per page"
@@ -180,14 +192,11 @@ export function PreferencesPage() {
               },
             }))
           }
-        >
-          <option value="default">Use each list’s default</option>
-          {VALID_PAGE_SIZES.map((size) => (
-            <option key={size} value={size}>
-              {size}
-            </option>
-          ))}
-        </Choice>
+          options={[
+            { value: 'default', label: 'Use each list’s default' },
+            ...VALID_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) })),
+          ]}
+        />
         <Separator />
         <SettingsRow
           label="Saved columns"

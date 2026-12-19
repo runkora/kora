@@ -91,6 +91,8 @@ export type { InlineTokenProps } from './components/inline-token';
 export { InlineSelect } from './components/inline-select';
 export type { InlineSelectProps, InlineSelectOption } from './components/inline-select';
 
+export { Select, SelectTrigger } from './components/select';
+export type { SelectProps, SelectOption, SelectTriggerProps } from './components/select';
 export { NativeSelect } from './components/native-select';
 export type { NativeSelectProps } from './components/native-select';
 

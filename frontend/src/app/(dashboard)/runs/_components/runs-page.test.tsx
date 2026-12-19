@@ -71,11 +71,12 @@ describe('RunsPage', () => {
   it('offers Clear filters when the filters match nothing, and clearing resets them', () => {
     renderWithProviders(<RunsPage />);
     expect(screen.getByText('No runs yet')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'webhook' } });
+    fireEvent.click(screen.getByLabelText('Filter by source'));
+    fireEvent.click(screen.getByRole('option', { name: 'Webhooks' }));
     expect(screen.getByText('No runs match these filters')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('No runs yet')).toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by source')).toHaveValue('');
+    expect(screen.getByLabelText('Filter by source')).toHaveTextContent('All sources');
   });
 
   it('shows a failed first page as an error with a retry', () => {
@@ -105,7 +106,7 @@ describe('RunsPage', () => {
     nav.search = 'quick=bogus&trigger_kind=webhook&q=flaky';
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    expect(screen.getByLabelText('Filter by source')).toHaveValue('webhook');
+    expect(screen.getByLabelText('Filter by source')).toHaveTextContent('Webhooks');
     expect(screen.getByPlaceholderText('Search runs…')).toHaveValue('flaky');
     // The unknown quick filter reads as All; the URL is left as it is until a filter changes.
     expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
@@ -119,7 +120,8 @@ describe('RunsPage', () => {
   it('writes a filter change to the URL with a history replace', () => {
     renderWithProviders(<RunsPage />);
     expect(replaceState).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'event' } });
+    fireEvent.click(screen.getByLabelText('Filter by source'));
+    fireEvent.click(screen.getByRole('option', { name: 'Events' }));
     expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?trigger_kind=event');
     expect(nav.push).not.toHaveBeenCalled();
   });
@@ -135,7 +137,8 @@ describe('RunsPage', () => {
   it('keeps query params it does not own', () => {
     nav.search = 'agent=new';
     renderWithProviders(<RunsPage />);
-    fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'event' } });
+    fireEvent.click(screen.getByLabelText('Filter by source'));
+    fireEvent.click(screen.getByRole('option', { name: 'Events' }));
     expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?agent=new&trigger_kind=event');
   });
 
@@ -144,7 +147,7 @@ describe('RunsPage', () => {
     const { rerender } = renderWithProviders(<RunsPage />);
     nav.search = '';
     rerender(<RunsPage />);
-    expect(screen.getByLabelText('Filter by source')).toHaveValue('');
+    expect(screen.getByLabelText('Filter by source')).toHaveTextContent('All sources');
     expect(replaceState).not.toHaveBeenCalled();
   });
 

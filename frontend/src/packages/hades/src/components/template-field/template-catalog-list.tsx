@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { cn } from '../../utils';
+import { Icon } from '../icon';
 import { Input } from '../input';
 import { SectionLabel } from '../section-label';
 import { Text } from '../typography';
@@ -12,6 +13,8 @@ import { filterCatalog, groupCatalog, type TemplateCatalogEntry } from './templa
 export interface TemplateCatalogListProps {
   /** Every field the template may reference. */
   catalog: readonly TemplateCatalogEntry[];
+  /** The current field for a single-choice picker. */
+  selectedToken?: string;
   /**
    * One line naming what the catalog is scoped to, e.g. "Fields for push
    * deliveries". Shown above the results so a narrowed catalog visibly says
@@ -75,6 +78,7 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
     {
       catalog,
       catalogLabel,
+      selectedToken,
       onSelect,
       autoFocusSearch = true,
       searchPlaceholder = 'Search fields…',
@@ -84,7 +88,6 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
     ref,
   ) => {
     const [query, setQuery] = React.useState('');
-    const [active, setActive] = React.useState(0);
 
     const filtered = React.useMemo(() => filterCatalog(catalog, query), [catalog, query]);
     const groups = React.useMemo(() => groupCatalog(filtered), [filtered]);
@@ -92,6 +95,24 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
       () => (selectablePatterns ? filtered : filtered.filter((e) => !e.pattern)),
       [filtered, selectablePatterns],
     );
+
+    const [active, setActive] = React.useState(() =>
+      Math.max(
+        0,
+        selectable.findIndex((entry) => entry.token === selectedToken),
+      ),
+    );
+    const results = React.useRef<HTMLDivElement>(null);
+    const activeRow = React.useRef<HTMLButtonElement>(null);
+    React.useEffect(() => {
+      // Keep keyboard navigation inside the list, even in a scrollable wizard.
+      const list = results.current;
+      const row = activeRow.current;
+      if (!list || !row) return;
+      if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+      else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+        list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+    }, [active, query]);
 
     // Keep the active row inside the (possibly shrunken) result set.
     React.useEffect(() => {
@@ -142,9 +163,14 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
       >
         <Input
           compact
+          className="rounded-none border-0 border-b border-border-subtle bg-transparent focus-visible:border-accent focus-visible:outline-none"
+          startAdornment={<Icon name="search" size="2xs" color="muted" label="" />}
           autoFocus={autoFocusSearch}
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setActive(0);
+          }}
           placeholder={searchPlaceholder}
           aria-label={searchPlaceholder.replace(/…$/, '')}
           data-slot="template-catalog-search"
@@ -157,7 +183,8 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
         )}
 
         <div
-          className="max-h-[min(16rem,calc(var(--radix-popover-content-available-height,16rem)-6rem))] min-h-16 overflow-y-auto overflow-x-hidden"
+          ref={results}
+          className="relative max-h-[min(16rem,calc(var(--radix-popover-content-available-height,16rem)-6rem))] min-h-16 overflow-y-auto overflow-x-hidden"
           data-slot="template-catalog-results"
         >
           {groups.length === 0 ? (
@@ -184,18 +211,22 @@ export const TemplateCatalogList = React.forwardRef<HTMLDivElement, TemplateCata
                     <button
                       key={entry.token}
                       type="button"
+                      ref={isActive ? activeRow : undefined}
                       data-slot="template-catalog-item"
                       data-token={entry.token}
                       data-active={isActive ? 'true' : undefined}
-                      onMouseEnter={() => setActive(index)}
+                      onMouseMove={() => setActive(index)}
                       onClick={() => onSelect(entry.token, entry)}
                       className={cn(
                         'flex w-full items-baseline gap-2 rounded-sm px-2 py-1 text-left transition-colors',
-                        'hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-accent',
-                        isActive && 'bg-surface-overlay',
+                        'hover:bg-accent-muted focus-visible:outline-2 focus-visible:outline-accent',
+                        isActive && 'bg-accent-muted',
                       )}
                     >
                       <EntryBody entry={entry} tokenClassName="text-foreground" />
+                      {entry.token === selectedToken && (
+                        <Icon name="check" color="accent" size="sm" label="Selected" />
+                      )}
                     </button>
                   );
                 })}

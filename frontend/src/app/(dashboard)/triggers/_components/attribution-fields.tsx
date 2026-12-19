@@ -13,7 +13,7 @@ import {
   Grid,
   Icon,
   Input,
-  NativeSelect,
+  Select,
   SectionLabel,
   Stack,
   Text,
@@ -165,20 +165,14 @@ export function AttributionFields({ value, onChange, disabled = false }: Attribu
             />
           </FormField>
           <FormField label="Actor kind" id={`${id}-actor-kind`}>
-            <NativeSelect
+            <Select
               value={value.actor.kind}
               disabled={disabled}
-              onChange={(e) =>
-                set({ actor: { ...value.actor, kind: e.target.value as ActorKind | '' } })
+              onValueChange={(next) =>
+                set({ actor: { ...value.actor, kind: next as ActorKind | '' } })
               }
-            >
-              <option value="">Choose</option>
-              {ACTOR_KINDS.map((k) => (
-                <option key={k.value} value={k.value}>
-                  {k.label}
-                </option>
-              ))}
-            </NativeSelect>
+              options={[{ value: '', label: 'Choose' }, ...ACTOR_KINDS]}
+            />
           </FormField>
           <FormField label="Actor URL" id={`${id}-actor-url`}>
             <Input

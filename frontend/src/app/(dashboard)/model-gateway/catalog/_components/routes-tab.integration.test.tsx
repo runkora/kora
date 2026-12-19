@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@runkora/test-utils';
 import { RoutesTab } from './routes-tab';
@@ -48,10 +48,52 @@ describe('RoutesTab', () => {
         providers={['bedrock:us', 'compatible:openrouter']}
       />,
     );
-    const options = within(screen.getAllByRole('combobox')[0])
-      .getAllByRole('option')
-      .map((o) => o.getAttribute('value'));
+    fireEvent.click(screen.getByLabelText('Provider for route 1'));
+    const options = screen.getAllByRole('option').map((o) => o.getAttribute('value'));
     expect(options).toEqual(['bedrock:us', 'compatible:openrouter']);
+  });
+
+  it('finds a model by ID and applies its effective prices to the route', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const model: ProviderModel = {
+      ...discovered[0]!,
+      modelId: 'openai/gpt-oss-120b',
+      displayName: 'Large model',
+      pricing: {
+        provider: 'compatible:openrouter',
+        model_id: 'openai/gpt-oss-120b',
+        synced_input_cost_per_1m: 2,
+        synced_output_cost_per_1m: 5,
+        synced_cache_read_cost_per_1m: 0,
+        synced_cache_write_cost_per_1m: 0,
+        override_input_cost_per_1m: 1,
+        override_output_cost_per_1m: null,
+        override_cache_read_cost_per_1m: null,
+        override_cache_write_cost_per_1m: null,
+        effective_input_cost_per_1m: 1,
+        effective_output_cost_per_1m: 5,
+        has_override: true,
+        last_synced_at: '2026-07-01T00:00:00Z',
+      },
+    };
+    renderWithProviders(
+      <RoutesTab
+        model={virtualModel([route()])}
+        onChange={onChange}
+        providerModels={[...discovered, model]}
+        providers={['compatible:openrouter']}
+      />,
+    );
+    await user.click(screen.getByLabelText('Model for route 1'));
+    await user.type(screen.getByRole('combobox'), '120b');
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('option', { name: /Large model/ }));
+    expect(onChange.mock.calls[0][0].routes[0]).toMatchObject({
+      modelId: model.modelId,
+      inputCostPer1M: 1,
+      outputCostPer1M: 5,
+    });
   });
 
   it('keeps an unregistered provider selectable on an existing route', () => {
@@ -63,9 +105,8 @@ describe('RoutesTab', () => {
         providers={['compatible:openrouter']}
       />,
     );
-    const options = within(screen.getAllByRole('combobox')[0])
-      .getAllByRole('option')
-      .map((o) => o.getAttribute('value'));
+    fireEvent.click(screen.getByLabelText('Provider for route 1'));
+    const options = screen.getAllByRole('option').map((o) => o.getAttribute('value'));
     expect(options).toEqual(['compatible:gone', 'compatible:openrouter']);
   });
 

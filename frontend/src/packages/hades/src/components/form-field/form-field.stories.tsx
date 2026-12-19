@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { Example, Option, OptionTable } from '../../docs/story-ui';
 import { Input } from '../input/input';
-import { NativeSelect } from '../native-select/native-select';
+import { Select } from '../select/select';
 import { Textarea } from '../textarea/textarea';
 import { FormField } from './form-field';
 
@@ -20,6 +21,22 @@ const meta: Meta<typeof FormField> = {
 export default meta;
 type Story = StoryObj<typeof FormField>;
 
+function ProviderField() {
+  const [provider, setProvider] = useState('bedrock');
+  return (
+    <FormField label="Provider" id="overview-provider">
+      <Select
+        value={provider}
+        onValueChange={setProvider}
+        options={[
+          { value: 'bedrock', label: 'AWS Bedrock' },
+          { value: 'anthropic', label: 'Anthropic' },
+        ]}
+      />
+    </FormField>
+  );
+}
+
 export const Overview: Story = {
   render: () => (
     <div className="max-w-sm space-y-8">
@@ -35,12 +52,7 @@ export const Overview: Story = {
           >
             <Input id="overview-endpoint" placeholder="https://api.example.com/v1" />
           </FormField>
-          <FormField label="Provider" id="overview-provider">
-            <NativeSelect id="overview-provider" defaultValue="bedrock">
-              <option value="bedrock">AWS Bedrock</option>
-              <option value="anthropic">Anthropic</option>
-            </NativeSelect>
-          </FormField>
+          <ProviderField />
           <FormField label="Description" id="overview-description">
             <Textarea id="overview-description" rows={3} placeholder="What does this agent do?" />
           </FormField>
@@ -95,7 +107,7 @@ export const Options: Story = {
             <Input id="opt-xs" compact placeholder="policy-auditor" />
           </FormField>
         </Option>
-        <Option name="any control" use="Works with Input, Textarea and NativeSelect.">
+        <Option name="any control" use="Works with Input, Textarea and Select.">
           <FormField label="Policy description" id="opt-textarea">
             <Textarea id="opt-textarea" rows={3} placeholder="What this policy allows" />
           </FormField>

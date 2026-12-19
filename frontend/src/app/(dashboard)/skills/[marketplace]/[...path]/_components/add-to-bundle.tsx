@@ -53,7 +53,7 @@ export function AddToBundle({ candidates, onAdd, onNew, disabled }: Props) {
           Add
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent variant="select" collisionPadding={12} align="end" matchTriggerWidth>
         <Combobox label="Search bundles">
           <ComboboxInput placeholder="Search bundles" value={query} onValueChange={setQuery} />
           <ComboboxList label="Bundles">

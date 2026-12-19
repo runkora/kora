@@ -12,7 +12,7 @@ import {
   Button,
   Eyebrow,
   Icon,
-  NativeSelect,
+  Select,
   Separator,
   Show,
   Stack,
@@ -133,17 +133,12 @@ export function ConfigurationRail({ label, sections, current, onSelect }: Config
       {/* Below lg the rail has no room beside the content, so it folds into a select. */}
       <Show below="lg">
         <Stack paddingBlock="snug" paddingInline="comfortable">
-          <NativeSelect
+          <Select
             aria-label="Configuration section"
             value={current}
-            onChange={(e) => onSelect(e.target.value)}
-          >
-            {sections.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.title}
-              </option>
-            ))}
-          </NativeSelect>
+            onValueChange={onSelect}
+            options={sections.map((s) => ({ value: s.id, label: s.title }))}
+          />
         </Stack>
       </Show>
     </>

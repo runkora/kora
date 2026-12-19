@@ -16,8 +16,9 @@ it('offers eligible start pages and retries a failed write with the selected pre
     }),
   );
   renderWithProviders(<PreferencesPage />, { scopes: ['skills:read'] });
+  await userEvent.click(screen.getByLabelText('Start page'));
   expect(screen.queryByRole('option', { name: 'Agents' })).toBeNull();
-  await userEvent.selectOptions(screen.getByLabelText('Start page'), '/skills');
+  await userEvent.click(screen.getByRole('option', { name: 'Skills' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Retry' }, { timeout: 3000 }));
   expect(await screen.findByText('Saved')).toBeVisible();
   expect(writes).toEqual([{ display: { home: '/skills' } }, { display: { home: '/skills' } }]);
