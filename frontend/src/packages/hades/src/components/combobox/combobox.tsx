@@ -62,9 +62,9 @@ const ComboboxInput = React.forwardRef<
     ref={ref}
     data-slot="combobox-input"
     className={cn(
-      'flex h-8 w-full rounded-md border border-border bg-surface px-3 text-base text-foreground md:text-sm',
+      'flex h-10 w-full border-b border-border-subtle bg-transparent px-2.5 text-base text-foreground md:text-sm',
       'placeholder:text-subtle',
-      'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+      'focus:border-b-2 focus:border-accent focus:outline-none forced-colors:focus:outline-2 forced-colors:focus:-outline-offset-2',
     )}
     {...props}
   />
@@ -111,8 +111,8 @@ const ComboboxItem = React.forwardRef<React.ComponentRef<typeof Command.Item>, C
       data-slot="combobox-item"
       disabled={!!disabled}
       className={cn(
-        'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm text-foreground outline-none',
-        'data-[selected=true]:bg-surface-overlay',
+        'flex cursor-default select-none items-center gap-2 rounded-sm px-2.5 py-1.5 min-h-11 sm:min-h-9 text-sm text-foreground outline-none',
+        'data-[selected=true]:bg-accent-muted',
         'data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50',
       )}
       {...props}

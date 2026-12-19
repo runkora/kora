@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { APP_ROUTES } from '@runkora/lib/routing';
 import { useSidebarState } from '../../../_components/sidebar-state';
-import { Alert, Button, Icon, NativeSelect, Progress, Stack, Text } from '@runkora/hades';
+import { Alert, Button, Icon, Select, Progress, Stack, Text } from '@runkora/hades';
 import type { PAT } from '@runkora/shared/api';
 import { fmtCost } from '@runkora/utils';
 import { useAnalyticsMeContext } from '../../_context/analytics-context';
@@ -98,18 +98,15 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
   const filterSlot =
     pats.length > 0 ? (
       <Stack minWidth="form-field-sm" maxWidth="form-field-sm">
-        <NativeSelect
+        <Select
           value={tokenId ?? ''}
-          onChange={(e) => setTokenId(e.target.value || null)}
+          onValueChange={(next) => setTokenId(next || null)}
           aria-label="Filter by API key"
-        >
-          <option value="">All API keys</option>
-          {pats.map((pat) => (
-            <option key={pat.id} value={pat.id}>
-              {pat.name}
-            </option>
-          ))}
-        </NativeSelect>
+          options={[
+            { value: '', label: 'All API keys' },
+            ...pats.map((pat) => ({ value: pat.id, label: pat.name })),
+          ]}
+        />
       </Stack>
     ) : (
       <Stack direction="horizontal" align="center" gap="snug">

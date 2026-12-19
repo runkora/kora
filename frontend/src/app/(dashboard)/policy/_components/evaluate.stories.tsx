@@ -62,8 +62,13 @@ const runCheck =
     const id = canvasElement.querySelector<HTMLInputElement>('#sim-principal-id');
     if (!id) throw new Error('principal id input not found');
     await userEvent.type(id, 'a3f1c9e2-5b7d-4c1a-9e60-2d8b4f7a1c35');
-    await userEvent.selectOptions(await canvas.findByLabelText('Role'), 'ml-engineer');
-    await userEvent.selectOptions(await canvas.findByLabelText('Scope to check'), scope);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByLabelText('Role'));
+    await userEvent.click(await body.findByRole('option', { name: 'ml-engineer' }));
+    await userEvent.click(await canvas.findByLabelText('Scope to check'));
+    await userEvent.click(
+      await body.findByRole('option', { name: (name) => name.startsWith(scope + ',') }),
+    );
     await userEvent.click(await canvas.findByRole('button', { name: 'Run check' }));
     // Bring the decision into view so the story shot shows it.
     (await canvas.findByText(/ALLOW|DENY/)).scrollIntoView({ block: 'center' });

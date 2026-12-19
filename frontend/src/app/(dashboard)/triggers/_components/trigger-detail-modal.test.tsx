@@ -1330,10 +1330,11 @@ describe('generic source attribution', () => {
     const empty = { ...GENERIC, config: { verification: { method: 'bearer' } } };
     renderGeneric(empty);
     await openSection('Attribution');
-    fireEvent.change(screen.getByLabelText('Actor kind'), { target: { value: 'bot' } });
+    fireEvent.click(screen.getByLabelText('Actor kind'));
+    fireEvent.click(screen.getByRole('option', { name: 'Bot' }));
     expect(screen.getByText('Name the actor, or clear its kind.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect((screen.getByLabelText('Actor kind') as HTMLSelectElement).value).toBe('');
+    expect(screen.getByLabelText('Actor kind')).toHaveTextContent('Choose');
   });
 
   it('marks the missing half of a second link row', async () => {

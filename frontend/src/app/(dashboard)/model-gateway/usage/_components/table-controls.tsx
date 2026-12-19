@@ -1,6 +1,6 @@
 'use client';
 
-import { Stack, Text } from '@runkora/hades';
+import { Select, Stack, Text } from '@runkora/hades';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -14,32 +14,29 @@ interface TableControlsProps {
   onPeriodChange: (p: Period) => void;
 }
 
-// ── Inline select ─────────────────────────────────────────────────────────────
+// ── UsageChoice ─────────────────────────────────────────────────────────────
 
-interface InlineSelectProps<T extends string> {
+interface UsageChoiceProps<T extends string> {
   label: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
 }
 
-function InlineSelect<T extends string>({ label, value, options, onChange }: InlineSelectProps<T>) {
+function UsageChoice<T extends string>({ label, value, options, onChange }: UsageChoiceProps<T>) {
   return (
     <Stack direction="horizontal" align="center" gap="tight">
       <Text size="caption" color="subtle">
         {label}
       </Text>
-      <select
+      <Select
+        variant="borderless"
+        compact
+        aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value as T)}
-        className="h-7 rounded-md border border-border bg-surface-elevated px-2 text-base md:text-xs text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
-      >
-        {options.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
+        options={options}
+        onValueChange={(next) => onChange(next as T)}
+      />
     </Stack>
   );
 }
@@ -69,13 +66,13 @@ export function TableControls({
 }: TableControlsProps) {
   return (
     <Stack direction="horizontal" wrap align="center" gap="snug">
-      <InlineSelect
+      <UsageChoice
         label="Granularity"
         value={granularity}
         options={GRANULARITY_OPTIONS}
         onChange={onGranularityChange}
       />
-      <InlineSelect
+      <UsageChoice
         label="Period"
         value={period}
         options={PERIOD_OPTIONS}

@@ -10,10 +10,11 @@ import {
   Heading,
   Input,
   Label,
-  NativeSelect,
+  Select,
   Output,
   Separator,
   SidePanel,
+  SidePanelAccessibleTitle,
   SidePanelBody,
   SidePanelFooter,
   Stack,
@@ -132,6 +133,9 @@ export function EditorPanel({
 
   return (
     <SidePanel open size="md" onClose={onClose}>
+      <SidePanelAccessibleTitle>
+        {isNew ? 'Create a virtual model' : `Edit virtual model ${draft.displayName}`}
+      </SidePanelAccessibleTitle>
       <Stack
         direction="horizontal"
         align="center"
@@ -172,19 +176,17 @@ export function EditorPanel({
               <Field>
                 <Label>Family</Label>
                 {knownFamilies.length > 0 ? (
-                  <NativeSelect
+                  <Select
                     disabled={managedInGit}
                     value={draft.family}
-                    onChange={(e) => setDraft({ ...draft, family: e.target.value })}
+                    onValueChange={(next) => setDraft({ ...draft, family: next })}
                     mono
-                  >
-                    <option value="">Select…</option>
-                    {knownFamilies.map((f) => (
-                      <option key={f} value={f}>
-                        {f}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    aria-label="Family"
+                    options={[
+                      { value: '', label: 'Select…' },
+                      ...knownFamilies.map((value) => ({ value, label: value })),
+                    ]}
+                  />
                 ) : (
                   <Input
                     mono

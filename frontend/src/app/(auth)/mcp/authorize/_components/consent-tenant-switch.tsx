@@ -2,7 +2,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, Icon, Popover, PopoverContent, PopoverTrigger, Text } from '@runkora/hades';
+import { Popover, PopoverContent, PopoverTrigger, SelectTrigger } from '@runkora/hades';
 import { TenantList, useTenantSwitch } from '@runkora/components';
 import type { TenantOption } from '@runkora/server/auth-config';
 
@@ -27,14 +27,11 @@ export function ConsentTenantSwitch({ tenants, onSelect }: ConsentTenantSwitchPr
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="outline-muted" size="sm" aria-label={`Switch tenant from ${activeName}`}>
-          <Text as="span" size="caption">
-            Switch
-          </Text>
-          <Icon name="chevron-down" size="2xs" />
-        </Button>
+        <SelectTrigger variant="borderless" compact aria-label={`Switch tenant from ${activeName}`}>
+          Switch
+        </SelectTrigger>
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent variant="select" collisionPadding={12} align="end">
         <TenantList
           tenants={tenants}
           switching={switching}
