@@ -29,35 +29,33 @@ function permissionColumns(
   sources: PermissionSource[],
   compact: boolean,
 ): DataTableColumn<PermissionSource>[] {
-  const [source, scopes]: [DataTableColumn<PermissionSource>, DataTableColumn<PermissionSource>] = [
-    {
-      id: 'source',
-      header: 'Granted by',
-      locked: true,
-      gridWidth: '16rem',
-      minWidth: '10rem',
-      cell: (row) => (
-        <Stack gap="tight" minWidth="none">
-          <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
-            {row.name}
-          </Text>
-          <Text size="caption" color="muted">
-            {row.kind}
-          </Text>
-        </Stack>
-      ),
-    },
-    {
-      id: 'scopes',
-      header: 'Scopes',
-      locked: true,
-      wrap: true,
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '16rem',
-      filter: scopeColumnFilter(sources, (row) => row.scopes),
-      cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={1} />,
-    },
-  ];
+  const source: DataTableColumn<PermissionSource> = {
+    id: 'source',
+    header: 'Granted by',
+    locked: true,
+    gridWidth: '16rem',
+    minWidth: '10rem',
+    cell: (row) => (
+      <Stack gap="tight" minWidth="none">
+        <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
+          {row.name}
+        </Text>
+        <Text size="caption" color="muted">
+          {row.kind}
+        </Text>
+      </Stack>
+    ),
+  };
+  const scopes: DataTableColumn<PermissionSource> = {
+    id: 'scopes',
+    header: 'Scopes',
+    locked: true,
+    wrap: true,
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '16rem',
+    filter: scopeColumnFilter(sources, (row) => row.scopes),
+    cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={1} />,
+  };
   if (!compact) return [source, scopes];
   return [
     {
